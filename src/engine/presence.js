@@ -7,10 +7,13 @@
  * Le coach a `UNNOTED_DAYS` jours de travail pour le dire : le délai ne court pas tant qu'il n'a rien noté pour personne
  * depuis cette séance (il était sans doute absent), `AWAY_MAX` jours au plus. Au retour de vacances, toutes les séances de
  * la période sont donc encore là, dans une seule carte (queue.js).
+ * Suivi mis en pause ou terminé, nouveau programme : les séances d'avant attendent toujours leur réponse (RC-08). Une séance
+ * donnée se compte, que l'élève continue ou non ; le délai ne court pas pendant la pause, ni après la fin.
  */
 import { agenda, moveAt } from "./agenda.js";
 import { withCoachSince } from "./fiche.js";
-import { daysOf, programFor, rulesOf, todayOf, shift, gap, logDays, logsOf, countsForAgenda, inPersonOn, isNum } from "./util.js";
+import { daysOf, programFor, rulesOf, todayOf, shift, gap, logDays, logsOf, countsForAgenda, inPersonOn, isNum, dayKeyOf, tzOf, hasCounted, isKey } from "./util.js";
+import { pausesOf, offIn } from "./pause.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -42,28 +45,77 @@ function coachNoted(world) {
 /** Le coach a-t-il noté une séance, pour n'importe quel élève, depuis ce jour-là ? @param {World} world @param {string} from */
 export const coachNotedSince = (world, from) => { const l = coachNoted(world); return l.length > 0 && l[l.length - 1] >= from; };
 
-/** La séance du jour `date` attend-elle encore une réponse (voir l'en-tête) ? @param {World} world @param {string} date @param {string} today */
-function waits(world, date, today) {
-  const ago = gap(date, today);
-  if (ago <= UNNOTED_DAYS) return true;
+/** @type {WeakMap<Client, Client>} */
+const ENDED = new WeakMap();
+/**
+ * Suivi terminé, lu comme une pause qui commence ce jour-là (le lendemain si l'élève est parti de lui-même : personne n'a demandé
+ * au coach si la séance du jour avait eu lieu) : les séances d'avant gardent leur sens, celles d'après ne sont pas prévues. Le
+ * même objet à chaque lecture : l'agenda garde ses calculs. Suivi en cours ou en pause : la fiche telle quelle.
+ * @param {Client} c @returns {Client}
+ */
+function heldFrom(c) {
+  if (c.status !== "termine" || !isNum(c.endedAt)) return c;
+  let v = ENDED.get(c);
+  if (!v) {
+    const day = dayKeyOf(/** @type {number} */ (c.endedAt), tzOf(c));
+    v = { ...c, status: "en_pause", pausedOn: c.endedBy === "eleve" ? shift(day, 1) : day };
+    ENDED.set(c, v);
+  }
+  return v;
+}
+/**
+ * Jours de suivi entre deux jours : ceux d'une pause, ou d'après la fin, ne comptent pas (sauf le premier : le coach travaillait
+ * encore ce jour-là, et le geste ne fait ni partir ni revenir une carte). @param {string} from @param {string} to
+ * @param {import("./pause.js").PauseSpan[]} off
+ */
+function gapOn(from, to, off) {
+  let n = gap(from, to);
+  if (off.length) for (let k = shift(from, 1); k <= to; k = shift(k, 1)) if (offIn(off, k) && !off.some(s => s.from === k)) n--;
+  return n;
+}
+
+/**
+ * La séance du jour `date` attend-elle encore une réponse (voir l'en-tête) ? `off` : jours sans suivi.
+ * @param {World} world @param {string} date @param {string} today @param {import("./pause.js").PauseSpan[]} off
+ */
+function waits(world, date, today, off) {
+  if (gap(date, today) > AWAY_MAX) return false;
+  if (gapOn(date, today, off) <= UNNOTED_DAYS) return true;
   const noted = coachNoted(world);
-  if (ago > AWAY_MAX || !noted.length || noted[0] > date) return false; // trop loin, ou le coach ne note jamais
+  if (!noted.length || noted[0] > date) return false; // le coach ne note jamais
   const back = noted.find(k => k >= date);
-  return !back || gap(back, today) <= UNNOTED_DAYS;
+  return !back || gapOn(back, today, off) <= UNNOTED_DAYS;
+}
+
+/**
+ * Programmes suivis depuis le jour `start`, du plus ancien à celui d'aujourd'hui, chacun avec ses jours : une séance d'avant un
+ * nouveau programme se lit dans celui de ce jour-là (`client.pastPrograms`). @param {World} world @param {Client} c @param {string} start
+ */
+function programsSince(world, c, start) {
+  const cur = programFor(world, c.id), past = Array.isArray(c.pastPrograms) ? c.pastPrograms : [];
+  const old = past.filter(e => e && isKey(e.from) && isKey(e.to) && e.to >= start).map(e => ({ program: world.programs.find(p => p && p.id === e.programId) || null, from: e.from, to: e.to }));
+  return [...old, { program: cur, from: start, to: "" }].filter(x => x.program && Array.isArray(x.program.sessions) && x.program.sessions.length > 0);
 }
 
 /**
  * Séances en présentiel d'un élève qui attendent une réponse du coach, jusqu'à hier, dans l'ordre (celles d'avant un passage
- * à distance aussi : `withCoachSince`). `cancelled` : il a dit
- * qu'elle n'a pas eu lieu (elle n'attend plus rien, mais « Remettre » la retrouve).
+ * à distance aussi : `withCoachSince` ; celles d'avant une pause, la fin du suivi ou un nouveau programme aussi, RC-08).
+ * `cancelled` : il a dit qu'elle n'a pas eu lieu (elle n'attend plus rien, mais « Remettre » la retrouve).
  * @param {World} world @param {Client} c @param {number} now @returns {Unnoted[]}
  */
 export function unnotedOf(world, c, now) {
-  const program = programFor(world, c.id), today = todayOf(c, now), start = shift(today, -AWAY_MAX);
-  if (!program || (c.status && c.status !== "actif") || !withCoachSince(c, start)) return [];
-  return agenda(c, program, daysOf(world, c.id), rulesOf(world, c.id), now, { decisions: world.decisions }).days
-    .filter(d => (d.absent || d.cancelled) && !d.sick && d.date < today && d.date >= start && waits(world, d.date, today))
-    .map(d => ({ id: unnotedId(c.id, d.date), clientId: c.id, date: d.date, sessionId: d.sessionId || "", name: d.name || "Séance", cancelled: !!d.cancelled }));
+  const today = todayOf(c, now), start = shift(today, -AWAY_MAX), days = daysOf(world, c.id);
+  if (!programFor(world, c.id) || !withCoachSince(c, start)) return [];
+  const held = heldFrom(c), off = pausesOf(held, days, today), rules = rulesOf(world, c.id);
+  /** @type {Map<string, Unnoted>} */
+  const out = new Map();
+  for (const x of programsSince(world, c, start)) {
+    for (const d of agenda(held, /** @type {any} */ (x.program), days, rules, now, { decisions: world.decisions }).days) {
+      if (!(d.absent || d.cancelled) || d.sick || d.date >= today || d.date < start || d.date < x.from || (x.to && d.date > x.to) || !waits(world, d.date, today, off)) continue;
+      out.set(d.date, { id: unnotedId(c.id, d.date), clientId: c.id, date: d.date, sessionId: d.sessionId || "", name: d.name || "Séance", cancelled: !!d.cancelled });
+    }
+  }
+  return [...out.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
 /**
@@ -87,3 +139,16 @@ export function unsaidDays(world, c, missed) {
 
 /** Celles que le coach n'a pas encore tranchées. @param {World} world @param {Client} c @param {number} now */
 export const unnotedOpen = (world, c, now) => unnotedOf(world, c, now).filter(u => { const s = world.cards && world.cards[u.id]; return !u.cancelled && !(s && isNum(s.done)); });
+
+/**
+ * La séance avec le coach prévue aujourd'hui et pas notée, ou null : la pause ou la fin du suivi commence aujourd'hui, elle ne
+ * serait plus dans la file demain. La feuille demande si elle a eu lieu, avant (RC-08).
+ * @param {World} world @param {Client} c @param {number} now @returns {{ date:string, name:string }|null}
+ */
+export function todayUnnoted(world, c, now) {
+  const program = programFor(world, c.id), days = daysOf(world, c.id), today = todayOf(c, now);
+  if (!program || (c.status && c.status !== "actif") || !withCoachSince(c, today) || hasCounted(days[today])) return null;
+  const ag = agenda(c, program, days, rulesOf(world, c.id), now, { decisions: world.decisions });
+  const d = ag.schedule.mode === "fixe" ? ag.days.find(x => x.date === today) : null; // rythme libre : aucun rendez-vous à dire
+  return d && d.kind === "seance" && !d.optional && !d.inProgress && inPersonOn(c, today, d.movedFrom || null) ? { date: today, name: d.name || "Séance" } : null;
+}

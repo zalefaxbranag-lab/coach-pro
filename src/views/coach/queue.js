@@ -193,7 +193,7 @@ const FOLD_WORDS = /** @type {Record<string, [string, string]>} */ ({
   paiement: ["paiement en retard", "paiements en retard"],
   reprise: ["reprise prévue", "reprises prévues"],
   fin_programme: ["fin de programme", "fins de programme"],
-  forfait: ["forfait bientôt fini", "forfaits bientôt finis"],
+  forfait: ["forfait à renouveler", "forfaits à renouveler"], // bientôt fini, terminé ou dépassé (RC-11)
   absence: ["séance en présentiel à noter", "séances en présentiel à noter"],
   arrivee: ["arrivée", "arrivées"],
   depart: ["arrêt de suivi", "arrêts de suivi"],

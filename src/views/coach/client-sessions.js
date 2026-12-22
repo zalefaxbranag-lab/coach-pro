@@ -11,7 +11,7 @@ import { cap, eur, plural } from "../../lib/format.js";
 import { fmtDayRel, fmtDuration, fmtLong, fmtShort, tsAt, diffDays } from "../../lib/dates.js";
 import {
   activeMinutes, clientOf, coachSession, countsForAgenda, daysOf, effortWordLow, fixSession, forfaitUsage, programFor, programOn, removeSession, rulesOf,
-  sessionCharge, sessionList, sessionOfLog, todayOf, todayPlan, tzOf, laSeance, BACK_DAYS,
+  sessionCharge, sessionList, sessionOfLog, shownName, todayOf, todayPlan, tzOf, laSeance, BACK_DAYS,
 } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { Badge, Button, Collapsible, Notice, Stepper } from "../../ui/components.js";
@@ -21,6 +21,7 @@ import { useConfirm, useToast } from "../../ui/screen.js";
 import { deNom } from "./queue-logic.js";
 import { TAP_GUARD_MS } from "./client-status.js";
 import { SessionMoney } from "./money-parts.js";
+import { keptText } from "./money-words.js";
 import { willRead } from "./away.js";
 import { SetRows, draftOf, oddRow, setsOfRows, setsSummary } from "./sets-rows.js";
 
@@ -55,17 +56,20 @@ export function planOn(w, clientId, day, now, sessionId) {
 
 /**
  * Ce que le retrait rend, dit avant de le faire : la commande est rejouée, la phrase est celle du geste. Un paiement déjà
- * encaissé n'est jamais effacé, et c'est dit. « » : cette séance n'avait rien coûté.
- * @param {World} w @param {string} clientId @param {string} date @param {SessionLog} log @param {number} now
+ * encaissé n'est jamais effacé, et c'est dit. « » : cette séance n'avait rien coûté. `short` : pour le message d'après, une fois
+ * la phrase entière lue dans la question.
+ * @param {World} w @param {string} clientId @param {string} date @param {SessionLog} log @param {number} now @param {boolean} [short]
  */
-export function refundLine(w, clientId, date, log, now) {
+export function refundLine(w, clientId, date, log, now, short = false) {
   const a = clientOf(w, clientId), b = clientOf(removeSession(w, { clientId, date, logId: log.id }, now), clientId);
   const ch = a && sessionCharge(a, log, date);
   if (!a || !b || !ch) return "";
   if (ch.by === "paiement") {
     const left = Math.round((ch.amount - ch.cashed) * 100) / 100;
     if (!ch.cashed) return `Son paiement de ${eur(ch.amount)} en attente est retiré.`;
-    return `Les ${eur(ch.cashed)} déjà encaissés restent notés : si tu les rends, supprime ce paiement dans « Activité et paiements ».${left > 0 ? ` Les ${eur(left)} encore en attente ne sont plus demandés.` : ""}`;
+    // Payée d'avance : cet argent redevient une séance d'avance (RC-10).
+    if (ch.payments.some(p => p.ahead)) return `Les ${eur(ch.cashed)} payés d'avance comptent de nouveau pour sa prochaine séance.${left > 0 && !short ? ` Les ${eur(left)} encore en attente ne sont plus demandés d'ici là.` : ""}`;
+    return short ? `Les ${eur(ch.cashed)} déjà encaissés ${a.billing.formula === "seance" ? "régleront sa prochaine séance" : "restent notés"}.` : keptText(a, ch.cashed, left, "dans « Activité et paiements »");
   }
   const u = forfaitUsage(a.billing), v = forfaitUsage(b.billing);
   if (!u || !v) return "";
@@ -143,7 +147,8 @@ function Facts({ client, date, log, now }) {
 /** Séance notée par le coach : corriger, ou retirer. @param {SheetProps} props */
 function MineSheet({ w, client, date, log, now, onClose, finish, done }) {
   const toast = useToast(), confirm = useConfirm();
-  const first = client.firstName || "ton élève", today = todayOf(client, now), a = { clientId: client.id, date, logId: log.id };
+  // « Séance de Julie Mo. retirée. Son paiement de 55 € … » : deux élèves au même prénom, l'initiale du nom (RC-12).
+  const first = shownName(w, client) || "ton élève", today = todayOf(client, now), a = { clientId: client.id, date, logId: log.id };
   const start = useMemo(() => linesOf(w, client.id, date, log, now), [log.id]);
   const [rows, setRows] = useState(start.rows);
   const [open, setOpen] = useState(/** @type {string|null} */ (null));
@@ -168,7 +173,7 @@ function MineSheet({ w, client, date, log, now, onClose, finish, done }) {
   };
   const remove = async () => {
     haptic("tap");
-    const money = refundLine(w, client.id, date, log, now);
+    const money = refundLine(w, client.id, date, log, now), did = refundLine(w, client.id, date, log, now, true);
     // Notée il y a moins d'une demi-heure : l'annonce du fil s'en va sans rien dire de plus. Sinon, l'élève lit le retrait.
     const after = removeSession(w, a, now).messages, told = after.length > 0 && after[after.length - 1].at === now && after[after.length - 1].clientId === client.id;
     const ok = await confirm({
@@ -181,7 +186,7 @@ function MineSheet({ w, client, date, log, now, onClose, finish, done }) {
     const token = store.update(`Séance ${deNom(first)} retirée`, x => removeSession(x, a, t));
     if (!token) { toast("Rien n'a été retiré : cette séance vient de changer ailleurs.", { tone: "danger" }); return; }
     haptic("success");
-    finish(() => toast(`${cap(name.slice(3))} ${deNom(first)} retirée. ${money}`.trim(), { tone: "ok", undo: () => store.revert(token) }));
+    finish(() => toast(`${cap(name.slice(3))} ${deNom(first)} retirée. ${did}`.trim(), { tone: "ok", undo: () => store.revert(token) }));
   };
 
   return html`<${Sheet} open=${true} onClose=${onClose} title=${cap(name.slice(3))}

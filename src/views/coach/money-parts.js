@@ -6,12 +6,13 @@ import { html, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { eur, plural } from "../../lib/format.js";
-import { billSession, offerSession, uncountedSessions, forfaitUsage } from "../../engine/index.js";
-import { List, ToggleRow } from "../../ui/components.js";
+import { billSession, clientOf, offerSession, receivedFor, receivedOn, sessionCharge, uncountedSessions, forfaitUsage } from "../../engine/index.js";
+import { Button, List, Notice, ToggleRow } from "../../ui/components.js";
+import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { useHold } from "./queue-data.js";
-import { shortText, spillNames, spillsExactly, uncountedName, sessionMoneyText } from "./money-words.js";
+import { shortText, spillNames, spillsExactly, uncountedName, sessionMoneyText, receivedText, firstPaidText } from "./money-words.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -82,6 +83,19 @@ export function PlanRows({ plan, waiting, keep, onKeep, spill, onSpill }) {
 export const spillOn = (plan, pick) => !!plan && plan.over > 0 && plan.next.length > 0 && (pick === null ? spillsExactly(plan) : pick);
 
 /**
+ * « Supprimer ce paiement » quand la dette partirait avec lui (RC-02) : « Pas encore payé » d'abord, puis « Supprimer », chacun
+ * avec ce qu'il donne. Fermer la feuille ne change rien.
+ * @param {{ title: string, keep: string, drop: string, onKeep: () => void, onDrop: () => void, onClose: () => void }} p
+ */
+export const DropSheet = ({ title, keep, drop, onKeep, onDrop, onClose }) => html`<div class="ca-over"><${Sheet} open=${true} onClose=${onClose} title=${title}
+    footer=${html`<div class="ca-foot-wrap ca-drop-acts"><${Button} kind="danger-soft" icon="trash-2" onClick=${onDrop}>Supprimer<//><${Button} kind="primary" icon="clock" onClick=${onKeep}>Pas encore payé<//></div>`}>
+    <dl class="ca-scope ca-drop">
+      <div><dt>Il n'a pas été reçu ?</dt><dd>« Pas encore payé » : ${keep[0].toLowerCase()}${keep.slice(1)}</dd></div>
+      <div><dt>Il ne devait pas être là ?</dt><dd>« Supprimer » : ${drop[0].toLowerCase()}${drop.slice(1)}</dd></div>
+    </dl>
+  <//></div>`;
+
+/**
  * Le coach compte une séance (facturée, ou décomptée du forfait) : écrit, et donne le message à montrer, avec « Annuler ».
  * @param {ReturnType<typeof useToast>} toast @param {Client} client @param {{ date: string, log: SessionLog }} x @returns {() => void}
  */
@@ -90,8 +104,19 @@ function countIt(toast, client, x) {
   const token = store.update(f ? "Séance décomptée" : "Séance facturée", y => billSession(y, { clientId: client.id, date: x.date, logId: x.log.id }, t));
   if (!token) return () => toast("Rien n'a changé.", { tone: "danger" });
   haptic("success");
-  return () => toast(f ? `Séance décomptée du forfait (${f.used + 1} sur ${f.total}).` : `${eur(client.billing.price)} en attente pour cette séance.`, { tone: "ok", undo: () => store.revert(token) });
+  // Ce qui a vraiment été demandé : une séance payée d'avance, ou le jour même, ne l'est pas (RC-10).
+  const ch = f ? null : sessionCharge(clientOf(store.get(), client.id), x.log, x.date), left = ch ? Math.round((ch.amount - ch.cashed) * 100) / 100 : 0;
+  return () => toast(f ? `Séance décomptée du forfait (${f.used + 1} sur ${f.total}).` : ch && ch.cashed > 0 ? `${eur(ch.cashed)} déjà reçus pour cette séance${left ? `, ${eur(left)} en attente` : " : rien de plus n'est demandé"}.`
+    : `${eur(client.billing.price)} en attente pour cette séance.`, { tone: "ok", undo: () => store.revert(token) });
 }
+
+/**
+ * Séances en présentiel pas encore notées, dites avant une pause, la fin du suivi ou une autre formule (RC-08). `onLog` : le
+ * bouton qui les ouvre (absent : la phrase seule).
+ * @param {{ note: ReturnType<typeof import("./money-words.js").unnotedNote>, onLog?: (date: string) => void }} p
+ */
+export const UnnotedFirst = ({ note, onLog }) => note && html`<${Notice} tone="warn" icon="clock" title=${note.title}
+    action=${onLog && html`<${Button} kind="secondary" size="s" icon="check" onClick=${() => { haptic("tap"); onLog(note.date); }}>${note.n > 1 ? "Les noter d'abord" : "La noter d'abord"}<//>`}>${note.text}<//>`;
 
 /** Séances pas comptées montrées d'un coup. */
 const MAX_UNCOUNTED = 4;
@@ -107,6 +132,9 @@ export function Uncounted({ w, client, today }) {
   const hold = useHold(list.map(x => x.log.id).join("|"), { atMount: false });
   if (!list.length) return null;
   const b = client.billing, f = forfaitUsage(b), many = list.length > 1;
+  // Déjà payée d'avance, ou ce jour-là : la compter ne la redemande pas (RC-10). Plusieurs, et un seul paiement : dit une fois.
+  const got = f ? [] : list.map(x => receivedText(client, x.date)), from = receivedFor(client, list[0].date);
+  const once = many && !!got[0] && list.every(x => receivedFor(client, x.date) === from) ? receivedOn(client, list[0].date) : null;
   const no = f ? "Ne pas décompter" : "Offrir";
   /** @param {{ date: string, log: SessionLog }} x */
   const offer = x => {
@@ -117,14 +145,16 @@ export function Uncounted({ w, client, today }) {
   };
   return html`<div class=${`card pad flat stack ca-uncounted${hold.held ? " held" : ""}`} style="--gap:10px" onClickCapture=${hold.swallow}>
     <div class="stack" style="--gap:2px"><span class="strong">${plural(list.length, "séance pas comptée", "séances pas comptées")}</span>
-      <span class="small sub">${f ? `${many ? "Elles ne sont pas décomptées" : "Elle n'est pas décomptée"} du forfait. À toi de voir.` : `${many ? "Elles ne sont pas facturées" : "Elle n'est pas facturée"}. À toi de voir.`}</span></div>
-    ${list.slice(0, MAX_UNCOUNTED).map(x => html`<div key=${x.log.id} class="ca-uncounted-row">
-      <span class="small wrap-any">${uncountedName(x)}</span>
+      <span class="small sub">${f ? `${many ? "Elles ne sont pas décomptées" : "Elle n'est pas décomptée"} du forfait. À toi de voir.` : `${many ? "Elles ne sont pas facturées" : "Elle n'est pas facturée"}. À toi de voir.`}${once ? ` ${firstPaidText(once)}` : ""}</span></div>
+    ${list.slice(0, MAX_UNCOUNTED).map((x, i) => {
+      const yes = f ? "Décompter" : got[i] ? "Compter" : `Facturer ${eur(b.price)}`;
+      return html`<div key=${x.log.id} class="ca-uncounted-row">
+      <span class="small wrap-any">${uncountedName(x)}${got[i] && !once && html`<span class="xs muted ca-got">${got[i]}</span>`}</span>
       <div class="ca-row-acts">
-        <button type="button" class="btn secondary ca-tap" onClick=${() => countIt(toast, client, x)()} aria-label=${`${uncountedName(x)} : ${f ? "décompter du forfait" : `facturer ${eur(b.price)}`}`}>${f ? "Décompter" : `Facturer ${eur(b.price)}`}</button>
+        <button type="button" class="btn secondary ca-tap" onClick=${() => countIt(toast, client, x)()} aria-label=${`${uncountedName(x)} : ${f ? "décompter du forfait" : yes.toLowerCase()}`}>${yes}</button>
         <button type="button" class="btn ghost ca-tap" onClick=${() => offer(x)} aria-label=${`${uncountedName(x)} : ${no.toLowerCase()}`}>${no}</button>
       </div>
-    </div>`)}
+    </div>`; })}
     ${list.length > MAX_UNCOUNTED && html`<span class="xs muted">Et ${list.length - MAX_UNCOUNTED} de plus.</span>`}
   </div>`;
 }

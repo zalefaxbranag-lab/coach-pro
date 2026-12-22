@@ -263,11 +263,11 @@ Coach
 | `propagateTemplate` | `{templateId, clientIds?, programIds?, take?}` | nouvelle version du modèle fusionnée (trois voies) dans le programme en cours **et la copie en attente** (cycle suivant) ; `programIds` : seulement ces copies (l'éditeur d'une copie, la fiche élève) ; `take` : conflits tranchés pour le modèle. Ce que le coach a changé pour l'élève reste, voir « Propagation d'un modèle » ; une copie que la fusion ne change pas n'est pas réécrite (avec des conflits gardés : nouvelle base sans bruit, même version, aucun message) ; message par copie changée, qui compte ses vrais changements (« Programme mis à jour par Léa : 2 changements (…). Effet à ta prochaine séance. » ; copie en attente : « Ton prochain programme (« Haut / Bas », dès le 28 déc.) a été modifié. ») |
 | `updateProgram` | `{program}` | enregistre (réparé) un programme ou un modèle, `version + 1`. Message à l'élève : programme en cours → « Ton programme a été modifié par Léa : … » ; copie en attente → « Ton prochain programme (« X », dès le 27 déc.) a été modifié. » ; ancien programme → aucun message |
 | `markPaid` / `addPayment` | `{clientId, paymentId, paidOn?, method?}` / `{clientId, amount, date?, label?, status?, kind?, of?, id?}` | paiements marqués à la main (`kind`, `of` : ce qu'il règle, voir « Argent ») |
-| `takePayment` | `{clientId, key, amount, paidOn?, method?, rest?, spill?}` | encaisse ce qui est dû (`key` de `dueItems`) : ce qui manque reste dû (sauf `rest: false`), le surplus paie la suite avec `spill` |
-| `editPayment` / `removePayment` | `{clientId, paymentId, amount?, date?, status?, paidOn?, method?, label?, rest?}` / `{clientId, paymentId}` | corrige, supprime un paiement ; déplacé, il règle toujours la même échéance |
+| `takePayment` | `{clientId, key, amount, paidOn?, method?, rest?, spill?}` | encaisse ce qui est dû (`key` de `dueItems` ; `avance` : la prochaine séance, à la séance) : ce qui manque reste dû (sauf `rest: false`), le surplus paie la suite avec `spill` |
+| `editPayment` / `removePayment` | `{clientId, paymentId, amount?, date?, status?, paidOn?, method?, label?, rest?}` / `{clientId, paymentId}` | corrige, supprime un paiement ; déplacé, il règle toujours la même échéance ; montant corrigé : son reste suit (`correctionOf`) ; supprimé : la dette suit `removalOf` |
 | `setBilling` | `{clientId, formula?, price?, sessionsTotal?, sessionsUsed?, start?, nextDue?}` | formule |
 | `renewForfait` | `{clientId, sessionsTotal?, price?, over?:'deduire'\|'facturer'\|'offrir', sessionsUsed?, carry?, payment?, paidOn?}` | nouveau forfait ; ses séances au-delà : déduites (défaut), facturées ou offertes, comme `renewPlan` |
-| `billOver` | `{clientId}` | facture à part les séances au-delà du forfait (autre formule, fin du suivi) |
+| `billOver` | `{clientId, offer?}` | facture à part les séances au-delà du forfait (autre formule, fin du suivi) ; `offer: true` : le coach les offre, elles ne sont plus dues |
 | `billSession` / `offerSession` | `{clientId, date, logId}` / `{clientId, logId}` | séance que rien n'a comptée : le coach la compte, ou l'offre |
 | `addNote` / `removeNote` | `{clientId, text, id?}` / `{clientId, noteId}` | notes privées (jamais visibles par l'élève) |
 | `setClientStatus` | `{clientId, status:'actif'\|'en_pause'\|'termine', until?}` | statut ; pause : le programme et le cycle suivant attendent (§7) |
@@ -602,6 +602,9 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
   décompter ; `ref: { kind: "absence", date, sessionId, sessionName }`. La carte Décrochage ignore ces jours.
 - Durée : 7 jours **de travail du coach**. Le délai ne court pas tant qu'il n'a rien noté pour personne depuis cette séance (35 jours au plus) :
   au retour de vacances, toutes les séances de la période sont là, et une première séance notée ne les efface pas.
+- **Pause, fin du suivi, nouveau programme (RC-08)** : les séances d'avant attendent toujours leur réponse, avec les mêmes gestes
+  (`E.unnotedOpen(w, c, now)`) ; les jours de pause, ou d'après la fin, ne comptent pas dans les 7 jours. Les feuilles « Mettre en pause », « Terminer le suivi » et « Formule et
+  tarif » les disent avant ; `E.todayUnnoted(w, c, now)` : celle d'aujourd'hui, prévue et pas notée (demain, elle ne serait plus proposée).
 - Deux élèves, ou trois séances : **une seule carte** (`c-act-abs-groupe-<hash>`, sans état à elle), « 6 séances en présentiel pas notées »,
   `ref: { kind: "absences", cardIds, clientIds, items: [{ id, clientId, date }], from, to }` ; actions `pas_la` (« Je n'étais pas là »), `une_par_une`,
   `plus_tard`. Le geste principal est « Je n'étais pas là » si le coach n'a rien noté depuis la première, sinon « Une par une ».
@@ -730,7 +733,7 @@ programme et fuseau d'alors), puis son seul journal est greffé à sa date, term
   views/shared/world-sync.js). `client.tzBefore: { tz, to }[]` garde les fuseaux d'avant, lus par `E.tzAt(client, instant)`. Vers
   l'ouest, il attend que l'heure locale ait rejoint la journée déjà commencée.
 
-### Argent (`payments.js`, `charges.js`, `forfait.js`)
+### Argent (`payments.js`, `charges.js`, `forfait.js`, `solde.js`)
 Jamais un montant demandé deux fois, jamais un montant dû qui disparaît sans que le coach l'ait décidé.
 - **Ce qu'un paiement règle** : `E.payFor(c, p)` → `{ kind, of }` (`Payment.kind` : `abonnement`, `forfait`, `seance`, `absence`, `au_dela`,
   `autre` ; `of` : l'échéance d'origine, ou le jour de la séance). Le coach peut repousser `date` : il règle toujours la même chose. Paiements
@@ -738,14 +741,32 @@ Jamais un montant demandé deux fois, jamais un montant dû qui disparaît sans 
 - **Échéances** : `E.dueCovered(c, jour)`, `duePaid`, `dueLeft` : couverte par SON paiement, jamais par un autre du même jour. Payée d'avance puis
   suspendue par une pause : elle vaut pour la première demandée ensuite (`E.nextAskedDue` le dit), et ce qui en restait dû (`owing`)
   est demandé avec elle. Échéance déplacée, ou invité arrivé plus tard : les mois payés d'avance suivent (`shiftDues`).
-- **Ce qui est à payer** : `E.dueItems(c, today)` (en attente, séances au-delà du forfait, prochaine échéance) et `E.payPlan(c, { key, amount, spill },
+- **Ce qui est à payer** : `E.dueItems(c, today)` (en attente, séances au-delà du forfait, prochaine échéance ou séance) et `E.payPlan(c, { key, amount, spill },
   today)` : la répartition d'un montant, écrite dans la feuille, puis suivie par `takePayment`. Le reste d'un paiement incomplet est un paiement
-  « … (reste) » (`restOf`), même échéance : Activité, fiche, file, relance et export le comptent comme les autres.
+  « … (reste) » (`restOf`), même échéance : Activité, fiche, file, relance et export le comptent comme les autres. L'attendu d'Activité compte
+  aussi les séances au-delà d'un forfait, au même montant (RC-11).
+- **Corriger, supprimer** : la feuille écrit ce que devient la dette, la commande fait la même chose. `E.correctionOf(c, p, centimes)` (RC-01) : le
+  tout ne change pas, le reste suit (100 € sur 130 € corrigés à 130 €, les 30 € ne sont plus demandés ; à 80 €, il en reste 50) ; `rest: false` :
+  soldé. `E.removalOf(c, p)` (RC-02) → `{ fate, lost, rest, count, due, on }` : `perdu` (la dette partirait avec le paiement : la feuille propose
+  « Pas encore payé » d'abord), `au_dela` (ses séances au-delà du forfait redeviennent dues, `Payment.over`), `plus_tard` (payé d'avance :
+  l'échéance `on`, ou la prochaine séance, sera demandée), `rien`.
+- **À la séance, l'argent déjà reçu (RC-10)** : `E.receivedFor(c, date)`, dit par `E.receivedOn(c, date)` → `{ sum, how, left }`. La prochaine séance
+  comptée (ou l'absence facturée), quel que soit son jour, prend une « Séance d'avance » (`ahead`, `E.aheadSessions(c)`) et n'est pas redemandée ;
+  retirée, elle la rend. Pareil pour un paiement du jour même noté sans dire pour quoi (« Paiement du 22 déc. »), et pour l'argent d'une séance payée
+  puis retirée (`kept`, `E.keptDays(c)`) : pour ce jour-là s'il est noté de nouveau, sinon pour la séance suivante (notée au mauvais jour).
+- **Ce qui manque** (`owing`, RC-03) : payée en partie, puis retirée ou remise dans la file, la séance n'est plus due ; notée, seul ce manque est
+  demandé. `E.onHold(p)` : payé, et rien d'autre n'est demandé pour l'instant.
+- **Payé, pas encore fait (RC-09)** : `E.prepaidOf(c, now)` (mois d'avance, séances d'avance, séances restantes du forfait) et sa phrase
+  `E.prepaidText(p)`, dite avant de terminer ou de changer de formule, et sur la carte d'un élève qui arrête. `E.strandedOf` : ce que plus rien ne
+  fera ; la fiche le garde écrit. L'app ne rembourse rien : elle le dit.
+- **Rappel d'argent (RC-07)** : `E.careFirst(w, c, now)` → la phrase à montrer tant qu'un signe grave n'est pas vu (`alertUnseen`, la règle de la
+  file), « » sinon. À lire partout où un rappel peut partir ; `resolveCard(…, "relancer")` et `sendRemind` ne font rien dans ce cas.
 - **Séances** : `countSession(w, clientId, date, logId, now, { force })` compte une séance une seule fois. Terminée par l'élève, elle compte toute
   seule à distance, et avec le coach les jours prévus avec lui (`E.countsAlone`) ; arrêtée en route, jamais : `E.uncountedSessions(w, c, today)` la
   montre au coach.
 - **Retirer une séance** : `E.sessionCharge(c, log, date)` dit ce qu'elle a coûté, `E.releaseSession(w, clientId, logId)` le rend (une séance au
-  forfait, ou son paiement en attente et son reste) ; à appeler avant de retirer le journal. Un paiement encaissé n'est jamais effacé.
+  forfait, ou son paiement en attente et son reste) ; à appeler avant de retirer le journal. Un paiement encaissé n'est jamais effacé : il
+  vaut pour la prochaine séance.
 - `E.renewPlan(billing, { total, carry, over, used })` : le renouvellement calculé, avant de valider.
 - `syncBilling` remet au propre (`tidyMoney`) : une séance qui n'existe plus rend ce qu'elle avait coûté ; une absence facturée deux fois dans un ancien
   monde ne l'est plus qu'une.

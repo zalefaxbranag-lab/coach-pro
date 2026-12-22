@@ -6,7 +6,7 @@ import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtTime, fmtDM, dayKey } from "../../lib/dates.js";
-import { clientOf, resolveCard, draftFor, todayFor, programFor, coachTzOf, cardDone, tomorrow4h } from "../../engine/index.js";
+import { clientOf, resolveCard, draftFor, todayFor, programFor, coachTzOf, cardDone, tomorrow4h, absenceCharge } from "../../engine/index.js";
 import { alternativesFor } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Avatar, Badge, Status, Notice, Empty } from "../../ui/components.js";
@@ -20,6 +20,7 @@ import { ReplySheet } from "./queue-reply.js";
 import { LogSessionSheet } from "./client-today.js";
 import { RenewSheet, PaySheet } from "./client-admin.js";
 import { RemindSheet, targetOfCard } from "./activity-remind.js";
+import { keptText } from "./money-words.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -123,7 +124,9 @@ export function useCardActions({ w, now, base, onSplit }) {
     // « Marquer payé » : le jour de l'encaissement et le mode de règlement d'abord (aujourd'hui par défaut).
     if (a.id === "paye" && card.ref && card.ref.paymentId) { setPaying(card); return; }
     if (a.id === "plus_tard") { setLater(card); return; }
-    leaveThen(card, () => { resolveNow(card, a.id); });
+    // « Pas eu lieu », séance déjà payée : l'argent reste noté, et c'est dit (RC-02).
+    const got = a.id === "pas_la" && card.ref && card.ref.kind === "absence" ? absenceCharge(clientOf(w, card.clientId), card.ref.date) : null;
+    leaveThen(card, () => { resolveNow(card, a.id, undefined, got && got.cashed > 0 ? `Noté : pas de séance ce jour-là. ${keptText(/** @type {any} */ (clientOf(w, card.clientId)), got.cashed, 0, "depuis sa fiche")}` : undefined); });
   };
   /** @param {Card} card @param {number} until */
   const snooze = (card, until) => {
@@ -144,7 +147,7 @@ export function useCardActions({ w, now, base, onSplit }) {
       onPick=${(/** @type {{itemId: string, toExerciseId: string}} */ p) => { const c = swap; setSwap(null); leaveThen(c, () => { resolveNow(c, "remplacer", p); }); }} />`}
     ${logFor && html`<${LogSessionSheet} w=${w} clientId=${logFor.card.clientId} date=${logFor.date} now=${now} onClose=${() => setLogFor(null)}
       onDone=${() => setLogFor(null)} />`}
-    ${renewing && html`<${RenewSheet} key=${renewing.id} client=${renewing} now=${now} onClose=${() => setRenew(null)} />`}
+    ${renewing && html`<${RenewSheet} key=${renewing.id} w=${w} client=${renewing} now=${now} onClose=${() => setRenew(null)} />`}
     ${paying && payClient && payment && html`<${PaySheet} key=${paying.id} w=${w} client=${payClient} payment=${payment} mode="encaisser" now=${now}
       onClose=${() => setPaying(null)} andThen=${(/** @type {World} */ x, /** @type {number} */ t) => cardDone(x, { cardId: paying.ref.cardIds ? paying.ref.cardIds[0] : paying.id, how: "paye" }, t)} />`}
     ${remind && html`<${RemindSheet} target=${remind} onClose=${() => setRemind(null)} />`}

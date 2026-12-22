@@ -175,6 +175,7 @@ export function actionToast(card, actionId, first, decs) {
     case "reprendre": return `Suivi ${deNom(first)} repris : son programme et les rappels repartent.`;
     case "decompter": {
       const act = (Array.isArray(card.actions) ? card.actions : []).find(x => x && x.id === "decompter");
+      if (act && /^compter/i.test(act.label)) return `Séance ${deNom(first)} comptée : elle était déjà payée, rien de plus n'est demandé.`;
       return act && /^factur/i.test(act.label) ? `Séance ${deNom(first)} facturée : le paiement est dans son activité.` : endDot(`Séance décomptée du forfait ${deNom(first)}`);
     }
     default: return "C'est fait.";

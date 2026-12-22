@@ -86,6 +86,14 @@ export { takePayment, billOver, billSession, offerSession, absenceOfCard } from 
 export { payFor, dueCovered, duePaid, paidAhead, dueLeft, dueOnArrival, dueDayOf, lastDue, cents, paymentsOf, moisOf } from "./payments.js";
 export { dueItems, payPlan, absenceCharge, sessionCharge, countsAlone, uncountedSessions, countSession, releaseSession, releaseAbsence } from "./charges.js";
 export { forfaitBought, forfaitUnit, renewPlan } from "./forfait.js";
+// Corriger ou supprimer un paiement : ce que devient la dette, dit avant de valider (RC-01, RC-02) ; à la séance, l'argent déjà
+// reçu (RC-10) ; ce que le coach doit encore à l'élève (RC-09).
+export { correctionOf, onHold, aheadSessions, keptDays } from "./payments.js";
+export { removalOf, receivedFor, receivedOn } from "./charges.js";
+export { prepaidOf, strandedOf, prepaidText, careFirst } from "./solde.js";
+export { alertUnseen } from "./subjects.js";
+// Séances en présentiel pas encore notées, avant une pause, la fin du suivi ou une autre formule (RC-08).
+export { unnotedOpen, todayUnnoted } from "./presence.js";
 // Noter ou corriger après coup, sept jours en arrière (VE-12) ; séance oubliée ouverte ; fuseau du téléphone de l'élève.
 export { BACK_DAYS, backDays, backFrom, pastSessions, pastPlan, logPastSession, fixableLog, fixPastSet, addPastSet, dropPastSession, setPastWeight, logPastMeal, dropPastMeal, setPastHabit, setPastForm, reportPastPain, missedDays } from "./hier.js";
 export { settle, closeForgotten, FORGOTTEN_DAYS } from "./settle.js";

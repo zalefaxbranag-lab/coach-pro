@@ -27,7 +27,7 @@ import { recordsOfDay, recordsWord, recordsSentence, recordsList } from "./recor
 import { alertTitle, alertWhat, alertWhy, clearanceWait, stillTitle } from "./alerts.js";
 import { HEALTH_SHORT, flaggedAnswers, needsClearance } from "../domain/health.js";
 import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
-import { absenceCharge } from "./charges.js";
+import { absenceCharge, receivedOn } from "./charges.js";
 import { fmtShort } from "../lib/dates.js";
 import { shownName } from "./names.js";
 import { gestureWords, hiddenAs } from "./follow.js";
@@ -35,6 +35,7 @@ import { silenceOf, silenceTitle, silenceWhy } from "./silence.js";
 import { painsOf, painTitle, painOver } from "./pains.js";
 import { alertsToSee, alertCardId, alertCovers, alertUnseen, healthOf, clearanceOf, lossOf, latePaymentsOf, owedTogether, spentForfaitOf } from "./subjects.js";
 import { unnotedOf, coachNotedSince } from "./presence.js";
+import { prepaidOf, prepaidText } from "./solde.js";
 import { todayFor, careZonesOf } from "./session.js";
 
 export { proposalExpired } from "./state.js";
@@ -176,7 +177,7 @@ function cardsFor(world, c, now, msgsBy) {
     const pays = b ? arr(b.payments).filter(p => p && p.status !== "paye").length : 0;
     const more = (forfaitUsage(b) || { over: 0 }).over; // séances au-delà du forfait : dues, même après son départ
     out.push(card(c, "activite", `c-act-left-${c.id}-${c.endedAt}`, `${first} a arrêté son suivi`,
-      `Arrêté ${whenTxt(c.endedAt, now, tz)}, depuis son app. Son historique reste dans sa fiche.${b && b.formula === "mensuel" && b.price > 0 ? " Pense à arrêter son abonnement." : ""}${pays ? ` ${pays > 1 ? `${pays} paiements` : "Un paiement"} encore en attente.` : ""}${more ? ` ${plural(more, "séance")} au-delà du forfait, encore ${more > 1 ? "dues" : "due"}.` : ""}`,
+      `Arrêté ${whenTxt(c.endedAt, now, tz)}, depuis son app. Son historique reste dans sa fiche.${b && b.formula === "mensuel" && b.price > 0 ? " Pense à arrêter son abonnement." : ""}${pays ? ` ${pays > 1 ? `${pays} paiements` : "Un paiement"} encore en attente.` : ""}${more ? ` ${plural(more, "séance")} au-delà du forfait, encore ${more > 1 ? "dues" : "due"}.` : ""} ${prepaidText(prepaidOf(c, now))}`.trim(),
       cap(c.endedAt), [{ id: "vu", label: "Vu", primary: true }, { id: "ouvrir", label: "Ouvrir la fiche" }], { kind: "depart", endedAt: c.endedAt }));
   }
   // ---------- 1. Sécurité : alerte signalée par l'élève (K1), quel que soit le consentement « forme », en tête de file,
@@ -198,6 +199,7 @@ function cardsFor(world, c, now, msgsBy) {
   // Douleur forte : la même règle, même si le suivi vient de s'arrêter ou de se mettre en pause.
   const pains = painsOf(world, c, now);
   for (const p of pains) if (active || (p.note.severe && !p.follow.gestures.length)) out.push(painCard(world, c, now, p));
+  if (!active) unnoted(); // séance d'avant la pause ou la fin du suivi : elle attend toujours le coach (RC-08)
   if (!active || awaitingInvite(c, days)) return out;
   const program = programFor(world, c.id);
   // ---------- 7. Activité : l'élève vient d'ouvrir son invitation (K11), pendant 3 jours
@@ -226,12 +228,16 @@ function cardsFor(world, c, now, msgsBy) {
   }
   // ---------- 7. Activité : séance en présentiel que personne n'a notée (K8). L'app ne sait pas si l'élève est venu, ni
   // si le coach était là : elle ne l'affirme pas (presence.js). Rien n'est décalé ni décompté, le coach décide.
-  for (const u of unnotedOf(world, c, now)) {
+  function unnoted() { for (const u of unnotedOf(world, c, now)) {
     if (u.cancelled && !isNum((world.cards && world.cards[u.id] || {}).done)) continue;
     // Déjà comptée (paiement encaissé, puis carte remise dans la file) : on le dit, et rien ne se compte deux fois (C01).
-    const ch = absenceCharge(c, u.date);
-    const already = !ch ? "" : ch.by !== "paiement" ? "Déjà décomptée du forfait. " : `Déjà ${!ch.paid ? "facturée" : ch.payments.some(p => p.status !== "paye") ? "payée en partie" : "payée"} (${eur(ch.amount)}). `;
-    const charge = ch ? "" : b && b.formula === "forfait" ? "Décompter du forfait" : b && b.formula === "seance" && b.price > 0 ? "Facturer la séance" : "";
+    // Payée en partie : ce qui manque se facture encore (RC-03). Payée d'avance, ou ce jour-là : la compter ne demande que ce qui
+    // manque (RC-10).
+    const ch = absenceCharge(c, u.date), paid = ch ? null : receivedOn(c, u.date);
+    const miss = ch ? (ch.payments.some(p => p.kept) ? ch.left : 0) : paid ? paid.left : 0;
+    const already = paid ? `${eur(paid.sum)} ${paid.how}${miss ? `, il en manque ${eur(miss)}` : ""}. ` : !ch ? "" : ch.by !== "paiement" ? "Déjà décomptée du forfait. "
+      : ch.paid && ch.left > 0 ? `${eur(ch.cashed)} déjà payés, il en manque ${eur(ch.left)}. ` : `Déjà ${ch.paid ? "payée" : "facturée"} (${eur(ch.amount)}). `;
+    const charge = miss ? `Facturer les ${eur(miss)}` : ch ? "" : b && b.formula === "forfait" ? "Décompter du forfait" : paid ? "Compter la séance" : b && b.formula === "seance" && b.price > 0 ? "Facturer la séance" : "";
     // Le même compte que la carte forfait, Activité et la fiche (forfait.js), absences déjà décomptées comprises.
     const fu = forfaitUsage(b);
     const rest = fu ? fu.total - fu.used : null;
@@ -242,7 +248,8 @@ function cardsFor(world, c, now, msgsBy) {
       cap(at(shift(u.date, 1), 8, 0, tz)),
       [{ id: "noter", label: UNNOTED.noter, primary: true }, ...(charge ? [{ id: "decompter", label: charge }] : []), { id: "pas_la", label: UNNOTED.pas_la }, ...(charge ? [] : [{ id: "vu", label: "Vu" }])],
       { kind: "absence", date: u.date, sessionId: u.sessionId, sessionName: u.name }));
-  }
+  } }
+  unnoted();
   // ---------- 1. Sécurité
   const asked = healthOf(world, c, now);
   if (asked) {

@@ -13,19 +13,25 @@
  *   `sessionCharge` dit avant ce qui sera rendu. Un paiement déjà encaissé n'est jamais effacé.
  * - `chargeAbsence` / `releaseAbsence` : une absence compte une fois par date, même remise dans la file, même après un
  *   renouvellement ; « Remettre » la rend (un paiement déjà encaissé reste noté). Une séance notée ce jour-là prend sa place.
+ * - Payée, puis retirée ou remise : l'argent reste, et vaut pour ce jour-là s'il est noté de nouveau, sinon pour la séance suivante
+ *   (`holdDay`). Payée en partie : ce qui manquait n'est plus demandé, mais il l'est avec elle (RC-03).
+ * - `receivedFor` : à la séance, l'argent déjà reçu (d'avance, le jour même, ou d'une séance retirée) règle la séance : jamais
+ *   redemandé (RC-10).
  * - `tidyMoney` : à chaque synchronisation, une séance qui n'existe plus rend ce qu'elle avait coûté.
  *
  * Ce qui est à payer (C05, paiement partiel) :
- * - `dueItems` : les paiements en attente, les séances au-delà du forfait, puis les échéances qui viennent (payables d'avance) ;
- * - `payPlan` : comment se répartit un montant reçu. La feuille écrit ce plan avant de valider, `takePayment` le suit.
+ * - `dueItems` : les paiements en attente, les séances au-delà du forfait, puis ce qui vient (échéances, prochaines séances),
+ *   payable d'avance ;
+ * - `payPlan` : comment se répartit un montant reçu. La feuille écrit ce plan avant de valider, `takePayment` le suit ;
+ * - `removalOf` : ce que devient ce que réglait un paiement qu'on supprime (RC-02). La feuille l'écrit, `billingWithout` le fait.
  */
 import { setClient } from "../lib/store.js";
 import { plural } from "../lib/format.js";
 import { fmtDM } from "../lib/dates.js";
 import { moveAt, scheduleAt } from "./agenda.js";
-import { dueSuspended, settledAhead } from "./pause.js";
+import { dueSuspended, settledAhead, nextAskedDue } from "./pause.js";
 import { forfaitCounted, forfaitUsage, forfaitUnit } from "./forfait.js";
-import { cents, paymentsOf, payFor, dueCovered, dueDayOf, nextDueAfter, deMoisOf, restLabel } from "./payments.js";
+import { cents, paymentsOf, payFor, dueCovered, dueDayOf, nextDueAfter, deMoisOf, restLabel, restPayment, withRests, onDueDay, aheadSessions, keptDays, AHEAD_LABEL } from "./payments.js";
 import { clientOf, daysOf, programOn, ficheAt, isKey, isNum, inPersonOn, logsOf, setsOf, countsForAgenda, logDays, wdn, dn, gap, shift } from "./util.js";
 import { arr, newId } from "./ops.js";
 
@@ -46,19 +52,60 @@ const UNCOUNTED_DAYS = 30;
 /* ================= Écrire ================= */
 
 /**
- * Ajoute un paiement (identifiant libre à partir de `p.id`). @param {World} w @param {string} clientId
+ * Ajoute un paiement (identifiant libre à partir de `p.id` : jamais celui d'un paiement supprimé dont un reste existe encore, ce
+ * reste passerait pour le sien). @param {World} w @param {string} clientId
  * @param {Omit<Payment, "id"> & { id?: string }} p @param {number} now @returns {World}
  */
 export function pushPayment(w, clientId, p, now) {
   return setClient(w, clientId, x => {
     const pays = x.billing ? arr(x.billing.payments) : [];
-    const id = newId(p.id, "pay", clientId, now, k => pays.some(q => q && q.id === k));
+    const id = newId(p.id, "pay", clientId, now, k => pays.some(q => q && (q.id === k || q.restOf === k)));
     const b = x.billing || { formula: /** @type {const} */ ("mensuel"), price: 0, start: p.date, payments: [] };
     return { ...x, billing: { ...b, payments: [...pays, /** @type {Payment} */ ({ ...p, id })] } };
   });
 }
 /** Change la liste des paiements d'un élève. @param {World} w @param {string} clientId @param {(list: Payment[]) => Payment[]} fn */
 const mapPayments = (w, clientId, fn) => setClient(w, clientId, x => ({ ...x, billing: { ...x.billing, payments: fn(arr(x.billing.payments)) } }));
+/** Encaissé, et encore à payer (en attente, ou gardé pour plus tard), en €. @param {Payment[]} pays */
+function shares(pays) {
+  let cashed = 0, left = 0;
+  for (const p of pays) { if (p.status === "paye") { cashed += cents(p.amount); left += cents(p.owing); } else left += cents(p.amount); }
+  return { cashed: cashed / 100, left: left / 100 };
+}
+/**
+ * Ce qui manquait sur ces paiements, gardé pour plus tard (`owing`), est demandé maintenant : un reste « en attente ».
+ * @param {World} w @param {string} clientId @param {string[]} ids @param {number} now @returns {World}
+ */
+function askOwing(w, clientId, ids, now) {
+  /** @type {{ p: Payment, left: number }[]} */
+  const due = [];
+  let n = mapPayments(w, clientId, list => list.map(p => {
+    if (!p || !ids.includes(p.id) || (p.owing === undefined && !p.kept)) return p;
+    const { owing, kept, ...q } = p;
+    if (cents(owing) > 0) due.push({ p: q, left: cents(owing) });
+    return q;
+  }));
+  for (const { p, left } of due) n = pushPayment(n, clientId, restPayment(clientOf(n, clientId), p, left), now);
+  return n;
+}
+/**
+ * Plus rien n'est compté ce jour-là (séance retirée, absence remise dans la file) : ce qui était en attente s'en va, ce qui est
+ * encaissé reste. Une séance payée d'avance le redevient ; sinon cet argent est gardé (`kept`) : pour ce jour-là s'il est noté de
+ * nouveau, sinon pour la séance suivante (`receivedFor`). Ce qui manquait reste écrit avec lui (`owing`) : la séance notée, seul ce
+ * manque est demandé (RC-03).
+ * @param {World} w @param {Client} c @param {Payment[]} pays @param {string} date @returns {World}
+ */
+function holdDay(w, c, pays, date) {
+  const mine = new Set(pays.map(p => p.id)), paid = pays.filter(p => p.status === "paye"), left = pays.reduce((n, p) => n + (p.status === "paye" ? 0 : cents(p.amount)), 0);
+  if (!left && pays.length === paid.length && paid.every(p => p.kept)) return w;
+  const first = paid.find(p => !p.restOf) || paid[0], ahead = new Set(paid.filter(p => p.ahead).flatMap(p => withRests(pays, p.id)).map(p => p.id));
+  return mapPayments(w, c.id, list => list.filter(p => !(p && mine.has(p.id) && p.status !== "paye")).map(p => {
+    if (!p || !mine.has(p.id)) return p;
+    const { logId, of, owing, kept, ...same } = p, miss = cents(owing) + (p.id === first.id ? left : 0), more = miss > 0 ? { owing: miss / 100 } : {};
+    if (ahead.has(p.id)) return { ...same, kind: /** @type {const} */ ("seance"), date: p.paidOn || p.date, label: p.restOf ? restLabel(AHEAD_LABEL) : AHEAD_LABEL, ...more };
+    return { ...same, kind: /** @type {const} */ ("absence"), of: date, kept: true, ...more };
+  }));
+}
 
 /**
  * Facturation avec son compte de forfait changé par `fn`, remis au propre au passage (chaque absence une seule fois).
@@ -115,16 +162,17 @@ export function forfaitUses(w, c, free = 0) {
 
 /**
  * Ce qu'une absence du jour `date` a déjà coûté, ou null (rien) : `forfait` (décomptée du forfait en cours), `avant`
- * (décomptée d'un forfait renouvelé depuis), `paiement` (facturée : `payments`, `paid` s'il en est encaissé, `amount` en €).
+ * (décomptée d'un forfait renouvelé depuis), `paiement` (facturée, ou de l'argent gardé pour ce jour-là : `payments`, `paid`
+ * s'il en est encaissé, `amount` : le tout, `cashed` : encaissé, `left` : ce qui en resterait à payer, en €).
  * @param {Client|null|undefined} c @param {string} date
- * @returns {{ by: 'forfait'|'avant'|'paiement', paid: boolean, amount: number, payments: Payment[] }|null}
+ * @returns {{ by: 'forfait'|'avant'|'paiement', paid: boolean, amount: number, cashed: number, left: number, payments: Payment[] }|null}
  */
 export function absenceCharge(c, date) {
   const b = c && c.billing;
   if (!b || !isKey(date)) return null;
   const pays = paymentsOf(c).filter(p => { const f = payFor(c, p); return f.kind === "absence" && f.of === date; });
-  if (pays.length) return { by: "paiement", paid: pays.some(p => p.status === "paye"), amount: pays.reduce((n, p) => n + cents(p.amount), 0) / 100, payments: pays };
-  const none = { paid: false, amount: 0, payments: [] };
+  if (pays.length) return { by: "paiement", paid: pays.some(p => p.status === "paye"), amount: pays.reduce((n, p) => n + cents(p.amount), 0) / 100, ...shares(pays), payments: pays };
+  const none = { paid: false, amount: 0, cashed: 0, left: 0, payments: [] };
   if (arr(b.absences).includes(date)) return { by: "forfait", ...none };
   if (arr(b.absencesBefore).includes(date)) return { by: "avant", ...none };
   return null;
@@ -132,30 +180,40 @@ export function absenceCharge(c, date) {
 
 /**
  * Compte l'absence du jour `date`, une seule fois : une séance de moins au forfait (le jour est gardé, pour dire « dont 1
- * absence »), ou un paiement « en attente » à la séance. Déjà comptée, ou rien à compter : même monde.
+ * absence »), ou un paiement « en attente » à la séance ; déjà payée d'avance, rien n'est demandé. De l'argent gardé pour ce
+ * jour-là la règle : seulement ce qui en manquait est demandé. Déjà comptée, ou rien à compter : même monde.
  * @param {World} w @param {string} clientId @param {string} date @param {number} now @returns {World}
  */
 export function chargeAbsence(w, clientId, date, now) {
-  const c = clientOf(w, clientId), b = c && c.billing;
-  if (!c || !b || !isKey(date) || absenceCharge(c, date)) return w;
+  const c = clientOf(w, clientId), b = c && c.billing, ch = absenceCharge(c, date);
+  if (!c || !b || !isKey(date)) return w;
+  if (ch) return ch.payments.some(p => p.kept && cents(p.owing) > 0) ? askOwing(w, c.id, ch.payments.map(p => p.id), now) : w;
   if (b.formula === "forfait") return setClient(w, c.id, x => ({ ...x, billing: withCount(x.billing, n => { n.used += 1; n.absences.push(date); }) }));
   if (b.formula !== "seance" || !(cents(b.price) > 0)) return w;
+  const got = receivedFor(c, date);
+  if (got) return settleWith(w, c, got, date, null, now);
   return pushPayment(w, c.id, { id: `pay_abs_${c.id}_${date}`, date, amount: b.price, status: "en_attente", label: `Séance du ${fmtDM(date)} (absence)`, kind: "absence", of: date }, now);
+}
+
+/**
+ * « Vu » sur une absence dont l'argent est déjà reçu en entier : il la règle, et ne vaut plus pour la séance suivante. Sinon : même
+ * monde. @param {World} w @param {string} clientId @param {string} date @param {number} now @returns {World}
+ */
+export function settleAbsence(w, clientId, date, now) {
+  const c = clientOf(w, clientId), ch = absenceCharge(c, date);
+  return c && ch && !ch.left && ch.payments.some(p => p.kept) ? askOwing(w, c.id, ch.payments.map(p => p.id), now) : w;
 }
 
 /**
  * Rend ce que l'absence du jour `date` avait coûté (« Remettre » la carte dans la file) : la séance revient au forfait
  * (une séance de plus dans le forfait en cours si l'ancien a été renouvelé entre-temps), le paiement en attente est retiré.
- * Un paiement déjà encaissé reste noté : c'est au coach de le rendre. Rien de compté : même monde.
- * @param {World} w @param {string} clientId @param {string} date @returns {World}
+ * Un paiement déjà encaissé reste noté, gardé pour ce jour-là (`holdDay`) : c'est au coach de le rendre. Rien de compté : même
+ * monde. @param {World} w @param {string} clientId @param {string} date @returns {World}
  */
 export function releaseAbsence(w, clientId, date) {
   const c = clientOf(w, clientId), ch = absenceCharge(c, date);
   if (!c || !ch) return w;
-  if (ch.by === "paiement") {
-    const drop = new Set(ch.payments.filter(p => p.status !== "paye").map(p => p.id));
-    return drop.size ? mapPayments(w, c.id, list => list.filter(p => !(p && drop.has(p.id)))) : w;
-  }
+  if (ch.by === "paiement") return holdDay(w, c, ch.payments, date);
   return setClient(w, c.id, x => ({ ...x, billing: withCount(x.billing, n => {
     if (ch.by === "forfait") { n.used -= 1; n.absences = n.absences.filter(d => d !== date); return; }
     n.before = n.before.filter(d => d !== date);
@@ -204,7 +262,8 @@ export function sessionCharge(c, log, date) {
  * Elle n'efface JAMAIS un paiement déjà encaissé, même en partie : cet argent a été reçu, il reste dans les revenus et dans
  * l'export ; c'est au coach de le rembourser ou de le supprimer lui-même depuis la fiche. Rien de compté : même monde. Séance
  * retirée (pas seulement rouverte) : cet argent vaut pour ce jour-là, comme une absence déjà payée ; renotée, ou facturée en
- * absence, la séance de ce jour n'est pas redemandée (`absenceCharge`).
+ * absence, la séance de ce jour n'est pas redemandée (`absenceCharge`), sauf ce qui en manquait (`holdDay`, RC-03). Payée
+ * d'avance, elle vaut de nouveau pour la prochaine séance.
  * L'absence que la séance avait remplacée n'est pas recomptée : la carte revient dans la file, le coach choisit.
  * @param {World} w @param {string} clientId @param {string} logId @returns {World}
  */
@@ -216,13 +275,13 @@ export function releaseSession(w, clientId, logId) {
   const ch = sessionCharge(c, f ? f.log : /** @type {any} */ ({ id: logId }), f ? f.date : "");
   if (!ch) return w;
   if (ch.by === "paiement") {
-    const own = new Map(ch.payments.map(p => [p.id, p.status === "paye"])), open = !!f && f.log.status === "en_cours";
-    if (open && ![...own.values()].includes(false)) return w;
-    return mapPayments(w, c.id, list => list.filter(p => !(p && own.get(p.id) === false)).map(p => {
-      if (!p || !own.has(p.id) || open) return p;
-      const { logId: gone, ...same } = p;
-      return { ...same, kind: /** @type {const} */ ("absence"), of: f ? f.date : payFor(c, p).of || p.date };
-    }));
+    if (!f || f.log.status !== "en_cours") return holdDay(w, c, ch.payments, f ? f.date : payFor(c, ch.payments[0]).of || ch.payments[0].date);
+    // Rouverte : ce qui est en attente s'en va (rien n'est demandé tant qu'elle n'est pas finie) ; ce qui manquait à un paiement
+    // partiel sera redemandé à la fin (`countSession`).
+    const drop = new Set(ch.payments.filter(p => p.status !== "paye").map(p => p.id)), kept = ch.payments.find(p => !drop.has(p.id) && !p.restOf) || ch.payments.find(p => !drop.has(p.id));
+    if (!drop.size) return w;
+    const left = ch.payments.reduce((n, p) => n + (drop.has(p.id) ? cents(p.amount) : 0), 0);
+    return mapPayments(w, c.id, list => list.filter(p => !(p && drop.has(p.id))).map(p => (p && kept && p.id === kept.id ? { ...p, owing: (cents(p.owing) + left) / 100 } : p)));
   }
   return setClient(w, c.id, x => ({ ...x, billing: withCount(x.billing, n => {
     n.counted = n.counted.filter(id => id !== logId);
@@ -287,7 +346,8 @@ export function waiveSession(w, clientId, logId) {
 /**
  * Compte une séance faite, une seule fois : une séance de moins au forfait, ou un paiement « en attente » à la séance.
  * L'absence du même jour, déjà comptée, est remplacée : rien de plus n'est décompté ni demandé, et son paiement devient
- * celui de la séance. `force` : le coach la note ou la facture lui-même ; sinon, l'élève vient de la terminer (`countsAlone`).
+ * celui de la séance. Payée d'avance, ou le jour même : rien n'est demandé, sauf ce qui manque (`receivedFor`, RC-10).
+ * `force` : le coach la note ou la facture lui-même ; sinon, l'élève vient de la terminer (`countsAlone`).
  * Déjà comptée, offerte par le coach, pas faite, ou formule sans décompte : même monde.
  * @param {World} w @param {string} clientId @param {string} date @param {string} logId @param {number} now
  * @param {{ force?: boolean }} [o] @returns {World}
@@ -295,15 +355,71 @@ export function waiveSession(w, clientId, logId) {
 export function countSession(w, clientId, date, logId, now, o = {}) {
   const c = clientOf(w, clientId), b = c && c.billing;
   const log = c ? logsOf(daysOf(w, c.id)[date]).find(l => l.id === logId) : null;
-  if (!c || !b || !log || arr(b.counted).includes(logId) || arr(b.countedBefore).includes(logId) || paymentsOfLog(c, logId).length) return w;
+  if (!c || !b || !log || arr(b.counted).includes(logId) || arr(b.countedBefore).includes(logId)) return w;
+  const own = paymentsOfLog(c, logId);
+  // Déjà son paiement. Rouverte puis reterminée : ce qui en restait à payer est demandé de nouveau.
+  if (own.length) return own.some(p => cents(p.owing) > 0) && log.status !== "en_cours" && countsForAgenda(log) ? askOwing(w, c.id, own.map(p => p.id), now) : w;
   const waived = waivedOf(b).includes(logId);
   if (o.force ? log.status === "en_cours" || !countsForAgenda(log) : log.status !== "faite" || waived || !countsAlone(w, c, date) || sameVisit(w, c, date, logId)) return w;
   if (waived) return countSession(setWaived(w, c.id, [logId], false), c.id, date, logId, now, o);
   const abs = absenceCharge(c, date);
-  if (abs) return absenceToSession(forgetCard(w, `c-act-abs-${c.id}-${date}`), c, date, logId, abs);
+  if (abs) return absenceToSession(forgetCard(w, `c-act-abs-${c.id}-${date}`), c, date, logId, abs, now);
   if (b.formula === "forfait") return setClient(w, c.id, x => ({ ...x, billing: withCount(x.billing, n => { n.used += 1; n.counted.push(logId); }) }));
   if (b.formula !== "seance" || !(cents(b.price) > 0)) return w;
+  const got = receivedFor(c, date);
+  if (got) return settleWith(w, c, got, date, logId, now);
   return pushPayment(w, c.id, { id: `pay_${logId}`, date, amount: b.price, status: "en_attente", label: sessionLabel(c, date), kind: "seance", of: date, logId }, now);
+}
+
+/**
+ * À la séance : l'argent déjà reçu qui règle la séance (ou l'absence) du jour `date`, ou null (RC-10). Dans l'ordre : un paiement
+ * encaissé ce jour-là sans dire pour quoi (« Paiement du 22 déc. », comme la feuille l'écrivait avant de proposer la prochaine
+ * séance) ou nommé « Séance » ; une séance payée d'avance ; l'argent d'une séance retirée depuis (`keptDays`) : notée au mauvais
+ * jour, elle n'est pas redemandée au bon. Un paiement à part, nommé autrement, n'y touche jamais.
+ * @param {Client|null|undefined} c @param {string} date @returns {Payment|null}
+ */
+export function receivedFor(c, date) {
+  const b = c && c.billing;
+  if (!c || !b || b.formula !== "seance" || !(cents(b.price) > 0)) return null;
+  const same = (/** @type {Payment} */ p) => p.status === "paye" && !p.logId && !p.restOf && !p.ahead && (p.date === date || p.paidOn === date) && ["autre", "libre", "seance"].includes(payFor(c, p).kind);
+  const plain = (/** @type {string} */ l, /** @type {string} */ on) => l === `Paiement du ${fmtDM(on)}` || (/^séance/i.test(l) && (!/\d/.test(l) || l.includes(fmtDM(date))));
+  const here = paymentsOf(c).find(p => same(p) && plain(String(p.label || ""), p.date)), [ahead] = aheadSessions(c), [kept] = keptDays(c);
+  return here || (ahead && ahead.status === "paye" ? ahead : kept ? kept[0] : ahead) || null;
+}
+/** Cet argent, avec ses restes déjà payés. @param {Client} c @param {Payment} p @returns {Payment[]} */
+const groupOf = (c, p) => (p.kept ? keptDays(c).find(l => l.includes(p)) || [p] : p.ahead ? withRests(paymentsOf(c), p.id) : [p]);
+/**
+ * Ce qui manque à cet argent pour régler la séance, en centimes : ce qui était resté à payer, ou la différence avec le tarif (reçu
+ * le jour même). @param {Client} c @param {Payment} p
+ */
+const missing = (c, p) => (p.ahead || p.kept ? groupOf(c, p).reduce((n, q) => n + cents(q.owing), 0) : p.status === "paye" ? Math.max(0, cents(c.billing.price) - cents(p.amount)) : 0);
+/**
+ * L'argent déjà reçu pour la séance du jour `date`, à écrire tel quel : `sum` € reçus, `how` (« déjà payés d'avance », « déjà reçus
+ * ce jour-là », « déjà reçus pour le 18 déc. »), `left` € encore à payer ; null : rien de reçu.
+ * @param {Client|null|undefined} c @param {string} date @returns {{ sum: number, how: string, left: number }|null}
+ */
+export function receivedOn(c, date) {
+  const p = receivedFor(c, date);
+  if (!c || !p || p.status !== "paye") return null;
+  const how = p.ahead ? "déjà payés d'avance" : p.kept ? `déjà reçus pour le ${fmtDM(p.of || p.date)}` : "déjà reçus ce jour-là";
+  return { sum: groupOf(c, p).reduce((n, q) => n + (q.status === "paye" ? cents(q.amount) : 0), 0) / 100, how, left: missing(c, p) / 100 };
+}
+
+/**
+ * L'argent déjà reçu (`receivedFor`) règle la séance `logId`, ou l'absence (null), du jour `date` : il en prend le nom, et seul
+ * ce qui manque est demandé. Le jour de l'encaissement ne change jamais.
+ * @param {World} w @param {Client} c @param {Payment} p @param {string} date @param {string|null} logId @param {number} now @returns {World}
+ */
+function settleWith(w, c, p, date, logId, now) {
+  const label = logId ? sessionLabel(c, date) : `Séance du ${fmtDM(date)} (absence)`, left = missing(c, p), moves = p.ahead || p.kept;
+  const mine = new Set(groupOf(c, p).map(q => q.id));
+  const n = mapPayments(w, c.id, list => list.map(q => {
+    if (!q || !mine.has(q.id)) return q;
+    const { owing, kept, ...same } = q;
+    return { ...same, ...(moves ? { date, ...(q.status === "paye" && !q.paidOn ? { paidOn: q.date } : {}) } : {}), kind: logId ? /** @type {const} */ ("seance") : /** @type {const} */ ("absence"), of: date, label: q.restOf ? restLabel(label) : label,
+      ...(logId ? { logId } : {}), ...(q.id === p.id && left > 0 ? { owing: left / 100 } : {}) };
+  }));
+  return askOwing(n, c.id, [p.id], now);
 }
 
 /** Carte d'absence réglée par la séance : son état s'oublie (séance retirée ensuite, elle revient dans la file). @param {World} w @param {string} id @returns {World} */
@@ -316,11 +432,12 @@ function forgetCard(w, id) {
 
 /**
  * L'élève était là, finalement : la séance notée prend la place de l'absence déjà comptée. Le forfait ne bouge pas ; le
- * paiement en attente devient celui de la séance (au tarif du moment), un paiement encaissé reste tel quel et suffit.
+ * paiement en attente devient celui de la séance (au tarif du moment), un paiement encaissé reste tel quel ; ce qui y manquait
+ * est demandé (RC-03).
  * @param {World} w @param {Client} c @param {string} date @param {string} logId
- * @param {NonNullable<ReturnType<typeof absenceCharge>>} abs @returns {World}
+ * @param {NonNullable<ReturnType<typeof absenceCharge>>} abs @param {number} now @returns {World}
  */
-function absenceToSession(w, c, date, logId, abs) {
+function absenceToSession(w, c, date, logId, abs, now) {
   if (abs.by !== "paiement") {
     return setClient(w, c.id, x => ({ ...x, billing: withCount(x.billing, n => {
       n.absences = n.absences.filter(d => d !== date);
@@ -328,30 +445,33 @@ function absenceToSession(w, c, date, logId, abs) {
       (abs.by === "avant" ? n.logsBefore : n.counted).push(logId); // l'absence comptait dans un forfait d'avant : la séance aussi
     }) }));
   }
-  const paid = new Set(abs.payments.filter(p => p.status === "paye").map(p => p.id));
-  // Encaissé (en entier ou en partie) : ce paiement et son reste ; sinon, le premier en attente. Un doublon s'en va.
-  const keep = new Set(paid.size ? abs.payments.filter(p => paid.has(p.id) || (p.restOf && paid.has(p.restOf))).map(p => p.id) : [abs.payments[0].id]);
+  /** Premier paiement de la suite (paiement, reste, reste du reste…). @param {Payment} p @param {number} [n] @returns {string} */
+  const root = (p, n = 0) => { const up = p.restOf && n < 50 ? abs.payments.find(q => q.id === p.restOf) : null; return up ? root(up, n + 1) : p.id; };
+  const paid = new Set(abs.payments.filter(p => p.status === "paye").map(p => root(p)));
+  // Encaissé (en entier ou en partie) : ce paiement et tous ses restes ; sinon, le premier en attente. Un doublon s'en va.
+  const keep = new Set(paid.size ? abs.payments.filter(p => paid.has(root(p))).map(p => p.id) : [abs.payments[0].id]);
   const all = new Set(abs.payments.map(p => p.id));
   const label = sessionLabel(c, date), price = c.billing.formula === "seance" && cents(c.billing.price) > 0 ? c.billing.price : null;
-  return mapPayments(w, c.id, list => list.filter(p => !(p && all.has(p.id) && !keep.has(p.id))).map(p => {
+  const n = mapPayments(w, c.id, list => list.filter(p => !(p && all.has(p.id) && !keep.has(p.id))).map(p => {
     if (!p || !keep.has(p.id)) return p;
     /** @type {Payment} */
     const n = { ...p, kind: "seance", of: date, logId, label: p.restOf ? restLabel(label) : label };
     if (!paid.size && price !== null) n.amount = price;
     return n;
   }));
+  return askOwing(n, c.id, [...keep], now);
 }
 
 /**
  * Séances des 30 derniers jours (depuis le début de la formule) que l'élève a faites et que rien n'a comptées : arrêtées en
  * route un jour qui compte, ou terminées avant que l'app ne les compte toute seule. La fiche les montre, le coach décide. La
  * plus récente d'abord. N'y sont pas : celles qu'il a choisi de ne pas compter, et celles que son compte à la main couvre
- * déjà (`handCovered`) : on ne propose jamais de compter deux fois.
+ * déjà (`handCovered`) : on ne propose jamais de compter deux fois. Suivi terminé : elles attendent toujours (RC-08).
  * @param {World} w @param {Client} c @param {string} today @returns {{ date: string, log: SessionLog }[]}
  */
 export function uncountedSessions(w, c, today) {
   const b = c && c.billing;
-  if (!b || c.status === "termine" || (b.formula === "seance" ? !(cents(b.price) > 0) : b.formula !== "forfait")) return [];
+  if (!b || (b.formula === "seance" ? !(cents(b.price) > 0) : b.formula !== "forfait")) return [];
   const from = shift(today, -UNCOUNTED_DAYS), start = isKey(b.start) && b.start > from ? b.start : from, waived = waivedOf(b);
   /** @type {{ date: string, log: SessionLog }[]} */
   const out = [];
@@ -376,7 +496,7 @@ function handCovered(w, c, list, start) {
     for (const e of logDays(daysOf(w, c.id))) if (isKey(b.start) && e.key >= b.start) for (const l of logsOf(e.day)) if (l.by === "coach" && !arr(b.counted).includes(l.id)) known++;
     return list.slice(0, Math.max(0, list.length - Math.max(0, n.used - known)));
   }
-  const noted = paymentsOf(c).filter(p => p.date >= start && !p.logId && ["libre", "autre", "seance"].includes(payFor(c, p).kind) && !p.restOf);
+  const noted = paymentsOf(c).filter(p => p.date >= start && !p.logId && !p.ahead && ["libre", "autre", "seance"].includes(payFor(c, p).kind) && !p.restOf);
   const free = list.filter(x => { const i = noted.findIndex(p => p.date === x.date); if (i >= 0) noted.splice(i, 1); return i < 0; });
   const more = Math.floor(noted.reduce((n, p) => n + cents(p.amount), 0) / cents(b.price));
   return free.slice(0, Math.max(0, free.length - more));
@@ -398,7 +518,7 @@ export function tidyMoney(w, clientId) {
   let n = w;
   const drop = pays.some(p => !p.kind && p.id.startsWith("pay_abs_")) ? twins(c, pays) : null;
   if (drop && drop.size) n = mapPayments(n, c.id, list => list.filter(p => !(p && drop.has(p.id))));
-  const ids = [...new Set([...pays.filter(p => p.status !== "paye" && typeof p.logId === "string").map(p => /** @type {string} */ (p.logId)), ...arr(b.counted), ...arr(b.countedBefore)])];
+  const ids = [...new Set([...pays.filter(p => typeof p.logId === "string" && (p.status !== "paye" || p.ahead || cents(p.owing) > 0)).map(p => /** @type {string} */ (p.logId)), ...arr(b.counted), ...arr(b.countedBefore)])];
   if (!ids.length) return n;
   const live = new Set();
   for (const e of logDays(daysOf(w, c.id))) for (const l of logsOf(e.day)) if (l.status !== "en_cours" && countsForAgenda(l)) live.add(l.id);
@@ -424,14 +544,16 @@ function twins(c, pays) {
 /* ================= À payer (C05, paiement partiel) ================= */
 
 /**
- * Une chose à payer : un paiement en attente (`payment`), les séances au-delà du forfait (`count`), ou une échéance à venir
- * pas encore demandée (`ahead`, `of`), payable d'avance. `cents` : montant ; `date` : échéance.
+ * Une chose à payer : un paiement en attente (`payment`), les séances au-delà du forfait (`count`), ou ce qui vient et n'est
+ * pas encore demandé (`ahead`), payable d'avance : une échéance (`of`), ou la prochaine séance. `cents` : montant ; `date` :
+ * échéance.
  * @typedef {{ key: string, kind: PayKind|'libre', label: string, date: string, cents: number, payment: Payment|null,
  *   of: string|null, ahead: boolean, count?: number }} DueItem
  */
 /**
  * Ce qu'un élève a à payer, dans l'ordre : ses paiements en attente (la plus ancienne échéance d'abord), ses séances au-delà
- * du forfait, puis ses échéances à venir (`o.ahead` au plus, 1 par défaut), pas encore demandées ni payées, hors pause.
+ * du forfait, puis ce qui vient (`o.ahead` au plus, 1 par défaut) : ses échéances pas encore demandées ni payées, hors pause ;
+ * à la séance, les prochaines (« Séance d'avance », RC-10).
  * @param {Client|null|undefined} c @param {string} today @param {{ ahead?: number }} [o] @returns {DueItem[]}
  */
 export function dueItems(c, today, o = {}) {
@@ -443,7 +565,9 @@ export function dueItems(c, today, o = {}) {
     .map(p => { const f = payFor(c, p); return { key: p.id, kind: f.kind, label: p.label || `Paiement du ${fmtDM(p.date)}`, date: p.date, cents: cents(p.amount), payment: p, of: f.of, ahead: false }; });
   const u = forfaitUsage(b), unit = forfaitUnit(b);
   if (u && u.over > 0 && unit > 0) out.push({ key: "au_dela", kind: "au_dela", label: overLabel(u.over), date: today, cents: Math.round(unit * u.over * 100), payment: null, of: null, ahead: false, count: u.over });
-  if (c.status === "termine" || !isKey(b.nextDue) || !(cents(b.price) > 0)) return out;
+  if (c.status === "termine" || !(cents(b.price) > 0)) return out;
+  if (b.formula === "seance") for (let i = 0; i < (o.ahead || 1); i++) out.push({ key: i ? `avance:${i}` : "avance", kind: "seance", label: AHEAD_LABEL, date: today, cents: cents(b.price), payment: null, of: null, ahead: true });
+  if (!isKey(b.nextDue)) return out;
   const next = /** @type {string} */ (b.nextDue);
   if (b.formula === "forfait" && !dueCovered(c, next)) {
     out.push({ key: `ech:${next}`, kind: "forfait", label: forfaitLabel(b), date: next, cents: cents(b.price), payment: null, of: next, ahead: true });
@@ -500,4 +624,56 @@ function spent(list, amount) {
   let left = amount;
   for (const x of list) { if (left <= 0) break; out.push(x); left -= x.cents; }
   return out;
+}
+
+/* ================= Supprimer un paiement (RC-02) ================= */
+
+/**
+ * Ce que devient ce que réglait un paiement, si le coach le supprime. `fate` :
+ * - `perdu` : `lost` € ne seront plus demandés ; ce qui en restait à payer (`rest` €) l'est toujours. S'il n'a pas été reçu, le
+ *   remettre en attente garde la dette : la feuille le propose d'abord ;
+ * - `au_dela` : `due` séances au-delà du forfait redeviennent dues, et ce qui en restait à payer avec elles ;
+ * - `plus_tard` : payé d'avance (ou séance retirée depuis). `on` : l'échéance qui sera demandée ; null : la prochaine séance, ou la
+ *   première échéance après une pause sans date ;
+ * - `rien` : il ne réglait rien de dû (paiement à part, échéance payée deux fois, mois d'avance d'un suivi terminé, séance au-delà
+ *   du forfait retirée depuis).
+ * `count` : séances que ce paiement avait ajoutées au forfait, et qui en sortent avec lui (13 redevient 10).
+ * @param {Client} c @param {Payment} p
+ * @returns {{ fate: 'perdu'|'au_dela'|'plus_tard'|'rien', lost: number, rest: number, count: number, due: number, on: string|null }}
+ */
+export function removalOf(c, p) {
+  const b = c.billing, list = paymentsOf(c), f = payFor(c, p), chain = withRests(list, p.id).filter(q => q.id !== p.id), open = chain.filter(q => q.status !== "paye");
+  const base = { lost: cents(p.amount) / 100, rest: open.reduce((n, q) => n + cents(q.amount), 0) / 100, count: 0, due: 0, on: /** @type {string|null} */ (null) };
+  const out = (/** @type {'perdu'|'au_dela'|'plus_tard'|'rien'} */ fate, /** @type {Partial<typeof base>} */ o = {}) => ({ fate, ...base, ...o });
+  if (p.status !== "paye") return out("perdu");
+  // Une autre partie en est déjà payée : elle ne sera pas redemandée en entier.
+  const alone = open.length === chain.length && !(p.restOf && list.some(q => q.id === p.restOf));
+  const u = p.over && alone && b.start === p.over.start && (b.carried || 0) >= p.over.n ? forfaitUsage(b) : null;
+  if (u && p.over) { const due = Math.max(0, u.used - u.total + p.over.n) - u.over; return out(due > 0 ? "au_dela" : "rien", { count: p.over.n, due }); }
+  const same = (/** @type {Payment} */ q) => { const g = payFor(c, q); return q.id !== p.id && q.id !== p.restOf && !chain.includes(q) && !q.restOf && q.status === "paye" && g.kind === f.kind && g.of === f.of; };
+  const twice = (f.kind === "abonnement" || f.kind === "forfait") && !!f.of && list.some(same);
+  // À part : rien n'était dû. Payé en partie, le coach en attend encore un reste : sa part, elle, ne serait plus demandée.
+  const apart = f.kind === "autre" || (f.kind === "seance" && !p.logId && !p.ahead) || (f.kind === "libre" && !onDueDay(b, p.date));
+  // Argent d'une séance retirée : il aurait réglé la suivante. Un autre morceau en reste : elle ne serait plus demandée en entier.
+  if (p.kept) return out(groupOf(c, p).length > 1 ? "perdu" : b.formula === "seance" && c.status !== "termine" ? "plus_tard" : "rien");
+  if ((apart || twice) && !chain.length && !p.restOf) return out("rien");
+  // Payé d'avance ? Une séance pas encore faite, une échéance pas encore atteinte, ou que la pause a suspendue.
+  const next = isKey(b.nextDue) ? /** @type {string} */ (b.nextDue) : "", mine = f.kind === "libre" ? b.formula : f.kind === "abonnement" ? "mensuel" : f.kind;
+  const early = apart || twice ? false : f.kind === "seance" ? !p.logId : (f.kind === "abonnement" && !f.of) || (mine === b.formula && !!next && !!f.of && f.of >= next);
+  if (!early || !alone) return out("perdu");
+  if (c.status === "termine" || (f.kind === "seance" && b.formula !== "seance")) return out("rien");
+  /** @type {Client} */
+  const without = { ...c, billing: { ...b, payments: list.filter(q => q.id !== p.id && !open.includes(q)) } };
+  return out("plus_tard", { on: f.kind === "seance" ? null : b.formula === "mensuel" ? nextAskedDue(without) : next || null });
+}
+
+/**
+ * Facturation sans ce paiement, comme `removalOf` le dit : la séance au-delà du forfait redevient due ; payé d'avance, son reste
+ * s'en va avec lui. @param {Client} c @param {Payment} p @returns {Billing}
+ */
+export function billingWithout(c, p) {
+  const r = removalOf(c, p), b = c.billing, gone = new Set([p.id]);
+  if (r.fate !== "perdu") for (const q of withRests(paymentsOf(c), p.id)) if (q.status !== "paye") gone.add(q.id);
+  const out = { ...b, payments: arr(b.payments).filter(q => !(q && gone.has(q.id))) };
+  return r.count ? withCount(out, n => { n.total -= r.count; n.carried -= r.count; }) : out;
 }

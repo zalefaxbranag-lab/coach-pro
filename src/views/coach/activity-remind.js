@@ -2,7 +2,8 @@
 /* Feuille « Relancer » (paiement en retard) et « Proposer le renouvellement » (forfait presque fini) : un message poli,
    prérempli par un modèle (jamais par l'IA : rien d'argent ne part vers l'IA), modifiable, envoyé dans le fil de
    discussion de l'élève, ou par WhatsApp / SMS s'il n'ouvre plus l'app. La carte « À traiter » qui correspond est
-   marquée faite, pour ne pas relancer deux fois. */
+   marquée faite, pour ne pas relancer deux fois. Un signe grave que le coach n'a pas encore vu : aucun rappel ne part d'ici, comme
+   dans la file (`careFirst`, RC-07). */
 import { html, useSeeded } from "../../lib/html.js";
 import { store, useWorld, logError } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
@@ -10,7 +11,7 @@ import { eur, plural, cleanText } from "../../lib/format.js";
 import { fmtDM } from "../../lib/dates.js";
 import { haptic } from "../../lib/haptics.js";
 import { Sheet } from "../../ui/sheet.js";
-import { Button, Badge, TextArea, Avatar } from "../../ui/components.js";
+import { Button, Badge, TextArea, Avatar, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { nb, daysLate, forfaitOf } from "./activity-data.js";
@@ -107,10 +108,12 @@ export function draftOf(w, t, now) {
 }
 
 /**
- * Envoie le message (commande pure, rejouable) : via la carte de la file si elle existe, sinon message simple.
+ * Envoie le message (commande pure, rejouable) : via la carte de la file si elle existe, sinon message simple. Un signe grave
+ * attend le coach : rien ne part, même monde.
  * @param {World} w @param {RemindTarget} t @param {string} text @param {number} now @returns {World}
  */
 export function sendRemind(w, t, text, now) {
+  if (E.alertUnseen(w, t.client, now)) return w;
   const card = cardFor(w, t, now);
   if (card) {
     const n = E.resolveCard(w, card.id, "relancer", now, { text });
@@ -150,9 +153,9 @@ export function RemindSheet({ target, onClose }) {
     : target.forfait.left <= 0
       ? `Forfait de ${target.forfait.total} séances terminé.`
       : `Forfait de ${target.forfait.total} séances : ${plural(target.forfait.left, "séance restante", "séances restantes")}.`;
-  const clean = cleanText(text, 1000);
+  const clean = cleanText(text, 1000), care = E.careFirst(w, c, Date.now()); // l'alerte peut arriver pendant que la feuille est ouverte
   const send = () => {
-    if (!clean) return;
+    if (!clean || care) return;
     const now = Date.now();
     const t = target;
     const token = store.update(t.kind === "paiement" ? `Relance de ${who}` : `Renouvellement proposé à ${who}`, x => sendRemind(x, t, clean, now));
@@ -176,8 +179,9 @@ export function RemindSheet({ target, onClose }) {
   const exists = w.clients.some(x => x.id === c.id);
   return html`<${Sheet} open=${true} onClose=${onClose} title=${title}
     footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//>
-      <${Button} kind="primary" icon="send" disabled=${!clean || !exists} onClick=${send}>Envoyer<//>`}>
+      <${Button} kind="primary" icon="send" disabled=${!clean || !exists || !!care} onClick=${send}>Envoyer<//>`}>
     <div class="stack" style="--gap:14px">
+      ${care && html`<${Notice} tone="danger">${nb(care)}<//>`}
       <div class="hstack cc-remind-who">
         <${Avatar} person=${c} />
         <div class="grow stack" style="--gap:2px">
@@ -195,7 +199,7 @@ export function RemindSheet({ target, onClose }) {
       </div>
       <div class="stack cc-remind-out" style="--gap:8px">
         <span class="small muted">${nb("Ou envoie le même message hors de l'app :")}</span>
-        ${clean && exists
+        ${clean && exists && !care
           ? html`<div class="grid2">
               <a class="btn secondary" href=${links.whatsapp} target="_blank" rel="noopener noreferrer" onClick=${() => outside("WhatsApp")}><${Icon} name="message-circle" />WhatsApp</a>
               <a class="btn secondary" href=${links.sms} onClick=${() => outside("SMS")}><${Icon} name="message-square-text" />SMS</a>
