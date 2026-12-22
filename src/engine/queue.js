@@ -22,7 +22,7 @@ import { openLog } from "./util.js";
 import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, kn, logsOf, setsOf, countsForAgenda, isNum, isKey, variant, dayKeyOf, endDot, replyHoursOf, awaitingInvite, dayWord } from "./util.js";
 import { getExercise } from "../domain/exercises.js";
 import { regularWeeks, clientState, openMessages, openProposals, isAck } from "./state.js";
-import { deNom, deJour, lateTxt, latesTxt, momentTxt, whenTxt, setTxt, low, exName, doneOf } from "./words.js";
+import { deNom, deJour, lateTxt, latesTxt, momentTxt, whenTxt, setTxt, low, exName } from "./words.js";
 import { arr } from "./ops.js";
 import { freshCheckin, sessionsSaid, decisionTitle, deloadWeek } from "./checkin.js";
 import { bilansReviewMinutes } from "./autopilot.js";
@@ -51,6 +51,7 @@ import { careNow, checkinCareNow } from "./care-now.js";
 import { newsFirst, saidAlarm, saidDark, newsReplies, darkNews, fearNews, noCheer } from "./said.js";
 import { healthRead, worstOf, mustCare } from "../ai/health-read.js";
 import { moveAsk, moveReplies, dayHint, citedDay } from "./move-ask.js";
+import { bilanOpen, bilanPains, leftLine, painAsk, weekFact, weekOver, SAME_PLAN, FRESH_START, PAIN_NEXT, sameHurt } from "./week-said.js";
 
 export { proposalExpired } from "./state.js";
 
@@ -795,8 +796,8 @@ function sparedIn(world, c, week, zone) {
 }
 
 /**
- * Réponse au bilan en trois phrases : le fait marquant chiffré (avec la victoire citée), la réponse à la difficulté
- * citée, la décision. Deux semaines de suite, jamais la même tournure. Pas de mot sur le poids si l'objectif n'est
+ * Réponse au bilan en trois temps : le fait marquant chiffré (avec la victoire citée), la réponse à la difficulté
+ * citée, la décision. Deux semaines de suite, jamais la même tournure. La semaine, son compte et ses douleurs : week-said.js. Pas de mot sur le poids si l'objectif n'est
  * pas le poids ou si le corps n'est pas partagé ; même arrondi que l'écran (jamais « remonte » face à « stable »).
  * Un signe grave ou une douleur forte dans la semaine passe avant : des nouvelles d'abord, jamais « rien à redire, continue »
  * (RE-07, RE-13). @param {World} world @param {Client} c @param {Checkin} chk @param {number} now
@@ -808,11 +809,12 @@ function bilanDraft(world, c, chk, now) {
   const wk = Math.round(dn(chk.week) / 7) + (hash(c.id) % 7);
   /** @template T @param {T[]} list @returns {T} */
   const pickW = list => list[((wk % list.length) + list.length) % list.length];
-  const good = isNum(m.planned) && m.planned > 0 ? m.done >= m.planned : m.done > 0;
+  // Bilan lu avant la fin de sa semaine : ce qui reste à faire n'est pas manqué (V5C-07). Finie, elle s'appelle par sa date (V5C-08).
+  const today = todayOf(c, now), ahead = m.ahead || 0, lost = (m.planned || 0) - ahead - (m.done || 0) > 0, name = weekOver(chk.week, today) ? deloadWeek(chk.week) : "";
+  const good = m.done > 0 && !lost;
   // 1. Le fait marquant, chiffré
-  const facts = [], care = checkinCareNow(world, chk, now);
-  if (isNum(m.planned) && m.planned > 0) facts.push(doneOf(m.done, m.planned));
-  else if (isNum(m.done) && m.done > 0) facts.push(plural(m.done, "séance"));
+  const facts = [], care = checkinCareNow(world, chk, now), week = weekFact(m);
+  if (week) facts.push(week);
   // Un signe grave ou une douleur forte attend : on ne fête pas les records de quelqu'un qui n'allait pas bien (VC-05).
   const prs = Array.isArray(m.prs) && !care ? m.prs : [];
   // Chaque record cité jusqu'à 3, jamais un nombre avec un seul exemple (NC-09, même règle que `recordsLine`).
@@ -824,10 +826,9 @@ function bilanDraft(world, c, chk, now) {
     facts.push(d === 0 ? "poids stable" : `poids ${d > 0 ? "+" : "−"}${num(Math.abs(d), 1)} kg`);
   }
   const fear = an && an.hard ? newsFirst([an.hard]) : null, scared = !!fear && fear.read.kind === "si";
-  const open = !an ? facts.length ? pickW([`${first}, je n'ai que tes chiffres cette semaine`, `Je n'ai que tes chiffres cette semaine, ${first}`])
-    : pickW([`${first}, je n'ai pas eu tes réponses cette semaine`, `Pas de réponses cette semaine, ${first}`])
-    : good && !scared ? pickW([`Belle semaine, ${first}`, `Bravo ${first}`, `Rien à redire, ${first}`, `Super semaine, ${first}`])
-      : pickW([`Merci pour ton bilan, ${first}`, `Bien reçu, ${first}`, `Merci ${first}`]);
+  // Une douleur que le coach a reçue, dans la semaine ou depuis : ni fête, ni « rien ne change » (V5C-09).
+  const sore = care ? [] : bilanPains(world, c, chk.week, now), hurts = sore.some(p => !p.gone);
+  const open = pickW(bilanOpen(!an ? (facts.length ? "chiffres" : "rien") : good && !scared && !hurts ? "belle" : "merci", first, name));
   const win = an && an.win ? an.win : "";
   const qw = win ? quote(win) : "";
   const winTxt = win ? pickW([`, avec en prime ${qw}`, `, et bravo pour ${qw}`, `, et ${qw} : ça fait plaisir`]) : "";
@@ -837,55 +838,62 @@ function bilanDraft(world, c, chk, now) {
   const adjusts = decisionParts(world, chk);
   const adj = adjusts.length > 1 ? "on ajuste deux choses" : "on ajuste une seule chose";
   // Une proposition de l'app attend encore la décision du coach : jamais « rien ne change » à côté d'elle.
-  const waits = !adjusts.length && openProposals(world, c, todayOf(c, now)).length > 0;
+  const waits = !adjusts.length && openProposals(world, c, today).length > 0;
   // 2. La réponse à la difficulté citée (ou ce que montrent les chiffres)
   let s2 = "";
   const hard = an && an.hard ? an.hard : "";
   if (care) {
-    const days = daysOf(world, c.id), out = [careWords(care, c, days, todayOf(c, now), Math.abs(wk) % 2 === 1)];
+    const days = daysOf(world, c.id), out = [careWords(care, c, days, today, Math.abs(wk) % 2 === 1)];
     // La santé mentale : rien d'autre dans ce message. Sinon la semaine, en une phrase, puis ce que le coach a validé.
     if (care.kind !== "alerte" || care.alert.kind !== "idees_noires") {
       // Aucune séance faite : on n'en parle pas à quelqu'un qui n'allait pas bien. Un signe dit dans ses réponses : ni chiffres, ni
       // bravo, et jamais « bravo pour « j'ai fini malgré la tête qui tourne » » (ELV-03).
       const said = m.done > 0 ? facts : facts.filter(x => !/séance/.test(x));
       if (care.kind !== "dit") {
-        if (said.length) out.push(`Pour ta semaine : ${joinFr(said)}.`);
+        if (said.length) out.push(`Pour ${name || "ta semaine"} : ${joinFr(said)}.`);
         const talk = hard && !HARD_REPLIES[0][0].test(plain(hard).replace(NOT_PAIN, " ")) ? quote(hard) : "", read = [qw, talk].filter(Boolean);
         if (read.length) out.push(`J'ai bien lu ${joinFr(read)}${talk || (win && mustCare(healthRead(win))) ? ", on en parle ensemble" : ""}.`);
       } else if (saidDark(care.said) || !saidAlarm(care.said)) return out[0]; // idées noires, un proche qui va mal, un deuil : rien d'autre
       // L'avis d'un médecin est attendu : ses séances restent douces, une charge qui change n'a pas encore de sens.
       if (care.kind !== "alerte" || !clearanceWait(c, days)) out.push(sentenceOf(adjusts));
-      if (care.kind === "dit") out.push("Le reste de ta semaine, on le regarde ensemble juste après.");
+      if (care.kind === "dit") out.push("Le reste de ton bilan, on le regarde ensemble juste après.");
     }
     return out.filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
   }
-  if (fear && scared) s2 = `Tu m'as écrit ${quote(hard)} : ${pickW(fear.read.kind === "si" && fear.read.effort ? HARD_EFFORT : HARD_IF)}.`;
+  // Une douleur que le coach a reçue passe avant le reste, avec les mots de l'élève s'il en parle ; finie, elle ne se dit que s'il n'y a
+  // rien d'autre à répondre (V5C-09).
+  const ask = sore.length ? painAsk(sore, sore.every(p => p.gone || sparedIn(world, c, chk.week, p.zone)), Math.abs(wk) % 2 === 1) : "";
+  if (fear && scared) s2 = `Tu m'as écrit ${quote(hard)} : ${pickW(fear.read.kind === "si" && fear.read.effort ? HARD_EFFORT : HARD_IF)}.${hurts ? ` ${ask}` : ""}`;
   else if (hard) {
     const ph = plain(hard), read = healthRead(hard), afraid = !!read && read.kind === "peur" && FEARS.test(ph);
     const hit = afraid ? undefined : HARD_REPLIES.find(([re], i) => re.test(i ? ph : ph.replace(NOT_PAIN, " "))); // 0 : une gêne
-    // Gêne notée dans la semaine : la zone par son nom (« qui ménagent le genou »).
-    const pz = Array.isArray(m.pains) && m.pains.length ? m.pains.reduce((/** @type {any} */ a, /** @type {any} */ b) => (b.score > a.score ? b : a)) : null;
-    const spared = pz ? sparedIn(world, c, chk.week, pz.zone) : careZonesOf(c).length > 0;
+    // Gêne notée dans la semaine : la zone par son nom (« qui ménagent le genou »), si c'est bien d'elle que l'élève parle.
+    const pz = (Array.isArray(m.pains) ? m.pains : []).filter((/** @type {any} */ p) => sameHurt(ph, [p])).reduce((/** @type {any} */ a, /** @type {any} */ b) => (a && a.score >= b.score ? a : b), null);
+    const spared = pz ? sparedIn(world, c, chk.week, pz.zone) : careZonesOf(c).some(z => sameHurt(ph, [{ zone: z }]));
     const said = hit ? (adjusts.length && hit[2] ? pickW(hit[2]).replace("{adj}", adj) : pickW(hit === HARD_REPLIES[0] && !spared ? HARD_PAIN : hit[1])) : pickW(afraid ? HARD_FEAR : HARD_OTHER);
     const reply = said.replace("la zone", pz ? zoneLe(pz.zone) : "la zone");
     // La citation introduite par l'élève lui-même : correct quel que soit le texte cité.
-    s2 = `Tu m'as écrit ${quote(hard)} : ${reply}.`;
-  } else if (Array.isArray(m.pains) && m.pains.length) {
+    s2 = ask && hit === HARD_REPLIES[0] && sameHurt(ph, sore) ? `Tu m'as écrit ${quote(hard)}. ${ask}` : `${hurts ? `${ask} ` : ""}Tu m'as écrit ${quote(hard)} : ${reply}.`;
+  } else if (ask) s2 = ask;
+  else if (Array.isArray(m.pains) && m.pains.length) {
     const p = m.pains.reduce((/** @type {any} */ a, /** @type {any} */ b) => (b.score > a.score ? b : a));
     const au = zoneAu(p.zone), le = zoneLe(p.zone);
     // « Ménagent » seulement si des exercices ont vraiment changé pour cette zone (VE-14) ; sous le seuil, rien n'est remplacé.
     s2 = sparedIn(world, c, chk.week, p.zone) ? pickW([`Ta gêne ${au} (${p.score}/10) : on garde des exercices qui ménagent ${le}, dis-moi si elle revient.`, `J'ai vu ta gêne ${au} (${p.score}/10) : tes exercices ménagent ${le}, préviens-moi si elle revient.`])
       : pickW([`Ta gêne ${au} (${p.score}/10) : garde les mouvements sans douleur, et dis-moi si elle revient.`, `J'ai vu ta gêne ${au} (${p.score}/10) : on ne force pas dessus, préviens-moi si elle revient.`]);
-  } else if (!an) s2 = pickW(["Dis-moi en deux mots comment ça va : ça m'aide à adapter la suite.", "Un petit mot sur ta semaine quand tu peux : je m'adapte à toi."]);
+  } else if (!an) s2 = pickW(["Dis-moi en deux mots comment ça va : ça m'aide à adapter tes séances.", "Un petit mot sur ta semaine quand tu peux : je m'adapte à toi."]);
   // Présentiel que personne n'a noté : on ne reproche rien, on ne sait pas (le coach n'était peut-être pas là).
   else if (!good && (m.unnoted || []).length && !(m.missed || []).length) s2 = pickW(["On se retrouve à notre prochaine séance.", "On reprend ensemble à la prochaine séance."]);
   // Programme pas commencé : rien de « manqué », la première séance attend (comme la fiche et la carte de la file).
   else if (!good && m.waiting && !(m.missed || []).length) s2 = pickW(["Ta première séance t'attend : dis-moi si un autre jour te va mieux.", "On démarre à ton rythme : dis-moi ce qui t'aiderait à lancer ta première séance."]);
+  else if (!good && !lost) s2 = ahead ? "" : pickW(["Rien n'était prévu, tu n'as rien manqué.", "Pas de séance prévue : rien à rattraper."]); // rien de fait, rien de manqué
   else if (!good) s2 = pickW(["La séance manquée, on l'oublie : c'est la régularité sur le mois qui compte.", "Une séance de moins, ce n'est pas grave : on reprend au prochain créneau."]);
   else if (adjusts.length) s2 = pickW([`Tu es exactement sur le bon rythme : ${adj}.`, `C'est la régularité qui paie, et ${adj}.`]);
   else s2 = pickW([waits ? "Garde ce rythme." : "Rien à corriger de mon côté.", "Tu es exactement sur le bon rythme.", "C'est la régularité qui paie, continue."]);
+  // Ce qui reste d'ici dimanche, sauf à quelqu'un qui a mal ou qui a peur.
+  if (ahead && !scared && !hurts && !(m.waiting && !m.done)) s2 = [s2, leftLine(ahead, today, !m.done)].filter(Boolean).join(" ");
   // 3. La décision : ce que le coach a validé (approuvé ou appliqué), les deux s'il y en a deux ; sinon le cap.
-  const s3 = sentenceOf(adjusts) || (waits && pickW(["Je te dis vite si on change quelque chose.", "Pour la suite, je regarde et je te dis vite.", "Si on ajuste quelque chose, je te le dis vite."])) || pickW(["Je garde le cap pour la semaine prochaine.", "On garde le même plan la semaine prochaine.", "Rien ne change pour la semaine prochaine : on continue."]);
+  const s3 = sentenceOf(adjusts) || (waits && pickW(["Je te dis vite si on change quelque chose.", "Pour la suite, je regarde et je te dis vite.", "Si on ajuste quelque chose, je te le dis vite."])) || pickW(hurts ? PAIN_NEXT : m.done > 0 || !lost ? SAME_PLAN : FRESH_START);
   // Espaces normalisées (citations de l'élève, espace fine des milliers) ; sans rien à changer, pas de remplacement.
   const out = `${s1} ${s2} ${s3}`;
   return (/[^\S ]| {2}/.test(out) ? out.replace(/\s+/g, " ") : out).trim();

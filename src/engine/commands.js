@@ -3288,7 +3288,10 @@ export function resolveCard(world, cardId, actionId, now, payload) {
       else Object.assign(args, { kind: "texte", text });
       // L'étiquette se lit aussi côté élève : son prénom, jamais l'initiale que le coach voit (homonymes, names.js).
       if (card.type === "securite") args.ref = { type: "alerte", id: ref.alertId || card.id.slice(0, 80), label: card.title.replace(shownName(world, card.clientId), (clientOf(world, card.clientId) || { firstName: "" }).firstName).slice(0, 80) };
-      if (card.type === "bilan" && ref.checkinId) args.ref = { type: "bilan", id: ref.checkinId, label: "Bilan" };
+      if (card.type === "bilan" && ref.checkinId) {
+        const chk = (w.checkins || []).find(k => k && k.id === ref.checkinId);
+        args.ref = { type: "bilan", id: ref.checkinId, label: chk ? `Bilan du ${fmtDM(chk.week)}` : "Bilan" };
+      }
       if (cardKind) args.card = cardKind;
       return sendMessage(w, args, now);
     };

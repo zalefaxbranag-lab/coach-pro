@@ -725,7 +725,7 @@ function handReply(c, chk, today) {
   const r = JULIE_REPLIES[Math.floor((dn(today) - dn(dueOf(c, chk.week))) / 7)]; // 0 : le dernier bilan
   if (!r) return "";
   const m = chk.metrics || /** @type {any} */ ({});
-  return `${m.planned > 0 && m.done >= m.planned ? r[0] : r[1]} ${r[2]}`;
+  return `${m.planned > 0 && m.done >= m.planned - (m.ahead || 0) ? r[0] : r[1]} ${r[2]}`;
 }
 
 /**

@@ -11,7 +11,7 @@ import { fmtLong } from "../lib/dates.js";
 import { fmtKg } from "./util.js";
 import { zoneLabel } from "../domain/zones.js";
 import { agenda, progressOf, deJour } from "./agenda.js";
-import { metrics, plannedIn, sessionsCounted } from "./metrics.js";
+import { metrics, plannedIn, sessionsCounted, weekTally } from "./metrics.js";
 import { sessionInProgress, liveWords } from "./session.js";
 import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, gap, shift, mondayDn, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, inviteToSend, endDot } from "./util.js";
 import { seanceNom, doneOf, deNom, low, lateTxt, latesTxt } from "./words.js";
@@ -28,7 +28,8 @@ import { gestureWords, hiddenAs } from "./follow.js";
 import { lastActivityAt, silenceOf, silenceTitle, silenceDone, answersStudent } from "./silence.js";
 import { painsOf, painSentence } from "./pains.js";
 import { alertsToSee, alertCovers, healthOf, lossOf, clearanceOf, latePaymentsOf, owedTogether, spentForfaitOf } from "./subjects.js";
-import { unnotedOpen } from "./presence.js";
+import { unnotedOpen, withoutUnsaid } from "./presence.js";
+import { unsaidSaid } from "./week-said.js";
 
 export { lastActivityAt, answersStudent } from "./silence.js";
 
@@ -75,8 +76,8 @@ export function regularWeeks(world, clientId, now) {
     last = last || kn(w);
   }
   const ag = agenda(c, program, days, rulesOf(world, c.id), now, { decisions: world.decisions });
-  const goal = weekGoalOf(c, program, days, ag, today);
-  const value = { weeks, last, now: weeks + (goal.of > 0 && goal.done >= goal.of ? 1 : 0), broken: due(mon, t - 1).missed.length > 0 };
+  const goal = weekGoalOf(world, c, program, days, ag, today);
+  const value = { weeks, last, now: weeks + (goal.of > 0 && goal.done >= goal.of && !goal.unsaid ? 1 : 0), broken: due(mon, t - 1).missed.length > 0 };
   REGULAR.set(days, { client: c, program, today, value });
   return value;
 }
@@ -204,8 +205,8 @@ export function clientState(world, clientId, now) {
   const streak = regularWeeks(world, c.id, now);
   if (streak.now >= 4 && !streak.broken) return out("ok", "Régularité", "flame", `${first} n'a manqué aucune séance depuis ${streak.now} semaines.`);
   // La semaine : le compteur que voit l'élève (`weekGoal`, une seule règle), dit dès qu'une séance compte.
-  const goal = program ? weekGoalOf(c, program, days, ag, today) : null;
-  const week = goal && goal.done > 0 && goal.text ? `${goal.text} cette semaine` : "";
+  const goal = program ? weekGoalOf(world, c, program, days, ag, today) : null;
+  const week = goal && goal.done > 0 && goal.text ? `${goal.said} cette semaine${goal.unsaid ? `, ${unsaidSaid(goal.unsaid)}` : ""}` : "";
   // Séance du jour pas encore faite : c'est elle qu'on nomme (« Séance B prévue aujourd'hui. »), jamais la suivante.
   // « Prochaine séance » seulement un jour sans séance (la première séance d'un nouvel élève, possible dès aujourd'hui,
   // reste au jour prévu), ou une fois celle du jour faite (« Séance faite aujourd'hui » plus haut).
@@ -355,27 +356,30 @@ export function weekCount(week, done, firstToday, o = {}) {
 /**
  * Objectif de la semaine d'un élève et où il en est : le compteur de Séances (élève) et de la fiche (coach), calculé
  * ici seulement (NC-05). Voir `weekCount`.
+ * Avec le coach, une séance que personne n'a notée n'est ni faite ni manquée, elle est dite : « 1 séance sur 1, 1 pas notée », comme
+ * au bilan et dans Tendances (VC-12, V5C-07). `said` : le compte seul ; `unsaid` : combien de séances pas notées ; `ahead` : combien
+ * sont encore à venir.
  * @param {World} world @param {string} clientId @param {number} now
- * @returns {{ text:string, of:number, done:number, possible:boolean }}
+ * @returns {WeekGoal}
  */
 export function weekGoal(world, clientId, now) {
   const c = clientOf(world, clientId);
   const program = c ? programFor(world, clientId) : null;
   if (!c || !program || !Array.isArray(program.sessions) || !program.sessions.length) return { text: "", of: 0, done: 0, possible: false };
   const days = daysOf(world, c.id);
-  return weekGoalOf(c, program, days, agenda(c, program, days, rulesOf(world, c.id), now, { decisions: world.decisions }), todayOf(c, now));
+  return weekGoalOf(world, c, program, days, agenda(c, program, days, rulesOf(world, c.id), now, { decisions: world.decisions }), todayOf(c, now));
 }
 
+/** @typedef {{ text:string, of:number, done:number, possible:boolean, said?:string, unsaid?:number, ahead?:number }} WeekGoal */
 /**
- * @param {Client} c @param {Program} program @param {Record<string, Day>} days @param {import("./agenda.js").Agenda} ag
- * @param {string} today
+ * @param {World} world @param {Client} c @param {Program} program @param {Record<string, Day>} days @param {import("./agenda.js").Agenda} ag
+ * @param {string} today @returns {WeekGoal}
  */
-function weekGoalOf(c, program, days, ag, today) {
+function weekGoalOf(world, c, program, days, ag, today) {
   const week = ag.week;
   if (!week.length) return { text: "", of: 0, done: 0, possible: false };
-  const from = week[0].date, to = week[week.length - 1].date;
-  // Le prévu : la règle du bilan et de Progrès (`plannedIn`), semaine entière. Programme ou jours changés en route, maladie,
-  // pause, arrivée un jeudi : la fiche, Séances, Progrès et le bilan donnent le même total.
-  const { planned } = plannedIn(c, program, days, from, to, today, { begun: true, ahead: true });
-  return weekCount(week, sessionsCounted(days, from, to, today), !!(ag.today.first && ag.next), { of: planned });
+  // Le compte du bilan et de Progrès (`weekTally`), semaine entière. Programme ou jours changés en route, maladie, pause,
+  // arrivée un jeudi : la fiche, Séances, Progrès et le bilan donnent le même total.
+  const t = withoutUnsaid(world, c, weekTally(c, program, days, week[0].date, today)), r = weekCount(week, t.done, !!(ag.today.first && ag.next), { of: t.planned });
+  return { ...r, said: r.text, ...(t.ahead ? { ahead: t.ahead } : {}), ...(t.unsaid ? { unsaid: t.unsaid, text: [r.text, unsaidSaid(t.unsaid, !r.text)].filter(Boolean).join(", ") } : {}) };
 }

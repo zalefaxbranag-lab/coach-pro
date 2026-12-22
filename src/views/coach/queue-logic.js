@@ -845,7 +845,7 @@ export function summaryMetrics(m, light = {}) {
   const out = { ...(m || {}) };
   if (light.week) out.deload = true;
   if (light.prev) out.prevDeload = true;
-  if (out.deload === true || out.prevDeload === true) delete out.tonnagePrev;
+  if (out.deload === true || out.prevDeload === true || out.ahead) delete out.tonnagePrev; // `ahead` : semaine pas finie (V5C-07)
   return /** @type {CheckinMetrics} */ (out);
 }
 

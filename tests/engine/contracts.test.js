@@ -507,11 +507,11 @@ test("K7 programmes d'avant : les semaines d'avant le nouveau programme se jugen
   const days = E.daysOf(n, "julie");
   const adh = E.weeklyAdherence(c, E.programFor(n, "julie"), days, 3, mon3);
   assert.deepEqual(adh, [{ week: MON, planned: 3, done: 2, missed: [addDays(MON, 4)] }, { week: addDays(MON, 7), planned: 3, done: 1, missed: [addDays(MON, 9), addDays(MON, 11)] },
-    { week: mon3, planned: 0, done: 0, missed: [] }]);
+    { week: mon3, planned: 4, done: 0, missed: [], ahead: 4 }]); // la semaine en cours : son total entier, celui de la fiche (V5C-07)
   assert.deepEqual(E.plannedIn(c, E.programFor(n, "julie"), days, MON, addDays(MON, 13), mon3).missed, [addDays(MON, 4), addDays(MON, 9), addDays(MON, 11)]);
   // Sans cette mémoire (monde d'avant), les jours d'avant restent neutres : une séance faite compte comme prévue.
   const { pastPrograms, ...bare } = c;
-  assert.deepEqual(E.weeklyAdherence(bare, E.programFor(n, "julie"), days, 3, mon3).map(x => x.planned), [2, 1, 0]);
+  assert.deepEqual(E.weeklyAdherence(bare, E.programFor(n, "julie"), days, 3, mon3).map(x => x.planned - (x.ahead || 0)), [2, 1, 0]);
   // Réassigné le même jour : le programme d'une journée n'a été suivi aucun jour, rien de plus.
   const again = E.assignProgram(n, { templateId: "tpl-fullbody-debutant", clientIds: ["julie"] }, t + 60000);
   assert.deepEqual(/** @type {any} */ (E.clientOf(again, "julie")).pastPrograms, c.pastPrograms);

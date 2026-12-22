@@ -11,8 +11,9 @@ import { deNom } from "../../lib/elision.js";
 import { slug, frDate, paymentsOf, statusOf, paidDayOf, PAY_METHOD_LABEL } from "./activity-data.js";
 import { activeMinutes } from "../../engine/session.js";
 import { coachDays } from "../../engine/shared.js";
-import { countsForAgenda } from "../../engine/util.js";
+import { countsForAgenda, rulesOf } from "../../engine/util.js";
 import { painListOf } from "../../engine/readiness.js";
+import { painWord } from "../../engine/week-said.js";
 import { zoneLabel } from "../../domain/zones.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -147,10 +148,11 @@ export function clientDossier(w, clientId, now) {
     if (weights.length) { head("Poids"); out.push(...weights); }
   }
   if (consent.forme !== false) {
+    const limit = rulesOf(w, c.id).painThreshold;
     const forms = keys.filter(k => days[k].readiness).map(k => {
       const r = /** @type {any} */ (days[k].readiness);
       const bits = [r.sleep ? `nuit ${["", "mauvaise", "correcte", "bonne"][r.sleep] || ""}` : "", Number.isFinite(r.sleepH) ? `sommeil ${fmtDuration(r.sleepH * 60)}` : "", r.energy ? `énergie ${["", "basse", "moyenne", "bonne"][r.energy] || ""}` : "",
-        ...painListOf(r).map(p => `gêne ${p.score}/10 (${zoneLabel(p.zone).toLowerCase()})`)].filter(Boolean); // une par zone (VE-04)
+        ...painListOf(r).map(p => `${painWord(p, limit)} ${p.score}/10 (${zoneLabel(p.zone).toLowerCase()})`)].filter(Boolean); // une par zone (VE-04)
       return bits.length ? `${frDate(k)} : ${bits.join(", ")}` : "";
     }).filter(Boolean);
     if (forms.length) { head("Forme du jour"); out.push(...forms); }

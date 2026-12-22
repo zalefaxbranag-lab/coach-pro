@@ -290,9 +290,11 @@
  * n'y est alors pas. @typedef {{ sleep?:number, sleepDays?:number, energy?:number, energyDays?:number }} FormHalf */
 /** @typedef {{ planned:number, done:number, adherence:number, missed:string[], tonnage:number, tonnagePrev:number,
  *   prs:{exerciseId:string, name:string, kg?:number, reps?:number}[], weightAvg?:number, weightPrevAvg?:number,
- *   weightSlope?:number, readinessAvg?:number, formHalf?:FormHalf, pains:{zone:string, score:number, date:string, note?:string}[],
+ *   weightSlope?:number, readinessAvg?:number, formHalf?:FormHalf, pains:{zone:string, score:number, date:string, note?:string, seuil?:number}[],
  *   loggedDays:number, mealsDays?:number, kcalAvg?:number, proteinAvg?:number, deload?:boolean, prevDeload?:boolean,
- *   stopped?:number, unnoted?:string[], waiting?:number }} CheckinMetrics
+ *   stopped?:number, unnoted?:string[], waiting?:number, ahead?:number }} CheckinMetrics
+ * planned : séances prévues de la semaine entière, comme sur la fiche ; ahead : parmi elles, celles encore à venir (bilan lu avant la
+ * fin de sa semaine). adherence : sur ce qui était dû, sans elles.
  * waiting : séances prévues avant la première du programme en cours (pas commencé) : ni prévues ni manquées dans le bilan.
  * unnoted : séances en présentiel que personne n'a notées (jours) : ni prévues ni manquées dans le bilan, on ne sait pas.
  * stopped : parmi les séances faites (`done`), celles arrêtées avant la fin (elles comptent : `countsForAgenda`).

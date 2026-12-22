@@ -853,7 +853,8 @@ test("VE-14 : la réponse proposée dit « tes exercices ménagent le genou » s
   /** @param {number} score */
   const reply = score => {
     let w = join(blank(), "nadia", "Nadia", "2026-12-07", { level: "essentiel" });
-    for (const k of span("2026-12-07", "2026-12-13")) { w = form(w, "nadia", k, k === "2026-12-09" ? { zone: "genou", score } : null); w = train(w, "nadia", k); }
+    // Plus de forme du jour après le 9 : la douleur n'est pas dite finie (finie, la réponse n'en parle plus au présent, V5C-09).
+    for (const k of span("2026-12-07", "2026-12-13")) { if (k <= "2026-12-09") w = form(w, "nadia", k, k === "2026-12-09" ? { zone: "genou", score } : null); w = train(w, "nadia", k); }
     const t = T("2026-12-14");
     w = E.syncWorld(w, t);
     const chk = w.checkins.find(c => c.clientId === "nadia" && c.week === "2026-12-07");

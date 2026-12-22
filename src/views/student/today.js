@@ -292,14 +292,16 @@ function CoachWord({ base, coach, msg, unread, now, clientId }) {
   useEffect(() => { if (unread > 0) markShown(clientId, key); }, [clientId, key, unread > 0]);
   const fresh = unread > 0 && first.current[key];
   const text = msg.kind === "vocal" ? `Note vocale${msg.sec ? ` · ${msg.sec} s` : ""}` : msg.kind === "photo" ? "Photo" : msg.text || "Message";
-  return html`<${Card} onClick=${() => nav.go(`${base}/fil`)} label=${`Le mot ${E.deNom(coach.firstName)}${fresh ? ", nouveau" : ""} : ${text}`}>
+  // Réponse à un bilan : lequel (« Bilan du 14 déc. »), souvent lu la semaine d'après (V5C-08).
+  const about = msg.ref && msg.ref.type === "bilan" && msg.ref.label && msg.ref.label !== "Bilan" ? msg.ref.label : "";
+  return html`<${Card} onClick=${() => nav.go(`${base}/fil`)} label=${`Le mot ${E.deNom(coach.firstName)}${fresh ? ", nouveau" : ""}${about ? `, ${about}` : ""} : ${text}`}>
     <div class="sa-linkcard top">
       <span class="tile" aria-hidden="true"><${Icon} name=${msg.kind === "vocal" ? "mic" : "message-circle"} /></span>
       <span class="grow stack" style="--gap:3px">
         <span class="between sa-word-head"><span class="strong">Le mot ${E.deNom(coach.firstName)}</span>
           ${fresh && html`<span class="badge accent none"><span>${unread > 1 ? `${unread} nouveaux` : "Nouveau"}</span></span>`}</span>
         <span class="small clamp2 wrap-any">${text}</span>
-        <span class="xs muted">${fmtAgo(msg.at, now)}</span>
+        <span class="xs muted">${[about, fmtAgo(msg.at, now)].filter(Boolean).join(" · ")}</span>
       </span>
     </div>
   <//>`;

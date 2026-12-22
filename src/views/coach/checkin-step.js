@@ -10,7 +10,7 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtLong, fmtDM, dayName, dayShort, weekday, diffDays, mondayOf } from "../../lib/dates.js";
 import { num, kg as fmtKg, signed, cap, pluralWord } from "../../lib/format.js";
-import { approveDecision, refuseDecision, draftFor, zoneAu, checkinCareNow, careNotice, checkinDecisions, daysOf, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle, coachWhy, shownName, third } from "../../engine/index.js";
+import { approveDecision, refuseDecision, draftFor, zoneAu, checkinCareNow, careNotice, checkinDecisions, daysOf, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle, coachWhy, shownName, third, rulesOf, liftedBefore, painWord, stillAhead, unsaidSaid } from "../../engine/index.js";
 import { Avatar, Badge, AiBadge, Status, Notice, Stat, Button, IconButton, Skeleton } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
@@ -60,8 +60,10 @@ export const formeWord = f => third(f, "Basse", "Correcte", "Bonne");
 
 /**
  * Chiffres clés (4 au plus) : assiduité, volume, poids moyen et forme si partagés, sinon records et jours notés.
- * `light` : semaine allégée (`week`) ou semaine d'avant allégée (`prev`), pour ne pas lire un « +91 % » sans contexte.
- * @param {CheckinMetrics} m @param {Client} c @param {{ week?: boolean, prev?: boolean }} [light] @returns {Kpi[]}
+ * `light` : semaine allégée (`week`) ou semaine d'avant allégée (`prev`), pour ne pas lire un « +91 % » sans contexte ; charges déjà
+ * notées la semaine d'avant (`last`) ou plus tôt (`ever`) : « première semaine notée » seulement si c'est vrai (V5C-10).
+ * Semaine pas finie (`m.ahead`) : le total de la fiche, « une encore prévue », et pas de volume comparé à une semaine entière (V5C-07).
+ * @param {CheckinMetrics} m @param {Client} c @param {{ week?: boolean, prev?: boolean, last?: boolean, ever?: boolean }} [light] @returns {Kpi[]}
  */
 export function checkinKpis(m, c, light = {}) {
   /** @type {Kpi[]} */
@@ -69,21 +71,21 @@ export function checkinKpis(m, c, light = {}) {
   const planned = isNum(m.planned) ? m.planned : 0, done = isNum(m.done) ? m.done : 0;
   const missed = Array.isArray(m.missed) ? m.missed.length : 0;
   // Présentiel que personne n'a noté : ni fait, ni manqué (la file le demande au coach).
-  const un = (m.unnoted || []).length, blank = un ? `${un} pas ${un > 1 ? "notées" : "notée"}${missedDays(m.unnoted)}` : "";
+  const un = (m.unnoted || []).length, blank = un ? `${unsaidSaid(un)}${missedDays(m.unnoted)}` : "", left = stillAhead(m.ahead);
   // Arrêtées avant la fin : comptées comme chez l'élève, et dites à côté (VE-13).
   const early = isNum(m.stopped) && m.stopped > 0 ? ` · ${m.stopped} ${m.stopped > 1 ? "arrêtées" : "arrêtée"} avant la fin` : "";
   out.push({
     key: "seances", k: "Assiduité", v: planned > 0 && done <= planned ? `${done} sur ${planned}` : String(done),
     sub: planned > 0 && done > planned ? `${pluralWord(done, "séance faite", "séances faites")} (${planned} ${planned > 1 ? "prévues" : "prévue"})${early}`
-      : planned > 0 ? `séances${early}${missed ? ` · ${missed} manquée${missed > 1 ? "s" : ""}${missedDays(m.missed)}` : ""}${blank && ` · ${blank}`}` : done ? `${pluralWord(done, "séance faite", "séances faites")}${early}${blank && ` · ${blank}`}` : blank || (m.waiting ? `programme pas commencé, ${m.waiting} ${m.waiting > 1 ? "séances prévues" : "séance prévue"}` : "aucune séance prévue"),
+      : planned > 0 ? `séances${early}${left && ` · ${left}`}${missed ? ` · ${missed} manquée${missed > 1 ? "s" : ""}${missedDays(m.missed)}` : ""}${blank && ` · ${blank}`}` : done ? `${pluralWord(done, "séance faite", "séances faites")}${early}${blank && ` · ${blank}`}` : blank || (m.waiting ? `programme pas commencé, ${m.waiting} ${m.waiting > 1 ? "séances prévues" : "séance prévue"}` : "aucune séance prévue"),
   });
   const t = isNum(m.tonnage) ? m.tonnage : 0, tp = isNum(m.tonnagePrev) ? m.tonnagePrev : 0;
   if (t > 0 || tp > 0) {
-    const d = tp > 0 ? Math.round(((t - tp) / tp) * 100) : null;
+    const d = tp > 0 && t > 0 && !left ? Math.round(((t - tp) / tp) * 100) : null;
     out.push({
       key: "volume", k: "Volume soulevé", v: t >= 1000 ? `${num(t / 1000, 1)}${NB}t` : `${num(t, 0)}${NB}kg`,
       delta: d === null ? null : d === 0 ? "stable" : `${signed(d, 0)}${NB}%`, dir: d === null || d === 0 ? "flat" : d > 0 ? "up" : "down", good: null,
-      sub: d === null ? "première semaine notée" : light.week ? "semaine allégée, prévue" : light.prev ? "semaine d'avant allégée" : "par rapport à la semaine d'avant",
+      sub: !t ? `rien de soulevé${left ? " pour l'instant" : ""}` : left || (d === null && light.last) ? "semaine pas encore finie" : d === null ? (light.ever ? "rien de soulevé la semaine d'avant" : "première semaine notée") : light.week ? "semaine allégée, prévue" : light.prev ? "semaine d'avant allégée" : "par rapport à la semaine d'avant",
     });
   }
   const consent = c.consent || /** @type {any} */ ({});
@@ -108,7 +110,7 @@ export function checkinKpis(m, c, light = {}) {
       : { key: "forme", k: "Énergie de la semaine", v: isNum(h.energy) ? third(h.energy, "Basse", "Moyenne", "Haute") : "Pas dite", sub: `${e} ${pluralWord(e, "jour noté", "jours notés")}, nuits pas dites` });
   }
   const prs = Array.isArray(m.prs) ? m.prs : [];
-  out.push({ key: "records", k: "Records", v: String(prs.length), sub: prs.length ? keepUnits(cut(`${prs[0].name} : ${prTxt(prs[0])}`, 42)) : "aucun cette semaine" });
+  out.push({ key: "records", k: "Records", v: String(prs.length), sub: prs.length ? keepUnits(cut(`${prs[0].name} : ${prTxt(prs[0])}`, 42)) : "aucun sur la semaine" });
   const logged = isNum(m.loggedDays) ? Math.min(7, m.loggedDays) : 0;
   out.push({ key: "jours", k: "Jours notés", v: `${logged} sur 7`, sub: "saisies de la semaine" });
   return out.slice(0, 4);
@@ -133,7 +135,7 @@ function SummaryBlock({ chk, input, first, blocked, auto }) {
   const base = chk.summary && typeof chk.summary.text === "string" && chk.summary.text.trim() ? chk.summary : null;
   const aiOn = FLAGS.ai && !blocked;
   const ready = useMemo(() => (aiOn ? readyCopilot("resume_bilan", input) : ""), []);
-  const ask = (/** @type {boolean} */ shared) => cop.run("resume_bilan", input, F => summaryOr(F, input.metrics, input.answers, first, base ? base.text : ""), { shared });
+  const ask = (/** @type {boolean} */ shared) => cop.run("resume_bilan", input, F => (chk.metrics && chk.metrics.ahead && base ? base.text : summaryOr(F, input.metrics, input.answers, first, base ? base.text : "")), { shared });
   useEffect(() => {
     if (!auto || !aiOn || ready || !copilotOn()) return;
     ask(true);
@@ -210,7 +212,8 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
   // que la fiche, et ceux qui partent avec la réponse (figés à la validation).
   const chk = freshCheckin(w, stored, now);
   const m = useMemo(() => shareableMetrics(chk.metrics || /** @type {any} */ ({}), client), [chk.id, chk.metrics, client.consent]);
-  const light = useMemo(() => lightOf(w.decisions || [], client.id, chk.week), [chk.id, w.decisions]);
+  const light = useMemo(() => ({ ...lightOf(w.decisions || [], client.id, chk.week), ...liftedBefore(daysOf(w, client.id), chk.week) }), [chk.id, w.decisions, w.days]);
+  const limit = rulesOf(w, client.id).painThreshold;
   const notes = checkinNotes(chk);
   const kpis = useMemo(() => checkinKpis(m, client, light), [m, light]);
   const answers = chk.answers || null;
@@ -337,11 +340,12 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
       <h3 class="ca-ck-h" id=${`ck-p-${chk.id}`}>Douleurs de la semaine</h3>
       <ul class="ca-pains">
         ${pains.map((p, i) => {
-          const tone = p.score >= 7 ? "danger" : p.score >= 4 ? "warn" : "neutral";
-          const glyph = p.score >= 7 ? "shield-alert" : "triangle-alert";
+          // Le même mot que le résumé et la réponse : « douleur » dès le seuil du coach, « gêne » en dessous (V5C-09).
+          const word = painWord(p, limit), tone = p.score >= 7 || word === "douleur forte" ? "danger" : word === "douleur" ? "warn" : "neutral";
+          const glyph = tone === "danger" ? "shield-alert" : "triangle-alert";
           return html`<li key=${`${p.date}-${p.zone}-${i}`} class=${`ca-pain t-${tone}`}>
             <${Icon} name=${glyph} />
-            <span class="grow">Douleur ${zoneAu(p.zone)}</span>
+            <span class="grow">${cap(word)} ${zoneAu(p.zone)}</span>
             <span class="small muted">${cap(dayName(weekday(p.date)))}</span>
             <span class="tnum strong">${p.score}/10</span>
           </li>`;
@@ -350,7 +354,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
     </section>`}
     <section class="ca-ck-sec" aria-labelledby=${`ck-a-${chk.id}`}>
       <h3 class="ca-ck-h" id=${`ck-a-${chk.id}`}>Ses réponses</h3>
-      ${!answers ? html`<${Notice} icon="inbox">Pas de réponse cette semaine. Les chiffres viennent de ses saisies.<//>`
+      ${!answers ? html`<${Notice} icon="inbox">Pas de réponse à ce bilan. Les chiffres viennent de ses saisies.<//>`
         : html`<div class="stack" style="--gap:10px">
           ${scores.length > 0 && html`<div class="ca-ans-grid">
             ${scores.map(x => html`<div key=${x.k} class=${`ca-ans t-${/** @type {any} */ (x.a).tone}`}>
@@ -362,7 +366,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
           </div>`}
           ${win && html`<figure class="ca-quote ok"><figcaption class="xs strong">Sa victoire</figcaption><blockquote class="pre">${win}</blockquote></figure>`}
           ${hard && html`<figure class="ca-quote"><figcaption class="xs strong">Ce qui a été dur</figcaption><blockquote class="pre">${hard}</blockquote></figure>`}
-          ${!win && !hard && !scores.length && html`<p class="small muted">Réponses vides cette semaine.</p>`}
+          ${!win && !hard && !scores.length && html`<p class="small muted">Réponses vides.</p>`}
         </div>`}
     </section>`;
 

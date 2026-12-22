@@ -9,7 +9,7 @@ import { PREGNANCY_RULE } from "../../domain/pregnancy.js";
 import { SOFT } from "../../engine/swap.js";
 import { cap, num } from "../../lib/format.js";
 import { fmtDuration } from "../../lib/dates.js";
-import { isRecordSet, doneOf, blockLabel, canFinishSession, zonesTon, lightSpares, zoneLe, painListOf, EFFORT_WORDS, effortWord, replacementItem } from "../../engine/index.js";
+import { isRecordSet, doneOf, weekDone, blockLabel, canFinishSession, zonesTon, lightSpares, zoneLe, painListOf, EFFORT_WORDS, effortWord, replacementItem } from "../../engine/index.js";
 import * as E from "../../engine/index.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -292,10 +292,11 @@ export function noSessionYet(days, skipLight = false) {
 /**
  * Séances d'une semaine, les mêmes mots dans Séances, le Bilan et Progrès (P2-4) : « 0 séance sur 3 », « 1 séance sur
  * 3 », « 4 séances faites (3 prévues) » ; sans séance prévue : « 1 séance faite », « Aucune séance faite ».
- * @param {number} done séances qui comptent (`sessionsCounted`) @param {number} planned
+ * Semaine pas finie : « 2 séances sur 3, une encore prévue », le total de Séances (`weekTally`, V5C-07).
+ * @param {number} done séances qui comptent (`sessionsCounted`) @param {number} planned @param {number} [ahead]
  */
-export function sessionsDoneText(done, planned) {
-  if (planned > 0) return doneOf(done, planned);
+export function sessionsDoneText(done, planned, ahead) {
+  if (planned > 0) return weekDone({ done, planned, ahead });
   return done > 1 ? `${done} séances faites` : done === 1 ? "1 séance faite" : "Aucune séance faite";
 }
 

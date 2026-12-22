@@ -233,3 +233,141 @@ test("V5C-11 : le copilote reçoit la demande, l'état de l'agenda et le jour o�
   assert.match(sp(E.moveFact(/** @type {any} */ (j.ask))), /du vendredi 25 décembre au dimanche 27 décembre ; l'agenda n'a pas bougé, ne pas dire que c'est fait/);
   assert.equal(E.writtenOn(j.w, j.q, now + 86400000), null, "aucun mot du jour : rien à traduire");
 });
+
+/* ================= V5C-07 : un seul total par semaine ================= */
+
+/** Une séance faite de bout en bout, le soir. @param {World} w @param {string} id @param {string} day */
+function trained(w, id, day) {
+  let at = T(day, 18), x = E.startSession(E.syncWorld(w, at), { clientId: id }, at);
+  for (const it of /** @type {any} */ (E.todayFor(x, id, at)).items) for (const s of it.sets) x = E.logSet(x, { clientId: id, ...asDone(s, it.itemId) }, (at += 60000));
+  return E.finishSession(x, { clientId: id, rpe: 7 }, at + 60000);
+}
+/** Le bilan d'un élève pour cette semaine, tel que le coach le lit à cet instant. @param {World} w @param {string} id @param {string} week @param {number} now */
+const review = (w, id, week, now) => /** @type {any} */ (E.freshCheckin(w, /** @type {any} */ (w.checkins.find(k => k.clientId === id && k.week === week) || { id: E.checkinId(id, week), clientId: id, week, status: "a_valider", metrics: {}, proposals: [] }), now));
+/** La réponse prête à ce bilan. @param {World} w @param {any} chk @param {number} now */
+const reply = (w, chk, now) => sp(E.draftFor({ ...w, checkins: [...w.checkins.filter(k => k.id !== chk.id), chk] }, /** @type {any} */ ({ type: "bilan", clientId: chk.clientId, ref: { checkinId: chk.id } }), now));
+
+test("V5C-07 : vendredi, une séance encore prévue : la fiche, le bilan, le message et Tendances disent le même total, et ce qui reste", () => {
+  let w = trained(trained(START, "julie", MON), "julie", "2026-12-23");
+  const now = T(FRI, 10); w = E.syncWorld(w, now);
+  assert.equal(E.weekGoal(w, "julie", now).text, "2 séances sur 3");
+  const chk = review(w, "julie", MON, now), m = chk.metrics;
+  assert.deepEqual([m.done, m.planned, m.ahead, m.adherence, m.missed], [2, 3, 1, 1, []], "rien n'est manqué");
+  assert.equal(E.sessionsSaid(m), "2 séances sur 3, une encore prévue");
+  assert.match(sp(chk.summary.text), /^Julie : 2 séances sur 3, une encore prévue\./);
+  const text = reply(w, chk, now);
+  assert.match(text, /déjà 2 séances sur 3\b/); assert.match(text, /Il te reste une séance d'ici dimanche\./);
+  assert.doesNotMatch(text, /sur 2\b|manquée|de moins/, text);
+  // Validé vendredi : le message garde ce total. Lundi, la séance de vendredi n'a pas eu lieu : le total n'a pas changé.
+  const v = E.validateCheckin(w, { checkinId: chk.id, reply: { kind: "texte", text } }, now), kept = /** @type {any} */ (v.checkins.find(k => k.id === chk.id)).metrics;
+  assert.deepEqual([kept.done, kept.planned, kept.ahead], [2, 3, 1]);
+  const mon = E.syncWorld(v, T("2026-12-28")), a = E.weeklyAdherence(C(mon, "julie"), E.programFor(mon, "julie"), E.daysOf(mon, "julie"), 2, "2026-12-28")[0];
+  assert.deepEqual([a.done, a.planned, a.ahead || 0, a.missed], [2, 3, 0, [FRI]]);
+  // Le dimanche, la dernière chance est aujourd'hui (jours fixes, séance du dimanche).
+  assert.match(reply(E.syncWorld(trained(START, "thomas", "2026-12-23"), T("2026-12-27", 10)), review(E.syncWorld(trained(START, "thomas", "2026-12-23"), T("2026-12-27", 10)), "thomas", MON, T("2026-12-27", 10)), T("2026-12-27", 10)), /Il te reste une séance aujourd'hui\./);
+});
+
+test("V5C-07 : pour les 18 élèves, du vendredi au dimanche, un seul total ; et jamais « 0 séance sur 3 » quand tout est encore à venir", () => {
+  let w = START; const open = new Set();
+  for (let i = 0; i < 7; i++) {
+    const day = addDays(MON, i), now = T(day, 10); w = E.syncWorld(w, now);
+    for (const c of w.clients) {
+      const p = E.programFor(w, c.id); if (!p) continue;
+      const g = E.weekGoal(w, c.id, now), chk = review(w, c.id, MON, now), m = chk.metrics, a = E.withoutUnsaid(w, c, E.weeklyAdherence(c, p, E.daysOf(w, c.id), 1, day)[0]), what = `${c.firstName}, ${day}`;
+      assert.deepEqual([m.done, m.planned, m.ahead || 0, (m.unnoted || []).length], [g.done, g.of, g.ahead || 0, g.unsaid || 0], `bilan et fiche, ${what}`);
+      assert.deepEqual([a.done, a.planned, a.ahead || 0, a.unsaid], [g.done, g.of, g.ahead || 0, g.unsaid || 0], `Tendances et fiche, ${what}`);
+      const said = `${E.sessionsSaid(m)} | ${sp(chk.summary.text)} | ${reply(w, chk, now)}`;
+      if (m.ahead && m.ahead >= m.planned) { open.add(c.id); assert.doesNotMatch(said, /0 séance sur|aucune séance/, what); }
+      if (m.ahead) assert.doesNotMatch(said, /en (?:baisse|hausse) de/, `pas de volume comparé avant la fin, ${what}`);
+    }
+    // Un élève sur deux fait sa séance du jour.
+    for (const c of w.clients) if (E.agendaFor(w, c.id, T(day, 18))?.today.kind === "seance" && (c.id.length + i) % 2 && !E.agendaFor(w, c.id, T(day, 18))?.today.inPerson) w = trained(w, c.id, day);
+  }
+  assert.ok(open.size > 5, `${open.size} élèves`);
+});
+
+/* ================= V5C-08 : la bonne semaine nommée ================= */
+
+test("V5C-08 : un bilan d'une semaine finie dit laquelle, jamais « cette semaine » ni « la semaine prochaine » ; son message la rappelle", () => {
+  let w = START, n = 0;
+  for (let i = 0; i < 12; i++) {
+    const now = T(addDays(MON, i), 8, 15); w = E.syncWorld(w, now);
+    for (const k of w.checkins) if (k.status === "a_valider" && addDays(k.week, 7) <= addDays(MON, i)) {
+      const chk = /** @type {any} */ (E.freshCheckin(w, k, now)), day = Number(k.week.slice(8)), name = `la semaine du ${day}${day === 1 ? "er" : ""} ${k.week.slice(5, 7) === "12" ? "décembre" : "novembre"}`;
+      for (const answers of [null, { energy: 4, sleep: 4, stress: 2, hunger: 2, win: "Toutes mes séances", hard: "" }, { energy: 2, sleep: 2, stress: 4, hunger: 3, hard: "Les horaires du boulot" }]) {
+        const text = reply(w, { ...chk, answers }, now); n++;
+        assert.match(text, new RegExp(`${name}|semaine du ${day} `), text);
+        assert.doesNotMatch(text, /cette semaine|semaine prochaine|semaine passée/, text);
+      }
+    }
+  }
+  assert.ok(n > 100, `${n} réponses`);
+  const now = T("2026-12-28", 8, 15), late = /** @type {any} */ (w = E.syncWorld(START, now)).checkins.find((/** @type {any} */ k) => k.id === "chk_thomas_2026-12-14"), text = reply(w, late, now);
+  assert.match(text, /^Thomas, je n'ai que tes chiffres pour la semaine du 14 décembre : 1 séance sur 3/);
+  const v = E.validateCheckin(w, { checkinId: late.id, reply: { kind: "texte", text } }, now), msg = v.messages[v.messages.length - 1];
+  assert.deepEqual([msg.clientId, msg.ref && msg.ref.label], ["thomas", "Bilan du 14 déc."], "l'accueil de l'élève dit quel bilan");
+});
+
+/* ================= V5C-09 : la même règle de douleur ================= */
+
+/** @param {World} w @param {string} id @param {string} day @param {any} pain @param {number} [h] */
+const formOf = (w, id, day, pain, h = 8) => E.saveReadiness(E.syncWorld(w, T(day, h)), { clientId: id, sleep: 2, energy: 2, ...(Array.isArray(pain) ? { pains: pain } : { pain }) }, T(day, h));
+const CALM = /[Rr]ien ne change|garde le cap|même plan|Rien à redire|Belle semaine|Super semaine|Bravo/;
+
+test("V5C-09 : dès le seuil du coach, « ta douleur … : comment ça va maintenant ? », jamais « rien ne change » ; en dessous, une gêne", () => {
+  const now = T(FRI, 10);
+  for (const [id, zone, au] of [["julie", "genou", "au genou"], ["camille", "epaule", "à l'épaule"], ["ines", "genou", "au genou"]]) for (let score = 1; score <= 8; score++) {
+    const w = E.syncWorld(formOf(START, id, FRI, { zone, score }), now), chk = review(w, id, MON, now), what = `${id} ${score}/10`;
+    for (const answers of [null, { energy: 4, sleep: 4, stress: 2, hunger: 2, win: "Je dors mieux", hard: "" }, { energy: 4, sleep: 4, stress: 2, hunger: 2, hard: "Mes horaires" }]) {
+      const text = reply(w, { ...chk, answers }, now), sum = sp(chk.summary.text);
+      if (score >= 8) { assert.doesNotMatch(text, CALM, what); continue; } // douleur forte : le texte d'avant (`careWords`), inchangé
+      if (score >= 4) {
+        assert.ok(text.includes(`Ta douleur ${au} (${score}/10) : comment ça va maintenant ?`), `${what} : ${text}`);
+        assert.doesNotMatch(text, CALM, what); assert.doesNotMatch(text, /gêne/, what);
+        assert.ok(sum.includes(`Douleur ${au} signalée vendredi (${score}/10)`), sum);
+        assert.equal(/professionnel de santé/.test(text), score >= 7, what);
+      } else if (!answers) { assert.match(text, new RegExp(`gêne ${au} \\(${score}/10\\)`), what); assert.ok(sum.includes(`Gêne ${au} signalée vendredi (${score}/10)`), sum); }
+    }
+  }
+});
+
+test("V5C-09 : son seuil à lui, une douleur passée, deux zones, une autre difficulté, une forme gardée pour soi", () => {
+  const now = T(FRI, 10), WED = "2026-12-23";
+  // Seuil du coach à 6 pour cet élève : à 5/10, une gêne ; à 6, une douleur.
+  const at6 = E.updateClient(START, { clientId: "julie", patch: { rules: { painThreshold: 6 } } }, T(MON, 10));
+  for (const [score, word] of /** @type {[number, string][]} */ ([[5, "gêne"], [6, "douleur"]])) {
+    const w = E.syncWorld(formOf(at6, "julie", FRI, { zone: "genou", score }), now), chk = review(w, "julie", MON, now);
+    assert.match(reply(w, { ...chk, answers: null }, now), new RegExp(`${word} au genou \\(${score}/10\\)`)); assert.match(sp(chk.summary.text).toLowerCase(), new RegExp(`${word} au genou signalée vendredi`));
+  }
+  // Passée : trois jours « aucune douleur » de suite. Elle ne se demande plus, et rien d'autre ne passe après elle.
+  let w = formOf(START, "julie", MON, { zone: "genou", score: 6 }, 11);
+  const open1 = reply(E.syncWorld(formOf(w, "julie", TUE, null), T(TUE, 10)), review(E.syncWorld(formOf(w, "julie", TUE, null), T(TUE, 10)), "julie", MON, T(TUE, 10)), T(TUE, 10));
+  assert.match(open1, /Ta douleur au genou \(6\/10\) : comment ça va maintenant/, "un seul jour sans : elle va et vient, on demande encore");
+  for (const d of [TUE, WED, "2026-12-24"]) w = formOf(w, "julie", d, null);
+  w = E.syncWorld(w, now);
+  const chk = review(w, "julie", MON, now), gone = reply(w, { ...chk, answers: null }, now);
+  assert.match(gone, /Ta douleur au genou \(6\/10\) : tu n'en as plus noté depuis, tant mieux, et préviens-moi tout de suite si elle revient\./);
+  assert.doesNotMatch(gone, /comment ça va maintenant/);
+  assert.doesNotMatch(reply(w, { ...chk, answers: { energy: 4, sleep: 4, stress: 2, hunger: 2, hard: "Mes horaires" } }, now), /genou/);
+  // Deux zones : les deux, la plus forte d'abord.
+  const two = E.syncWorld(formOf(START, "julie", FRI, [{ zone: "genou", score: 5 }, { zone: "epaule", score: 7 }]), now), t2 = review(two, "julie", MON, now);
+  assert.match(reply(two, { ...t2, answers: null }, now), /Tes douleurs à l'épaule \(7\/10\) et au genou \(5\/10\) : comment ça va maintenant \?.* Si elles ne passent pas, parles-en à un professionnel de santé\./);
+  // L'élève parle d'un autre endroit : le genou n'est pas oublié, le dos non plus.
+  const back = reply(two, { ...t2, answers: { energy: 4, sleep: 4, stress: 2, hunger: 2, hard: "J'ai mal au dos au bureau" } }, now);
+  assert.match(back, /Tes douleurs à l'épaule .* comment ça va maintenant \?.* Tu m'as écrit « J'ai mal au dos au bureau » : /); assert.doesNotMatch(back, /ménagent (?:le genou|l'épaule)[^.]*dis-moi/);
+  const knee = E.syncWorld(formOf(START, "julie", FRI, { zone: "genou", score: 6 }), now), k2 = review(knee, "julie", MON, now);
+  assert.match(reply(knee, { ...k2, answers: { energy: 4, sleep: 4, stress: 2, hunger: 2, hard: "Le genou tire dans les escaliers" } }, now), /Tu m'as écrit « Le genou tire dans les escaliers »\. Ta douleur au genou \(6\/10\) : comment ça va maintenant \?/);
+  // Forme gardée pour soi : le coach reçoit la douleur au seuil, il en demande des nouvelles ; en dessous, il ne sait rien.
+  const shut = E.setConsent(START, { clientId: "julie", scope: "forme", value: false }, T(MON, 10));
+  assert.notEqual(shut, START);
+  for (const score of [3, 6]) { const x = E.syncWorld(formOf(shut, "julie", FRI, { zone: "genou", score }), now), said = reply(x, { ...review(x, "julie", MON, now), answers: null }, now); assert.equal(/genou/.test(said), score >= 4, said); }
+});
+
+/* ================= V5C-10 : le volume, sans fausse « première semaine » ================= */
+
+test("V5C-10 : « première semaine notée » seulement si rien n'a été soulevé avant ; après une semaine sautée, on le dit", () => {
+  const now = T("2027-01-04", 9), w = E.syncWorld(trained(START, "julie", "2026-12-30"), now), days = E.daysOf(w, "julie");
+  assert.deepEqual(E.liftedBefore(days, "2026-12-28"), { last: false, ever: true }, "rien du 21 au 27, mais des mois avant");
+  assert.deepEqual(E.liftedBefore(days, "2027-01-04"), { last: true, ever: true });
+  assert.deepEqual(E.liftedBefore({ "2026-12-30": days["2026-12-30"] }, "2026-12-28"), { last: false, ever: false }, "vraie première semaine");
+});

@@ -34,7 +34,7 @@ export { painListOf, painOn, painSaid, painsToFollow, strongPending, STRONG_DAYS
 export { withPains, isSignal, alertToFollow } from "./hurt.js";
 export { thresholdTold } from "./seuil.js"; // seuil de douleur changé : qui le lit dans son fil (VC-08)
 export { strongPains, examPending } from "./exam.js";
-export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weeklyAdherence, sessionsCounted, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";
+export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weekTally, liftedBefore, weeklyAdherence, sessionsCounted, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";
 // Ce que le coach voit (partages, périodes privées), poids, prudence sur les calories, propositions encore vraies.
 export { coachDays, coachDaysOf, coachPainDays, coachSees, coachWhy, hiddenCount, privateCount, SHARE_SCOPES } from "./shared.js";
 export { formSeen, swapSpares, coachSwap, coachDecision, coachEvent } from "./shared.js";
@@ -46,7 +46,7 @@ export { stillTrue, pruneProposals } from "./proposals.js";
 export { coachCheckin, sharedMetrics } from "./checkin.js";
 export { nutritionFor, coachNutrition, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, careLine, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
 export { alertsOf, activeAlertsOf, withdrawable, pressedByMistake, nameable, unnamed, alertWhat, physicalAlertsOf, clearanceWait, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
-export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary, recordsLine, deloadTitle, decisionTitle } from "./checkin.js";
+export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary, recordsLine, deloadTitle, deloadWeek, decisionTitle } from "./checkin.js";
 export { queue, board, allClear, draftFor, decisionSentence, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS, proposalExpired } from "./queue.js";
 export { REMIND_DAYS } from "./follow.js";
 export { shownName } from "./names.js";
@@ -120,6 +120,8 @@ export { leftLog, leftCounts, leftDid, metLeft, theirSets } from "./left-open.js
 export { moneyAsks } from "./presence.js";
 // « Je décale ma séance à dimanche, ok ? » : la demande, lue à la date du message, et où en est l'agenda (V5C-11).
 export { moveAsk, moveFact, writtenOn } from "./move-ask.js";
+// Une semaine en mots, le même compte partout, et le même mot pour une douleur (V5C-07 à V5C-09).
+export { weekDone, stillAhead, unsaidSaid, weekOver, painWord, painsWord, bilanPains } from "./week-said.js";
 // La séance que le coach note pour un jour : ses exercices d'avant ce qui l'a arrêté (VC-04).
 export { notedPlan, notedLines } from "./noted-plan.js";
 export { programsBefore, canComeBack, RETURN_DAYS } from "./program-back.js";
