@@ -31,7 +31,8 @@ import { daysOf, pausesOf, programFor, unnotedOpen } from "../../engine/index.js
 import { SessionMoney } from "./money-parts.js";
 import { farAway, phoneLine } from "./away.js";
 import { MoveSheet } from "../shared/move-sheet.js";
-import { recordsOfSets, recordsList, breakWords, coachSwap, formOfDay, modeSaid, hiddenToday, studentAway } from "../../engine/index.js";
+import { recordsOfSets, recordsList, breakWords, coachSwap, formOfDay, modeSaid, hiddenToday, studentAway, cmTxt } from "../../engine/index.js";
+import { MEASURES } from "../../domain/measures.js";
 import { cap } from "../../lib/format.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -236,8 +237,10 @@ function TodayBody({ w, client, now, onOpen }) {
   const weightTile = hasWeight && day && day.weight && html`<div class="card pad flat ca-tile">
     <div class="ca-tile-h"><${Icon} name="scale" /><span>Poids</span></div>
     <div class="stack" style="--gap:2px"><span class="mid-num">${fmtKg(day.weight.kg)}</span>
-      <span class="xs muted">${Number.isFinite(avg7) ? keepUnits(`moyenne 7 jours : ${fmtKg(Math.round(/** @type {number} */ (avg7) * 10) / 10)}`) : `pesée de ${fmtTime(day.weight.at, tzOf(client))}`}</span></div>
+      <span class="xs muted">${`${Number.isFinite(avg7) ? keepUnits(`moyenne 7 jours : ${fmtKg(Math.round(/** @type {number} */ (avg7) * 10) / 10)}`) : `pesée de ${fmtTime(day.weight.at, tzOf(client))}`}${day.weight.by === "coach" ? ", notée par toi" : ""}`}</span></div>
   </div>`;
+  // Mesures prises aujourd'hui, par l'élève ou par le coach ; les autres jours sont dans Tendances.
+  const tape = bodyOn && day && day.measures ? MEASURES.flatMap(m => { const v = (day.measures || {})[m.id]; return v ? [{ ...m, cm: v.cm }] : []; }) : [];
 
   return html`<div class="stack" style="--gap:12px">
     ${session}
@@ -246,6 +249,10 @@ function TodayBody({ w, client, now, onOpen }) {
     </div>`}
     ${empty && html`<p class="small muted ca-empty-line"><${Icon} name=${away ? "smartphone" : "clock"} />${empty}</p>`}
     ${formTile && weightTile ? html`<div class="ca-grid2">${formTile}${weightTile}</div>` : formTile || weightTile}
+    ${tape.length > 0 && html`<div class="card pad flat ca-tile">
+      <div class="ca-tile-h"><${Icon} name="ruler" /><span>Mensurations</span></div>
+      <div class="stack" style="--gap:4px">${tape.map(m => html`<div class="between small" key=${m.id}><span>${m.name}</span><span class="tnum strong">${cmTxt(m.cm)}</span></div>`)}</div>
+    </div>`}
     ${hasMeals && nut && html`<div class="card pad flat ca-tile">
       <div class="ca-tile-h"><${Icon} name="utensils" /><span>Repas</span></div>
       <${MealsBody} nut=${nut} />

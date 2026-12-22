@@ -5,14 +5,18 @@
  * « exemple », « réponse automatique »). Prudence d'abord : mieux vaut ne rien reconnaître que se tromper.
  * Aucune fonction ne lève d'erreur.
  */
-import { detectDanger } from "./safety.js";
+import { detectDanger, unhum, tidy } from "./safety.js";
 import { healthRead, painIn, careSaid, MALAISE_DO, DOUBT_DO } from "./health-read.js";
 import { readPains, sortPains, unsurePains, betterPains, painWords, splitText, negated, SIDE, LATER, CIRC } from "./pains.js";
+import { tidied } from "./tidy.js";
 import { spoken, wordValue, numOf, NUM, KILO } from "./spoken.js";
+import { ladders } from "./ladder-read.js";
+import { cutClauses, cutMeals, cutMoves } from "./run-on.js";
 import { hintsIn, comingDay, crampsIn, reasonsIn, HINT_WHY, wantsMore, feltEffort, talkOf } from "./hints.js";
 import { sportOf, gymTime } from "./sports.js";
 import { readNights, halfNight } from "./nights.js";
 import { readWeighIns, bareWeight } from "./weigh-read.js";
+import { readTape, TAPE_WORDS } from "./tape-read.js";
 import { allHabits, habitGoal, habitSaid, habitWords, readCounts, readWalk, saidPlain } from "./habit-read.js";
 import { validateActions, zoneAu, durationText, ACTION_BOUNDS } from "./actions.js";
 import { EXERCISES, exerciseByName, getExercise, isFeasible, feasibleAlternative, alternativesFor, onKnees } from "../domain/exercises.js";
@@ -36,6 +40,10 @@ const isNum = v => typeof v === "number" && Number.isFinite(v);
 
 /* ═══════════════════════ Dictée : analyse locale ═══════════════════════ */
 
+/** Un emoji, un drapeau. */
+const PICTURE = /^[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}]$/u;
+/** Ce qui se fond dans le caractère d'avant : accent décomposé, teinte ou variante d'un emoji, liant invisible. */
+const BLENDED = /[\u0300-\u036f\ufe00-\ufe0f\u200b-\u200d\u20e3\u{1F3FB}-\u{1F3FF}]/gu;
 /**
  * Texte normalisé (minuscules, sans accents) avec, pour chaque caractère, sa position dans le texte d'origine.
  * @param {string} text
@@ -45,16 +53,18 @@ function normMap(text) {
   /** @type {number[]} */
   const map = [];
   let i = 0;
-  for (const ch of text) {
+  // « 1️⃣ squat » : une puce, pas un chiffre.
+  for (const ch of text.replace(/[\d#*]\ufe0f?\u20e3/g, m => ",".padEnd(m.length, " "))) {
     let t = ch.toLowerCase();
     if (t === "œ") t = "oe";
     else if (t === "æ") t = "ae";
     else if (t === "×" || t === "*") t = "x";
     else if (t === "’" || t === "`" || t === "´") t = "'";
-    t = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    if (!t || (t !== "\n" && /^\s$/.test(t))) t = " ";
-    for (const c of t) {
-      n += c;
+    else if (PICTURE.test(t)) t = ","; // un emoji : une pause, jamais un mot
+    t = t.normalize("NFD").replace(BLENDED, "");
+    if (t && t !== "\n" && /^\s+$/.test(t)) t = " ";
+    for (let k = 0; k < t.length; k++) {
+      n += t[k];
       map.push(i);
     }
     i += ch.length;
@@ -78,7 +88,8 @@ const STOP = new Set([
 ]);
 /** Ce qui reste d'une phrase déjà lue (« … et sinon mais bon », « … hier vers ») : rien à montrer dans « Pas compris ». */
 const LEFT = new Set(["joue", "cours", "match", "partie", "que", "quand", "meme", "genre", "vers", "hier", "franchement", "quoi", "sinon", "mais", "cause", "parce", "car",
-  "peu", "pres", "presque", "apres-midi", "aprem", "cet", "pris", "eue", "suis", "pour", "etais", "etait", "note", "noter", "dis", "moi", "peine", "seulement", "juste"]);
+  "peu", "pres", "presque", "apres-midi", "aprem", "cet", "pris", "tabata", "eue", "suis", "pour", "etais", "etait", "note", "noter", "dis", "moi", "peine", "seulement", "juste",
+  "j'etais", "c'etait", "trop", "sauf", "commence", "commencer", "debute", "attaque", "enchaine", "finir", "fini", "terminer", "termine", "echauffement", "echauffements", "echauffee", "echauffe"]);
 
 /**
  * Prescription lue dans un groupe de mots (« 4 x 8 a 60 », « 3 series de 12 », « 3 fois 45 secondes », « 5 km »).
@@ -90,7 +101,7 @@ function parsePrescription(words, counted = false) {
   const units = /^(?:series?|sets?|tours?|minutes?|min|mn|km|kilometres?|heures?|h)$/;
   const toks = words.map((w, i) => ((w === "un" || w === "une") && units.test(words[i + 1] || "") ? "1" : Number.isFinite(wordValue(w)) ? String(wordValue(w)) : w));
   let g = ` ${toks.join(" ")} `;
-  /** @type {{sets?:number, reps?:number, kg?:number, sec?:number, m?:number, rir?:number, rpe?:number, feel?:string, dec?:number}} */
+  /** `hear` : un chiffre entendu sans son unité (« vélo 45 »), que l'écran propose en minutes ou en kilomètres. @type {{sets?:number, reps?:number, kg?:number, sec?:number, m?:number, rir?:number, rpe?:number, feel?:string, dec?:number, hear?:number}} */
   const p = {};
   const take = (/** @type {RegExp} */ re, /** @type {(m:RegExpMatchArray)=>void} */ fn) => {
     const m = g.match(re);
@@ -115,7 +126,11 @@ function parsePrescription(words, counted = false) {
   g = g.replace(new RegExp(String.raw` (\d{1,3}) (${KILO}) (\d) (?!(?:x|fois|series?|sets?|tours?|reps?|repetitions?|rir|en reserve|${TIME}|${DIST}) )`), (_, kg, u, d) => { tenth = Number(d); return ` ${kg} ${u} `; });
   // « RPE 8 » (effort sur 10 d'une série) : lu avant tout, sinon le 8 deviendrait des répétitions.
   take(/ (?:a |au |avec un )?rpe (?:de )?(\d+(?:\.\d+)?) /, m => (p.rpe = Number(m[1])));
-  take(new RegExp(String.raw` (?:a|avec|@|charge de|(?:(?:a|avec) )?(?:(?:un|des|deux|2|le|les) )?(?:poids|halteres?|charges?) (?:(?:de|a) )?) ?(\d+(?:\.\d+)?)(?: (?:kg|kilos?|kilogrammes?))?(?= )(?! (?:${TIME}|${DIST}|reps?|repetitions?|fois|series?|x) )`), m => (p.kg = Number(m[1])));
+  // « Avec deux haltères de 8 » : 8 kg, jamais 2 ; « avec 2 haltères » tout court : aucune charge dite.
+  const GEAR = "poids|halteres?|kettlebells?|charges?|gourdes?|bouteilles?";
+  take(new RegExp(String.raw` (?:(?:(?:a|avec) )?(?:(?:une?|des|[12]|la|les?|mes) )?(?:${GEAR}) (?:(?:de|a) )?|a|avec|@|charge de) ?(\d+(?:\.\d+)?)(?: (?:kg|kilos?|kilogrammes?))?(?= )(?! (?:${TIME}|${DIST}|reps?|repetitions?|fois|series?|x|${GEAR}|disques?|elastiques?|bandes?|mains?|bras|jambes?|pieds?) )`), m => (p.kg = Number(m[1])));
+  // Combien d'haltères : ni une charge, ni des répétitions.
+  g = g.replace(new RegExp(String.raw` (?:avec )?(?:\d|une?|des) (?:${GEAR}|disques?|elastiques?|bandes?)(?= )(?! (?:(?:de|a) )?\d)`, "g"), "");
   if (p.kg === undefined) take(/ (\d+(?:\.\d+)?) (?:kg|kilos?|kilogrammes?) /, m => (p.kg = Number(m[1])));
   take(/ rir (\d+) | (\d+) (?:(?:reps?|repetitions?) )?en reserve /, m => (p.rir = Number(m[1] ?? m[2])));
   take(/ (?:tres |trop )?facile /, () => (p.feel = "facile"));
@@ -131,6 +146,11 @@ function parsePrescription(words, counted = false) {
     value(Number(m[2]), m[3]);
   });
   if (p.sets === undefined) take(/ (\d+) (?:series?|sets?|tours?) /, m => (p.sets = Number(m[1])));
+  // « 30 secondes 3 fois », « 12 pompes 3 fois » : trois séries ; « squat 10 fois », tout seul : dix répétitions.
+  if (p.sets === undefined && p.reps === undefined && p.m === undefined) {
+    const m = g.match(/ (\d+) fois (?!\d)/);
+    if (m && Number(m[1]) <= 20 && (counted || p.sec !== undefined || /\d/.test(g.replace(m[0], " ")))) { p.sets = Number(m[1]); g = g.replace(m[0], " "); }
+  }
   if (p.reps === undefined && p.sec === undefined && p.m === undefined) {
     take(new RegExp(String.raw` (\d+(?:\.\d+)?)(?: (${TIME}|${DIST}|reps?|repetitions?|fois))? `), m => value(Number(m[1]), m[2] === "fois" ? undefined : m[2]));
   }
@@ -162,7 +182,36 @@ function parsePrescription(words, counted = false) {
   return p;
 }
 
-/** @param {{sets?:number, reps?:number, kg?:number, sec?:number, m?:number}} p */
+/** Le dernier exercice nommé dans ces mots (ceux du jour compris), avec ses mots ; null : aucun. @param {string} t @param {string[]} day @returns {string|null} */
+function lastMove(t, day) {
+  const ws = t.match(/[a-z][a-z'-]*|\d+/g) || [];
+  for (let i = ws.length - 1; i >= 0; i--) {
+    if (STOP.has(ws[i]) || /^\d/.test(ws[i])) continue;
+    if (runVerb(ws[i], ws[i - 1] || "")) return "course";
+    for (let len = Math.min(5, ws.length - i); len >= 1; len--) {
+      const win = ws.slice(i, i + len), words = win.join(" ");
+      if (STOP.has(win[len - 1]) || /^\d/.test(win[len - 1])) continue;
+      if (day.some(d => d === words || (len === 1 && words.length >= 4 && d.split(" ")[0] === words)) || /^curls?$/.test(words) || sportOf(words)) return words;
+      if (!win.some(w => NOT_EXERCISE.has(w)) && exerciseByName(words) && !(len === 1 && isFood(words))) return words;
+    }
+  }
+  return null;
+}
+/** Un exercice est-il nommé dans ces mots ? @param {string} t @param {string[]} day */
+const namesMove = (t, day) => lastMove(t, day) !== null;
+
+/** Combien de lettres prend l'exercice qui commence ce texte (« tractions à 60 » : 9) ; 0 : aucun. @param {string} t */
+function moveAt(t) {
+  const ws = [...t.slice(0, 80).matchAll(/[a-z][a-z'-]*|\d+|[^a-z\d' -]/g)];
+  for (let len = Math.min(5, ws.length); len >= 1; len--) {
+    const win = ws.slice(0, len), last = win[len - 1], words = win.map(m => m[0]).join(" ");
+    if (win.some(m => !/^[a-z]/.test(m[0])) || STOP.has(win[0][0]) || STOP.has(last[0])) continue;
+    if (exerciseByName(words) && !(len === 1 && isFood(words))) return /** @type {number} */ (last.index) + last[0].length;
+  }
+  return 0;
+}
+
+/** @param {{sets?:number, reps?:number, kg?:number, sec?:number, m?:number, hear?:number}} p */
 const hasNumbers = p => p.reps !== undefined || p.kg !== undefined || p.sec !== undefined || p.m !== undefined || p.sets !== undefined;
 
 /**
@@ -175,9 +224,9 @@ const CONT_WORDS = new Set([
   "j", "j'ai", "jai", "ai", "fait", "faits", "fais", "refait", "c'etait", "c'est", "c", "est", "etait", "ca", "mais",
   "la", "le", "les", "l", "un", "une", "chaque", "chacune", "chacun", "fois", "x", "je", "mis", "mets", "poids",
   "serie", "series", "set", "sets", "rep", "reps", "repetition", "repetitions", "tour", "tours",
-  "kg", "kilo", "kilos", "kilogramme", "kilogrammes", "charge",
+  "kg", "kilo", "kilos", "kilogramme", "kilogrammes", "charge", "haltere", "halteres", "kettlebell", "kettlebells",
   "seconde", "secondes", "sec", "s", "minute", "minutes", "min", "mn", "km", "kilometre", "kilometres", "metre", "metres", "m",
-  "rpe", "rir", "reserve", "max", "maximum", "echec", "cote", "jambe", "bras", "h", "heure", "heures",
+  "rpe", "rir", "reserve", "max", "maximum", "echec", "cote", "cotes", "jambe", "jambes", "bras", "main", "mains", "h", "heure", "heures",
   "facile", "dur", "dure", "difficile", "correct", "correcte", "tres", "trop", "assez", "plutot", "super", "bien", "galere", "ok",
 ]);
 
@@ -185,7 +234,7 @@ const CONT_WORDS = new Set([
  * Mots que la recherche tolérante rapprocherait de « course », mais qui parlent d'autre chose dans une dictée :
  * « au cours de », « en cours », « un cours de yoga », « les courses », « au courant », « le parcours ».
  */
-const NOT_EXERCISE = new Set(["cours", "courses", "courant", "courante", "courants", "courantes", "parcours"]);
+const NOT_EXERCISE = new Set(["cours", "courses", "courant", "courante", "courants", "courantes", "parcours", "notation", "notations"]);
 
 /**
  * La course dite avec le verbe (« j'ai couru », « je cours », « en courant ») : le mot vaut « course ».
@@ -196,8 +245,14 @@ const runVerb = (t, prev) => /^(?:couru|courue|courus|courues)$/.test(t) || (t =
 const ONE_UNIT = /^(?:heures?|h|minutes?|min|km|kilometres?|series?|tours?)$/;
 /** Efforts continus, qui se notent en durée ou en distance (« course 30 minutes », « vélo 20 km »). */
 const STEADY = new Set(["course", "marche", "marche-rapide", "marche-inclinee", "velo", "velo-air", "rameur", "elliptique", "ski-erg", "natation", "stepper"]);
+/** Un exercice qui se tient (gainage, chaise, étirements) : un chiffre sans unité y compte des secondes. @param {string} id */
+const held = id => getExercise(id)?.unit === "sec" && !STEADY.has(id) && !/^(?:mountain-climbers|jumping-jacks|jacks-sans-saut|high-knees|pogo|corde-a-sauter|battle-rope|course-fractionnee)$/.test(id);
+/** Quarante fentes ou quarante montées sur banc, ça se fait : le chiffre y reste des répétitions. */
+const LONG_SETS = /^(?:fentes-|split-squat|step-up|mollets-|kettlebell-swing|wall-ball|thruster)/;
 /** « Sortie » d'un effort continu (« sortie vélo de 2h30 », « sortie à vélo », « longue sortie course ») : le mot fait partie de l'activité. */
 const OUTING = new Set(["sortie", "sorties"]);
+/** Une façon de s'entraîner : devant un exercice, elle dit comment il est fait. */
+const FORMATS = new Set(["Tabata", "HIIT", "Circuit training", "Cardio", "CrossFit"]);
 /** Ce qui peut précéder « sortie » (« grosse sortie », « longue sortie »). */
 const OUTING_ADJ = new Set(["grosse", "longue", "belle", "courte", "grande", "jolie", "petite", "bonne"]);
 
@@ -207,11 +262,19 @@ const BY_WHAT = /(?:^|\|) *((?:et |mais |puis )?(?:le |la |les |l'|ma |mon |mes 
 const NOT_UNDERSTOOD = "Je n'ai pas compris.";
 /** Autour d'un nom d'exercice, sans le changer (« j'ai marché un peu », « pas fait de gainage »). */
 const LOOSE = new Set(["peu", "beaucoup", "vite", "pas", "jamais", "pu", "que", "juste", "oublie", "oubliee", "zappe", "zappee", "saute", "sautee",
-  "l'ai", "n'ai", "ne", "faite", "faites", "faire", "mais", "sauf", "excepte", "part", "toutes", "tous", "arrive", "n'arrive", "j'arrive", "arriverai", "j'arriverai", "reussi", "reussie", "reussis", "trop", "vraiment", "c'etait", "lourd", "lourde", "joue", "allee", "alle", "suis", "ete", "etais", "hier", "journee", "matinee", "soiree", "apres-midi"]);
+  "l'ai", "n'ai", "ne", "faite", "faites", "faire", "mais", "sauf", "excepte", "part", "toutes", "tous", "arrive", "n'arrive", "j'arrive", "arriverai", "j'arriverai", "reussi", "reussie", "reussis", "trop", "vraiment", "c'etait", "lourd", "lourde", "joue", "allee", "alle", "suis", "ete", "etais", "hier", "journee", "matinee", "soiree", "apres-midi",
+  "commence", "commencer", "debute", "attaque", "enchaine", "finir", "fini", "terminer", "termine", "echauffement"]);
 /** Dit fait (« j'ai fait mon gainage », « j'ai marché », « je suis allée courir »). */
-const DONE_IT = /\b(?:fait|faite?s?|allee?|joue|danse|c'etait|refait|fini|finie|termine|enchaine|marchee?|couru|courue|nage|pedale|rame)\b/;
+const DONE_IT = /\b(?:fait|faite?s?|allee?|joue|danse|c'etait|refait|fini|finie|finir|terminer?|commencer?|debute|attaque|enchaine|marchee?|couru|courue|nage|pedale|rame)\b/;
 /** « J'ai pas fait de gainage », « oublié le gainage » : rien à demander. */
 const NOT_DONE = /\b(?:pas|jamais|aucune?|(?:oublie|rate|zappe|saute|loupe)e?s?|sans|sauf|excepte|a part)\b/;
+/** « Ajouté 2 kg au », « augmente de 5 kilos sur la », « 5 kg de plus » : une différence, jamais la charge. */
+const ADDED = /\b((?:(?:r?ajout|augment)\w*|(?:mont|grimp|progress)\w* de) (?:de |d'|encore |environ )*\d{1,2}(?:\.\d{1,2})? ?(?:kg|kilos?)\b(?: de plus)?|\d{1,2}(?:\.\d{1,2})? ?(?:kg|kilos?) (?:de|en) plus\b)(?: (?:au|aux|a la|a l'|(?:sur|pour) (?:le|la|les|l'))(?= ?[a-z]))?/g;
+/** « 90 secondes de repos entre les séries », « repos 1 min 30 », « 2 minutes de pause ». */
+const REST_SAID = /(?:(?:avec|et) )?(?:(?:\d{1,3}|une?|deux|trois|quatre|cinq) ?(?:s|sec|secondes?|min|mn|minutes?|')(?: ?\d{1,2}(?: ?(?:s|sec|secondes?|'')|(?!\d))?)? ?(?:de |d')?(?:repos|recup(?:eration)?s?|pauses?)|(?:repos|recup(?:eration)?|pause)(?: de|:| :)? ?(?:\d{1,3} ?(?:s|sec|secondes?|min|mn|minutes?|'{1,2})(?: ?\d{1,2}(?: ?(?:s|sec|secondes?|''))?)?|(?:[2-9][05]|1[0-9][05]|2[0-4]0|300)(?! ?(?:\d|[.,\/%x]|kg|kilos?|reps?|fois|series?|tours?|h\b|heures?|jours?|m\b|km))))(?![a-z\d])(?: (?:entre|apres) (?:les |chaque |deux |mes )?(?:series?|exercices?|tours?|mouvements?|fois))?/g;
+/** Une heure de la journée : « à 18 h », « vers 18 h 30 ». */
+const DAY_HOUR = /(?<![a-z'])(?:a|vers|vers les|des|avant|apres) (?:[5-9]|1\d|2[0-4]) ?(?:h|heures?)(?: ?[0-5]\d)?(?![a-z\d])/g;
+const HOUR_ONLY = /^[\s'-]*(?:(?:et|donc|puis|la|le tout) )*(?:a|vers|vers les|des|avant|apres) (?:[5-9]|1\d|2[0-4]) ?(?:h|heures?)(?: ?[0-5]\d)? *$/;
 /** Avec qui : « avec le chien », « avec ma sœur ». */
 const WITH_WHOM = /^avec (?:le |la |les |mon |ma |mes |ton |une? |des |l')?(?:petite? |grande? |meilleure? )?(?:chiens?|chienne|copains?|copines?|amie?s?|potes?|mari|femme|homme|conjointe?|cheri|cherie|fille|filles|fils|soeurs?|freres?|mere|pere|maman|papa|mamie|papi|enfants?|petits|bebe|poussette|collegues?|voisine?|cousine?|groupe|club|famille|coach|prof)$/;
 /** Compris, mais incomplet : l'écran pose la question. */
@@ -221,6 +284,8 @@ const MEAL_TIME = /\b(?:matin|midi|soir|brunch|apero)\b/;
 const MEAL_CUE = /\b(?:mange|mangee|manger|repas|petit dej|petit-dej|petit dejeuner|petit-dejeuner|dejeuner|dejeune|diner|dine|gouter|collation|en-cas|encas|snack)\b/;
 /** « Une pomme » n'est pas « une pompe », ni « une salade » une balade : un aliment dit d'un mot n'est jamais un exercice. @param {string} word */
 const isFood = word => { const m = parseMeal(word); return !!m && m.items.length > 0 && !m.unknown.length; };
+/** De quoi manger est-il dit dans ces mots ? @param {string} t */
+const eats = t => { const m = parseMeal(t); return !!m && m.items.length > 0; };
 /** Mots de remplissage autour d'un repas dicté : « alors ce midi du riz, voilà », « une pizza et c'est tout », « genre une pizza quoi ». */
 const FILL_IN = /^\s*(?:(?:voil[àa]|alors|ben|bah|euh+|heu+|donc|bref|genre|du coup|en fait|et puis|bon(?=[\s,]+(?:ben|bah|alors|voil[àa]|donc|du coup|euh|j['’])))[\s,:]+)+/i;
 const FILL_OUT = /(?:[\s,]+(?:(?:et|mais)\s+(?:puis\s+)?)?(?:voil[àa](?:\s+quoi)?|c['’]est\s+tout(?:\s+ce\s+que\s+j['’]ai\s+(?:mang[ée]|pris))?|quoi))+[\s.!]*$/i;
@@ -261,14 +326,14 @@ const rirOfRpe = rpe => (rpe >= 6 && rpe <= 10 ? Math.floor(10 - rpe) : undefine
  */
 export function painsToRate(text, zones) {
   const t = typeof text === "string" ? text.slice(0, 2000) : "";
-  const { n, map } = normMap(t), { s, buts } = sortPains(splitText(n));
+  const { n, map, ends } = tidied(normMap(t)), { s, buts } = sortPains(splitText(n));
   const allowed = Array.isArray(zones) && zones.length ? zones : ZONE_IDS;
   /** @type {{ zone: string, said: string }[]} */
   const out = [];
   for (const g of readPains(s)) {
     for (const p of g.items) {
       if (p.score !== undefined || p.gone || !allowed.includes(p.zone) || out.some(x => x.zone === p.zone)) continue;
-      out.push({ zone: p.zone, said: clean(painWords(g, p, buts, (a, b) => t.slice(map[a], map[b])).replace(/^(?:et|puis|aussi)\s+/i, ""), 120) });
+      out.push({ zone: p.zone, said: clean(painWords(g, p, buts, (a, b) => (b > a ? unhum(t.slice(map[a], ends[b - 1])) : "")).replace(/^(?:et|puis|aussi)\s+/i, ""), 120) });
     }
   }
   return out;
@@ -299,12 +364,28 @@ export function localDictee(text, ctx = {}) {
     const c = isObj(ctx) ? /** @type {DicteeCtx} */ (ctx) : {};
     // Les nombres dits en plusieurs mots n'en font plus qu'un (« 22 kilos et demi », « trois quarts d'heure ») ; chaque caractère garde
     // sa place dans le texte de l'élève.
-    const { n, map, ends } = spoken(normMap(src));
+    const plan = c.session && Array.isArray(c.session.items) ? c.session.items.filter(i => isObj(i) && typeof i.name === "string") : [], day = plan.map(i => normMap(i.name).n);
+    /** Combien de lettres prend l'exercice qui commence ce texte, ceux du jour compris (0 : aucun). @param {string} t */
+    const at0 = t => Math.max(moveAt(t), ...day.filter(d => t.startsWith(d) && !/[a-z0-9]/.test(t[d.length] || "")).map(d => d.length));
+    /** Ce que compte un chiffre dit avec le dernier exercice de ces mots (ladder-read.js). @param {string} t @returns {import("./ladder-read.js").Kind} */
+    const kind = t => {
+      const words = lastMove(t, day), k = words === null ? -1 : day.findIndex(d => d === words || d.split(" ")[0] === words), id = words === null ? "" : (k >= 0 && plan[k].exerciseId) || exerciseByName(words)?.id || "";
+      if (!id) return "";
+      return id === "natation" ? "nage" : STEADY.has(id) || id === "course-fractionnee" ? "endurance" : held(id) ? "tenue" : getExercise(id)?.load !== "charge" ? "" : LONG_SETS.test(id) ? "longue" : "charge";
+    };
+    /** Le dernier exercice de ces mots porte-t-il une charge ? Ni un sport, ni un effort continu, ni un exercice qui se tient. @param {string} t */
+    const carries = t => { const words = lastMove(t, day); return words !== null && !sportOf(words) && !/^(?:endurance|nage|tenue)$/.test(kind(words)); };
+    const coachName = normMap(clean(c.coachFirstName, 40)).n.replace(/[^a-z' -]/g, "").trim();
+    const { n, map, ends } = ladders(spoken(tidied(normMap(src), coachName)), { before: t => namesMove(t, day), at: at0, kind });
     // « R.P.E. 8 », « r p e 8 » → « rpe », à longueur égale (les positions restent celles du texte d'origine).
     let s = n.replace(/\br\.? ?p\.? ?e\.?(?= |\d|$)/g, m => "rpe".padEnd(m.length, " "))
-      .replace(/(\d),(?=\d)/g, "$1.").replace(/[\n;!?]|\.(?!\d)|,/g, "|");
-    s = cutTalk(s);
-    const orig = (/** @type {number} */ a, /** @type {number} */ b) => (b > a ? src.slice(map[a], ends[Math.min(b, ends.length) - 1]) : "");
+      .replace(/(\d),(?=\d)/g, "$1.").replace(/[\n;!?]|\.(?!\d)|,|[+&](?= ?[a-z]| (?!\d{1,3}(?:\.\d{1,2})? ?(?:kg|kilos?)\b)\d)/g, "|");
+    s = cutTalk(cutMeals(cutClauses(s, at0, t => !!talkOf(t)), eats));
+    /** Les mots de l'élève, sans ses « euh ». */
+    const orig = (/** @type {number} */ a, /** @type {number} */ b) => {
+      const said = b > a ? src.slice(map[a], ends[Math.min(b, ends.length) - 1]) : "", bare = unhum(said);
+      return bare.trim() ? bare : said;
+    };
     let said = s;
     /** Rien n'a été lu juste avant ni juste après : le morceau est celui que l'élève a dit. */
     const entire = (/** @type {number} */ a, /** @type {number} */ b) => (a <= 0 || said[a - 1] === "|") && (b >= said.length || said[b] === "|");
@@ -317,9 +398,11 @@ export function localDictee(text, ctx = {}) {
     const forme = {};
     /** Ce qui reste sans place, tel que dit : chaque morceau va dans « Pas compris ». @type {string[]} */
     const lost = [];
+    /** Les mots dits, sans la ponctuation ni les « et », « puis » qui les tenaient au reste. */
+    const words = (/** @type {number} */ a, /** @type {number} */ b) => clean(orig(a, b), 200).replace(/^(?:[\s,.;:!?…'’"«»()]|-(?!\d))+|[\s,.;:!?…'’"«»()-]+$/g, "")
+      .replace(/^(?:(?:et|puis|ensuite|apr[eè]s|aussi|enfin|mais)\s+)+/i, "").replace(/(?:\s+(?:et|puis|ensuite|mais))+$/i, "");
     const lose = (/** @type {number} */ a, /** @type {number} */ b) => {
-      const t = clean(orig(a, b), 200).replace(/^[\s,.;:!?…'’"«»()-]+|[\s,.;:!?…'’"«»()-]+$/g, "")
-        .replace(/^(?:(?:et|puis|ensuite|apr[eè]s|aussi|enfin|mais)\s+)+/i, "");
+      const t = words(a, b);
       if (t && !lost.includes(t)) lost.push(t);
     };
     /** Compris, mais ça ne se note pas ici : l'écran dit où (ai/hints.js). @type {Rejected[]} */
@@ -328,17 +411,17 @@ export function localDictee(text, ctx = {}) {
     const spots = new Map();
     /** @param {number} a @param {number} b @param {import("./hints.js").HintSaid} hint */
     const tell = (a, b, hint) => {
-      const at = orig(a, b);
+      const at = words(a, b) || clean(orig(a, b), 200);
       blank(a, b);
-      if (!hints.some(h => h.hint && h.hint.kind === hint.kind && h.hint.zone === hint.zone && h.hint.habit === hint.habit && h.hint.exercise === hint.exercise)) {
-        const h = { raw: { text: clean(at, 200) }, why: HINT_WHY, hint };
+      if (hint.kind === "mesure" && !hint.tape && !hint.tour && hints.some(h => h.hint && h.hint.kind === "mesure" && !h.hint.tape)) return; // déjà demandé, avec son tour
+      if (!hints.some(h => h.hint && h.hint.kind === hint.kind && h.hint.zone === hint.zone && h.hint.habit === hint.habit && h.hint.exercise === hint.exercise && h.hint.tape === hint.tape && h.hint.tour === hint.tour)) {
+        const h = { raw: { text: at }, why: HINT_WHY, hint };
         hints.push(h);
         spots.set(h, a);
       }
     };
 
     // 1. Message au coach : « dis à mon coach que… », « message pour le coach : … » (jusqu'à la fin de la phrase).
-    const coachName = normMap(clean(c.coachFirstName, 40)).n.replace(/[^a-z' -]/g, "").trim();
     const coachWords = `coach|coache|entraineur|entraineuse${coachName ? `|${coachName.replace(/[-]/g, "\\-")}` : ""}`;
     const noteRe = new RegExp(String.raw`\b(?:(?:dis|dites|previens|signale|explique|rappelle|demande)(?: lui)? (?:a|au) (?:mon |ma )?(?:${coachWords})|(?:message|note|mot) (?:pour|au|a) (?:mon |ma |le |la )?(?:${coachWords}))\b ?:? ?(?:que |qu'|qu |de |d')?([^|]*)`, "g");
     for (const m of [...s.matchAll(noteRe)]) {
@@ -348,6 +431,12 @@ export function localDictee(text, ctx = {}) {
       if (body) raw.push({ type: "note_coach", text: cap(body) });
       blank(start, start + m[0].length);
     }
+
+    // Mensurations : avant les douleurs (« tour de hanches ») et la pesée (« poids 68 tour de taille 82 »).
+    const tape = readTape(s, c.dated === true);
+    for (const x of tape.reads) { raw.push({ type: "mesure", zone: x.zone, cm: x.cm }); blank(x.start, x.end); }
+    for (const x of tape.misses) tell(x.start, x.end, { kind: "mesure", ...(x.tape ? { tape: x.tape } : {}), ...(x.tour ? { tour: x.tour } : {}) });
+    if (tape.reads.length) for (const m of [...s.matchAll(TAPE_WORDS)]) blank(/** @type {number} */ (m.index), /** @type {number} */ (m.index) + m[0].length);
 
     // 2. Douleurs : chaque zone dite, avec sa note sur 10 → forme.pain, avec les mots de l'élève (côté, circonstances) ; sans
     // note → message au coach. « Mal au genou droit en descendant les escaliers 6/10 » : une seule douleur, pas une série.
@@ -416,7 +505,7 @@ export function localDictee(text, ctx = {}) {
     if (noPain && !hurts.size) forme.noPain = true;
 
     // 3. Pesée.
-    for (const x of readWeighIns(s, words => !!exerciseByName(words), c.dated === true)) {
+    for (const x of readWeighIns(s, words => !!exerciseByName(words) && carries(words), c.dated === true)) {
       if (x.ask) { tell(x.start, x.end, { kind: "poids", kg: x.kg }); continue; }
       raw.push({ type: "poids", kg: x.kg });
       blank(x.start, x.end);
@@ -454,6 +543,14 @@ export function localDictee(text, ctx = {}) {
     }
 
     // 4. Sommeil et énergie (une seule action « forme »).
+    // « Énergie 3 sur 5 », « sommeil 8/10 », « fatigue 7 sur 10 » : la même chose, sur les trois mots de l'app.
+    for (const m of [...s.matchAll(new RegExp(String.raw`\b(?:(?:mon|ma|mes|le|la|niveau|qualite|note|de|du|d'|l'|cote) ?)*(energie|forme|forme du jour|forme generale|peche|fatigue|sommeil|nuit|dormi)(?: (?:a|de|est|est a|c'est|c'etait|j'ai|je mets|je dirais|environ)| ?:)* ?${NUM} ?(?:\/|sur) ?(3|5|10)(?!\d)`, "g"))]) {
+      const v = numOf(m[2]) / Number(m[3]), up = v < 0.5 ? 1 : v < 0.67 ? 2 : 3, at = /** @type {number} */ (m.index);
+      if (!Number.isFinite(v) || v < 0 || v > 1) continue;
+      if (/^(?:sommeil|nuit|dormi)$/.test(m[1])) forme.sleep = forme.sleep ?? up;
+      else forme.energy = forme.energy ?? (m[1] === "fatigue" ? (v >= 0.67 ? 1 : v > 0.33 ? 2 : 3) : up);
+      blank(at, at + m[0].length);
+    }
     // Heures de sommeil : seul le nombre est effacé (« mal dormi 5 h » garde « mal dormi » pour la règle suivante).
     const night = readNights(s);
     if (night) {
@@ -465,14 +562,22 @@ export function localDictee(text, ctx = {}) {
       const at = half.index, end = at + half[0].length;
       if (night) blank(at, end); else tell(at, end, { kind: "coucher" });
     }
+    // « Moral 8/10 », « stress 4 sur 5 » : l'app ne les note pas chaque jour, mais ça se dit.
+    for (const m of [...s.matchAll(new RegExp(String.raw`\b(?:(?:mon|ma|le|la|niveau|cote|de|du) ?)*(moral|humeur|motivation|stress)(?: (?:a|de|est|est a|c'est|c'etait|environ)| ?:)* ?${NUM} ?(?:\/|sur) ?(3|5|10)(?!\d)`, "g"))]) {
+      const v = numOf(m[2]) / Number(m[3]), at = /** @type {number} */ (m.index);
+      if (v >= 0 && v <= 1) tell(at, at + m[0].length, { kind: (m[1] === "stress" ? v < 0.5 : v >= 0.67) ? "joie" : "moral" });
+    }
     const formeRules = /** @type {[RegExp, (m:RegExpMatchArray)=>void, boolean][]} */ ([
       [/\b(?:mal dormi|pas (?:tres |super |vraiment )?(?:bien |beaucoup |assez |trop )?dormi|peu dormi|presque pas dormi|nuit (?:blanche|courte|difficile|agitee|pourrie|nulle|horrible|compliquee|hachee)|mauvaise nuit|insomnies?|dormi (?:tres |super |vraiment )?mal|pas (?:pu )?(?:ferme|fermer) l'oeil(?: de la nuit)?|nuit (?:affreuse|catastrophique|de merde|mouvementee)|reveillee? (?:plusieurs|plein de|\d{1,2}|toute la|toutes les|sans arret|souvent)(?: (?:fois|heures?|nuit|minutes?))?(?: (?:cette|dans la|par|la) nuit)?)\b/g, () => (forme.sleep = 1), true],
-      [/\b(?:nuit moyenne|moyennement dormi|dormi moyen(?:nement)?|nuit (?:correcte|bof|normale)|dormi normalement)\b/g, () => (forme.sleep = forme.sleep ?? 2), false],
-      [/\b(?:(?:tres |super |vraiment |plutot )?bien dormi|(?:tres )?bonne nuit|super nuit|nuit (?:complete|reparatrice|parfaite)|dormi comme une? (?:bebe|loir|masse|souche|marmotte|pierre|enfant))\b/g, () => (forme.sleep = forme.sleep ?? 3), false],
+      [/\b(?:mauvais sommeil|(?:sommeil|nuit) ?(?:(?:est|etait|a ete|c'etait|:) )*(?:tres |plutot |assez |vraiment |super |trop )*(?:mauvaise?|nulle?|pourrie?|horrible|agitee?|hachee?|difficile|catastrophique|affreu(?:x|se)|perturbee?|compliquee?|mal|pas (?:bonne?|bien|top|terrible|ouf|fou|folle|super|genial|geniale)))\b/g, () => (forme.sleep = forme.sleep ?? 1), false],
+      [/\b(?:(?:sommeil|nuit) ?(?:(?:est|etait|a ete|c'etait|:) )*(?:plutot |assez )?(?:moyen(?:ne)?|correcte?|bof|normale?|ok|passable|mitigee?|pas (?:trop |si )?mal)|nuit moyenne|moyennement dormi|dormi moyen(?:nement)?|nuit (?:correcte|bof|normale)|dormi normalement)\b/g, () => (forme.sleep = forme.sleep ?? 2), false],
+      [/\b(?:(?:tres |super )?bon sommeil|(?:sommeil|nuit) ?(?:(?:est|etait|a ete|c'etait|:) )*(?:tres |plutot |super |vraiment |assez )*(?:bonne?|bien|super|top|au top|parfaite?|excellente?|nickel|genial|geniale|profonde?|reparat(?:eur|rice)|tranquille|calme)|(?:tres |super |vraiment |plutot )?bien dormi|(?:tres )?bonne nuit|super nuit|nuit (?:complete|reparatrice|parfaite)|dormi comme une? (?:bebe|loir|masse|souche|marmotte|pierre|enfant))\b/g, () => (forme.sleep = forme.sleep ?? 3), false],
       // « Pas du tout fatiguée » : en forme ; « pas trop fatiguée » : entre les deux ; « plus fatiguée que d'habitude » : à plat.
       [/\b(?:pas du tout fatiguee?|pas fatiguee? du tout|zero fatigue|aucune fatigue|pas de fatigue)\b/g, () => (forme.energy = forme.energy ?? 3), false],
       [/\bplus fatiguee? (?:que? |qu')(?:d'habitude|hier|la derniere fois|d'ordinaire|ces derniers jours)?/g, () => (forme.energy = forme.energy ?? 1), false],
-      [/\b(?:energie moyenne|moyennement en forme|un peu fatiguee?|legerement fatiguee?|forme moyenne|pas (?:trop |tres |si |plus que ca )?fatiguee?(?! [a-z]*\bdu tout))\b/g, () => (forme.energy = forme.energy ?? 2), false],
+      [/\b(?:manque d'energie|(?:mauvaise|faible|petite) energie|energie ?(?:(?:est|etait|a ete|c'etait|:) )*(?:tres |plutot |assez |vraiment |super |trop )*(?:faible|basse|nulle|mauvaise|en berne|pas (?:bonne|haute|top|terrible|ouf|folle|geniale)))\b/g, () => (forme.energy = forme.energy ?? 1), false],
+      [/\b(?:(?:bonne|super|grosse|belle) energie|beaucoup d'energie|energie ?(?:(?:est|etait|a ete|c'etait|:) )*(?:tres |plutot |super |vraiment |assez )*(?:bonne|haute|elevee|au top|top|super|parfaite|nickel|bien|excellente|geniale|a fond|au max))\b/g, () => (forme.energy = forme.energy ?? 3), false],
+      [/\b(?:energie ?(?:(?:est|etait|a ete|c'etait|:) )*(?:plutot |assez )?(?:moyenne|correcte|bof|normale|ok|passable|mitigee|pas (?:trop |si )?mal)|moyennement en forme|un peu fatiguee?|legerement fatiguee?|forme moyenne|pas (?:trop |tres |si |plus que ca )?fatiguee?(?! [a-z]*\bdu tout))\b/g, () => (forme.energy = forme.energy ?? 2), false],
       [/\b(?:pas (?:trop |tres |vraiment |super )?en forme|pas la forme|pas la peche|crevee?s?|epuisee?s?|fatiguee?s?|naze|nase|vannee?|lessivee?|claquee?|videe|rincee?|extenuee?|ereintee?|ko|hs|a plat|a bout|morte? de fatigue|pas d'energie|sans energie|zero energie|aucune energie|energie (?:basse|a zero|a plat))\b/g, () => (forme.energy = forme.energy ?? 1), true],
       [/\b(?:en pleine forme|pleine forme|en forme|super forme|grande forme|bonne forme|plein d'energie|pleine d'energie|au top|la peche|la patate|la frite|bien reposee?)\b/g, () => (forme.energy = forme.energy ?? 3), false],
     ]);
@@ -488,7 +593,7 @@ export function localDictee(text, ctx = {}) {
     if (Object.keys(forme).length) raw.push({ type: "forme", ...forme });
 
     // 5. Séance terminée (+ effort sur 10), ou « j'ai fait ma séance » ; jamais « je n'ai pas fait ma séance ».
-    const doneRe = /\b(?:(?:j'ai |jai )?(?:fini|termine|boucle|valide)(?: toute?)?(?: ma| la| mon| cette)? (?:seance|entrainement|training|sortie)(?: du jour)?|(?:j'ai |jai )?(?:(?:bien|deja|enfin) )?fait (?:toute? )?(?:ma |la |mon |l'|cette )(?:seance|entrainement|training)(?: [a-f])?(?: du jour| complete| entiere| en entier| de muscu| de sport)?|(?:seance|entrainement|training)(?: du jour)? (?:finie?|terminee?|bouclee?|faite|validee?|dans la boite))\b/g;
+    const doneRe = /\b(?:(?:j'ai |jai )?(?:fini|termine|boucle|valide)(?: toute?)?(?: ma| la| mon| cette)? (?:seance|entrainement|training|sortie)(?: du jour)?|(?:j'ai |jai )?(?:(?:bien|deja|enfin) )?fait (?:toute? )?(?:ma |la |mon |l'|cette )(?:seance|entrainement|training)(?: [a-f](?! ?\d))?(?: du jour| complete| entiere| en entier| de muscu| de sport)?|(?:seance|entrainement|training)(?: [a-f](?! ?\d))?(?: du jour)? (?:finie?|terminee?|bouclee?|faite|validee?|dans la boite))\b/g;
     const notDone = /\b(?:pas|jamais|rate|ratee|loupe|loupee|saute|sautee|zappe|zappee)\b[^|]{0,30}$/;
     // « Ma séance, je l'ai faite » : dit en deux temps ; « je l'ai pas faite » n'en est pas.
     const doneLater = /\b(?:(?:j'ai |jai |je n'ai )?(?:(?:loupe|rate|manque|saute|zappe)e?|pas (?:pu )?(?:faire|fait)) (?:ma |la |mon |l'))?(?:seance|entrainement|training)\b[^\d.;]{0,45}?\b(?:je l'ai|elle est|c'est) (?:(?:bien|enfin|finalement|quand meme|deja|toute?|du coup|ensuite) )*(?:(?:re)?faite?|finie?|terminee?|bouclee?|rattrapee?)\b/g;
@@ -579,6 +684,49 @@ export function localDictee(text, ctx = {}) {
       const hits = itemKeys.map((k, i) => ({ k, i })).filter(x => x.k.split(" ")[0] === singular(word));
       return hits.length && hits.every(x => x.k === hits[0].k) ? items[hits[0].i] : undefined;
     };
+    // Le repos entre les séries n'est pas une durée d'effort, et l'app le chronomètre elle-même.
+    // « J'ai ajouté 2 kg au squat », « 5 kg de plus » : ce qui a été ajouté, jamais la charge. Cité, et l'exercice reste à compléter.
+    for (const m of [...s.matchAll(ADDED)]) {
+      const a = /** @type {number} */ (m.index);
+      lose(a, a + m[1].length);
+      blank(a, a + m[0].length);
+    }
+    for (const m of [...s.matchAll(REST_SAID)]) blank(/** @type {number} */ (m.index), /** @type {number} */ (m.index) + m[0].length);
+    // « Douleur 6/10 au squat », « mollets 3 sur 10 », « squat 4/10 » : une note sur dix n'est jamais des répétitions. « Squat 3/10 à 60 »,
+    // « pompes 3/10, squat 4/12 » : là, ce sont ses séries.
+    const slashes = /(?<![\d/.])\d{1,2} ?\/ ?(?!10(?!\d))\d{1,2}(?![\d/])/.test(s);
+    for (const m of [...s.matchAll(/(?<![\d/.]|\d ?x ?)\d{1,2} ?(\/|sur) ?10(?![\d/.]| ?(?:x|kg|kilos?|fois|reps?|repetitions?|s|sec|min)\b)/g)]) {
+      const at = /** @type {number} */ (m.index), end = at + m[0].length, from = s.lastIndexOf("|", at - 1) + 1, before = s.slice(from, at), after = s.slice(end).split("|")[0];
+      const to = /^ (?:aux? |a la |a l'|sur (?:le |la |les |l'))/.exec(after);
+      if (/\brpe\b/.test(before) || (m[1] === "/" && (slashes || /^ ?(?:(?:a|avec|@) ?)?\d/.test(after))) || !(to ? at0(after.slice(to[0].length)) : namesMove(before, day))) continue;
+      // « Douleur 6/10 au squat » : la note, avec ce qu'elle note.
+      const own = to && !/\d/.test(before) ? from + before.length - before.trimStart().length : at;
+      unread++;
+      lose(own, end);
+      blank(own, end);
+    }
+    // « Tempo 3-1-1-0 », « tempo 3010 » ne se note pas : c'est dit, et jamais pris pour des répétitions.
+    for (const m of [...s.matchAll(/\btempo (?:de |a )?(?:\d[\dx]\d[\dx]|\d(?: ?[-/ ] ?[\dx]){1,3})(?![\d.,-]| ?(?:x|fois|reps?|series?|kg|kilos?)\b)/g)]) { const at = /** @type {number} */ (m.index); unread++; lose(at, at + m[0].length); blank(at, at + m[0].length); }
+    // « À 18 h squat 3 x 8 » : l'heure de la journée n'est pas une durée. « De 18 h à 19 h » en dit une : elle reste.
+    for (const frag of fragments(s)) {
+      if (!namesMove(frag.text, day)) continue;
+      for (const m of frag.text.matchAll(DAY_HOUR)) {
+        const at = /** @type {number} */ (m.index);
+        if (!/\d ?(?:h|heures?)(?: ?\d\d)? $/.test(frag.text.slice(0, at)) && !/^ (?:a|jusqu'a) \d/.test(frag.text.slice(at + m[0].length))) blank(frag.start + at, frag.start + at + m[0].length);
+      }
+    }
+    // « Il me reste la presse 3 x 12 », « il manque 2 exercices » : pas fait, donc rien à noter.
+    for (const frag of fragments(s)) {
+      const left = /^[\s'-]*(?:(?:et|mais|puis|donc|du coup|apres|la) )*il (?:m'en |me |m')?(?:reste|restait|manque|manquait)(?: (?:encore|plus que|que|juste))* /.exec(frag.text);
+      if (!left || !(namesMove(frag.text.slice(left[0].length), day) || /\b(?:exercices?|exos?|series?|blocs?|tours?)\b/.test(frag.text))) continue;
+      tell(frag.start, frag.start + frag.text.length, { kind: "seance_moitie" });
+    }
+    // « J'ai fait 3 exercices : squat, presse et fentes » : le 3 les compte, il n'est à aucun d'eux.
+    for (const m of [...s.matchAll(/(?<![\d.,/])(?:(?:j'ai |jai |on a )?fait )?(?:que |juste |seulement )?\b(?:\d{1,2}|deux|trois|quatre|cinq|six) (?:petits? |gros )?(?:exercices?|exos?|mouvements?|machines?|ateliers?|activites?)(?: differente?s?)?\b ?:? ?/g)]) {
+      const at = /** @type {number} */ (m.index), end = at + m[0].length;
+      if (namesMove(s.slice(end), day)) blank(at, end);
+    }
+
     /** @type {Map<string, { id: string, name: string }|undefined>} */
     const known = new Map();
     /** L'exercice de la bibliothèque, ou un autre sport sous son nom (sans identifiant : « Yoga »). */
@@ -588,6 +736,13 @@ export function localDictee(text, ctx = {}) {
         known.set(words, sport ? { id: "", name: sport } : ex && !words.includes(" ") && isFood(words) ? undefined : ex);
       }
       return known.get(words);
+    };
+    /** @type {Map<string, Set<string>>} */
+    const vocab = new Map();
+    /** Tous ces mots sont-ils à cet exercice (son nom, ses autres noms) ? @param {string} id @param {string} words */
+    const covers = (id, words) => {
+      if (!vocab.has(id)) { const e = getExercise(id); vocab.set(id, new Set(e ? singular(normMap([e.name, ...(e.aliases || [])].join(" ")).n.replace(/[^a-z0-9]+/g, " ")).split(" ") : [])); }
+      return words.split(/[^a-z0-9']+/).every(w => !w || STOP.has(w) || /** @type {Set<string>} */ (vocab.get(id)).has(singular(w)));
     };
     /** @typedef {{t:string, a:number, b:number}} Tok */
     /** Les mots et les nombres d'un morceau, avec leur place. @param {{ text: string, start: number }} frag @returns {Tok[]} */
@@ -678,7 +833,7 @@ export function localDictee(text, ctx = {}) {
       // « Cours de yoga », « j'ai joué au tennis » : le sport, dit seul.
       const sport = core.length ? sportOf(core.map(w => w.t).join(" ").replace(/ avec .*$/, "")) : null;
       if (sport) return { name: sport, exId: undefined, itemId: undefined, sure: true, ...at };
-      if (!core.length || core.length > 6 || !core.every(w => isName(w) || STOP.has(w.t)) || core.some(w => NOT_EXERCISE.has(w.t))) return null;
+      if (!core.length || core.length > 8 || !core.every(w => isName(w) || STOP.has(w.t)) || core.some(w => NOT_EXERCISE.has(w.t))) return null;
       const words = core.map(w => w.t).join(" ");
       const ex = exerciseOf(words);
       const item = itemFor(words, ex?.id);
@@ -689,17 +844,82 @@ export function localDictee(text, ctx = {}) {
     };
     /** @type {Record<string, any>|null} */
     let prevSerie = null;
-    /** @type {(NonNullable<ReturnType<typeof nameOnly>> & { feel?: string })|null} */
+    /** @type {(NonNullable<ReturnType<typeof nameOnly>> & { feel?: string, rir?: number })|null} */
     let pending = null;
     /** Un exercice a été nommé : « je fais 80 kilos » parle de sa charge, pas d'une pesée. */
     let named = false;
     /** Ses répétitions, sa durée ou sa distance sont-elles dites ? @param {Record<string, any>|null} x */
     const told = x => !!x && !exact.has(x) && (x.reps !== undefined || x.sec !== undefined || x.m !== undefined);
-    /** Range la prescription dans une série (et retient sa charge exacte). @param {Record<string, any>} head @param {ReturnType<typeof parsePrescription>} p */
-    const serieOf = (head, p) => {
+    /**
+     * Un chiffre sans unité prend le sens de l'exercice : « gainage 45 », des secondes ; « squat 80 », sa charge (dite après lui) ;
+     * « vélo 45 », des minutes ou des kilomètres : à demander.
+     * @param {string|undefined} id @param {ReturnType<typeof parsePrescription>} p @param {Tok[]} ws ses mots @param {boolean} after le chiffre est dit après l'exercice
+     * @returns {ReturnType<typeof parsePrescription>}
+     */
+    const fit = (id, p, ws, after) => {
+      // « Couru 10 en 50 minutes », « vélo 45 en 1 h 30 », « nagé 1000 en 30 min » : la distance, puis le temps.
+      if (id && STEADY.has(id) && p.m === undefined && p.sets === undefined && p.kg === undefined) {
+        const k = ws.findIndex((w, i) => isNumber(w) && ws[i + 1]?.t === "en" && !!ws[i + 2] && isNumber(ws[i + 2])), n = k < 0 ? 0 : numOf(ws[k].t);
+        const time = k < 0 ? undefined : parsePrescription(ws.slice(k + 2).map(w => w.t)).sec, m = n >= 100 ? n : n * 1000;
+        if (time !== undefined && m >= ACTION_BOUNDS.m[0] && m <= ACTION_BOUNDS.m[1]) { const { reps, ...rest } = p; return { ...rest, sec: time, m }; }
+      }
+      if (!id || p.reps === undefined || p.sec !== undefined || p.m !== undefined || p.dec !== undefined || ws.some(w => /^(?:reps?|repetitions?)$/.test(w.t))) return p;
+      const { reps, ...rest } = p, digits = ws.filter(isNumber), said = digits.map(w => numOf(w.t)), move = getExercise(id), loaded = move?.load === "charge";
+      const tail = said[said.length - 1];
+      // « Fentes 2 x 8 kg » : deux haltères de huit, il manque combien de fois.
+      if (p.sets === undefined && p.kg !== undefined && reps === 2 && said.length === 2 && /^(?:x|fois)$/.test(ws[ws.indexOf(digits[0]) + 1]?.t || "") && move?.equipment.some(q => /^(?:halteres|kettlebell)$/.test(q))) return rest;
+      // « Hip thrust 3 x 12 80 » : sa charge, dite en dernier.
+      if (after && loaded && p.sets !== undefined && p.kg === undefined && said.length === 3 && said[1] === reps && ws[ws.length - 1] === digits[2] && tail >= 20 && tail > reps && tail <= 400 && !STEADY.has(id)) return { ...p, kg: tail };
+      // « Squat 3 10 », « squat trois dix soixante » : ses séries, ses répétitions, sa charge ; « gainage 3 30 » : des secondes.
+      if (after && !STEADY.has(id) && p.kg === undefined && p.sets === undefined && said.length >= 2 && said.length <= 3 && ws.every(isNumber) && said[0] === reps && reps >= 2 && reps <= 8 && Number.isInteger(said[1]) && said[1] > reps - (said.length > 2 ? 8 : 0)) {
+        const [n, r, kg] = said, w = kg === undefined ? {} : { kg };
+        if (held(id)) { if (r >= 10 && kg === undefined) return { ...rest, sets: n, sec: r }; }
+        else if (r <= 30 && (kg === undefined || (loaded && kg > r && kg >= 10))) return { ...rest, sets: n, reps: r, ...w };
+      }
+      // « Squat 10 60 » : dix répétitions à 60 ; « presse 100 12 3 », « 100 3 12 » : la charge d'abord. « 100 5 3 » : lequel est lequel ? À demander.
+      if (after && loaded && p.kg === undefined && p.sets === undefined && ws.every(isNumber)) {
+        if (said.length === 2 && reps <= 30 && said[1] >= 40) return { ...rest, reps, kg: said[1] };
+        const low = Math.min(said[1], said[2]), high = Math.max(said[1], said[2]);
+        if (said.length === 3 && reps >= 40 && high <= 30 && low <= 6 && (high === low || high >= 8)) return { ...rest, sets: low, reps: high, kg: reps };
+      }
+      if ((held(id) || id === "course-fractionnee") && reps >= 10 && reps <= 600) return { ...rest, sec: reps };
+      // « Gainage 3 fois » : trois séries, il manque combien de temps.
+      if (held(id) && p.sets === undefined && ws.some(w => w.t === "fois")) return { ...rest, sets: reps };
+      // « Vélo 3 x 10 » : dix minutes ? L'écran le demande.
+      if (STEADY.has(id) && p.sets !== undefined && p.kg === undefined) return { ...rest, hear: reps };
+      if (p.sets !== undefined || p.kg !== undefined) return p;
+      // « Vélo 45 » : minutes ou kilomètres ? L'écran propose les deux (« 3 fois cette semaine » n'est ni l'un ni l'autre).
+      if (STEADY.has(id)) return ws.some(w => w.t === "fois") ? rest : { ...rest, hear: reps };
+      if (!after || reps < 40 || !loaded) return p;
+      if (LONG_SETS.test(id)) return p;
+      // « Développé couché 60 8 » : la charge, puis les répétitions.
+      return said.length === 2 && said[0] === reps && said[1] <= 30 ? { ...rest, kg: reps, reps: said[1] } : { ...rest, kg: reps };
+    };
+    /**
+     * Un chiffre dit et sans place (« 5 x 5 à 60/65/70 » : le 65 et le 70) : montré dans « Pas compris », jamais perdu en silence.
+     * @param {Record<string, any>} x la série @param {Tok[]} ws les mots qui l'ont remplie
+     */
+    const spare = (x, ws) => {
+      const kg = x.kg ?? 0, sec = x.sec ?? 0, m = x.m ?? 0, dec = exact.get(x) ?? 0;
+      const used = new Set([x.sets, x.reps, x.kg, x.rir, x.hear, 10 - (x.rir ?? 99), Math.floor(kg), Math.round((kg % 1) * 10), Math.round((kg % 1) * 100), Math.round((dec % 1) * 10),
+        m, m / 1000, sec, sec / 60, Math.floor(sec / 60), sec % 60, sec / 3600, Math.floor(sec / 3600), (sec % 3600) / 60]);
+      const word = (/** @type {number} */ k) => (ws[k] ? ws[k].t : "");
+      /** « à 18 h 30 », « zone 2 », « 3 fois cette semaine », « RPE 9,5 » : ça ne se note pas, ou c'est déjà lu. */
+      const idle = (/** @type {number} */ k) => /^(?:halteres?|kettlebells?|poids|gourdes?|bouteilles?|disques?|elastiques?|bandes?)$/.test(word(k + 1)) || (/^(?:h|heures?)$/.test(word(k + 1)) && /^(?:a|vers|des|de|entre|et)$/.test(word(k - 1))) || (/^(?:h|heures?)$/.test(word(k - 1)) && /^(?:a|vers|des|de|entre|et)$/.test(word(k - 3)))
+        || (x.reps === undefined && x.kg !== undefined && /^(?:x|fois)$/.test(word(k + 1)) && Number(word(k + 2)) === x.kg) || word(k - 1) === "zone" || (word(k + 1) === "fois" && (STEADY.has(x.exerciseId) || /^(?:par|cette|dans)$/.test(word(k + 2)))) || (/^(?:rpe|de)$/.test(word(k - 1)) && x.rir !== undefined && Math.abs(10 - x.rir - Number(word(k))) < 1);
+      const left = ws.filter((w, k) => /\d/.test(w.t) && !used.has(Number(w.t)) && !idle(k));
+      if (!left.length) return;
+      // « Tempo 3-1-1-0 », « niveau 8 » : avec son mot, un chiffre seul ne dirait rien.
+      const before = ws[ws.indexOf(left[0]) - 1], own = before && isName(before) && !CONT_WORDS.has(before.t) && !STOP.has(before.t);
+      unread++;
+      lose((own ? before : left[0]).a, left[left.length - 1].b);
+    };
+    /** Range la prescription dans une série (et retient sa charge exacte). @param {Record<string, any>} head @param {ReturnType<typeof parsePrescription>} p @param {Tok[]} ws */
+    const serieOf = (head, p, ws) => {
       const { dec, ...rest } = p, x = { ...head, ...rest };
       if (dec !== undefined) exact.set(x, dec);
       raw.push(x);
+      spare(x, ws);
       return x;
     };
     /** Exercice dit fait, sans chiffres (« j'ai fait mon gainage ») : on demande combien, au lieu de « pas compris ». */
@@ -716,15 +936,117 @@ export function localDictee(text, ctx = {}) {
         return;
       }
       if (!DONE_IT.test(t) && !pending.sure) return;
-      raw.push({ type: "serie", exercise: pending.name, ...(pending.itemId ? { itemId: pending.itemId } : {}), ...(pending.exId ? { exerciseId: pending.exId } : {}), ...(pending.feel ? { feel: pending.feel } : {}) });
+      raw.push({ type: "serie", exercise: pending.name, ...(pending.itemId ? { itemId: pending.itemId } : {}), ...(pending.exId ? { exerciseId: pending.exId } : {}), ...(pending.feel ? { feel: pending.feel } : {}), ...(pending.rir !== undefined ? { rir: pending.rir } : {}) });
       blank(pending.a, pending.b);
     };
-    // « J'ai fait du vélo et des pompes » : deux exercices dits sans chiffre, deux morceaux (une question chacun).
+    /** Les mots d'un morceau, la course dite avec son verbe. @param {{ text: string, start: number }} frag */
+    const tokensOf = frag => {
+      const toks = wordsOf(frag);
+      // « J'ai couru 5 km », « je cours 30 minutes », « 8 km en courant ».
+      // « une heure », « d'une heure », « un km », « une série de 10 » : « un » compte pour 1 devant une unité.
+      for (let k = 0; k < toks.length; k++) {
+        if (runVerb(toks[k].t, k > 0 ? toks[k - 1].t : "")) toks[k] = { ...toks[k], t: "course" };
+        else if (/^(?:d')?une?$/.test(toks[k].t) && ONE_UNIT.test(toks[k + 1]?.t || "")) toks[k] = { ...toks[k], t: "1" };
+      }
+      return toks;
+    };
+    /** Les exercices nommés dans un morceau, dans l'ordre. @param {Tok[]} toks @param {boolean} [all] même loin d'un chiffre */
+    const anchorsOf = (toks, all = false) => {
+      // Une série a toujours un chiffre : on ne cherche un exercice qu'à moins de 8 mots d'un nombre (plus rapide, plus sûr).
+      const numeric = toks.map(isNumber);
+      const nearNumber = (/** @type {number} */ i) => all || numeric.some((v, k) => v && Math.abs(k - i) <= 8);
+      /** @type {{i:number, j:number, name:string, exId?:string, itemId?:string}[]} */
+      const anchors = [];
+      for (let i = 0; i < toks.length;) {
+        if (!nearNumber(i)) {
+          i++;
+          continue;
+        }
+        let found = null;
+        for (let len = Math.min(6, toks.length - i); len >= 1 && !found; len--) {
+          const win = toks.slice(i, i + len);
+          // Petits mots permis à l'intérieur du nom (« écarté à la machine », « pompes à genoux »), jamais au bord.
+          if (!win.every(w => isName(w) || STOP.has(w.t)) || STOP.has(win[0].t) || STOP.has(win[len - 1].t)) continue;
+          const words = win.map(w => w.t).join(" ");
+          // « Au cours de la séance » n'est pas une course ; « cours collectif » est un sport.
+          if (win.some(w => NOT_EXERCISE.has(w.t)) && !sportOf(words)) continue;
+          // « Trois marches », « avec Marc », « énergie basse » : ni la marche, ni la brasse.
+          if (len === 1 && /^(?:marches|marc|basses?)$/.test(words)) continue;
+          // « Squat avec un poids de 30 kilos » : une charge, pas « squat au poids du corps ».
+          if (/\bpoids\b(?! (?:du|de) corps)/.test(words)) continue;
+          let ex = exerciseOf(words), outing = false;
+          // « Squat barre et squat guidé » : deux exercices, jamais le premier avec le nom du second.
+          if (ex && ex.id && win.some(w => w.t === "et" || w.t === "puis") && !covers(ex.id, words)) continue;
+          // « Curl » tout court : celui du jour s'il n'y en a qu'un, sinon les haltères.
+          if (!ex && /^curls?$/.test(words) && !shortFor("curl") && !/^(?:leg|ischios?|nordic|jambes?|hamstrings?)$/.test(toks[i - 1]?.t || "")) ex = getExercise("curl-halteres");
+          // « 2 œufs mollets », « 1 orange pressée » : le mot fait partie d'un aliment.
+          if (ex && ex.id && len === 1 && ((i > 0 && isFood(`${toks[i - 1].t} ${words}`)) || (i + 1 < toks.length && isFood(`${words} ${toks[i + 1].t}`)))) continue;
+          // « Longue sortie vélo » : la « sortie longue » (course) ne cache pas l'effort continu nommé ensuite.
+          if (ex && (OUTING.has(win[0].t) || OUTING_ADJ.has(win[0].t))) {
+            let o = 0;
+            while (o < len && (OUTING.has(win[o].t) || OUTING_ADJ.has(win[o].t) || STOP.has(win[o].t))) o++;
+            const named = o < len ? exerciseOf(win.slice(o).map(w => w.t).join(" ")) : null;
+            if (named && STEADY.has(named.id)) { ex = named; outing = true; }
+          }
+          // « Rowing développé incliné » : deux exercices, pas le second avec un mot de trop.
+          if (all && ex && ex.id && len > 1 && !outing && !covers(ex.id, words) && win.some((_, q) => { const own = q ? words.split(" ").slice(0, q).join(" ") : "", e = own ? exerciseOf(own) : null; return !!e && e.id !== ex?.id && covers(e.id, own); })) continue;
+          const item = itemFor(words, ex?.id) || (!ex && len === 1 ? shortFor(words) : undefined);
+          if (item) found = { i, j: i + len, name: item.name, exId: item.exerciseId || ex?.id, itemId: item.id };
+          else if (ex) found = { i, j: i + len, name: ex.name, exId: ex.id };
+        }
+        if (found) {
+          anchors.push(found);
+          i = found.j;
+        } else i++;
+      }
+      return anchors;
+    };
+    /** Un séparateur de plus, à la place d'une espace. @param {number} at */
+    const split = at => { s = `${s.slice(0, at)}|${s.slice(at + 1)}`; said = `${said.slice(0, at)}|${said.slice(at + 1)}`; };
+    // « J'ai fait du vélo et des pompes », « squat presse et fentes » : des exercices dits sans chiffre, un morceau chacun (une question chacun).
+    // « Squat et presse 3 x 10 » : le chiffre est au dernier ; « squat 3 x 10 à 60 et des fentes » : il manque combien de fentes.
     for (const frag of fragments(s)) {
-      const cuts = /\d/.test(frag.text) ? [] : [...frag.text.matchAll(/ (?=et )/g)].map(m => /** @type {number} */ (m.index));
-      const names = [0, ...cuts].map((a, k) => ({ text: frag.text.slice(a, cuts[k]), start: frag.start + a }));
-      if (!cuts.length || !names.every(f => nameOnly(wordsOf(f), f))) continue;
-      for (const at of cuts) for (const cut of [(/** @type {string} */ x) => `${x.slice(0, frag.start + at)}|${x.slice(frag.start + at + 1)}`]) { s = cut(s); said = cut(said); }
+      const toks = tokensOf(frag), filler = (/** @type {string} */ t) => STOP.has(t) || CONNECTORS.has(t) || LOOSE.has(t) || LEFT.has(t) || t === "ni";
+      if (toks.length < 2 || toks.length > 24 || talkOf(frag.text) === "question") continue;
+      // « Tabata squat », « cardio vélo 20 min » : la façon de faire, puis l'exercice ; un seul des deux se note.
+      const names = anchorsOf(toks, true).filter((x, k, all) => {
+        if (!FORMATS.has(x.name) || all[k + 1]?.i !== x.j) return !k || (x.exId || x.name) !== (all[k - 1].exId || all[k - 1].name);
+        blank(toks[x.i].a, toks[x.j - 1].b);
+        return false;
+      }), k1 = names.length - 1;
+      if (k1 < 1) continue;
+      const first = toks.findIndex(isNumber), plain = (/** @type {number} */ from, /** @type {number} */ to) => toks.slice(from, to).every((w, k) => filler(w.t) || names.some(x => from + k >= x.i && from + k < x.j));
+      /** Où commence un nom, ses petits mots compris. @param {number} k */
+      const start = k => { let at = names[k].i; while (at > names[k - 1].j && filler(toks[at - 1].t) && !(at > 1 && isNumber(toks[at - 2]) && !CONNECTORS.has(toks[at - 1].t))) at--; return at; };
+      const mark = (/** @type {number} */ at) => { if (s[toks[at].a - 1] === " ") split(toks[at].a - 1); };
+      if (first >= 0 && first < names[k1].j) {
+        // Les exercices ajoutés à la fin, reliés par « et », « puis ».
+        for (let k = k1; k > 0; k--) {
+          const at = start(k);
+          if (!plain(at, toks.length) || !toks.slice(0, at).some(isNumber) || (k === k1 && !toks.slice(at, names[k].i).some(w => CONNECTORS.has(w.t)))) break;
+          mark(at);
+        }
+        // « Des squats, des pompes et 3 minutes de gainage » : ceux d'avant n'ont pas de chiffre.
+        const head = names.filter(x => x.j <= first);
+        if (head.length && head.length < names.length && CONNECTORS.has(toks[first - 1].t) && plain(0, first)) {
+          mark(first - 1);
+          for (let k = 1; k < head.length; k++) mark(start(k));
+        }
+        continue;
+      }
+      if (!plain(0, first < 0 ? toks.length : names[k1].j)) continue;
+      // « Pas fait de squat ni de presse », « pas fait le squat et la presse » : aucun des deux.
+      if (first < 0 && NOT_DONE.test(frag.text.slice(0, toks[names[0].i].a - frag.start)) && !/\b(?:mais|par contre|sinon|j'ai|jai|sauf|excepte|a part)\b/.test(frag.text.slice(toks[names[0].j - 1].b - frag.start))) {
+        tell(frag.start, frag.start + frag.text.length, { kind: "pas_fait" });
+        continue;
+      }
+      for (let k = 1; k <= k1; k++) mark(start(k));
+    }
+    // « 10 pompes 20 squats 30 secondes de gainage », sans virgule : chaque chiffre va à son exercice (ai/run-on.js).
+    for (const frag of fragments(s)) {
+      if (!/\d/.test(frag.text)) continue;
+      const toks = tokensOf(frag);
+      for (const k of cutMoves(toks.map(w => (isNumber(w) ? String(numOf(w.t)) : w.t)), anchorsOf(toks))) if (k > 0 && s[toks[k].a - 1] === " ") split(toks[k].a - 1);
     }
     for (const frag of fragments(s)) {
       // « squat 4x8 à 60, facile » : le ressenti seul dans le morceau suivant va à la série précédente.
@@ -745,83 +1067,51 @@ export function localDictee(text, ctx = {}) {
         pending = { ...pending, b: frag.start + frag.text.length };
         continue;
       }
-      const toks = wordsOf(frag);
-      // La course dite avec le verbe : « j'ai couru 5 km », « je cours 30 minutes », « 8 km en courant ».
-      // « une heure », « d'une heure », « un km », « une série de 10 » : « un » compte pour 1 devant une unité.
-      for (let k = 0; k < toks.length; k++) {
-        if (runVerb(toks[k].t, k > 0 ? toks[k - 1].t : "")) toks[k] = { ...toks[k], t: "course" };
-        else if (/^(?:d')?une?$/.test(toks[k].t) && ONE_UNIT.test(toks[k + 1]?.t || "")) toks[k] = { ...toks[k], t: "1" };
-      }
-      // Une série a toujours un chiffre : on ne cherche un exercice qu'à moins de 8 mots d'un nombre (plus rapide, plus sûr).
-      const numeric = toks.map(isNumber);
-      if (!numeric.includes(true)) {
+      const toks = tokensOf(frag);
+      if (!toks.some(isNumber)) {
         prevSerie = null;
         unsaid();
         pending = nameOnly(toks, frag);
         named = named || !!pending;
         continue;
       }
-      const nearNumber = (/** @type {number} */ i) => numeric.some((v, k) => v && Math.abs(k - i) <= 8);
-      /** @type {{i:number, j:number, name:string, exId?:string, itemId?:string}[]} */
-      const anchors = [];
-      for (let i = 0; i < toks.length;) {
-        if (!nearNumber(i)) {
-          i++;
-          continue;
-        }
-        let found = null;
-        for (let len = Math.min(6, toks.length - i); len >= 1 && !found; len--) {
-          const win = toks.slice(i, i + len);
-          // Petits mots permis à l'intérieur du nom (« écarté à la machine », « pompes à genoux »), jamais au bord.
-          if (!win.every(w => isName(w) || STOP.has(w.t)) || STOP.has(win[0].t) || STOP.has(win[len - 1].t)) continue;
-          const words = win.map(w => w.t).join(" ");
-          // « Au cours de la séance » n'est pas une course ; « cours collectif » est un sport.
-          if (win.some(w => NOT_EXERCISE.has(w.t)) && !sportOf(words)) continue;
-          // « Squat avec un poids de 30 kilos » : une charge, pas « squat au poids du corps ».
-          if (/\bpoids\b(?! (?:du|de) corps)/.test(words)) continue;
-          let ex = exerciseOf(words);
-          // « 2 œufs mollets », « 1 orange pressée » : le mot fait partie d'un aliment.
-          if (ex && ex.id && len === 1 && ((i > 0 && isFood(`${toks[i - 1].t} ${words}`)) || (i + 1 < toks.length && isFood(`${words} ${toks[i + 1].t}`)))) continue;
-          // « Longue sortie vélo » : la « sortie longue » (course) ne cache pas l'effort continu nommé ensuite.
-          if (ex && (OUTING.has(win[0].t) || OUTING_ADJ.has(win[0].t))) {
-            let o = 0;
-            while (o < len && (OUTING.has(win[o].t) || OUTING_ADJ.has(win[o].t) || STOP.has(win[o].t))) o++;
-            const named = o < len ? exerciseOf(win.slice(o).map(w => w.t).join(" ")) : null;
-            if (named && STEADY.has(named.id)) ex = named;
-          }
-          const item = itemFor(words, ex?.id) || (!ex && len === 1 ? shortFor(words) : undefined);
-          if (item) found = { i, j: i + len, name: item.name, exId: item.exerciseId || ex?.id, itemId: item.id };
-          else if (ex) found = { i, j: i + len, name: ex.name, exId: ex.id };
-        }
-        if (found) {
-          anchors.push(found);
-          i = found.j;
-        } else i++;
-      }
+      const anchors = anchorsOf(toks);
       if (!anchors.length) {
         // Des chiffres sans exercice : « 3 séries de 8 », « à 80 kilos », « RPE 8 » complètent la série d'avant, ou
         // donnent sa série à l'exercice dit seul juste avant (« Squat, 80 kilos… »). Sinon : pas compris.
         if (completes(toks)) {
-          const p = prescriptionOf(toks, told(prevSerie));
+          // « 8 fois 40 kg, 8 fois 42 kg » : une autre charge, donc une autre série ; ses « 8 fois » sont ses répétitions.
+          const other = !!prevSerie && prevSerie.kg !== undefined && toks.some(w => /^(?:kg|kilos?|kilogrammes?)$/.test(w.t));
+          const read = prescriptionOf(toks, told(prevSerie) && !other), p = fit(prevSerie ? prevSerie.exerciseId : pending?.exId, read, toks, true);
           if (prevSerie && complete(prevSerie, p)) {
+            spare(prevSerie, toks);
             blank(frag.start, frag.start + frag.text.length);
             pending = null;
             continue;
           }
-          // « Développé couché 8 fois 40 kg, 8 fois 42 kg 5 » : les répétitions et la charge redites, une série de plus du même exercice.
-          if (prevSerie && told(prevSerie) && prevSerie.reps !== undefined && prevSerie.kg !== undefined && p.reps !== undefined && p.kg !== undefined && p.dec === undefined) {
-            const { type, exercise, itemId, exerciseId } = prevSerie;
-            prevSerie = serieOf({ type, exercise, ...(itemId ? { itemId } : {}), ...(exerciseId ? { exerciseId } : {}) }, p);
+          // « Développé couché 8 fois 40 kg, 8 fois 42 kg 5 », « pompes 1 x 15, 1 x 12 » : les répétitions et la charge (ou les séries) redites,
+          // une série de plus du même exercice.
+          const again = (/** @type {'reps'|'sec'} */ k) => !!prevSerie && prevSerie[k] !== undefined && p[k] !== undefined && ((prevSerie.kg !== undefined && p.kg !== undefined) || (prevSerie.sets !== undefined && p.sets !== undefined));
+          if (prevSerie && told(prevSerie) && (again("reps") || again("sec")) && p.dec === undefined) {
+            // « Squat 3 x 10 à 60 et 1 x 8 » : la charge n'est pas redite, c'est la même.
+            const { type, exercise, itemId, exerciseId, kg } = prevSerie;
+            prevSerie = serieOf({ type, exercise, ...(itemId ? { itemId } : {}), ...(exerciseId ? { exerciseId } : {}), ...(kg !== undefined && p.kg === undefined ? { kg } : {}) }, p, toks);
             blank(frag.start, frag.start + frag.text.length);
             pending = null;
             continue;
           }
-          if (!prevSerie && pending && hasNumbers(p)) {
+          if (!prevSerie && pending && hasNumbers(read)) {
             const P = pending;
-            prevSerie = serieOf({ type: "serie", exercise: P.name, ...(P.itemId ? { itemId: P.itemId } : {}), ...(P.exId ? { exerciseId: P.exId } : {}) }, p);
+            prevSerie = serieOf({ type: "serie", exercise: P.name, ...(P.itemId ? { itemId: P.itemId } : {}), ...(P.exId ? { exerciseId: P.exId } : {}) }, p, toks);
             blank(P.a, P.b);
             blank(frag.start, frag.start + frag.text.length);
             pending = null;
+            continue;
+          }
+          // « Squat, c'était un 8 sur 10 » : son effort est dit, il manque encore combien.
+          if (!prevSerie && pending && read.rir !== undefined && !hasNumbers(read)) {
+            pending = { ...pending, rir: read.rir };
+            blank(frag.start, frag.start + frag.text.length);
             continue;
           }
         }
@@ -850,12 +1140,24 @@ export function localDictee(text, ctx = {}) {
         while (to < nextStart && !CONNECTORS.has(toks[to].t)) to++;
         const beforeToks = toks.slice(from, A.i), afterToks = toks.slice(A.j, to);
         const p = prescriptionOf(beforeToks);
+        // « 80 au squat, 3 x 8 », « 50 à la presse 10 reps » : un gros chiffre dit devant « au » est sa charge (« 60 aux pompes » : soixante).
+        const n0 = beforeToks.findIndex(isNumber), weighed = afterToks.some((w, x) => /^(?:kg|kilos?|kilogrammes?)$/.test(w.t) || (/^(?:a|avec)$/.test(w.t) && !!afterToks[x + 1] && isNumber(afterToks[x + 1])));
+        if (p.reps !== undefined && p.reps >= 30 && p.kg === undefined && p.sets === undefined && !weighed && n0 >= 0 && n0 < beforeToks.length - 1 && beforeToks.slice(n0 + 1).every(w => /^(?:a|la|l'|aux?)$/.test(w.t)) && getExercise(A.exId || "")?.load === "charge") {
+          p.kg = p.reps;
+          delete p.reps;
+        }
+        const ahead = p.reps !== undefined;
         const q = prescriptionOf(afterToks, told(p));
         for (const [key, v] of Object.entries(q)) if (/** @type {any} */ (p)[key] === undefined) /** @type {any} */ (p)[key] = v;
         cursor = to;
-        if (!hasNumbers(p)) continue;
-        prevSerie = serieOf({ type: "serie", exercise: A.name, ...(A.itemId ? { itemId: A.itemId } : {}), ...(A.exId ? { exerciseId: A.exId } : {}) }, p);
-        const first = beforeToks.find(isNumber) ?? toks[A.i];
+        if (!hasNumbers(p)) {
+          // « 8/10 au squat » : l'effort de la série déjà dite, sinon il reste à dire combien.
+          if (p.rir === undefined) continue;
+          const same = raw.filter(a => a.type === "serie" && a.rir === undefined && (A.exId ? a.exerciseId === A.exId : a.exercise === A.name)).pop();
+          if (same) { same.rir = p.rir; blank((beforeToks.find(w => w.t === "rpe") || toks[A.i]).a, (afterToks.length ? afterToks[afterToks.length - 1] : toks[A.j - 1]).b); continue; }
+        }
+        prevSerie = serieOf({ type: "serie", exercise: A.name, ...(A.itemId ? { itemId: A.itemId } : {}), ...(A.exId ? { exerciseId: A.exId } : {}) }, fit(A.exId, p, [...beforeToks, ...afterToks], !ahead), [...beforeToks, ...afterToks]);
+        const first = beforeToks.find(w => isNumber(w) || w.t === "rpe") ?? toks[A.i];
         const last = afterToks.length ? afterToks[afterToks.length - 1] : toks[A.j - 1];
         // « Sortie vélo de 2h30 » : « sortie » fait partie d'un effort continu ; ailleurs, il reste « pas compris ».
         const fi = Math.max(0, toks.indexOf(first));
@@ -871,7 +1173,9 @@ export function localDictee(text, ctx = {}) {
 
     // Un poids dit sans le mot (« je suis à 68 kilos », « 64,2 kg ce matin »), seulement si aucun exercice n'est nommé. « 68 kilos » tout
     // court : une pesée, ou une charge ? À préciser.
-    const bare = named || raw.some(a => a.type === "poids" || a.type === "serie") ? null : bareWeight(s);
+    // « Ce matin 64 kilos, squat 3 x 10 à 60 » : dite avec son moment, c'est sa pesée, même à côté d'une séance.
+    const lifts = named || raw.some(a => a.type === "serie");
+    const bare = raw.some(a => a.type === "poids") ? null : bareWeight(s, lifts ? { said, exercise: carries } : undefined);
     if (bare && bare.sure) { raw.push({ type: "poids", kg: bare.kg }); blank(bare.start, bare.end); }
     else if (bare) tell(bare.start, bare.end, { kind: "poids", kg: bare.kg });
 
@@ -909,6 +1213,8 @@ export function localDictee(text, ctx = {}) {
       // Le reste d'une ligne déjà lue n'ajoute rien à noter : « j'ai fait » devant ses séries, « marché 1 h | avec le chien ». « J'ai
       // fait », seul dans son morceau, parle de la séance.
       if ((WITH_WHOM.test(frag.text.trim()) || JUST_DONE.test(frag.text.trim())) && !entire(frag.start, frag.start + frag.text.length)) continue;
+      // « Séance faite, à 18 h » : l'heure ne se note pas, elle n'est pas perdue non plus.
+      if (HOUR_ONLY.test(frag.text) && raw.length) continue;
       const gym = gymTime(frag.text);
       if (gym) {
         // « 1 h de muscu » : la séance du jour si elle est à faire, sinon un effort en plus, avec sa durée.
@@ -916,11 +1222,12 @@ export function localDictee(text, ctx = {}) {
         else { raw.push({ type: "serie", exercise: "Musculation", sec: gym }); blank(frag.start, frag.start + frag.text.length); }
         continue;
       }
-      const talk = talkOf(frag.text);
+      // « Échauffement 10 minutes puis… » : la suite est lue, le petit mot reste.
+      const talk = talkOf(frag.text.replace(/ (?:et|puis|ensuite|apres|avec|mais) *$/, "")) || (/^ *(?:(?:un|une|de|a|je mets|note) )*\d{1,2} ?(?:\/|sur) ?10 *$/.test(frag.text) && raw.some(a => a.type === "seance_faite" && a.rpe === undefined) ? "ressenti" : null);
       // « J'ai dormi 5 h » : sa durée est lue.
       if (talk === "coucher" && raw.some(a => a.type === "forme" && a.sleepH !== undefined)) continue;
       if (talk) {
-        const sf = talk === "ressenti" ? raw.find(a => a.type === "seance_faite" && a.rpe === undefined) : null;
+        const sf = talk === "ressenti" && feltEffort(frag.text) !== null ? raw.find(a => a.type === "seance_faite" && a.rpe === undefined) : null;
         // « J'ai pas fait les pompes, trop dur » : la raison de l'exercice pas fait.
         const skipped = talk === "ressenti" && !sf && (feltEffort(frag.text) || 0) >= 8 ? hints.find(h => h.hint && h.hint.kind === "pas_fait" && h.hint.exercise) : null;
         if (sf) { sf.rpe = feltEffort(frag.text); blank(frag.start, frag.start + frag.text.length); }
@@ -1081,6 +1388,9 @@ export function autoSummary(metrics, answers, firstName) {
       }
       p2.push(t);
     }
+    // Mensurations de la semaine, déjà en mots : « tour de taille 82 cm (−1 cm depuis le 1er déc.) ».
+    const tape = /** @type {any} */ (m).mensurations;
+    if (Array.isArray(tape)) for (const x of tape.slice(0, 5)) if (clean(x, 80)) p2.push(clean(x, 80));
     const s2 = p2.length ? `${cap(joinFr(p2))}.` : "Pas de charge ni de pesée enregistrée cette semaine.";
 
     const p3 = [];
@@ -1524,7 +1834,7 @@ export function localAnswer(text, ctx = {}) {
   const read = healthRead(q, !!c.born);
   const coach = clean(c.coachFirstName, 40);
   if (read && read.kind === "danger") return { reply: "", toCoach: !!coach, label, danger: true, kind: read.danger };
-  const n = normMap(q).n.replace(/\s+/g, " ");
+  const n = normMap(tidy(q)).n.replace(/\s+/g, " ").trim();
   // Mot d'alerte (tête qui tourne, souffle, cœur), crainte d'un signe, ou signe chez quelqu'un d'autre : la conduite fixe,
   // avant toute autre réponse et sans IA.
   const care = read && read.kind !== "gene" && read.kind !== "peur" ? careSaid(read) : null;

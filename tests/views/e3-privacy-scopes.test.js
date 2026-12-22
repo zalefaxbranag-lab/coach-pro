@@ -27,10 +27,10 @@ test("cycle partagé seulement en « phase » ET si le suivi est activé", () =>
 
 test("résumés : partagé et privé", () => {
   const c = { forme: true, corps: true, nutrition: false, photos: false, cycle: /** @type {const} */ ("rien") };
-  assert.equal(sharedSummary(c), "Séances, questionnaire santé, forme et poids");
+  assert.equal(sharedSummary(c), "Séances, questionnaire santé, forme, poids et mensurations");
   assert.equal(privateSummary(c, true), "repas, photos et cycle");
   assert.equal(sharedSummary({ forme: false, corps: false, nutrition: false, photos: false }), "Séances et questionnaire santé");
-  assert.equal(sharedSummary({ forme: true, corps: true, nutrition: true, photos: true, cycle: "phase" }, true), "Séances, questionnaire santé, forme, poids, repas, photos et phase du cycle");
+  assert.equal(sharedSummary({ forme: true, corps: true, nutrition: true, photos: true, cycle: "phase" }, true), "Séances, questionnaire santé, forme, poids, mensurations, repas, photos et phase du cycle");
   assert.equal(privateSummary({ forme: true, corps: true, nutrition: true, photos: true, cycle: "phase" }, true), "");
 });
 
@@ -42,8 +42,8 @@ test("réglages proposés à l'accueil : poids, repas et photos privés à tous 
 });
 
 test("reçus clairs après un changement", () => {
-  assert.equal(consentReceipt("corps", false, "Léa"), "Léa ne voit plus ton poids.");
-  assert.equal(consentReceipt("corps", true, "Léa"), "Léa voit maintenant ton poids.");
+  assert.equal(consentReceipt("corps", false, "Léa"), "Léa ne voit plus ton poids ni tes mensurations.");
+  assert.equal(consentReceipt("corps", true, "Léa"), "Léa voit maintenant ton poids et tes mensurations.");
   assert.equal(consentReceipt("photos", false, "Sam"), "Sam ne voit plus tes photos.");
   assert.equal(consentReceipt("cycle", "phase", "Léa"), "Léa voit la phase de ton cycle, jamais les dates.");
   assert.equal(consentReceipt("cycle", "rien", "Léa"), "Léa ne voit plus rien de ton cycle.");
@@ -59,7 +59,7 @@ test("téléphone d'un élève invité (EQ-15) : la sécurité ne promet pas d'a
 
 test("téléphone d'un élève invité (EQ-15) : le reçu dit le choix, jamais « Léa voit maintenant »", () => {
   const NB = "\u00A0";
-  assert.equal(consentReceipt("corps", true, "Léa", true), `Partage de ton poids accepté. Démo${NB}: Léa ne reçoit rien de ce téléphone.`);
+  assert.equal(consentReceipt("corps", true, "Léa", true), `Partage de ton poids et de tes mensurations accepté. Démo${NB}: Léa ne reçoit rien de ce téléphone.`);
   assert.equal(consentReceipt("nutrition", false, "Léa", true), "Partage de tes repas retiré.");
   assert.equal(consentReceipt("cycle", "phase", "Léa", true), `Partage de la phase de ton cycle accepté. Démo${NB}: Léa ne reçoit rien de ce téléphone.`);
   assert.equal(consentReceipt("cycle", "rien", "Léa", true), "Partage de ton cycle retiré.");

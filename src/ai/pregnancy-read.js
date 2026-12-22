@@ -12,6 +12,7 @@
  * « On attend un bébé », « mon bébé a deux mois » : vrai aussi pour l'autre parent ; ces mots-là ne comptent pas pour un homme.
  * Pur. Phrases d'essai : tests/ai/pregnancy-read.test.js (une phrase mal lue s'y ajoute d'abord).
  */
+import { tidy } from "./safety.js";
 
 /** Mois après un accouchement où l'app reste prudente : « moins de 6 mois » au questionnaire. */
 export const RECENT = 6;
@@ -178,7 +179,7 @@ function testPositive(t, other) {
   return /\bpos+iti(?:f|ve?)s?\b|\bpositf\b|\b(?:deux|2|deuxieme|2e|2eme) (?:barres?|traits?|lignes?|bandes?)\b|\btests? (?:\w+ ){0,4}\+(?: |$)/.test(t);
 }
 /** De quoi éviter tout le reste : presque aucun message n'en parle. */
-const HINT = /en ?[cs]|an[cs]|pregn|att?end|(?:cc?|k)ouch|naissan|al+ait|lait\b|sein\b|partum|natal|gro(?:ss?|c)es|trimestre|m[aè]m?[ae]?[mr]|b[eéè]b|\bbb|[eéè][sz]a|[eé]pisio|cloque|tiroir|jume|conge|cong[eé]|mater|m[eé]norr|\d ?sa\b|terme|n[eé]e?\b|fils|fille|petit|puce|[eé]cho/i;
+const HINT = /en ?[cs]|an[cs]|pregn|att?end|(?:cc?|k)ouch|naissan|al+ait|lait\b|sein\b|partum|natal|gro(?:ss?|c)es|trimestre|m[aè]m?[ae]?[mr]|mere|b[eéè]b|\bbb|[eéè][sz]a|[eé]pisio|cloque|tiroir|jume|conge|cong[eé]|mater|m[eé]norr|\d ?sa\b|terme|n[eé]e?\b|fils|fille|petit|puce|[eé]cho/i;
 
 /**
  * @param {unknown} text ce que l'élève a écrit
@@ -186,8 +187,10 @@ const HINT = /en ?[cs]|an[cs]|pregn|att?end|(?:cc?|k)ouch|naissan|al+ait|lait\b|
  * @returns {'grossesse'|'naissance'|null}
  */
 export function pregnancyRead(text, who = {}) {
-  if (typeof text !== "string" || !HINT.test(text)) return null;
-  const full = text.slice(0, 4000), all = flat(full), man = who.sex === "M", today = who.today || "";
+  if (typeof text !== "string" || !text) return null;
+  const full = tidy(text.slice(0, 4000));
+  if (!HINT.test(full)) return null;
+  const all = flat(full), man = who.sex === "M", today = who.today || "";
   const asked = /\?/.test(full), parts = full.split(/[.!?;\n…]+/).map(flat).filter(Boolean);
   const other = OTHER.test(all.replace(re(`\\b(?:une )?(?:futur|future|bientot) ${MUM}\\b`, "g"), " "));
   if (LOST.test(all) && !/\bpeur (?:d une |de (?:faire )?(?:une )?|d en (?:faire|refaire) )(?:nouvelle )?fausse couche\b/.test(all)) {
@@ -228,7 +231,7 @@ export function pregnancyRead(text, who = {}) {
 /** Une question sur le sport ou les repas pendant une grossesse, sans dire que c'est la sienne : la même réponse prudente, sans rien retenir. @param {unknown} text */
 export function asksPregnancy(text) {
   if (typeof text !== "string") return false;
-  const t = flat(text.slice(0, 1000));
+  const t = flat(tidy(text.slice(0, 1000)));
   if (longAgo(t, "") || (span(t, `(?:${AGO}|depuis|apres)`) ?? 0) > RECENT) return false;
   return re(`\\b(?:${ENC}s?|${GRO}|${ACC}ement|al+aitement|post ?partum|${CESA})\\b`).test(t) && !OTHER.test(t.replace(/\bune femme (?=en)/g, " ")) && !LOST.test(t)
     && !any(`\\b(?:pas|plus|jamais) ${ENC}\\b`, `\\b${ENC} (?:bluetooth|jbl|connectee|portable|audio|de la)\\b`, `\\b(?:mon|l|une|cette|les|des|sans) ${ENC}\\b`).test(t);

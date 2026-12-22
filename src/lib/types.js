@@ -172,15 +172,18 @@
 /** Journal d'un élève, un document par jour (la journée commence à 4 h, fuseau de l'élève) */
 /** `late` (pesée, repas, forme, séance) : noté après coup, à cet instant (engine/hier.js) ; son heure n'est pas connue, on
  * ne la montre pas. backAt : dernière fois que l'élève a, ce jour-là, noté ou corrigé un jour passé (c'est une activité).
- * @typedef {{ date:string, readiness?:Readiness, sessions:SessionLog[], weight?:{kg:number, at:number, late?:number},
+ * @typedef {{ date:string, readiness?:Readiness, sessions:SessionLog[], weight?:{kg:number, at:number, late?:number, by?:'coach'}, measures?:Measures,
  *   photos?:{id:string, blobId?:string, at:number, pose:'face'|'profil'|'dos'}[], sick?:boolean,
  *   meals?:Meal[], habits?:Record<string,boolean>, cycle?:{flow:'aucun'|'leger'|'moyen'|'abondant', feel?:1|2|3},
  *   steps?:number, free?:FreeEntry[], alerts?:Alert[], moveOut?:MoveOut, moveIn?:MoveIn, backAt?:number, cancelled?:{by:'coach', at:number},
  *   rdv?:{ programId:string, sessionId:string, name:string, or?:string } }} Day
+ * measures, weight.by : prises par le coach (`by`), avec son mètre ou sa balance, ou par l'élève.
  * cancelled : séance en présentiel de ce jour qui n'a pas eu lieu, dit par le coach (« Je n'étais pas là ») : rien n'est
  *   décompté, rien ne compte comme manqué (engine/presence.js).
  * rdv : séance avec le coach prévue ce jour-là par un planning changé depuis (autre programme, autres jours), gardée tant
  *   qu'elle attend sa réponse ; `or` : l'autre programme qui l'avait prévue aussi (engine/rdv.js). */
+/** Mensurations du jour, en centimètres, par tour (domain/measures.js) ; chacune garde son instant : le partage se lit tour par tour.
+ * @typedef {Partial<Record<import("../domain/measures.js").MeasureId, { cm:number, at:number, late?:number, by?:'coach' }>>} Measures */
 /** Séance déplacée (rythme fixe) : celle prévue ce jour-là part au jour `to`. @typedef {{ to:string, by:'eleve'|'coach', at:number }} MoveOut */
 /** Séance déplacée (rythme fixe) : une séance arrive ce jour-là, venue du jour `from` (`sessionId` : la séance qui y
  * était prévue, gardée tant qu'elle reste à faire). @typedef {{ from:string, sessionId?:string, by:'eleve'|'coach', at:number }} MoveIn */
@@ -297,7 +300,9 @@
  *   prs:{exerciseId:string, name:string, kg?:number, reps?:number}[], weightAvg?:number, weightPrevAvg?:number,
  *   weightSlope?:number, readinessAvg?:number, formHalf?:FormHalf, pains:{zone:string, score:number, date:string, note?:string, seuil?:number}[],
  *   loggedDays:number, mealsDays?:number, kcalAvg?:number, proteinAvg?:number, habits?:{ habit:string, days:number }[], deload?:boolean, prevDeload?:boolean,
- *   stopped?:number, unnoted?:string[], waiting?:number, ahead?:number }} CheckinMetrics
+ *   stopped?:number, unnoted?:string[], waiting?:number, ahead?:number,
+ *   measures?:{ id:import("../domain/measures.js").MeasureId, cm:number, was?:number, since?:string }[] }} CheckinMetrics
+ * measures : tours mesurés cette semaine-là, avec la valeur d'avant (`was`, notée le `since`).
  * planned : séances prévues de la semaine entière, comme sur la fiche ; ahead : parmi elles, celles encore à venir (bilan lu avant la
  * fin de sa semaine). adherence : sur ce qui était dû, sans elles.
  * waiting : séances prévues avant la première du programme en cours (pas commencé) : ni prévues ni manquées dans le bilan.

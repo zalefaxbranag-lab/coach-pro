@@ -28,7 +28,7 @@ test("entrée illisible : jamais d'exception, raison en français", () => {
   assert.deepEqual(validateActions("serie").rejected.map(r => r.why), ["liste d'actions attendue"]);
   assert.deepEqual(validateActions([null, 3, { type: "inconnu" }, { type: "repas" }], CTX).rejected.map(r => r.why),
     ["action illisible", "action illisible", "type d'action inconnu", "repas sans description"]);
-  assert.deepEqual([...ACTION_TYPES], ["serie", "seance_faite", "forme", "repas", "poids", "habitude", "note_coach"]);
+  assert.deepEqual([...ACTION_TYPES], ["serie", "seance_faite", "forme", "repas", "poids", "mesure", "habitude", "note_coach"]);
 });
 
 test("série : reliée à l'exercice de la séance, nombres lus à la française", () => {

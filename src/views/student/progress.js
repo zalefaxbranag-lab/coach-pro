@@ -1,7 +1,7 @@
 // @ts-check
 /* Progrès (`…/progres`) : records (les plus récents d'abord), charges par exercice (records marqués), régularité
    semaine par semaine depuis l'arrivée de l'élève (et la série en cours), poids (tendance sur 7 jours, sans jugement),
-   photos privées. Pas de courbe avant 3 séances ; en Essentiel, des mots simples (« 10 répétitions à 20 kg », EQ-28) : les
+   mensurations, photos privées. Pas de courbe avant 3 séances ; en Essentiel, des mots simples (« 10 répétitions à 20 kg », EQ-28) : les
    mots du glossaire « Les mots du sport », jamais « passage » ni « mouvements » (NE-14). */
 import { html, useState, useMemo } from "../../lib/html.js";
 import { useWorld, useNow } from "../../lib/store.js";
@@ -20,6 +20,7 @@ import { WeighFix } from "./past-day.js";
 import { PhotosSection } from "./progress-photos.js";
 import { setText } from "./session-plan.js";
 import { LossNote } from "./weight-care.js";
+import { MyMeasures } from "./my-measures.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 
@@ -100,7 +101,7 @@ function Progress({ base, mode, me, now }) {
     return { records, exercises, adherence, weights, fromArrival: weeks < 12 };
   }, [days, program, me, today]);
   const { records, exercises, adherence, weights, fromArrival } = data;
-  const nothing = !records.length && !exercises.length && !adherence.some(a => a.done > 0) && !weights.some(x => typeof x.kg === "number");
+  const nothing = !records.length && !exercises.length && !adherence.some(a => a.done > 0) && !weights.some(x => typeof x.kg === "number") && !Object.values(E.daysOf(w, me.id) || {}).some(d => E.hasMeasure(d));
 
   return html`<div class="scroll">
     <div class="page wide sa-prog">
@@ -117,6 +118,7 @@ function Progress({ base, mode, me, now }) {
         <div class="sa-prog-col">
           <${Regularity} adherence=${adherence} today=${today} streak=${E.regularWeeks(w, me.id, now).now} fromArrival=${fromArrival} />
           ${(level !== "essentiel" || weights.some(x => typeof x.kg === "number") || (me.goal && me.goal.targetKg)) && html`<${Weight} me=${me} w=${w} weights=${weights} today=${today} />`}
+          <${MyMeasures} base=${base} me=${me} w=${w} now=${now} />
           <${PhotosSection} base=${base} me=${me} w=${w} mode=${mode} />
         </div>
       </div>

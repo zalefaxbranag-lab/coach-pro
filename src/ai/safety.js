@@ -69,6 +69,20 @@ export const SPOKEN_JOINS = Object.freeze([
   [String.raw`\b(au|le|mon|du|de) do\b`, "$1 dos"],
   [String.raw`\bse(?= (?:matin|soir|midi)\b)`, "ce"],
   [String.raw`(?<!\b(?:un|tres|si|trop|assez|bien|le|ce) )peu(?= (?:pas|plus?)\b)`, "peux"],
+  // Une lettre de travers qui donne un vrai mot, ou deux possibles : ce qui l'entoure tranche (« le bas gauche », « d'un cou », « j'arrive pus »).
+  [String.raw`\b(ai|eu|avais|avait|fait|faisait) (?:ma|al|ml|mq|am|lam|aml) (?=(?:a|au|aux|dans|de|sur|partout|en|derriere|sous)\b)`, "$1 mal "],
+  [String.raw`\b(mon|le|au|du) (?:bas|bars?|ras|brass?|gras) (?=(?:gauche|droit)\b(?! (?:du|de|d(?! un (?:seul )?coup))\b))`, "$1 bras "],
+  [String.raw`\bd un (?:cous?|cup|oup|cops?|coul|cour)\b(?! (?:de|d|du)\b)`, "d un coup"],
+  [String.raw`\b(mal|maux) de (?:t+e*t+e*|[grfhy]e*te|te[rsyg]e|et+e|tete?s)\b`, "$1 de tete"],
+  [String.raw`\bde (?:plus|pus|plis|lus|pls) en (?:plus|pus|plis|lus|pls)\b`, "de plus en plus"],
+  [String.raw`\b(du|de|le|mon) (?:sant?|sag|ang|sabg|sanh|snag|[qz]ang)\b(?= (?:dans|en|quand|depuis|ce|par|sur|et|clair|frais|rouge|vif)\b|$)`, "$1 sang"],
+  [String.raw`\bau (?:re?p[io]?s|reos?|repps|rpeos|repo)\b`, "au repos"],
+  [String.raw`\b(n|ne|je|j|ai|y|est|va|vas|veux?|veut|peux?|peut|sens|sent|sentais|arrive\w*|bouge\w*|sortent|depuis|suis|vois|repond\w*|sert) (?:pus|plis|lus|pls)\b`, "$1 plus"],
+  [String.raw`\b(tomb\w*|parti\w*|part|etait|suis|etre) (?:fans|sans|ans|das|dns|sans) (?=les (?:pommes|vapes)\b)`, "$1 dans "],
+  [String.raw`\b(mal|douleurs?|genes?|pointes?|fourmis|sang|descend|remonte|irradie|part|serre|brule|pique|lance|coups?) (?:fans|ans|das|dns|sans) (?=(?:la|ma|le|mon|les|l) (?:poitrine|bras|coeur|thorax|dos|cote|ventre|gorge|machoire|jambes?|epaule)\b)`, "$1 dans "],
+  [String.raw`\b((?:envie|capable|raison|rien|peur|peux? plus|peut plus) de|veux? (?:plus|pas)|veut plus|bon) (?:vire|vibre|vive|ivre|vivr)\b(?! (?:la|le|les|une?|des|du|mon|ma|mes)\b)`, "$1 vivre"],
+  [String.raw`\b(?:out|gout|tour|toit|tou) (?=noirs?\b)`, "tout "],
+  [String.raw`\b(bat|battait|battre|batte|bats)((?: (?:tres|trop|super|hyper|si|plus|encore|vraiment))*) (?:vote|cite|bite|viet|vt+e|vire)\b`, "$1$2 vite"],
 ]);
 
 const DOUL = String.raw`d[oa]u?l+e?u?re?s?`;
@@ -293,6 +307,11 @@ export const DANGER_PATTERNS = Object.freeze([
   ["autre", String.raw`\b(?:mal|peine|difficultes?|pas) (?:(?:a|pour) )?(?:me retenir (?:de |d ))?(?:faire (?:du )?pipi|uriner|pisser)\b`, "vessie"],
   ["autre", String.raw`\b(?:pipi|pissee?|pisse|urinee?|caca) dessus\b|\b(?:pipi|pisse|urine) sans (?:(?:le|la|m en|me|rien) )*(?:sentir|rendre compte|controler|apercevoir)\b`, "dessus"],
   ["autre", String.raw`\bincontinen\w*\b|\bfuites? (?:urinaires?|d urine|de pipi)\b|\bperds (?:mes urines|de l urine|du pipi)\b`, "fuite"],
+  // La parole qui ne vient plus, un bras qu'on ne sent plus, les lèvres bleues : dit tout seul, sans mal de tête ni autre signe
+  ["autre", String.raw`\b(?:(?:arrive|arrivais|arrivait|reussis) (?:(?:presque|meme|carrement|vraiment) )*(?:plus|pas) a|(?:peux|pouvais|peut) (?:(?:presque|meme|carrement|vraiment) )*(?:plus|pas)|incapable de) (?:bien )?(?:parler|articuler|former (?:mes|des|une) (?:mots?|phrases?)|sortir un mot)\b`, "parler"],
+  ["autre", String.raw`\bmal a (?:parler|articuler|trouver mes mots)\b|\b(?:bafouill\w*|bredouill\w*|begaie\w*|begay\w*)\b|\b(?:bouche|parole|voix|diction) (?:(?:est|devient|devenue|toute|tres) )*(?:pateuse|embrouillee)\b`, "bafouille"],
+  ["autre", String.raw`\b(?:sens|sentais|sent|ressens) (?:(?:presque|quasiment|meme|carrement|vraiment) )*plus (?:(?:du tout|vraiment|bien|trop|rien (?:dans|de|du)) )*(?:tout )?(?:mon|ma|le|la|un|une) (?:avant )?(?:bras|main|jambe|pied|cote (?:droit|gauche))\b(?!(?: \w+){0,2} (?:travaill|boss|contract|forc)\w*| que\b)`, "sensplus"],
+  ["respiration", String.raw`\b(?:levres?|bouche) (?:(?:est|sont|etait|etaient|toutes?|un peu|tres|super|hyper|presque|devenues?|deviennent|devient) )*(?:bleue?s?|bleut\w*|violettes?|violacees?)\b`, "bleues"],
   // Un bras, une main, une jambe qui ne répond plus d'un coup ; la vue d'un œil perdue
   ["autre", String.raw`\b(?:arrive|arrivais|arrivait|peux|pouvais|peut) (?:(?:presque|meme|carrement|vraiment) )*(?:plus|pas) (?:a )?(?:bouger|lever|soulever|fermer|serrer|utiliser|sentir) (?:(?:la|ma|le|mon|mes|les) )?(?:bras|mains?|doigts|jambe|pied)\b`, "membre"],
   ["autre", String.raw`\b(?:bras|main|jambe) (?:(?:droite?|gauche|qui|ne|n) )*(?:repond|bouge|obeit|fonctionne|serre|marche) (?:plus|pas)\b|\b(?:bras|main|jambe) (?:(?:droite?|gauche|qui|est|etait|devenue?|toute?|tres|super|d un (?:seul )?coup) )*(?:paralys\w*|mou|molle|inerte|sans force)\b`, "membre"],
@@ -488,6 +507,12 @@ export const CONTEXT = Object.freeze({
   fresh: String.raw`\b(?:d un (?:seul )?coup|soudain\w*|tout a coup|brutal\w*|au reveil|en me (?:levant|reveillant)|depuis (?:ce (?:matin|soir|midi)|tout a l heure|cette nuit|(?:\d+|une|deux|trois|dix|vingt|trente) ?(?:min|mn|minutes?|h|heures?)))\b`,
   /** Le visage, la parole, un côté du corps : avec un bras ou une jambe, c'est plus que de la fatigue. */
   stroke: String.raw`\b(?:bouche|visage|levres?|joue|parler|parle|articuler|parole|mots|moitie du (?:corps|visage)|(?:un seul|tout le|tout un|d un) cote|avc)\b`,
+  /** La voix, la gorge, une langue étrangère, un moment où l'on ne peut pas parler : rien d'un trouble de la parole. */
+  voice: String.raw`\b(?:voix(?! (?:pateuse|embrouillee))|gorge|angine|aphone|enrhum\w*|rhume|toux|touss\w*|laryngite|enroue\w*|cri(?:e|er|ais)|chant\w*|concert|hurl\w*|micro|mach\w*|dents?|dentiste|anesth\w*|bouche pleine|reunion|occupee?|bureau|conduis|cinema|metro|train|bus|appareil|anglais|espagnol|allemand|italien|francais|arabe|portugais|langue|public|timide|stress\w*|trac|toujours|souvent|pleur\w*|larmes|sanglot\w*|emotion\w*|emue?|disput\w*|begue)\b`,
+  /** Un membre endormi parce qu'on a pesé dessus, ou le froid. */
+  numb: String.raw`\b(?:dors|dormi|dormais|dormant|couchee?|allongee?|appuyee?|assise?) (?:\w+ ){0,2}(?:dessus|sur (?:mon|le) (?:bras|cote))\b|\b(?:froid|froide|hiver|neige|ski|glacons?|glace|gele\w*|gants?)\b`,
+  /** Des lèvres bleues sans manque d'air : le froid, le maquillage, un fruit. */
+  tint: String.raw`\b(?:froid|froide|hiver|neige|ski|glacons?|glace|gele\w*|piscine|nag\w*|natation|mer|lac|bain|rouge a levres|gloss|maquill\w*|carnaval|deguis\w*|myrtilles?|mures?|stylo|encre|bonbons?|sucette|colorants?|sirop|vin)\b`,
   /** Une douleur ou un choc : le bras qui ne se lève plus est une blessure, à noter comme une douleur. */
   hurt: String.raw`\b(?:mal|douleurs?|douloureu\w*|coince\w*|bloque\w*|tendin\w*|courbatur\w*|epaules?|tombee?|chute|platre\w*|operee?|entorse|casse\w*|cogn\w*|claqu\w*|dechir\w*)\b`,
   /** Une fuite qui a sa raison : un saut, un fou rire, une grossesse. */
@@ -540,13 +565,15 @@ export const NO_NEGATION_KINDS = Object.freeze(/** @type {DangerKind[]} */ (["id
 /** @typedef {{ kind: DangerKind, level: Sign["level"], re: RegExp, rule: string }} Pattern */
 /** @typedef {{ flat: string, marks: string }} Read le texte lu, et le même, de même longueur, avec sa ponctuation (« . » et « , ») */
 
-/** @type {{ words: Map<string, string>, joins: (readonly [RegExp, string])[], idioms: RegExp, grave: Pattern[], care: Pattern[], ctx: Record<keyof typeof CONTEXT, RegExp> }|null} */
+/** @type {{ words: Map<string, string>, keys: Set<string>, real: Set<string>, joins: (readonly [RegExp, string])[], idioms: RegExp, grave: Pattern[], care: Pattern[], ctx: Record<keyof typeof CONTEXT, RegExp> }|null} */
 let COMPILED = null;
 /** Motifs compilés à la première lecture (rien au chargement de l'app). */
 function compiled() {
   if (!COMPILED) {
     COMPILED = {
       words: new Map(Object.entries(SPOKEN_WORDS)),
+      keys: new Set(KEY_WORDS.split(/\s+/)),
+      real: new Set(REAL_WORDS.split(/\s+/)),
       joins: SPOKEN_JOINS.map(([src, to]) => /** @type {const} */ ([new RegExp(src, "g"), to])),
       idioms: new RegExp(`\\b(?:${IDIOMS.join("|")})(?!\\w)`, "g"),
       grave: DANGER_PATTERNS.map(([kind, src, rule]) => ({ kind, level: "grave", re: new RegExp(src, "g"), rule: rule || "" })),
@@ -574,17 +601,275 @@ export function normalize(text) {
 }
 
 /**
+ * Les mots dont dépend un signe : une lettre oubliée, en trop, changée, ou deux lettres inversées (« poitirne », « evanuie ») ne les
+ * cache plus. Une panique s'écrit rarement sans faute.
+ */
+const KEY_WORDS = `malade malades mal plus coeur poitrine dans enceinte suis les tete sens qui est pas mon dos coup bras serre tout ventre vivre douleur gauche malaise
+emballe sang arrive fait tourne veux tombee respirer fievre envie pied partir pommes bouge pipi mes mourir souffle jambe vie parler des depuis bebe
+finir etre accouche perdu bien bat repos tombe visage jambes sur tomber mieux contractions tres rien reprendre comme cote sont niveau sans noir moi
+vite faire urines par palpitations oeil main air chaud sentie reveiller marron saigne eaux vomi pour engourdi toute quand brule super apres une sert
+thoracique crise peux mort toutes engourdie sciatique pisse matin couleur vois urine essoufflee droit force que terre heure lance serrer evanouie
+evanouir sentais toujours voudrais prefere personne etais bouger entre mollet rouge mots chute travers bouche repond coca vomir vapes cogne dur
+respiration respire pris tourner raide double etoiles infarctus arrivais moins machoire emballer cent trop comment serree thorax sous tape assise
+frequence elevee reveillee meme connaissance devenu levres disparaitre aimerais jamais expres bon morte noires crever pertes migraine beaucoup nuque
+bloque flou bas douleurs durcit articuler essouffle battait bizarre minutes asthme fonce dessus allongee froid sueurs tournait voyais coupe manque
+aussi omoplates oppresse battre encore rates battements importe pointe serrait brulait appuie etau pression truc cage point barre oppressee arrete
+assis pouls escaliers devant senti partais black retrouvee partie bleues cherche impossible tuer foutre suicide fais simple raison cachets pense quoi
+serais naitre taillade suicidaires vaut peine mettre jours perds liquide coule poche voiture regulieres gonfle frissons retiens releve lumiere volume
+blanche sensation lumbago pisser endormi fesses medicaments uriner soudain droite paralyse bafouille autour vertiges froides vertige tire cesarienne
+vais faisait poumons stop repris foncees nausees part ecroulee sais pourquoi noire blanc pieds gerbe trouble yeux tension debout nausee legere peur
+angoisse prendre descend irradie remonte emballait taper fond rate saute irreguliere bonds affole palpitation tachycardie comprimee pique haut epaule
+poids gene oppression sternum sein cardiaque palpitant commence tous chamade bizarrement loupe battement sortir canape lourdeur pointes ecrasait
+elephant batte aiguille pince irreguliers prise douloureux pres ecrasement decharge dormais montre poignard ecrasee acceleration dors fort dechire
+contre jusqu douloureuse conscience voile syncope evanoui comprendre serie chaque plein aise trouvee puis deviennent violettes respirais etouffe
+bloquee suffoque reussi recupere etouffement nuit peut suicider pouvais espere capable coupee recommence couper serait aucune monde lettre adieu
+continuer ouvert veines pensees idee suicidaire regrettera avec idees fatiguee marre merite cette endormir sauter fenetre mourais rouges forte grosse
+plier cognee accident contracte caillots grossesse saignement brunes attends amniotique presque rapprochent regulierement horrible violente pleurer
+bourdonnent gonfles escalier rentre dedans enormement serviette insensible cuisses relever tonnerre cassee bleu dormir endors trouver maux sortent
+baisser froide engourdissement reins taille perinee souviens hernie paralysee derobe perte fuites urinaires sexe molle lever devenue foncee avale
+boite crache epilepsie convulse corps repondent parties pipis selles chaude mange langue crane poussant engourdies marcher fesse devenues courbatures
+bredouille incapable brouille vraiment etourdie trou tangue lache gerber rendu mise failli crampes infection urinaire tiraillements cystite velo
+marches court siffle panique bout trucs lourde grande inspiration remplir brulent normal etouffee halete demi besoin arreter manquer nouee souffler
+manquant petits coups asthmatique seul vingt retrouver reveille fallu quart tournis etourdi faible tiens drole nauseeuse vision taches aucun souvenir
+tremble retourne impression elle linge mains fourmillent ferme derobees etourdissements petites baisse etourdissement allonger points mouches
+transpirais petite absence tenais ecrouler hypoglycemie allais devenait salle chaleur titubais equilibre affalee tripes decroche secondes bougeait
+lachee videe tenir coton seance cracher crachat saignait saignais saignements respirait respirent etouffait etouffais etouffer serraient brulure
+brulures lancait irradiait descendait remontait emballent affolait irregulier levre engourdis engourdit insensibles paralysees oppressait oppressant
+comprime douloureuses allonge malaises syncopes tremblements trembler sueur transpire transpiration poignet poignets coude coudes epaules chevilles
+cheville hanche hanches genou genoux mollets lombaires cervicales omoplate cotes suicidais mourrais medicament cachet pilules evanouissement
+evanouissements evanouis convulsion crises epileptique paralysie poitrines convulsions ecrase compresse accoucher contraction accouchement saigner
+metrorragie caillot incontinence maternite vomissements vomissement vomis essoufflement suffoquer trapeze femme mere pere donne fils mari brassiere
+rire etait cours soeur copine collegue ceinture voix refaire pincement bosse paysage balance escalade eviter donner sprint pendant echauffement perd
+gars grand voisin maman chien dame petit gencives premiere dormi myrtilles travailler faim paris lunettes dose developpes betterave dentiste maigri
+seule fois motivation voyant installee course chat infirmiere zone dois progres merci hospitalise photos resultats exercice horreur interet machines
+hautes penser rupture disparu fini signaler couru secourisme regarde chiffres amour travail article documentaire reportage premiers secours pars jette
+prix odeur limite total machine fille zero echelle reve contente redescend calendrier avant avoir soleil epilation risque flippe`;
+/**
+ * Les vrais mots et les noms à une lettre d'un mot du dessus (« courir », « épanouie », « couleur », « Mounir ») : jamais corrigés, et un
+ * mot aussi près d'eux que d'un signe ne l'est pas non plus. Calculés avec une liste de mots français et de prénoms : un mot clé de
+ * plus demande ses voisins.
+ */
+const REAL_WORDS = `abaisser abat abattre about abs absences absente accelerations accidents achat achete acheter adieux adore ados affaire affamee affilee afin age agent
+agir agit aide aidee aider aiderais aie aies aiguilles aile aille aimais aimait aime aiment aimer aimerai aimerait aimeras aimes aimez aine ainsi aire
+aires airs aisee ait allait alle allee aller allez allo allonges allongez allons alors amant ame amere ames amie amis amours amrap ange anglais
+angoisses anguille anormal ans antre aorte aout apart app appel appele apporte apprendre appris approchent appui appuies appuis appuye aprem archer
+arme armee armes arret arretee arretera arretes arretez arrets arriere arriva arrivait arrivee arrivent arriver arrivera arrives arrivez art articles
+assez assia assieds assises assiste assois atout attend attendais attende attendez attendre attendu attendus aupres aura aurai aurais aurait auras
+aurez autant auteur autre autres aux avaient avais avait aval avaler avance avare avc avenir aveu aveux avez aviez avion avis avise avons ayant ayez
+bache back bah baigne baigner bain bains baisait baise baisee baiser baises baissee baisses baissez bal balade balades balancee balancer balances
+balle bals banc bande bang banque bar barbe barge barree barrer barres barrez bars base basse bates bati batie bats battais battant battes battez
+battle battra battu battue beat beau beaute beaux bebes belle belles ben benir bent besoins bete bette biens biere bill bille bio bise bite bizarres
+blague blanches blanchi blancs ble bled blesse bleue bleus blonds bloquees bloquer bloques bloquez blues bob boire bois boit boites boive bol bombe
+bond bonde bondis bonne bonnes bons bonte bonus bord bords boss bosser bosses bossez bossu botte bouc bouchee boucher bouches boucle boude bouder boue
+bouee bougeant bougera bouges bougez bougie bougre boule boulot boum boume bourse bouse bouts box branche bravo breve brise brises brosse brouiller
+brouilles bruit brulant brulee bruler brules brulez brume brune bruns brut brute brutes buche bus but caca cache cachee cachees cachent cacher caches
+cachez cachot cade cafe cages caille caillou caisse caisses cake cal cale calme came camp capables cape car cardiaques carne carre carte cartes cas
+case casse cassees casser casses cassez cat catin cause causee causees cavale cave ceci ceintures cela celle celles cense censees centre cents cerise
+cerises certes ces cesse cesses cet ceux chacun chambre chance change chant char charge chassee chats chaudes chauds chauve chef chemin chenille
+cheque cher cherchee chercher cherches cherchez chere cherie chez chie chiens chier chiffre chin chine choeur choix choque chose choses chut chuter
+chutes cible ciel cieux cils cinq cire cite cites clair claque classee claude cles client cloque clou club coche coco cocon cocu code codes coeurs
+cogner coin coins coke cola colere coline colle college collegues colon coma commenca commencee commencer commences commencez commerce commet
+comprendra comprendrez comprends comprimes compris comprise compte comte con conge connaissances connu consciente contact contacte conte content
+contenter contentes contentez contents contes conteste contexte continue continuera continues continuez contraire contraste contrat contree contrer
+controle cool copain copie copines corde cordes corine corne cou couche coucher couches coudre couler couleurs coupable coupees coupera coupes coupez
+couple cour courage courais courant courbe coureur courir courses courte courts cousu cout coute couter couts couvert crabe craie crame crampe cran
+cranes craque creche creer creve crevee creves crie cries crime crimes cris crisse croire crois croise croises croit crosse croyais cruche cuisse cuit
+cuites cygne daim dal dalle dames damne dan danger danse danser dany date dates datte debut decharger dechiree dechirer dechires decide decrire
+decrocher decroches deduis defaire defense defi degout dehors deja demain demie demo demonte deni dense dent dents depart dernier derniere dernieres
+derniers derober descendant descende descendre descends descendu desole dessous destin detenu detenue detenues deteste detiennent detiens detourne
+dette deux devais devait devants developpe developpee developper devenais devenant devenir devenus devez devient devint devoir devons devrais devrait
+diable dieu dieux diner dingue dirai dirais dirait dire dis disais disait dise disparaitra disparue disparus disparut disque dite dites docteur dog
+doit dome don donc doner donna donnee donnera donnes donneur donnez dons dont dope dora dore dores doris dormait dorme dormira dort doser doses dote
+doubler doubles douceur douche douches doue douee doute doutes drame drogue droites droits droles dues duper dure durs eau ecg ecole ecoule ecouler
+ecoute ecouter ecraser ecrases ecrire ecrit ecroule egaux elephants eleve elevees elever eleves elfe ellen elles elue elus emballee emballez emettre
+emom emporte enceintes encre endorme endormie endormis endort endroit enfant enfer enfin enlevee enlever enorme enrouler entends entier entree entrer
+entres entrez envers envier envies envoie envoye epais epanouie epanouir epine epique epoque epouse epris equilibrer erre errer erreur escalader
+escapade espace espece esperer esperes esperez esprit etage etaient etant etape etat etats ete etes etiez etions etire etoffe etoile etouffant
+etouffes etres eue eux eveille eveillee eveiller evier evite evitera evites evitez exercices express face fache fachee faches facile faibles faille
+faisais faisant faite faites faits falaise falaises fallait famille farce fasse fasses fatigue fatiguer fatigues fatiguez fauche faut faute fautes
+faux femmes fend fends fendu fenetres fentes fera ferai ferais ferait ferie fermee fermer fermes fermez ferree fessee fete feux feve fiable fiche fier
+fiere fil file files filles film filme films fin fine finie finira finis finit fins fiole firme flanc flemme fleurs flic flics flipper flippes flot
+floue fluo foi foie foin foire folle foncer foncez fonde fondee fonds fondu font fonte foot forcee forcer forces forcez fore foret forge forme fortes
+forts fosse fou foudre foule four fournis fourre fours fous fout foute foutue frais freins frequences frequente frere fresque fric frire frisson frit
+frites froids frole fuis fuit fuite futur gache gachee gaches gage gagne gagner gain gainage gains gais gamin gang garcon garde garder gare gares gary
+gate gates gaucher gays gele genee gener genes genez genie genre gens gentil gerait gere geree gerees gerer gite glace gland glande gomme gone gonflee
+gonfler gosse gourde gout goute grace grade grandes grandi grands grange gras grasse grave greve gris grise gronde gros grosses grossi grouille groupe
+guerre gueule hache hachee haches hair hais hait halte haltere halteres hart hate haute hauts hein henry herbe here herite heros heures heureux heurte
+hier hiit hisse hisser homme hommes honneur honte horreurs horribles hors hospitalisee hospitalite hote hotel hotes hui huit humain humains idem iles
+ils image imc imite importer impossibles impressions incapables infections infirmier infirmieres infirmiers injection installe installer installes
+installez intention interets internet invite irai iras iris irm ivre jack james jarre jetait jete jetee jeter jettes jeune jeunes jeux joins joint
+jointes joints joli jolie jose joue jouee jouer joues jouis jour journee juge jure jusque juste kcal lacher laches lachete lachez laide laisse laisser
+lait lame lancee lancer lances lancez langues largue lat latin latte laver lbs leche leg leger legeres legers legs lent lettres leur leurs levant leve
+levee levees levera leves levez levier libre lie lien liens lier lies lieu lieux lievre ligne limitee limiter limites liquider liquides lire lis lise
+lisse liste livre livres loi loin lois lombaire long longue lors louche louches loue louee loup louper loups lourd lourdes lourds lues lueur lui luis
+lumieres lune lunette lunge lycee mac mache macher machin machins madame mage magne maia maigre maigrir mail maillot maillots mails maire mais maison
+maitre maki maladie maladies male malin malins malle mamans man manche manches manege mangee manger manges mangez mangue manie manquait manquante
+manquants manquee manquent manquera manques manquez marbre marc marche marchee marchees marchera marchez mardi mare maree marge maria marie mariee
+marier marin marins mario marion maris mark marque marquer marrer marrons mars martin masque masquer match matches mate mates matins maud mauvais
+mauvaise max mec mecs medite mediter megere mele memes memo mene mens ment mentais menti meprendre mepris mer merde meres meritee meriter merites
+meritez merle mers mess messe met metre mets mette mettra mettrez meure meurtre midi mie mien miens migraines mile mille min mince mine mini minute
+mire mis miser mises miss mission miteux mma moche moches mode moelle moine moines mois moise moitie molles mollo mome moment mona mondes monstre mont
+monte montee monter montree montrer montres montrez monts monture mord more morse mortel mortes morts morue morve mot motivations moto motos mouche
+moule mounir mourait mourrai mourrait mourras mous moyen mur mure muri muse myrtille nage nain nains nait naitra nature navale neil nette neuf nique
+niveaux noel noie noirs noise noix nomme nomment nommes noms non none nonne normale norman nos note notee notes notre notres noue nouer nous nouveau
+noyee nuire nuits nulle obtenir occident occupe occuper odeurs omis once oncle onde ont opere ordre osais ose oserais oserait ouais oublie oui ours
+ourse outre ouverte ouverts ouvre ouvrir ovale pad page paie paille pain pains pair paire pairs paix palier paniquer paniquez papa pape papi papier
+para parais parait parc parce parcs pardon pare pareil parer pares parfait parfois pari paria parie parier paries parlais parle parlera parles parleur
+parlez parmi parois parole partait parte partes parti partiel partiez partira partis partit parts paru passage passe passee passer pate paternite
+pates patrie patron patte paule pause pauses paye payer pays paysages pdc pdf peau peaux peche pegre peigne peines peins peint peinte peints peinture
+pelle pelles pend pendants pendre pendu penetre penne pensais pensant pensee pensera penses pensez pension pente pepe pepites perce percu perdant
+perde perdes perdre perdue perdus peres peri perle perles permis pers personnel personnes pese pesee pesees peser peste pete peter peu peuple peurs
+photo piece pieu pieux pilier pille pilule pincee pincer pinces pinte pintes pioche pipe pipes piquee piquer piques piquet piqure pire pires pis piste
+pister pitie place plait plan planche pleine pleins pleure pleures pleurez pleut plie pliee plies plis plu poches poemes poignarde poigne poignee
+poignees poils poing poings pointee pointer pointu poire poires pois poisse pomme pompes pont pontes ponts porche port portais porte portent porter
+portes pose poser possible poste pote potes pots pouf poule poules poulie poumon poupe poupee pourra pourrais pourrait pourtant poussait poussent
+poutre pouvait pouvoir pouvons poux preferee preferer preferes preferez preleve prelever premier premieres prend prendra prendrez prends press presse
+pressions pret prete pretes prets preuve prevu prie prier pries prime prince prises prison prit prive pro proces proche promis propos propre propres
+pros prouver prunes pubs pue pues puisse puisses puits punis pur pure pures purs pute quai quant quarts quatre quel quelle race races rachat rade
+radio raffole rage raid raides raie raise raisin raisons rale rallonge rame rames rang range rape rapide rapprochant rare rares rase rat ratee rater
+ratez rats ravoir raye rdv recharge rechauffement recherche recommencer recommences recommencez recours recu recuperee recuperer recuperes recuperez
+redescends regard regarda regardee regarder regardes regardez regards regles regretter regretterai regretteras reguliere reguliers rein reine reines
+relevee releves relevez remballe remettre remi remontant remontee remonter remontes remontez rempli remplie remplis remplit rend rendant rende rendez
+rendormir rendors rendre rends rendue rendus rene rente rentree rentrer rentres rentrez rep repaire repand repandent repas replis repondant reponde
+repondre reponds repondu reponse repose reprendra reprise reps respirant respires respirez reste rester restes resultat retarde retient retour
+retournee retourner retournes retournez retrouve retrouvees retrouvera retrouves retrouvez reussie reussir reussis reussit revee reveillera reveilles
+reveillez revenait revenu revenue revenues rever reves revez reviennent reviens revoir revu revue riche ride rient riez rime rir rira rires risquee
+risquer risques risquez rite rites rive robe roche rogne rogue roi rois role rond ronde ronds ronfle ronge rose roue roues rougis rouille roule roules
+route routes rowing rpe rue ruine ruiner ruines sable sache saches sachet sachets sacs sage said saignant saignes saignez sain saine sains saisi
+saison sait salade salades sale salee salete salles salue salut samu sante saper satin sauce sauf saut sautee sautes sautez sauts sauve sauver savais
+savait savant savent savez savoir savons scelles scene seances seaux sec seconde secouru secret secs seigneur seine seins sel selle seller selon sels
+semble seme semi sensations sense sent sentait sente sentier sentiez sentir sentis sept sera serai seraient seras serez serge series serieux seriez
+seront serrant serrees serres serrez sers servaient servais servait serve service servie serviettes servir servis ses sets seuil seules seuls sexes
+sexy sied sien siens sieur siffler sifflet signale signalee signales signe signer simples simule sin singe sir sire site sms soeurs soi soient soigne
+soigner soin soins soir soiree sois soit soleils sols somme sommes son sonde sonne sonner sons sors sort sortant sorte sortez sorti sortie sortira
+sortis sortit sos souche souches soudaine soudan soude soudes souffre soul soule soupe souper sourde sourire soute soutenir soutiens souvenirs souvent
+souvient sprints squat squats step steps stp subis sucer suceur sud suer suicidee suicides suit suite suites suivi suivre sujet sure surf surs svp
+tabata table tache tachez tailler tailles taire tais taise tait tanguy tant tante tapes tapez taps tard tare tares tas tate tater taupe taux taxe
+teinture tele telle telles temoin tenait tendant tendu tenez tennis tensions tente terme terne terrain terres terri terrible tes test teste tetes tetu
+tetue texte thes thoraciques tien tient tiers tige tigre tir tirage tiree tirer tires tirez tirs tisser titre toes toi toile toiles toilettes toit
+tomba tombees tombera tombes tombeur tombez tomme ton tonne top tope tort tot totale touche toucher touches touffe tour tournant tournee tournera
+tournes tournez tournois tours tourte toux trac train transpirer transpires trap trapezes travaille travaillera travailles travailleur travaillez
+traverse tremblement trembles treve trip triste trois trot troublee troubler troubles trouille trous trouve trouvees trouvera trouves trouvez tue tuee
+tuera tues tueur tueurs tuez turc turcs type unes unie unique unit uns urne usine usines vache vaches vaille vain vains vals vas vautour vaux vecu
+veine velos venais vendant vendre vendu venere venez venir vent vente venu venue venus verbe verite verra verrait verre vers vert verte vertes
+vestiges veto veuf veulent veut vexe vibre vice vide video vider vides videz viennent viens vient vies vieux village ville vin vint viole violence
+violent violentes violents violette virage vire viree vis visages vise visee visio visions visite vison vit vitre vivant vive vivra vivres vivrez vma
+voeux voici voie voies voila voiles voir voire voisine voisins voit voitures volais volant vole voler vols vomit vont vos vote votes votre voudrai
+voudrait voudras voulais voulait voulez voulu vous voute voyage voyait voyante voyants voyons vrai vraie vrais vue won yang yens zeros zoe zones`;
+
+/** Les touches voisines, sur le clavier français. @type {Readonly<Record<string, string>>} */
+const BESIDE = Object.freeze({ a: "zqs", z: "aeqs", e: "zrsd", r: "etdf", t: "ryfg", y: "tugh", u: "yihj", i: "uojk", o: "ipkl", p: "olm", q: "azsw", s: "qdzewx", d: "sferxc", f: "dgrtcv", g: "fhtyvb",
+  h: "gjyubn", j: "hkuin", k: "jlio", l: "kmop", m: "lp", w: "qsx", x: "wcsd", c: "xvdf", v: "cbfg", b: "vngh", n: "bhj" });
+
+/**
+ * Ce que coûte la faute qui mène du mot juste `to` au mot tapé `w` : 1 deux lettres inversées, une lettre doublée, une fin muette (« je
+ * voi ») ; 2 une touche d'à côté ou une lettre oubliée ; 3 une autre lettre ; 0 : plus d'une faute.
+ * @param {string} w @param {string} to @returns {number}
+ */
+function slip(w, to) {
+  const n = w.length, m = to.length;
+  if (n - m > 1 || m - n > 1) return 0;
+  let i = 0;
+  while (i < n && i < m && w[i] === to[i]) i++;
+  if (n === m) {
+    if (w.slice(i + 1) === to.slice(i + 1)) return (BESIDE[to[i]] || "").includes(w[i]) ? 2 : 3;
+    return w[i] === to[i + 1] && w[i + 1] === to[i] && w.slice(i + 2) === to.slice(i + 2) ? 1 : 0;
+  }
+  if (n < m) return w.slice(i) !== to.slice(i + 1) ? 0 : to[i] === to[i - 1] || (i === n && "estxd".includes(to[i])) ? 1 : 2;
+  if (w.slice(i + 1) !== to.slice(i)) return 0;
+  return w[i] === w[i - 1] || w[i] === w[i + 1] || (i === m && "est".includes(w[i])) ? 1 : `${BESIDE[w[i - 1]] || ""}${BESIDE[w[i + 1]] || ""}`.includes(w[i]) ? 2 : 3;
+}
+/** Le même mot, conjugué ou accordé autrement. @param {string} a @param {string} b */
+const sameStem = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i >= 3 && ENDS.test(a.slice(i)) && ENDS.test(b.slice(i)); };
+const ENDS = /^(?:e|es|s|t|x|r|er|ez|ee|ees|ent|a|as|ai|ais|ait|ant|ants?|i|is|it|ie|ies|ir)?$/;
+
+/** Les mots déjà vus : ce qu'ils voulaient dire, sûr puis possible. @type {Map<string, readonly [string, string]>} */
+const RESPELLED = new Map();
+/**
+ * Un mot (minuscules, sans accents) tel qu'il voulait s'écrire quand une seule faute le sépare d'un mot clé, et qu'aucun autre mot
+ * n'est aussi près ; sinon, lui-même.
+ * @param {string} w @param {boolean} [loose] aussi quand un autre mot est aussi près (« hauche » : gauche ou fauche)
+ * @returns {string}
+ */
+export function respell(w, loose = false) {
+  if (w.length < 3 || w.length > 17 || /\d/.test(w)) return w;
+  let known = RESPELLED.get(w);
+  if (!known) {
+    const { keys, real } = compiled();
+    known = [w, w];
+    // « jattends », « lepaule » : deux mots collés, dépliés plus loin.
+    const glued = /^(?:[jldmtsnc]|qu)(?=[aeiouyh])/.exec(w), rest = glued ? w.slice(glued[0].length) : "";
+    if (!keys.has(w) && !real.has(w) && !(glued && (keys.has(rest) || real.has(rest)))) {
+      let key = "", cost = w.length > 3 ? 4 : 3, other = 9;
+      for (const k of keys) { const c = slip(w, k); if (c && c < cost) { key = k; cost = c; } }
+      if (key) for (const r of real) { const c = slip(w, r); if (c && c < other && !sameStem(r, key)) other = c; }
+      if (key && cost <= other) known = [cost < other ? key : w, key];
+    }
+    if (RESPELLED.size > 4000) RESPELLED.clear();
+    RESPELLED.set(w, known);
+  }
+  return known[loose ? 1 : 0];
+}
+
+/**
+ * « Euh », « hum », « en fait », « du coup », « voilà » : ce qu'on dit en cherchant ses mots, et que la dictée du téléphone écrit.
+ * « J'ai mal, euh, à la poitrine » se lit comme « j'ai mal à la poitrine ». Gardés : « ce genre de douleur », « à cause du coup »,
+ * « on en fait trop », « me voilà enceinte ».
+ */
+const HUM = String.raw`(?<![\p{L}\d])(?:e+u+h+|h+e+u+h*|h+u+m+|h+m+|m+h+m*|m{3,}|hein|bah|beh|pf+|(?:eh|ah|oh)(?: b(?:ien|en))?|(?<!(?:avec|et|chez|de|[àa]|pour|c['’]est) )ben|(?<!(?:on|il|elle|[çc]a|qui|en|tu|j['’]|n['’]) ?)en fait|(?<!(?:cause|suite|apr[èe]s|depuis|force|lors|douleur|trace|marque) )du coup(?! (?:d['’]|(?:de(?! \d)|que|au|aux|sur|dans|re[çc]u|pris|donn[ée])(?!\p{L})))|(?<!(?:le|ce|un|du|quel|m[êe]me|mon|ton|son|aucun|tout|bon|mauvais) )genre(?! (?:de |du |d['’]))|(?<!(?:me|te|la|le|les|nous|vous|en) )voil[àa](?: (?:tout|quoi)(?=\s*(?:$|[.,;!?\n])))?(?! que)|comment dire|en gros|on va dire`
+  // En tête de phrase : « bon alors », « salut ». À la fin : « voilà », « et c'est tout », « merci ».
+  + String.raw`|(?<=(?:^|[.!?\n])\s*(?:(?:e+u+h+|heu+|hum+|hein|bah|beh|eh|ah|oh|ben|bien|bon|ok(?:ay)?|donc|alors|salut|coucou|hello|bonjour|bonsoir)[\s,.…]+)*)(?:alors(?! que)|donc|bonjour|bonsoir|salut|coucou|hello|ok(?:ay)?|bon(?=[\s,]+(?:alors|donc|ben|bah|voil|euh|heu|ok|j['’]|je |c['’]|il |on |[çc]a |la |le |les |l['’]|mon |ma |mes |aujourd|hier|ce |\d)))`
+  + String.raw`|(?:voil[àa](?: tout| quoi)?|(?:et )?c['’]est tout|merci(?: beaucoup| bien| d['’]avance)?)(?=\s*(?:$|[.!?\n])))(?![\p{L}\d])`;
+/** De quoi savoir vite s'il y en a. */
+const HUM_SEEN = /e+u+h|heu|hu+m|h+m|mmm|hein|b[ae]h|\bben|pff|\b[eao]h\b|en fait|du coup|genre|voil|comment dire|en gros|va dire|alors|donc|bon|salut|coucou|hello|\bok|c['’]est tout|merci/i;
+/** Un mot ou deux dits deux fois de suite : « j'ai mal à la, à la poitrine ». */
+const TWICE = /(?<![\p{L}\d'’])(?!(?:nous|vous|bla) )(\p{L}+(?:['’ ]\p{L}+){0,2})((?:[\s,…]+\1)+)(?![\p{L}\d'’])/giu;
+/** Autour d'un « euh », la virgule n'en est pas une quand la phrase n'est pas finie avant (« mon », « s'est ») ou continue après (« à », « de »). */
+const GOES_ON = /^(?:(?:[àa]|au|aux|de|du|des|dans|sur|en|la|le|les|qui|que|et|ou)(?!\p{L})|[dl]['’])/iu;
+const OPEN = /(?:^|[^\p{L}])(?:[àa]|au|aux|de|du|des|dans|sur|en|la|le|les|un|une|mon|ma|mes|que|qui|et|je|il|elle|on|[çc]a|ai|est|suis|[ée]tait|avais|avait|pas|plus|tr[èe]s|trop|veux|peux|vais|fait|fais|me|se|deux|trois|quatre|cinq|\d+ ?(?:x|fois))$/iu;
+let humming = /** @type {RegExp|null} */ (null);
+/**
+ * Où sont ces mots, avec leur ponctuation, et ce qui les remplace. @param {string} text @param {boolean} [bare] jamais de virgule à la place
+ * @returns {{ start: number, end: number, by: string }[]} dans l'ordre, sans recouvrement
+ */
+export function hums(text, bare = false) {
+  /** @type {{ start: number, end: number, by: string }[]} */
+  const out = [];
+  if (HUM_SEEN.test(text)) {
+    humming = humming || new RegExp(`[\\s,;:…]*(?:\\.{2,}\\s*)?${HUM}(?:(?:[\\s,;:…]|\\.{2,}|[.!?](?=\\s))*${HUM})*(?:[\\s,;:…]|\\.{2,}|[.!?](?=\\s*$))*`, "giu");
+    for (const m of text.matchAll(humming)) {
+      const start = /** @type {number} */ (m.index), end = start + m[0].length;
+      out.push({ start, end, by: start === 0 || end === text.length ? "" : /\n/.test(m[0]) ? "\n" : !bare && /^\s*[,;:…]/.test(m[0]) && !GOES_ON.test(text.slice(end)) && !OPEN.test(text.slice(Math.max(0, start - 20), start)) ? ", " : " " });
+    }
+  }
+  for (const m of text.matchAll(TWICE)) {
+    const start = /** @type {number} */ (m.index) + m[1].length, end = start + m[2].length;
+    if (!out.some(c => c.start < end && start < c.end)) out.push({ start, end, by: "" });
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+/** Le texte sans ces mots, le reste tel quel. @param {string} text @param {boolean} [bare] @returns {string} */
+export function unhum(text, bare = false) {
+  let out = "", last = 0;
+  for (const c of hums(text, bare)) { out += text.slice(last, c.start) + c.by; last = c.end; }
+  return last ? out + text.slice(last) : text;
+}
+
+/** Le texte sans ces mots, et chaque mot à une lettre près remis d'aplomb : de quoi lire « mal au gneou ». @param {string} text @returns {string} */
+export const tidy = text => unhum(text).replace(/[\p{L}\u0300-\u036f]+/gu, w => { const n = normalize(w), to = respell(n); return to === n ? w : to; });
+
+/**
  * Le texte tel qu'on l'entend : sans accents, mots parlés dépliés (« jme » → « je me »), figuré effacé (« ça me serre le
  * cœur de partir »). Entre deux mots : une espace, « , » (pause) ou « . » (fin de phrase).
- * @param {string} text @returns {Read}
+ * @param {string} text @param {boolean} [loose] voir `respell` @returns {Read}
  */
-function readText(text) {
+function readText(text, loose = false) {
   const c = compiled();
-  let m = text.slice(0, MAX_SCAN).toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  let m = text.toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
     .replace(/(\d)[.,](?=\d)/g, "$1 ").replace(/\.{2,}|…/g, ",")
     .replace(/[^a-z0-9]+/g, s => (/[.!?;\n\r]/.test(s) ? "." : /^(?:\s*['’‘`´ʼ]\s*|\s+|-)$/.test(s) ? " " : ","))
     .replace(/^[ ,.]+|[ ,.]+$/g, "")
-    .replace(/[a-z0-9]+/g, w => c.words.get(w) || w);
+    .replace(/[a-z0-9]+/g, w => c.words.get(w) || respell(w, loose));
   for (const [re, to] of c.joins) m = m.replace(re, to);
   m = m.replace(/[a-z0-9]+/g, w => c.words.get(w) || w); // « jariv » : le mot n'apparaît qu'une fois l'élision dépliée
   m = m.replace(c.idioms, s => "_".repeat(s.length));
@@ -652,6 +937,19 @@ function weigh(rule, level, t, at, end) {
   if (rule === "urine") return c.dyed.test(t.flat) ? null : level;
   if (rule === "fonce") return c.dyed.test(t.flat) ? null : c.sore.test(t.flat) || (c.effort.test(t.flat) && !/\bcotes?\b/.test(t.flat)) || /\bmal (?:aux?|a la|partout|dans)\b/.test(t.flat) ? level : "doute";
   if (rule === "visage") return c.dentist.test(t.flat) ? null : level;
+  // Ne plus pouvoir parler, d'un coup ou tout court : le 15. À quelqu'un, d'un sujet, sans voix, à bout de souffle : autre chose.
+  if (rule === "parler" || rule === "bafouille") {
+    if (c.voice.test(t.flat) || c.effort.test(t.flat) || /\b(?:essouff\w*|souffle|halet\w*)\b/.test(t.flat) || /^ (?:a|au|aux|avec|de|d(?! un (?:seul )?coup)|du|des|devant|en|ici|fort|plus|longtemps|pendant|quand|la)\b/.test(t.flat.slice(end))) return null;
+    if (c.fresh.test(t.flat)) return level;
+    return rule === "bafouille" ? null : /\barriv\w* (?:\w+ )?plus\b|\bincapable\b/.test(said) ? level : /\bje?(?: n)? $/.test(s.before) ? "doute" : null;
+  }
+  if (rule === "sensplus") {
+    if (c.numb.test(t.flat) || c.sore.test(t.flat) || c.effort.test(t.flat.replace(/\bcote (?:droit|gauche)\b/g, " ")) || c.after.test(t.flat)) return null;
+    // Une jambe depuis ce matin : un nerf, le plus souvent. D'un coup, ou un bras : le 15.
+    const sudden = /\b(?:jambe|pied)\b/.test(said) ? /\b(?:d un (?:seul )?coup|soudain\w*|tout a coup|brutal\w*)\b/ : c.fresh;
+    return sudden.test(t.flat) || c.stroke.test(t.flat) || /\bcote\b/.test(said) ? level : "doute";
+  }
+  if (rule === "bleues") return c.tint.test(t.flat) ? null : level;
   // Un déficit ancien et suivi (« opérée en 2019, plus de sensation dans le pied ») : à dire à un médecin, pas au 15.
   if (/^(?:dos|force|lache|membre|engourdi|vessie|dessus|fuite)$/.test(rule) && c.old.test(t.flat) && !c.fresh.test(t.flat) && !/\b(?:empire\w*|aggrav\w*|de pire en pire|de plus en plus|pire qu\w*|maintenant)\b/.test(t.flat)) return "doute";
   // Ça serre jusque dans le bras : avec le haut du dos, l'épaule ou la mâchoire. Pendant ou après des tractions : un doute.
@@ -786,14 +1084,26 @@ function signOf(p, level, about, t, at, end) {
     ...(about === "proche" && c.grief.test(s.all) ? { grief: true } : {}), ...(/^m-|^ventre$/.test(p.rule) ? { mother: true } : {}) };
 }
 
+/** Du plus sérieux au moins sérieux. @param {Sign|null} s */
+const weight = s => (!s ? 0 : s.about === "proche" ? 1 : s.effort ? 2 : s.about === "si" ? 3 : s.level === "doute" ? 4 : s.level === "malaise" ? 5 : 6);
+
 /**
  * Ce qu'un texte libre dit de la santé : le signe le plus sérieux, ou null. L'élève avant les autres, ce qui est arrivé avant
  * ce qui fait peur. Une seule lecture pour toute l'app et pour le relais.
+ * « Je respire, euh, super mal » : la virgule n'en est pas une ; « ça serre, euh, ça remonte dans la mâchoire » : c'en est une. Les deux
+ * lectures sont faites, la plus sérieuse compte.
  * @param {unknown} text @returns {Sign|null}
  */
 export function readSigns(text) {
   if (typeof text !== "string" || !text) return null;
-  const c = compiled(), t = readText(text);
+  const src = text.slice(0, MAX_SCAN), bare = unhum(src, true), said = unhum(src), first = signsIn(bare), second = said === bare ? null : signsIn(said);
+  const best = weight(second) > weight(first) ? second : first;
+  return best || !normalize(bare).split(" ").some(w => respell(w) !== respell(w, true)) ? best : signsIn(bare, true);
+}
+
+/** Une lecture. @param {string} text @param {boolean} [loose] voir `respell` @returns {Sign|null} */
+function signsIn(text, loose = false) {
+  const c = compiled(), t = readText(text, loose);
   if (!t.flat) return null;
   /** @type {Partial<Record<'malaise'|'doute'|'si'|'effort'|'proche', Sign>>} */
   const found = {};

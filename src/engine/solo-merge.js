@@ -60,6 +60,7 @@ function oneDay(a, b) {
     if (a[k] || b[k]) d[k] = both(/** @type {any} */ (a)[k], /** @type {any} */ (b)[k], (/** @type {any} */ x) => x.at);
   }
   if (a.weight || b.weight) d.weight = last(a.weight, b.weight);
+  if (a.measures && b.measures) { d.measures = { ...a.measures }; for (const [k, v] of Object.entries(b.measures)) d.measures[k] = last(/** @type {any} */ (a.measures)[k], v); }
   if (a.readiness && b.readiness) d.readiness = oneForm(a.readiness, b.readiness);
   if (a.habits && b.habits) { d.habits = { ...a.habits }; for (const [k, v] of Object.entries(b.habits)) d.habits[k] = v || !!a.habits[k]; }
   if (a.sick || b.sick) d.sick = true;

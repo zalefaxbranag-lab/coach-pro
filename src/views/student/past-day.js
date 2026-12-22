@@ -125,7 +125,7 @@ function DaySheet({ me, w, now, base, mode, days, date, topic, onDate, onLate, o
         ${mode === "demo" && w.coach && coachUnreached(w) && html`<${ReachButtons} coach=${w.coach.firstName} text=${painDayText(w.coach.firstName, me.firstName, { pains: painsToTell(strong), when: pastWord(date, today) })} />`}<//>`}
       <div class="list sh-topics">
         <${SessionLine} ...${p} base=${base} onLate=${onLate} onLog=${onLog} onClose=${onClose} />
-        ${(weighShown(me, all, today, mode === "solo") || (day && day.weight)) && html`<${Topic} icon="scale" title="Pesée" sub=${day && day.weight ? fmtKg(day.weight.kg) : "Rien de noté"}
+        ${(weighShown(me, all, today, mode === "solo") || (day && day.weight)) && html`<${Topic} icon="scale" title="Pesée" sub=${day && day.weight ? `${fmtKg(day.weight.kg)}${day.weight.by === "coach" && w.coach ? `, notée par ${w.coach.firstName}` : ""}` : "Rien de noté"}
           act=${day && day.weight ? "Corriger" : "Ajouter"} open=${open === "poids"} onOpen=${() => toggle("poids")}><${WeighEdit} key=${`w:${date}`} ...${p} onDone=${done} /><//>`}
         ${(E.nutritionModeOf(me) !== "aucune" || meals.length > 0) && html`<${Topic} icon="utensils" title="Repas" sub=${meals.length ? plural(meals.length, "repas noté", "repas notés") : "Rien de noté"}
           act=${meals.length ? "Corriger" : "Ajouter"} open=${open === "repas"} onOpen=${() => toggle("repas")}><${MealsEdit} key=${`m:${date}`} ...${p} meals=${meals} /><//>`}

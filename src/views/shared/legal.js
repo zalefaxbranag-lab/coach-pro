@@ -28,7 +28,7 @@ export function Legal() {
           qui produit la réponse. Anthropic peut le garder <strong>jusqu'à 30 jours</strong>, sans s'en servir pour
           apprendre. N'écris que ce qui est utile.</li>
         <li>Pour un bilan ou un brouillon de message, le copilote du coach envoie : les prénoms, l'objectif, les chiffres que
-          l'élève partage avec son coach (séances, records, forme, poids, et seulement « une gêne
+          l'élève partage avec son coach (séances, records, forme, poids, mensurations, et seulement « une gêne
           signalée », sans zone ni date), ses réponses au bilan et les derniers messages de leur fil, tels qu'ils sont écrits.
           Jamais : le nom de famille, le numéro de téléphone noté sur la fiche, l'âge, le questionnaire santé, le cycle, les
           photos, les alertes, les notes privées du coach ni les paiements.</li>

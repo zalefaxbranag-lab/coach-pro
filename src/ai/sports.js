@@ -9,7 +9,7 @@ import { talkOf } from "./hints.js";
 
 /** Nom noté, mots dits (normalisés). @type {[string, string][]} */
 const LIST = [
-  ["Yoga", "yoga"], ["Pilates", "pilates?"], ["Stretching", "stretching"], ["Tai-chi", "tai[- ]?chi"], ["Qi gong", "(?:qi|chi)[- ]?gong"], ["Gym douce", "gym douce"], ["Gymnastique", "gymnastique"],
+  ["Yoga", "yoga"], ["Pilates", "pilates?"], ["Stretching", "stretching"], ["Étirements", "etirements?"], ["Tai-chi", "tai[- ]?chi"], ["Qi gong", "(?:qi|chi)[- ]?gong"], ["Gym douce", "gym douce"], ["Gymnastique", "gymnastique"],
   ["Zumba", "zumba"], ["Danse", "danser?|hip[- ]?hop|salsa|bachata|rock|modern jazz|pole dance"], ["Aquagym", "aquagym|aqua ?fitness"], ["Aquabike", "aqua ?bike|aqua ?biking"],
   ["Foot", "foot|football|futsal|five|foot (?:en salle|a (?:5|cinq))"], ["Basket", "basket|basketball"], ["Handball", "hand|handball"], ["Volley", "volley|volleyball|beach[- ]?volley"], ["Rugby", "rugby"], ["Hockey", "hockey"],
   ["Tennis", "tennis"], ["Tennis de table", "tennis de table|ping[- ]?pong"], ["Padel", "padel"], ["Squash", "squash"], ["Badminton", "badminton"], ["Golf", "golf"],

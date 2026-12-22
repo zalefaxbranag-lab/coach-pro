@@ -103,6 +103,6 @@ export function hiddenToday(w, c, date) {
   const raw = daysOf(w, c.id)[date] || /** @type {any} */ ({}), seen = coachDays(c, daysOf(w, c.id))[date] || /** @type {any} */ ({});
   /** @type {Set<string>} */
   const out = new Set();
-  if (raw !== seen) for (const [f, word] of [["readiness", "forme"], ["weight", "poids"], ["meals", "repas"], ["habits", "habitudes"]]) if (raw[f] && !seen[f]) out.add(word);
+  if (raw !== seen) for (const [f, word] of [["readiness", "forme"], ["weight", "poids"], ["measures", "mensurations"], ["meals", "repas"], ["habits", "habitudes"]]) if (raw[f] && !seen[f]) out.add(word);
   return out;
 }

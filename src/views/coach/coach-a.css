@@ -465,6 +465,7 @@
 .ca-ck-h .muted { letter-spacing: 0; }
 .ca-kpi { padding: 12px 14px; min-width: 0; }
 .ca-kpi .stat .xs { overflow-wrap: anywhere; }
+.ca-tape { grid-column: 1 / -1; display: grid; gap: 8px; padding: 12px 14px; } /* mensurations de la semaine : sous les tuiles, un tour par ligne */
 .ca-prs { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
 .ca-prs li { display: flex; align-items: center; gap: 8px; font-size: 14px; min-width: 0; padding: 0 2px; }
 .ca-prs svg { width: 16px; height: 16px; color: var(--ok); flex: none; }

@@ -76,12 +76,12 @@ test("ce que l'élève lit : le partage des repas montre aussi ses habitudes, et
     assert.doesNotMatch(mealsWhat(m), /habitude/);
   }
   const on = { forme: true, corps: true, nutrition: true, photos: false }, off = { ...on, nutrition: false };
-  assert.equal(sharedSummary(on, false, true), "Séances, questionnaire santé, forme, poids, repas et habitudes");
+  assert.equal(sharedSummary(on, false, true), "Séances, questionnaire santé, forme, poids, mensurations, repas et habitudes");
   assert.equal(privateSummary(off, false, true), "repas, habitudes, photos et cycle");
   assert.equal(consentReceipt("nutrition", true, "Léa", false, true), "Léa voit maintenant tes repas et tes habitudes.");
   assert.equal(consentReceipt("nutrition", false, "Léa", false, true), "Léa ne voit plus tes repas ni tes habitudes.");
   assert.equal(consentReceipt("nutrition", false, "Léa", true, true), "Partage de tes repas et de tes habitudes retiré.");
-  assert.equal(consentReceipt("corps", false, "Léa", false, true), "Léa ne voit plus ton poids.");
+  assert.equal(consentReceipt("corps", false, "Léa", false, true), "Léa ne voit plus ton poids ni tes mensurations.");
 });
 
 test("redonner le partage : ce qui est resté privé est nommé, repas, habitudes ou les deux", () => {
@@ -92,8 +92,8 @@ test("redonner le partage : ce qui est resté privé est nommé, repas, habitude
   assert.equal(shareReceipt("nutrition", { n: 0, hab: true }, false, "Léa", false, true), "Léa voit maintenant tes repas et tes habitudes. Tes habitudes cochées sans partage restent pour toi.");
   assert.equal(shareReceipt("nutrition", { n: 12, hab: true }, false, "Léa", false, true), "Léa voit maintenant tes repas et tes habitudes. Tes 12 repas et tes habitudes notés sans partage restent pour toi.");
   assert.equal(shareReceipt("nutrition", { n: 12, hab: true }, true, "Léa", false, true), "Léa voit maintenant tes repas et tes habitudes, ceux d'avant compris.");
-  assert.equal(shareReceipt("corps", { n: 21, hab: false }, true, "Léa", false), "Léa voit maintenant ton poids, avec tes 21 pesées d'avant.");
-  assert.equal(shareReceipt("corps", { n: 1, hab: false }, false, "Léa", false), "Léa voit maintenant ton poids. Ta pesée notée sans partage reste pour toi.");
+  assert.equal(shareReceipt("corps", { n: 21, hab: false }, true, "Léa", false), "Léa voit maintenant ton poids et tes mensurations, avec tes 21 pesées d'avant.");
+  assert.equal(shareReceipt("corps", { n: 1, hab: false }, false, "Léa", false), "Léa voit maintenant ton poids et tes mensurations. Ta pesée notée sans partage reste pour toi.");
 });
 
 test("fiche du coach : ce que dit chaque habitude, et l'adresse de la section", () => {

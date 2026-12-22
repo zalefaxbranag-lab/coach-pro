@@ -1,18 +1,21 @@
 // @ts-check
 /**
  * Dictée : les mêmes questions que sur les écrans avant de noter un chiffre étonnant (VE-11) : pesée loin de la dernière,
- * repas de plus de 3 000 kcal, nuit de 14 h, 200 kg au squat goblet. La ligne arrive décochée avec sa question ; la
+ * tour de taille en pouces, repas de plus de 3 000 kcal, nuit de 14 h, 200 kg au squat goblet. La ligne arrive décochée avec sa question ; la
  * cocher, c'est répondre « oui ». Les règles sont celles des écrans (domain/plausible.js, `oddValues`).
  * Pur, sauf `DoubtLine` (la question sous la ligne).
  */
 import { html } from "../../lib/html.js";
 import * as E from "../../engine/index.js";
 import { addDays } from "../../lib/dates.js";
+import { num } from "../../lib/format.js";
 import { parseMeal } from "../../domain/nutrition.js";
 import { isPerHand } from "../../domain/exercises.js";
-import { mealAsk, sleepCheck, weighCheck } from "../../domain/plausible.js";
+import { mealAsk, measureCheck, sleepCheck, weighCheck } from "../../domain/plausible.js";
+import { measureOf } from "../../domain/measures.js";
 import { oddValues } from "./session-plan.js";
 import { weighNear } from "./past-words.js";
+import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("./dictation-ctx.js").DicteeCtx} DicteeCtx */
@@ -42,6 +45,12 @@ export function doubtOf(a, { w, clientId, ctx, numbers }) {
   if (!a) return null;
   const days = E.daysOf(w, clientId);
   if (a.type === "poids") { const q = weighCheck(a.kg, kgAround(days, a.day && a.day.date ? a.day.date : ctx.date, ctx.date)); return q ? asked(q.msg) : null; }
+  if (a.type === "mesure") {
+    const m = measureOf(a.zone), last = m ? E.lastMeasures(days, a.day && a.day.date ? a.day.date : ctx.date)[m.id] : null;
+    const q = m ? measureCheck(m, isNum(a.said) ? a.said : a.cm, last ? last.cm : null) : null;
+    // Des pouces, une virgule oubliée : la ligne porte déjà le chiffre rattrapé.
+    return !q ? null : isNum(a.said) ? { ask: `${q.msg} Coche pour noter ${E.cmTxt(a.cm)}.`, yes: `Tu as dit ${num(a.said, 1)}${NB}: ce sera ${E.cmTxt(a.cm)}.` } : asked(q.msg);
+  }
   if (a.type === "forme") { const q = isNum(a.sleepH) ? sleepCheck(a.sleepH) : null; return q ? asked(q.msg) : null; }
   if (a.type === "repas" && numbers) {
     const read = isNum(a.kcal) ? null : parseMeal(a.label);

@@ -7,7 +7,7 @@
  * Correspondance (src/ai/README.md §4, src/engine/README.md §3) :
  * - `forme` → `saveReadiness` (fusion avec la saisie du jour), « aucune douleur » comprise ; une douleur → `reportPain` (adaptation de la
  *   séance, alerte au coach au-delà de son seuil), avec les mots de l'élève sur cette zone (`note`) ;
- * - `poids` → `logWeight` ; `habitude` → `setHabit` ; `repas` → `logMeal {label, kcal, protein, by:'ia'}` ;
+ * - `poids` → `logWeight` ; `mesure` → `logMeasures` (un tour) ; `habitude` → `setHabit` ; `repas` → `logMeal {label, kcal, protein, by:'ia'}` ;
  * - `serie` → séance du jour commencée si besoin (`startSession`), puis `logSets` (`sets` fois la même série) sur
  *   l'exercice de la séance qui correspond (itemId, sinon exercice, sinon nom). Sinon (exercice absent de la séance,
  *   retiré aujourd'hui, séance du jour déjà faite, jour sans séance possible) : série hors programme (`logFreeSet`),
@@ -42,7 +42,7 @@ import { painNote } from "./dictation-text.js";
  */
 
 /** Ordre d'application par type (stable à l'intérieur d'un type). */
-const ORDER = { forme: 0, poids: 1, habitude: 1, repas: 1, serie: 2, seance_faite: 3, note_coach: 4 };
+const ORDER = { forme: 0, poids: 1, mesure: 1, habitude: 1, repas: 1, serie: 2, seance_faite: 3, note_coach: 4 };
 
 /** @param {unknown} v @returns {v is number} */
 const isNum = v => typeof v === "number" && Number.isFinite(v);
@@ -133,6 +133,12 @@ export function applyActionsReport(world, ctx, actions, now) {
       case "poids": {
         const r = E.logWeight(w, { clientId: client.id, kg: a.kg, date }, now);
         if (r === w) skip(index, a, "Poids impossible à noter.");
+        else { w = r; ok(index, a, "progres"); }
+        break;
+      }
+      case "mesure": {
+        const r = E.logMeasures(w, { clientId: client.id, values: { [a.zone]: a.cm } }, now);
+        if (r === w) skip(index, a, "Déjà noté aujourd'hui.");
         else { w = r; ok(index, a, "progres"); }
         break;
       }
@@ -346,6 +352,7 @@ function applyPastOther(w, clientId, date, a, now, said) {
   /** @param {World} r @param {string} why @param {ApplyLink} link */
   const out = (r, why, link) => (r === w ? { world: w, why } : { world: r, link });
   if (a.type === "poids") return out(E.setPastWeight(w, { clientId, date, kg: a.kg }, now), "Déjà noté, ou poids impossible à noter.", "progres");
+  if (a.type === "mesure") return out(E.logMeasures(w, { clientId, date, values: { [a.zone]: a.cm } }, now), "Déjà noté ce jour-là.", "progres");
   if (a.type === "habitude") {
     const c = E.clientOf(w, clientId);
     return out(E.setPastHabit(w, { clientId, date, habit: a.id, done: a.done }, now), c && Array.isArray(c.habits) && c.habits.includes(a.id) ? "Déjà noté ce jour-là." : "Cette habitude n'est pas dans ton suivi.", "jour");

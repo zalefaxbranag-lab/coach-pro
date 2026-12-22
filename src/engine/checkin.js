@@ -19,6 +19,7 @@ import { recordsList, recordsSentence } from "./records.js";
 import { coachSees, coachDays } from "./shared.js";
 import { unsaidDays } from "./presence.js";
 import { habitsLine } from "./habits.js";
+import { measuresLine } from "./measures.js";
 import { weekDone, stillAhead, unsaidSaid, painWord } from "./week-said.js";
 import { caloriesProposal, volumeProposal, trainedWeeks } from "./proposals.js";
 
@@ -98,6 +99,7 @@ export function toCheckinMetrics(m) {
   if (isNum(m.weightAvg)) out.weightAvg = m.weightAvg;
   if (isNum(m.weightPrevAvg)) out.weightPrevAvg = m.weightPrevAvg;
   if (isNum(m.weightSlope)) out.weightSlope = m.weightSlope;
+  if (m.measures) out.measures = m.measures;
   if (isNum(m.readinessAvg)) out.readinessAvg = m.readinessAvg;
   if (m.formHalf) out.formHalf = m.formHalf;
   if (m.mealsDays) out.mealsDays = m.mealsDays;
@@ -189,6 +191,7 @@ export function autoSummary(client, m, today, long = null, threshold = DEFAULT_R
     const diff = isNum(m.weightPrevAvg) ? m.weightAvg - m.weightPrevAvg : null;
     out.push(`Poids moyen ${fmtKg(roundTo(m.weightAvg, 1))}${diff !== null ? ` (${Math.abs(diff) < 0.05 ? "stable" : `${signed(roundTo(diff, 1))} kg`})` : ""}.`);
   }
+  if (m.measures) out.push(measuresLine(m.measures, today));
   // Une seule échelle chiffrée dans le résumé (la douleur sur 10) : la forme du jour en mots, jamais « 2,2/3 » à côté
   // des réponses du bilan notées sur 5.
   const form = formWords(m);
@@ -286,14 +289,14 @@ export function weeklyCheckin(client, program, days, weekStart, rules, now, opts
 }
 
 /**
- * Chiffres d'un bilan sans ce que l'élève ne partage pas (plus) : poids, forme, douleurs, repas.
+ * Chiffres d'un bilan sans ce que l'élève ne partage pas (plus) : poids et mensurations, forme, douleurs, repas.
  * @param {CheckinMetrics} m @param {Client|null|undefined} c @returns {CheckinMetrics}
  */
 export function sharedMetrics(m, c) {
   const body = coachSees(c, "corps"), form = coachSees(c, "forme"), food = coachSees(c, "nutrition");
   if (body && form && food) return m;
   const out = { ...m };
-  if (!body) { delete out.weightAvg; delete out.weightPrevAvg; delete out.weightSlope; }
+  if (!body) { delete out.weightAvg; delete out.weightPrevAvg; delete out.weightSlope; delete out.measures; }
   if (!form) { delete out.readinessAvg; delete out.formHalf; out.pains = []; }
   if (!food) { delete out.mealsDays; delete out.kcalAvg; delete out.proteinAvg; delete out.habits; }
   return out;
@@ -309,7 +312,7 @@ export function coachCheckin(c, chk, today, threshold) {
   if (!c || !m) return chk;
   const body = coachSees(c, "corps"), form = coachSees(c, "forme"), food = coachSees(c, "nutrition");
   const notes = (Array.isArray(chk.notes) ? chk.notes : []).filter(n => (body || !/poids|prise rapide/i.test(n)) && (food || !/apport|repas/i.test(n)));
-  const cut = (!body && (isNum(m.weightAvg) || isNum(m.weightPrevAvg) || isNum(m.weightSlope))) || (!form && (isNum(m.readinessAvg) || !!m.formHalf || (m.pains || []).length > 0)) || (!food && (!!m.mealsDays || !!m.habits))
+  const cut = (!body && (isNum(m.weightAvg) || isNum(m.weightPrevAvg) || isNum(m.weightSlope) || !!m.measures)) || (!form && (isNum(m.readinessAvg) || !!m.formHalf || (m.pains || []).length > 0)) || (!food && (!!m.mealsDays || !!m.habits))
     || notes.length !== (chk.notes || []).length;
   if (!cut) return chk;
   const metrics = sharedMetrics({ ...m, pains: m.pains || [], missed: m.missed || [], prs: m.prs || [] }, c);

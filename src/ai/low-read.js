@@ -9,6 +9,7 @@
  * Pur. Phrases d'essai : tests/ai/low-read.test.js (une phrase mal lue s'y ajoute d'abord).
  */
 import { flat, OTHER } from "./pregnancy-read.js";
+import { tidy } from "./safety.js";
 
 /** @param {string[]} l */
 const any = (...l) => new RegExp(l.join("|"));
@@ -55,7 +56,7 @@ function mumLow(t) {
 /** Ce texte dit-il que son auteur va mal ? @param {unknown} text @param {boolean} [born] enceinte, ou après une naissance @returns {boolean} */
 export function lowRead(text, born = false) {
   if (typeof text !== "string") return false;
-  const raw = text.slice(0, 1500), t = flat(raw);
+  const raw = tidy(text.slice(0, 1500)), t = flat(raw);
   if (born && mumLow(t)) return true;
   if (DENIED.test(t)) return false;
   return (LOW.test(t) && !OVER.test(t)) || EMPTY.test(raw.toLowerCase());

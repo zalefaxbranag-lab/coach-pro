@@ -12,7 +12,7 @@ import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").Action} Action */
 
-const RANK = { serie: 0, seance_faite: 1, forme: 2, poids: 3, repas: 4, habitude: 5, note_coach: 6 };
+const RANK = { serie: 0, seance_faite: 1, forme: 2, poids: 3, mesure: 4, repas: 5, habitude: 6, note_coach: 7 };
 
 /**
  * Douleurs dites sans note (« un peu mal au genou », `painsToRate`) qui ne sont pas déjà une ligne « forme » de
@@ -115,6 +115,8 @@ export function unclear(r) {
   if (/^calories/.test(why)) return "les calories du repas";
   if (/^protéines/.test(why)) return "les protéines du repas";
   if (/^poids/.test(why)) return "la pesée (poids à vérifier)";
+  const t = /^(tour de .+) : chiffre à vérifier/.exec(why);
+  if (t || /^mesure/.test(why)) return t ? `ton ${t[1]} (en centimètres, à vérifier)` : "une mensuration";
   if (/^habitude inconnue/.test(why)) {
     // Les habitudes ont pour identifiant leur libellé (dictation-ctx.js) : l'id renvoyé est ce que l'IA a cru entendre.
     // Un identifiant technique (« h-eau », « sommeil_8h ») se lit comme des mots, jamais tel quel.

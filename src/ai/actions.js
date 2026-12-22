@@ -5,6 +5,8 @@
  * Aucune fonction ne lève d'erreur.
  */
 import { ZONE_IDS, zoneLabel } from "../domain/zones.js";
+import { measureOf } from "../domain/measures.js";
+import { measureCheck } from "../domain/plausible.js";
 import { exerciseByName, getExercise } from "../domain/exercises.js";
 import { num, joinFr, clean, cleanText, parseNum } from "../lib/format.js";
 import { effortWordLow } from "../engine/words.js";
@@ -28,9 +30,14 @@ import { effortWordLow } from "../engine/words.js";
  */
 /** @typedef {{ type:'repas', label:string, kcal?:number, protein?:number }} RepasAction */
 /** @typedef {{ type:'poids', kg:number }} PoidsAction */
+/**
+ * Un tour (domain/measures.js), en centimètres. `said` : le nombre dit, quand il ne peut pas être celui-là (« 34 », en pouces) et que
+ * `cm` est ce qu'il voulait sans doute dire : l'aperçu le demande, il ne le coche pas.
+ * @typedef {{ type:'mesure', zone:import("../domain/measures.js").MeasureId, cm:number, said?:number }} MesureAction
+ */
 /** @typedef {{ type:'habitude', id:string, done:boolean }} HabitudeAction */
 /** @typedef {{ type:'note_coach', text:string }} NoteCoachAction */
-/** @typedef {SerieAction|SeanceFaiteAction|FormeAction|RepasAction|PoidsAction|HabitudeAction|NoteCoachAction} Action */
+/** @typedef {SerieAction|SeanceFaiteAction|FormeAction|RepasAction|PoidsAction|MesureAction|HabitudeAction|NoteCoachAction} Action */
 /** `hint` : compris, mais ça ne se note pas ici (ai/hints.js) : l'écran dit quoi faire. @typedef {{ raw:unknown, why:string, hint?:import("./hints.js").HintSaid }} Rejected */
 
 /** Bornes acceptées (au-delà : action ou champ refusé, jamais ramené dans les bornes). */
@@ -41,7 +48,7 @@ export const ACTION_BOUNDS = Object.freeze({
 /** Nombre maximal d'actions retenues pour une dictée. */
 export const MAX_ACTIONS = 30;
 
-export const ACTION_TYPES = Object.freeze(["serie", "seance_faite", "forme", "repas", "poids", "habitude", "note_coach"]);
+export const ACTION_TYPES = Object.freeze(["serie", "seance_faite", "forme", "repas", "poids", "mesure", "habitude", "note_coach"]);
 const FEELS = ["facile", "correct", "dur"];
 
 /** @param {unknown} v @returns {v is Record<string, any>} */
@@ -205,6 +212,16 @@ function validateOne(a, ctx) {
       if (kg === undefined || kg === null) return { action: null, why: ["poids hors limites (25 à 350 kg)"] };
       return { action: { type: "poids", kg }, why: [] };
     }
+    case "mesure": {
+      const m = measureOf(a.zone);
+      if (!m) return { action: null, why: ["mesure : tour inconnu"] };
+      const v = field(a, "cm", [0.1, 9999], false, 1);
+      if (v === undefined || v === null) return { action: null, why: [`${m.low} : chiffre à vérifier`] };
+      if (v >= m.min && v <= m.max) return { action: { type: "mesure", zone: m.id, cm: Math.round(v * 2) / 2, ...(typeof a.said === "number" && Number.isFinite(a.said) ? { said: a.said } : {}) }, why: [] };
+      // « 34 » en pouces, « 820 » sans sa virgule : ce que c'est sans doute, à confirmer dans l'aperçu ; sinon, pas compris.
+      const q = measureCheck(m, v, null);
+      return q && q.fix !== null ? { action: { type: "mesure", zone: m.id, cm: q.fix, said: v }, why: [] } : { action: null, why: [`${m.low} : chiffre à vérifier`] };
+    }
     case "habitude": {
       const habits = Array.isArray(ctx.habits) ? ctx.habits.filter(isObj) : [];
       if (typeof a.id !== "string" || !habits.some(h => h.id === a.id)) return { action: null, why: ["habitude inconnue"] };
@@ -314,6 +331,10 @@ export function describeAction(action, ctx = {}) {
       }
       case "poids":
         return `Poids : ${num(a.kg, 2)} kg`;
+      case "mesure": {
+        const m = measureOf(a.zone);
+        return `${m ? m.name : "Mesure"} : ${num(a.cm, 1)} cm`;
+      }
       case "habitude": {
         const h = Array.isArray(c.habits) ? c.habits.find(x => isObj(x) && x.id === a.id) : undefined;
         return `${clean(h ? h.label : a.id, 80) || "Habitude"} : ${a.done ? "fait" : "pas fait"}`;

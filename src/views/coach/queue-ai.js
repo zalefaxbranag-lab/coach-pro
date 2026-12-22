@@ -11,10 +11,10 @@
 import { useState, useRef, useEffect } from "../../lib/html.js";
 import { detectDangerIn, freeTexts, COACH_DANGER_NOTE } from "../../ai/safety.js";
 import { FLAGS, LS_PREFIX } from "../../config.js";
-import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, freshCheckin, alertCovers, shownName, checkinCareNow, formWords, moveAsk, moveFact, writtenOn, rulesOf, weekGoal, weekDone, stillAhead, unsaidSaid, weekOver, painsWord, bilanPains, deloadWeek, sessionsSaid } from "../../engine/index.js";
+import { measureParts, clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, freshCheckin, alertCovers, shownName, checkinCareNow, formWords, moveAsk, moveFact, writtenOn, rulesOf, weekGoal, weekDone, stillAhead, unsaidSaid, weekOver, painsWord, bilanPains, deloadWeek, sessionsSaid } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { mondayOf, addDays, fmtLong } from "../../lib/dates.js";
-import { kg as fmtKg, num, signed } from "../../lib/format.js";
+import { kg as fmtKg, num, signed, joinFr } from "../../lib/format.js";
 import { polite } from "../../lib/greet.js";
 import { trimFacts, cut, answerWord, shareableMetrics, prTxt, decisionFact, lightWeeks, lightOf, summaryMetrics, checkinNotes } from "./queue-logic.js";
 
@@ -189,8 +189,12 @@ export function copilotFacts(w, clientId, now, card) {
     const d = Number.isFinite(m.weightPrevAvg) ? /** @type {number} */ (m.weightAvg) - /** @type {number} */ (m.weightPrevAvg) : null;
     facts.push(`poids moyen sur 7 jours : ${fmtKg(Math.round(/** @type {number} */ (m.weightAvg) * 10) / 10)}${d !== null ? ` (${signed(Math.round(d * 10) / 10)} kg en une semaine)` : ""}`);
   }
+  if (consent.corps !== false && m.measures) facts.push(measuresFact(m.measures, today));
   return trimFacts(facts);
 }
+
+/** « Mensurations de la semaine : tour de taille 82 cm (−1 cm depuis le 1er déc.) » : trois au plus. @param {import("../../lib/types.js").CheckinMetrics["measures"]} list @param {string} to */
+const measuresFact = (list, to) => `Mensurations de la semaine : ${joinFr(measureParts(list, to).slice(0, 3))}`;
 
 /** Réponses chiffrées du bilan, dans l'ordre d'affichage. */
 const ANSWER_KEYS = /** @type {const} */ (["energy", "sleep", "stress", "hunger"]);
@@ -231,6 +235,7 @@ export function bilanFacts(w, chk, c, now) {
     const d = isN(m.weightPrevAvg) ? Math.round((m.weightAvg - m.weightPrevAvg) * 10) / 10 : null;
     facts.push(`Poids moyen de la semaine : ${fmtKg(Math.round(m.weightAvg * 10) / 10)}${d === null ? "" : d === 0 ? " (stable)" : ` (${signed(d)} kg en une semaine)`}`);
   }
+  if (m.measures) facts.push(measuresFact(m.measures, addDays(chk.week, 6)));
   if (m.pains.length && !hurts) facts.push(sore.length ? "Douleur signalée, passée depuis" : "Gêne signalée dans la semaine");
   const words = ANSWER_KEYS.map(k => answerWord(k, a[k])).filter(Boolean).map(x => `${/** @type {any} */ (x).label.toLowerCase()} ${/** @type {any} */ (x).word}`);
   if (words.length) facts.push(`Réponses au bilan : ${words.join(", ")}`);
@@ -278,9 +283,9 @@ export function aiMetrics(m) {
   const pains = Array.isArray(m.pains) ? m.pains : [];
   // `stopped` (séances arrêtées avant la fin), `unnoted` (présentiel pas noté) et `waiting` (programme pas commencé) restent à
   // l'écran : le relais ne connaît pas ces champs. `ahead` part en clair (`semaine`) : ce qui reste n'est pas manqué (V5C-07).
-  // Une forme dite à moitié part en clair, dans les mots du résumé (`forme`) : le repli sans IA la lit aussi.
-  const { stopped, unnoted, waiting, ahead, formHalf, ...rest } = m;
-  return /** @type {import("../../lib/types.js").CheckinMetrics} */ (/** @type {any} */ ({ ...rest, ...(ahead ? { semaine: `pas encore finie, ${stillAhead(ahead)}` } : {}), ...(formHalf ? { forme: formWords(m) } : {}), pains: pains.map(p => ({ score: p.score })) }));
+  // Une forme dite à moitié part en clair, dans les mots du résumé (`forme`) : le repli sans IA la lit aussi. Les mensurations aussi.
+  const { stopped, unnoted, waiting, ahead, formHalf, measures, ...rest } = m, tape = measureParts(measures, (measures || []).map(x => x.since || "").sort().pop() || "");
+  return /** @type {import("../../lib/types.js").CheckinMetrics} */ (/** @type {any} */ ({ ...rest, ...(ahead ? { semaine: `pas encore finie, ${stillAhead(ahead)}` } : {}), ...(formHalf ? { forme: formWords(m) } : {}), ...(tape.length ? { mensurations: tape } : {}), pains: pains.map(p => ({ score: p.score })) }));
 }
 
 /** Prépare en avance le brouillon et le résumé d'un bilan. @param {World} w @param {Checkin} chk @param {number} now */

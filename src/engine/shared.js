@@ -64,7 +64,12 @@ function maskDay(key, d, hide, tz) {
     return spans.some(s => when.some(x => x >= s.from && x < s.to));
   };
   for (const [scope, spans] of hide) {
-    if (scope === "corps") { if (d.weight && (!spans || inside(spans, d.weight.at))) drop("weight"); }
+    if (scope === "corps") {
+      if (d.weight && (!spans || inside(spans, d.weight.at))) drop("weight");
+      // Tour par tour : celui du matin, noté sans partage, reste privé à côté de celui du soir.
+      const all = Object.entries(d.measures || {}), keep = spans ? all.filter(([, m]) => !inside(spans, m && m.at)) : [];
+      if (keep.length !== all.length) { drop("measures"); if (keep.length) out.measures = Object.fromEntries(keep); }
+    }
     else if (scope === "forme") { if (d.readiness && (!spans || inside(spans, d.readiness.at))) drop("readiness"); }
     else {
       const f = scope === "photos" ? "photos" : "meals";
@@ -82,7 +87,7 @@ function maskDay(key, d, hide, tz) {
 /** Journées déjà filtrées, par objet `days` (immuable) puis par réglage. @type {WeakMap<object, Map<string, Record<string, Day>>>} */
 const MEMO = new WeakMap();
 /**
- * Les journées d'un élève telles que le coach les voit : poids, forme, repas, habitudes et photos retirés quand ils ne
+ * Les journées d'un élève telles que le coach les voit : poids, mensurations, forme, repas, habitudes et photos retirés quand ils ne
  * sont pas partagés, ou notés pendant une période restée privée. Rien à cacher : le même objet.
  * @param {Client|null|undefined} client @param {Record<string, Day>} days @returns {Record<string, Day>}
  */
@@ -163,6 +168,8 @@ function countIn(d, scope) {
 
 /** Des habitudes cochées ce jour-là ? @param {Day|undefined} d */
 const ticked = d => (d && d.habits && Object.values(d.habits).some(v => v === true) ? 1 : 0);
+/** Tours mesurés ce jour-là. @param {Day|undefined} d */
+const taped = d => (d && d.measures ? Object.keys(d.measures).length : 0);
 
 /** @param {Client|null|undefined} client @param {Record<string, Day>} days @param {(d: Day|undefined) => number} count */
 function hiddenBy(client, days, count) {
@@ -175,6 +182,8 @@ function hiddenBy(client, days, count) {
 export const hiddenCount = (client, days, scope) => hiddenBy(client, days, d => countIn(d, scope));
 /** Jours dont le coach ne voit pas les habitudes cochées : elles suivent le partage des repas. @param {Client|null|undefined} client @param {Record<string, Day>} days */
 export const hiddenHabits = (client, days) => hiddenBy(client, days, ticked);
+/** Mensurations que le coach ne voit pas : elles suivent le partage du poids. @param {Client|null|undefined} client @param {Record<string, Day>} days */
+export const hiddenMeasures = (client, days) => hiddenBy(client, days, taped);
 
 /**
  * Consentement après un changement de partage. Couper : l'instant est gardé. Redonner : `past: "tout"` montre aussi ce
@@ -217,6 +226,8 @@ export function shareScope(consent, scope, value, now, o = {}) {
 export const privateCount = (client, days, scope, now) => (client && client.consent ? hiddenCount(asShared(client, scope, now), days, scope) : 0);
 /** La même chose pour les habitudes : jours cochés sans partage. @param {Client|null|undefined} client @param {Record<string, Day>} days @param {number} now */
 export const privateHabits = (client, days, now) => (client && client.consent ? hiddenHabits(asShared(client, "nutrition", now), days) : 0);
+/** La même chose pour les mensurations, notées sans partager son poids. @param {Client|null|undefined} client @param {Record<string, Day>} days @param {number} now */
+export const privateMeasures = (client, days, now) => (client && client.consent ? hiddenMeasures(asShared(client, "corps", now), days) : 0);
 /** L'élève, comme si ce domaine redevenait partagé maintenant, « seulement la suite ». @param {Client} client @param {ShareScope} scope @param {number} now @returns {Client} */
 const asShared = (client, scope, now) => ({ ...client, consent: coachSees(client, scope) ? client.consent : shareScope(client.consent, scope, true, now, { hidden: 1 }) });
 

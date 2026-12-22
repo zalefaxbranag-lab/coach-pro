@@ -717,7 +717,7 @@ export function shareableMetrics(m, c) {
   const src = m || /** @type {any} */ ({});
   /** @type {CheckinMetrics} */
   const out = { ...src, missed: Array.isArray(src.missed) ? src.missed : [], prs: Array.isArray(src.prs) ? src.prs : [], pains: Array.isArray(src.pains) ? src.pains : [] };
-  if (consent.corps === false) { delete out.weightAvg; delete out.weightPrevAvg; delete out.weightSlope; }
+  if (consent.corps === false) { delete out.weightAvg; delete out.weightPrevAvg; delete out.weightSlope; delete out.measures; }
   if (consent.forme === false) { delete out.readinessAvg; delete out.formHalf; out.pains = []; }
   if (consent.nutrition === false) { delete out.mealsDays; delete out.kcalAvg; delete out.proteinAvg; delete out.habits; }
   return out;

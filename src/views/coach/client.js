@@ -76,7 +76,7 @@ function sharedScopes(c) {
 function notSharedText(c) {
   const k = c.consent || /** @type {any} */ ({});
   const parts = [];
-  if (k.corps === false) parts.push("son poids");
+  if (k.corps === false) parts.push("son poids", "ses mensurations");
   if (k.forme === false) parts.push("sa forme du jour");
   if (k.nutrition === false && c.level !== "essentiel") parts.push("ses repas");
   if (k.nutrition === false && habitsOf(c).length) parts.push("ses habitudes");

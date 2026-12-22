@@ -31,7 +31,8 @@ import { recordsOfDay, recordsWord, recordsSentence, recordsList } from "./recor
 import { alertTitle, alertWhat, alertWhy, clearanceWait, stillTitle, betterTitle, unnamed, fromCare } from "./alerts.js";
 import { HEALTH_SHORT, flaggedAnswers, needsClearance, talkPending } from "../domain/health.js";
 import { careSessions } from "./care-plan.js";
-import { toldMother } from "./care.js";
+import { toldMother, careOf } from "./care.js";
+import { measureNews } from "./measures.js";
 import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 import { absenceCharge, receivedOn, sessionCharge } from "./charges.js";
 import { fmtShort } from "../lib/dates.js";
@@ -829,6 +830,9 @@ function bilanDraft(world, c, chk, now) {
     const d = Math.round((m.weightAvg - m.weightPrevAvg) * 10) / 10;
     facts.push(d === 0 ? "poids stable" : `poids ${d > 0 ? "+" : "−"}${num(Math.abs(d), 1)} kg`);
   }
+  // Un tour qui va dans le sens de l'objectif ; jamais à quelqu'un dont l'app surveille le poids, une grossesse ou l'alimentation.
+  const tape = body && !care && m.measures && !careOf(c, daysOf(world, c.id), today) ? measureNews(m.measures, goal, kn(dn(chk.week) + 6)) : "";
+  if (tape) facts.push(tape);
   const fear = an && an.hard ? newsFirst([an.hard]) : null, scared = !!fear && fear.read.kind === "si";
   // Une douleur que le coach a reçue, dans la semaine ou depuis : ni fête, ni « rien ne change » (V5C-09).
   const sore = care ? [] : bilanPains(world, c, chk.week, now), hurts = sore.some(p => !p.gone);

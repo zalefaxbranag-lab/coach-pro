@@ -35,6 +35,7 @@ import { dicteeCtx } from "./dictation-ctx.js";
 import { applyActionsReport } from "./dictation-apply.js";
 import { doubtOf, stillUnread, DoubtLine } from "./dictation-doubt.js";
 import { getExercise } from "../../domain/exercises.js";
+import { measureOf } from "../../domain/measures.js";
 import { allRejected, byKind, unclearLines, lacksCount, mealFigures, showMealNumbers, DUR_MAX, durScale, durField, durFromField, durHint, switchScale, painsLeft, spellNone, wasPain, PAIN_TO_RATE, PAIN_NOT_NOTED } from "./dictation-text.js";
 import { HintCards, asksBack, checkAI, hintsOf, wantsMore } from "./dictation-hints.js";
 import { useMoveFlow } from "./move-entry.js";
@@ -77,7 +78,7 @@ const PLACEHOLDER = "Squat 3 séries de 8 à 60 kg, bien dormi, midi : riz poule
 const AI_NOTE = "Le texte passe par l'IA d'Anthropic (États-Unis), qui peut le garder jusqu'à 30 jours sans s'en servir pour apprendre. Rien n'est noté sans ton accord.";
 const LOCAL_NOTE = "Analysé sur ton téléphone. Rien n'est noté sans ton accord.";
 /** Lignes modifiables dans l'aperçu. */
-const EDITABLE = new Set(["serie", "poids", "repas"]);
+const EDITABLE = new Set(["serie", "poids", "mesure", "repas"]);
 
 /* ---------- Brouillon (EQ-10) : partir sans « Tout noter » ne perd rien ---------- */
 /** L'aperçu en cours (texte, analyse, cases), gardé en mémoire le temps de la visite : revenir le retrouve tel quel,
@@ -143,6 +144,7 @@ function look(a) {
       : { icon: a.pain || (a.noPain && a.sleep === undefined && a.energy === undefined && a.sleepH === undefined) ? "circle-check" : "moon", tone: "accent", where: "Forme du jour" };
     case "repas": return { icon: "utensils", tone: "accent", where: "Repas du jour" };
     case "poids": return { icon: "scale", tone: "accent", where: "Pesée" };
+    case "mesure": return { icon: "ruler", tone: "accent", where: "Mensurations" };
     case "habitude": return { icon: "repeat", tone: "accent", where: "Habitudes du jour" };
     case "note_coach": return { icon: "message-circle", tone: "info", where: "Message" };
     default: return { icon: "info", tone: "neutral", where: "" };
@@ -319,7 +321,7 @@ export function DictationView({ base, mode = "demo" }) {
       const r = await callAI("dictee", { text: p.text, ctx: c }, { signal: ctl.signal });
       if (r.ok && r.result && r.result.danger) { if (alive.current) halt(r.result.kind || "autre", t); return "arret"; }
       if (r.ok && r.result) {
-        const v = validateActions(r.result.actions, /** @type {any} */ (c)), mine = checkAI(v.ok, localDictee(p.text, /** @type {any} */ ({ ...c, dated: !cut.plain })).rejected || []);
+        const v = validateActions(r.result.actions, /** @type {any} */ (c)), own = localDictee(p.text, /** @type {any} */ ({ ...c, dated: !cut.plain })), mine = checkAI(v.ok, own.rejected || [], own.actions || []);
         return { text: p.text, ctx: c, actions: mine.actions, rejected: [...v.rejected, ...mine.hints], reply: typeof r.result.reply === "string" ? r.result.reply : "", ai: true, label: "Rédigé par l'IA" };
       }
       if (!r.ok && r.error && r.error.aborted) return "annule";
@@ -637,7 +639,7 @@ export function DictationView({ base, mode = "demo" }) {
                   : a.type === "repas" ? mealFigures(/** @type {any} */ (a), showNums) || (isPast(i) ? "Repas de ce jour-là" : l.where)
                   : freeAt.has(i) ? (isPast(i) ? "Hors programme" : "Hors programme : ta séance du jour ne change pas")
                   : sessionAt.has(i) ? `${sessionAt.get(i)}${a.type === "seance_faite" && (trial ? trial.past : []).some(p => p.blank && p.name === sessionAt.get(i)) ? ", sans les chiffres" : ""}`
-                  : wasPain(w, me.id, a, today) || (isPast(i) ? (a.type === "forme" ? "Forme de ce jour-là" : a.type === "poids" ? "Pesée de ce jour-là" : "Ce jour-là")
+                  : wasPain(w, me.id, a, today) || (isPast(i) ? (a.type === "forme" ? "Forme de ce jour-là" : a.type === "poids" ? "Pesée de ce jour-là" : a.type === "mesure" ? "Mesure de ce jour-là" : "Ce jour-là")
                   : l.where);
                 return html`<${Row} key=${i} icon=${odd ? "circle-help" : l.icon} tone=${odd ? "warn" : l.tone} title=${d} sub=${sub}
                   tap=${(/** @type {MouseEvent} */ e) => {
@@ -775,7 +777,7 @@ function Said({ text }) {
 
 /**
  * Corriger une ligne de l'aperçu avant de la noter : séries, répétitions (ou durée, ou distance) et charge d'une série ;
- * poids d'une pesée ; description et chiffres estimés d'un repas. − / + et saisie directe.
+ * poids d'une pesée ; centimètres d'un tour ; description et chiffres estimés d'un repas. − / + et saisie directe.
  * `add` : la série n'est pas encore dans l'aperçu, il manquait ses chiffres (« j'ai fait des squats »).
  * @param {{ action: any, showNumbers: boolean, onClose: () => void, onSave: (a: any) => void, onSkip: () => void, add?: boolean }} p
  */
@@ -809,7 +811,8 @@ function EditSheet({ action, showNumbers, onClose, onSave, onSkip, add = false }
     for (const [k, x] of Object.entries(v)) if (x !== undefined && x !== null && x !== "") next[k] = x;
     onSave(next);
   };
-  const title = action.type === "serie" ? (ex ? ex.name : String(action.exercise || "Série")) : action.type === "poids" ? "Pesée" : "Repas";
+  const tape = action.type === "mesure" ? measureOf(action.zone) : undefined;
+  const title = action.type === "serie" ? (ex ? ex.name : String(action.exercise || "Série")) : tape ? tape.name : action.type === "poids" ? "Pesée" : "Repas";
   /** @param {string} k @param {any} control */
   const field = (k, control) => html`<div class="sb-field"><span class="sb-field-k">${k}</span>${control}</div>`;
   return html`<${Sheet} open=${true} onClose=${onClose} title=${title}
@@ -837,6 +840,9 @@ function EditSheet({ action, showNumbers, onClose, onSave, onSkip, add = false }
         ${(unit === "reps" || Number.isFinite(v.kg)) && html`<p class="xs muted">Vide : sans charge.</p>`}`}
       ${action.type === "poids" && field("Poids", html`<${Stepper} value=${v.kg} onChange=${x => set({ kg: x || action.kg })}
         step=${0.1} min=${25} max=${350} decimals=${1} unit="kg" label="Poids" />`)}
+      ${tape && field("Mesure", html`<${Stepper} value=${v.cm} onChange=${x => setV(({ said, ...o }) => ({ ...o, cm: x || action.cm }))}
+        step=${0.5} min=${tape.min} max=${tape.max} decimals=${1} unit="cm" label=${tape.name} />`)}
+      ${tape && html`<p class="xs muted">${tape.how}</p>`}
       ${action.type === "repas" && html`
         <${Field} label="Ce que tu as mangé"><${Input} value=${v.label || ""} onInput=${(/** @type {string} */ x) => set({ label: x })} maxLength=${120} label="Ce que tu as mangé" /><//>
         ${showNumbers && field("Calories", html`<${Stepper} value=${Number.isFinite(v.kcal) ? v.kcal : null} allowEmpty=${true}

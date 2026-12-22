@@ -63,8 +63,39 @@ const PART = String.raw`(et demie?|et quart|(?:et )?(?:trois[ -]quarts|3\/4)|moi
 /** @param {number} h @param {string} part */
 const clock = (h, part) => `${/^moins/.test(part) ? h - 1 : h} h ${/demie?/.test(part) ? 30 : /^et quart/.test(part) ? 15 : 45}`;
 
+const N90 = "(?:90|quatre-vingt-dix)";
+/** Un effort d'endurance : « 30 30 » ou « 30-30 » y dit des secondes d'effort et de repos ; avec un « / », c'est vrai partout. */
+const CARDIO = /\b(?:cours(?:e|es)|couru|courir|courant|fractionnee?s?|intervalles?|vma|footing|sprints?|velo|rameur|elliptique|tapis|corde a sauter|stairmaster|assault|air ?bike)\b/;
+/**
+ * « Fractionné 30/30, 10 fois » : 10 × 30 secondes, jamais « 30 répétitions » ; sans combien de fois, il reste à le dire.
+ * @param {RegExpMatchArray} m @returns {string|null}
+ */
+function intervals(m) {
+  const s = m.input || "", i = m.index || 0, from = Math.max(...["\n", ".", ";", "!", "?"].map(c => s.lastIndexOf(c, i - 1))) + 1, to = s.slice(i).search(/[\n.;!?]/);
+  // « 30-30 » ailleurs : deux séries de 30 ; « 2 x 8 à 60/60 » : deux charges.
+  if ((!m[2].includes("/") || /(?:^| )(?:a|avec|@) ?$/.test(s.slice(from, i))) && !CARDIO.test(s.slice(from, to < 0 ? s.length : i + to))) return null;
+  const n = m[1] || m[3];
+  return n ? `${n} x ${/^\d+/.exec(m[2])} secondes` : "";
+}
+
+/** Une douleur dite juste avant une note : « mal au genou », ou la zone seule en début de phrase (« genou droit »). */
+const PAIN_BEFORE = /(?:\b(?:mal|douleurs?|douloureu(?:x|ses?)|genes?)\b[^\d|,.;!?\n]{0,40}|(?:^|[|,.;!?\n]) *(?:(?:et|mon|ma|mes|le|la|les|l'|au|a la|a l'|aux|j'ai) ?)*(?:genoux?|rotule|bas du dos|haut du dos|dos|lombaires|epaules?|coudes?|poignets?|hanches?|chevilles?|talons?|pieds?|nuque|cou|tete)(?: (?:droite?|gauche))? ?:? ?(?:a )?)$/;
+
 /** Ce qui se réécrit : le motif, et ce qu'il devient (null : rien ne change). @type {[RegExp, (m: RegExpMatchArray) => string|null][]} */
 const REWRITES = [
+  // Le chiffre est dans le nom, il ne compte pas des répétitions : « mobilité des hanches 90/90 », « Concept2 », « figure 4 », « t2b ».
+  [new RegExp(String.raw`\b(?:(?:mobilite|rotations?|ouvertures?|switchs?|etirements?) (?:(?:de|du|des) |d')?(?:la |les |l')?)?(?:hanches?|hips?) (?:en |du |de |au )?${N90} ?\/? ?${N90}\b`, "g"), () => "mobilite des hanches"],
+  [new RegExp(String.raw`(^|[.,;\n] ?|\b(?:et|puis|les|des|du|fait) )${N90} ?\/ ?${N90}\b`, "g"), m => `${m[1]}mobilite des hanches`],
+  [/\b(?:rameur (?:(?:sur|avec) )?(?:(?:le|un|la) )?)?concept ?2\b(?! ?(?:x|series?|fois)\b)/g, () => "rameur"],
+  [/\b(?:etirements? (?:en |de la )?)?figure (?:4|quatre)\b/g, () => "etirement des fessiers"],
+  [/\bt2b\b/g, () => "toes to bar"],
+  [/(?<![\d/.,-] ?)\b(?:(\d{1,2}) ?(?:x|fois|series? de|tours? de|blocs? de) ?(?:de |du |en )?)?(15 ?[/-] ?15|20 ?\/ ?(?:10|20|40)|30 ?[/-] ?30|30 30|30 ?\/ ?(?:15|60|90)|40 ?\/ ?20|45 ?\/ ?(?:15|30)|60 ?\/ ?(?:30|60))\b(?! ?(?:[/-] ?\d|min|mn|minutes?|h|heures?|km|kg|kilos?)\b)(?: ?(?:s|sec|secondes?)\b)?(?:,? ?(?:x ?|pendant )?(\d{1,2}) ?(?:fois|series?|tours?|reps?|repetitions?|blocs?)\b)?/g, intervals],
+  // « 1'30 », « 8' », « 45'' » : des minutes et des secondes, comme sur une fiche.
+  [/(?<![\d.,'])(\d{1,2}) ?' ?([0-5]\d)(?: ?(?:''|"|s\b))?(?![\d'"])/g, m => `${m[1]} min ${m[2]}`],
+  [/(?<![\d.,'])(\d{1,3}) ?(?:''|")(?![\d'"])/g, m => `${m[1]} sec`],
+  [/(?<![\d.,'])(\d{1,3}) ?'(?![\da-z'"])/g, m => `${m[1]} min`],
+  // « Mal au genou 4/5 », « bas du dos 2 sur 5 » : l'app note une douleur sur dix.
+  [/(?<![\d.,/])([0-5]) ?(?:\/|sur) ?(?:5|cinq)\b(?! ?[\d/.,]\d)/g, m => (PAIN_BEFORE.test(/** @type {string} */ (m.input).slice(0, m.index)) ? `${Number(m[1]) * 2}/10` : null)],
   // « 68 virgule 4 », « soixante-huit virgule quatre ».
   [new RegExp(String.raw`\b(\d{1,3}|${NUM_WORDS_RE}) virgule (\d{1,2}|${NUM_WORDS_RE})\b`, "g"), m => {
     const a = numOf(m[1]), b = numOf(m[2]);
@@ -77,44 +108,57 @@ const REWRITES = [
   [new RegExp(String.raw`\b(minuit|midi) ${PART}(?![a-z])`, "g"), m => { const h = m[1] === "midi" ? 12 : 0; return h || !/^moins/.test(m[2]) ? clock(h, m[2]) : "23 h 45"; }],
   [new RegExp(String.raw`\b${ONE} ?(?:h|heures?) ${PART}(?![a-z])`, "g"), m => { const h = numOf(m[1]); return Number.isInteger(h) && h >= 1 ? clock(h, m[2]) : null; }],
   [new RegExp(String.raw`\b${ONE} ?(?:min|mn|minutes?) et demie?\b`, "g"), m => (Number.isInteger(numOf(m[1])) ? `${numOf(m[1])} min 30` : null)],
-  // « 22 kilos et demi », « 5 km et demi », « un litre et demi », « 22 et demi ».
-  [new RegExp(String.raw`\b${ONE}( ?(?:${KILO}|km|kilometres?|litres?|l|metres?))? et demie?\b`, "g"), m => (Number.isInteger(numOf(m[1])) && (m[2] || !/^une?$/.test(m[1])) ? `${fr(numOf(m[1]) + 0.5)}${m[2] || ""}` : null)],
+  // « 22 kilos et demi », « 82 centimètres et demi », « un litre et demi », « 22 et demi ».
+  [new RegExp(String.raw`\b${ONE}( ?(?:${KILO}|km|kilometres?|cm|centimetres?|litres?|l|metres?))? et demie?\b`, "g"), m => (Number.isInteger(numOf(m[1])) && (m[2] || !/^une?$/.test(m[1])) ? `${fr(numOf(m[1]) + 0.5)}${m[2] || ""}` : null)],
   // « 68 kg 400 », « 22 kilos 500 grammes » : des grammes, jamais des répétitions (ni « 100 kg 110 », deux charges).
   [new RegExp(String.raw`\b(\d{1,3})( ?${KILO}) (\d{3})(?: ?(?:g|grammes?)\b|${END})`, "g"), m => (Number(m[3]) % 50 === 0 ? `${fr(Number(m[1]) + Number(m[3]) / 1000)}${m[2]}` : null)],
+  // « Poids 64 kilos 400 tour de taille 82 » : la suite est dite d'une traite.
+  [new RegExp(String.raw`(?<=\b(?:pese|pesees?|poids|balance|matin|reveil|jeun)\b[^\d|,.;!?\n]{0,16})(\d{2,3})( ?${KILO}) (\d{3})(?= [a-z])(?! (?:m|metres?|km|kilometres?|kg|kilos?|x|fois|reps?|repetitions?|pas|kcal|calories?|ml|millilitres?|series?)\b)`, "g"), m => (Number(m[3]) % 50 === 0 ? `${fr(Number(m[1]) + Number(m[3]) / 1000)}${m[2]}` : null)],
   // « soixante-huit kilos », « soixante-huit kilos quatre » (le chiffre finit la phrase).
   [new RegExp(String.raw`\b(${NUM_WORDS_RE})( ?${KILO})\b`, "g"), m => `${fr(numOf(m[1]))}${m[2]}`],
   [new RegExp(String.raw`(\d ?${KILO}) (deux|trois|quatre|cinq|six|sept|huit|neuf)${END}`, "g"), m => `${m[1]} ${numOf(m[2])}`],
 ];
 
 /**
- * Le texte normalisé (minuscules, sans accents), les nombres dits en plusieurs mots réécrits en chiffres. `map[k]`, `ends[k]` : où
- * commence et où finit, dans le texte d'origine, ce que dit le caractère k (tout le morceau d'origine s'il a été réécrit).
- * @param {{ n: string, map: number[] }} t `map` : une place de plus que `n`, la fin du texte
+ * Des morceaux du texte remplacés ; chaque caractère garde sa place dans le texte d'origine (`map`, `ends` : où commence et où finit ce
+ * que dit le caractère k ; tout le morceau s'il a été réécrit).
+ * @param {{ n: string, map: number[], ends: number[] }} t @param {{ start: number, end: number, by: string }[]} cuts dans l'ordre, sans recouvrement
  * @returns {{ n: string, map: number[], ends: number[] }}
  */
-export function spoken({ n, map }) {
-  let s = joined(n), at = map, to = map.slice(1);
-  for (const [re, make] of REWRITES) {
-    let out = "", last = 0;
-    /** @type {number[]} */
-    const a = [];
-    /** @type {number[]} */
-    const b = [];
-    for (const m of s.matchAll(re)) {
-      const by = make(m), i = /** @type {number} */ (m.index), end = i + m[0].length;
-      if (by === null) continue;
-      out += s.slice(last, i) + by;
-      for (let k = last; k < i; k++) { a.push(at[k]); b.push(to[k]); }
-      for (let k = 0; k < by.length; k++) { a.push(at[i]); b.push(to[end - 1]); }
-      last = end;
-    }
-    if (!last) continue;
-    out += s.slice(last);
-    for (let k = last; k < s.length; k++) { a.push(at[k]); b.push(to[k]); }
-    a.push(at[s.length]);
-    s = out;
-    at = a;
-    to = b;
+export function splice(t, cuts) {
+  if (!cuts.length) return t;
+  let out = "", last = 0;
+  /** @type {number[]} */
+  const at = [];
+  /** @type {number[]} */
+  const to = [];
+  const keep = (/** @type {number} */ a, /** @type {number} */ b) => { out += t.n.slice(a, b); for (let k = a; k < b; k++) { at.push(t.map[k]); to.push(t.ends[k]); } };
+  for (const { start, end, by } of cuts) {
+    keep(last, start);
+    out += by;
+    for (let k = 0; k < by.length; k++) { at.push(t.map[start]); to.push(t.ends[end - 1]); }
+    last = end;
   }
-  return { n: s, map: at, ends: to };
+  keep(last, t.n.length);
+  at.push(t.map[t.n.length]);
+  return { n: out, map: at, ends: to };
+}
+
+/**
+ * Le texte normalisé (minuscules, sans accents), les nombres dits en plusieurs mots réécrits en chiffres.
+ * @param {{ n: string, map: number[], ends?: number[] }} t `map` : une place de plus que `n`, la fin du texte ; `ends` : si un morceau
+ *   a déjà été enlevé (tidy.js)
+ * @returns {{ n: string, map: number[], ends: number[] }}
+ */
+export function spoken({ n, map, ends = map.slice(1) }) {
+  let t = { n: joined(n), map, ends };
+  for (const [re, make] of REWRITES) {
+    const cuts = [];
+    for (const m of t.n.matchAll(re)) {
+      const by = make(m), start = /** @type {number} */ (m.index);
+      if (by !== null) cuts.push({ start, end: start + m[0].length, by });
+    }
+    t = splice(t, cuts);
+  }
+  return t;
 }

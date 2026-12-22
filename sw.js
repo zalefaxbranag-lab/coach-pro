@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "6d82e8cbb4a9";
+const BUILD = "82349dca2525";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",
@@ -19,14 +19,18 @@ const FILES = [
   "src/ai/habit-read.js",
   "src/ai/health-read.js",
   "src/ai/hints.js",
+  "src/ai/ladder-read.js",
   "src/ai/low-read.js",
   "src/ai/nights.js",
   "src/ai/pains.js",
   "src/ai/pregnancy-read.js",
   "src/ai/relay.js",
+  "src/ai/run-on.js",
   "src/ai/safety.js",
   "src/ai/spoken.js",
   "src/ai/sports.js",
+  "src/ai/tape-read.js",
+  "src/ai/tidy.js",
   "src/ai/weigh-read.js",
   "src/app.js",
   "src/boot.js",
@@ -43,6 +47,7 @@ const FILES = [
   "src/domain/habits.js",
   "src/domain/health.js",
   "src/domain/howto.js",
+  "src/domain/measures.js",
   "src/domain/nutrition.js",
   "src/domain/plausible.js",
   "src/domain/pregnancy.js",
@@ -80,6 +85,7 @@ const FILES = [
   "src/engine/index.js",
   "src/engine/left-open.js",
   "src/engine/max.js",
+  "src/engine/measures.js",
   "src/engine/metrics.js",
   "src/engine/months.js",
   "src/engine/move-ask.js",
@@ -165,6 +171,7 @@ const FILES = [
   "src/views/coach/client-habits.js",
   "src/views/coach/client-health.js",
   "src/views/coach/client-maxes.js",
+  "src/views/coach/client-measures.js",
   "src/views/coach/client-program.js",
   "src/views/coach/client-rules.js",
   "src/views/coach/client-sessions.js",
@@ -234,6 +241,7 @@ const FILES = [
   "src/views/shared/invite-link.js",
   "src/views/shared/legal.js",
   "src/views/shared/live-controls.js",
+  "src/views/shared/measures-sheet.js",
   "src/views/shared/move-sheet.js",
   "src/views/shared/outside-links.js",
   "src/views/shared/personalize.js",
@@ -273,6 +281,7 @@ const FILES = [
   "src/views/student/listen.js",
   "src/views/student/move-entry.js",
   "src/views/student/my-habits.js",
+  "src/views/student/my-measures.js",
   "src/views/student/onboarding-flow.js",
   "src/views/student/onboarding-solo.js",
   "src/views/student/onboarding.js",

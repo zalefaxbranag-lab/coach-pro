@@ -1,5 +1,5 @@
 // @ts-check
-/* Fiche élève : « Tendances » (charges par exercice, poids, assiduité sur 12 semaines, records) et mini-tendances
+/* Fiche élève : « Tendances » (charges par exercice, poids, mensurations, assiduité sur 12 semaines, records) et mini-tendances
    pour l'aperçu de la file sur grand écran. Le poids n'apparaît que si l'élève le partage. */
 import { html, useMemo, useState } from "../../lib/html.js";
 import { fmtDM, fmtShort, addDays, mondayOf } from "../../lib/dates.js";
@@ -11,6 +11,7 @@ import { Select, Stat, Empty } from "../../ui/components.js";
 import { LineChart, BarChart, Sparkline } from "../../ui/charts.js";
 import { Icon } from "../../ui/icons.js";
 import { NotShared } from "./client-today.js";
+import { MeasuresSection } from "./client-measures.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -82,6 +83,7 @@ export function TrendsSection({ w, client, now }) {
   const last = series[series.length - 1], firstP = series[0];
   const delta = last && firstP && series.length > 1 ? (pick(last, unit) || 0) - (pick(firstP, unit) || 0) : null;
   const wFirst = weighed[0], wLast = weighed[weighed.length - 1];
+  const byMe = (/** @type {string} */ date) => ((days[date] || {}).weight || {}).by === "coach";
   // App sur un autre téléphone (RC-06) : ce qui s'y note n'arrive pas ici. Ni « 0 sur 8 prévues », ni assiduité, ni « pas
   // assez de pesées » : on ne sait pas. En présentiel, le coach note les séances ici, elles comptent.
   const away = studentAway(w, client), unseen = sessionsUnseen(w, client);
@@ -113,8 +115,8 @@ export function TrendsSection({ w, client, now }) {
 
     <section class="stack" style="--gap:10px" aria-label="Poids">
       <h3 class="ca-h4">Poids</h3>
-      ${away && weighed.length < 2 ? html`<p class="small muted">Ses pesées sont sur son téléphone : en démo, rien n'en arrive ici.</p>`
-        : consent.corps === false ? html`<${NotShared} text=${`${first} ne partage pas son poids.`} />`
+      ${away && !weighed.length ? html`<p class="small muted">Ses pesées sont sur son téléphone : en démo, rien n'en arrive ici.</p>`
+        : consent.corps === false ? html`<${NotShared} text=${`${first} ne partage ni son poids ni ses mensurations.`} />`
         : weighed.length >= 2 ? html`<div class="card pad flat">
           <div class="between ca-mb8"><span class="small strong">${wLast ? `${fmtKg(/** @type {number} */ (wLast.kg))}${wLast.date < addDays(today, -14) ? ` le ${fmtDM(wLast.date)}` : ""}` : ""}</span>
             ${wFirst && wLast && html`<span class="small tnum muted">${signed(Math.round((/** @type {number} */ (wLast.kg) - /** @type {number} */ (wFirst.kg)) * 10) / 10)} kg depuis le ${fmtDM(wFirst.date)}</span>`}</div>
@@ -122,8 +124,12 @@ export function TrendsSection({ w, client, now }) {
             goal=${client.goal && Number.isFinite(client.goal.targetKg) ? client.goal.targetKg : null} fmt=${(/** @type {number} */ v) => fmtKg(Math.round(v * 10) / 10)} fmtX=${fmtDM}
             label="Poids sur 90 jours" seriesLabel="Pesées" avgLabel="Moyenne 7 jours" height=${170} />
         </div>`
-        : html`<p class="small muted">Pas assez de pesées pour une courbe.</p>`}
+        : wLast ? html`<div class="card pad flat stack" style="--gap:2px"><span class="mid-num">${fmtKg(/** @type {number} */ (wLast.kg))}</span>
+          <span class="xs muted">${`${wLast.date === today ? "Aujourd'hui" : `Le ${fmtDM(wLast.date)}`}${byMe(wLast.date) ? ", notée par toi" : ""}. La courbe s'affiche à la pesée suivante.${away ? " Celles de son téléphone n'arrivent pas ici, en démo." : ""}`}</span></div>`
+        : html`<p class="small muted">Pas encore de pesée.</p>`}
     </section>
+
+    <${MeasuresSection} w=${w} client=${client} now=${now} />
 
     <section class="stack" style="--gap:10px" aria-label="Assiduité">
       <h3 class="ca-h4">Assiduité sur 12 semaines</h3>

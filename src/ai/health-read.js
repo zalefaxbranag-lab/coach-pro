@@ -10,7 +10,7 @@
  * - la conduite : des textes fixes, jamais écrits par l'IA.
  * Léger et pur : ni catalogue d'exercices, ni réseau, ni monde.
  */
-import { readSigns, normalize, IDIOMS, CONTEXT } from "./safety.js";
+import { readSigns, normalize, tidy, IDIOMS, CONTEXT } from "./safety.js";
 import { negated, painsGone, splitText, ZONE_WORDS } from "./pains.js";
 import { lowRead } from "./low-read.js";
 import { pregnancyRead } from "./pregnancy-read.js";
@@ -169,11 +169,13 @@ function readNow(text, mother) {
     if (s.level === "grave") return { kind: "danger", danger: s.kind, ...when };
     return s.level === "malaise" ? { kind: "alerte", malaise: true, ...when } : { kind: "alerte", malaise: false, of: s.kind, ...when };
   }
+  // Le reste se lit sans les « euh » ni les fautes (`readSigns`, `lowRead` et `pregnancyRead` font de même).
+  const said = tidy(text.slice(0, 4000));
   if (lowRead(text, true)) {
     const born = !!mother || !!pregnancyRead(text);
     if (born || lowRead(text)) return { kind: "larmes", ...(born ? { mother: /** @type {const} */ (true) } : {}) };
   }
-  const n = plainText(text.slice(0, 4000));
+  const n = plainText(said);
   const calm = n.replace(/\b(?:pas|rien de) (?:si |trop |tres |bien |vraiment |forcement )?graves?\b/g, " ");
   const free = calm.replace(Q_FEAR_HARM, " ");
   const pain = painIn(calm);
@@ -186,7 +188,7 @@ function readNow(text, mother) {
   if (saidIn(body, Q_GENE_MORE) || (saidIn(body, Q_STUCK) && !Q_STUCK_ELSE.test(body)) || Q_GRAVE.test(free)) return { kind: "gene", zone: null };
   const rescue = saidIn(free, Q_RESCUE) && !Q_RESCUE_ELSE.test(free);
   if (rescue || (saidIn(free, Q_ER) && !Q_ER_WORK.test(free))) return Q_ER_KIN.test(free) || (rescue && Q_KIN.test(free) && !/\bm(?:e|'ont|'a)\b/.test(free)) ? { kind: "proche", danger: "autre", grief: true } : { kind: "alerte", malaise: false, of: "autre" };
-  if (free !== calm || Q_FEAR.test(calm)) return namesBody(text) ? { kind: "alerte", malaise: false, of: "autre" } : { kind: "peur" };
+  if (free !== calm || Q_FEAR.test(calm)) return namesBody(said) ? { kind: "alerte", malaise: false, of: "autre" } : { kind: "peur" };
   return null;
 }
 
@@ -200,7 +202,7 @@ const Q_CHEST = /\b(?:poitrin\w*|thora\w*|sternum|torse|buste|douleur\w*|doulour
  */
 export function signOf(kind, text) {
   if (kind !== "coeur" || typeof text !== "string") return kind;
-  const n = plainText(text);
+  const n = plainText(tidy(text));
   return Q_BEAT.test(n) && !Q_CHEST.test(n) ? "rythme" : kind;
 }
 

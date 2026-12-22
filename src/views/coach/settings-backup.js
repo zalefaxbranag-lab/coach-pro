@@ -14,6 +14,8 @@ import { coachDays } from "../../engine/shared.js";
 import { countsForAgenda, rulesOf } from "../../engine/util.js";
 import { painListOf } from "../../engine/readiness.js";
 import { painWord } from "../../engine/week-said.js";
+import { cmTxt } from "../../engine/measures.js";
+import { MEASURES } from "../../domain/measures.js";
 import { zoneLabel } from "../../domain/zones.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -146,6 +148,8 @@ export function clientDossier(w, clientId, now) {
   if (consent.corps !== false) {
     const weights = keys.filter(k => days[k].weight && Number.isFinite(days[k].weight?.kg)).map(k => `${frDate(k)} : ${kg(/** @type {any} */ (days[k].weight).kg)}`);
     if (weights.length) { head("Poids"); out.push(...weights); }
+    const tape = keys.flatMap(k => { const l = MEASURES.flatMap(m => { const v = (days[k].measures || {})[m.id]; return v && Number.isFinite(v.cm) ? [`${m.low} ${cmTxt(v.cm)}`] : []; }); return l.length ? [`${frDate(k)} : ${l.join(", ")}`] : []; });
+    if (tape.length) { head("Mensurations"); out.push(...tape); }
   }
   if (consent.forme !== false) {
     const limit = rulesOf(w, c.id).painThreshold;

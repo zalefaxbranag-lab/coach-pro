@@ -9,10 +9,11 @@
  * on ne l'invente pas) ; ce que le monde avait déjà écrit depuis se remet d'accord (`settle`, settle.js). Rien n'est jamais
  * « en cours », et rien n'est noté aujourd'hui de ce qui s'est passé un autre jour.
  *
- * Pesée, repas, forme, douleur, habitude : les commandes de tous les jours avec leur date, puis le même `settle`.
+ * Pesée, mensurations, repas, forme, douleur, habitude : les commandes de tous les jours avec leur date, puis le même `settle`.
  * Pur : l'instant arrive en argument. Argument invalide ou rien à faire : même monde, jamais d'exception.
  */
 import { isZone } from "../domain/zones.js";
+import { MEASURES } from "../domain/measures.js";
 import { setClient, setDay } from "../lib/store.js";
 import { cleanText } from "../lib/format.js";
 import { fmtLong } from "../lib/dates.js";
@@ -24,13 +25,14 @@ import { painListOf, isSeverePain, limitOf, zoneAu } from "./readiness.js";
 import { withPains } from "./hurt.js";
 import { rapidLoss } from "./metrics.js";
 import { MEAL_MOMENTS } from "./nutrition.js";
-import { coachDays } from "./shared.js";
+import { coachDays, coachSees } from "./shared.js";
+import { halfCm } from "./measures.js";
 import { patchLog, settle } from "./settle.js";
 import { countSession, releaseSession } from "./charges.js";
 import { moveCharge, sessionCharge } from "./charges.js";
 import { excusedBy } from "./excused.js";
 import { addMessage, arr, newId } from "./ops.js";
-import { at, clientOf, countsForAgenda, daysOf, dayKeyOf, isKey, isNum, logDays, logsOf, LIVE_MS, programFor, programOn, programStart, rulesOf, setsOf, shift, todayOf, tzAt, tzOf } from "./util.js";
+import { at, clientOf, countsForAgenda, daysOf, dayKeyOf, isKey, isNum, logDays, logsOf, LIVE_MS, programFor, programOn, programStart, roundTo, rulesOf, setsOf, shift, todayOf, tzAt, tzOf } from "./util.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -425,6 +427,35 @@ export const setPastWeight = safe((w, a, now) => {
   if (!c.consent || !(coachDays(c, daysOf(w, c.id))[a.date] || {}).weight) return r;
   const seen = (/** @type {World} */ x) => JSON.stringify([rapidLoss(coachDays(c, daysOf(x, c.id)), today), arr(x.decisions).filter(d => d && d.clientId === c.id && d.kind === "calories" && d.status === "proposee").map(d => [d.id, d.title])]);
   return seen(w) === seen(r) ? r : tell(r, c, a.date, `${c.firstName || "Ton élève"} a corrigé sa pesée du ${fmtLong(a.date)}.`, now);
+});
+
+/**
+ * Mensurations d'aujourd'hui ou d'un des sept derniers jours : `{ clientId, date?, values: { taille: 82, bras: null }, kg?, by? }`, en
+ * centimètres, au demi près ; `null` : retirer ce tour ; les autres tours du jour restent. Hors bornes : ignoré (l'écran a demandé
+ * avant, `measureCheck`). `by: "coach"` : prises par le coach, avec sa balance aussi (`kg`), seulement si l'élève partage son corps ;
+ * ce que l'élève a noté de sa main ce jour-là reste comme il l'a écrit. L'élève, lui, corrige tout : ce sont ses mesures.
+ */
+export const logMeasures = safe((w, a, now) => {
+  const c = clientOf(w, a.clientId), today = c && todayOf(c, now), date = a.date || today, coach = a.by === "coach";
+  if (!c || !today || !inWeek(c, date, now, true) || (coach && !coachSees(c, "corps"))) return w;
+  const day = daysOf(w, c.id)[date] || /** @type {Partial<Day>} */ ({}), values = a.values && typeof a.values === "object" ? a.values : {};
+  const mark = { at: date === today ? now : Math.min(now, at(date, 12, 0, tzOf(c))), ...(date === today ? {} : { late: now }), ...(coach ? { by: /** @type {const} */ ("coach") } : {}) };
+  /** @type {any} */
+  const tours = { ...(day.measures || {}) };
+  let weight = day.weight, changed = false;
+  const theirs = (/** @type {{ by?: 'coach' }|undefined} */ x) => coach && !!x && x.by !== "coach";
+  for (const m of MEASURES) {
+    const v = values[m.id], old = tours[m.id];
+    if (theirs(old)) continue;
+    if (v === null && old) { delete tours[m.id]; changed = true; }
+    else if (isNum(v) && v >= m.min && v <= m.max && !(old && old.cm === halfCm(v))) { tours[m.id] = { cm: halfCm(v), ...mark }; changed = true; }
+  }
+  if (theirs(weight)) { /* sa pesée à lui */ }
+  else if (a.kg === null && weight) { weight = undefined; changed = true; }
+  else if (isNum(a.kg) && a.kg >= 25 && a.kg <= 350 && !(weight && weight.kg === roundTo(a.kg, 1))) { weight = { kg: roundTo(a.kg, 1), ...mark }; changed = true; }
+  if (!changed) return w;
+  const n = setDay(w, c.id, date, ({ measures: _m, weight: _w, ...rest }) => ({ ...rest, ...(weight ? { weight } : {}), ...(Object.keys(tours).length ? { measures: tours } : {}) }));
+  return date === today && weight === day.weight ? n : settle(w, n, c.id, date, now, coach ? {} : { by: "eleve" });
 });
 
 /**

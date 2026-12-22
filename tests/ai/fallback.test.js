@@ -91,17 +91,22 @@ test("dictée : un morceau sans exercice ne complète une série que s'il n'y a 
   // Ce qui parle d'autre chose ne va pas dans la série (habitude, repos, heure, séance).
   const steps = localDictee("squat 3 séries de 8 à 80 kilos, 9000 pas", CTX);
   assert.deepEqual(steps.actions, [SQUAT, { type: "habitude", id: "8 000 pas", done: true }]);
-  for (const t of ["squat 3x8 à 80 kg, 2 minutes de repos", "squat 3x8 à 80 kg, à 18 h", "squat 3x8 à 80 kg, séance de 45 minutes"]) {
+  for (const [t, whole] of /** @type {[string, boolean][]} */ ([["squat 3x8 à 80 kg, 2 minutes de repos", true], ["squat 3x8 à 80 kg, repos 1'30", true], ["squat 3x8 à 80 kg, repos 90", true],
+    ["squat 3x8 à 80 kg, à 18 h", true], ["squat 3x8 à 80 kg, séance de 45 minutes", false]])) {
     const r = localDictee(t, CTX);
     assert.deepEqual(r.actions, [SQUAT], t);
-    assert.match(r.reply, partial, t);
+    // Le repos entre les séries et l'heure ne se notent pas : rien à signaler.
+    if (whole) assert.equal(r.reply, "J'ai reconnu 1 saisie. Vérifie avant de valider.", t);
+    else assert.match(r.reply, partial, t);
   }
   // Contradiction (deux fois les répétitions, deux unités) : rien n'est écrasé, et on le dit.
-  for (const t of ["squat 3 séries de 8 à 80 kilos, 3 séries de 6", "squat 3 séries de 8 à 80 kilos, 45 secondes", "squat 3x8 à 80, RPE 4", "squat 3x8 à 80 kg, 2"]) {
+  for (const t of ["squat 3 séries de 8 à 80 kilos, 45 secondes", "squat 3x8 à 80, RPE 4", "squat 3x8 à 80 kg, 2"]) {
     const r = localDictee(t, CTX);
     assert.deepEqual(r.actions, [SQUAT], t);
     assert.match(r.reply, partial, t);
   }
+  // D'autres séries du même exercice, à la même charge : une ligne de plus.
+  assert.deepEqual(acts("squat 3 séries de 8 à 80 kilos, 3 séries de 6"), [SQUAT, { ...SQUAT, reps: 6 }]);
   // Un exercice dit seul, suivi d'autre chose : pas de série, et on demande combien.
   const alone = localDictee("Squat, mal dormi", CTX);
   assert.deepEqual(alone.actions, [{ type: "forme", sleep: 1 }]);
@@ -475,7 +480,7 @@ test("dictée : « Sortie vélo de 2h30 » est compris ; ce qui n'est pas compri
   assert.deepEqual(lost("squat 3x8 à 60, blabla"), ["blabla"]);
   assert.deepEqual(lost("sortie squat 3x8 à 60"), ["sortie"], "« sortie » ne va qu'avec un effort continu");
   assert.deepEqual(lost("squat 3x8 à 80, RPE 4"), ["RPE 4"], "hors de l'échelle des répétitions en réserve");
-  assert.deepEqual(lost("squat 3x8 à 80 kg, à 18 h"), ["à 18 h"], "une heure de la journée, pas une durée");
+  assert.deepEqual(lost("squat 3x8 à 80 kg, à 18 h"), [], "une heure de la journée : ni une durée, ni un mot perdu");
   assert.deepEqual(lost("Squat, mal dormi"), [], "un exercice dit seul : l'écran demande combien");
   assert.deepEqual(lost("j'ai fait une sortie"), ["j'ai fait une sortie"]);
   assert.deepEqual(lost("squat 3x8 à 60, voilà, merci"), [], "mots de remplissage");

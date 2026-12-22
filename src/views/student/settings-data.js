@@ -9,7 +9,8 @@ import { kg as fmtKg, eur, plural } from "../../lib/format.js";
 import { GOALS, itemsOf, programSummary } from "../../domain/program.js";
 import { HEALTH_QUESTIONS } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
-import { nutritionModeOf, countsForAgenda, painListOf, deNom, queNom } from "../../engine/index.js";
+import { MEASURES } from "../../domain/measures.js";
+import { nutritionModeOf, countsForAgenda, painListOf, deNom, queNom, cmTxt } from "../../engine/index.js";
 import { mealNums } from "../../domain/plausible.js";
 import { SCOPES } from "./privacy-scopes.js";
 import { equipLabel } from "./onboarding-solo.js";
@@ -211,6 +212,8 @@ export function myDataHtml(w, clientId, now, tz, load = null) {
   /** @type {string[][]} */
   const weights = [];
   /** @type {string[][]} */
+  const tape = [];
+  /** @type {string[][]} */
   const meals = [];
   /** @type {string[][]} */
   const cycle = [];
@@ -237,7 +240,9 @@ export function myDataHtml(w, clientId, now, tz, load = null) {
       const pain = painListOf(r).map(p => `douleur ${p.score} sur 10 (${zoneLabel(p.zone).toLowerCase()})`).join(", ") || (r.pain === null ? "pas de douleur" : ""); // une par zone (VE-04)
       forme.push([dayText(k), esc([SLEEP_WORDS[r.sleep] || "", Number.isFinite(r.sleepH) ? `${hoursText(r.sleepH)} de sommeil` : "", ENERGY_WORDS[r.energy] || "", pain].filter(Boolean).join(", "))]);
     }
-    if (d.weight && Number.isFinite(d.weight.kg)) weights.push([dayText(k), esc(fmtKg(d.weight.kg))]);
+    const by = (/** @type {any} */ x) => (x && x.by === "coach" ? `<br><span class="muted">${esc(`Noté par ${coachName || "ton coach"}`)}</span>` : "");
+    if (d.weight && Number.isFinite(d.weight.kg)) weights.push([dayText(k), `${esc(fmtKg(d.weight.kg))}${by(d.weight)}`]);
+    for (const m of MEASURES) { const v = (d.measures || {})[m.id]; if (v && Number.isFinite(v.cm)) tape.push([dayText(k), esc(m.name), `${esc(cmTxt(v.cm))}${by(v)}`]); }
     for (const m of Array.isArray(d.meals) ? d.meals : []) {
       const n = mealNums(m), known = n.kcal > 0 || !m.kcal; // un repas mal lu avant se lit comme il compte (VE-11)
       const nums = [known && Number.isFinite(m.kcal) ? `${n.kcal} kcal` : "", known && Number.isFinite(m.protein) ? `${n.protein} g de protéines` : ""].filter(Boolean).join(", ");
@@ -282,6 +287,7 @@ export function myDataHtml(w, clientId, now, tz, load = null) {
     section("Séances", sessions.length ? table(["Jour", "Séance", "État", "Détail"], sessions) : ""),
     section("Forme du jour", forme.length ? table(["Jour", "Forme"], forme) : ""),
     section("Poids", weights.length ? table(["Jour", "Poids"], weights) : ""),
+    section("Mensurations", tape.length ? table(["Jour", "Tour", "Mesure"], tape) : ""),
     section("Repas", meals.length ? table(["Jour", "Repas", "Ce que tu as noté"], meals) : ""),
     section("Cycle", cycle.length ? table(["Jour", "Noté"], cycle) : ""),
     section(coach ? `Messages avec ${coachName}` : "Messages", msgs.length ? table(["Quand", "Qui", "Message"], msgs) : ""),

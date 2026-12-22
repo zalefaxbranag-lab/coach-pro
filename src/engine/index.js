@@ -36,12 +36,13 @@ export { thresholdTold } from "./seuil.js"; // seuil de douleur changé : qui le
 export { strongPains, examPending } from "./exam.js";
 export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weekTally, liftedBefore, weeklyAdherence, sessionsCounted, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";
 // Ce que le coach voit (partages, périodes privées), poids, prudence sur les calories, propositions encore vraies.
-export { coachDays, coachDaysOf, coachPainDays, coachSees, coachWhy, hiddenCount, hiddenHabits, privateCount, privateHabits, SHARE_SCOPES } from "./shared.js";
+export { coachDays, coachDaysOf, coachPainDays, coachSees, coachWhy, hiddenCount, hiddenHabits, hiddenMeasures, privateCount, privateHabits, privateMeasures, SHARE_SCOPES } from "./shared.js";
 export { formSeen, swapSpares, coachSwap, coachDecision, coachEvent } from "./shared.js";
 // Sa journée, telle que la fiche du coach la dit : forme donnée à moitié, plusieurs douleurs, vraie raison d'une séance adaptée.
 export { formOfDay, modeSaid, hiddenToday, nightSaid, energySaid } from "./coach-day.js";
 // Habitudes cochées chaque jour : la liste propre, les sept derniers jours, ce qui change.
 export { HABIT_MAX, HABIT_LEN, cleanHabits, habitsOf, habitWeek, habitsUsed, sameHabit } from "./habits.js";
+export { measureLines, lastMeasures, measuresLine, measureParts, hasMeasure, halfCm, cmTxt, cmDiff, dateIn } from "./measures.js";
 export { weightTrend, lastWeighIn, lowWeight, lossNotice, ackLoss } from "./weight.js";
 export { careOf, careForCoach, pregnancyCare, isMother, toldMother, careHushed, saysPregnant, noteSaid, clearSaid, leadPlan } from "./care.js";
 export { stillTrue, pruneProposals } from "./proposals.js";
@@ -136,7 +137,7 @@ export { joinSolo, soloSessions } from "./solo-merge.js";
 import { withRdv } from "./rdv.js";
 export { programsOn } from "./util.js";
 // Noter ou corriger après coup, sept jours en arrière (VE-12) ; séance oubliée ouverte ; fuseau du téléphone de l'élève.
-export { BACK_DAYS, backDays, backFrom, pastSessions, pastPlan, logPastSession, fixableLog, fixPastSet, addPastSet, dropPastSession, moveLogDays, movePastSession, setPastWeight, logPastMeal, dropPastMeal, setPastHabit, setPastForm, reportPastPain, missedDays } from "./hier.js";
+export { BACK_DAYS, backDays, backFrom, pastSessions, pastPlan, logPastSession, fixableLog, fixPastSet, addPastSet, dropPastSession, moveLogDays, movePastSession, setPastWeight, logMeasures, logPastMeal, dropPastMeal, setPastHabit, setPastForm, reportPastPain, missedDays } from "./hier.js";
 export { settle, closeForgotten, FORGOTTEN_DAYS } from "./settle.js";
 export { moveZone } from "./fuseau.js";
 export { tzAt } from "./util.js";

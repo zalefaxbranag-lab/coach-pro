@@ -8,9 +8,10 @@
 import { html, useState, useMemo, useEffect, useRef } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { fmtLong, fmtDM, dayName, dayShort, weekday, diffDays, mondayOf } from "../../lib/dates.js";
+import { fmtLong, fmtDM, dayName, dayShort, weekday, diffDays, mondayOf, addDays } from "../../lib/dates.js";
 import { num, kg as fmtKg, signed, cap, pluralWord } from "../../lib/format.js";
-import { approveDecision, refuseDecision, draftFor, zoneAu, checkinCareNow, careNotice, checkinDecisions, daysOf, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle, coachWhy, shownName, third, rulesOf, liftedBefore, painWord, stillAhead, unsaidSaid } from "../../engine/index.js";
+import { approveDecision, refuseDecision, draftFor, zoneAu, checkinCareNow, careNotice, checkinDecisions, daysOf, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle, coachWhy, shownName, third, rulesOf, liftedBefore, painWord, stillAhead, unsaidSaid, cmTxt, cmDiff, dateIn } from "../../engine/index.js";
+import { measureOf } from "../../domain/measures.js";
 import { Avatar, Badge, AiBadge, Status, Notice, Stat, Button, IconButton, Skeleton } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
@@ -116,6 +117,12 @@ export function checkinKpis(m, c, light = {}) {
   return out.slice(0, 4);
 }
 
+/** Les tours mesurés cette semaine-là, avec l'écart depuis la fois d'avant : dit, jamais jugé. @param {CheckinMetrics} m @param {string} to fin de la semaine */
+export const measureLinesOf = (m, to) => (m.measures || []).flatMap(x => {
+  const k = measureOf(x.id);
+  return k ? [{ id: k.id, name: k.name, v: cmTxt(x.cm), sub: isNum(x.was) && x.since ? `${cmDiff(x.cm - x.was).replace(/^s/, "S")} depuis le ${dateIn(x.since, to)}` : "Première mesure" }] : [];
+});
+
 /** Statut d'une proposition déjà tranchée (icône + mot). */
 const DEC_STATUS = {
   approuvee: { tone: "ok", icon: "circle-check", label: "Approuvée" },
@@ -216,6 +223,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
   const limit = rulesOf(w, client.id).painThreshold;
   const notes = checkinNotes(chk);
   const kpis = useMemo(() => checkinKpis(m, client, light), [m, light]);
+  const tape = measureLinesOf(m, addDays(chk.week, 6));
   const answers = chk.answers || null;
   const blocked = useMemo(() => !!detectDangerIn([answers && answers.win, answers && answers.hard].filter(s => typeof s === "string")), [answers]);
   const decisions = checkinDecisions(w, chk);
@@ -331,6 +339,8 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
       <h3 class="ca-ck-h" id=${`ck-k-${chk.id}`}>La semaine en chiffres</h3>
       <div class="kpis ca-kpis">
         ${kpis.map(k => html`<div key=${k.key} class="card pad ca-kpi"><${Stat} k=${k.k} v=${k.v} delta=${k.delta} dir=${k.dir || "flat"} good=${k.good ?? null} sub=${k.sub} /></div>`)}
+        ${tape.length > 0 && html`<div class="card pad ca-tape"><div class="k small muted">Mensurations</div>
+          ${tape.map(t => html`<div class="between" key=${t.id}><span class="stack" style="--gap:0"><span class="strong">${t.name}</span><span class="xs muted">${t.sub}</span></span><span class="strong tnum">${t.v}</span></div>`)}</div>`}
       </div>
       ${prs.length > 0 && html`<ul class="ca-prs" aria-label="Records de la semaine">
         ${prs.slice(0, 4).map(p => html`<li key=${p.exerciseId}><${Icon} name="trophy" /><span class="ca-pr-name wrap-any">${p.name}</span><span class="tnum strong">${prTxt(p)}</span></li>`)}

@@ -387,7 +387,7 @@ export function WeighCard({ me, w, today, coach = null, back = [], onDay }) {
       <div class="hstack">
         <span class="tile" aria-hidden="true"><${Icon} name="scale" /></span>
         <div class="grow stack" style="--gap:2px"><div class="small muted">Pesée du jour</div><div class="mid-num">${fmtKg(cur.kg)}</div>
-          <div class="xs muted">Notée à ${fmtTime(cur.at, E.tzOf(me))}${seen ? ` · ${seen}` : ""}</div></div>
+          <div class="xs muted">${`Notée ${cur.by === "coach" && coach ? `par ${coach} ` : ""}à ${fmtTime(cur.at, E.tzOf(me))}${seen ? ` · ${seen}` : ""}`}</div></div>
         <${Button} kind="ghost" size="s" onClick=${() => { setVal(cur.kg); setEdit(true); }}>Modifier<//>
       </div>
     <//>`;

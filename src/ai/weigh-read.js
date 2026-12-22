@@ -83,21 +83,24 @@ const BARE = new RegExp(String.raw`^[\s']*((?:(?:et|donc|ce matin|aujourd'hui|au
 
 /**
  * Un poids dit sans le mot : seulement quand la dictée ne nomme aucun exercice (« je fais 80 kilos » au squat est une charge).
- * `sure` : c'est sa pesée ; sinon, seulement un nombre de kilos (« 68 kilos »), à préciser.
- * @param {string} s @returns {(WeighIn & { sure: boolean })|null}
+ * `sure` : c'est sa pesée ; sinon, seulement un nombre de kilos (« 68 kilos »), à préciser. `lifts` : un exercice est nommé (`said` : tout
+ * le texte, avant lecture) ; seul un poids dit avec son moment compte alors (« ce matin 64 kilos, squat 3 x 10 à 60 »).
+ * @param {string} s @param {{ said: string, exercise: (words: string) => boolean }} [lifts] @returns {(WeighIn & { sure: boolean })|null}
  */
-export function bareWeight(s) {
-  if (LIFT.test(s)) return null;
+export function bareWeight(s, lifts) {
+  if (!lifts && LIFT.test(s)) return null;
   let at = 0;
   for (const part of s.split("|")) {
     const start = at, end = at + part.length;
     at = end + 1;
     if (NOT_NOW.test(part)) continue;
-    const am = I_AM.exec(part), b = am ? null : BARE.exec(part);
-    const m = am ? { n: am[1], unit: am[2], dec: am[3], when: true } : b ? { n: b[2], unit: b[3], dec: b[4], when: /matin|reveil|jeun/.test(`${b[1]}${b[5]}`) } : null;
+    // « 64 kg et taille 82 » : le « et » restait, une fois le tour lu.
+    const said = part.replace(/ (?:et|puis|avec) *$/, ""), am = I_AM.exec(said), b = am ? null : BARE.exec(said);
+    const m = am ? { n: am[1], unit: am[2], dec: am[3], when: !lifts || /matin|reveil|jeun/.test(said) } : b ? { n: b[2], unit: b[3], dec: b[4], when: /matin|reveil|jeun/.test(`${b[1]}${b[5]}`) } : null;
     if (!m) continue;
     const kg = kilos(m.n, m.dec), exact = !Number.isInteger(kg);
     if (!Number.isFinite(kg) || kg < 30 || kg > 250 || (!m.unit && !(exact && m.when))) continue;
+    if (lifts && (!m.when || loads(lifts.said, start, kg, lifts.exercise))) continue;
     return { kg, start, end, sure: m.when || exact };
   }
   return null;

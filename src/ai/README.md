@@ -106,6 +106,13 @@ douleur, repas, message tout prêt) et par le moteur (`said.js`) pour les répon
   pièces, jamais une liste de mots à lui (`tests/views/mots-v7.test.js` le vérifie).
 - Une tournure mal lue : l'ajouter au corpus (`tests/ai/health-corpus.js`), corriger `safety.js`, reporter dans `safety.ts`. Les phrases qui ne
   doivent RIEN déclencher (« ça me serre le cœur de partir ») comptent autant que les autres.
+- **Comme on parle, comme on tape.** `readSigns` lit sans les « euh », « du coup », mots dits deux fois (`hums`, `unhum`), et remet d'aplomb un mot
+  à une faute près (`respell` : lettre oubliée, en trop, changée, deux inversées). `KEY_WORDS` : les mots dont dépend une lecture, ceux qui alertent
+  ET ceux qui rassurent (« ma brassière me serre la poitrine ») ; `REAL_WORDS` : les vrais mots voisins, jamais corrigés (« courir », « flemme »).
+  Une faute vers une touche voisine compte moins qu'une autre ; à égalité avec un vrai mot, rien n'est corrigé, sauf si la première lecture n'a rien
+  trouvé. `tidy(text)` rend le texte nettoyé aux autres lecteurs (`health-read`, `low-read`, `pregnancy-read`, l'assistant). Un nouveau signe : ajouter
+  ses mots à `KEY_WORDS` ; un vrai mot pris pour lui : l'ajouter à `REAL_WORDS`. `tests/ai/tolerant-read.test.js` fait plus de 18 000 fautes et mesure
+  ce qui se perd (moins de 5 %) et ce qui s'invente.
 - Une tournure figurée (`IDIOMS`) efface ses mots avant la lecture : elle ne doit jamais taire un vrai signe. « Ça me serre le cœur quand je
   pense à lui » (`FELT`) n'est pas « … quand je respire », « …, à gauche » (`BODILY`) ; « séance poitrine » n'est pas « la poitrine me serre »
   (`NO_HURT`). À chaque ajout, essayer aussi les vraies phrases qui lui ressemblent.
@@ -154,6 +161,10 @@ secondes », « 20 minutes de vélo », « course 5 km », « j'ai couru 5 km en
 7 »), pesée (`weigh-read.js` : « pesée 72,5 », « 84 kilos 5 », « je suis à 68 »), sommeil et énergie (`nights.js` : « mal dormi, crevé », « 5 h et demie », « couché à 23h30, levé à 7h »), douleur notée sur 10 avec une
 zone connue (« mal au genou 6/10 » ; sans note : message au coach), repas (`parseMeal`, seulement s'il est sûr),
 habitudes du contexte (`habit-read.js` : « 9000 pas » coche « 8 000 pas », pas « 5000 pas » ; « oublié les étirements »), un sport hors bibliothèque sous son nom (`sports.js` : « 1 h de yoga »), message au coach (« dis à mon coach que… »).
-Nombres en lettres : `spoken.js`. Un aliment n'est jamais pris pour un exercice (« une pomme » n'est pas « Pompes »). Prudence :
+Avant tout, `tidy.js` enlève ce qui ne dit rien (« Salut Léa, », « euh », « du coup », « note : », puces, emojis, point final) sans perdre
+la place de chaque caractère : la même phrase, ponctuée ou non, donne la même chose (`dictee-corpus.test.js`, 20 variantes). Puis
+`spoken.js` (nombres en lettres), `ladder-read.js` (« 10, 8, 6 à 60 », « 20 à 30 minutes » → 20, « 80 3x8 », « 45 secondes de chaque côté »),
+`run-on.js` (une dictée sans virgule coupée là où autre chose commence) et `tape-read.js` (mensurations : « tour de taille 82 » ; jamais une
+hauteur, une taille de vêtement, une perte ni un but). « Ajouté 2 kg » n'est jamais la charge. Un aliment n'est jamais pris pour un exercice (« une pomme » n'est pas « Pompes »). Prudence :
 rien d'inventé, négations respectées (« aucune douleur »), le reste est signalé (« une partie n'a pas été comprise »).
 Consignes du modèle en clair : `src/ai/prompts-doc.md`.

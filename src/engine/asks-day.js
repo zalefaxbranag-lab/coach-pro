@@ -3,11 +3,14 @@
  * « Quel jour t'arrange ? » · « Ok samedi » : la question du coach, et la réponse de l'élève (V5C-11). « Ok samedi » est un simple
  * accusé de réception après « C'est fait : on se voit samedi » ; juste après une question sur le jour, c'est la réponse, et elle doit
  * revenir au coach : rien n'est encore déplacé. Même chose pour « oui » quand il vient de proposer un seul jour.
- * Module sans import : la file, l'état d'un élève et la lecture des demandes (move-ask.js) s'en servent.
+ * La file, l'état d'un élève et la lecture des demandes (move-ask.js) s'en servent.
  */
+import { unhum } from "../ai/safety.js";
 
 /** Sans accents, en minuscules, apostrophes droites, espaces simples. @param {unknown} s */
 export const plain = s => String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\u2019\u02bc]/g, "'").replace(/\s+/g, " ");
+/** Le même, sans ses « euh », « du coup », « en fait » : « euh je peux, euh, samedi ? ». @param {unknown} s */
+export const plainAsk = s => plain(unhum(String(s ?? ""))).trim();
 
 export const DAYS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
 export const MONTHS = ["janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre"];
@@ -35,4 +38,4 @@ export const saysYes = text => YES.test(plain(text).trim());
  * « Ok samedi », « oui » : une réponse à la question du coach, pas un accusé de réception. @param {string|undefined} question le dernier
  * message du coach @param {string|undefined} reply
  */
-export const answersDay = (question, reply) => (asksDay(question) && (plain(reply).match(A_DAY) || []).length > 0) || (saysYes(reply) && !!offersOne(question));
+export const answersDay = (question, reply) => (asksDay(question) && (plainAsk(reply).match(A_DAY) || []).length > 0) || (saysYes(reply) && !!offersOne(question));

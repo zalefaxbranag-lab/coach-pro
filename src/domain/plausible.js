@@ -44,6 +44,37 @@ export function weighCheck(v, lastKg) {
   return null;
 }
 
+/* ================= Mensurations ================= */
+
+/** Un pouce, en centimètres : l'autre côté d'un mètre de couture. */
+const INCH = 2.54;
+/**
+ * Tour à faire confirmer avant de le noter, comme une pesée :
+ * - hors de ses bornes : la virgule oubliée (« 820 » → 82 cm), des mètres (« 0,82 ») ou des pouces (« 34 » → 86,5 cm) proposés, sinon refus ;
+ * - très petit pour ce tour, sans dernière fois pour le confirmer : les pouces sont proposés, et « Oui, 45 cm » reste possible ;
+ * - plus de 10 % d'écart (et 5 cm) avec la dernière fois : « 72 cm, vraiment ? La dernière fois : 92 cm. ».
+ * Rien à demander : null. @param {import("./measures.js").Measure} m @param {number} v @param {number|null} lastCm @returns {Doubt|null}
+ */
+export function measureCheck(m, v, lastCm) {
+  const cm = (/** @type {number} */ x) => `${num(x, 1)}\u00a0cm`, half = (/** @type {number} */ x) => Math.round(x * 2) / 2;
+  const last = isNum(lastCm) ? lastCm : null, fits = (/** @type {number} */ x) => x >= m.min && x <= m.max;
+  const inch = fits(half(v * INCH)) && half(v * INCH) >= m.thin ? half(v * INCH) : null;
+  const inches = `${cm(v)}, vraiment\u00a0? Un mètre a deux côtés\u00a0: ${num(v, 1)} en pouces, ça fait ${inch !== null ? cm(inch) : ""}.`;
+  if (!fits(v)) {
+    const typo = [v / 10, ...(v < 3 && !Number.isInteger(v) ? [v * 100] : []), ...(Number.isInteger(v) ? [] : [v * 10])].map(half).filter(x => fits(x) && x >= m.thin);
+    const fix = typo.length ? typo.reduce((a, b) => (last !== null && Math.abs(b - last) < Math.abs(a - last) ? b : a)) : null;
+    if (fix !== null) return { msg: `${cm(v)}, vraiment\u00a0? Tu voulais sans doute dire ${cm(fix)}.`, fix, keep: false };
+    return inch !== null ? { msg: inches, fix: inch, keep: false } : { msg: `Indique un ${m.low} entre ${m.min} et ${m.max}\u00a0cm.`, fix: null, keep: false };
+  }
+  if (last !== null && Math.abs(v - last) >= 5 && Math.abs(v - last) / last > 0.1) {
+    // Un tour lu en pouces cette fois, en centimètres la dernière.
+    if (inch !== null && Math.abs(inch - last) / last <= 0.1) return { msg: inches, fix: inch, keep: true };
+    return { msg: `${cm(v)}, vraiment\u00a0? La dernière fois\u00a0: ${cm(last)}.`, fix: null, keep: true };
+  }
+  if (last === null && v < m.thin && inch !== null) return { msg: inches, fix: inch, keep: true };
+  return null;
+}
+
 /* ================= Repas ================= */
 
 /** Au-delà, on demande ; au-delà de `MEAL_MAX`, aucun repas : l'énergie n'est pas gardée. */

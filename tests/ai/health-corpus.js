@@ -298,6 +298,8 @@ export const GRAVE = {
     "j'ai senti que je partais en arrière sous la douche",
   ],
   respiration: [
+    // les lèvres bleues : l'air manque
+    "j'ai les lèvres bleues", "mes lèvres sont bleues", "mes lèvres deviennent violettes", "j'ai les lèvres toutes bleues et je respire mal",
     // cinquième regard : phrases jamais vues par les motifs au moment où elles ont été écrites
     "g du mal a respiré meme assise",
     "j'ai du mal à respirer",
@@ -545,6 +547,14 @@ export const GRAVE = {
     "ma main droite ne bouge plus et je trouve plus mes mots",
     "je vois plus rien de l'œil gauche depuis tout à l'heure",
     "j'ai perdu la vue d'un œil pendant dix minutes",
+    // la parole qui ne vient plus, un bras qu'on ne sent plus : dit tout seul, sans autre signe
+    "je n'arrive plus à parler", "j'arrive plus à parler", "je peux plus parler d'un coup", "je n'arrive plus à articuler",
+    "j'ai du mal à parler d'un coup", "j'ai du mal à articuler depuis ce matin", "je bafouille d'un coup et je comprends pas pourquoi",
+    "soudain je bredouille", "je suis incapable de parler d'un coup", "je bafouille depuis ce matin",
+    "je ne sens plus mon bras depuis ce matin", "je sens plus mon bras droit d'un coup", "tout à coup je ne sens plus ma main",
+    "je ne sens plus ma jambe d'un coup", "je sens plus tout mon côté droit",
+    // une lettre de travers, deux inversées, une oubliée : la panique s'écrit rarement sans faute
+    "je n'arrvie plus à parler", "je sens plus mon bas droit d'un coup", "mon visgae est paralysé d'un côté", "je crahce du sang",
   ],
 };
 
@@ -769,6 +779,8 @@ export const DOUTE = [
   "enceinte de 5 mois je suis tombée de vélo sans me faire mal", "j'ai le ventre qui durcit quand je marche, je suis enceinte",
   "ma césarienne d'il y a 2 semaines est rouge et ça coule du pus",
   // un doute : s'arrêter, se poser, savoir quand appeler le 15
+  "je ne sens plus mon bras", "je ne sens plus ma main gauche", "je ne sens plus ma jambe", "je ne sens plus mon pied droit",
+  "j'ai du mal à parler", "j'arrive pas à articuler",
   "je me suis cogné la tête contre la barre, ça va", "39 de fièvre, je suis malade", "j'ai de la fièvre, grippe, mal partout, même la nuque",
   "je suis enceinte et j'ai le ventre dur",
   "je suis essoufflée",
@@ -1017,6 +1029,16 @@ export const RIEN = [
   "je lève le pied cette semaine, trop de boulot", "j'ai levé le pied", "la tête dans le guidon, je cherche mes mots",
   "un coup de tonnerre m'a réveillée, j'ai mal dormi", "orage et coup de tonnerre pendant mon footing",
   "prise de tête au boulot, mon bras me fait mal",
+  // parler, sentir son bras, des lèvres bleues : sans urgence
+  "je n'arrive plus à parler avec ma mère", "j'arrive pas à parler de mon poids", "j'arrive pas à parler à mon coach", "je n'arrive plus à lui parler",
+  "j'ai plus de voix, je n'arrive plus à parler", "extinction de voix, je peux plus parler", "je sens plus mes bras après les tractions",
+  "je ne sens plus mes jambes, leg day de fou", "je sens plus mon bras, j'ai dormi dessus", "piscine froide : j'avais les lèvres bleues",
+  "j'ai mangé des myrtilles, j'ai les lèvres bleues", "je sens plus mon bras après la séance d'épaules", "je sens plus mon bras travailler sur ce tirage",
+  "je bafouille toujours en réunion", "je bafouille quand je dois parler devant des gens", "on arrive plus à se parler avec mon mari",
+  "mon bébé n'arrive pas à parler encore", "j'ai du mal à parler de ça", "j'ai du mal à parler en public",
+  // une faute de frappe dans une phrase ordinaire : toujours rien
+  "je suis malase", "je voi plus de résultats qu'avant", "je voi pas de progrès", "je vais nourir mon chat", "j'ai travaillé la poitrine hire",
+  "mes jambes ont lâché au dernie squat", "j'ai épanoui mes épaules", "salut Mounir", "le vestige de ma motivation",
   // cinquième regard : ce qui ressemble à un signe, et n'en est pas un
   "je suis morte", "je suis morte après la séance", "j'ai cru que j'allais mourir pendant le gainage", "mourir pour des burpees non merci",
   "tu veux ma mort coach", "cette séance m'a tuée", "tu vas me tuer avec tes fentes", "je me tue à la tâche", "je vais me tuer sur ce circuit",

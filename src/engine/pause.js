@@ -24,6 +24,7 @@ import { isKey, isNum, shift, logsOf, countsForAgenda, dayKeyOf, tzOf } from "./
 import { dueCovered, duePaid, dueDayOf, nextDueAfter, paidAhead } from "./payments.js";
 import { fmtLong } from "../lib/dates.js";
 import { queNom } from "../lib/elision.js";
+import { hasMeasure } from "./measures.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Day} Day */
@@ -48,7 +49,7 @@ function lastEntryDay(days, today) {
     const k = shift(today, -i);
     const d = days && days[k];
     if (!d) continue;
-    if (logsOf(d).some(countsForAgenda) || d.readiness || d.weight || (Array.isArray(d.meals) && d.meals.length)) return k;
+    if (logsOf(d).some(countsForAgenda) || d.readiness || (d.weight && d.weight.by !== "coach") || hasMeasure(d, true) || (Array.isArray(d.meals) && d.meals.length)) return k;
   }
   return null;
 }

@@ -66,7 +66,7 @@ const NOT_A_DAY = /(?:^|[^a-z])(?:(?:on|nous) (?:est|etait|sommes|etions)|depuis
 /** « que je devais faire hier », « prévue lundi », « ratée mercredi » : le jour où elle était prévue, pas celui où elle a été faite. */
 const PLANNED = /(?:^|[^a-z])(?:(?:devais|devait|aurais du|voulais|pensais)(?: la| l')? ?faire|prevue?s?|programmee?s?|ratee?s?|loupee?s?|manquee?s?|sautee?s?)\s*(?:pour )?(?:le )?$/;
 /** « séance de lundi », « nuit d'hier », « repas d'hier soir ». */
-const OF_THING = /(?:^|[^a-z])(seance|entrainement|training|nuit|sommeil|repas|diner|dejeuner|petit[- ]dej[a-z]*|gouter|pesee|poids|forme)s? (?:d'|de |du |de la )$/;
+const OF_THING = /(?:^|[^a-z])(seance|entrainement|training|nuit|sommeil|repas|diner|dejeuner|petit[- ]dej[a-z]*|gouter|pesee|poids|mensuration|(?:tour de )?(?:taille|hanche|poitrine|cuisse|bras)|forme)s? (?:d'|de |du |de la )$/;
 
 /**
  * Les jours nommés dans le texte, dans l'ordre. @param {string} n @param {{ today: string, from: string, hour: number }} o @param {[number, number][]} skip
@@ -115,7 +115,7 @@ function mentionsOf(n, o, skip) {
     const k = (NUM[m[1]] || Number(m[1])) * (m[2].startsWith("s") ? 7 : 1);
     return k > 0 && k < 400 ? { days: [addDays(today, -k)], sure: true } : null;
   });
-  scan(new RegExp(`\\b(?:ce |le )?(${WDS})(?: (dernier|passe))?(?: (?:le )?(\\d{1,2}|1er)(?! ?(?:kg|kilos?|km|min|reps?|series?|fois|x|h\\b|heures?|:|,\\d|\\.\\d))(?: (${MONTHS.join("|")}))?)?${MOM}\\b`, "g"), m => {
+  scan(new RegExp(`\\b(?:ce |le )?(${WDS})(?: (dernier|passe))?(?: (?:le )?(\\d{1,2}|1er)(?! ?(?:kg|kilos?|km|min|reps?|series?|fois|x|h\\b|heures?|:|,\\d|\\.\\d))(?: (${MONTHS.join("|")})(?: 20\\d\\d)?)?)?${MOM}\\b`, "g"), m => {
     const wd = WD.indexOf(m[1]) + 1;
     if (m[3]) { const d = dateOf(today, parseInt(m[3], 10), m[4]); if (d && weekday(d) === wd) return { days: [d], sure: true, ...mom(m[5]) }; }
     const last = lastWeekday(today, wd);
@@ -123,10 +123,11 @@ function mentionsOf(n, o, skip) {
     if (wd === weekday(today) && !m[2]) return { days: [today], sure: false, ask: "jour", options: [today, last], ...mom(m[5]) };
     return { days: [last], sure: true, ...mom(m[5]) };
   });
-  scan(new RegExp(`\\ble (\\d{1,2}|1er)(?: (${MONTHS.join("|")})|\\/(\\d{1,2}))?(?! ?(?:kg|kilos?|km|min|reps?|series?|fois|x|h\\b|heures?|e\\b))\\b`, "g"), m => {
+  // « Séance du 12/12 : squat… » se date comme « le 12/12 » ; « du 12 » tout seul, non.
+  scan(new RegExp(`(?:\\ble|(?<=\\b(?:seance|entrainement|training|nuit|repas|pesee|journee|mensuration|mesure)s? )du) (\\d{1,2}|1er)(?: (${MONTHS.join("|")})(?: 20\\d\\d)?|\\/(\\d{1,2})(?:\\/(?:20)?\\d\\d)?)?(?! ?(?:kg|kilos?|km|min|reps?|series?|fois|x|h\\b|heures?|e\\b))\\b`, "g"), m => {
     const d = dateOf(today, parseInt(m[1], 10), m[2] || (m[3] ? MONTHS[Number(m[3]) - 1] : undefined));
     // « Le 10 » tout seul, trop loin pour être un jour à noter : un chiffre comme un autre.
-    return d && (m[2] || m[3] || d >= o.from) ? { days: [d], sure: true } : null;
+    return d && (m[2] || m[3] || (d >= o.from && !/^du/.test(m[0]))) ? { days: [d], sure: true } : null;
   });
   scan(/\b(?:la semaine (?:derniere|passee)|cette semaine|(?:ce|le) week[- ]?end(?: dernier| passe)?|l'autre jour|ces derniers jours|ces jours[- ]ci|la veille|tous les jours|chaque jour|il y a quelques jours)\b/g, m => {
     const wd = weekday(today), sun = wd >= 6 && /^ce/.test(m[0]) ? addDays(today, 7 - wd) : lastWeekday(today, 7);
@@ -155,7 +156,7 @@ function dateOf(today, d, month) {
 
 /** De quoi parle un morceau (pour savoir si un jour dit plus tôt vaut encore pour lui). @param {string} n @returns {'poids'|'serie'|'forme'|'seance'|'repas'|'autre'} */
 function kindOf(n) {
-  if (/\b(?:pesee|pese|pesais|balance|poids(?! du corps))\b/.test(n)) return "poids";
+  if (/\b(?:pesee|pese|pesais|balance|poids(?! du corps)|mensurations?|tours? (?:de |d'|des )[a-z]{3,})\b/.test(n)) return "poids";
   if (/\d ?(?:x|×|\*) ?\d/.test(n) || (/\d|\b(?:un|une|deux|trois|quatre|cinq|six|sept|huit|dix|douze|quinze|vingt|trente)\b/.test(n) && /\b(?:series?|reps?|repetitions?|fois|km|kilometres?|metres?|rpe|rir)\b/.test(n))) return "serie";
   if (/\b(?:dormi|sommeil|nuit|insomnies?|fatiguee?s?|creve[a-z]*|epuise[a-z]*|naze|energie|en (?:pleine )?forme|la (?:forme|peche|patate)|mal (?:au|aux|a la|a l'|dans)|douleurs?|gene|courbatures?)\b/.test(n)) return "forme";
   if (/\b(?:seances?|entrainements?|training|muscu|salle|sport|footing|course|couru|velo|natation|nage|marche|yoga)\b/.test(n)) return "seance";
@@ -163,7 +164,7 @@ function kindOf(n) {
   return "autre";
 }
 /** « Hier rien », « repos », « bonjour » : rien à analyser. */
-const EMPTY_SAID = /^\W*(?:(?:et|mais|donc|alors|puis)\s+)*(?:rien(?: du tout| de special| a noter)?|repos|bonjour|bonsoir|salut|coucou|hello|merci)\W*$/;
+const EMPTY_SAID = /^\W*(?:(?:et|mais|donc|alors|puis)\s+)*(?:rien(?: du tout| de special| a noter)?|repos|(?:jour|journee) (?:de )?(?:repos|off)|off|bonjour|bonsoir|salut|coucou|hello|merci)\W*$/;
 const SLEEP_SAID = /\b(?:dormi|sommeil|nuit|insomnies?)\b/;
 
 /**

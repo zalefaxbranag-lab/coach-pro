@@ -13,29 +13,31 @@ import { LIFT } from "./weigh-read.js";
  * - `pas_fait` : un exercice pas fait (« pas fait de gainage ») ;
  * - `kilos` : une différence de poids (« pris 2 kilos »), pas une pesée ; `poids` : un nombre de kilos seul (« 68 kilos »), ou une
  *   pesée sans son chiffre ;
- * - `jeun` : pas mangé ; `coucher` : l'heure du coucher sans celle du lever ; `sieste` ; `mesure` : un tour de taille ;
+ * - `jeun` : pas mangé ; `coucher` : l'heure du coucher sans celle du lever ; `sieste` ; `mesure` : un tour sans son chiffre
+ *   du jour (`tour`), que l'app ne suit pas, dit deux fois, ou sa taille debout (`tape`) ;
  * - `plus_mal` : « j'ai plus mal au genou », qui se lit dans les deux sens (`zone`) ; `mieux` : « mon genou va mieux », encore un peu ou
  *   plus du tout ? (`zone`) ;
  * - `objectif` : un chiffre sous le but de l'habitude (`habit`, `kindOf`) ; `compteur` : des pas ou de l'eau, sans habitude pour les noter ;
+ * - `repos` : « c'était repos », « journée off », « je me suis reposée » ; `echauffement` : « 10 minutes d'échauffement », sans dire sur quoi ;
  * - ce qu'on dit sans le mot qu'il faut (`talkOf`) : `seance_oui` : « j'ai fini », « je suis allée à la salle », est-ce la séance du
  *   jour ? (`due` : il y en a une à faire ce jour-là) ; `repas_quoi` : « j'ai mangé », sans dire quoi ; `trop_dur` : un exercice qui ne passe pas (`exercise`) ; `ressenti` : « c'était
  *   dur », sans séance ; `moral` : « j'ai pas envie », « j'étais nulle » ; `joie` : « trop contente » ; `peur` ; `question` : « c'est quoi un hip thrust ? » ;
  *   `aide` : « je sais pas quoi dire » ;
  * - `combien` : un exercice dit sans son chiffre (« j'ai fait du vélo ») ; il vient des séries refusées (`raw`), pas d'ici.
  * @typedef {'regles'|'seance_non'|'seance_moitie'|'pas_fait'|'kilos'|'poids'|'jeun'|'coucher'|'sieste'|'mesure'|'plus_mal'|'mieux'|'objectif'|'compteur'
- *   |'seance_oui'|'repas_quoi'|'trop_dur'|'ressenti'|'moral'|'joie'|'peur'|'question'|'aide'|'combien'} HintKind
+ *   |'repos'|'echauffement'|'seance_oui'|'repas_quoi'|'trop_dur'|'ressenti'|'moral'|'joie'|'peur'|'question'|'aide'|'combien'} HintKind
  */
 /** @typedef {{ kind: HintKind, start: number, end: number }} Hint */
 /**
  * Ce qu'il faut pour le dire à l'écran. `zone` : la zone de « plus mal », de « va mieux » ; `habit`, `n`, `goal` : l'habitude, ce qui a été dit, son but
  * (en pas ou en litres, `count`) ; `kg` : le nombre de kilos dit seul ; `when` : la séance dite est à venir (« demain » : 1 ; un jour de
  * la semaine : son numéro, 1 à 7, lundi d'abord, avec `week`) ; `rpe` : l'effort dit avec « j'ai fini » (2 à 10).
- * @typedef {{ kind: HintKind, zone?: string, count?: 'pas'|'eau', habit?: string, n?: number, goal?: number, kg?: number, when?: number, week?: true, exercise?: string, due?: true, rpe?: number, raw?: any }} HintSaid
+ * @typedef {{ kind: HintKind, zone?: string, count?: 'pas'|'eau', habit?: string, n?: number, goal?: number, kg?: number, when?: number, week?: true, exercise?: string, due?: true, rpe?: number, tape?: import("./tape-read.js").TapeMiss["tape"], tour?: string, raw?: any }} HintSaid
  */
 /** Ce qui attend une réponse avant d'être noté : le texte n'est pas fini tant qu'elle manque. @param {HintSaid} h */
 export const asksBack = h => h.kind === "plus_mal" || h.kind === "mieux" || (h.kind === "seance_oui" && !!h.due) || (h.kind === "poids" && h.kg !== undefined);
 /** Compris, mais incomplet : une réponse d'un toucher, ou un mot de plus (« j'ai mangé », quoi ?). @param {HintSaid} h */
-export const wantsMore = h => asksBack(h) || h.kind === "combien" || h.kind === "repas_quoi" || h.kind === "coucher" || h.kind === "poids" || h.kind === "kilos";
+export const wantsMore = h => asksBack(h) || h.kind === "combien" || h.kind === "repas_quoi" || h.kind === "coucher" || h.kind === "poids" || h.kind === "kilos" || (h.kind === "mesure" && !h.tape);
 /** Raison portée par ces éléments dans `rejected` : ni compris, ni « pas compris ». */
 export const HINT_WHY = "à savoir";
 
@@ -77,7 +79,8 @@ const HINTS = [
   // Une pesée sans son chiffre.
   ["poids", /\b(?:(?:je )?me suis pesee?s?|(?:j'ai |jai )?fait ma pesee|pesee (?:faite|ok))\b(?: (?:ce matin|au reveil|a jeun|aujourd'hui))?/g],
   ["sieste", new RegExp(String.raw`\b(?:(?:j'ai |jai )?(?:fait |refait |dormi )?(?:une |la |ma )?(?:petite |grosse |longue |bonne |mini )?siestes?)\b(?: (?:(?:de |d'|pendant )?(?:\d{1,3}|une?|${SMALL}|vingt|trente|quarante|quarante-cinq) ?(?:heures?|h|minutes?|min|mn)\b(?: ?\d{2}\b)?))?${DAY}`, "g")],
-  ["mesure", /\b(?:(?:mon |le )?tour (?:de )?(?:ma |mon |la |mes )?(?:taille|hanches?|cuisses?|bras|poitrine|ventre|fesses?|mollets?)|taille|hanches|(?:mensurations?|centimetres? de tour de [a-z]+))(?: ?:)?(?: (?:est|a|de|font|fait|c'est))* ?\d{2,3}(?:\.\d)?(?: ?(?:cm|centimetres?))?\b/g],
+  // Des centimètres sans leur tour, ou ses mensurations sans un chiffre ; un tour nommé est lu avant (tape-read.js).
+  ["mesure", new RegExp(String.raw`\b(?:(?:j'ai |jai )?(?:encore |bien |deja |enfin )?(?:pris |note |fait |refait )?(?:mes |les )?mensurations?|(?:j'ai |jai )?(?:encore |bien |deja )?(?:perdu|pris|gagne|repris) (?:\d{1,2}(?:\.\d)?|une?|${SMALL}|des|quelques|plusieurs) ?(?:cm|centimetres?)(?: (?:de|d'|du|au|aux|a la|en|sur) (?:la |le |les |mon |ma |mes )?[a-z]+)?|(?:\d{1,2}(?:\.\d)?|une?|${SMALL}|quelques) ?(?:cm|centimetres?) (?:de|en) (?:moins|plus))\b`, "g")],
 ];
 
 /** Pourquoi la séance n'a pas été faite : la suite de la même phrase, rien de plus à comprendre. */
@@ -129,6 +132,10 @@ const EASY = "faciles?|tranquilles?|easy|fingers|cool|leger|legere";
 /** Le ressenti d'une séance, dit juste après elle ou tout seul : « c'était trop dur », « super facile », « j'ai galéré ». */
 const FELT = new RegExp(String.raw`^(?:(?:et|mais|puis|bon|mince|ouf) )*(?:(?:c'etait|c'est|ca a ete|c'etais|elle etait|j'ai trouve (?:ca|la seance)|je l'ai trouvee?) )?((?:pas )?${VERY})(${HARD}|${EASY}|correcte?|nickel|a fond|au max)$`);
 const STRUGGLED = /^(?:(?:et|mais) )?(?:j'ai |jai )(?:(?:bien|trop|grave|vraiment|un peu) )?(?:galere|souffert|morfle|lutte|bave|creve|failli mourir)$/;
+/** « Effort 8/10 », « difficulté : 7 sur 10 » : le même, en chiffres. */
+const NOTED = /^(?:(?:et|mais|donc) )?(?:(?:mon|la|l'|une?|niveau|note|d'|de) ?)*(?:effort|difficulte|intensite|ressenti|rpe) ?(?:(?:etait|est|a|de|environ|:|c'etait|note|du) ?)*(\d{1,2}) ?(?:\/|sur| ) ?10$/;
+/** « Ma séance, 8/10 » : elle, ou son effort ? À préciser. */
+const GRADED = /^(?:(?:et|mais|donc) )?(?:(?:ma|la|une?|mon|l'|note|de|pour|je mets|je dirais) ?)*(?:seance|entrainement|sport) ?(?:(?:etait|est|a|de|environ|:|c'etait|c'est|note|notee|un|une|du) ?)*\d{1,2} ?(?:\/|sur| ) ?10$/;
 /**
  * L'effort (2 à 10, l'échelle en mots du moteur) dit par ces mots : « dur », « super dur » 8, « trop dur » 10, « facile » 4. null : ce n'est pas un
  * ressenti. @param {string} t normalisé, un seul morceau @returns {number|null}
@@ -136,6 +143,8 @@ const STRUGGLED = /^(?:(?:et|mais) )?(?:j'ai |jai )(?:(?:bien|trop|grave|vraimen
 export function feltEffort(t) {
   const w = t.trim().replace(/\s+/g, " ");
   if (STRUGGLED.test(w)) return 8;
+  const n = NOTED.exec(w);
+  if (n) return Number(n[1]) >= 1 && Number(n[1]) <= 10 ? Number(n[1]) : null;
   const m = FELT.exec(w);
   if (!m) return null;
   const no = /^pas /.test(m[1]);
@@ -152,6 +161,10 @@ const TALK = [
   ["seance_non", new RegExp(String.raw`^${FILL}(?:(?:j'ai |jai |je n'ai )?(?:rien|pas) (?:fait|fichu|foutu)(?: du tout| de (?:special|particulier|la journee|ma journee))?|rien(?: du tout| de (?:special|particulier|neuf|nouveau))?)${TODAY}$`)],
   // Pas toute la séance : « j'ai fait que 2 exercices », « 3 exercices sur 5 », « j'ai pas tout fait », « je me suis arrêtée avant la fin ».
   ["seance_moitie", new RegExp(String.raw`^${FILL}(?:(?:j'ai |jai |je n'ai )?(?:fait |fini )?(?:que |juste |seulement |uniquement )?(?:\d{1,2}|une?|deux|trois|quatre|cinq) (?:exercices?|exos?)(?: (?:sur|\/|et demi)(?: \d{1,2})?)?(?: (?:seulement|c'est tout))?|(?:j'ai |jai |je n'ai )?(?:fait |fini )?(?:que )?(?:la moitie|une partie|le debut)(?: seulement)?|(?:j'ai |jai |je n'ai )?pas (?:encore )?(?:pu )?(?:tout )?(?:fait|fini|faire|finir|termine|terminer)(?: tout| jusqu'au bout)?|(?:je me suis arretee?|j'ai arrete|j'ai du (?:m'arreter|arreter))(?: (?:avant la fin|au milieu|en route|en cours(?: de route)?|a la moitie|plus tot|la))?)${TODAY}$`)],
+  // « Jour de repos », « c'était repos aujourd'hui », « je me suis reposée » : rien à noter, et c'est très bien.
+  ["repos", new RegExp(String.raw`^${FILL}(?:(?:aujourd'hui|hier|ce matin|ce soir|du coup|donc|c'etait|c'est|je suis|j'etais|(?:j'ai |jai |on a )(?:pris|fait|eu|decide de prendre)) (?:(?:au|en|a|de) )?)*(?:(?:mon|un|une|le|la|ma|petite?|vraie?|grosse?|encore) )*(?:(?:jours?|journees?|soiree) (?:de )?(?:repos|off|recup(?:eration)?)|repos|off)(?: (?:complete?|totale?|acti(?:f|ve)|force|forcee|oblige|obligatoire|bien meritee?|meritee?|prevue?))*${TODAY}$|^${FILL}(?:je me (?:suis |repose)(?:(?:bien|enfin|vraiment|juste) )*(?:reposee?s?)?|j'en ai profite pour me reposer|(?:je (?:devais|dois|vais|voulais|prefere)|(?:(?:le|la|mon|ma) )?[a-z-]{2,20} (?:m'a|m'ont) dit (?:de|qu'il fallait|que je devais)) (?:bien )?(?:me reposer|prendre du repos|prendre un jour de repos))${TODAY}$`)],
+  // « Échauffement 10 minutes », « bien échauffée » : ça compte, sans se noter à part.
+  ["echauffement", new RegExp(String.raw`^${FILL}(?:(?:j'ai |jai |on a )?(?:(?:bien|deja) )?(?:fait |commence par |debute par |commence avec )?(?:\d{1,2} ?(?:min|minutes?|mn) (?:d'|de |pour l'))?(?:(?:mon|un|une|l'|de l'|petit|bon|bel|long|vrai|rapide) ?)*echauffements?|(?:je me suis |je suis |j'etais )?(?:(?:bien|deja) )?echauffee?s?)(?: (?:fait|faits|ok|complet|rapide|tranquille))?(?: (?:de |d'|pendant )?\d{1,2} ?(?:min|minutes?|mn))?${TODAY}$`)],
   ["repas_quoi", new RegExp(String.raw`^${FILL}(?:j'ai |jai )?(?:(?:deja|encore|aussi) )*(?:mangee?|craque|grignote|dine|dejeune|petit[- ]dejeune|goute|fait un (?:ecart|craquage|cheat meal|exces)|fait des exces)(?: (?:au (?:resto|restaurant|bureau|travail|boulot)|chez [a-z' -]{2,25}|a la (?:maison|cantine)|dehors))?${TODAY}$`)],
   ["coucher", new RegExp(String.raw`^${FILL}(?:j'ai |jai )?dormi${TODAY}$`)],
   ["peur", new RegExp(String.raw`^${FILL}(?:j'ai |jai |c'est )?(?:(?:toujours|encore|un peu|juste) )*${VERY}(?:peur|la trouille|la frousse|flippee?|angoissee?|flippant|stressant|je flippe|je suis (?:angoissee?|terrorisee?|paniquee?|flippee?)|je panique|j'angoisse)(?: (?:de|d'|du|des|a l'idee|que|avant|pour) ?[a-z' -]{2,60})?$`)],
@@ -172,5 +185,5 @@ export function talkOf(t) {
   if (!w || w.length > 220) return null;
   if (ASKS.test(w)) return "question";
   for (const [kind, re] of TALK) if (re.test(w)) return kind === "peur" && DEEPER.test(w) ? "question" : kind;
-  return feltEffort(w) !== null ? "ressenti" : null;
+  return feltEffort(w) !== null || GRADED.test(w) ? "ressenti" : null;
 }

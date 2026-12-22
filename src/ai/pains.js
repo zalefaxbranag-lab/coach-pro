@@ -70,10 +70,12 @@ const HURT_ZONE = String.raw`(?:(?:je )?me suis (?:encore |bien |un peu |legerem
 const ZONE_HURTS = String.raw`(?:(?:mon|ma|mes|le|la|les|l')\s?)?${BOTH}(${ZONE})\b${SIDE}(?: qui)?(?: (?:me |m')?(?:fait|fais|font|faisait|faisaient|fesait)((?: [a-z]+){0,4}) mal\b| (?:est |sont |etait |etaient )?((?:tres |un peu |trop |tout |toute |encore |toujours |assez |vraiment |pas |(?:encore |beaucoup |bien |de plus en )?plus )?)(?:douloureux|douloureuses?|bloquee?s?|coincee?s?|gonflee?s?|enflee?s?)\b| (?:me |m')(?:lance|lancent|tire|tirent|tiraille|tiraillent|brule|brulent|gene|genent)\b| (?:qui )?(?:craque|craquent|coince|coincent|lance|tiraille|gonfle|enfle)\b| (?:ne |n')?(?:va|vont) (?:toujours |vraiment |encore )?pas (?:tres |trop |vraiment |du tout )?(?:bien|mieux|fort|top)\b| ?\|? ?ca va (?:toujours |vraiment )?pas(?: (?:tres |trop |vraiment |du tout )?(?:bien|mieux|fort|top))?\b)`;
 /** La zone et sa note, en début de phrase : « genou 9 sur 10 ». Pas « mollets 3/10 » (trois séries de 10 ?). */
 const ZONE_SCORE = String.raw`(?:(?:mon|ma|le|la|l'|au|a la|a l')\s?)?(genou|rotule|bas du dos|haut du dos|lombaires|dos|epaule|coude|poignet|hanche|cheville|talon|pied|nuque|cou|tete)\b${SIDE}(?: ?:)?(?: a)? (?=${SCORE})`;
+/** La note d'abord : « 4/10 au genou », « 6 sur 10 à l'épaule droite » (jamais « 3 x 8/10 aux mollets »). */
+const SCORE_ZONE = String.raw`${SCORE} (?:de (?:douleur|gene|mal) )?(?:au|a la|a l'|aux|dans le|dans la)\s?${BOTH}(genoux?|rotule|bas du dos|haut du dos|lombaires|dos|epaules?|coudes?|poignets?|hanches?|chevilles?|talons?|pieds?|nuque|cou|tete)\b`;
 /** Début de phrase : rien que des petits mots avant la zone. */
 const LEAD = /^[\s'-]*(?:(?:et|puis|aussi|j'ai|jai|encore|toujours|un peu|alors|mais|sinon|donc|apres)\s+)*$/;
 
-const HEADS = new RegExp(String.raw`\b(?:${PAIN_THEN_ZONE}|${HURT_ZONE}|${ZONE_HURTS}|${ZONE_SCORE})`, "g");
+const HEADS = new RegExp(String.raw`\b(?:${PAIN_THEN_ZONE}|${HURT_ZONE}|${ZONE_HURTS}|${ZONE_SCORE}|${SCORE_ZONE})`, "g");
 /** La note juste après la zone : « 7/10 », « (7/10) », « : 7 sur 10 », « à 7/10 ». */
 const OWN = new RegExp(String.raw`^(?: ?[(:]| a| environ)? ?${SCORE}\)?`);
 /** La note un peu plus loin (« en descendant les escaliers 6/10 »), ou juste après une virgule. */
@@ -109,7 +111,7 @@ export function readPains(s) {
   /** @type {RegExpExecArray|null} */
   let m;
   while ((m = HEADS.exec(s)) !== null) {
-    const [, early, z1, z2, z3, between, how, z4] = m;
+    const [, first, z1, z2, z3, between, how, z4, , lone, z5] = m, early = first ?? lone;
     const direct = !!z4, lead = s.slice(Math.max(0, m.index - 24), m.index);
     // « Plus mal » se lit dans les deux sens : davantage (« encore plus mal », « plus mal qu'hier », « plus mal au genou 7/10 »)
     // ou plus du tout (« je n'ai plus mal »). Sans rien pour trancher, la douleur n'est pas notée, et l'aperçu dit « pas compris ».
@@ -120,7 +122,7 @@ export function readPains(s) {
     // Ses mots partent avec la douleur : « de plus en plus mal au dos ».
     const start = worse && !z3 ? m.index - (before.length - worse.index) : m.index;
     if (direct && !LEAD.test(s.slice(s.lastIndexOf("|", start) + 1, start))) continue;
-    const zone = zoneOf(z1 || z2 || z3 || z4);
+    const zone = zoneOf(z1 || z2 || z3 || z4 || z5);
     if (!zone) continue;
     let pos = m.index + m[0].length;
     const side = new RegExp(`^${SIDE}`).exec(s.slice(pos));

@@ -16,6 +16,7 @@ import { alertsOf } from "./alerts.js";
 import { coachDays } from "./shared.js";
 import { habitsOf } from "./habits.js";
 import { soundWeighIns } from "./weight.js";
+import { hasMeasure, measuresIn } from "./measures.js";
 import { mealNums } from "../domain/plausible.js";
 
 // Le poids (pesées, tendance, perte trop rapide) vit dans weight.js ; mêmes noms qu'avant ici.
@@ -37,7 +38,7 @@ export { weighIns, rapidLoss } from "./weight.js";
  *   readinessAvg?:number, formHalf?:import("../lib/types.js").FormHalf, readinessDays:number,
  *   pains:{zone:string, score:number, date:string, note?:string, seuil?:number}[], loggedDays:number, mealsDays:number, kcalAvg?:number,
  *   proteinAvg?:number, rpeAvg?:number, habits?:{ habit:string, days:number }[], lastActivityAt:number|null, freeSets:number,
- *   deload?:boolean, prevDeload?:boolean }} Metrics
+ *   deload?:boolean, prevDeload?:boolean, measures?:import("../lib/types.js").CheckinMetrics["measures"] }} Metrics
  * done, sessions : séances qui comptent (`countsForAgenda`) : terminées, ou arrêtées en route avec au moins une série
  * notée (VE-13). Un seul compte partout : l'agenda, l'élève, la file, la fiche et le bilan. Une séance arrêtée à 14 séries
  * sur 17 a été faite : dire « 0 sur 3 » à qui s'est entraîné trois fois est faux, et décourage. abandoned : combien, parmi
@@ -85,7 +86,7 @@ const isFree = e => !!e && typeof e === "object" && typeof e.id === "string" && 
 /** Une journée porte-t-elle une saisie de l'élève ? @param {Day|undefined} d */
 export function dayHasEntry(d) {
   if (!d) return false;
-  if (d.readiness || d.weight || d.sick || d.cycle || (Array.isArray(d.meals) && d.meals.length) || (d.habits && Object.keys(d.habits).length)) return true;
+  if (d.readiness || (d.weight && d.weight.by !== "coach") || hasMeasure(d, true) || d.sick || d.cycle || (Array.isArray(d.meals) && d.meals.length) || (d.habits && Object.keys(d.habits).length)) return true;
   if (freeOf(d).some(e => e.by !== "coach") || alertsOf(d).length) return true;
   return logsOf(d).some(l => l.by !== "coach" && (setsOf(l).length > 0 || l.status === "faite"));
 }
@@ -96,7 +97,9 @@ export function lastEntryAt(d) {
   const up = (/** @type {unknown} */ v) => { if (isNum(v) && v > t) t = v; };
   up(d.backAt); // ce jour-là, un jour passé a été noté ou corrigé (engine/hier.js)
   if (d.readiness) up(d.readiness.at);
-  if (d.weight) up(d.weight.at);
+  // Une pesée, un tour pris par le coach : ce n'est pas l'élève qui a ouvert l'app.
+  if (d.weight && d.weight.by !== "coach") up(d.weight.at);
+  for (const m of Object.values(d.measures || {})) if (m && m.by !== "coach") up(m.at);
   for (const m of Array.isArray(d.meals) ? d.meals : []) up(m && m.at);
   for (const e of freeOf(d)) if (e.by !== "coach") up(e.at);
   for (const a of alertsOf(d)) up(a.at); // un signe grave signalé : l'élève a donné signe de vie (VE-01)
@@ -378,6 +381,8 @@ export function metrics(client, days, from, to, opts = {}) {
     if (isNum(sl)) m.weightSlope = sl;
     else if (isNum(avg) && isNum(prevAvg)) m.weightSlope = roundTo(avg - prevAvg, 2);
     if (inRange.length) m.weightLast = inRange[inRange.length - 1].kg;
+    const taped = measuresIn(D, from, to);
+    if (taped.length) m.measures = taped;
   }
   if (showForm) {
     const f = mean(forms), s = mean(sleeps), e = mean(energies);

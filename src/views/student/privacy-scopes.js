@@ -14,7 +14,7 @@ import { NB } from "./settings-words.js";
  *   locked?: boolean }} Scope
  */
 
-/** Les périmètres, dans l'ordre d'affichage. `noun` sert aux reçus (« Léa ne voit plus ton poids »). @type {Scope[]} */
+/** Les périmètres, dans l'ordre d'affichage. `noun` sert aux reçus (« Léa voit maintenant ta forme du jour »). @type {Scope[]} */
 export const SCOPES = [
   { id: "seances", icon: "dumbbell", title: "Séances", short: "séances", noun: "tes séances", locked: true,
     what: "Séances faites, séries, charges et ressenti.",
@@ -26,8 +26,8 @@ export const SCOPES = [
   { id: "forme", icon: "battery-medium", title: "Forme du jour", short: "forme", noun: "ta forme du jour",
     what: "Sommeil, énergie et douleurs.",
     why: "Pour adapter ta séance les jours où ça ne va pas." },
-  { id: "corps", icon: "scale", title: "Corps", short: "poids", noun: "ton poids",
-    what: "Ton poids et sa moyenne sur 7 jours.",
+  { id: "corps", icon: "scale", title: "Corps", short: "poids", noun: "ton poids et tes mensurations",
+    what: "Ton poids, sa moyenne sur 7 jours, et tes mensurations si tu en notes.",
     why: "Pour suivre ta progression vers ton objectif." },
   { id: "nutrition", icon: "utensils", title: "Nutrition", short: "repas", noun: "tes repas",
     what: "Tes repas, calories et protéines.",
@@ -57,7 +57,9 @@ export const scopeOf = (id, habits = false) => {
   return habits && id === "nutrition" ? { ...s, ...WITH_HABITS } : s;
 };
 /** @param {Scope} s @param {boolean} habits @returns {string[]} */
-const shorts = (s, habits) => (habits && s.id === "nutrition" ? [s.short, "habitudes"] : [s.short]);
+const shorts = (s, habits) => (s.id === "corps" ? [s.short, "mensurations"] : habits && s.id === "nutrition" ? [s.short, "habitudes"] : [s.short]);
+/** Un domaine à deux noms, quand le partage s'arrête : « ton poids ni tes mensurations », « de ton poids et de tes mensurations ». @param {ScopeId} id @param {boolean} habits @returns {[string, string]} */
+const pair = (id, habits) => (id === "corps" ? ["ton poids", "tes mensurations"] : habits && id === "nutrition" ? ["tes repas", "tes habitudes"] : [scopeOf(id).noun, ""]);
 
 /** Les quatre périmètres réglables par un interrupteur. @type {ToggleScope[]} */
 export const TOGGLE_SCOPES = ["forme", "corps", "nutrition", "photos"];
@@ -74,7 +76,7 @@ export function isShared(consent, id, cycleOn = true) {
 }
 
 /**
- * Résumé court de ce qui est partagé : « Séances, questionnaire santé, forme et poids ».
+ * Résumé court de ce qui est partagé : « Séances, questionnaire santé, forme, poids et mensurations ».
  * @param {Partial<Consent>|null|undefined} consent @param {boolean} [cycleOn] @param {boolean} [habits] l'élève a des habitudes à cocher
  */
 export function sharedSummary(consent, cycleOn = false, habits = false) {
@@ -106,19 +108,19 @@ export function consentPreset(level) {
 export const laterAsk = coach => `${coach} te proposera peut-être de partager ton poids plus tard. Tu décides.`;
 
 /**
- * Texte du reçu après un changement : « Léa ne voit plus ton poids. ». Sur le téléphone d'un élève invité (`unreached`,
+ * Texte du reçu après un changement : « Léa ne voit plus ton poids ni tes mensurations. ». Sur le téléphone d'un élève invité (`unreached`,
  * EQ-15), rien ne part : le reçu dit le choix de l'élève, jamais « Léa voit maintenant ».
  * @param {ScopeId} id @param {boolean|'rien'|'phase'} value @param {string} coach @param {boolean} [unreached] @param {boolean} [habits]
  */
 export function consentReceipt(id, value, coach, unreached = false, habits = false) {
-  const on = id === "cycle" ? value === "phase" : !!value;
+  const on = id === "cycle" ? value === "phase" : !!value, [one, two] = pair(id, habits);
   if (unreached) {
-    const what = id === "cycle" ? (on ? "la phase de ton cycle" : "ton cycle") : habits && id === "nutrition" ? "tes repas et de tes habitudes" : scopeOf(id).noun;
+    const what = id === "cycle" ? (on ? "la phase de ton cycle" : "ton cycle") : `${one}${two && ` et de ${two}`}`;
     return on ? `Partage de ${what} accepté. Démo${NB}: ${coach} ne reçoit rien de ce téléphone.` : `Partage de ${what} retiré.`;
   }
   if (id === "cycle") return on ? `${coach} voit la phase de ton cycle, jamais les dates.` : `${coach} ne voit plus rien de ton cycle.`;
   const s = scopeOf(id, habits);
-  return on ? `${coach} voit maintenant ${s.noun}.` : `${coach} ne voit plus ${habits && id === "nutrition" ? "tes repas ni tes habitudes" : s.noun}.`;
+  return on ? `${coach} voit maintenant ${s.noun}.` : `${coach} ne voit plus ${one}${two && ` ni ${two}`}.`;
 }
 
 /**

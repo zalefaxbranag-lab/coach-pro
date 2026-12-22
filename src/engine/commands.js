@@ -59,7 +59,7 @@ import { shownName } from "./names.js";
 import { AWAY_MAX, unnotedId } from "./presence.js";
 import { closedState, followById, reopenedState } from "./follow.js";
 import { MEAL_MAX } from "../domain/plausible.js";
-import { SHARE_SCOPES, shareScope, coachSees, privateCount, privateHabits, swapSpares } from "./shared.js";
+import { SHARE_SCOPES, shareScope, coachSees, privateCount, privateHabits, privateMeasures, swapSpares } from "./shared.js";
 import { newThresholds } from "./seuil.js";
 import { noteSaid, pregnancyCare, careHushed, careSince, talkCovered, talkNotedText } from "./care.js";
 import { signOf } from "../ai/health-read.js";
@@ -1473,7 +1473,7 @@ export const setConsent = cmd((w, a, now) => {
   }
   if (!SHARE_SCOPES.includes(a.scope) || typeof a.value !== "boolean") return w;
   const same = !!c.consent && /** @type {any} */ (c.consent)[a.scope] === a.value;
-  const days = daysOf(w, c.id), hidden = a.value ? privateCount(c, days, a.scope, now) + (a.scope === "nutrition" ? privateHabits(c, days, now) : 0) : 0;
+  const days = daysOf(w, c.id), hidden = a.value ? privateCount(c, days, a.scope, now) + (a.scope === "nutrition" ? privateHabits(c, days, now) : a.scope === "corps" ? privateMeasures(c, days, now) : 0) : 0;
   // Déjà partagé : seulement pour montrer aussi une période restée privée.
   if (same && !(hidden && a.past === "tout")) return w;
   return pruneProposals(setClient(w, c.id, x => ({ ...x, consent: shareScope(x.consent, a.scope, a.value, now, { past: a.past, hidden }) })), now, c.id);

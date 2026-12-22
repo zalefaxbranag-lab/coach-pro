@@ -17,7 +17,7 @@ import { seanceNom } from "./words.js";
 import { studentAway } from "./reach.js";
 import { arr } from "./ops.js";
 import { moveOptions } from "./commands.js";
-import { DAYS, MONTHS, MO, WD, plain, asksDay, offersOne, saysYes } from "./asks-day.js";
+import { DAYS, MONTHS, MO, WD, plainAsk, asksDay, offersOne, saysYes } from "./asks-day.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -194,7 +194,7 @@ export function readMove(msgs) {
   let cited = [];
   let fresh = false;
   for (const { text, day, at: when = 0, before = false, answer = false, meets = false, picks = "" } of msgs) {
-    const t = plain(text), list = mentionsOf(t, day);
+    const t = plainAsk(text), list = mentionsOf(t, day);
     if (picks) {
       r = { from: [], cited: [], ...r, to: [picks], loose: [], sent: day, at: when, cant: false, keep: false };
       fresh = !before;
@@ -445,9 +445,9 @@ const SICK = new RegExp("\\b(?:suis|sens|tombe|reste) (?!(?:pas|plus|jamais|moin
   + "|\\b(?:j'ai|avec) (?:(?:de la|la|une|le|un|un peu de|encore|toujours|chope|attrape|bien|beaucoup de|gros|grosse|\\d\\d(?:[.,]\\d)?(?: de)?) )*(?:fievre|grippe|gastro\\w*|angine|covid|bronchite|creve|rhume|sinusite|otite)\\b"
   + "|^(?:(?:salut|coucou|bonjour|bonsoir|hello|coach|desolee?)[ ,!.]*)*(?:encore |toujours |bien )?malade\\b|\\bj'ai vomi\\b");
 /** L'élève dit-il qu'il est malade, dans un de ses messages en attente ? @param {string[]} texts */
-export const isSick = texts => texts.some(x => SICK.test(plain(x)));
+export const isSick = texts => texts.some(x => SICK.test(plainAsk(x)));
 /** La salle est fermée : « l'alternative prévue dans ta séance » ne répond à rien. @param {string[]} texts */
-export const gymShut = texts => texts.some(x => { const t = plain(x); return SHUT.test(t) && !ELSEWHERE.test(t); });
+export const gymShut = texts => texts.some(x => { const t = plainAsk(x); return SHUT.test(t) && !ELSEWHERE.test(t); });
 /** Malade : du repos, et un jour à choisir quand ça va mieux. Jamais un remède, ni un jour à fixer tout de suite. @param {string} first @returns {[string, string]} */
 export const sickReplies = first => [
   `Repose-toi bien, ${first} : ta séance peut attendre. Si ça dure, parles-en à un professionnel de santé. Dis-moi quand ça va mieux, et on choisit le bon jour ensemble.`,
@@ -487,6 +487,6 @@ export function moveFact(a) {
 export function writtenOn(world, card, now) {
   const c = card && clientOf(world, card.clientId);
   if (!c) return null;
-  const today = todayOf(c, now), old = messagesOf(world, c, card.ref, now).filter(m => m.day < today && /\b(?:apres-?demain|demain|ce (?:soir|matin|midi)|aujourd'?hui|hier|cet apr)/.test(plain(m.text)));
+  const today = todayOf(c, now), old = messagesOf(world, c, card.ref, now).filter(m => m.day < today && /\b(?:apres-?demain|demain|ce (?:soir|matin|midi)|aujourd'?hui|hier|cet apr)/.test(plainAsk(m.text)));
   return old.length ? old[old.length - 1].day : null;
 }
