@@ -9,7 +9,7 @@ import { kg as fmtKg, num, parseNum, plural } from "../../lib/format.js";
 import { fmtDist, fmtSec } from "../../domain/program.js";
 import { getExercise, isPerHand } from "../../domain/exercises.js";
 import { Check, IconButton, Stepper } from "../../ui/components.js";
-import { useReveal } from "../../ui/reveal.js";
+import { skipSecondTap, useReveal } from "../../ui/reveal.js";
 import { oddValues } from "../student/session-plan.js";
 import { deEx, effortWordLow } from "../../engine/index.js";
 import { useHold } from "./queue-data.js";
@@ -156,7 +156,8 @@ export function SetRows({ items, rows, onRow, open, onOpen, disabled = false, on
   // Lignes réglées série par série, à la demande (elles le sont d'office quand les séries diffèrent).
   const [apart, setApart] = useState(/** @type {string[]} */ ([]));
   const aside = `Pas prévu ${today ? "aujourd'hui" : "ce jour-là"}`;
-  // Un exercice vient de changer sous le doigt : le second toucher ne le rechange pas (une ligne qui s'ouvre : `useReveal`).
+  // Un exercice vient de changer sous le doigt : le second toucher ne le rechange pas (une ligne qui s'ouvre : `useReveal` ; « OK » a
+  // pris la place d'« Ajuster » : le second toucher ne la referme pas, `skipSecondTap`).
   const hold = useHold(items.map(it => it.exerciseId || "").join("|"), { atMount: false }), shown = useReveal(open);
   return html`<ul class="ca-log-list" onClickCapture=${hold.swallow}>
     ${items.map(it => {
@@ -184,7 +185,7 @@ export function SetRows({ items, rows, onRow, open, onOpen, disabled = false, on
           <${Check} checked=${r.on} onChange=${(/** @type {boolean} */ v) => { if (!disabled) onRow(it.itemId, { ...r, on: v }); }} label=${`${it.name} : fait`} />
           <span class="grow stack" style="--gap:1px;min-width:0"><span class="small strong wrap-any">${it.name}</span><span class="xs sub tnum">${r.on ? did : it.planned === false ? aside : "Pas fait"}</span></span>
           ${r.on && html`<button type="button" class="btn ghost ca-tap" disabled=${disabled} aria-expanded=${String(isOpen)} aria-label=${`${isOpen ? "Fermer" : "Ajuster"} ${it.name}`}
-            onClick=${() => { haptic("tick"); onOpen(isOpen ? null : it.itemId); }}>${isOpen ? "OK" : "Ajuster"}</button>`}
+            onClick=${() => { haptic("tick"); if (!isOpen) skipSecondTap(); onOpen(isOpen ? null : it.itemId); }}>${isOpen ? "OK" : "Ajuster"}</button>`}
         </div>
         ${isOpen && !each && html`<div class="ca-log-edit">
           <label class="ca-log-f"><span class="xs muted">Séries</span><${Stepper} value=${r.sets.length} min=${1} max=${MAX_SETS} step=${1} decimals=${0} label=${`${it.name} : séries`} onChange=${(/** @type {number} */ v) => count(Math.round(v))} /></label>

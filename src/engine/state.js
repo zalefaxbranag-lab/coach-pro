@@ -30,6 +30,7 @@ import { painsOf, painSentence } from "./pains.js";
 import { alertsToSee, alertCovers, healthOf, lossOf, clearanceOf, latePaymentsOf, owedTogether, spentForfaitOf } from "./subjects.js";
 import { unnotedOpen, withoutUnsaid } from "./presence.js";
 import { unsaidSaid } from "./week-said.js";
+import { answersDay } from "./asks-day.js";
 
 export { lastActivityAt, answersStudent } from "./silence.js";
 
@@ -227,13 +228,16 @@ const aboutHealth = m => !!m.ref && m.ref.type === "alerte";
  * vaut réponse (`answersStudent` : ni envoi groupé, ni réponse de bilan), texte, note vocale ou photo, sans les simples
  * « merci », ni ceux que porte une alerte encore active (`covered`, carte Sécurité). Une réponse partie d'une carte
  * Sécurité parle de la douleur : elle ne ferme que les messages de santé, « Je peux décaler vendredi ? » attend toujours.
+ * « Ok samedi », quand le coach vient de demander un jour, est une réponse, pas un simple « ok » (asks-day.js, V5C-11).
  * @param {import("../lib/types.js").Message[]} list ses messages @param {number} now @param {{ has: (id: string) => boolean }} covered
  */
 export function openMessages(list, now, covered) {
   let any = 0, health = 0;
   for (const m of list) if (answersStudent(m) && m.at <= now) { if (aboutHealth(m)) health = Math.max(health, m.at); else any = Math.max(any, m.at); }
+  /** Le coach venait de demander ce jour. @param {import("../lib/types.js").Message} m */
+  const answers = m => { let q = null; for (const x of list) if (answersStudent(x) && x.at < m.at && (!q || x.at > q.at)) q = x; return !!q && answersDay(q.text, m.text); };
   return list.filter(m => m.from === "eleve" && m.at <= now && m.at > (aboutHealth(m) ? Math.max(any, health) : any) && ["texte", "vocal", "photo"].includes(m.kind)
-    && !(m.kind === "texte" && isAck(m.text)) && !covered.has(m.id)).sort((a, b) => a.at - b.at);
+    && !(m.kind === "texte" && isAck(m.text) && !answers(m)) && !covered.has(m.id)).sort((a, b) => a.at - b.at);
 }
 
 /**

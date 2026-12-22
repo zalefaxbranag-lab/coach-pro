@@ -17,30 +17,28 @@ import { seanceNom } from "./words.js";
 import { studentAway } from "./reach.js";
 import { arr } from "./ops.js";
 import { moveOptions } from "./commands.js";
+import { answersStudent } from "./silence.js";
+import { DAYS, MONTHS, MO, WD, plain, asksDay, offersOne, saysYes } from "./asks-day.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("./agenda.js").AgendaDay} AgendaDay */
-/** @typedef {{ i: number, end: number, target: string, origins: string[], prep: 'de'|'a'|'pour'|'' }} Mention
+/** @typedef {{ i: number, end: number, target: string, origins: string[], prep: 'de'|'a'|'pour'|'', part: string, next: string, no: boolean }} Mention
  *   Un jour cité : `target` s'il est le jour demandé (NEXT : « le lendemain ») ; `origins` s'il est celui de la séance à déplacer
- *   (le plus proche d'abord) ; `prep` : le petit mot juste avant (« de vendredi », « à dimanche ») */
-/** @typedef {{ to: string[], from: string[][], loose: Mention[], cited: string[], sent: string, at: number, cant: boolean }} MoveRead
+ *   (le plus proche d'abord) ; `prep` : le petit mot juste avant (« de vendredi », « à dimanche ») ; `part`, `next` : ce qui le précède
+ *   dans son bout de phrase, et ce qui le suit ; `no` : ce jour-là ne va pas (« je peux pas la faire demain ») */
+/** @typedef {{ to: string[], from: string[][], loose: Mention[], cited: string[], sent: string, at: number, cant: boolean, keep?: boolean, hour?: boolean, swap?: boolean }} MoveRead
  *   `to` : jours demandés ; `from` : jours « de la séance » ; `loose` : « je décale dimanche » (l'un ou l'autre, l'agenda tranche) ;
- *   `cited` : autres jours cités (« samedi je suis à un mariage ») ; `sent`, `at` : jour et heure du message qui demande ;
- *   `cant` : il dit seulement qu'il ne peut pas (« pas dispo samedi »), sans parler de déplacer */
+ *   `cited` : autres jours cités, ceux qui ne vont pas d'abord (« samedi je suis à un mariage ») ; `sent`, `at` : jour et heure du message
+ *   qui demande ; `cant` : il dit seulement qu'il ne peut pas (« pas dispo samedi »), sans parler de déplacer ; `keep` : finalement, rien
+ *   ne bouge ; `hour` : une heure à changer (« à 18 h plutôt ») ; `swap` : deux séances à échanger */
 /**
- * @typedef {{ state: 'done'|'can'|'there'|'taken'|'late'|'past'|'made'|'free'|'clear'|'ask', from: string|null, to: string|null, name: string,
+ * @typedef {{ state: 'done'|'can'|'there'|'taken'|'late'|'past'|'made'|'free'|'clear'|'ask'|'hour'|'swap', from: string|null, to: string|null, name: string,
  *   inPerson: boolean, self: boolean, today: string, cited: string|null, days: string[], by?: 'eleve'|'coach', other?: string }} MoveAsk
  *   `from` : jour de la séance à déplacer ; `to` : jour demandé ; `self` : l'élève peut la déplacer dans son app ; `other` : la séance
  *   déjà prévue ce jour-là ; `days` : jours libres à proposer ; `cited` : le seul autre jour cité, à venir (« samedi, je suis à un mariage »)
  */
 
-/** Sans accents, en minuscules, apostrophes droites, espaces simples. @param {unknown} s */
-const plain = s => String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\u2019\u02bc]/g, "'").replace(/\s+/g, " ");
-
-const DAYS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
-const MONTHS = ["janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre"];
-const WD = DAYS.join("|"), MO = MONTHS.join("|");
 const FEW = /** @type {Record<string, number>} */ ({ un: 1, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6 });
 /** « Le lendemain » : le jour d'après celui de la séance, connu seulement avec l'agenda. */
 const NEXT = "+1";
@@ -55,26 +53,66 @@ const DAY = new RegExp("\\b(?:(?<after>apres[- ]?demain)|(?<tomorrow>demain)|(?<
 
 /** « Je décale », « on peut la déplacer ? », « changer de jour ». Pas « je pars en déplacement », ni « je me déplace ». */
 const MOVE = /\b(?:decal\w*|(?<!\bm[e'] ?)deplac(?!ement)\w*|repouss\w*|report(?:e|er|es|ons|ez|ee|erai|erais|erait|ait)?\b|avanc(?:e|er|ons|ee|erai|erais|erait) (?:la|ma|cette|notre|a|au)\b|chang\w* (?:de |le |mon |ma |notre |la |seance )*jour\b|interverti\w*)/;
-/** « Je ne décale pas », « pas besoin de décaler », « je garde ma séance » : finalement, rien à déplacer. */
-const KEEP = /\b(?:decal|deplac|repouss|report)\w* (?:pas|plus|rien)\b|\b(?:besoin|inutile|peine) (?:de )?(?:la |ma seance )?(?:decal|deplac|repouss|report)\w*|\b(?:je|on) la garde\b|\bgarde (?:ma|la|cette|notre) seance\b|\bfinalement,? (?:c'est bon|ca va|c'est ok|je peux(?! pas)|je viens)\b/;
+/** « Je peux repousser le paiement à lundi ? », « on décale l'appel » : autre chose qu'une séance. */
+const OTHER = /\b(?:decal|deplac|repouss|report|avanc)\w* (?:\w+ ){0,2}(?:l')?(?:paiement|virement|echeance|facture|reglement|cheque|prelevement|mensualite|abonnement|repas|dejeuner|diner|collation|bilan|pesee|appel|visio)s?\b/;
 /** Un jour, tel qu'il s'écrit juste après « impossible », « pas là », « absent ». */
 const ANY = `(?:demain|apres[- ]?demain|ce (?:soir|matin|midi)|cet? ?apr|aujourd|${WD}|(?:le|a|pour|au) (?:\\d|noel|jour|nouvel|${WD}))`;
+/** « Je ne décale pas », « pas besoin de décaler », « je garde ma séance » : finalement, rien à déplacer. */
+const KEEP = /\b(?:decal|deplac|repouss|report)\w* (?:pas|plus|rien)\b|\b(?:besoin|inutile|peine) (?:de )?(?:la |ma seance )?(?:decal|deplac|repouss|report|annul)\w*|\b(?:je|on) la garde\b|\bgarde (?:ma|la|cette|notre) seance\b|\bannul\w* (?:pas|plus|rien)\b|\b(?:pas|plus) annuler\b|\bseance [^.!?;]{0,24}comme prevu\b|\bfinalement,? (?:c'est bon|ca va|c'est ok|je peux(?! pas)|je viens)\b/;
+/** « J'annule ma séance », « on annule demain ? » : elle ne tient plus à son jour. Pas « mon rendez-vous est annulé », ni « annuler mon abonnement ». */
+const CANCEL = new RegExp(`(?<!\\b(?:est|ete|sont|etait|sera) )\\bannul(?:e|er|ons|es|erai|erais)\\b (?:(?:ma|la|cette|notre|mon|le) (?:seance|rdv|rendez-vous|cours)\\b(?! (?:chez|avec le|avec la|avec mon|avec ma))|(?:pour )?${ANY})`);
 /** « Je peux pas demain », « je ne pourrai pas être là », « impossible vendredi », « absent ce soir » : la séance ne tient plus à son jour. */
 const CANT = new RegExp(`\\b(?:peux|pourrai|pourrais|serai|suis) pas (?:venir|etre (?:la\\b|present|dispo)|la (?:faire|tenir)\\b|faire (?:ma|la|cette|notre|de) seance|m'entrainer|la\\b(?! )|la ${ANY}|dispo|libre|${ANY})`
+  + `|\\bvais (?:pas|plus) (?:pouvoir|reussir a|arriver a|etre) (?:venir|la\\b|faire (?:ma|la|cette|notre) seance|m'entrainer|dispo|${ANY})|\\b(?:viens|viendrai) (?:pas|plus)\\b|\\b(?:fais|ferai) pas (?:ma|la|cette|notre) seance\\b`
   + `|\\bpas (?:dispo\\w*|possible)\\b|\\b(?:${WD}|demain|ce soir),? (?:je )?(?:ne )?(?:peux|pourrai) pas\\b(?= ?(?:$|[.!?;,]))|\\b(?:coince|bloque|retenu)\\w* (?:au (?:boulot|travail|bureau)|en reunion)`
-  + `|\\bimpossible (?:pour moi )?(?:de (?:venir|la faire|m'entrainer) |d'etre la )?${ANY}|\\b(?:absente?|empechement|imprevu) ${ANY}|\\b(?:${WD}|demain|ce soir|aujourd'?hui)(?: \\d{1,2})?,? (?:c'est|ca va etre|ca sera|ce sera) (?:impossible|mort|complique|trop juste)\\b`);
+  + `|\\bimpossible (?:pour moi )?(?:de (?:venir|la faire|m'entrainer) |d'etre la )?${ANY}|\\b(?:absente?|empechement|imprevu) ${ANY}|\\b(?:${WD}|demain|ce soir|aujourd'?hui)(?: \\d{1,2})?,? (?:(?:c'est|ca va etre|ca sera|ce sera) )?(?:impossible(?! de\\b)|(?<=(?:c'est|etre|sera) )(?:mort|complique|trop juste)\\b)`);
+/** Sans jour, la prochaine séance : « J'annule ma séance, désolé », « je ne pourrai pas venir ». */
+const NEXT_ONE = /\bannul(?:e|er|ons|erai|erais) (?:ma|la|cette|notre|mon|le) (?:seance|rdv|rendez-vous|cours)\b|\b(?:(?:peux|pourrai) pas|vais pas pouvoir) (?:venir|la faire|faire (?:ma|la|cette|notre) seance)(?= ?(?:$|[.!?,;]|desole|finalement|car\b|parce|j'ai|je suis))|\bviendrai pas(?= ?(?:$|[.!?,;]|desole))/;
 /** « Absent du 2 au 9 », « toute la semaine » : une absence, pas une séance à changer de jour. */
 const RANGE = new RegExp(`\\b(?:du|de) (?:\\d{1,2}|${WD})\\b[^.!?;]{0,16} (?:au|a) (?:\\d{1,2}|${WD})\\b|\\btoute la semaine\\b|\\bvacances\\b`);
-/** « Plutôt », « à la place », « je l'ai manquée » : avec « la faire dimanche », c'est un changement de jour. */
-const INSTEAD = /\bplutot\b|\ba la place\b|\bau lieu\b|\b(?:rate|manque|loupe|saute)e?s?\b|\brattrap/;
+/** « Plutôt », « à la place », « je l'ai manquée », « j'ai pas eu le temps » : avec « la faire dimanche », c'est un changement de jour. */
+const INSTEAD = /\bplutot\b|\ba la place\b|\bau lieu\b|\b(?:rate|manque|loupe|saute|zappe)e?s?\b|\brattrap|\bpas (?:pu|eu le temps)\b/;
 /** Juste avant un jour : la faire, la mettre, venir… ce jour-là. */
-const DO_ON = /\b(?:fais|fait|faire|ferai|ferais|fera|mets|met|mettre|passe|passer|rattrap\w*|viens|vient|venir|viendrai|viendrais|vois|voit|voir|cale|caler|place|placer|reprend\w*|prefere\w*|plutot|entraine\w*)\b[^.!?;:]{0,24}$/;
+const DO_ON = /\b(?:fais|fait|faire|ferai|ferais|fera|mets|met|mettre|passe|passer|rattrap\w*|viens|vient|venir|viendrai|viendrais|vois|voit|voir|cale|caler|place|placer|reprend\w*|prefere\w*|plutot|entraine\w*)\b[^.!?;:]{0,34}$/;
 /** Juste après un jour : « dimanche, ça irait ? », « samedi c'est possible ? ». */
-const DAY_OK = /^,? ?(?:(?:ca|cela) (?:irait|va\b|t'irait|te va|t'arrange|marche|passe|le fait|te convient)|c'est (?:bon|possible|mieux|ok|jouable)|ce serait (?:mieux|possible|bon|ok)|possible|plutot|si (?:possible|tu peux|ca te va))/;
+const DAY_OK = /^(?: (?:matin|midi|soir|aprem|apres-midi))?,? ?(?:(?:ca|cela) (?:irait|va\b|t'irait|te va|t'arrange|m'arrange\w*|me va|marche|passe|le fait|te convient)|c'est (?:bon|possible|mieux|ok|jouable|parfait)|ce serait (?:mieux|possible|bon|ok|parfait)|possible|plutot|m'arrange\w*|me (?:va|convient)|je (?:peux|suis (?:dispo\w*|libre))(?= ?(?:$|[.!?,;]))|si (?:possible|tu peux|ca te va))/;
 /** Le jour de la séance elle-même : « ma séance de vendredi », « prévue demain », « plutôt que samedi ». */
 const OF_DAY = /(?:\b(?:de|des)(?: la| le)?|\bd'|\bprevue?s?(?: (?:a|au|pour|le|ce))?|\bplutot que(?: la| le| celle de)?) ?$/;
 /** Demande déjà faite, message d'après : « finalement samedi », « ou dimanche ? ». */
 const AGAIN = /\b(?:finalement|plutot|en fait|du coup|sinon|ou)\b/;
+
+/** Ce jour-là ne va pas, dit avant lui : « je peux pas la faire demain », « j'ai pas pu ce soir », « j'annule demain ». */
+const NO_BEFORE = /\b(?:peux|pourrai|pourrais|serai|suis|viens|viendrai|vais|ai|aurai|ferai|fais|est|peut|pourrait) (?:pas|plus)\b|\bpas (?:pu|eu|dispo\w*|possible|libre|la)\b|\b(?:impossible|absente?|empechement|imprevu|coincee?|bloquee?|retenue?|annul\w*|saute|zappe|loupe|rate|manque)\b/;
+/** « On pourrait pas se voir samedi ? » : une demande, pas un refus. */
+const POLITE = /\b(?:on|tu|vous|ce|ca) (?:ne |n')?(?:peut|peux|pourrait|pourrais|serait|pouvez|pourriez) pas\b/;
+/** « J'ai raté ma séance de lundi », « j'ai pas pu faire celle de lundi » : lundi dernier, pas lundi prochain. */
+const MISSED = /\b(?:rate|manque|loupe|saute|zappe|oublie)e?s?\b[^.!?;,]*$|\bpas (?:pu|eu|fait|reussi)\b[^.!?;,]*$/;
+/** Dit après lui, quand il ouvre la phrase : « demain impossible », « vendredi je peux pas », « samedi je suis à un mariage ». */
+const NO_AFTER = /^(?: (?:matin|midi|soir|aprem|apres-midi))?,? ?(?:(?:c'est|ca va etre|ca sera|ce sera) )?(?:impossible(?! de\b)|pas possible|mort\b|complique|trop juste|(?:je )?(?:ne )?(?:peux|pourrai|serai|suis|viens|viendrai|vais) (?:pas|plus)\b|j'ai (?!rien|le temps|du temps)|je suis (?!dispo|libre|la\b|ok|d'accord)|je (?:bosse|travaille|pars|garde)\b|c'est (?:noel|ferie|l'anniv|le reveillon|le mariage))/;
+const HEAD = /^ ?(?:(?:et|mais|car|parce que|parce qu'|comme|vu que|puisque|le|a|au|pour|desolee?|coach|salut|bonjour|coucou|hello|bon|en fait|finalement|non|oui|ok|d'accord|parfait|super|top|merci|va|allez|disons|on dit|je dis|je prends|plutot) ?)*$/;
+/** Où commence le bout de phrase d'un jour : après une ponctuation, « mais », « du coup », « et je »… */
+const BREAK = /[.!?;,:()]|\b(?:mais|donc|du coup|alors|sinon|par contre|en revanche)\b|\bet (?=(?:je|j'|on|tu)\b)/;
+/** « Je la fais samedi », « on peut faire ça lundi ? », « je peux venir samedi ? », « je préfère samedi » : un souhait, sans « décaler ». */
+const WISH = new RegExp("\\bla (?:fais|fait|ferai|ferais|ferait|faire|mets|met|mettre|mettrai|cale|caler|passe|passer|place|placer|rattrape\\w*)\\b[^?]{0,18}$"
+  + "|\\b(?:je|on|tu|peux|peut|pourrais|pourrait|pourrai|voudrais|aimerais|veux|prefere|prefererais|vais|compte|pense|possible de|moyen de) (?:fais|fait|ferai|ferais|ferait|faire|mets|met|mettre|cale|caler|passe|passer|place|placer|rattrape\\w*) (?:ca|cela|(?:ma|la|cette|notre) seance)\\b[^?]{0,18}$"
+  + "|\\b(?:peux|peut|pourrais|pourrait|possible de|moyen de|voudrais|aimerais|prefere\\w*|veux) (?:plutot |bien )?(?:venir|passer|se voir|nous voir|m'entrainer|s'entrainer)\\b(?!.*\\b(?:payer|regler|chercher|recuperer|prendre|rendre|deposer)\\b)[^?]{0,18}$|\\bprefere\\w* (?:le |plutot |bien )*$"
+  + "|\\b(?:(?:je|on) (?:reprends?|recommence|reviens)|(?:peux|peut|pourrais|pourrait|possible de|vais|compte|pense|aimerais|voudrais) (?:reprendre|recommencer|revenir))(?: (?:les|mes|la|ma) (?:seances?|entrainements?|sport))?(?: (?:plutot|doucement))? $");
+/** « Je peux samedi ? », « dispo samedi », « on se voit samedi ? » : seulement quand on parle déjà d'une séance. */
+const MAYBE = /\b(?:je|on|tu) (?:peux|peut|pourrais|pourrait) (?:plutot |bien |aussi )?$|\b(?:dispo\w*|libre)(?: le)? $|\bon se (?:voit|cale)(?: plutot)? $/;
+/** Une question sur autre chose : « comment je fais la séance samedi ? ». */
+const HOW = /\b(?:comment|pourquoi|combien|quoi|quel\w*|quand)\b/;
+/** La demande s'arrête au jour : « samedi ? », « samedi matin si ça te va ». Pas « samedi pour récupérer les élastiques ». */
+const CLOSE = /^(?: (?:matin|midi|soir|aprem|apres-midi|prochain|plutot|aussi))*(?: (?:a|vers|des) \d{1,2} ?h?\d{0,2})?(?: pour (?:la|ma|notre|cette) seance)?(?: ?(?:$|[?!.)])|,? (?:si|ca|c'est|ce serait|ok|d'accord|stp|svp|s'il|merci|dis-moi|qu'en|tu en|t'en|plutot|au lieu|a la place|car|parce|puisque|vu que|comme|et pas|desole|coach|alors|du coup|parfait|super|top|nickel)\b)/;
+/** « … samedi ? », tout seul dans son bout de phrase. */
+const LONE = /^(?: (?:matin|midi|soir|aprem|apres-midi))?(?: (?:a|vers) \d{1,2} ?h?\d{0,2})? ?\?/;
+const ABOUT = /\b(?:seances?|rdv|rendez-vous|cours|coaching|entrainements?)\b/;
+/** Une heure à changer, pas un jour : « à 18 h plutôt », « une heure plus tard ». */
+const HOUR = /\b(?:a|vers|pour|des|avant|apres|plutot) \d{1,2} ?(?:h\b|h\d|heures?\b)|\bheures? plus t(?:ot|ard)\b|\b(?:d'|l')heure\b|\bplus t(?:ot|ard) (?:dans|ce|demain|le|la)\b/;
+const AT_HOUR = /\b(?:peux|peut|pourrais|pourrait|possible)\b[^.!?;]{0,12}\b(?:venir|passer|faire (?:ma|la|cette|notre) seance|la faire|commencer|se voir|m'entrainer|plutot)\b[^.!?;]{0,24}(?:\b(?:a|vers|pour|avant|apres|plutot) \d{1,2} ?h|\bheures? plus t(?:ot|ard)\b)/;
+/** « On peut inverser les deux séances ? » */
+const SWAP = /\binvers(?:e|er|ons|es)\b|\binterverti\w*|\bechang\w* (?:les|mes|ces|nos|la|ma)\b/;
+/** « Décaler d'un jour », « repousser de deux jours » : à partir du jour de la séance. */
+const BY_DAYS = /\b(decal|repouss|report|avanc)\w*(?: (?:la|ma|cette|notre|de|tout|ca|seance|demain))* (?:d'un|de (un|deux|trois|quatre|cinq|six|\d)) jours?\b/;
 
 /** Prochain jour de la semaine `wd` à partir de `key` (compris). @param {string} key @param {number} wd */
 const onOrAfter = (key, wd) => shift(key, (wd - wdn(dn(key)) + 7) % 7);
@@ -95,6 +133,7 @@ function dateNear(sent, n, month) {
 function mentionsOf(t, sent) {
   /** @type {Mention[]} */
   const out = [];
+  let open = 0; // où commence ce qui peut parler du jour qui vient : après le jour d'avant, sauf « ma séance de demain, dimanche »
   for (const m of t.matchAll(DAY)) {
     const g = /** @type {Record<string, string|undefined>} */ (m.groups || {});
     const i = /** @type {number} */ (m.index), end = i + m[0].length, before = t.slice(Math.max(0, i - 40), i);
@@ -120,11 +159,17 @@ function mentionsOf(t, sent) {
     }
     if (!target) continue;
     if (!origins.length && target !== NEXT) origins = [target];
+    if (origins.length > 1 && origins[0] !== sent && MISSED.test(before)) origins.reverse();
     const art = g.art || g.wart || "";
     const prep = art === "du" || OF_DAY.test(before) ? "de" : art === "au" || g.next || /(?:^|[^a-z'])(?:a|au|jusqu'?(?:a|au)) $/.test(before) ? "a" : /\b(?:pour|vers|sur)(?: le)? $/.test(before) ? "pour" : "";
-    out.push({ i, end, target, origins, prep });
+    const last = out[out.length - 1], next = t.slice(end), part = /** @type {string} */ (t.slice(open, i).split(BREAK).pop());
+    const no = (NO_BEFORE.test(part) && !(POLITE.test(part) && /^[^.!;]*\?/.test(next))) || (HEAD.test(part) && NO_AFTER.test(next))
+      // « Ni demain ni samedi », « demain, samedi, je peux pas » : le même refus. « Pas demain, samedi ? » : non, samedi est proposé.
+      || (!!last && last.no && /^,? ?(?:(?:ni|et|ou) )?(?:le |a |au )?$/.test(t.slice(last.end, i)) && (/\b(?:ni|et|ou)\b/.test(t.slice(last.end, i)) || !(LONE.test(next) || DAY_OK.test(next))));
+    out.push({ i, end, target, origins, prep, part, next, no });
     // « Ce week-end » : samedi, sinon dimanche.
-    if (g.we) out.push({ i, end, target: shift(target, 1), origins: [shift(target, 1)], prep });
+    if (g.we) out.push({ i, end, target: shift(target, 1), origins: [shift(target, 1)], prep, part, next, no });
+    if (prep !== "de") open = end;
   }
   return out;
 }
@@ -132,38 +177,60 @@ function mentionsOf(t, sent) {
 /**
  * Ce que l'élève demande dans ses messages en attente, dans l'ordre : le dernier jour demandé l'emporte (« finalement, plutôt
  * samedi »), et « je garde ma séance » efface la demande. null : il ne demande pas de changer de jour.
- * @param {{ text: string, day: string, at?: number }[]} msgs @returns {MoveRead|null}
+ * @param {{ text: string, day: string, at?: number, before?: boolean, answer?: boolean, meets?: boolean, picks?: string }[]} msgs `before` : déjà lu, il
+ *   dit seulement de quelle séance on parle ; `answer` : le coach venait de demander quel jour l'arrange, un jour seul répond ; `meets` :
+ *   ils se voient aux séances (« on se voit samedi ? ») ; `picks` : « oui » au seul jour que le coach proposait
+ * @returns {MoveRead|null}
  */
 export function readMove(msgs) {
   /** @type {MoveRead|null} */
   let r = null;
   /** @type {string[]} */
   let cited = [];
-  for (const { text, day, at: when = 0 } of msgs) {
-    const t = plain(text);
-    if (KEEP.test(t)) { r = null; cited = []; continue; }
-    const mv = MOVE.exec(t), cant = CANT.test(t) && (!!mv || !RANGE.test(t)), list = mentionsOf(t, day);
-    const v = mv ? mv.index : -1, of = list.filter(m => m.prep === "de"), free = list.filter(m => m.prep !== "de");
+  let fresh = false;
+  for (const { text, day, at: when = 0, before = false, answer = false, meets = false, picks = "" } of msgs) {
+    const t = plain(text), list = mentionsOf(t, day);
+    if (picks) {
+      r = { from: [], cited: [], ...r, to: [picks], loose: [], sent: day, at: when, cant: false, keep: false };
+      fresh = !before;
+      continue;
+    }
+    if (KEEP.test(t)) {
+      r = { to: [], from: [], loose: [], cited: list.flatMap(m => m.origins), sent: day, at: when, cant: false, keep: true };
+      cited = []; fresh = !before;
+      continue;
+    }
+    if (r && r.keep) r = null;
+    const mv = OTHER.test(t) ? null : MOVE.exec(t) || (SWAP.test(t) && ABOUT.test(t) ? SWAP.exec(t) : null), cant = (CANT.test(t) || CANCEL.test(t)) && (!!mv || !RANGE.test(t)), about = ABOUT.test(t);
+    // Un jour demandé est à venir ; un jour passé ne compte que s'il n'allait pas (« j'ai pas pu hier »), pas « mon père a fait un malaise hier ».
+    const v = mv ? mv.index : -1, of = list.filter(m => m.prep === "de"), free = list.filter(m => m.prep !== "de" && !m.no && (m.target === NEXT || m.target >= day));
     // Le jour demandé : « à dimanche » après le verbe, sinon « pour dimanche », sinon « la faire dimanche », sinon « à dimanche » avant.
     let to = mv ? free.filter(m => m.prep === "a" && m.i > v) : [];
     if (!to.length && mv) to = free.filter(m => m.prep === "pour" && m.i > v);
-    if (!to.length && (mv || cant || of.length || INSTEAD.test(t))) to = free.filter(m => m.prep !== "pour" && DO_ON.test(t.slice(Math.max(0, m.i - 60), m.i)));
+    if (!to.length && (mv || cant || of.length || INSTEAD.test(t))) to = free.filter(m => m.prep !== "pour" && DO_ON.test(m.part));
     if (!to.length && mv) to = free.filter(m => m.prep === "a");
-    if (!to.length && (mv || cant || INSTEAD.test(t))) to = free.filter(m => DAY_OK.test(t.slice(m.end)));
-    if (!to.length && r && !cant && AGAIN.test(t)) to = free;
+    if (!to.length && (mv || cant || about || INSTEAD.test(t))) to = free.filter(m => DAY_OK.test(m.next) && !HOW.test(m.part));
+    // « Je peux faire ma séance samedi ? » ; et, quand on parle déjà d'une séance qui ne va pas, « samedi ? », « je peux samedi ».
+    const known = !!mv || cant || answer || !!r || INSTEAD.test(t);
+    if (!to.length) to = free.filter(m => !HOW.test(m.part) && CLOSE.test(m.next) && (WISH.test(m.part) || ((known || about || meets) && MAYBE.test(m.part)) || (known && HEAD.test(m.part) && LONE.test(m.next)) || (answer && HEAD.test(m.part))));
+    if (!to.length && (r || answer) && !cant && AGAIN.test(t)) to = free;
     // « Samedi ou dimanche » : l'un ou l'autre.
     for (let k = 0; k < to.length; k++) for (const m of free) if (!to.includes(m) && m.i > to[k].i && /^ (?:ou|sinon)(?: (?:a|au|le|bien))* ?$/.test(t.slice(to[k].end, m.i))) to.push(m);
+    const by = BY_DAYS.exec(t), days = !to.length && by ? [`${by[1] === "avanc" ? "-" : "+"}${by[2] ? FEW[by[2]] || Number(by[2]) : 1}`] : to.map(m => m.target);
     // « Je décale dimanche », sans « à » ni coupure : le jour demandé, ou celui de la séance.
-    const loose = mv && !to.length ? free.filter(m => m.i > v && !/[.!?;,:]/.test(t.slice(v, m.i))) : [];
+    const loose = mv && !days.length ? free.filter(m => m.i > v && !/[.!?;,:]/.test(t.slice(v, m.i))) : [];
     const rest = free.filter(m => !loose.includes(m) && !to.some(x => x.i === m.i));
-    cited = [...rest.flatMap(m => m.origins), ...cited];
-    if (!mv && !to.length && !(cant && list.length)) continue;
+    cited = [...list.filter(m => m.no && m.prep !== "de").flatMap(m => m.origins), ...rest.flatMap(m => m.origins), ...cited];
+    const hour = HOUR.test(t) && (!!mv || AT_HOUR.test(t));
+    if (!mv && !to.length && !hour && !(cant && (list.length || NEXT_ONE.test(t)))) continue;
     r = {
-      to: to.length ? to.map(m => m.target) : r ? r.to : [], from: of.length ? of.map(m => m.origins) : r ? r.from : [],
-      loose: to.length ? [] : loose.length ? loose : r ? r.loose : [], cited: [], sent: day, at: when, cant: !mv && !to.length && !r,
+      to: days.length ? days : r ? r.to : [], from: of.length ? of.map(m => m.origins) : r ? r.from : [],
+      loose: days.length ? [] : loose.length ? loose : r ? r.loose : [], cited: [], sent: day, at: when, cant: !mv && !days.length && !hour && !r,
+      ...(hour ? { hour } : {}), ...(SWAP.test(t) && mv ? { swap: true } : {}),
     };
+    fresh = !before;
   }
-  return r && { ...r, cited: [...new Set(cited)] };
+  return r && fresh ? { ...r, cited: [...new Set(r.keep ? r.cited : cited)] } : null;
 }
 
 /** Une séance ce jour-là, pas encore faite. @param {AgendaDay|undefined} d */
@@ -181,6 +248,25 @@ function messagesOf(world, c, ref, now) {
 }
 
 /**
+ * Les mêmes, avec ce qui les éclaire : « Dimanche » répond au coach qui vient d'écrire « Quel jour t'arrange ? », et la séance dont on
+ * parle est celle du message d'avant (« je peux pas vendredi »). @param {World} world @param {Client} c @param {any} ref @param {number} now
+ */
+function inContext(world, c, ref, now) {
+  const list = messagesOf(world, c, ref, now), meets = c.format === "presentiel", first = list.length ? list[0].at : now;
+  const old = arr(world.messages).filter(m => m && m.clientId === c.id && isNum(m.at) && m.at < first && first - m.at < 6 * 864e5 && typeof m.text === "string" && m.text.trim()).sort((a, b) => a.at - b.at);
+  let k = old.length - 1;
+  while (k >= 0 && !answersStudent(old[k])) k--;
+  const asked = k >= 0 ? old[k] : null, answer = !!asked && asksDay(asked.text), one = asked ? mentionsOf(offersOne(asked.text), dayKeyOf(asked.at, tzAt(c, asked.at))) : [];
+  /** @type {{ text: string, at: number, day: string, before: boolean, meets: boolean }[]} */
+  const before = [];
+  if (answer) {
+    while (k >= 0 && old[k].from === "coach") k--;
+    for (; k >= 0 && old[k].from !== "coach"; k--) before.unshift({ text: String(old[k].text), at: old[k].at, day: dayKeyOf(old[k].at, tzAt(c, old[k].at)), before: true, meets });
+  }
+  return [...before, ...list.map(m => ({ ...m, answer, meets, picks: one.length && saysYes(m.text) ? one[0].target : "" }))];
+}
+
+/**
  * La demande de changement de jour d'une question, et où en est l'agenda à cet instant. null : aucune demande de ce genre, ou
  * rien de sûr à en dire (pas de programme, suivi en pause, séance en cours).
  * @param {World} world @param {{ clientId: string, ref?: any }} card @param {number} now @returns {MoveAsk|null}
@@ -188,7 +274,7 @@ function messagesOf(world, c, ref, now) {
 export function moveAsk(world, card, now) {
   const c = card && clientOf(world, card.clientId);
   if (!c || (c.status && c.status !== "actif")) return null;
-  const req = readMove(messagesOf(world, c, card.ref, now)), program = req && programFor(world, c.id);
+  const req = readMove(inContext(world, c, card.ref, now)), program = req && programFor(world, c.id);
   if (!req || !program || !arr(program.sessions).length) return null;
   const days = daysOf(world, c.id), today = todayOf(c, now), sent = req.sent;
   const ag = agenda(c, program, days, rulesOf(world, c.id), now, { decisions: world.decisions });
@@ -203,33 +289,42 @@ export function moveAsk(world, card, now) {
   /** @param {Partial<MoveAsk> & { state: MoveAsk['state'] }} x @returns {MoveAsk} */
   const say = x => ({ from: null, to: null, name: "Séance", inPerson: false, self: false, today, cited, days: [], ...x });
 
+  const souple = scheduleOf(program).mode === "souple", ahead0 = ag.days.find(d => d.date >= today && waits(d));
+  // « Finalement, je garde ma séance » : elle est bien à son jour. Déplacée entre-temps, elle peut y revenir.
+  const kept = req.keep ? req.cited.find(k => k >= today && holds(on(k))) : null, away = kept ? moveAt(days, kept, today) : null, moved = away && away.kind === "out" ? away.to : null;
+  if (req.keep && !moved) {
+    const d = kept && waits(on(kept)) ? on(kept) : ahead0;
+    return d && !souple ? say({ state: "there", from: d.date, to: d.date, name: named(d), inPerson: met(d.date) }) : null;
+  }
   // « Je décale dimanche » : dimanche a une séance, c'est elle qui bouge ; sinon, c'est là qu'elle va.
-  let to = req.to.length ? req.to : req.loose.filter(m => !m.origins.some(k => k >= sent && holds(on(k)))).map(m => m.target);
+  let to = moved && kept ? [kept] : req.to.length ? req.to : req.loose.filter(m => !m.origins.some(k => k >= sent && holds(on(k)))).map(m => m.target);
   // Le jour de la séance : celui qu'il nomme, sinon un jour cité qui en a une.
   /** @param {string[]} ks */
   const pickFrom = ks => {
     const next = ks.find(k => waits(on(k))), last = ks.find(k => k < sent && gap(k, sent) <= 7 && on(k)?.status === "manquee"), goal = to.find(isKey);
-    // « Ma séance de mardi », écrit mercredi, à mettre jeudi : celle d'hier, la plus proche, pas celle de la semaine prochaine.
-    if (next && last && goal && goal < next && gap(last, sent) < gap(sent, next)) return last;
+    // « Ma séance de mardi », écrit mercredi, à mettre jeudi : celle d'hier, la plus proche, pas celle de la semaine prochaine. « J'ai raté
+    // celle de lundi » : lundi dernier.
+    if (next && last && (ks.indexOf(last) < ks.indexOf(next) || (goal && goal < next && gap(last, sent) < gap(sent, next)))) return last;
     return next || ks.find(k => gap(k, sent) <= 7 && holds(on(k))) || null;
   };
-  let from = req.from.map(pickFrom).find(Boolean) || pickFrom(req.loose.filter(m => !to.includes(m.target)).flatMap(m => m.origins)) || pickFrom(others);
+  let from = moved || req.from.map(pickFrom).find(Boolean) || pickFrom(req.loose.filter(m => !to.includes(m.target)).flatMap(m => m.origins)) || pickFrom(others);
   const sure = !!from;
-  // « Pas dispo samedi », et rien n'est prévu samedi : rien à déplacer.
-  const idle = !from && req.cant ? soon[0] : null;
+  // « Pas dispo samedi », « j'annule samedi », et rien n'est prévu samedi : rien à déplacer.
+  const idle = !from && req.cant ? [...req.from.flat(), ...others].find(k => k >= today) || null : null;
   // Sinon la prochaine après son message ; faite depuis, c'est celle dont il parlait.
   const since = (/** @type {string} */ k) => logsOf(days[k]).some(l => countsForAgenda(l) && isNum(l.startedAt) && l.startedAt >= req.at);
   if (!from) from = (ag.days.find(d => d.date >= sent && !to.includes(d.date) && holds(d) && (d.status !== "faite" || since(d.date))) || { date: null }).date;
-  to = [...new Set(to.map(k => (k === NEXT ? shift(from || sent, 1) : k)))].filter(isKey);
+  to = [...new Set(to.map(k => (/^[+-]\d$/.test(k) ? shift(from || sent, Number(k)) : k)))].filter(isKey);
 
   // Rythme libre : aucun jour à déplacer.
-  if (scheduleOf(program).mode === "souple") {
+  if (souple) {
+    if (req.hour && c.format === "presentiel") return say({ state: "hour", inPerson: true });
     const made = to.find(k => k <= today && k >= sent && hasCounted(days[k])), k = to.find(x => x >= today) || null;
     return made ? say({ state: "made", to: made, name: named(on(made)), inPerson: met(made) })
       : say({ state: to.length && !k ? "past" : "free", to: k, inPerson: k ? met(k) : c.format === "presentiel" });
   }
   // Déjà déplacée (par le coach ou par l'élève), au jour demandé ou à un autre.
-  const gone = from ? moveAt(days, from, today) : null;
+  const gone = from && !moved ? moveAt(days, from, today) : null;
   const landed = gone && gone.kind === "out" ? gone.to : to.find(k => { const m = moveAt(days, k, today); return !!m && m.kind === "in" && (!sure || m.from === from); });
   if (landed && landed >= today && waits(on(landed))) {
     const inn = (days[landed] || {}).moveIn;
@@ -239,21 +334,22 @@ export function moveAsk(world, card, now) {
   const made = [...to, from].find(k => !!k && k <= today && k >= sent && since(k));
   if (made) return say({ state: "made", from, to: made, name: named(on(made)), inPerson: met(made) });
 
-  // « On peut décaler ? », lu le lendemain : son jour est passé, c'est la prochaine qui se déplace.
-  if (!to.length && !idle && from && from < today) from = (ag.days.find(d => d.date >= today && waits(d)) || { date: null }).date;
+  // « À 18 h plutôt ? » : le jour ne change pas, l'heure oui (l'agenda n'a pas d'heure).
+  const at = req.hour ? (to.length ? to.find(k => k >= today && waits(on(k))) : from && from >= today && waits(on(from)) ? from : null) : null;
+  if (at) return say({ state: "hour", from: at, to: at, name: named(on(at)), inPerson: met(at) });
+  // « On peut décaler ? », « à 18 h ce soir ? », lu le lendemain : son jour est passé, c'est la prochaine qui compte.
+  if (!to.length && !idle && from && from < today) {
+    if (req.hour && ahead0) return say({ state: "past", from: ahead0.date, to: from, name: named(ahead0), inPerson: met(ahead0.date) });
+    from = ahead0 ? ahead0.date : null;
+  }
+  if (req.swap && !to.length && from) return say({ state: "swap", from, name: named(on(from)), inPerson: met(from) });
   const opt = from && from >= today ? moveOptions(world, c.id, from, now, "coach") : null;
   const mine = opt && !opt.inPerson && !studentAway(world, c) ? moveOptions(world, c.id, opt.from, now, "eleve") : null;
   const base = { from, name: named(on(from)), inPerson: opt ? opt.inPerson : met(from), days: (opt ? opt.to : []).filter(k => k > today && !others.includes(k)).slice(0, 2) };
-  if (idle) {
-    const next = ag.days.find(d => d.date >= today && waits(d));
-    return next ? say({ state: "clear", from: next.date, to: idle, name: named(next), inPerson: met(next.date) }) : null;
-  }
+  if (idle) return ahead0 ? say({ state: "clear", from: ahead0.date, to: idle, name: named(ahead0), inPerson: met(ahead0.date) }) : null;
   if (!to.length) return opt ? say({ ...base, state: "ask", self: !!mine && mine.to.length > 0 }) : null;
   const ahead = to.filter(k => k >= today);
-  if (!ahead.length) {
-    const next = ag.days.find(d => d.date >= today && waits(d));
-    return next ? say({ state: "past", from: next.date, to: to[to.length - 1], name: named(next), inPerson: met(next.date) }) : null;
-  }
+  if (!ahead.length) return ahead0 ? say({ state: "past", from: ahead0.date, to: to[to.length - 1], name: named(ahead0), inPerson: met(ahead0.date) }) : null;
   // Plusieurs jours possibles : le premier où elle peut vraiment aller.
   const can = opt ? ahead.find(k => opt.to.includes(k)) : undefined;
   if (can) return say({ ...base, state: "can", to: can, self: !!mine && mine.to.includes(can) });
@@ -294,7 +390,7 @@ export function moveReplies(a, first) {
     case "there": return a.inPerson ? [`${hi} Rien à déplacer : on se voit bien ${q}.`, `${yo} c'est déjà bon : on se voit ${qq} pour ${s}.`]
       : [`${hi} Rien à déplacer : ${s} est bien prévue ${q}.`, `${yo} c'est déjà bon : ${s} t'attend ${q}.`];
     case "taken": {
-      const alt = a.days.length ? `je te propose ${a.days.map(fmtLong).join(" ou ")}. Qu'est-ce qui t'arrange ?` : "dis-moi quel autre jour t'arrange.";
+      const alt = a.days.length ? `je te propose ${a.days.map(fmtLong).join(" ou ")}. ${a.days.length > 1 ? "Qu'est-ce qui t'arrange ?" : "Ça te va ?"}` : "dis-moi quel autre jour t'arrange.";
       return [`${hi} Le ${j}, tu as déjà la ${seanceNom(a.other)}. Pour ${s}, ${alt}`, `${yo} le ${j} est déjà pris par la ${seanceNom(a.other)}. Pour ${s}, ${alt}`];
     }
     case "late":
@@ -311,6 +407,10 @@ export function moveReplies(a, first) {
       const next = a.from ? (a.inPerson ? `On se voit ${quand(a.from, a.today)}.` : `Ta prochaine : la ${seanceNom(a.name)}, ${quand(a.from, a.today)}.`) : "";
       return [`${hi} Pas de souci : tu n'as pas de séance ${q}. ${next}`, `${yo} aucun problème, rien n'est prévu ${q}. ${next}`];
     }
+    // Une heure, ou deux séances à échanger : l'app ne sait pas le faire, le coach regarde ; seul, on choisit son heure.
+    case "hour": return a.inPerson ? [`${hi} Bien reçu pour l'heure : je regarde mon planning et je te confirme vite.`, `${yo} je regarde si je peux changer l'heure, et je te confirme vite.`]
+      : [`${hi} Pas de souci : fais ${s} à l'heure qui t'arrange, ${q}.`, `${yo} aucun problème pour l'heure : ${s} se fait quand tu veux, ${q}.`];
+    case "swap": return [`${hi} Bien reçu : je regarde comment échanger ces deux séances, et je te redis vite.`, `${yo} bien reçu pour l'échange de séances. Je regarde, et je te redis vite.`];
     case "free":
       if (a.inPerson) return a.to ? look : [`${hi} Pas de souci, on trouve un autre moment. Quel jour t'arrange ?`, `${yo} bien reçu. Quel autre jour t'arrange ?`];
       return a.to ? [`${hi} Pas de souci : fais ta séance ${q}, ton programme n'a pas de jour fixe.`, `${yo} oui, fais ta séance ${q} : ton programme n'a pas de jour fixe.`]
@@ -335,6 +435,18 @@ export function dayHint(world, c) {
   return c.format === "presentiel" ? " Si un jour ne va pas, dis-moi lequel t'arrange." : ` Si un jour ne va pas, déplace ta séance dans ton app : ${BUTTON}.`;
 }
 
+/** « Je suis malade », « j'ai de la fièvre » : l'élève, pas son enfant ; pas « je ne suis plus malade ». */
+const SICK = new RegExp("\\b(?:suis|sens|tombe|reste) (?!(?:pas|plus|jamais|moins)\\b)(?:\\w+ ){0,2}(?:malade|grippee?|fievreu\\w+)\\b|\\b(?:cloue|coince)e? au lit\\b"
+  + "|\\b(?:j'ai|avec) (?:(?:de la|la|une|le|un|un peu de|encore|toujours|chope|attrape|bien|beaucoup de|gros|grosse|\\d\\d(?:[.,]\\d)?(?: de)?) )*(?:fievre|grippe|gastro\\w*|angine|covid|bronchite|creve|rhume|sinusite|otite)\\b"
+  + "|^(?:(?:salut|coucou|bonjour|bonsoir|hello|coach|desolee?)[ ,!.]*)*(?:encore |toujours |bien )?malade\\b|\\bj'ai vomi\\b");
+/** L'élève dit-il qu'il est malade, dans un de ses messages en attente ? @param {string[]} texts */
+export const isSick = texts => texts.some(x => SICK.test(plain(x)));
+/** Malade : du repos, et un jour à choisir quand ça va mieux. Jamais un remède, ni un jour à fixer tout de suite. @param {string} first @returns {[string, string]} */
+export const sickReplies = first => [
+  `Repose-toi bien, ${first} : ta séance peut attendre. Si ça dure, parles-en à un professionnel de santé. Dis-moi quand ça va mieux, et on choisit le bon jour ensemble.`,
+  `Salut ${first}, repose-toi d'abord, rien ne presse. Dis-moi quand ça va mieux, et on choisit le bon jour pour reprendre. Si ça dure, parles-en à un professionnel de santé.`,
+];
+
 /** Le jour cité, en un mot : « samedi » (« pour les repas de samedi »). @param {string} key */
 export const citedDay = key => dayName(wdn(dn(key)));
 
@@ -354,6 +466,8 @@ export function moveFact(a) {
     case "past": return `le jour demandé est passé${a.from ? ` ; prochaine séance : ${fmtLong(a.from)}` : ""}`;
     case "made": return `${s} est faite, ${to}`;
     case "clear": return `aucune séance prévue ${to}${a.from ? ` ; prochaine séance : ${fmtLong(a.from)}` : ""}`;
+    case "hour": return `demande : changer l'heure de ${s}${to ? `, ${to}` : ""} (le jour ne change pas ; l'agenda n'a pas d'heure)${a.inPerson ? ", rendez-vous à confirmer" : ""}`;
+    case "swap": return `demande : échanger ${s}${from} et une autre séance ; ${not}`;
     case "free": return `programme sans jour fixe : séance le jour qui l'arrange${to ? `, ${to} compris` : ""}`;
     default: return `demande : changer ${s}${from} de jour${to ? `, pour ${to}` : ", sans dire lequel"} ; ${not}`;
   }

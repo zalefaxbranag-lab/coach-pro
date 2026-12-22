@@ -52,7 +52,7 @@ import { careWords } from "./health-week.js";
 import { careNow, checkinCareNow } from "./care-now.js";
 import { newsFirst, saidAlarm, saidDark, newsReplies, darkNews, fearNews, noCheer } from "./said.js";
 import { healthRead, worstOf, mustCare } from "../ai/health-read.js";
-import { moveAsk, moveReplies, dayHint, citedDay } from "./move-ask.js";
+import { moveAsk, moveReplies, dayHint, citedDay, isSick, sickReplies } from "./move-ask.js";
 import { bilanOpen, bilanPains, leftLine, painAsk, weekFact, weekOver, SAME_PLAN, FRESH_START, PAIN_NEXT, sameHurt } from "./week-said.js";
 
 export { proposalExpired } from "./state.js";
@@ -1006,12 +1006,16 @@ function draftText(world, cardLike, now) {
       // Séance à changer de jour (avant les repas : « je décale à dimanche, et pour les repas ? ») : la réponse dit ce que l'agenda
       // montre à cet instant, jamais « c'est noté » avant que la séance ait bougé (V5C-11). Puis le reste du message.
       const day = moveAsk(world, { clientId: c.id, ref }, now);
+      // « Je suis malade » : le repos d'abord. Un jour plus tard déjà demandé garde sa réponse, avec un mot de plus.
+      const sick = isSick(words), later = !!day && !!day.to && day.to > day.today && !["there", "past", "clear", "hour"].includes(day.state);
+      if (sick && !later && !(day && day.state === "made")) return pick(sickReplies(first));
       if (day) {
         const eat = !food ? "" : day.cited ? ` Pour les repas de ${citedDay(day.cited)}, profite : garde des protéines aux autres repas, et on reprend normalement le lendemain.`
           : " Côté repas, garde une source de protéines à chaque repas, c'est le plus important.";
         const sore = ACHE.test(t.replace(NOT_PAIN, " ")) || (!!worst && worst.read.kind === "gene") ? " Pour ta gêne : rien qui fait mal d'ici là, et dis-moi comment ça évolue." : "";
         const wish = !day.cited ? "" : /mariage|anniv|fete|soiree/.test(t) ? " Bonne fête !" : /\bnoel\b|reveillon|jour de l'an|nouvel an/.test(t) ? " Bonnes fêtes !" : "";
-        return `${pick(moveReplies(day, first))}${sore}${eat}${wish}`;
+        const rest = sick ? " Repose-toi bien d'ici là : si ça ne va pas mieux, on attend encore." : "";
+        return `${pick(moveReplies(day, first))}${sore}${rest}${eat}${wish}`;
       }
       let hint = "";
       const afraid = !!worst && worst.read.kind === "peur" && FEARS.test(t);
@@ -1032,13 +1036,15 @@ function draftText(world, cardLike, now) {
       else if (/mes seances|decal|deplac|demain|semaine|planning|horaire/.test(t)) hint = dayHint(world, c);
       else if (food) hint = " Côté repas, garde une source de protéines à chaque repas, c'est le plus important.";
       else if (/fatigu|creve|sommeil|dormi/.test(t)) hint = " Si la fatigue est là, fais ta séance en mode léger : c'est mieux que rien.";
+      // Rien à lui proposer : « Dis-moi si ça te va » ne parlerait de rien. Et « Bonne question » ne répond qu'à une question.
+      const end = hint ? " Dis-moi si ça te va." : " Je regarde, et je te réponds vite.", asks = /\?/.test(words.join(" "));
       if (many || waits) return pick([
-        `Salut ${first}, j'ai bien lu tes messages.${hint} Dis-moi si ça te va.`,
+        `Salut ${first}, j'ai bien lu tes messages.${hint}${end}`,
         `Merci pour tes messages, ${first}.${hint} Je reprends tes questions une par une juste après.`,
       ]);
       return pick([
         `Salut ${first}, merci pour ton message.${hint} Je te réponds plus en détail ce soir.`,
-        `Bonne question, ${first} !${hint} Dis-moi si ça te va.`,
+        `${asks ? `Bonne question, ${first} !` : `Bien reçu, ${first}.`}${hint}${end}`,
         `Merci ${first}.${hint} On en reparle à ta prochaine séance si tu veux.`,
       ]);
     }
