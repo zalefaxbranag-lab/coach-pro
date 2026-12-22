@@ -167,7 +167,7 @@ export function copilotFacts(w, clientId, now, card) {
     if (ag.next) facts.push(`prochaine séance ${dayWord(ag.next.date, today)} : ${ag.next.name}`);
   }
   const program = programFor(w, clientId);
-  const m = metrics(c, daysOf(w, clientId), mondayOf(today), today, { program, today, viewer: "coach", names: exName });
+  const m = metrics(c, daysOf(w, clientId), mondayOf(today), today, { program, today, viewer: "coach", names: exName, begun: true });
   if (m.planned > 0) facts.push(`cette semaine : ${doneOf(m.done, m.planned)}`);
   for (const p of m.prs.slice(-2)) facts.push(`record ${p.name.toLowerCase()} : ${[p.kg ? fmtKg(p.kg) : "", p.reps ? `${p.reps} répétitions` : ""].filter(Boolean).join(", ")}`);
   if (consent.forme !== false) {

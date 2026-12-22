@@ -47,7 +47,7 @@ export function TrendsSection({ w, client, now }) {
   const weighed = weights.filter(p => Number.isFinite(p.kg));
   const adh = useMemo(() => weeklyAdherence(client, programFor(w, client.id), days, 12, today), [w, client.id, k]);
   const recs = useMemo(() => recordsOf(days, names).slice(0, 6), [days]);
-  const m4 = useMemo(() => metrics(client, days, addDays(mondayOf(today), -21), today, { program: programFor(w, client.id), today, viewer: "coach", names }), [w, client.id, k]);
+  const m4 = useMemo(() => metrics(client, days, addDays(mondayOf(today), -21), today, { program: programFor(w, client.id), today, viewer: "coach", names, begun: true }), [w, client.id, k]);
   const last = series[series.length - 1], firstP = series[0];
   const delta = last && firstP && series.length > 1 ? (pick(last, unit) || 0) - (pick(firstP, unit) || 0) : null;
   const wFirst = weighed[0], wLast = weighed[weighed.length - 1];

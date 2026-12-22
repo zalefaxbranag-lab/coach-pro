@@ -84,7 +84,7 @@ export function questionCtx(w, clientId, now) {
   }
   const program = E.programFor(w, clientId);
   if (program) {
-    const m = E.metrics(c, days, from, addDays(today, -1), { program, today, viewer: "eleve" });
+    const m = E.metrics(c, days, from, addDays(today, -1), { program, today, viewer: "eleve", begun: true });
     for (const d of Array.isArray(m.missed) ? m.missed : []) facts.push({ date: d, text: `${recentDay(d, today)} : séance prévue, pas faite` });
   }
   facts.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));

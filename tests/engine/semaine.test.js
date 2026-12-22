@@ -64,6 +64,8 @@ test("fiche, bilan et Progrès : le même « fait sur prévu », quoi qu'il arri
     const goal = E.weekGoal(w, ID, T(SUN, 23)), W = E.syncWorld(w, T(NEXT, 9)), c = W.clients[0], P = /** @type {any} */ (E.programFor(W, ID)), days = E.daysOf(W, ID), today = E.todayOf(c, T(NEXT, 9));
     const chk = W.checkins.find(x => x.clientId === ID && x.week === MON), m = chk && /** @type {any} */ (E.freshCheckin(W, chk, T(NEXT, 9))).metrics;
     const progres = E.weeklyAdherence(c, P, days, 2, today)[0], story = `n° ${seed} : ${log.join(", ")}`;
+    const x = E.metrics(c, days, MON, SUN, { program: P, today, viewer: "eleve", begun: true });
+    assert.deepEqual([x.done, x.planned], [progres.done, progres.planned], `bilan de l'élève et Progrès, ${story}`);
     if (log.length > 2) busy++;
     if (m) { bilans++; assert.deepEqual([m.done, m.planned], [progres.done, progres.planned], `bilan et Progrès, ${story}`); }
     // Programme en cours pas encore commencé : dimanche soir, sa première séance est encore possible ; lundi, elle attend.

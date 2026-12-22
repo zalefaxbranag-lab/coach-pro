@@ -82,7 +82,7 @@ export function WeeklyView({ base, mode = "demo" }) {
     const chk = (w.checkins || []).find(x => x && x.id === E.checkinId(c.id, cur.week)) || null;
     const days = E.daysOf(w, c.id) || {};
     const to = addDays(cur.week, 6) < today ? addDays(cur.week, 6) : today;
-    const m = program ? E.metrics(c, days, cur.week, to, { program, today, viewer: "eleve" }) : null;
+    const m = program ? E.metrics(c, days, cur.week, to, { program, today, viewer: "eleve", begun: true }) : null;
     const records = m ? new Set(m.prs.map(p => p.exerciseId)).size : 0;
     // Séances qui comptent : la règle de Séances et de Progrès (arrêtée ou laissée ouverte : comptée dès sa première
     // série), P2-4.

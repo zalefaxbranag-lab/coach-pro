@@ -242,7 +242,8 @@ function pastProgramsOf(client) {
 /**
  * Chiffres d'une période [from, to] (clés de jour incluses).
  * @param {Client} client @param {Record<string, Day>} days @param {string} from @param {string} to
- * @param {{ program?:Program|null, today?:string, viewer?:'coach'|'eleve', names?:(exerciseId:string) => string }} [opts]
+ * @param {{ program?:Program|null, today?:string, viewer?:'coach'|'eleve', names?:(exerciseId:string) => string, begun?:boolean }} [opts]
+ *   begun : sans les séances prévues avant la toute première du programme en cours (`plannedIn`), comme le bilan et Progrès
  * @returns {Metrics}
  */
 export function metrics(client, days, from, to, opts = {}) {
@@ -256,7 +257,7 @@ export function metrics(client, days, from, to, opts = {}) {
   const showBody = !coachView || consent.corps !== false;
   const showForm = !coachView || consent.forme !== false;
   const showFood = !coachView || consent.nutrition !== false;
-  const { planned, missed } = plannedIn(client, opts.program || null, all, from, to, opts.today);
+  const { planned, missed } = plannedIn(client, opts.program || null, all, from, to, opts.today, { begun: opts.begun === true });
   let done = 0, abandoned = 0, byCoach = 0, sets = 0, tonnage = 0, loggedDays = 0, mealsDays = 0, readinessDays = 0, freeSets = 0;
   /** @type {Map<string, Metrics["prs"][number]>} */
   const bestPr = new Map();
