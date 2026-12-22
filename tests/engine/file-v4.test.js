@@ -605,7 +605,7 @@ test("vacances du coach : le bilan et sa réponse ne disent pas « pas faite » 
   for (const k of span("2026-11-07", "2026-11-16")) w = E.syncWorld(w, T(k, 8));
   const read = (/** @type {World} */ x) => { const chk = x.checkins.find(c => c.week === "2026-11-09"); assert.ok(chk); return E.freshCheckin(x, chk, t); };
   const a = read(w);
-  assert.match(sp(a.summary?.text), /^Sophie : 3 séances en présentiel pas notées cette semaine\./);
+  assert.match(sp(a.summary?.text), /^Sophie : 3 séances en présentiel pas notées\./);
   assert.deepEqual([a.metrics.missed, a.metrics.unnoted], [[], ["2026-11-09", "2026-11-11", "2026-11-13"]]);
   assert.equal(E.sessionsSaid(a.metrics), "3 séances pas notées");
   const reply = E.draftFor(w, /** @type {any} */ ({ type: "bilan", clientId: "so", ref: { checkinId: a.id } }), t);
@@ -617,7 +617,7 @@ test("vacances du coach : le bilan et sa réponse ne disent pas « pas faite » 
   x = E.resolveCard(x, "c-act-abs-so-2026-11-11", "decompter", t);
   x = E.resolveCard(x, "c-act-abs-so-2026-11-13", "pas_la", t);
   const b = read(x);
-  assert.match(sp(b.summary?.text), /^Sophie : 1 séance sur 2 cette semaine, séance pas faite mercredi\./);
+  assert.match(sp(b.summary?.text), /^Sophie : 1 séance sur 2, séance pas faite mercredi\./);
   assert.equal(b.metrics.unnoted, undefined);
   assert.equal(E.sessionsSaid(b.metrics), "1 séance sur 2");
   // À distance, une séance pas faite reste dite telle quelle.
@@ -626,7 +626,7 @@ test("vacances du coach : le bilan et sa réponse ne disent pas « pas faite » 
   for (const k of span("2026-11-05", "2026-11-16")) d = E.syncWorld(d, T(k, 8));
   const c = d.checkins.find(k => k.week === "2026-11-09");
   assert.ok(c);
-  assert.match(sp(E.freshCheckin(d, c, t).summary?.text), /^Julie : 0 séance sur 3 cette semaine, 3 séances pas faites\./);
+  assert.match(sp(E.freshCheckin(d, c, t).summary?.text), /^Julie : 0 séance sur 3, 3 séances pas faites\./);
 });
 
 test("vacances du coach : au retour, noter une séance ne fait pas disparaître les autres ; un coach au travail ne traîne pas de vieilles séances", () => {

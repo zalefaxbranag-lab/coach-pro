@@ -352,6 +352,14 @@ test("K6 bilans : proposition de calories seulement en mode chiffré ; repas bie
   assert.deepEqual(/** @type {any} */ (E.clientOf(approved, "julie")).targets, { kcal: 1850, protein: 110 });
   const undone = E.undoDecision(approved, { decisionId: cal[0].id, by: "coach" }, T(addDays(MON, 21), 11));
   assert.deepEqual(/** @type {any} */ (E.clientOf(undone, "julie")).targets, { kcal: 2000, protein: 110 });
+  // La cible n'est pas tenue tout à fait : on part de ce qui est mangé (−150 sur 2 000 donnerait 1 850, presque comme maintenant).
+  const less = run("calories", 1880).decisions.filter(d => d.kind === "calories");
+  assert.deepEqual(less.map(d => [d.title, d.data.to]), [["−270 kcal par jour", 1730]]);
+  assert.match(less[0].why.replace(/[\u202f\u00a0]/g, " "), /1 880 kcal en moyenne\)\. Proposition : à partir de cette moyenne, 2 000 → 1 730 kcal par jour/);
+  // Bien au-dessus de la cible : baisser un chiffre qui n'est pas suivi ne sert à rien.
+  const over = run("calories", 2300);
+  assert.equal(over.decisions.filter(d => d.kind === "calories").length, 0, "au-dessus de la cible : pas de baisse");
+  assert.match(JSON.stringify(over.checkins.filter(c => c.status === "a_valider").map(c => c.summary)).replace(/[\u202f\u00a0]/g, " "), /apport noté au-dessus de la cible \(2 300 \/ 2 000 kcal\) : d'abord retrouver la cible avec Julie, avant de la baisser\./);
   const under = run("calories", 1300);
   assert.equal(under.decisions.filter(d => d.kind === "calories").length, 0, "65 % de la cible : pas de baisse");
   const chk = under.checkins.find(c => c.clientId === "julie" && c.status === "a_valider");

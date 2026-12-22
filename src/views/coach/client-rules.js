@@ -23,7 +23,7 @@ const MISSED_LBL = { decaler: "décaler", sauter: "sauter", rattraper_weekend: "
  * @param {CoachRules} r règles de l'élève @param {CoachRules} base règles du coach @param {string} first @param {boolean} [away]
  */
 export function clientRuleTexts(r, base, first, away = false) {
-  const mine = (/** @type {boolean} */ same, /** @type {string} */ txt) => (same ? "Comme tes règles." : `Pour ${first} seulement (tes règles : ${txt}).`);
+  const mine = (/** @type {boolean} */ same, /** @type {string} */ txt) => (same ? "Selon tes règles." : `Pour ${first} seulement (tes règles : ${txt}).`);
   return {
     pain: nb(`À partir de ${r.painThreshold}/10, sa séance passe en mode prudent${away ? " et l'exercice qui sollicite la zone est remplacé. En démo, tu n'en reçois rien : prends de ses nouvelles." : ", l'exercice qui sollicite la zone est remplacé, et tu reçois une carte Sécurité."} ${mine(r.painThreshold === base.painThreshold, `${base.painThreshold}/10`)}`),
     auto: nb(`${r.autoProgression ? "Quand ta règle de progression est remplie, sa charge monte d'elle-même." : "Chaque hausse de charge t'est proposée dans « À traiter » : rien ne bouge sans ton accord."} ${mine(r.autoProgression === base.autoProgression, base.autoProgression ? "automatique" : "avec ton accord")}`),

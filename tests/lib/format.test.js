@@ -20,7 +20,7 @@ test("signe choisi d'après le nombre affiché : ±0 pour ce qui s'affiche 0", (
 test("pluriel accordé au nombre affiché", () => {
   assert.equal(plural(1.4, "séance"), "1 séance");
   assert.equal(plural(1.5, "séance"), "2 séances");
-  assert.equal(plural(0, "séance"), "0 séances");
+  assert.equal(plural(0, "séance"), "0 séance", "zéro reste au singulier");
   assert.equal(plural(1, "séance"), "1 séance");
   assert.equal(plural(-3, "kilo"), "-3 kilos");
   assert.equal(plural(1234, "pas", "pas"), "1\u202f234 pas");

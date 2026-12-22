@@ -33,8 +33,8 @@ import { TAP_GUARD_MS } from "./client-status.js";
 /** Ce que devient une séance pas faite sans le coach, selon sa règle. @type {Record<string, string>} */
 const MISSED = { decaler: "est décalée", sauter: "est sautée", rattraper_weekend: "peut se rattraper le week-end" };
 const FORMATS = /** @type {{ value: Format, label: string, sub: (f: string, missed: string) => string }[]} */ ([
-  { value: "distance", label: "À distance", sub: (f, missed) => `${f} s'entraîne sans toi et note ses séances. Pas faite, une séance ${MISSED[missed] || MISSED.decaler} (ta règle).` },
-  { value: "presentiel", label: "Présentiel", sub: () => "Toutes ses séances se font avec toi, et c'est toi qui les notes. Pas notée, une séance attend ta réponse : rien n'est décalé tout seul." },
+  { value: "distance", label: "À distance", sub: (f, missed) => `${f} s'entraîne sans toi et note ses séances. Une séance manquée ${MISSED[missed] || MISSED.decaler} (ta règle).` },
+  { value: "presentiel", label: "Présentiel", sub: () => "Toutes ses séances se font avec toi, et c'est toi qui les notes. Une séance pas notée attend ta réponse : rien n'est décalé tout seul." },
   { value: "hybride", label: "Hybride", sub: f => `Certains jours avec toi, les autres sans toi. Choisis les jours où ${f} s'entraîne avec toi.` },
 ]);
 /** Objectifs où un poids visé a un sens. */

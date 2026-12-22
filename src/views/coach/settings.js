@@ -135,7 +135,7 @@ export function CoachSettings({ base }) {
         <${ToggleRow} icon="sparkles" tone="neutral" title="Bilans préparés" checked=${auto} onChange=${toggleAuto}
           sub=${auto ? "Allumé : résumé et brouillon dès l'ouverture." : "Éteint : rien ne part sans ton geste."} />
       <//>
-      <p class="xs muted cc-lead">${nb(`Allumé, chaque bilan que tu ouvres part à l'IA : ses chiffres partagés, ses réponses et vos derniers messages. Éteint, rien ne part tant que tu ne touches pas « Résumer avec ton copilote » ou « Réécrire ».`)}</p>
+      <p class="xs muted cc-lead">${nb(`Allumé : chaque bilan que tu ouvres part à l'IA (ses chiffres partagés, ses réponses et vos derniers messages). Éteint : rien ne part tant que tu ne touches pas « Résumer avec ton copilote » ou « Réécrire ».`)}</p>
     </section>`}
 
     ${prices && html`<section class="section" aria-labelledby="cc-tarifs">
@@ -244,7 +244,7 @@ function BrandCard({ coach }) {
       <${BrandPreview} coach=${coach} />
       <div class="cc-divider"></div>
       <div class="stack" style="--gap:10px">
-        <span class="strong">Tu parles de tes…</span>
+        <span class="strong">Tu dis plutôt…</span>
         <${Segmented} label="Mot pour les personnes que tu suis" value=${word} options=${WORDS} onChange=${pickWord} />
         <span class="small muted">${nb(`Partout dans ton espace : l'onglet « ${cap(word)}s », « Inviter un ${word} », « Par ${word} ».`)}</span>
       </div>

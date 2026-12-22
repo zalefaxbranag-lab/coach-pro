@@ -38,7 +38,7 @@ import { deNom } from "./queue-logic.js";
  */
 export const LEVEL_INFO = /** @type {{ value: Level, label: string, sub: string }[]} */ ([
   { value: "essentiel", label: "Essentiel", sub: "Le plus simple, peu de chiffres : séance guidée, ressenti en mots, forme du jour, progrès et votre fil." },
-  { value: "complet", label: "Complet", sub: "En plus : la raison de chaque charge, la dernière fois, les repos, l'effort sur 10 et le poids." },
+  { value: "complet", label: "Complet", sub: "En plus : la raison de chaque charge, les dernières séries, les repos, l'effort sur 10 et le poids." },
   { value: "expert", label: "Expert", sub: "En plus : répétitions en réserve (RIR) à chaque série et tonnage de chaque séance." },
 ]);
 
@@ -106,13 +106,13 @@ export const goalLabel = goal => (GOALS.find(g => g.id === goal) || GOALS[0]).la
 const LEVEL_WORD = { essentiel: "Essentiel", complet: "Complet", expert: "Expert", tous: "tous niveaux" };
 /**
  * Pourquoi ce programme, dit au coach sous « Programme de départ » : « Suggéré pour Santé et bien-être · niveau
- * Essentiel » quand il est fait pour cet objectif ; sinon « Proche de cet objectif (Force) · niveau Expert ».
+ * Essentiel » quand il est fait pour cet objectif ; sinon « Le plus proche : Force · niveau Expert ».
  * @param {Program|null|undefined} t @param {GoalType} goal
  */
 export function suggestionHint(t, goal) {
   if (!t) return "";
   const level = `niveau ${LEVEL_WORD[/** @type {string} */ (t.level)] || "Complet"}`;
-  return t.goal === goal ? `Suggéré pour ${goalLabel(goal)} · ${level}` : `Proche de cet objectif (${goalLabel(t.goal)}) · ${level}`;
+  return t.goal === goal ? `Suggéré pour ${goalLabel(goal)} · ${level}` : `Le plus proche : ${goalLabel(t.goal)} · ${level}`;
 }
 
 /**

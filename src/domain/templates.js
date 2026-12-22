@@ -109,9 +109,9 @@ export const TEMPLATES = [
       schedule: { mode: "fixe", days: [1, 3, 5] },
       weeks: 8,
       notes:
-        "Trois séances par semaine, avec un jour de repos entre deux. Sur chaque série, arrête-toi quand tu pourrais " +
-        "encore en faire 2 ou 3 : c'est un effort, jamais une souffrance. Quand il est temps d'ajouter un peu de poids, " +
-        "l'appli te le propose.",
+        "Trois séances par semaine, avec un jour de repos entre deux. Arrête chaque série quand tu pourrais encore " +
+        "faire 2 ou 3 répétitions : c'est un effort, jamais une souffrance. Quand il est temps d'ajouter un peu de poids, " +
+        "l'app te le propose.",
     },
     [
       ses("Séance A", "Corps entier", [
@@ -336,7 +336,7 @@ export const TEMPLATES = [
         "Le but : des appuis solides, des hanches stables et un tronc qui tient.",
     },
     [
-      ses("Force et stabilité", "Unilatéral et gainage", [
+      ses("Force et stabilité", "Appuis et gainage", [
         blk("mobilite", { minutes: 6 }, [
           it("mobilite-chevilles", R(1, [10, 10], { note: PAR_COTE })),
           it("mobilite-hanches", R(1, [6, 6], { note: PAR_COTE })),
@@ -368,7 +368,7 @@ export const TEMPLATES = [
         blk("circuit", { rounds: 3, restSec: 90 }, [
           it("step-up", R(1, [10, 10], { note: PAR_JAMBE })),
           it("pont-fessier-une-jambe", R(1, [10, 12], { note: PAR_JAMBE })),
-          it("marche-laterale-elastique", R(1, [12, 12], { note: "Pas de chaque côté." })),
+          it("marche-laterale-elastique", R(1, [12, 12], { note: "Nombre de pas par côté." })),
           it("suitcase-carry", { m: 30, note: "Par main." }),
         ]),
       ], "Saute léger et sans bruit. Si tu as couru fort la veille, garde seulement le circuit."),
@@ -397,7 +397,7 @@ export const TEMPLATES = [
           it("developpe-couche", R(5, [5, 5], { rir: 2, restSec: 180 })),
           it("rowing-barre", R(5, [5, 5], { rir: 2, restSec: 120 })),
         ]),
-        blk("series", {}, [it("dips", R(3, [6, 8], { rir: 2, restSec: 120, note: "Lesté si les 8 passent facilement." })), it("gainage-planche", { sets: 3, sec: 45, restSec: 60 })]),
+        blk("series", {}, [it("dips", R(3, [6, 8], { rir: 2, restSec: 120, note: "Ajoute du poids si les 8 passent bien." })), it("gainage-planche", { sets: 3, sec: 45, restSec: 60 })]),
       ]),
       ses("Séance B", "Squat · développé militaire · soulevé de terre", [
         txt("Échauffement : 5 min de vélo, puis montée progressive : barre seule × 8, 50 % × 5, 70 % × 3."),

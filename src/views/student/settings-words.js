@@ -53,7 +53,7 @@ export const LEVEL_NAME = { essentiel: "Essentiel", complet: "Complet", expert: 
  */
 export const LEVEL_TEXT = {
   essentiel: "Le plus simple : ta séance guidée, ton ressenti en mots, ta forme du jour et tes progrès.",
-  complet: "En plus de l'essentiel : la raison de chaque charge, la dernière fois, les repos, l'effort sur 10 et ton poids.",
+  complet: "En plus de l'essentiel : la raison de chaque charge, tes dernières séries, les repos, l'effort sur 10 et ton poids.",
   expert: "Tout le détail : en plus du niveau Complet, les répétitions en réserve (RIR) à chaque série et le tonnage de chaque séance.",
 };
 

@@ -103,7 +103,7 @@ function InviteForm({ base }) {
   const priceLabel = f.formula === "mensuel" ? "Prix par mois" : f.formula === "forfait" ? "Prix du forfait" : "Prix par séance";
   const level = LEVEL_INFO.find(l => l.value === f.level);
   const nutrition = NUTRITION_INFO.find(n => n.value === f.nutrition);
-  const summary = [level ? `Niveau ${level.label}` : "", FORMAT_LABEL[f.format], priceLine(f), nutrition ? `Repas : ${nutrition.label}` : "", welcome ? "mot de bienvenue" : ""].filter(Boolean).join(" · ");
+  const summary = [level ? `Niveau ${level.label}` : "", FORMAT_LABEL[f.format], priceLine(f), nutrition ? (nutrition.value === "aucune" ? "sans suivi des repas" : `Repas : ${nutrition.label}`) : "", welcome ? "mot de bienvenue" : ""].filter(Boolean).join(" · ");
   return html`<div class="scroll cc-inv-scroll">
     <${TopBar} title=${`Inviter un ${word}`} fallback=${`${base}/eleves`} />
     <div class="page wide cc-inv">

@@ -202,7 +202,7 @@ test("bilan, carte et fiche : 2 séances faites pour 1 prévue", () => {
   w = E.syncWorld(w, now);
   const ck = w.checkins.find(x => x.clientId === "alex" && x.week === "2026-12-07");
   assert.ok(ck && ck.summary);
-  assert.equal(ck.summary.text, "Alex : 2 séances faites (1 prévue) cette semaine.");
+  assert.equal(ck.summary.text, "Alex : 2 séances faites (1 prévue).");
   const card = E.queue(w, now, { all: true }).find(x => x.clientId === "alex" && x.type === "bilan");
   assert.ok(card);
   assert.match(card.why, /Semaine du 7 déc\. : 2 séances faites \(1 prévue\)\./);

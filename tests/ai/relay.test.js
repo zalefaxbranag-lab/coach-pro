@@ -175,7 +175,7 @@ test("réseau coupé → offline ; délai dépassé → message dédié ; jamais
   // Téléphone en ligne, relais injoignable : pas de « Pas de connexion » mensonger.
   stubFetch(() => Promise.reject(new TypeError("Failed to fetch")));
   assert.deepEqual(await callAI("dictee", DICTEE), { ok: false, error: { code: "offline", message: UNREACHABLE_MESSAGE } });
-  assert.equal(UNREACHABLE_MESSAGE, "L'assistant n'est pas joignable pour l'instant.");
+  assert.equal(UNREACHABLE_MESSAGE, "L'IA n'est pas joignable pour l'instant.");
   // La connexion tombe pendant l'appel (navigateur hors ligne) : « Pas de connexion ».
   stubFetch(() => { setOnline(false); return Promise.reject(new TypeError("Failed to fetch")); });
   assert.deepEqual(await callAI("question", { text: "Une question ?" }), { ok: false, error: { code: "offline", message: ERROR_MESSAGES.offline } });

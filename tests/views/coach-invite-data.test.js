@@ -84,7 +84,7 @@ test("CB-13 / CP-13 : le programme suggéré suit l'objectif d'abord, et le dit 
   assert.ok(["tpl-force-5x5", "tpl-renfo-coureur"].includes(perf), perf);
   const rd = getTemplate("tpl-reprise-douce");
   assert.equal(suggestionHint(rd, "sante_bien_etre"), "Suggéré pour Santé et bien-être · niveau Essentiel");
-  assert.equal(suggestionHint(getTemplate("tpl-force-5x5"), "performance"), "Proche de cet objectif (Force) · niveau Expert");
+  assert.equal(suggestionHint(getTemplate("tpl-force-5x5"), "performance"), "Le plus proche : Force · niveau Expert");
   assert.equal(suggestionHint(null, "force"), "");
   // Dans la démo du coach : « Forme et équilibre » (le sien) pour une novice « Santé et bien-être ».
   const demo = simulate({ seed: DEMO_SEED, now: NOW });
@@ -579,7 +579,7 @@ test("tarifs envisagés", () => {
   assert.equal(planFor(30).id, "pro");
   assert.equal(planFor(31).id, "proplus");
   assert.equal(PLANS.length, 3);
-  assert.equal(plansLine().replace(/\u00a0/g, " "), "Découverte 0 € · Pro 29 € HT · Pro+ 49 € HT");
+  assert.equal(plansLine().replace(/\u00a0/g, " "), "Découverte 0 € · Pro 29 € · Pro+ 49 € HT/mois");
   assert.equal(plansLine().split(" · ").length, 3, "chaque formule reste d'un seul tenant");
 });
 

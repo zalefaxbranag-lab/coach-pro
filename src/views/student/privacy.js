@@ -9,7 +9,7 @@ import * as E from "../../engine/index.js";
 import { Badge, Button, Empty, Notice, Segmented, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { TOGGLE_SCOPES, consentReceipt, formeSafety, isShared, privateSummary, scopeOf, seenText, sharedSummary } from "./privacy-scopes.js";
+import { TOGGLE_SCOPES, consentReceipt, formeSafety, isShared, mealsWhat, privateSummary, scopeOf, seenText, sharedSummary } from "./privacy-scopes.js";
 import { ScopeRow } from "./privacy-rows.js";
 import { useDataFiles } from "./settings-files.js";
 import { StillPrivate, useShare } from "./share-ask.js";
@@ -75,6 +75,7 @@ export function PrivacyView({ base }) {
         <div class="sc-scopes">
           <${ScopeRow} scope=${scopeOf("seances")} on=${true} coach=${name} seen=${seen("seances")} />
           ${TOGGLE_SCOPES.map(id => html`<${ScopeRow} key=${id} scope=${scopeOf(id)} on=${!!consent[id]} coach=${name}
+            what=${id === "nutrition" ? mealsWhat(E.nutritionModeOf(me)) : undefined}
             why=${id === "forme" ? `${scopeOf(id).why} ${formeSafety(name, E.rulesOf(w, me.id).painThreshold, unreached)}` : undefined}
             seen=${seen(id)} onChange=${(/** @type {boolean} */ v) => set(id, v)}>
               ${!!consent[id] && html`<${StillPrivate} id=${id} n=${again.hidden(id)} coach=${name} onShow=${() => again.showAll(id)} />`}
@@ -99,7 +100,7 @@ export function PrivacyView({ base }) {
       </section>
 
       <section class="section sc-privacy-foot">
-        <p class="sc-hint">Tes données servent uniquement à ton suivi, et tu peux les exporter à tout moment. Ce que tu ne partages pas n'apparaît nulle part chez ${name}.</p>
+        <p class="sc-hint">Tes données servent uniquement à ton suivi, et tu peux les exporter à tout moment. ${unreached ? "" : `Ce que tu ne partages pas n'apparaît pas chez ${name}, sauf une alerte de santé.`}</p>
         <p class="sc-hint">Si ${name} le demande, son copilote IA peut résumer ce que tu partages, jamais le reste, pour l'aider à te répondre.</p>
         <${Button} kind="soft" icon="download" onClick=${() => files.save(w, me, "document")}>Exporter mes données<//>
       </section>

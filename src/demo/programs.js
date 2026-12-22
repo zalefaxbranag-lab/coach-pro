@@ -52,7 +52,7 @@ const SPECS = [
     notes: "Deux séances par semaine, sans te presser : tu dois pouvoir parler pendant l'effort. Une gêne qui ne passe pas : "
       + "arrête l'exercice et préviens-moi. Les autres jours, marche 20 à 30 minutes.",
     sessions: [
-      "Prends une chaise stable et un mur à portée de main. Fais une pause dès que tu en as besoin, et bois un peu d'eau.",
+      "Garde une chaise stable et un mur à portée de main. Fais une pause dès que tu en as besoin, et bois un peu d'eau.",
       "Pour l'équilibre, regarde un point fixe devant toi. Fais la marche dehors si le temps le permet.",
     ],
   },

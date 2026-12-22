@@ -497,6 +497,15 @@ function liveClient(p, ctx) {
           slots.push([m, mn]);
           total += m[2];
         }
+        // Autour de sa cible, comme quelqu'un qui la suit : le midi, le dîner et la dernière collation qui rapprochent le
+        // plus la journée de ce qui était visé ce jour-là (96 à 106 %), sans tirage de plus (le reste de la démo ne bouge pas).
+        const goal = tg ? tg.kcal : 2200, aim = goal * (1.01 + (budget / goal - 0.97) * 0.7), last = slots.length - 1;
+        const fixed = slots.reduce((a, [m], i) => a + (i === 0 || (i > 2 && i < last) ? m[2] : 0), 0);
+        let best = Infinity;
+        for (const midi of bank.midi) for (const soir of bank.soir) for (const col of last > 2 ? bank.collation : [null]) {
+          const off = Math.abs(fixed + midi[2] + soir[2] + (col ? col[2] : 0) - aim);
+          if (off < best) { best = off; slots[1][0] = midi; slots[2][0] = soir; if (col) slots[last][0] = col; }
+        }
         slots.sort((a, b) => a[1] - b[1]);
       } else {
         const times = /** @type {[keyof typeof MEALS, number][]} */ ([["matin", 7 * 60 + 50 + rd.int(0, 45)], ["midi", 12 * 60 + 15 + rd.int(0, 60)], ["soir", 19 * 60 + 50 + rd.int(0, 70)]]);

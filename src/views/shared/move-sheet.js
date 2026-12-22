@@ -36,7 +36,7 @@ export function usualRun(wk) {
 /**
  * Jours proposés, jugés (fonction pure) : `run` = séances d'affilée si la séance tombe ce jour-là (la séance quitte `from`) ;
  * `warn` quand c'est plus que l'habitude de l'élève et au moins trois ; `best` = le plus tôt des jours les moins chargés
- * (jamais le jour d'origine : on l'a déplacée exprès). « Deux séances d'affilée » ne se dit que s'il existe mieux.
+ * (jamais le jour d'origine : on l'a déplacée exprès). « Deux jours d'affilée » ne se dit que s'il existe mieux.
  * @param {Agenda|null} ag @param {string} from @param {string[]} list @param {string|null} origin
  * @returns {DayChoice[]}
  */
@@ -61,7 +61,7 @@ export function dayChoices(ag, from, list, origin) {
     const run = runs[i];
     const isOrigin = date === origin;
     const warn = !isOrigin && run >= tooMany;
-    const hint = isOrigin ? "jour prévu au départ" : warn ? `${WORDS[run] || run} séances d'affilée` : run === 2 && fewest < 2 ? "deux séances d'affilée" : "";
+    const hint = isOrigin ? "jour prévu au départ" : warn ? `${WORDS[run] || run} jours d'affilée` : run === 2 && fewest < 2 ? "deux jours d'affilée" : "";
     return { date, run, warn, best: i === bestAt, origin: isOrigin, hint };
   });
 }

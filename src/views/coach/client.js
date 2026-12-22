@@ -261,7 +261,7 @@ function Fiche({ w, client, now, base }) {
           ${client.goal && client.goal.label && html`<p class="sub wrap-any ca-goal"><${Icon} name="target" class="ca-inline" />${client.goal.label}</p>`}
           <div class="ca-chips">
             <${Badge} tone="accent">${LEVEL_LABEL[client.level] || "Essentiel"}<//>
-            ${client.since && monthYear(client.since) && !waiting && html`<span class="ca-pill">Suivi depuis ${monthYear(client.since)}</span>`}
+            ${client.since && monthYear(client.since) && !waiting && html`<span class="ca-pill">Depuis ${monthYear(client.since)}</span>`}
             ${client.format && html`<span class="ca-pill">${FORMAT_LABEL[client.format] || ""}</span>`}
             ${extraTags(client).map(t => html`<span key=${t} class="ca-pill">${cap(t)}</span>`)}
           </div>

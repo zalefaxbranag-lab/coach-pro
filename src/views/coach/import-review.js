@@ -204,7 +204,7 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
 
   const c = countItems(draft);
   const nKept = review.kept.reduce((n, k) => n + k.lines.length, 0);
-  const stats = [plural(draft.sessions.length, "séance"), `${plural(c.items, "exercice")}${c.items ? `, dont ${c.linked} ${c.linked > 1 ? "reliés" : "relié"} à la bibliothèque` : ""}`,
+  const stats = [plural(draft.sessions.length, "séance"), `${plural(c.items, "exercice")}${!c.items ? "" : c.items > 1 && c.linked === c.items ? ", tous reliés à la bibliothèque" : `, dont ${c.linked} ${c.linked > 1 ? "reliés" : "relié"} à la bibliothèque`}`,
     doubts.size ? `${doubts.size} à vérifier` : "",
     nKept ? `${plural(nKept, "ligne")} ${nKept > 1 ? "gardées" : "gardée"} en texte` : ""].filter(Boolean).join(" · ");
 

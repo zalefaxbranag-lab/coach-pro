@@ -71,7 +71,7 @@ test("séance notée après coup : rangée à son jour, terminée, l'agenda et l
   assert.deepEqual(decs(n, "seance_decalee").filter(d => d.data.date >= LUNDI).map(d => sp(d.title)), ["Séance C décalée à vendredi"]);
   // Le fil le dit une fois, avec le jour, puis le mot de l'élève.
   assert.deepEqual(said(w, n), [
-    "Séance faite lundi 21 décembre, notée après coup : Séance B, 14 séries + mobilité, effort 6/10. Un record : développé couché haltères 16 kg × 10 !",
+    "Séance faite lundi 21 décembre, notée après coup : Séance B, 14 séries + mobilité, effort 6/10. Un record : développé couché haltères 10 × 16 kg !",
     "Oubliée !",
   ]);
   assert.ok(n.messages.slice(-2).every(m => m.at === JEUDI));
@@ -116,7 +116,7 @@ test("séance notée après coup, sans les chiffres : elle compte, elle ne monte
   assert.equal(dayOf(m, LUNDI).sessions.length, 1);
   assert.equal(logOf(m, LUNDI).sets.length, 17);
   assert.deepEqual(m.messages.filter(x => x.ref && x.ref.id === logOf(m, LUNDI).id).map(x => sp(x.text)),
-    ["Séance faite lundi 21 décembre, notée après coup : Séance B, 14 séries + mobilité. Un record : développé couché haltères 16 kg × 10 !"]);
+    ["Séance faite lundi 21 décembre, notée après coup : Séance B, 14 séries + mobilité. Un record : développé couché haltères 10 × 16 kg !"]);
   assert.equal(E.pastSessions(m, "julie", LUNDI, JEUDI).ok, false, "une séance déjà notée ne se note pas deux fois");
   assert.equal(E.logPastSession(m, { clientId: "julie", date: LUNDI, sets: planned(w, MERCREDI, JEUDI) }, JEUDI), m);
 });
@@ -328,7 +328,7 @@ test("record annoncé à tort sur une séance suivante : la correction du premie
   assert.equal(setAt(n, "2026-12-28", press, 1).cur.pr, true, "avec 67,5 kg lundi, 72,5 kg en est un");
   const event = (/** @type {World} */ x) => sp(x.messages.find(m => m.ref && m.ref.id === "log_2026-12-28")?.text);
   assert.doesNotMatch(event(w), /presse à cuisses/);
-  assert.match(event(n), /presse à cuisses 72,5 kg × 10/, "et le fil le dit");
+  assert.match(event(n), /presse à cuisses 10 × 72,5 kg/, "et le fil le dit");
 });
 
 test("série oubliée ajoutée le lendemain, série en trop enlevée", () => {

@@ -26,13 +26,13 @@ export function ruleTexts(r, word) {
   /** @type {Record<'missed'|'progression'|'auto'|'deload'|'reprise'|'pain'|'assistant', string>} */
   const t = {
     missed: {
-      decaler: "La séance ratée passe au prochain jour d'entraînement et tout le programme suit (en Essentiel, jamais plus d'une séance de retard).",
-      sauter: "La séance ratée est laissée de côté : on enchaîne avec la suivante, le programme garde son rythme.",
-      rattraper_weekend: "La séance ratée est proposée en rattrapage facultatif le week-end, sur un jour de repos ; sinon, on enchaîne.",
+      decaler: "La séance manquée passe au prochain jour d'entraînement et tout le programme suit (en Essentiel, jamais plus d'une séance de retard).",
+      sauter: "La séance manquée est laissée de côté : on enchaîne avec la suivante, le programme garde son rythme.",
+      rattraper_weekend: "La séance manquée est proposée en rattrapage facultatif le week-end, sur un jour de repos ; sinon, on enchaîne.",
     }[r.missed],
     progression: {
-      double: "Quand toutes les séries touchent le haut de la fourchette, la charge monte d'un cran (2,5 kg en bas du corps, 1 à 2 kg en haut) ; sinon, une répétition de plus.",
-      lineaire: "Chaque séance réussie fait monter la charge d'un cran ; deux séances ratées d'affilée la font redescendre.",
+      double: "Quand toutes les séries touchent le haut de la fourchette, la charge monte d'un cran (1 à 2,5 kg selon l'exercice) ; sinon, une répétition de plus.",
+      lineaire: "Chaque séance réussie fait monter la charge d'un cran ; deux échecs d'affilée la font redescendre.",
       ressenti: "Séries notées « facile » : la charge monte d'un cran ; notées « dur » : elle reste la même.",
     }[r.progression],
     auto: r.autoProgression
@@ -48,8 +48,8 @@ export function ruleTexts(r, word) {
       : "Après deux semaines ou plus sans séance, la première semaine est allégée : une série de moins, charges −10 % (−20 % après quatre semaines, −30 % après huit). Elles remontent ensuite de séance en séance. Une charge que tu choisis passe toujours telle quelle.",
     pain: `À partir de ${r.painThreshold}/10, la séance passe en mode prudent et l'exercice qui sollicite la zone est remplacé par ton alternative (sinon retiré). Tu reçois une carte Sécurité.`,
     assistant: r.assistant === "saisies"
-      ? `L'assistant aide ${the} à noter séance, forme et repas ; toute question t'est transmise directement.`
-      : `L'assistant répond aussi aux questions pratiques dans le cadre de ton plan (exercice, horaire, matériel) ; le reste t'est transmis.`,
+      ? `L'assistant aide ${the} à noter séance, forme et repas ; les questions te sont posées à toi, dans le fil.`
+      : `L'assistant répond aussi aux questions pratiques sur ton plan (exercice, horaire, matériel) ; le reste, ${the} peut te l'envoyer d'un geste.`,
   };
   for (const k of /** @type {(keyof typeof t)[]} */ (Object.keys(t))) t[k] = nb(t[k] || "");
   return t;
@@ -116,7 +116,7 @@ export function RulesCard({ world }) {
         <div class="cc-rule-step">
           <${Stepper} label=${r.deload.mode === "toutes" ? "Semaine allégée : toutes les combien de semaines" : "Nombre de semaines après lequel un seul signal suffit"}
             value=${r.deload.every} min=${2} max=${16} step=${1} decimals=${0} unit="semaines"
-            onChange=${(/** @type {number|null} */ v) => { if (v != null && Math.round(v) !== r.deload.every) change({ deload: { mode: r.deload.mode, every: Math.round(v) } }, `Semaine allégée : ${Math.round(v)} semaines.`); }} />
+            onChange=${(/** @type {number|null} */ v) => { if (v != null && Math.round(v) !== r.deload.every) change({ deload: { mode: r.deload.mode, every: Math.round(v) } }, r.deload.mode === "toutes" ? `Semaine allégée toutes les ${Math.round(v)} semaines.` : `Un seul signal suffit après ${Math.round(v)} semaines.`); }} />
         </div>
       </div>`}
     <//>

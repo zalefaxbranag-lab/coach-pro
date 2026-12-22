@@ -531,7 +531,7 @@ test("VE-13 séances arrêtées avant la fin : comptées partout pareil, et dite
   assert.deepEqual(E.weeklyAdherence(nad(w), p, days, 4, DUE).map(a => a.done), [3, 3, 3, 0]);
   const chk = /** @type {any} */ (w.checkins.filter(k => k.clientId === "nadia").pop());
   assert.deepEqual([chk.metrics.done, chk.metrics.planned, chk.metrics.adherence, chk.metrics.stopped, chk.metrics.missed.length], [3, 3, 1, 3, 0]);
-  assert.match(chk.summary.text, /^Nadia : 3 séances sur 3 cette semaine, toutes arrêtées avant la fin\./);
+  assert.match(chk.summary.text, /^Nadia : 3 séances sur 3, toutes arrêtées avant la fin\./);
   assert.equal(E.sessionsCounted(days, addDays(DUE, -7), addDays(DUE, -1), DUE), chk.metrics.done, "le compte de l'élève");
   assert.ok(E.queue(w, T(DUE, 9)).every(c => !/0 (?:sur|séance)/.test(c.why)));
   // Une séance commencée sans aucune série ne compte nulle part.

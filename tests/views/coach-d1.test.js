@@ -154,7 +154,7 @@ test("bilans du monde de démo : chiffres lisibles, consentement respecté", () 
   assert.equal(m.readinessAvg, undefined);
   assert.equal(m.mealsDays, undefined);
   assert.ok(!checkinKpis(m, c).some(k => k.key === "poids" || k.key === "forme"));
-  assert.equal(prTxt(/** @type {any} */ ({ kg: 80, reps: 5 })), "80 kg × 5");
+  assert.equal(prTxt(/** @type {any} */ ({ kg: 80, reps: 5 })), "5 × 80 kg");
   assert.equal(prTxt(/** @type {any} */ ({})), "nouveau record");
 });
 

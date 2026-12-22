@@ -283,7 +283,7 @@ test("nouveau programme pas commencé : le bilan dit « n'a pas encore commencé
     const w = life(sc), chk = w.checkins.filter(k => k.clientId === "sam" && k.status === "a_valider").sort((a, b) => (a.week < b.week ? 1 : -1))[0];
     assert.ok(chk, `bilan (${sc.mode})`);
     const f = E.freshCheckin(w, chk, now), text = String(f.summary?.text || "").replace(/ /g, " ");
-    assert.match(text, /^Sam n'a pas encore commencé son programme : 3 séances prévues cette semaine\./, sc.mode);
+    assert.match(text, /^Sam n'a pas encore commencé son programme : 3 séances prévues\./, sc.mode);
     assert.doesNotMatch(text, /pas faites?|0 séance/);
     assert.deepEqual([f.metrics.planned, f.metrics.missed.length, f.metrics.waiting], [0, 0, 3]);
     assert.equal(E.sessionsSaid(f.metrics), "programme pas commencé");

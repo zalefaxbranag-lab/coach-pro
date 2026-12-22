@@ -36,6 +36,14 @@ export const SCOPES = [
     why: "Jamais les dates ni le détail de tes notes." },
 ];
 
+/**
+ * Ce que le coach voit des repas, selon le suivi choisi : jamais « calories et protéines » quand l'app promet « sans
+ * chiffres ». @param {string} mode `E.nutritionModeOf(client)`
+ */
+export const mealsWhat = mode => (mode === "aucune" ? "Tes repas, si tu commences à en noter."
+  : mode === "habitudes" ? "Tes repas, sans chiffres."
+  : mode === "calories" ? "Tes repas et leurs calories." : "Tes repas, calories et protéines.");
+
 /** @param {ScopeId} id @returns {Scope} */
 export const scopeOf = id => /** @type {Scope} */ (SCOPES.find(s => s.id === id));
 

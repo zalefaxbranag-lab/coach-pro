@@ -84,7 +84,7 @@ function LibraryView({ base, t }) {
   const word = w.coach?.word;
   const words = wordPlural(word);
   const rootRef = useRef(/** @type {HTMLElement|null} */ (null));
-  // Suivi (programme en cours) ou à venir (cycle suivant prévu, K7) : « Suivi par 2 élèves · 1 à venir ».
+  // Suivi (programme en cours) ou à venir (cycle suivant prévu, K7) : « Utilisé par 2 élèves · 1 à venir ».
   const follow = useMemo(() => followersOf(w, t.id), [w, t.id]);
   const followed = followText(follow, word);
   const [collapsed, setCollapsed] = useState(/** @type {Set<string>} */ (new Set()));

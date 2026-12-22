@@ -135,7 +135,7 @@ export function Entry() {
         ${!link && html`<button type="button" class="door" onClick=${() => go("/eleve")}>
           <span class="tile ok"><${Icon} name="smartphone" /></span>
           <span class="grow"><span class="h3">Je suis élève</span>
-            <span class="small sub">Vois l'app de Julie, suivie par ${coachName}</span></span>
+            <span class="small sub">Vois l'app de Julie, élève ${deNom(coachName)}</span></span>
           <${Icon} name="chevron-right" class="chev" />
         </button>`}
         ${FLAGS.solo && html`<button type="button" class="door" onClick=${() => { applyAccent(soloAccent() || DEFAULT_ACCENT); go("/solo"); }}>

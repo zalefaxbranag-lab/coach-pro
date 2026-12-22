@@ -1345,7 +1345,7 @@ J("C21", "coach", "Importer : erreurs simulées (réseau coupé, 429, délai 504
   await t.step("réseau coupé : « pas joignable », Réessayer et Saisir à la main proposés", async () => {
     await t.go("#/coach/importer");
     await pickFile(t, /^PDF/, file);
-    await t.see(/L'assistant n'est pas joignable pour l'instant/, { timeout: 15000 });
+    await t.see(/L'IA n'est pas joignable pour l'instant/, { timeout: 15000 });
     await t.notSee(/Pas de connexion/, "« Pas de connexion » affiché alors que le téléphone est en ligne");
     ok(await t.btn(/^Réessayer$/).isVisible(), "pas de « Réessayer » après une coupure réseau");
     ok(await t.btn(/^Saisir à la main$/).isVisible(), "pas de « Saisir à la main » après une coupure réseau");
@@ -1743,7 +1743,7 @@ J("C27", "coach", "Scénario en direct ×4 : séance de Julie, douleur au genou,
     const s = await t.sheetOpen(/^Démo$/);
     await t.see(/Scénario terminé/);
     await t.tap(/^Remettre Julie au début$/, s);
-    await t.toast(/Julie est revenue au début|revenue à son départ/);
+    await t.toast(/Julie repart du début|revenue à son départ/);
   });
 });
 
@@ -1780,7 +1780,7 @@ J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défa
     await t.see(/Inviter un élève/);
     await t.fill(/^Prénom/, "Nadia");
     await t.see(/Niveau Essentiel/, { msg: "le niveau proposé n'est pas Essentiel" });
-    await t.see(/Repas : Aucun/, { msg: "le suivi des repas proposé en Essentiel n'est pas « Aucun »" });
+    await t.see(/sans suivi des repas/, { msg: "en Essentiel, l'invitation ne dit pas « sans suivi des repas »" });
   });
   const sel = t.page.getByRole("combobox", { name: "Programme de départ" }).first();
   await t.step("objectif « Perte de poids », puis « Force » : le programme suggéré suit l'objectif (CB-13, CP-13)", async () => {
@@ -5913,7 +5913,7 @@ J("C35", "coach", "Bilans au pouce : le message « Bilan validé » ne couvre ni
     await card.scrollIntoViewIfNeeded();
     const txt = await flatOf(card);
     ok(/Karim a battu 2 records/.test(txt), `titre de la carte : ${txt.slice(0, 160)}`);
-    ok(/2 records hier : squat barre 147,5 kg × 6 et soulevé de terre 195 kg × 7\./.test(txt), `texte de la carte : ${txt.slice(0, 220)}`);
+    ok(/2 records hier : squat barre 6 × 147,5 kg et soulevé de terre 7 × 195 kg\./.test(txt), `texte de la carte : ${txt.slice(0, 220)}`);
     await t.shot("bravo-karim");
   });
   await t.step("« Féliciter » : le mot préparé cite les deux records et part tel quel", async () => {
@@ -5930,18 +5930,18 @@ J("C35", "coach", "Bilans au pouce : le message « Bilan validé » ne couvre ni
     await area.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de mot préparé pour féliciter Karim"); });
     await P.waitForFunction(el => !!el && /** @type {HTMLTextAreaElement} */ (el).value.trim().length > 10, await area.elementHandle(), { timeout: 6000 }).catch(() => {});
     const draft = await plain(area.inputValue());
-    ok(/squat barre 147,5 kg × 6/i.test(draft) && /soulevé de terre 195 kg × 7/i.test(draft), `mot « Féliciter » : ${draft.slice(0, 220)}`);
+    ok(/squat barre 6 × 147,5 kg/i.test(draft) && /soulevé de terre 7 × 195 kg/i.test(draft), `mot « Féliciter » : ${draft.slice(0, 220)}`);
     await t.tap(t.wide ? /^Envoyer le bravo$/ : /^Envoyer$/, scope);
     await t.toast(/Karim/);
     const sent = await t.world(w => { const k = w.clients.find(c => c.firstName === "Karim"); const m = [...w.messages].reverse().find(x => x.clientId === k.id && x.from === "coach"); return m ? m.text : ""; });
-    ok(/squat barre 147,5 kg × 6/i.test(sent) && /soulevé de terre 195 kg × 7/i.test(sent), `message parti à Karim : ${sent.slice(0, 220)}`);
+    ok(/squat barre 6 × 147,5 kg/i.test(sent) && /soulevé de terre 7 × 195 kg/i.test(sent), `message parti à Karim : ${sent.slice(0, 220)}`);
     if (!t.wide) await t.sheetClosed();
   });
   await t.step("fiche et fil de Karim : « 2 records hier », et le message « Séance faite » cite les deux", async () => {
     await t.openClient("Karim");
     await t.see(/Karim a battu 2 records hier\./, { msg: "la fiche de Karim ne dit pas « a battu 2 records hier »" });
     await t.ficheTab("Fil");
-    await t.see(/2 records : squat barre 147,5 kg × 6 et soulevé de terre 195 kg × 7 !/, { msg: "le dernier « Séance faite » de Karim ne cite pas ses deux records" });
+    await t.see(/2 records : squat barre 6 × 147,5 kg et soulevé de terre 7 × 195 kg !/, { msg: "le dernier « Séance faite » de Karim ne cite pas ses deux records" });
     await t.shot("fil-karim");
   });
 });

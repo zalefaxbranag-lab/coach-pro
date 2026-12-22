@@ -196,10 +196,10 @@ test("CR-18 : jamais plus de records annoncés que cités", () => {
   const recs = [{ name: "Développé couché", kg: 106, reps: 6 }, { name: "Squat barre", kg: 145, reps: 6 }, { name: "Tirage horizontal", kg: 80, reps: 8 },
     { name: "Soulevé de terre", kg: 160, reps: 5 }, { name: "Fentes", kg: 30, reps: 10 }];
   assert.equal(E.recordsLine([]), "");
-  assert.equal(E.recordsLine(recs.slice(0, 1)), "Un record : développé couché 106 kg × 6.");
-  assert.equal(E.recordsLine(recs.slice(0, 2)), "2 records : développé couché 106 kg × 6 et squat barre 145 kg × 6.");
-  assert.equal(E.recordsLine(recs.slice(0, 3)), "3 records : développé couché 106 kg × 6, squat barre 145 kg × 6 et tirage horizontal 80 kg × 8.");
-  assert.equal(E.recordsLine(recs), "5 records, dont développé couché 106 kg × 6 et squat barre 145 kg × 6.");
+  assert.equal(E.recordsLine(recs.slice(0, 1)), "Un record : développé couché 6 × 106 kg.");
+  assert.equal(E.recordsLine(recs.slice(0, 2)), "2 records : développé couché 6 × 106 kg et squat barre 6 × 145 kg.");
+  assert.equal(E.recordsLine(recs.slice(0, 3)), "3 records : développé couché 6 × 106 kg, squat barre 6 × 145 kg et tirage horizontal 8 × 80 kg.");
+  assert.equal(E.recordsLine(recs), "5 records, dont développé couché 6 × 106 kg et squat barre 6 × 145 kg.");
   // Bilans de la démo : chaque « N records : » cite bien N records.
   for (const chk of W.checkins) {
     const s = chk.summary && chk.summary.text;

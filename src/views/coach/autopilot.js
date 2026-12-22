@@ -196,7 +196,7 @@ export function AutopilotView({ base }) {
     </div>
     ${auto.count > 0 ? html`
       <div class="ca-gere-figs">
-        <p class="ca-gere-fig" id="ca-gere-n"><span class="big-num">${auto.count}</span><span class="sub">${pluralWord(auto.count, "ajustement fait seul", "ajustements faits seuls")}</span></p>
+        <p class="ca-gere-fig" id="ca-gere-n"><span class="big-num">${auto.count}</span><span class="sub">${pluralWord(auto.count, "ajustement fait pour toi", "ajustements faits pour toi")}</span></p>
         ${minutes > 0 && html`<p class="ca-gere-fig"><span class="big-num ca-saved">≈ ${fmtDuration(minutes)}</span>
           <span class="sub">gagnées <${EstimateButton} onClick=${() => setEst(true)} /></span></p>`}
       </div>

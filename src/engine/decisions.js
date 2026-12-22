@@ -40,11 +40,11 @@ const groupOf = kind => (MISS_GROUP.includes(kind) ? MISS_GROUP : [kind]);
 
 /** Libellés des règles (affichés au coach). */
 export const RULE_LABELS = {
-  decaler: "Séance ratée : décaler (ta règle).",
-  sauter: "Séance ratée : passer à la suivante (ta règle).",
-  rattraper_weekend: "Séance ratée : rattraper le week-end (ta règle).",
+  decaler: "Séance manquée : décaler (ta règle).",
+  sauter: "Séance manquée : passer à la suivante (ta règle).",
+  rattraper_weekend: "Séance manquée : rattraper le week-end (ta règle).",
   seance_retiree: "Niveau Essentiel : jamais plus d'une séance de retard.",
-  seance_express: "Niveau Essentiel : séance express après deux séances ratées.",
+  seance_express: "Niveau Essentiel : séance express après deux séances manquées.",
   double: "Progression : double progression (ta règle).",
   lineaire: "Progression : linéaire (ta règle).",
   ressenti: "Progression : au ressenti (ta règle).",

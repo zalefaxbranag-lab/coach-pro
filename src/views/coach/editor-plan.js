@@ -318,7 +318,7 @@ export function IssuesBox({ issues, act }) {
             : html`<span>${x.text}</span>`}
         </li>`)}
       </ul>
-      ${issues.length > shown.length && html`<div class="xs muted">et ${plural(issues.length - shown.length, "autre point")}</div>`}
+      ${issues.length > shown.length && html`<div class="xs muted">et ${plural(issues.length - shown.length, "autre point", "autres points")}</div>`}
       <div class="xs muted">Tu peux enregistrer quand même.</div>
     </div>
   </div>`;

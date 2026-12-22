@@ -142,7 +142,7 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
           <button type="button" class="ca-link" onClick=${forget}>Effacer</button></div>`}
         <${TextArea} value=${text} onInput=${type} rows=${5} maxLength=${2000} label="Ton message"
           placeholder="Ex. : planning des fêtes. Pas de séance le 25 décembre, reprise le 27. Bonnes fêtes !" onSubmit=${send} />
-        <div class="between xs muted"><span>Chacun le reçoit dans son fil ; les réponses arrivent une par une.</span><span class="tnum">${left < 200 ? `${Math.max(0, left)} caractères restants` : ""}</span></div>
+        <div class="between xs muted"><span>Il part dans chaque fil ; les réponses arrivent une par une.</span><span class="tnum">${left < 200 ? `${Math.max(0, left)} caractères restants` : ""}</span></div>
       </div>
       ${g.hint && html`<${Notice} icon="smartphone">${g.hint}<//>`}
       ${off > 0 && html`<${Notice} icon="info">Les suivis en pause ou terminés ne le reçoivent pas.<//>`}
@@ -338,7 +338,7 @@ export function ClientsView({ base }) {
             </button>
           </li>`)}
         </ul>`}
-      ${shown.length > 0 && html`<p class="xs muted ca-foot-note">${shown.length} ${shown.length > 1 ? words : word} affiché${shown.length > 1 ? "s" : ""} · mis à jour à l'instant</p>`}
+      ${shown.length > 0 && html`<p class="xs muted ca-foot-note">${shown.length} ${shown.length > 1 ? words : word} · mis à jour à l'instant</p>`}
     </div>
     ${bcOpen && html`<${BroadcastSheet} w=${w} listed=${shown.map(r => r.c)} word=${word} words=${words} onClose=${() => setBcOpen(false)} />`}
   </div>`;

@@ -55,15 +55,15 @@ test("recordsOfDay : les séances de l'élève qui comptent, pas celles notées 
 
 test("les mots : chaque record cité, jamais un nombre sans sa liste", () => {
   const two = E.recordsOfSets([set("squat", 147.5, 6, true, 0), set("souleve-de-terre", 195, 7, true, 1)]);
-  assert.equal(recordTxt(two[1]), "soulevé de terre 195 kg × 7");
-  assert.equal(E.recordsList(two), "squat barre 147,5 kg × 6 et soulevé de terre 195 kg × 7");
-  assert.equal(E.recordsSentence(two, "hier"), "2 records hier : squat barre 147,5 kg × 6 et soulevé de terre 195 kg × 7.");
-  assert.equal(E.recordsSentence(two.slice(1)), "Un record : soulevé de terre 195 kg × 7.");
+  assert.equal(recordTxt(two[1]), "soulevé de terre 7 × 195 kg");
+  assert.equal(E.recordsList(two), "squat barre 6 × 147,5 kg et soulevé de terre 7 × 195 kg");
+  assert.equal(E.recordsSentence(two, "hier"), "2 records hier : squat barre 6 × 147,5 kg et soulevé de terre 7 × 195 kg.");
+  assert.equal(E.recordsSentence(two.slice(1)), "Un record : soulevé de terre 7 × 195 kg.");
   assert.equal(E.recordsSentence([]), "");
   assert.equal(E.recordsWord(1), "un record");
   assert.equal(E.recordsWord(2), "2 records");
   // Le récapitulatif du bilan garde sa règle (CR-18) : jusqu'à 3 tous cités, au-delà « dont ».
-  assert.equal(E.recordsLine(two), "2 records : squat barre 147,5 kg × 6 et soulevé de terre 195 kg × 7.");
+  assert.equal(E.recordsLine(two), "2 records : squat barre 6 × 147,5 kg et soulevé de terre 7 × 195 kg.");
 });
 
 /* ---------------- Karim, hier : la carte, le mot, la fiche et le fil disent la même chose ---------------- */
@@ -72,7 +72,7 @@ test("NC-09 : carte « Bravo », « Féliciter », fiche et fil citent les même
   const recs = E.recordsOfDay(W.days.karim["2026-12-20"]);
   assert.equal(recs.length, 2, "Karim a battu deux records hier (squat et soulevé de terre)");
   const list = E.recordsList(recs);
-  assert.equal(list, "squat barre 147,5 kg × 6 et soulevé de terre 195 kg × 7");
+  assert.equal(list, "squat barre 6 × 147,5 kg et soulevé de terre 7 × 195 kg");
 
   // La carte : le nombre du titre et la liste du « pourquoi », chaque record cité.
   const card = E.queue(W, NOW).find(c => c.type === "bravo" && c.clientId === "karim");
@@ -83,7 +83,7 @@ test("NC-09 : carte « Bravo », « Féliciter », fiche et fil citent les même
 
   // Le mot « Féliciter » proposé : les deux records, pas un seul.
   const draft = E.draftFor(W, card, NOW);
-  assert.ok(draft.includes("147,5 kg × 6") && draft.includes("195 kg × 7"), draft);
+  assert.ok(draft.includes("6 × 147,5 kg") && draft.includes("7 × 195 kg"), draft);
   assert.match(draft, /2 records/);
 
   // Le fil : le message « Séance faite » de la séance d'hier cite les mêmes records.

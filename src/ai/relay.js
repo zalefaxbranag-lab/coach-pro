@@ -52,7 +52,7 @@ export const SLOW_MESSAGE = "L'IA met trop de temps à répondre. Réessaie dans
 /** Délai dépassé pendant un import (document long) : même texte que le relais. */
 export const SLOW_IMPORT_MESSAGE = "L'IA met trop de temps à lire ce document. Réessaie, ou importe-le en plusieurs parties.";
 /** Relais injoignable alors que le téléphone est en ligne (code `offline`) : pas de « Pas de connexion » mensonger. */
-export const UNREACHABLE_MESSAGE = "L'assistant n'est pas joignable pour l'instant.";
+export const UNREACHABLE_MESSAGE = "L'IA n'est pas joignable pour l'instant.";
 /** Annulation par l'utilisateur (code `upstream`, `aborted:true`) : rien à afficher. */
 export const ABORT_MESSAGE = "Demande annulée.";
 

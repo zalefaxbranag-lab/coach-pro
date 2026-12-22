@@ -103,11 +103,12 @@ export function caloriesProposal(client, program, all, to, o) {
   const add = (next, why, reason) => {
     const n = Math.abs(next - cur);
     out.proposal = {
-      kind: "calories", title: `${next > cur ? "+" : "−"}${num(n, 0)} kcal par jour`, why, rule: "Stratégie : calories, avec ton accord.",
+      kind: "calories", title: `${next > cur ? "+" : "−"}${num(n, 0)} kcal par jour`, why, rule: "Calories : seulement avec ton accord.",
       data: { from: cur, to: next, protein: base.protein, floorKcal: floor, week: o.week, before: coachTargetsOf(client), goal, reason, cites },
     };
   };
-  const step = (/** @type {number} */ next) => `${num(cur, 0)} → ${num(next, 0)} kcal par jour`;
+  let real = cur; // d'où part une baisse : la cible, ou ce qui est vraiment mangé (`lower`)
+  const step = (/** @type {number} */ next) => `${real < cur && next < cur ? "à partir de cette moyenne, " : ""}${num(cur, 0)} → ${num(next, 0)} kcal par jour`;
   const fast = rapidLoss(days, to);
   if (fast) {
     if (!recent.some(d => d.data && d.data.to > d.data.from)) {
@@ -122,6 +123,9 @@ export function caloriesProposal(client, program, all, to, o) {
   const eaten = shared ? intakeOf(days, o.from, to) : null, before = shared ? intakeOf(days, kn(dn(o.from) - 7), kn(dn(o.from) - 1)) : null;
   // Repas notés au moins 5 jours sur la semaine : on sait ce que l'élève mange. Bien sous la cible, baisser n'a pas de sens.
   const known = !!eaten && eaten.days >= 5, under = known && eaten.kcalAvg < 0.85 * cur;
+  // Bien au-dessus : baisser un chiffre qui n'est pas suivi ne change rien. D'abord retrouver la cible.
+  const over = known && eaten.kcalAvg > cur + STEP;
+  const overNote = (/** @type {string} */ lead) => `${lead} mais apport noté au-dessus de la cible (${num(eaten ? eaten.kcalAvg : 0, 0)} / ${num(cur, 0)} kcal) : d'abord retrouver la cible avec ${first}, avant de la baisser.`;
   // « Autour de la cible » deux semaines de suite : la question de l'assiduité aux repas a sa réponse.
   const near = (/** @type {{days:number, kcalAvg:number}|null} */ x) => !!x && x.days >= 5 && x.kcalAvg >= 0.85 * cur && x.kcalAvg <= 1.15 * cur;
   const followed = near(eaten) && near(before);
@@ -129,7 +133,10 @@ export function caloriesProposal(client, program, all, to, o) {
   const never = `jamais sous ${num(floor, 0)} kcal (métabolisme de base estimé)`;
   const lower = (/** @type {number} */ by, /** @type {(next:number) => string} */ why, /** @type {string} */ reason, /** @type {string} */ stuck) => {
     if (care) return; // la phrase « pourquoi » est dans `care`
-    const next = Math.max(floor, cur - by);
+    // On baisse ce qui est mangé, pas seulement le chiffre écrit : 2 330 kcal en moyenne pour une cible de 2 500,
+    // « −150 » donnerait 2 350, plus que maintenant. On part alors de cette moyenne, sans dépasser 300 kcal d'un coup.
+    if (known && eaten && eaten.kcalAvg < cur - 50) real = Math.max(eaten.kcalAvg, cur - STEP);
+    const next = Math.max(floor, real < cur ? Math.round((real - by) / 10) * 10 : cur - by);
     if (cur - next >= 50) add(next, why(next), reason);
     else out.notes.push(`${stuck} la cible est déjà au plancher (${num(floor, 0)} kcal) : pas de baisse proposée.`);
   };
@@ -138,12 +145,14 @@ export function caloriesProposal(client, program, all, to, o) {
   if (loss) {
     if (tr.kind === "stable" && tr.last > -STABLE && tr.before > -STABLE && o.trained) {
       if (under && eaten) out.notes.push(`Apport noté bien sous la cible (${num(eaten.kcalAvg, 0)} / ${num(cur, 0)} kcal) : vérifier avec ${first} avant de baisser.`);
+      else if (over) { if (!care) out.notes.push(overNote(`Poids stable depuis 2 semaines (${kgs}),`)); }
       else {
         if (known) cites.push("nutrition");
         lower(STEP, next => `Poids stable depuis 2 semaines (${kgs}) avec une bonne assiduité${known && eaten ? ` et des repas notés ${eaten.days} jours sur 7 (${num(eaten.kcalAvg, 0)} kcal en moyenne)` : ""}. Proposition : ${step(next)}, ${never}.`, "stable", "Poids stable, mais");
       }
     } else if (tr.kind === "hausse") {
-      if (followed && eaten) {
+      if (over) { if (!care) out.notes.push(overNote(`Poids en hausse depuis 2 semaines (${kgs}),`)); }
+      else if (followed && eaten) {
         cites.push("nutrition");
         lower(STEP, next => `Poids en hausse depuis 2 semaines (${kgs}), avec des repas notés ${eaten.days} jours sur 7 autour de la cible (${num(eaten.kcalAvg, 0)} kcal en moyenne). Proposition : ${step(next)}, ${never}.`, "hausse", "Poids en hausse, mais");
       } else if (!care) out.notes.push(`Poids en hausse depuis 2 semaines (${kgs}). Avant de toucher aux calories, demande à ${first} comment se passent ses repas (${mealsWord}).`);
@@ -153,7 +162,8 @@ export function caloriesProposal(client, program, all, to, o) {
     else if (tr.kind === "stable" && tr.last < STABLE && tr.before < STABLE && o.trained) add(cur + STEP, `Poids stable depuis 2 semaines (${kgs}) : un peu plus d'énergie pour la prise de muscle, ${step(cur + STEP)}.`, "stable");
     else if (tr.kind === "hausse" && tr.last > QUICK && tr.before > QUICK) {
       const pace = `+${num(tr.last * 100, 1)} % la dernière semaine`;
-      if (followed) { cites.push("nutrition"); lower(100, next => `Prise rapide (${pace}), avec des repas notés autour de la cible : on ralentit un peu, ${step(next)}.`, "prise", "Prise rapide, mais"); }
+      if (over) { if (!care) out.notes.push(overNote(`Prise rapide (${pace}),`)); }
+      else if (followed) { cites.push("nutrition"); lower(100, next => `Prise rapide (${pace}), avec des repas notés autour de la cible : on ralentit un peu, ${step(next)}.`, "prise", "Prise rapide, mais"); }
       else if (!care) out.notes.push(`Prise rapide (${pace}). Avant de toucher aux calories, demande à ${first} comment se passent ses repas (${mealsWord}).`);
     }
   } else if ((goal === "force" || goal === "performance" || goal === "course") && tr.kind === "baisse" && tr.rate <= -QUICK) {
@@ -274,7 +284,7 @@ export function volumeProposal(client, program, days, m, o) {
   return {
     kind: "volume", title: `+1 série sur ${items.length > 1 ? `${items.length} exercices principaux` : "l'exercice principal"}`,
     why: `Trois semaines complètes, séances jugées faciles (RPE ${num(m.rpeAvg, 1)}) et bonne forme : on peut ajouter un peu de volume (${joinFr(items.slice(0, 3).map(i => low(i.name)))}).`,
-    rule: "Stratégie : volume, avec ton accord.", data: { programId: program.id, items, week, cites: ["forme"] },
+    rule: "Volume : seulement avec ton accord.", data: { programId: program.id, items, week, cites: ["forme"] },
   };
 }
 

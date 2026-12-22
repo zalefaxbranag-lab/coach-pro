@@ -156,7 +156,7 @@ function ProgramPanel({ p, act }) {
     <//>
     <${Group} label="Planning" id="cb-g-plan" hint=${fixe ? (week ? html`<${WeekText} week=${week} />` : "Les séances tombent ces jours-là, dans l'ordre.") : `${cap(leMot(word))} choisit ses jours ; l'app garde le rythme.`}>
       <${Segmented} value=${sc.mode} label="Type de planning"
-        options=${[{ value: "fixe", label: "Jours fixes", icon: "calendar" }, { value: "souple", label: "Souple", icon: "repeat" }]}
+        options=${[{ value: "fixe", label: "Jours fixes", icon: "calendar" }, { value: "souple", label: "Jours libres", icon: "repeat" }]}
         onChange=${v => act.patchProgram({ schedule: v === "fixe"
           ? { mode: "fixe", days: spreadDays(sc.mode === "souple" ? sc.perWeek : 3) }
           : { mode: "souple", perWeek: sc.mode === "fixe" ? Math.max(1, sc.days.length) : 3 } })} />

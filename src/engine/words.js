@@ -96,9 +96,9 @@ export const low = name => (name && /^[A-ZÀ-Ý][a-zà-ÿ]/.test(name) ? name[0]
 /** « 72,5 kg ». @param {number|undefined} v */
 export const kgTxt = v => (isNum(v) ? fmtKg(v) : "—");
 
-/** Série lisible : « 60 kg × 8 », « 12 répétitions », « 45 s », « 1 min 30 ». @param {{kg?:number, reps?:number, sec?:number, m?:number}} s */
+/** Série lisible, répétitions d'abord comme partout dans l'app : « 8 × 60 kg », « 12 répétitions », « 45 s », « 1 min 30 ». @param {{kg?:number, reps?:number, sec?:number, m?:number}} s */
 export function setTxt(s) {
-  if (isNum(s.kg) && s.kg > 0 && isNum(s.reps)) return `${fmtKg(s.kg)} × ${num(s.reps, 0)}`;
+  if (isNum(s.kg) && s.kg > 0 && isNum(s.reps)) return `${num(s.reps, 0)} × ${fmtKg(s.kg)}`;
   if (isNum(s.reps)) return plural(s.reps, "répétition");
   if (isNum(s.sec)) return secTxt(s.sec);
   if (isNum(s.m)) return `${num(s.m, 0)} m`;

@@ -136,13 +136,13 @@ export function LiveControls({ onLaunched } = {}) {
     if (onLaunched) onLaunched(); else closeSheetOf(btn);
     nav.go("/coach");
   };
-  if (!julie) return html`<${Notice} tone="info" icon="circle-play">Le scénario en direct suit Julie, absente de cette démo. « Repartir de zéro » la fait revenir.<//>`;
+  if (!julie) return html`<${Notice} tone="info" icon="circle-play">Le scénario en direct suit Julie, qui n'est plus dans cette démo. « Repartir de zéro » la fait revenir.<//>`;
   const name = julie.firstName;
   const reset = async () => {
     haptic("tap");
     const ok = await resetDirect().catch(() => null);
     if (ok === null) toast("La démo n'a pas pu être remise en état. Réessaie.", { tone: "danger" });
-    else toast(ok ? `${name} est revenue au début.` : "La démo est revenue à son départ.", { tone: "ok" });
+    else toast(ok ? `${name} repart du début.` : "La démo est revenue à son départ.", { tone: "ok" });
   };
   const steps = html`<ol class="live-steps" aria-label="Étapes du scénario">
     ${LIVE.LIVE_STEPS.map((st, i) => {
@@ -157,7 +157,7 @@ export function LiveControls({ onLaunched } = {}) {
   if (!started) {
     return html`<div class="live-box stack" style="--gap:12px">
       <div>
-        <div class="strong">${name} fait sa séance, en vrai</div>
+        <div class="strong">Regarde ${name} faire sa séance</div>
         <div class="small muted">${LIVE.LIVE_STEPS.length} étapes, environ ${totalText(speed)} à ×${speed}. Ses séries arrivent chez toi au fil de l'eau, une douleur au genou fait remplacer l'exercice et passe en tête de ta file.</div>
       </div>
       <${Segmented} value=${speed} options=${SPEEDS} label="Vitesse du direct" onChange=${(/** @type {number} */ v) => { const sp = v === 4 ? 4 : 1; if (s.speed !== sp) act((x, t) => LIVE.setLiveSpeed(x, sp, t), "Vitesse du direct"); }} />
@@ -247,7 +247,7 @@ export function LiveBar() {
   const speed = liveSpeed(w);
   if (!started) {
     return html`<div class="livebar" role="group" aria-label="Scénario en direct">
-      <span class="lb-text">Direct : ${julie.firstName} fait sa séance, ta file réagit en vrai.</span>
+      <span class="lb-text">Direct : ${julie.firstName} fait sa séance, ta file réagit aussitôt.</span>
       <button type="button" aria-pressed=${String(speed === 4)} onClick=${() => act((x, t) => LIVE.setLiveSpeed(x, speed === 4 ? 1 : 4, t), "Vitesse du direct")} aria-label="Vitesse ×4">×4</button>
       <button type="button" onClick=${() => { haptic("success"); if (!startDirect(speed)) toast("Le direct n'a pas pu démarrer.", { tone: "danger" }); }}><${Icon} name="play" />Lancer</button>
     </div>`;

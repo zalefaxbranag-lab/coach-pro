@@ -24,7 +24,7 @@ const HOWTO = Object.freeze({
     "Descends entre tes talons, buste droit, coudes entre les genoux en bas.",
     "Remonte en poussant dans tout le pied, sans décoller les talons.",
   ], "Laisser la charge s'éloigner de la poitrine : le dos s'arrondit.",
-  "Apprend le squat en douceur et muscle cuisses et fessiers avec un seul haltère."],
+  "Pour découvrir le squat en douceur, et muscler cuisses et fessiers avec un seul haltère."],
   "squat-pdc": [[
     "Pieds largeur d'épaules, tends les bras devant toi pour l'équilibre.",
     "Descends comme pour t'asseoir, talons au sol, genoux dans l'axe des pieds.",
@@ -34,7 +34,7 @@ const HOWTO = Object.freeze({
   "presse-cuisses": [[
     "Assieds-toi, dos et fesses bien calés, pieds largeur de hanches sur le plateau.",
     "Descends lentement tant que le bas du dos reste collé au dossier.",
-    "Pousse dans tout le pied, sans verrouiller les genoux en haut.",
+    "Pousse dans tout le pied, et garde les genoux un peu pliés en haut.",
   ], "Descendre trop bas : les fesses décollent et le bas du dos s'arrondit.",
   "Muscle cuisses et fessiers avec le dos soutenu et une charge facile à régler."],
   "squat-avant": [[
@@ -66,7 +66,7 @@ const HOWTO = Object.freeze({
     "Barre sur le haut du dos, descends en poussant les fesses en arrière jusqu'à la box.",
     "Effleure-la sans t'y relâcher, puis remonte en poussant dans tout le pied.",
   ], "S'écraser sur la box en relâchant tout, ce qui tasse le dos.",
-  "Apprend à descendre toujours à la même profondeur, avec un repère rassurant."],
+  "Pour descendre toujours à la même profondeur, avec un repère rassurant."],
   "assis-debout": [[
     "Cale une chaise contre un mur, assieds-toi au bord, pieds à plat.",
     "Penche le buste en avant et relève-toi en poussant dans les talons.",
@@ -134,7 +134,7 @@ const HOWTO = Object.freeze({
     "Recule les fesses, plie un peu les genoux et prends la poignée à deux mains, dos plat.",
     "Pousse dans le sol pour te redresser, puis repose la kettlebell en contrôlant.",
   ], "Arrondir le dos pour aller chercher la kettlebell au sol.",
-  "Apprend à soulever une charge du sol et muscle fessiers et arrière des cuisses."],
+  "Pour bien soulever une charge du sol, et muscler fessiers et arrière des cuisses."],
   "extension-lombaires": [[
     "Cale tes hanches sur l'appui, pieds bloqués, bras croisés sur la poitrine.",
     "Descends le buste lentement en gardant le dos plat.",
@@ -154,7 +154,7 @@ const HOWTO = Object.freeze({
     "Pousse dans les talons pour monter les hanches, sans cambrer.",
     "Serre les fessiers une seconde en haut, puis redescends lentement.",
   ], "Monter trop haut en creusant le bas du dos.",
-  "Muscle les fessiers sans matériel, une bonne base avant les exercices chargés."],
+  "Muscle les fessiers sans matériel : une bonne base avant d'ajouter du poids."],
   "pont-fessier-une-jambe": [[
     "Allonge-toi sur le dos, un pied au sol près des fesses, l'autre jambe tendue.",
     "Pousse dans le talon au sol pour monter les hanches, bassin bien horizontal.",
@@ -410,7 +410,7 @@ const HOWTO = Object.freeze({
   ], "Cambrer fort le bas du dos pour pousser la barre.",
   "Muscle épaules et bras pour porter ou ranger des choses en hauteur."],
   "developpe-epaules-halteres": [[
-    "Assis dos calé contre un dossier, ou debout, haltères à hauteur d'épaules.",
+    "Dos calé contre un dossier, ou debout, haltères à hauteur d'épaules.",
     "Pousse vers le haut sans cambrer, jusqu'aux bras presque tendus.",
     "Redescends lentement à hauteur d'oreilles.",
   ], "Cambrer le bas du dos pour pousser plus haut.",
@@ -422,7 +422,7 @@ const HOWTO = Object.freeze({
   ], "Hausser les épaules vers les oreilles en poussant.",
   "Muscle les épaules avec un geste guidé, simple pour débuter."],
   "developpe-arnold": [[
-    "Assis ou debout, haltères devant les épaules, paumes tournées vers toi.",
+    "Sur un banc ou debout, haltères devant les épaules, paumes tournées vers toi.",
     "Pousse vers le haut en tournant les paumes vers l'avant.",
     "Redescends en tournant les paumes vers toi, sans élan.",
   ], "Aller trop vite et perdre le contrôle de la rotation.",
@@ -576,9 +576,9 @@ const HOWTO = Object.freeze({
     "Tire jusqu'à passer le menton au-dessus de la barre, coudes vers le bas.",
     "Redescends lentement jusqu'aux bras tendus. Réduis l'aide au fil des semaines.",
   ], "Garder beaucoup d'aide et se laisser remonter sans vraiment tirer.",
-  "Apprend le geste des tractions et donne la force de les faire sans aide."],
+  "Pour apprendre le geste des tractions, et prendre la force de les faire un jour sans aide."],
   "tirage-vertical": [[
-    "Assieds-toi, cuisses calées, barre en main un peu plus large que les épaules.",
+    "Assieds-toi, cuisses calées, mains sur la barre, un peu plus écartées que les épaules.",
     "Tire la barre vers le haut de la poitrine, buste légèrement en arrière.",
     "Remonte lentement jusqu'aux bras tendus.",
   ], "Tirer la barre derrière la nuque ou se balancer en arrière.",
@@ -712,7 +712,7 @@ const HOWTO = Object.freeze({
     "Allonge lentement un bras et la jambe opposée vers le sol, bas du dos collé.",
     "Reviens au centre, puis change de côté.",
   ], "Laisser le bas du dos se décoller du sol.",
-  "Apprend à garder le ventre ferme pendant que bras et jambes bougent."],
+  "Aide à garder le ventre ferme pendant que bras et jambes bougent."],
   "bird-dog": [[
     "Mets-toi à quatre pattes, mains sous les épaules, genoux sous les hanches.",
     "Allonge un bras devant et la jambe opposée derrière, sans bouger le bassin.",

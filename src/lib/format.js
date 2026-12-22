@@ -26,13 +26,13 @@ export const signed = (n, dec = 1) => {
   const t = fmt(0, dec).format(Math.abs(n));
   return `${!/[1-9]/.test(t) ? "±" : n > 0 ? "+" : "−"}${t}`;
 };
-/** pluriel simple : plural(3, "séance") → « 3 séances » ; accordé au nombre affiché (1,4 → « 1 séance »). @param {number} n @param {string} one @param {string} [many] */
+/** pluriel simple : plural(3, "séance") → « 3 séances » ; zéro reste au singulier (« 0 séance ») ; accordé au nombre affiché (1,4 → « 1 séance »). @param {number} n @param {string} one @param {string} [many] */
 export const plural = (n, one, many) => {
   const t = fmt(0, 0).format(n), v = Math.abs(Number(t.replace(/[^\d]/g, "")));
-  return `${t} ${v > 1 || v === 0 ? many ?? `${one}s` : one}`;
+  return `${t} ${v > 1 ? many ?? `${one}s` : one}`;
 };
 /** Mot sans le nombre. @param {number} n @param {string} one @param {string} [many] */
-export const pluralWord = (n, one, many) => (n > 1 || n === 0 ? many ?? `${one}s` : one);
+export const pluralWord = (n, one, many) => (n > 1 ? many ?? `${one}s` : one);
 /** Liste « a, b et c ». @param {string[]} items */
 export function joinFr(items) {
   const a = items.filter(Boolean);

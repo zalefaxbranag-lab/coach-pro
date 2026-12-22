@@ -354,13 +354,13 @@ export function followersByTemplate(w) {
 export const followersOf = (w, templateId) => followersByTemplate(w).get(templateId) || NO_FOLLOW;
 
 /**
- * Le compteur d'un modèle : « Suivi par 2 élèves · 1 à venir », « Suivi par 2 élèves », « À venir pour 1 élève, dès le
+ * Le compteur d'un modèle : « Utilisé par 2 élèves · 1 à venir », « Utilisé par 2 élèves », « À venir pour 1 élève, dès le
  * dim. 27 déc. » (date d'un seul tenant), « À venir pour 2 élèves » ; "" quand personne (chaque écran garde son texte).
  * @param {Follow} f @param {string} [word]
  */
 export function followText(f, word) {
   const n = f.following.length, m = f.upcoming.length;
-  if (n) return `Suivi par ${studentsLabel(n, word)}${m ? ` · ${m}\u00a0à\u00a0venir` : ""}`;
+  if (n) return `Utilisé par ${studentsLabel(n, word)}${m ? ` · ${m}\u00a0à\u00a0venir` : ""}`;
   if (!m) return "";
   const when = m === 1 && isKey(f.startsOn) ? `, ${`dès le ${fmtShort(f.startsOn)}`.replace(/ /g, "\u00a0")}` : "";
   return `À venir pour ${studentsLabel(m, word)}${when}`;
@@ -369,7 +369,7 @@ export function followText(f, word) {
 /**
  * Le même compteur sous le titre « Élèves » d'un tableau : « 2 élèves · 1 à venir ». @param {Follow} f @param {string} [word]
  */
-export const followShort = (f, word) => followText(f, word).replace(/^Suivi par /, "");
+export const followShort = (f, word) => followText(f, word).replace(/^Utilisé par /, "");
 
 /**
  * Supprimer un modèle : ce que deviennent les copies des élèves (elles restent). "" quand personne n'en a.

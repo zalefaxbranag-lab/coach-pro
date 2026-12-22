@@ -721,10 +721,10 @@ export function shareableMetrics(m, c) {
   return out;
 }
 
-/** « 80 kg × 5 », « 12 répétitions », « 60 kg ». @param {{kg?:number, reps?:number}} p */
+/** « 5 × 80 kg », « 12 répétitions », « 60 kg ». @param {{kg?:number, reps?:number}} p */
 export function prTxt(p) {
   const isN = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v);
-  if (isN(p.kg) && /** @type {number} */ (p.kg) > 0 && isN(p.reps)) return `${fmtKg(/** @type {number} */ (p.kg))} × ${p.reps}`;
+  if (isN(p.kg) && /** @type {number} */ (p.kg) > 0 && isN(p.reps)) return `${p.reps} × ${fmtKg(/** @type {number} */ (p.kg))}`;
   if (isN(p.kg) && /** @type {number} */ (p.kg) > 0) return fmtKg(/** @type {number} */ (p.kg));
   if (isN(p.reps)) return `${p.reps} ${/** @type {number} */ (p.reps) > 1 ? "répétitions" : "répétition"}`;
   return "nouveau record";

@@ -147,7 +147,8 @@ export function decisionTitle(d) {
 const painDays = pains => new Set(pains.map(p => p.date)).size;
 
 /**
- * Résumé automatique (quelques phrases courtes, à partir des chiffres seulement).
+ * Résumé automatique (quelques phrases courtes, à partir des chiffres seulement). Jamais « cette semaine » : c'est la
+ * semaine du bilan, souvent lu la semaine d'après.
  * @param {Client} client @param {Metrics|CheckinMetrics} m @param {string} today
  * @param {import("./readiness.js").PainEpisode|null} [long] douleur qui dure depuis plus de 7 jours, aujourd'hui (`longPain`)
  */
@@ -159,15 +160,15 @@ export function autoSummary(client, m, today, long = null) {
   const cut = !stopped ? "" : stopped === m.done ? (stopped > 1 ? ", toutes arrêtées avant la fin" : ", arrêtée avant la fin") : `, dont ${stopped} ${stopped > 1 ? "arrêtées" : "arrêtée"} avant la fin`;
   const unnoted = ("unnoted" in m && m.unnoted) || [];
   if (m.planned > 0) {
-    let s = `${first} : ${doneOf(m.done, m.planned)} cette semaine${cut}`;
+    let s = `${first} : ${doneOf(m.done, m.planned)}${cut}`;
     // Sans jugement (EQ-18) : une séance « pas faite », jamais « ratée ».
     if (m.missed.length === 1) s += `, séance pas faite ${jourTxt(m.missed[0], today)}`;
     else if (m.missed.length > 1) s += `, ${m.missed.length} séances pas faites`;
     if (unnoted.length) s += `, ${unnoted.length} pas ${unnoted.length > 1 ? "notées" : "notée"}`;
     out.push(endDot(s));
-  } else if ("waiting" in m && m.waiting && !m.done && !unnoted.length) out.push(`${first} n'a pas encore commencé son programme : ${m.waiting} ${pluralWord(m.waiting, "séance prévue", "séances prévues")} cette semaine.`);
-  else if (unnoted.length) out.push(`${first} : ${m.done > 0 ? `${m.done} ${pluralWord(m.done, "séance faite", "séances faites")}, ` : ""}${unnoted.length} ${pluralWord(unnoted.length, "séance en présentiel pas notée", "séances en présentiel pas notées")} cette semaine.`);
-  else out.push(m.done > 0 ? endDot(`${first} : ${m.done} ${pluralWord(m.done, "séance faite", "séances faites")} cette semaine${cut}`) : `${first} : aucune séance prévue ni faite cette semaine.`);
+  } else if ("waiting" in m && m.waiting && !m.done && !unnoted.length) out.push(`${first} n'a pas encore commencé son programme : ${m.waiting} ${pluralWord(m.waiting, "séance prévue", "séances prévues")}.`);
+  else if (unnoted.length) out.push(`${first} : ${m.done > 0 ? `${m.done} ${pluralWord(m.done, "séance faite", "séances faites")}, ` : ""}${unnoted.length} ${pluralWord(unnoted.length, "séance en présentiel pas notée", "séances en présentiel pas notées")}.`);
+  else out.push(m.done > 0 ? endDot(`${first} : ${m.done} ${pluralWord(m.done, "séance faite", "séances faites")}${cut}`) : `${first} : aucune séance prévue ni faite.`);
   const prs = "from" in m ? toCheckinMetrics(m).prs : m.prs;
   if (prs.length) out.push(recordsLine(prs));
   else if (m.tonnagePrev > 0 && m.tonnage > 0) {

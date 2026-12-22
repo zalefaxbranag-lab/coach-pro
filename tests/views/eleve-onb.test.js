@@ -237,7 +237,7 @@ test("niveaux : l'élève lit ce que le coach a lu en l'invitant, sans promesse 
   assert.match(text.essentiel, /séance guidée/);
   assert.match(text.essentiel, /ressenti en mots/);
   assert.match(text.essentiel, /progrès/);
-  for (const k of ["raison de chaque charge", "dernière fois", "repos", "effort sur 10", "poids"]) {
+  for (const k of ["raison de chaque charge", "dernières séries", "repos", "effort sur 10", "poids"]) {
     assert.match(LEVEL_INFO[1].sub, new RegExp(k));
     assert.match(text.complet, new RegExp(k));
   }

@@ -76,7 +76,7 @@ export function ProfileSheet({ open, onClose, coach }) {
         <${Field} label="Nom"><${Input} value=${last} onInput=${setLast} maxLength=${60} autoComplete="family-name" enterKeyHint="next" /><//>
       </div>
       <${PhoneField} value=${phone} onInput=${setPhone} strict=${tried} autoComplete="tel" hint=${nb(`Tes ${mots(coach.word)} le voient, pour t'appeler ou t'écrire d'un geste. Il part avec tes prochaines invitations.`)} />
-      <${Field} label="Carte professionnelle (facultatif)" hint="Numéro de ta carte d'éducateur sportif. En démo, il n'est pas vérifié.">
+      <${Field} label="Carte professionnelle (facultative)" hint="Numéro de ta carte d'éducateur sportif. En démo, il n'est pas vérifié.">
         <${Input} value=${card} onInput=${setCard} maxLength=${40} placeholder="Ex. 07514ED0123" enterKeyHint="done" onEnter=${save} />
       <//>
     </div>

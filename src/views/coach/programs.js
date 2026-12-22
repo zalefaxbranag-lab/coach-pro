@@ -193,7 +193,7 @@ export function ProgramsView({ base }) {
  * @param {{ list: Program[], followers: Map<string, import("./programs-bits.js").Follow>, word?: string, onOpen: (p: Program) => void, lib?: boolean, label: string, draftOf?: (id: string) => boolean, pour?: string }} props
  */
 function ProgramTable({ list, followers, word, onOpen, lib, label, draftOf, pour }) {
-  // La colonne dit « Suivi par 2 élèves » ou « À venir pour 1 élève… » : son titre reste neutre (« Élèves »).
+  // La colonne dit « Utilisé par 2 élèves » ou « À venir pour 1 élève… » : son titre reste neutre (« Élèves »).
   const head = cap(wordPlural(word || "élève"));
   return html`<div class="cb-lib">
     <div class="list cb-table" role="list" aria-label=${label}>
@@ -209,7 +209,7 @@ function ProgramTable({ list, followers, word, onOpen, lib, label, draftOf, pour
 const ProgramRow = memo(function ProgramRow({ p, follow, word, onOpen, lib, draft, pour }) {
   const f = programFacts(p);
   const summary = programSummary(p);
-  // Suivi (programme en cours) et à venir (cycle suivant prévu, K7) : « Suivi par 2 élèves · 1 à venir ».
+  // Suivi (programme en cours) et à venir (cycle suivant prévu, K7) : « Utilisé par 2 élèves · 1 à venir ».
   const who = followText(follow, word) || `Aucun ${word || "élève"}`;
   const anyone = follow.following.length + follow.upcoming.length > 0;
   const dur = f.minutes ? approxMin(f.minutes) : "—";

@@ -229,7 +229,7 @@ function Regularity({ adherence, today, streak, fromArrival = false }) {
     return {
       label: String(Number(a.week.slice(8))),
       value: a.done,
-      sub: `${a.done > a.planned ? `${a.planned} ${a.planned > 1 ? "prévues" : "prévue"}` : `sur ${a.planned}`}${a.unsaid ? `, ${a.unsaid} pas ${a.unsaid > 1 ? "notées" : "notée"}` : ""}${cur ? ", semaine en cours" : ""}`,
+      sub: `${!a.planned ? "aucune prévue" : a.done > a.planned ? `${a.planned} ${a.planned > 1 ? "prévues" : "prévue"}` : `sur ${a.planned}`}${a.unsaid ? `, ${a.unsaid} pas ${a.unsaid > 1 ? "notées" : "notée"}` : ""}${cur ? ", semaine en cours" : ""}`,
       tone: a.planned > 0 && a.done >= a.planned ? "ok" : a.done > 0 ? "accent" : "muted",
       full: `Semaine du ${fmtShort(a.week)}`,
     };
@@ -240,7 +240,7 @@ function Regularity({ adherence, today, streak, fromArrival = false }) {
       <div class="stack" style="--gap:12px">
         <div class="sa-reg-head">
           ${streak > 0
-            ? html`<span class="sa-streak"><${Icon} name="flame" /><span><b class="tnum">${plural(streak, "semaine")}</b> d'affilée, tout fait</span></span>`
+            ? html`<span class="sa-streak"><${Icon} name="flame" /><span><b class="tnum">${plural(streak, "semaine complète", "semaines complètes")}</b>${streak > 1 ? " d'affilée" : ""}</span></span>`
             : html`<span class="small sub">Chaque semaine où tu fais toutes tes séances prévues compte ici.</span>`}
           ${planned4 > 0 && html`<span class="small muted tnum">${recent ? `Depuis ton arrivée : ${E.doneOf(done4, planned4)}` : `${E.doneOf(done4, planned4)} en 4 semaines`}</span>`}
         </div>

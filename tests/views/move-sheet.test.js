@@ -38,10 +38,10 @@ test("lundi-mercredi-vendredi : mercredi part, mardi est conseillé, trois d'aff
   const from = "2026-12-09";
   const cs = dayChoices(ag, from, rests(ag, from).filter(d => d >= "2026-12-08"), null);
   // Le dimanche 20 regarde le lundi 21, hors de l'agenda : le rythme fixe dit « séance ».
-  assert.equal(words(cs), "08:2* 10:2 12:2 13:2 15:3!(trois séances d'affilée) 17:3!(trois séances d'affilée) 19:2 20:2");
+  assert.equal(words(cs), "08:2* 10:2 12:2 13:2 15:3!(trois jours d'affilée) 17:3!(trois jours d'affilée) 19:2 20:2");
 });
 
-test("un jour seul existe : « deux séances d'affilée » se dit pour les autres", () => {
+test("un jour seul existe : « deux jours d'affilée » se dit pour les autres", () => {
   const ag = agenda([1, 3, 5], { "2026-12-07": "manquee" });
   const from = "2026-12-09";
   const cs = dayChoices(ag, from, rests(ag, from).filter(d => d >= "2026-12-08"), null);
@@ -49,7 +49,7 @@ test("un jour seul existe : « deux séances d'affilée » se dit pour les autre
   assert.equal(cs[0].run, 1, "lundi raté ne compte pas, mercredi se libère");
   assert.equal(cs[0].best, true);
   assert.equal(cs[0].hint, "");
-  assert.equal(cs[1].hint, "deux séances d'affilée");
+  assert.equal(cs[1].hint, "deux jours d'affilée");
 });
 
 test("cinq séances par semaine : seul ce qui dépasse l'habitude est signalé, le moins chargé reste choisi", () => {
@@ -59,8 +59,8 @@ test("cinq séances par semaine : seul ce qui dépasse l'habitude est signalé, 
   const cs = dayChoices(ag, from, ["2026-12-09", "2026-12-13"], null);
   // Mercredi : mer-jeu-ven-sam = 4 > 3 habituels ; dimanche : jeu → mar suivant = 6.
   assert.deepEqual(cs.map(c => [c.run, c.warn, c.best]), [[4, true, true], [6, true, false]]);
-  assert.equal(cs[0].hint, "quatre séances d'affilée");
-  assert.equal(cs[1].hint, "six séances d'affilée");
+  assert.equal(cs[0].hint, "quatre jours d'affilée");
+  assert.equal(cs[1].hint, "six jours d'affilée");
 });
 
 test("« Remettre » n'est jamais conseillé ni signalé, même s'il laisse plus de repos", () => {
