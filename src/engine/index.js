@@ -92,7 +92,7 @@ export { settle, closeForgotten, FORGOTTEN_DAYS } from "./settle.js";
 export { moveZone } from "./fuseau.js";
 export { tzAt } from "./util.js";
 // Bilan pas encore validé, chiffres recalculés sur les saisies du moment (écran du bilan, copilote).
-export { freshCheckin } from "./checkin.js";
+export { freshCheckin, sessionsSaid } from "./checkin.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Checkin} Checkin */

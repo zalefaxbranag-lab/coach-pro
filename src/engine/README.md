@@ -602,6 +602,9 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
 - `E.resolveCard(…, "pas_la")` : `day.cancelled = { by: "coach", at }` : jour neutre (agenda `{ kind: "repos", cancelled: true, name }`, bilans, série),
   rien de décompté. « Remettre » rend l'état d'avant. Une séance notée ensuite quand même compte.
 - `E.absenceKnown(world, clientId, date)` : le coach a dit que l'élève manquait (décomptée, facturée, « Vu ») ; la fiche dit alors « Manquée ».
+- Bilan (`freshCheckin`) : tant que le coach n'a rien dit, ces séances sont dans `metrics.unnoted`, ni prévues ni manquées : « Sophie : 2 séances
+  en présentiel pas notées cette semaine. » (`E.sessionsSaid(metrics)` : les mêmes mots dans la file et la colonne de droite). La réponse proposée
+  ne parle pas de « séance manquée ». Le champ ne part pas à l'IA.
 - `E.resolveCard(…, "decompter")` : forfait `sessionsUsed + 1` (le jour est gardé dans `billing.absences`), ou paiement « en attente » id
   `pay_abs_<clientId>_<date>` ; une seule fois par date, carte faite. `E.cardBack` (« Remettre ») la rend : une séance de moins au compte, ou le
   paiement en attente retiré ; déjà encaissé, il reste (`E.absenceCharge(c, date)` dit avant ce qui sera rendu).

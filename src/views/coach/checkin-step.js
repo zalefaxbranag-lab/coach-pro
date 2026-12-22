@@ -67,12 +67,14 @@ export function checkinKpis(m, c, light = {}) {
   const out = [];
   const planned = isNum(m.planned) ? m.planned : 0, done = isNum(m.done) ? m.done : 0;
   const missed = Array.isArray(m.missed) ? m.missed.length : 0;
+  // Présentiel que personne n'a noté : ni fait, ni manqué (la file le demande au coach).
+  const un = (m.unnoted || []).length, blank = un ? `${un} pas ${un > 1 ? "notées" : "notée"}${missedDays(m.unnoted)}` : "";
   // Arrêtées avant la fin : comptées comme chez l'élève, et dites à côté (VE-13).
   const early = isNum(m.stopped) && m.stopped > 0 ? ` · ${m.stopped} ${m.stopped > 1 ? "arrêtées" : "arrêtée"} avant la fin` : "";
   out.push({
     key: "seances", k: "Assiduité", v: planned > 0 && done <= planned ? `${done} sur ${planned}` : String(done),
     sub: planned > 0 && done > planned ? `${pluralWord(done, "séance faite", "séances faites")} (${planned} ${planned > 1 ? "prévues" : "prévue"})${early}`
-      : planned > 0 ? `séances${early}${missed ? ` · ${missed} manquée${missed > 1 ? "s" : ""}${missedDays(m.missed)}` : ""}` : done ? `${pluralWord(done, "séance faite", "séances faites")}${early}` : "aucune séance prévue",
+      : planned > 0 ? `séances${early}${missed ? ` · ${missed} manquée${missed > 1 ? "s" : ""}${missedDays(m.missed)}` : ""}${blank && ` · ${blank}`}` : done ? `${pluralWord(done, "séance faite", "séances faites")}${early}${blank && ` · ${blank}`}` : blank || "aucune séance prévue",
   });
   const t = isNum(m.tonnage) ? m.tonnage : 0, tp = isNum(m.tonnagePrev) ? m.tonnagePrev : 0;
   if (t > 0 || tp > 0) {

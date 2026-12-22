@@ -262,8 +262,9 @@ export function bilanRequests(w, stored, c, now) {
  */
 export function aiMetrics(m) {
   const pains = Array.isArray(m.pains) ? m.pains : [];
-  // `stopped` (séances arrêtées avant la fin) reste à l'écran : le relais ne connaît pas ce champ.
-  const { stopped, ...rest } = m;
+  // `stopped` (séances arrêtées avant la fin) et `unnoted` (présentiel pas noté) restent à l'écran : le relais ne connaît
+  // pas ces champs.
+  const { stopped, unnoted, ...rest } = m;
   return /** @type {import("../../lib/types.js").CheckinMetrics} */ (/** @type {any} */ ({ ...rest, pains: pains.map(p => ({ score: p.score })) }));
 }
 
