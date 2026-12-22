@@ -46,7 +46,8 @@ import { painWord } from "./session-plan.js";
 import { LS_PREFIX } from "../../config.js";
 import { coachUnreached, awareLine } from "./coach-reach.js";
 import { askWho } from "./danger-ask.js";
-import { HealthSaid, useFieldSaid } from "./health-said.js";
+import { HealthSaid, useFieldSaid, saidDone } from "./health-said.js";
+import { stopEcho } from "./echo.js";
 import { SevereAdvice } from "./severe-steps.js";
 
 /** @typedef {import("../../lib/types.js").Action} Action */
@@ -60,7 +61,7 @@ import { SevereAdvice } from "./severe-steps.js";
  * `heard` : ce que le texte dit de la santé (mot d'alerte, crainte d'un signe, signe chez quelqu'un d'autre) : sa carte passe
  * en tête de l'aperçu.
  * @typedef {{ text: string, ctx: DicteeCtx, actions: import("./dictation-days.js").DatedAction[], rejected: { raw?: unknown, why: string }[], reply: string,
- *   ai: boolean, label: string, note?: string, parts?: DayPart[], heard?: import("../../ai/health-read.js").HealthRead }} Analysis
+ *   ai: boolean, label: string, note?: string, parts?: DayPart[], heard?: import("../../ai/health-read.js").HealthRead, answered?: boolean }} Analysis
  */
 /** Morceaux lus par l'IA dans une même dictée, au plus (un appel par jour dit) ; au-delà, l'analyse du téléphone. */
 const MAX_CALLS = 4;
@@ -202,14 +203,16 @@ export function DictationView({ base, mode = "demo" }) {
   const scroller = useRef(/** @type {HTMLDivElement|null} */ (null));
   const online = aiAvailable();
   useEffect(() => () => { alive.current = false; }, []);
+  /** Tout ce qui a été dit parle de santé, et a eu sa suite (« Prévenir Léa », la douleur notée) : le texte n'attend plus. */
+  const spent = !!(me && res && res.heard && cleanText(text, MAX) === res.text && onlyHeard(res) && saidDone(w, me, res.text, res.heard));
   // Le brouillon suit la saisie et l'aperçu ; il disparaît une fois noté (ou effacé).
   useEffect(() => {
     if (!me || phase === "busy") return;
-    if (phase === "done" || !text.trim()) { KEPT = null; writeDraft(me.id, phase === "done" ? "" : text); return; }
+    if (phase === "done" || spent || !text.trim()) { KEPT = null; writeDraft(me.id, phase === "done" || spent ? "" : text); return; }
     const said = text === origin.current.text ? origin.current.said : Date.now();
     KEPT = { clientId: me.id, text, res: phase === "preview" ? res : null, checked: phase === "preview" ? checked : [], at: Date.now(), said };
     writeDraft(me.id, text, said);
-  }, [me && me.id, text, res, checked, phase]);
+  }, [me && me.id, text, res, checked, phase, spent]);
   // Chaque étape (saisie, aperçu, reçu) commence en haut : le même cadre défilant sert aux trois.
   useEffect(() => { if (phase !== "busy" && scroller.current) scroller.current.scrollTop = 0; }, [phase]);
 
@@ -414,8 +417,16 @@ export function DictationView({ base, mode = "demo" }) {
     haptic("success");
   };
   const cancel = () => { if (ac.current) ac.current.abort(); };
+  /**
+   * « C'est de toi que tu parles ? » a sa réponse. Rien d'autre à noter : le texte n'attend plus (« Oui » : l'alerte porte ses mots,
+   * comme après l'écran d'arrêt). Sinon l'aperçu reste, sans reposer la question. @param {boolean} mine
+   */
+  const answered = mine => {
+    if (!res) return;
+    if (onlyHeard(res)) { restart(); if (mine) nav.go(base, { replace: true }); } else if (!mine) setRes({ ...res, answered: true });
+  };
   /** La conduite de ce qui a été dit (VE-14) : la même carte que dans le fil et après une séance, avec « Prévenir {coach} ». */
-  const alertCard = res && res.heard ? html`<div class="sb-dict-alert"><${HealthSaid} key=${res.text} me=${me} text=${res.text} read=${res.heard}
+  const alertCard = res && res.heard && !res.answered ? html`<div class="sb-dict-alert"><${HealthSaid} key=${res.text} me=${me} text=${res.text} read=${res.heard} onAnswer=${answered}
     onPain=${(/** @type {string|null} */ zone) => nav.go(`${base}/forme?douleur=1${zone ? `&zone=${encodeURIComponent(zone)}` : ""}`)} /></div>` : null;
 
   const top = html`<${TopBar} title="Dis-moi ce que tu as fait" fallback=${base} />`;
@@ -514,7 +525,7 @@ export function DictationView({ base, mode = "demo" }) {
           ${res.ai && (res.actions.length > 0 || toRate.length > 0) && html`<p class="xs sb-dict-pending"><${Icon} name="info" />Rien n'est encore noté tant que tu ne valides pas.</p>`}
         </div>
       </div>
-      ${res.note && html`<div class="mt12"><${Notice} tone="info" icon="cloud-off"
+      ${res.note && !onlyHeard(res) && html`<div class="mt12"><${Notice} tone="info" icon="cloud-off"
           action=${online ? html`<${Button} kind="secondary" icon="rotate-ccw" onClick=${analyze}>Réessayer avec l'IA<//>` : null}>
         ${res.note} : analyse faite sur ton téléphone, en plus simple.
       <//></div>`}
@@ -605,7 +616,8 @@ export function DictationView({ base, mode = "demo" }) {
   const offline = typeof navigator !== "undefined" && navigator.onLine === false;
   /** @param {string} ex */
   const addExample = ex => { haptic("tick"); setText(t => (t.trim() ? `${t.trim().replace(/[.,;]$/, "")}, ${ex}` : ex).slice(0, MAX)); };
-  return html`<div class="scroll sb-dict-scroll" ref=${scroller}>${top}<div class="page sb-dict">
+  // « Non » vient de rendre la saisie : le second toucher d'un double toucher n'y ajoute pas un exemple.
+  return html`<div class="scroll sb-dict-scroll" ref=${scroller} onClickCapture=${stopEcho}>${top}<div class="page sb-dict">
     <p class="sub sb-dict-lead">Raconte comme tu parles : séance, forme, repas. ${who} range tout au bon endroit, et tu valides.</p>
     ${restored && text.trim() && !busy && html`<div class="mt12"><${Notice} tone="info" icon="file-text"
       action=${html`<${Button} kind="ghost" size="s" icon="x" onClick=${restart}>Effacer<//>`}>${saidDay < today ? `Ton texte ${ofPast(saidDay, today)} est gardé${NB}: rien n'a encore été noté. Il sera noté à ce jour-là.` : "Ton texte d'avant est gardé : rien n'a encore été noté."}<//></div>`}
@@ -643,6 +655,8 @@ export function DictationView({ base, mode = "demo" }) {
 
 /** Un mot d'alerte, une crainte ou un signe chez quelqu'un d'autre : sa carte en tête de l'aperçu. @param {import("../../ai/health-read.js").HealthRead|null} h */
 const aboutHealth = h => !!h && (h.kind === "alerte" || h.kind === "si" || h.kind === "proche");
+/** Ce texte ne parle que de santé : rien d'autre à noter, à demander ou à redire. @param {Analysis} a */
+const onlyHeard = a => !!a.heard && !a.actions.length && !a.rejected.length && !ratesOf(a).length && !(a.parts || []).some(p => p.out);
 /** Le morceau « pas compris » est cette phrase elle-même, déjà traitée en tête. @param {{ raw?: unknown }} r @param {boolean} gene la carte parle d'une gêne */
 const heardIt = (r, gene) => { const t = r.raw && typeof r.raw === "object" ? /** @type {any} */ (r.raw).text : "", h = typeof t === "string" ? healthRead(t) : null; return aboutHealth(h) || (gene && !!h && h.kind === "gene"); };
 

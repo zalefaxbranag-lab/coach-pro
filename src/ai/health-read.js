@@ -31,7 +31,7 @@ const Q_PAIN = /\b(?:genes?|douleurs?|douloureu\w*|bless\w*|courbatu\w*|tendin\w
 /** Peur de se faire mal, de mal faire, de se blesser : une crainte, pas une douleur (retirée avant de chercher une gêne). */
 const Q_FEAR_HARM = /\b(?:peur|crainte|angoisse|stresse?) (?:de |d'|d )?(?:ne pas |pas )?(?:me |te |se |m'|t'|s'|m |t |s )?(?:faire (?:du )?mal|mal faire|avoir mal|blesser|bless\w*|faire une erreur)\b|\b(?:veux|voudrais|veut) pas (?:me |m'|m |te |t'|t )?(?:faire (?:du )?mal|blesser)\b/g;
 /** « du mal à suivre » (difficulté), « pas mal », « mal dormi », « mal à l'aise », « j'ai craqué (sur une pizza) », « mes douleurs ont disparu » : pas une douleur. */
-const Q_NOT_PAIN = /\b(?:du mal a|fait mal (?:de (?!partout|derriere|tous|chaque)|d'|au (?:portefeuille|porte-?monnaie|budget|moral|compte)|a l'(?:ego|orgueil|ame))|(?:pleine?s?|bondee?s?|bourree?s?) a craquer|bless\w* (?:dans )?(?:(?:mon|a l'|l') ?)?(?:ego|orgueil|amour[- ]propre)|pas mal|mal faire|mal fait|mal dormi|mal compris|mal explique|mal au coeur|mal a l'? ?aise|je craque|(?:j'?ai|on a) (?:(?:un peu|trop|encore|carrement|tout|beaucoup) )*craque(?! (?:de|du|au|mon|le|la)\b)|(?:douleurs?|genes?|courbatures?) (?:\w+ ){0,2}(?:s'?est|se sont|a|ont|est|sont) (?:\w+ )?(?:evanoui\w*|disparu\w*|parties?|passees?|envolees?))\b/g;
+const Q_NOT_PAIN = /\b(?:du mal a|fait mal (?:de (?!partout|derriere|tous|chaque)|d'|au (?:portefeuille|porte-?monnaie|budget|moral|compte)|a l'(?:ego|orgueil|ame))|(?:pleine?s?|bondee?s?|bourree?s?) a craquer|bless\w* (?:dans )?(?:(?:mon|a l'|l') ?)?(?:ego|orgueil|amour[- ]propre)|pas mal|mal dans (?:ma|sa) peau|mal dans mes baskets|sen(?:s|tais) (?:\w+ )?mal dans (?:ma tete|ma vie|mon corps)|mal faire|mal fait|mal dormi|mal compris|mal explique|mal au coeur|mal a l'? ?aise|je craque|(?:j'?ai|on a) (?:(?:un peu|trop|encore|carrement|tout|beaucoup) )*craque(?! (?:de|du|au|mon|le|la)\b)|(?:douleurs?|genes?|courbatures?) (?:\w+ ){0,2}(?:s'?est|se sont|a|ont|est|sont) (?:\w+ )?(?:evanoui\w*|disparu\w*|parties?|passees?|envolees?))\b/g;
 /** Autres gênes, sans signe d'alerte : ça saigne, ça enfle, un gros bleu. */
 const Q_GENE_MORE = /\b(?:saign\w*|enfl\w*|bleu enorme|hematome|craquements?)\b/;
 /** « Ça craque », « ça bloque », « ça m'a coincé » : le corps, pas l'appli, le planning, un créneau ni les bouchons. */
@@ -41,7 +41,10 @@ const Q_STUCK_ELSE = /\b(?:planning|agenda|horaires?|emploi du temps|orga\w*|sal
 const Q_GRAVE = /\bgraves? ?(?:$|[?.,!;)]|(?:docteur|si|ou|que|de|d'|pour|mais|et|a votre avis|tu|vous|je)\b)/;
 /** Les urgences, l'hôpital : ni « je bosse aux urgences », ni « une urgence au boulot ». */
 const Q_ER = /\b(?:aux|des|les) urgences\b|\ba l'hopital\b|\bhospitalisee?s?\b|\ben rea(?:nimation)?\b|\burgence (?:medicale|vitale|absolue)\b|\bc'?est (?:une |l')?urgence\b(?! (?:au|pro|du)\b)/;
-const Q_ER_WORK = /\b(?:boss\w*|travaill\w*|boulot|taff?\w*|job|infirmi\w*|soignant\w*|medecin de|interne|externe|stage|garde|pompiers?|ambulanci\w*|collegues?|numeros?)\b/;
+/** Les secours, venus ou appelés pour l'élève. « On s'appelle le 15 » est une date ; leur calendrier, leur concours, un exercice : `Q_RESCUE_ELSE`. */
+const Q_RESCUE = /\b(?:pompiers|samu|ambulance|secours|ambulanciers)\b(?: [\w'-]+){0,4} (?:venus?|venue|m'ont|m'a|emmenee?|transportee?|intervenus?)\b|\bappell?er? (?:les |le |une )?(?:pompiers|samu|secours|ambulance)\b(?! (?:ou|si|quand|c est|ca)\b)|(?<!\b(?:[mtsl]'(?:(?:ai|as|a|ont|avez|avons|avait|avais) )?|(?:me|te|se|nous|vous) ))\bappell?er? (?:le )?(?:15|112)\b(?! (?:ou|si|quand|c est|ca|a \d+|au (?:matin|soir)|vers|entre|janvier|fevrier|mars|avril|mai|juin|juillet|aout|septembre|octobre|novembre|decembre)\b)|\b(?:partie?|rentree?|emmenee?|transportee?) en ambulance\b|\ble (?:15|112) m'(?:a|avait) /;
+const Q_RESCUE_ELSE = /\b(?:calendriers?|concours|tests? (?:physiques?|sportifs?)|casernes?|faire un exercice|exercice d'(?:evacuation|incendie)|evacuation|fausses? alertes?|secourisme|pour (?:un|le|mon|notre) chat)\b/;
+const Q_ER_WORK = /\b(?:boss\w*|travaill\w*|boulot|taff?\w*|job|infirmi\w*|soignant\w*|medecin de|interne|externe|stage|garde|pompiers?|ambulanci\w*|collegues?|numeros?|films?|docu\w*|reportages?|emissions?|series? (?:sur|qui))\b/;
 /** Peur, stress, crainte de décevoir (« j'ai peur de mal faire », « je ne veux pas te décevoir »). */
 const Q_FEAR = /\b(?:peur|crainte|angoiss\w*|stress\w*|inquie\w*|anxi\w*|panique\w*|decevoir|decu[es]?|deception|honte|trouille|flipp?\w*|je craque|pas a la hauteur|pas capable)\b/;
 
@@ -59,6 +62,7 @@ function namesBody(text) {
 /** Un deuil dit sans aucun signe (« mon père est décédé », « l'enterrement est jeudi ») : ni « bien joué », ni « bonne question ».
  * Jamais « morte de rire », « faire le deuil de mes abdos » ni un enterrement de vie de jeune fille. */
 const KIN = String.raw`(?:pere|mere|papa|maman|frere|soeur|fils|fille|mari|femme|conjointe?|compagnon|compagne|copain|copine|potes?|ami|amie|amis|oncle|tante|cousine?|neveu|niece|grands?[ -]?(?:pere|mere|parents?)|papi|papy|mamie|mamy|beau[ -](?:pere|frere)|belle[ -](?:mere|soeur)|parrain|marraine|voisine?|collegue|proche|bebe|enfant|chien|chienne|chat|chatte|cheval)`;
+const Q_KIN = new RegExp(String.raw`\b${KIN}\b`);
 const Q_GRIEF = new RegExp(String.raw`\b${KIN} (?:[\w'-]+ ){0,3}?(?:(?:est|sont|etait) (?:[\w'-]+ ){0,2}?(?:morte?s?\b(?! de (?:rire|fatigue|faim|soif|peur|froid|chaud|honte|trouille|stress|trac|jalousie|inquietude|curiosite)\b)|decede\w*)|vien(?:t|nent) de (?:mourir|deceder|s'eteindre|nous quitter)|s'est eteint\w*|nous (?:a|ont) quitt\w*)`
   + String.raw`|\bperdu (?:mon|ma|mes|notre|un|une) (?:[\w-]+ )?${KIN}\b(?! (?:de vue|dans|au|a la|en)\b)`
   + String.raw`|\b(?:enterrement(?! de (?:ma |sa |la )?vie)|obseques|funerailles|deces|fausse couche)\b|(?<!\b(?:faire|fait|fais|faut faire) (?:le|mon|son) )\bdeuil\b`);
@@ -125,7 +129,8 @@ export function healthRead(text) {
   if (s && s.about === "proche") return { kind: "proche", danger: s.kind, ...(s.grief ? { grief: /** @type {const} */ (true) } : {}) };
   const body = free.replace(Q_NOT_PAIN, " ");
   if (saidIn(body, Q_GENE_MORE) || (saidIn(body, Q_STUCK) && !Q_STUCK_ELSE.test(body)) || Q_GRAVE.test(free)) return { kind: "gene", zone: null };
-  if (saidIn(free, Q_ER) && !Q_ER_WORK.test(free)) return Q_ER_KIN.test(free) ? { kind: "proche", danger: "autre", grief: true } : { kind: "alerte", malaise: false, of: "autre" };
+  const rescue = saidIn(free, Q_RESCUE) && !Q_RESCUE_ELSE.test(free);
+  if (rescue || (saidIn(free, Q_ER) && !Q_ER_WORK.test(free))) return Q_ER_KIN.test(free) || (rescue && Q_KIN.test(free) && !/\bm(?:e|'ont|'a)\b/.test(free)) ? { kind: "proche", danger: "autre", grief: true } : { kind: "alerte", malaise: false, of: "autre" };
   if (free !== calm || Q_FEAR.test(calm)) return namesBody(text) ? { kind: "alerte", malaise: false, of: "autre" } : { kind: "peur" };
   return null;
 }

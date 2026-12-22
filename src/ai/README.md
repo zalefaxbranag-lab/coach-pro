@@ -106,6 +106,9 @@ douleur, repas, message tout prêt) et par le moteur (`said.js`) pour les répon
   pièces, jamais une liste de mots à lui (`tests/views/mots-v7.test.js` le vérifie).
 - Une tournure mal lue : l'ajouter au corpus (`tests/ai/health-corpus.js`), corriger `safety.js`, reporter dans `safety.ts`. Les phrases qui ne
   doivent RIEN déclencher (« ça me serre le cœur de partir ») comptent autant que les autres.
+- Une tournure figurée (`IDIOMS`) efface ses mots avant la lecture : elle ne doit jamais taire un vrai signe. « Ça me serre le cœur quand je
+  pense à lui » (`FELT`) n'est pas « … quand je respire », « …, à gauche » (`BODILY`) ; « séance poitrine » n'est pas « la poitrine me serre »
+  (`NO_HURT`). À chaque ajout, essayer aussi les vraies phrases qui lui ressemblent.
 
 ## 4. `actions.js` — actions de dictée
 

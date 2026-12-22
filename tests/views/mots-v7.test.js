@@ -12,7 +12,7 @@ import { html } from "../../src/lib/html.js";
 import { store } from "../../src/lib/store.js";
 import { MemoryNav } from "../../src/lib/nav.js";
 import { Screen } from "../../src/ui/screen.js";
-import { sessionSaid, HealthSaid, SaidToday } from "../../src/views/student/health-said.js";
+import { sessionSaid, saidDone, HealthSaid, SaidToday } from "../../src/views/student/health-said.js";
 import { Congrats } from "../../src/views/student/session-end.js";
 import { SIGNS, WhichSign } from "../../src/views/student/which-sign.js";
 import { twice } from "../../src/views/student/echo.js";
@@ -21,6 +21,7 @@ import { raiseSaid } from "../../src/views/student/danger-ask.js";
 import { aiForCard, takesNews, isWorry } from "../../src/views/coach/queue-reply.js";
 import { checkinOrder, careBilans, careLine } from "../../src/views/coach/queue-logic.js";
 
+import { healthRead } from "../../src/ai/health-read.js";
 import { rendu } from "../rendu.js";
 import * as C from "../ai/health-corpus.js";
 
@@ -136,6 +137,13 @@ async function onPhone(change = x => x) {
 }
 const me = () => /** @type {any} */ (E.clientOf(store.get(), JULIE));
 const active = () => E.activeAlertsOf(E.daysOf(store.get(), JULIE)[E.todayOf(me(), Date.now())]);
+/** La mémoire de ce téléphone, le temps d'un test. @returns {{ kept: Record<string, string>, back: () => void }} */
+function phoneStorage() {
+  /** @type {Record<string, string>} */
+  const kept = {}, was = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (/** @type {string} */ k) => (k in kept ? kept[k] : null), setItem: (/** @type {string} */ k, /** @type {string} */ v) => { kept[k] = String(v); }, removeItem: (/** @type {string} */ k) => { delete kept[k]; } } });
+  return { kept, back: () => { if (was) Object.defineProperty(globalThis, "localStorage", was); else delete (/** @type {any} */ (globalThis).localStorage); } };
+}
 /** La carte sous un champ. @param {string} text @param {any} [props] */
 const card = (text, props = {}) => rendu(() => html`<${MemoryNav} start="/eleve"><${Screen}><${HealthSaid} me=${me()} text=${text} ...${props} /><//><//>`);
 const buttons = (/** @type {ReturnType<typeof rendu>} */ v) => v.nodes(n => n.type === "button").map(n => n.text.trim());
@@ -175,9 +183,7 @@ test("la carte se tait devant ce qui n'est pas un signe ; un proche, une crainte
 });
 
 test("Aujourd'hui : la note d'une douleur qui parle d'un signe garde sa conduite, une seule carte ; « Compris » la range", async () => {
-  /** @type {Record<string, string>} */
-  const kept = {}, was = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (/** @type {string} */ k) => (k in kept ? kept[k] : null), setItem: (/** @type {string} */ k, /** @type {string} */ v) => { kept[k] = String(v); }, removeItem: (/** @type {string} */ k) => { delete kept[k]; } } });
+  const { kept, back } = phoneStorage();
   try {
     const today = () => rendu(() => html`<${MemoryNav} start="/eleve"><${Screen}><${SaidToday} base="/eleve" me=${me()} w=${store.get()} date=${E.todayOf(me(), Date.now())} /><//><//>`);
     const note = "ca me lance et j'ai la tete qui tourne", pain = (/** @type {World} */ x, /** @type {string} */ n) => E.reportPain(x, { clientId: JULIE, zone: "genou", score: 3, note: n }, Date.now());
@@ -194,7 +200,44 @@ test("Aujourd'hui : la note d'une douleur qui parle d'un signe garde sa conduite
     // D'autres mots, le même jour : une nouvelle carte.
     store.update("test", x => pain(x, "ça me lance encore et j'ai envie de vomir"), { undoable: false });
     assert.match(today().text(), /^D'abord, prends soin de toi/);
-  } finally { if (was) Object.defineProperty(globalThis, "localStorage", was); else delete (/** @type {any} */ (globalThis).localStorage); }
+  } finally { back(); }
+});
+
+test("un proche : « Oui » ou « Non » rend la main à l'écran ; sur un bilan qu'on rouvre, « Non » reste répondu, ailleurs la question revient", async () => {
+  const { back } = phoneStorage();
+  try {
+    await onPhone();
+    const text = "mon père a fait un malaise hier", before = active().length;
+    /** @type {boolean[]} */
+    const heard = [], props = { onAnswer: (/** @type {boolean} */ mine) => heard.push(mine) };
+    const no = card(text, props);
+    await no.tap("Non");
+    assert.deepEqual([heard, no.text(), active().length], [[false], "", before]);
+    assert.match(card(text, props).text(), /C'est de toi que tu parles \?/, "redit : la question est reposée (un « Non » de travers se rattrape)");
+    // La même semaine, le même bilan : la question ne revient pas à chaque ouverture. Une autre semaine : si.
+    const bilan = (/** @type {string} */ week) => card(text, { past: true, once: `bilan-${week}` });
+    await bilan("2026-12-14").tap("Non");
+    assert.equal(bilan("2026-12-14").text(), "");
+    assert.match(bilan("2026-12-21").text(), /C'est de toi que tu parles \?/);
+    // « Oui » : l'alerte part avec ses mots, et la dictée n'attend plus.
+    const w = store.get(), r = /** @type {any} */ (healthRead(text));
+    assert.equal(saidDone(w, me(), text, r), false);
+    await card(text, props).tap(/^Oui/);
+    assert.deepEqual(heard, [false, true]);
+    assert.equal(active().length, before + 1);
+    assert.equal(saidDone(store.get(), me(), text, r), true);
+  } finally { back(); }
+});
+
+test("la dictée : une gêne notée n'attend plus ; celle d'une autre zone, si", async () => {
+  await onPhone();
+  const knee = /** @type {any} */ (healthRead("ça gonfle au genou")), any = /** @type {any} */ ({ kind: "gene", zone: null });
+  assert.equal(knee && knee.kind, "gene");
+  assert.equal(saidDone(store.get(), me(), "ça gonfle au genou", knee), false);
+  store.update("test", x => E.reportPain(x, { clientId: JULIE, zone: "epaule", score: 3 }, Date.now()), { undoable: false });
+  assert.deepEqual([saidDone(store.get(), me(), "x", knee), saidDone(store.get(), me(), "x", any)], [false, true]);
+  store.update("test", x => E.reportPain(x, { clientId: JULIE, zone: "genou", score: 3 }, Date.now()), { undoable: false });
+  assert.equal(saidDone(store.get(), me(), "x", knee), true);
 });
 
 test("fin de séance : la tête qui tourne dite pendant « J'ai mal » n'est pas suivie d'un « Bien joué »", async () => {

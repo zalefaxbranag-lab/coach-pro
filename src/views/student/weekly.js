@@ -198,7 +198,7 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
     // Un signe raconté dans le bilan parle de la semaine passée : la conduite « après coup ».
     const heard = worstOf([a.win, a.hard]);
     return html`${recap}
-      ${heard && mustCare(heard.read) && html`<div class="sb-wk-care" role="status"><${HealthSaid} key=${heard.text} me=${c} text=${heard.text} read=${heard.read} past=${true} /></div>`}
+      ${heard && mustCare(heard.read) && html`<div class="sb-wk-care" role="status"><${HealthSaid} key=${heard.text} me=${c} text=${heard.text} read=${heard.read} past=${true} once=${`bilan-${week}`} /></div>`}
       <div class="sb-sent card pad-l">
         <span class="sb-sent-ico" aria-hidden="true"><${Icon} name="circle-check" /></span>
         <div class="grow stack" style="--gap:4px">

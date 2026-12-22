@@ -110,13 +110,16 @@ test("une question sur l'effort : ce qu'il fait et ce qui doit alerter, sans « 
     "c'est normal d'avoir la tête qui tourne pendant les squats ?"]) assert.ok(isAlarm(healthRead(t)), `${t} → ${JSON.stringify(healthRead(t))}`);
 });
 
-test("les urgences, l'hôpital : pour soi, un proche ou au travail, trois lectures", () => {
+test("les urgences, l'hôpital, les secours : pour soi, un proche ou au travail, trois lectures ; « on s'appelle le 15 » est une date", () => {
   for (const t of ["je vais aux urgences", "je suis allée aux urgences hier", "ma mère m'a dit que je dois aller aux urgences", "j'ai été hospitalisée la semaine dernière"]) assert.ok(isAlarm(healthRead(t)), `${t} → ${JSON.stringify(healthRead(t))}`);
   for (const t of ["mon fils est aux urgences", "je suis aux urgences avec ma fille", "ma mère est à l'hôpital depuis lundi", "mon père est hospitalisé, je suis à l'hôpital"]) {
     const r = healthRead(t);
     assert.ok(r && r.kind === "proche" && r.grief, `${t} → ${JSON.stringify(r)}`);
     assert.equal(careSaid(r), null, t);
   }
+  for (const t of ["les pompiers sont venus", "j'ai failli appeler le 15", "j'ai appelé le 15 hier soir", "j'appelle le 15 ?", "le 15 m'a dit de rester allongée", "le samu est venu", "je suis rentrée en ambulance"]) assert.ok(isAlarm(healthRead(t)), `${t} → ${JSON.stringify(healthRead(t))}`);
+  for (const t of ["on s'appelle le 15 ?", "je peux t'appeler le 15 à 18h ?", "je dois appeler le 15 décembre pour le certificat", "le médecin m'a appelée le 15 pour les résultats", "les pompiers sont venus vendre leur calendrier",
+    "les pompiers m'ont fait passer le test physique", "exercice d'évacuation avec les pompiers"]) assert.equal(healthRead(t), null, `${t} → ${JSON.stringify(healthRead(t))}`);
   for (const t of ["je bosse aux urgences", "je suis de garde à l'hôpital ce soir", "une urgence au boulot, je décale", "appel d'urgence du boulot, je dois partir"]) assert.ok(!mustCare(healthRead(t)), `${t} → ${JSON.stringify(healthRead(t))}`);
 });
 

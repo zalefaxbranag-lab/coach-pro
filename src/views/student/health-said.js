@@ -54,17 +54,30 @@ export function sessionSaid(w, clientId, log) {
   return { ...hit, link: { logId: log.id, ...(msg ? { msgId: msg.msgId, quoted: true } : {}) } };
 }
 
+/** L'empreinte de ces mots, pour un jour ou une page (jamais les mots). @param {import("../../lib/types.js").Client} me @param {string} text @param {string} when */
+const saidId = (me, text, when) => `${when}:${hash(`${me.id}|${text}`).toString(36)}`;
+
 /** Le signe déjà signalé aujourd'hui avec ce texte (alerte encore active) ? @param {import("../../lib/types.js").World} w @param {import("../../lib/types.js").Client} me @param {string} text */
 const toldOf = (w, me, text) => { const note = cleanText(text, 500); return E.activeAlertsOf(E.daysOf(w, me.id)[E.todayOf(me, Date.now())]).some(a => a.note === note); };
 
+/** La gêne de cette zone est-elle déjà notée aujourd'hui (« J'ai mal », forme du jour) ? @param {import("../../lib/types.js").World} w @param {import("../../lib/types.js").Client} me @param {string|null} zone */
+const painNoted = (w, me, zone) => { const day = E.daysOf(w, me.id)[E.todayOf(me, Date.now())]; return E.painListOf(day && day.readiness).some(p => !zone || p.zone === zone); };
+
+/**
+ * Ces mots ont-ils eu leur suite aujourd'hui : signalés avec une alerte, ou la gêne notée ? (la dictée n'attend plus)
+ * @param {import("../../lib/types.js").World} w @param {import("../../lib/types.js").Client} me @param {string} text @param {HealthRead} read
+ */
+export const saidDone = (w, me, text, read) => (read.kind === "gene" ? painNoted(w, me, read.zone) : toldOf(w, me, text));
+
 /**
  * @param {{ me: import("../../lib/types.js").Client, text: string, read?: HealthRead|null, link?: import("./danger-ask.js").AlertLink,
- *   past?: boolean, more?: string, onPain?: ((zone: string|null) => void)|null, onClose?: (() => void)|null }} p
+ *   past?: boolean, more?: string, once?: string, onPain?: ((zone: string|null) => void)|null, onClose?: (() => void)|null, onAnswer?: ((mine: boolean) => void)|null }} p
  *   read : la lecture, si l'écran l'a déjà ; link : la séance ou le message auquel l'alerte se rattache ; past : l'écran parle du
  *   passé (bilan de la semaine) ; more : une phrase après la conduite (« Léa a ton message… ») ; onPain : ouvrir la note d'une
- *   douleur ; onClose : « Compris » (sinon la carte reste)
+ *   douleur ; onClose : « Compris » (sinon la carte reste) ; onAnswer : « C'est de toi que tu parles ? » a sa réponse ; once : une
+ *   page qu'on rouvre (« bilan-2026-12-21 »), où un « Non » reste répondu
  */
-export function HealthSaid({ me, text, read, link, past = false, more = "", onPain = null, onClose = null }) {
+export function HealthSaid({ me, text, read, link, past = false, more = "", once = "", onPain = null, onClose = null, onAnswer = null }) {
   const w = useWorld();
   const toast = useToast();
   const stop = useStopScreen();
@@ -73,11 +86,16 @@ export function HealthSaid({ me, text, read, link, past = false, more = "", onPa
   const r = past && said && said.kind === "alerte" ? { ...said, past: /** @type {const} */ (true) } : said;
   if (!r || off) return null;
   const coach = w.coach ? w.coach.firstName : null;
-  const close = () => { haptic("tick"); if (onClose) onClose(); else setOff(true); };
+  const close = () => {
+    haptic("tick");
+    if (r.kind === "proche" && once) markRead([saidId(me, text, once)]);
+    if (r.kind === "proche" && onAnswer) onAnswer(false);
+    if (onClose) onClose(); else setOff(true);
+  };
   if (r.kind === "gene") {
-    const zone = r.zone, day = E.daysOf(w, me.id)[E.todayOf(me, Date.now())];
-    // Déjà notée aujourd'hui (« J'ai mal », forme du jour) : rien à redemander.
-    if (!onPain || E.painListOf(day && day.readiness).some(p => !zone || p.zone === zone)) return null;
+    const zone = r.zone;
+    // Déjà notée aujourd'hui : rien à redemander.
+    if (!onPain || painNoted(w, me, zone)) return null;
     return html`<${Notice} tone="info" icon="hand" title=${zone ? `Une gêne ${E.zoneAu(zone)}${NB}?` : `Une gêne${NB}?`}
       action=${html`<div class="hstack wrap" style="--gap:8px" onClickCapture=${stopEcho}><${Button} kind="secondary" icon="hand" onClick=${() => onPain(zone)}>Noter une douleur<//>
         ${onClose && html`<${Button} kind="ghost" onClick=${close}>Compris<//>`}</div>`}>
@@ -87,6 +105,7 @@ export function HealthSaid({ me, text, read, link, past = false, more = "", onPa
   const c = careSaid(r);
   if (!c) return null;
   const told = toldOf(w, me, text), away = coachUnreached(w);
+  if (r.kind === "proche" && !told && once && readIds().includes(saidId(me, text, once))) return null;
   const ask = r.kind === "proche" && !told ? askWho({ me, kind: r.danger, text, coach, reach: !!coach && coachReceives(w), link }) : undefined;
   // Prévenu, mais rien ne part d'ici : le message à envoyer soi-même, déjà écrit.
   const reach = told && away && coach ? html`<${ReachButtons} coach=${coach} text=${alertReachText(signOf(r.kind === "proche" ? r.danger : "malaise", text), coach, me.firstName)} />` : null;
@@ -103,6 +122,7 @@ export function HealthSaid({ me, text, read, link, past = false, more = "", onPa
     if (!ask || !ask.me || r.kind !== "proche") return;
     ask.me.onYes();
     stop(/** @type {any} */ (r.danger), "repos");
+    if (onAnswer) onAnswer(true);
   };
   return html`<${Notice} tone=${c.tone} icon=${c.tone === "danger" ? "shield-alert" : r.kind === "proche" ? "circle-help" : "info"} title=${c.title}
     action=${html`<div class="stack sh-said-acts" style="--gap:8px" onClickCapture=${stopEcho}>${reach}<div class="hstack wrap" style="--gap:8px">
@@ -150,7 +170,7 @@ const markRead = ids => { try { localStorage.setItem(READ_KEY, JSON.stringify([.
 function SaidCard({ base, me, hits }) {
   const nav = useNav();
   const [, again] = useState(0);
-  const idOf = (/** @type {Said} */ h) => `${E.todayOf(me, Date.now())}:${hash(`${me.id}|${h.text}`).toString(36)}`;
+  const idOf = (/** @type {Said} */ h) => saidId(me, h.text, E.todayOf(me, Date.now()));
   const seen = readIds(), left = hits.filter(h => !seen.includes(idOf(h))), top = worstOf(left.map(h => h.text));
   const hit = top ? left.find(h => h.text === top.text) : null;
   if (!hit || (hit.read.kind !== "gene" && !careSaid(hit.read))) return null;
