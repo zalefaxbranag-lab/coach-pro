@@ -2641,6 +2641,19 @@ export const leaveCoach = cmd((w, a, now) => {
 });
 
 /**
+ * L'élève reprend un suivi arrêté par erreur (ELV-11) : `{ clientId }`. Les mêmes règles qu'une reprise par le coach (jours sans suivi neutres,
+ * reprise allégée), dit dans le fil comme le geste de l'élève. Suivi terminé par le coach, ou en cours : même monde.
+ */
+export const rejoinCoach = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId);
+  if (!c || !w.coach || c.status !== "termine" || c.endedBy !== "eleve") return w;
+  const n = setClientStatus(w, { clientId: c.id, status: "actif" }, now);
+  if (n === w) return w;
+  const said = new Set(arr(w.messages));
+  return addMessage({ ...n, messages: arr(n.messages).filter(m => said.has(m)) }, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${c.firstName || "L'élève"} reprend son suivi : l'arrêt était une erreur.` }, now);
+});
+
+/**
  * Monde solo d'un élève qui continue sans coach (K2) : son profil, son programme courant (qui devient le sien), toutes
  * ses journées (séances, séries, repas, poids, forme, cycle), ses réponses santé et ses échanges privés avec
  * l'assistant. Jamais : notes du coach, paiements, facturation, autres élèves, fil avec le coach, bilans, décisions,
@@ -3220,7 +3233,7 @@ export const COMMANDS = Object.freeze({
   approveDecision, refuseDecision, undoDecision, cardDone, cardLater, assignProgram, propagateTemplate, updateProgram,
   markPaid, addPayment, setBilling, renewForfait, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,
   editPayment, removePayment, takePayment, billOver, billSession, offerSession, editNote, cardBack,
-  setCoachRules, setCoach, reportAlert, withdrawAlert, leaveCoach, broadcast, cancelNextProgram, startNextProgramNow,
+  setCoachRules, setCoach, reportAlert, withdrawAlert, leaveCoach, rejoinCoach, broadcast, cancelNextProgram, startNextProgramNow,
   moveSession, unmoveSession, setMax, removeSession, fixSession,
 });
 

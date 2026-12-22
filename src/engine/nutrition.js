@@ -256,7 +256,9 @@ function dayNutrition(client, days, today, opts) {
   if (mode === "aucune") why = "";
   else if (mode === "habitudes") why = !coach ? "Tes repas et tes habitudes, sans chiffres." : shared ? `${coach} voit tes repas, sans chiffres.` : `Tes repas, sans chiffres. ${coach} ne les voit pas : c'est pour toi.`;
   else if (careful) why = careful;
-  else if (!target) why = `Pas encore de cible chiffrée : il manque ${joinFr(missing.map(k => /** @type {any} */ (MISSING_TXT)[k] || k))}.${coach ? ` ${coach} peut aussi la fixer.` : ""}`;
+  // Avec un coach, la cible est son affaire : jamais une liste de chiffres qu'aucun écran ne demande à l'élève (ELV-12).
+  else if (!target) why = coach ? `Pas encore de cible chiffrée : ${coach} peut la fixer. En attendant, note tes repas : tu vois tes totaux.`
+    : `Pas encore de cible chiffrée : il manque ${joinFr(missing.map(k => /** @type {any} */ (MISSING_TXT)[k] || k))}.`;
   else if (raised) why = `Cible relevée à ${num(target.kcal, 0)} kcal : c'est le plancher, ton métabolisme de base estimé.`;
   else {
     const what = mode === "macros" && target.protein ? `${num(target.kcal, 0)} kcal et ${num(target.protein, 0)} g de protéines par jour` : `${num(target.kcal, 0)} kcal par jour${mode === "calories" ? ", en moyenne sur la semaine" : ""}`;

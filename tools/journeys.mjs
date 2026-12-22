@@ -8631,7 +8631,7 @@ J("C83", "coach", "Séance de Sophie pas notée, puis suivi en pause : la feuill
     await unfold(t);
     // Plusieurs séances pas notées : une seule carte les groupe ; Sophie, en pause, y est toujours.
     await t.see(/séances en présentiel pas notées[\s\S]*Sophie/);
-    await t.tap(/^Une par une$/);
+    await t.tap(/^Une par une$/, await onCard(t, /séances en présentiel pas notées/));
     await t.page.waitForTimeout(700);
     const c = await sophieCard(t);
     await t.tap(/^Séance faite : la noter$/, c);

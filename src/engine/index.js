@@ -70,7 +70,7 @@ export {
   markPaid, addPayment, setBilling, renewForfait, syncBilling, DUE_CATCHUP, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,
   setCoachRules, setCoach, syncWorld, tick, resolveCard, COMMANDS, run, canStartSession, canFinishSession, propagationPreview, templateOf,
   prepareCheckin, inviteCode, clearCycleDays, unreact, logFreeSet, removeFreeSet,
-  reportAlert, withdrawAlert, clearHealth, unclearHealth, clearanceEventText, talkHealth, talkEventText, stoppedToday, leaveCoach, soloWorldFrom, broadcast, startNextProgram, cancelNextProgram, startNextProgramNow,
+  reportAlert, withdrawAlert, clearHealth, unclearHealth, clearanceEventText, talkHealth, talkEventText, stoppedToday, leaveCoach, rejoinCoach, soloWorldFrom, broadcast, startNextProgram, cancelNextProgram, startNextProgramNow,
   moveSession, unmoveSession, moveOptions, moveBack, MOVE_DAYS, setMax, removeSession, fixSession,
 } from "./commands.js";
 // Élève dont l'app vit sur un autre téléphone (V1, sans synchronisation) : rien n'y part d'ici, rien n'en arrive.

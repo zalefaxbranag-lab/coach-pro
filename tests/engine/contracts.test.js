@@ -300,7 +300,7 @@ test("K6 modes nutrition : défaut, aucune cible inventée, calories (semaine), 
   const c0 = E.nutritionFor(cal, "julie", now);
   assert.equal(c0?.target, null);
   assert.deepEqual(c0?.missing, ["poids", "taille", "âge"]);
-  assert.equal(c0?.why, "Pas encore de cible chiffrée : il manque une pesée récente, ta taille et ton année de naissance. Léa peut aussi la fixer.");
+  assert.equal(c0?.why, "Pas encore de cible chiffrée : Léa peut la fixer. En attendant, note tes repas : tu vois tes totaux.");
   // Cible fixée par le coach : total du jour et moyenne des 7 jours, jamais de « reste ».
   const fixed = E.updateClient(cal, { clientId: "julie", targets: { kcal: 1800, protein: 110 } }, now);
   const c1 = E.nutritionFor(fixed, "julie", now);

@@ -9,6 +9,7 @@ import { useNav } from "../../lib/nav.js";
 import { plural, num, kg as fmtKg, signed, cap } from "../../lib/format.js";
 import { fmtDayRel, fmtDM, fmtShort, addDays, diffDays, mondayOf, isKey } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
+import { WeighCard, weighShown } from "./today-parts.js";
 import { getExercise } from "../../domain/exercises.js";
 import { Card, Chip, Empty, PageHead, Button, Select } from "../../ui/components.js";
 import { BarChart, LineChart } from "../../ui/charts.js";
@@ -258,10 +259,12 @@ function Regularity({ adherence, today, streak, fromArrival = false }) {
  * @param {{ me: Client, w: import("../../lib/types.js").World, weights: {date: string, kg?: number, avg7?: number}[], today: string }} p */
 function Weight({ me, w, weights, today }) {
   const has = weights.filter(x => typeof x.kg === "number");
+  // Pas de pesée sur Aujourd'hui (poids gardé pour soi, niveau Essentiel) : elle se note ici, sans rien partager (ELV-12).
+  const here = !weighShown(me, E.daysOf(w, me.id), today, !w.coach) ? html`<${WeighCard} me=${me} w=${w} today=${today} coach=${w.coach ? w.coach.firstName : null} />` : null;
   if (!has.length) {
     return html`<section class="section" aria-labelledby="sa-wt-h">
       <div class="section-head"><h2 class="h3" id="sa-wt-h">Poids</h2></div>
-      <${Card}><p class="small muted sa-p">Pas encore de pesée. Note ton poids depuis Aujourd'hui, le matin de préférence.</p><//>
+      ${here || html`<${Card}><p class="small muted sa-p">Pas encore de pesée. Note ton poids depuis Aujourd'hui, le matin de préférence.</p><//>`}
     </section>`;
   }
   // Jours de pesée seulement : une courbe lisible (pas de trous entre deux pesées).
@@ -273,6 +276,7 @@ function Weight({ me, w, weights, today }) {
   return html`<section class="section" aria-labelledby="sa-wt-h">
     <div class="section-head"><h2 class="h3" id="sa-wt-h">Poids</h2><span class="small muted">${plural(has.length, "pesée")} en 90 jours</span></div>
     <div class="sc-losswrap"><${LossNote} me=${me} w=${w} today=${today} /></div>
+    ${here && html`<div style="margin-bottom:12px">${here}</div>`}
     <${Card}>
       <div class="stack" style="--gap:12px">
         <div class="sa-load-head">
