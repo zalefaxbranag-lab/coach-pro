@@ -973,6 +973,8 @@ Jamais un montant demandé deux fois, jamais un montant dû qui disparaît sans 
   retirée entre-temps lui revient ; pour lire son compte, en cours ou gardé : `E.forfaitUsage(E.forfaitOf(c))`.
   Formule prise par erreur (`E.freshFormula` : une semaine au plus, rien d'encaissé) : `undo` retire ce qu'elle demandait, et les séances faites depuis
   comptent dans l'autre. `billing.was` garde le prix de chaque formule quittée et la prochaine échéance de l'abonnement (`E.dueBack`), pour les proposer au retour.
+  Avant un vrai changement, la feuille « Formule et tarif » prévient des séances que rien n'a comptées : elles seraient oubliées. Une erreur annulée ne prévient
+  de rien si l'abonnement retrouvé les comprend, ou si l'autre formule les compte ou les demande encore (`uncountedLost`, vues du coach, V5C-03).
 - **Rappel d'argent (RC-07)** : `E.careFirst(w, c, now)` → la phrase à montrer tant qu'un signe grave n'est pas vu (`alertUnseen`, la règle de la
   file), « » sinon. À lire partout où un rappel peut partir ; `resolveCard(…, "relancer")` et `sendRemind` ne font rien dans ce cas.
 - **Séances** : `countSession(w, clientId, date, logId, now, { force })` compte une séance une seule fois. Terminée par l'élève, elle compte toute

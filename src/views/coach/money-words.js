@@ -6,7 +6,7 @@
 import { cap, eur, plural, joinFr } from "../../lib/format.js";
 import { fmtDM, fmtLong, fmtShort, isKey } from "../../lib/dates.js";
 import { queNom } from "../../lib/elision.js";
-import { absenceCharge, sessionCharge, forfaitUsage, forfaitUsedText, payFor, cents, duePaid, dueLeft, dueDayOf, nextAskedDue, monthsAhead, monthsText, paidAhead, moisOf, deMoisOf, endDot, correctionOf, onHold, removalOf, receivedOn, prepaidOf, unnotedOpen, todayUnnoted, uncountedSessions, moneyAsks, todayOf, deJour, apartOf, askedAhead, beforeSession, familyOf, missingIn, paidIn, paymentsOf, priceOf, waitingSessions, forfaitOf, packMoney, packOf } from "../../engine/index.js";
+import { absenceCharge, sessionCharge, forfaitUsage, forfaitUsedText, payFor, cents, duePaid, dueLeft, dueDayOf, nextAskedDue, monthsAhead, monthsText, paidAhead, moisOf, deMoisOf, endDot, correctionOf, onHold, removalOf, receivedOn, prepaidOf, unnotedOpen, todayUnnoted, uncountedSessions, moneyAsks, todayOf, deJour, apartOf, askedAhead, beforeSession, familyOf, missingIn, paidIn, paymentsOf, priceOf, waitingSessions, forfaitOf, packMoney, packOf, clientOf } from "../../engine/index.js";
 import { isLate, daysLate } from "./activity-data.js";
 import { heldRest } from "./activity-data.js";
 
@@ -534,9 +534,22 @@ export function unsaidNote(w, client, now) {
     text: `${many ? `${endDot(cap(joinFr(list.map(u => day(u.date)))))} Elles ne sont` : "Elle n'est"} pas ${f ? `${many ? "décomptées" : "décomptée"} du forfait` : `${many ? "facturées" : "facturée"} (${eur(b.price * n)})`}. Pas eu lieu ? Dis-le dans « À traiter ».`, date: list[0].date, n };
 }
 /** Séances faites que rien n'a comptées, celles que `unnotedNote` demande déjà de noter mises à part : dites une seule fois. @param {import("../../lib/types.js").World} w @param {Client} client @param {number} now */
-export function uncountedAlone(w, client, now) {
+export const uncountedAlone = (w, client, now) => uncountedList(w, client, now).length;
+/** @param {import("../../lib/types.js").World} w @param {Client} client @param {number} now */
+function uncountedList(w, client, now) {
   const asked = new Set(unnotedOpen(w, client, now).map(u => u.left && u.left.id));
-  return uncountedSessions(w, client, todayOf(client, now)).filter(x => !asked.has(x.log.id)).length;
+  return uncountedSessions(w, client, todayOf(client, now)).filter(x => !asked.has(x.log.id));
+}
+/**
+ * Formule prise par erreur, puis quittée : seulement celles que la suivante ferait vraiment oublier (voisin de V5C-03). L'abonnement
+ * retrouvé les comprend déjà ; à la séance ou au forfait, elles sont comptées, ou demandées encore. `n` : le monde d'après, essayé
+ * d'avance ; null : rien à enregistrer. @param {import("../../lib/types.js").World} w @param {Client} client @param {number} now @param {import("../../lib/types.js").World|null} n
+ */
+export function uncountedLost(w, client, now, n) {
+  const c = n && clientOf(n, client.id), b = c && c.billing;
+  if (!c || !b) return 0;
+  const still = new Set(uncountedSessions(n, c, todayOf(c, now)).map(x => x.log.id));
+  return uncountedList(w, client, now).filter(x => (b.formula === "mensuel" ? !(isKey(b.start) && b.start <= x.date) : !still.has(x.log.id) && !sessionCharge(c, x.log, x.date))).length;
 }
 /** Après la pause ou la fin : ce qui attend toujours, à la suite du message. @param {ReturnType<typeof unnotedNote>} note */
 export const stillUnnoted = note => (note && note.n ? ` ${note.n > 1 ? `${note.n} séances restent` : "Une séance reste"} à noter dans « À traiter ».` : "");

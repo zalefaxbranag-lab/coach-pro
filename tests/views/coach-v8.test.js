@@ -138,6 +138,40 @@ test("V5C-03 : « Formule et tarif » annonce ce que la fiche dira, avant et apr
   assert.equal(sp(dueHint(C(pour(START, "hugo", 150), "hugo"), due, MON)), "Le lundi 28 décembre, payé en partie d'avance : il reste 50 € à payer. Ensuite, un paiement est demandé le jeudi 28 janvier, puis le 28 de chaque mois.");
 });
 
+test("Voisin de V5C-03 : une formule prise par erreur, puis quittée : la séance de ce matin est dans l'abonnement, rien n'est « à voir d'abord »", async () => {
+  /** « Formule et tarif », la formule `to` choisie. @param {World} w @param {string} id @param {string} to @param {number} now */
+  const sheet = (w, id, to, now) => rendu(() => html`<${MemoryNav} start="/"><${Screen}><${BillingSheet} w=${w} client=${C(w, id)} now=${now} to=${to} onClose=${() => {}} /><//><//>`);
+  /** @param {World} w @param {string} id @param {string} formula @param {number} now */
+  const change = (w, id, formula, now) => {
+    const day = E.todayOf(C(w, id), now), n = E.changeFormula(w, { clientId: id, formula, nextDue: null, start: day, ...(formula === "forfait" ? { price: 465, sessionsTotal: 10, sessionsUsed: 0, carry: 0 } : { price: 50 }) }, now);
+    return E.syncBilling(formula === "forfait" ? E.addPayment(n, { clientId: id, amount: 465, date: day, status: "en_attente", label: "Forfait 10 séances", kind: "forfait", of: day }, now) : n, id, now);
+  };
+  const FIRST = /pas comptées? : à toi de voir d'abord/, NOTE = /pas encore notée.*Note-la d'abord/, now = T(MON, 10);
+  // Hugo a fait sa séance ce matin, avant l'erreur : au forfait, elle n'est pas comptée (la fiche le demande) ; de retour au mois, elle est payée.
+  for (const wrong of ["forfait", "seance"]) {
+    const w = change(START, "hugo", wrong, now);
+    assert.equal(E.uncountedSessions(w, C(w, "hugo"), MON).length, 1, wrong);
+    assert.doesNotMatch(sp(sheet(w, "hugo", "mensuel", now).text()), FIRST, wrong);
+    // Trois jours plus tard aussi.
+    let x = w; for (let k = TUE; k <= "2026-12-24"; k = addDays(k, 1)) x = E.syncWorld(x, T(k, 8));
+    assert.doesNotMatch(sp(sheet(x, "hugo", "mensuel", T("2026-12-24", 10)).text()), FIRST, `${wrong}, trois jours après`);
+  }
+  // « Ne plus demander les 465 € » décoché : le forfait était un vrai choix, sa séance serait oubliée.
+  const v = sheet(change(START, "hugo", "forfait", now), "hugo", "mensuel", now), row = v.nodes(n => n.type === "button" && /Ne plus demander/.test(sp(n.props["aria-label"] || n.text)))[0] || v.nodes(n => n.props.role === "switch")[0];
+  await v.act(() => (row.props.onClick || row.props.onChange)({ preventDefault() {}, stopPropagation() {}, currentTarget: {}, target: { checked: false } }));
+  assert.match(sp(v.text()), FIRST);
+  // Un vrai changement, d'un forfait de trois semaines : ce qu'il n'a pas compté se voit d'abord.
+  const old = { ...START, clients: START.clients.map(c => (c.id === "julie" ? { ...c, billing: /** @type {any} */ ({ formula: "forfait", price: 450, sessionsTotal: 10, sessionsUsed: 0, start: "2026-12-01", payments: [] }) } : c)) };
+  assert.match(sp(sheet(old, "julie", "mensuel", now).text()), FIRST);
+  // En présentiel, au mois : la séance de mardi pas notée attend dans « À traiter », de retour au mois comme avant ; un vrai changement le dit.
+  const month = E.syncWorld({ ...START, clients: START.clients.map(c => (c.id === "gerard" ? { ...c, billing: /** @type {any} */ ({ formula: "mensuel", price: 200, start: "2026-09-28", nextDue: "2027-01-28", payments: [] }) } : c)) }, T(TUE, 8));
+  const wed = T("2026-12-23", 9), bad = E.syncWorld(change(month, "gerard", "forfait", T(TUE, 9)), wed);
+  assert.match(sp(sheet(E.syncWorld(month, wed), "gerard", "forfait", wed).text()), NOTE, "un vrai changement");
+  assert.doesNotMatch(sp(sheet(bad, "gerard", "mensuel", wed).text()), NOTE, "une erreur annulée");
+  const back = E.syncBilling(E.changeFormula(bad, { clientId: "gerard", undo: true, formula: "mensuel", price: 200, nextDue: /** @type {any} */ (E.dueBack(C(bad, "gerard"), "2026-12-23")).next, start: "2026-12-23" }, wed), "gerard", wed);
+  assert.deepEqual([E.unnotedOpen(back, C(back, "gerard"), wed).map(u => u.date), E.moneyAsks(back, C(back, "gerard"), wed).days.length], [[TUE], 0], "elle attend toujours, sans argent à demander");
+});
+
 /* ================= V5C-04 : les jours d'un modèle changés, ceux des élèves gardés ================= */
 
 test("V5C-04 : enregistrer d'autres jours dit qui garde les siens, et où les changer ; rien quand rien n'est gardé", () => {
