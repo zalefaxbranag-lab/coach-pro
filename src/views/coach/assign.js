@@ -16,6 +16,7 @@ import { html, useMemo, useRef, useState, useSeeded } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
+import { scrollInto } from "../../lib/scroll.js";
 import { addDays, fmtDM, tsAt } from "../../lib/dates.js";
 import { joinFr } from "../../lib/format.js";
 import { APP_NAME } from "../../config.js";
@@ -442,6 +443,20 @@ function Assign({ base, t, eleve, cycle }) {
   const nameCard = html`<${ShownName} value=${typed ?? proposed} source=${t.name} leak=${leak} word=${word}
     onChange=${(/** @type {string} */ v) => setTyped(v)} />`;
 
+  // Téléphone : « Quand ? » apparaît sous la liste, hors de l'écran. La barre dit ce que fera le bouton, et mène au choix.
+  const one = n === 1;
+  const soon = !later.length ? "" : !late ? `${one ? "Remplace son programme" : "Remplace leurs programmes"} dès ${one ? "sa" : "leur"} prochaine séance.`
+    : one ? dot(`Commence ${startWords(later[0].startsOn)}${later[0].startsOn ? ", à la fin de son programme" : ""}`)
+    : later.length === n ? "Chacun commence à la fin de son programme."
+    : `${later.length > 1 ? `${later.length} commencent à la fin de leur` : "1 commence à la fin de son"} programme, ${n - later.length > 1 ? "les autres" : "l'autre"} tout de suite.`;
+  const toWhen = () => {
+    const el = rootRef.current && /** @type {HTMLElement|null} */ (rootRef.current.querySelector(".cb-as-when"));
+    if (!el) return;
+    haptic("tick");
+    scrollInto(el);
+    const on = /** @type {HTMLElement|null} */ (el.querySelector('[role="radio"][aria-checked="true"]'));
+    if (on) on.focus({ preventScroll: true });
+  };
   const button = html`<${Button} kind="primary" size="l" block icon="users" disabled=${!n} onClick=${assign}>${cta}<//>`;
   const sheets = html`
     <${ConfirmSheet} open=${ask} onClose=${() => setAsk(false)} onConfirm=${doAssign} chosen=${chosen} checks=${checks}
@@ -467,7 +482,10 @@ function Assign({ base, t, eleve, cycle }) {
       : html`<div class="page cb-as-page">
           <div class="stack" style="--gap:20px">${lead}${head}${nameCard}${list}${when}${summary}</div>
         </div>
-        ${clients.length > 0 && html`<div class="cb-bar"><div class="cb-bar-in">${button}</div></div>`}`}
+        ${clients.length > 0 && html`<div class="cb-bar"><div class=${`cb-bar-in${soon ? " has-when" : ""}`}>
+          ${soon && html`<p class="cb-bar-when"><span class="grow" role="status">${soon}</span>
+            <button type="button" class="link" aria-label="Changer quand ça commence" onClick=${toWhen}>Changer</button></p>`}
+          ${button}</div></div>`}`}
     ${sheets}
   </div>`;
 }

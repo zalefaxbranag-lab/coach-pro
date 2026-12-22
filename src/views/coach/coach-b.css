@@ -23,6 +23,9 @@
 .cb-bar-in > .btn { flex: 1 1 auto; min-width: 0; padding: 0 14px; }
 .cb-bar-in > .btn:is(.secondary, .ghost) { flex: 0 0 auto; }
 .cb-bar-in > .btn.primary { white-space: normal; line-height: 1.15; } /* « Dupliquer pour l'adapter » à 320 px : deux lignes, le texte ne touche plus les bords */
+.cb-bar-in.has-when { flex-wrap: wrap; row-gap: 6px; }
+.cb-bar-when { display: flex; align-items: center; gap: 10px; flex: 1 0 100%; min-width: 0; margin: 0; font-size: 14px; line-height: 1.3; color: var(--text-2); }
+.cb-bar-when > .link { flex: none; min-height: 32px; }
 .cb-ro .cb-bar-in { max-width: 1180px; }
 @container screen (max-width: 899px) {
   .cb-ro .cb-bar-in > .btn svg { display: none; }
@@ -228,6 +231,7 @@ button.cb-blk-head::after { content: ""; position: absolute; inset: -4px 0; } /*
 .cb-panel-foot { margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--line); }
 .cb-acts { display: flex; align-items: center; gap: 6px; }
 .cb-panel-foot .cb-acts { gap: 8px; }
+.cb-rank { margin: 0 0 10px; }
 .cb-panel-foot .cb-acts .icon-btn { width: 44px; height: 44px; }
 .cb-del-btn { margin-left: auto; }
 .cb-del { color: var(--danger); }
@@ -468,6 +472,7 @@ div.cb-src-line { color: var(--text-2); }
 
 /* Assigner : quand commencer (K7, début différé) — boutons radio dans une liste */
 .cb-when > .row + .row::before { left: 52px; }
+.cb-as-page .cb-as-when { scroll-margin-bottom: 140px; } /* la barre d'assignation, et ce qu'elle dit */
 .cb-when-row { align-items: flex-start; min-height: 64px; padding-block: 13px; }
 .cb-when-row.is-on { background: var(--accent-soft); }
 .cb-when-row .title { line-height: 1.3; }

@@ -68,6 +68,7 @@ export function NodePanel({ program, sel, act, wide }) {
     const plan = weekPlan(program, real);
     const day = plan && plan.kind === "jours" ? plan.dayOf[path.s] : 0;
     return html`<${Panel} wide=${wide} crumb=${day ? DAY_LONG[day - 1] : `Séance ${letterOf(path.s)}`} title=${sName} issue=${act.issueOf(s.id)}
+      place=${n > 1 ? `${nth(path.s, "re")} séance sur ${n}${day ? ` · ${DAY_LONG[day - 1].toLowerCase()}` : ""}` : ""}
       actions=${html`<${Actions} wide=${wide} what="la séance" up=${path.s > 0} down=${path.s < n - 1}
         onUp=${() => act.moveSession(s.id, -1)} onDown=${() => act.moveSession(s.id, 1)}
         onCopy=${() => act.duplicateSession(s.id)} onDelete=${() => act.removeSession(s.id)} />`}>
@@ -78,6 +79,7 @@ export function NodePanel({ program, sel, act, wide }) {
     const b = path.block;
     const k = path.b, n = path.session.blocks.length;
     return html`<${Panel} wide=${wide} crumb=${sName} title=${b.type === "texte" ? "Consigne" : `Bloc ${blockLabel(b.type)}`} issue=${act.issueOf(b.id)}
+      place=${n > 1 ? `${nth(k, "er")} bloc sur ${n}` : ""}
       actions=${html`<${Actions} wide=${wide} what="le bloc" up=${k > 0} down=${k < n - 1}
         onUp=${() => act.moveBlock(b.id, -1)} onDown=${() => act.moveBlock(b.id, 1)}
         onCopy=${() => act.duplicateBlock(b.id)} onDelete=${() => act.removeBlock(b.id)} />`}>
@@ -90,6 +92,7 @@ export function NodePanel({ program, sel, act, wide }) {
     // Copie d'un élève, charge en « % du max » : son max sur cet exercice, pour dire les kilos.
     const line = program.clientId && typeof it.pct === "number" ? percentMaxes(w, program.clientId, Date.now(), [program]).find(m => m.exerciseId === it.exerciseId) : null;
     return html`<${Panel} wide=${wide} crumb=${`${sName} · ${b.type === "series" ? "Séries" : blockLabel(b.type)}`} title=${it.name} issue=${act.issueOf(it.id)}
+      place=${mv.up || mv.down ? `${nth(path.i, "er")} exercice sur ${b.items.length}${path.session.blocks.length > 1 ? ` · ${blockLabel(b.type)}` : ""}` : ""}
       actions=${html`<${Actions} wide=${wide} what="l'exercice" up=${mv.up} down=${mv.down}
         onUp=${() => act.moveItem(it.id, -1)} onDown=${() => act.moveItem(it.id, 1)}
         onCopy=${() => act.duplicateItem(it.id)} onDelete=${() => act.removeItem(it.id)} />`}>
@@ -99,8 +102,15 @@ export function NodePanel({ program, sel, act, wide }) {
   return null;
 }
 
-/** @param {{ wide: boolean, crumb: string, title: string, issue?: string, actions?: any, children?: any }} p */
-function Panel({ wide, crumb, title, issue, actions, children }) {
+/** « 1re », « 1er », « 3e ». @param {number} i rang, à partir de 0 @param {'er'|'re'} first */
+const nth = (i, first) => `${i + 1}${i ? "e" : first}`;
+
+/**
+ * `place` : son rang, au-dessus des flèches. Sur téléphone la feuille couvre le plan : sans lui, « Monter » et « Descendre » ne
+ * montrent rien de ce qu'ils font.
+ * @param {{ wide: boolean, crumb: string, title: string, issue?: string, place?: string, actions?: any, children?: any }} p
+ */
+function Panel({ wide, crumb, title, issue, place = "", actions, children }) {
   return html`<div class="cb-panel">
     ${wide && html`<div class="cb-panel-head">
       <div class="grow">
@@ -113,7 +123,10 @@ function Panel({ wide, crumb, title, issue, actions, children }) {
       ${issue && html`<div class="cb-panel-issue"><${Notice} tone="warn" icon="triangle-alert">${issue}<//></div>`}
       ${children}
     </div>
-    ${!wide && actions && html`<div class="cb-panel-foot">${actions}</div>`}
+    ${!wide && actions && html`<div class="cb-panel-foot">
+      ${place && html`<p class="small strong cb-rank" role="status">${place}</p>`}
+      ${actions}
+    </div>`}
   </div>`;
 }
 
@@ -231,7 +244,7 @@ function BlockPanel({ b, act, k = 0, n = 1 }) {
   <//>`;
   return html`<div class="stack cb-fields" style="--gap:18px">
     ${n > 2 && html`<div class="cb-place" role="group" aria-label="Place dans la séance">
-      <span class="small strong">Place dans la séance</span>
+      <span class="small strong">Place dans la séance : ${nth(k, "er")} bloc sur ${n}</span>
       <div class="cb-place-btns">
         <${Button} kind="secondary" size="s" icon="chevron-up" disabled=${k === 0} onClick=${() => act.placeBlock(b.id, "haut")}>Tout en haut<//>
         <${Button} kind="secondary" size="s" icon="chevron-down" disabled=${k === n - 1} onClick=${() => act.placeBlock(b.id, "fin")}>Tout en bas<//>

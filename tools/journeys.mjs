@@ -11491,6 +11491,68 @@ J("E119", "élève", "Dictée à 1 h du matin, « hier j'ai fait ma séance » :
   });
 });
 
+J("C107", "coach", "Éditeur de programme sur téléphone : « Descendre » et « Monter » disent le nouveau rang et le nouveau jour, là où la feuille cache le plan (robot « et si je touche ça ? »)", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  if (t.wide) return; // grand écran : le plan est à côté, l'élément bouge sous les yeux
+  await t.go("#/coach/programme/prg_coach_hautbas");
+  const rank = (/** @type {import("playwright").Locator} */ k) => flatOf(k.locator(".cb-rank").first());
+  await t.step("la séance A : « 1re séance sur 4 · lundi » ; « Descendre » la passe au 2e rang, et le dit", async () => {
+    await t.page.getByRole("button", { name: /^Modifier Haut A/ }).first().click();
+    const k = await t.sheetOpen(/Haut A/);
+    ok(await rank(k) === "1re séance sur 4 · lundi", `au départ : ${await rank(k)}`);
+    await t.page.waitForTimeout(700);
+    await k.getByRole("button", { name: "Descendre la séance" }).click();
+    await onScreen(k.locator(".cb-rank"), "le nouveau rang");
+    ok(/^2e séance sur 4 · (mardi|mercredi)$/.test(await rank(k)), `après « Descendre » : ${await rank(k)}`);
+    await t.shot("rang");
+    await k.getByRole("button", { name: "Monter la séance" }).click();
+    ok(await rank(k) === "1re séance sur 4 · lundi", `après « Monter » : ${await rank(k)}`);
+    await t.tap(/^Terminé$/, k);
+    await t.sheetClosed();
+  });
+  await t.step("un exercice : son rang dans le bloc", async () => {
+    await t.page.locator(".cb-item, [data-node]").filter({ hasText: /^Développé couché/ }).first().click();
+    const k = await t.sheetOpen(/Développé couché/);
+    const was = await rank(k);
+    ok(/^1er exercice sur \d+/.test(was), `au départ : ${was}`);
+    await t.page.waitForTimeout(700);
+    await k.getByRole("button", { name: "Descendre l'exercice" }).click();
+    ok(/^2e exercice sur \d+/.test(await rank(k)), `après « Descendre » : ${await rank(k)}`);
+  });
+});
+
+J("C108", "coach", "Assigner depuis la bibliothèque : cocher Julie, et la barre dit quand elle commence ; « Changer » mène au choix, bien visible, et la barre suit (robot « et si je touche ça ? »)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  await t.go("#/coach/assigner/tpl-haut-bas");
+  const bar = () => flatOf(t.page.locator(".cb-bar-when").first());
+  const row = (/** @type {RegExp} */ who) => t.page.locator(".cb-as-list").getByRole("checkbox", { name: who }).first();
+  await t.step("rien de coché : la barre ne promet rien ; Julie cochée : « Commence le mercredi 20 janv. »", async () => {
+    ok(!(await t.page.locator(".cb-bar-when").count()), "la barre parle avant qu'un élève soit coché");
+    await row(/^Julie Moreau/).click();
+    if (t.wide) { await onScreen(t.page.locator(".cb-as-when"), "« Quand ? » à côté de la liste"); return; }
+    ok(/^Commence le mercredi 20 janv\., à la fin de son programme\. ?Changer$/.test(await bar()), `barre : ${await bar()}`);
+    await onScreen(t.page.locator(".cb-bar-when"), "quand Julie commence");
+    await t.shot("barre");
+  });
+  if (t.wide) return;
+  await t.step("« Changer » : les deux choix sont à l'écran ; « Remplacer dès sa prochaine séance », la barre le dit", async () => {
+    await t.tap(/^Changer quand ça commence$/, t.page.locator(".cb-bar-when"));
+    await t.page.waitForTimeout(700);
+    await onScreen(t.page.locator(".cb-as-when"), "« Quand ? » après « Changer »");
+    await t.shot("quand");
+    await t.page.getByRole("radio", { name: /^Remplacer dès sa prochaine séance/ }).first().click();
+    ok(/^Remplace son programme dès sa prochaine séance\. ?Changer$/.test(await bar()), `barre : ${await bar()}`);
+  });
+  await t.step("avec Lucas : « Remplace leurs programmes », puis chacun à la fin du sien", async () => {
+    await row(/^Lucas Girard/).click();
+    ok(/^Remplace leurs programmes dès leur prochaine séance\. ?Changer$/.test(await bar()), `barre à deux : ${await bar()}`);
+    await t.page.getByRole("radio", { name: /^Commencer à la fin de leur programme actuel/ }).first().click();
+    ok(/^Chacun commence à la fin de son programme\. ?Changer$/.test(await bar()), `barre à deux, à la fin : ${await bar()}`);
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };
