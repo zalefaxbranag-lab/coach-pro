@@ -74,7 +74,10 @@
  *   cleared?:{ at:number, by:'eleve'|'coach', ids:string[], before?:{ at:number, by:'eleve'|'coach', ids:string[] } }, talked?:{ at:number, ids:string[] }, whereUnsure?:boolean,
  *   zones:{zone:string, since:string, note?:string}[] }} Health */
 /** Facturation. nextDue : prochaine échéance (mensuel ; forfait : paiement du forfait d'une invitation) ; dueDay : son
- *   jour du mois (1–31), gardé d'un mois à l'autre, borné à la fin du mois. sessionsUsed peut dépasser sessionsTotal :
+ *   jour du mois (1–31), gardé d'un mois à l'autre, borné à la fin du mois. dueBefore : jours d'échéance d'avant, changés par le
+ *   coach (le `day` jusqu'au `to` exclu, puis l'échéance du `next`), pour relire une pause passée (engine/pause.js). pack : le forfait
+ *   quitté ; was : le prix et le début de chaque formule quittée, et la prochaine échéance de l'abonnement (`last` : son dernier mois
+ *   noté), pour y revenir (engine/formule.js). sessionsUsed peut dépasser sessionsTotal :
  *   séances faites au-delà du forfait (dues, jamais plafonnées en silence). carried : séances de l'ancien forfait
  *   reportées au renouvellement, comprises dans sessionsTotal (le forfait acheté vaut sessionsTotal − carried).
  *   absences : jours des absences décomptées du forfait en cours (comprises dans sessionsUsed), remis à zéro au
@@ -84,7 +87,12 @@
  *   celles que le coach a choisi de ne pas compter (offertes). Voir engine/charges.js ; absents des mondes d'avant.
  * @typedef {{ formula:'mensuel'|'forfait'|'seance', price:number, sessionsTotal?:number, sessionsUsed?:number,
  *   carried?:number, absences?:string[], absencesBefore?:string[], counted?:string[], countedBefore?:string[], waived?:string[], start:string, nextDue?:string,
- *   dueDay?:number, payments:Payment[] }} Billing */
+ *   dueDay?:number, dueBefore?:{ day:number, to:string, next:string }[], pack?:PackLeft,
+ *   was?:{ mensuel?:FormulaWas, forfait?:FormulaWas, seance?:FormulaWas }, payments:Payment[] }} Billing */
+/** Une formule quittée (`Billing.was`). @typedef {{ price:number, start:string, nextDue?:string, last?:string }} FormulaWas */
+/** Forfait quitté pour une autre formule, gardé tel quel jusqu'à ce que le coach le reprenne, le reporte ou le dise réglé
+ *   (engine/formule.js, VC-09) : `on`, le jour où il l'a quitté ; `pays`, ses paiements. @typedef {{ on:string, price:number, start:string,
+ *   total:number, used:number, carried?:number, absences?:string[], counted?:string[], pays?:string[], nextDue?:string }} PackLeft */
 /** Paiement. date : échéance ; paidOn : jour de l'encaissement (jour du coach), posé quand il est payé. Un paiement payé
  *   compte comme encaissé au jour `paidOn` (repli : `date`, paiements enregistrés avant ce champ). method : mode de
  *   règlement d'un paiement payé (facultatif ; absent des paiements enregistrés avant ce champ).
@@ -92,14 +100,16 @@
  *   (échéance d'origine, jour de la séance ou de l'absence), même si le coach repousse ensuite `date`. logId : la séance
  *   réglée. restOf : reste d'un paiement incomplet (l'identifiant du paiement encaissé). owing : ce qui en manque et n'est pas
  *   demandé pour l'instant (€), voir `onHold` : échéance payée en partie d'avance puis suspendue par une pause (demandé avec la
- *   suivante), séance payée en partie d'avance, ou retirée après un paiement partiel (demandé avec la séance qu'il règle).
- *   ahead : séance payée d'avance (à la séance), prise par la prochaine séance comptée ; sans `of` ni `logId`, elle n'est pas
- *   encore faite. kept : argent d'une séance retirée, ou d'une absence remise dans la file : il vaut pour le jour `of` s'il est noté
+ *   suivante), séance retirée après un paiement partiel (demandé avec la séance qu'il règle).
+ *   ahead : séance d'avance (à la séance), prise par la prochaine séance comptée ; sans `of` ni `logId`, elle n'est pas encore
+ *   faite. Payée en plusieurs fois, ce qui en est payé et ce qui en manque, en attente, le portent tous : une seule séance
+ *   (`aheadGroups`) ; payée, sa `date` est le jour de l'encaissement. aheadOn : sa `date` d'avant la séance, rendue si la séance
+ *   est retirée. kept : argent d'une séance retirée, ou d'une absence remise dans la file : il vaut pour le jour `of` s'il est noté
  *   de nouveau, sinon pour la séance suivante.
  *   over : séances au-delà du forfait réglées par ce paiement (`n`), ajoutées au forfait commencé le `start` ; supprimé, elles
  *   redeviennent dues.
  * @typedef {{ id:string, date:string, amount:number, status:'paye'|'en_attente'|'en_retard', label:string, paidOn?:string,
- *   method?:PayMethod, kind?:PayKind, of?:string, logId?:string, restOf?:string, owing?:number, ahead?:boolean, kept?:boolean,
+ *   method?:PayMethod, kind?:PayKind, of?:string, logId?:string, restOf?:string, owing?:number, ahead?:boolean, aheadOn?:string, kept?:boolean,
  *   over?:{ n:number, start:string } }} Payment */
 /** @typedef {'virement'|'especes'|'cheque'|'carte'|'autre'} PayMethod */
 /** Ce que règle un paiement ; au_dela : séances faites au-delà du forfait ; autre : un paiement à part (aucune échéance).

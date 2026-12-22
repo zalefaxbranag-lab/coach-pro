@@ -236,7 +236,7 @@ export function approvedToast(decs, first, group = false) {
     return `Une série de plus pour ${first}${names.length ? ` : ${joinFr(names)}` : ""}, dès sa prochaine séance.`;
   }
   if (d.kind === "semaine_allegee" && typeof data.week === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data.week)) {
-    return `Semaine allégée pour ${first} à partir du lundi ${fmtDM(data.week)}.`;
+    return endDot(`Semaine allégée pour ${first} à partir du lundi ${fmtDM(data.week)}`);
   }
   if ((d.kind === "hausse_charge" || d.kind === "baisse_charge") && isN(data.toKg)) {
     return `Validé pour ${first} : ${flatTitle(decisionTitle(d))}, dès sa prochaine séance.`;

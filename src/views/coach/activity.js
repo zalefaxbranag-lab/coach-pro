@@ -134,7 +134,7 @@ function PayStatus({ r, today }) {
 /** Badge de la ligne (voir `PayStatus`), ou null sans paiement. @param {ClientRow} r @param {string} today */
 export function payBadge(r, today) {
   if (r.late.length) return { tone: /** @type {const} */ ("danger"), icon: "triangle-alert", label: keep(`${eur(r.lateSum / 100)} en retard`) };
-  if (r.owed && r.owed.date <= today) return { tone: /** @type {const} */ ("neutral"), icon: "clock", label: "En attente" };
+  if (r.owed && (E.beforeSession(r.owed) || r.owed.date <= today)) return { tone: /** @type {const} */ ("neutral"), icon: "clock", label: "En attente" };
   if (r.owed) return { tone: /** @type {const} */ ("neutral"), icon: "clock", label: keep(`Échéance ${rel(r.owed.date, today)}`) };
   if (r.forfait && r.forfait.over > 0) return { tone: /** @type {const} */ ("warn"), icon: "triangle-alert", label: "Forfait dépassé" };
   if (r.prepaid) return { tone: /** @type {const} */ ("warn"), icon: "wallet", label: "Payé d'avance" };

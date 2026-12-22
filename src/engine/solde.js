@@ -11,16 +11,18 @@ import { todayOf, isKey, dayWord } from "./util.js";
 import { shownName } from "./names.js";
 import { alertTitle } from "./alerts.js";
 import { alertsToSee } from "./subjects.js";
-import { cents, paymentsOf, payFor, aheadSessions, keptDays, withRests, onDueDay } from "./payments.js";
+import { cents, paymentsOf, payFor, onDueDay } from "./payments.js";
+import { beforeSession, paidIn, waitingSessions } from "./payments.js";
 import { forfaitUsage, forfaitUnit } from "./forfait.js";
+import { packRest } from "./formule.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Payment} Payment */
 /**
  * `months` : abonnements payés d'avance (échéance pas encore atteinte, ou suspendue par une pause) ; `sessions` : séances
- * payées d'avance, ou retirées après avoir été payées ; `pack` : séances restantes du forfait, `cents` à son prix, `owed` ce
- * qui en reste à payer. Montants en centimes.
+ * payées d'avance, ou retirées après avoir été payées ; `pack` : séances restantes du forfait, en cours ou quitté pour une autre
+ * formule (`packRest`, VC-09), `cents` à son prix, `owed` ce qui en reste à payer. Montants en centimes.
  * @typedef {{ months: { n:number, cents:number }, sessions: { n:number, cents:number }, pack: { n:number, cents:number, owed:number } }} Prepaid
  */
 
@@ -35,29 +37,29 @@ export function prepaidOf(c, now) {
   const sum = (/** @type {Payment[]} */ l) => l.reduce((n, p) => n + cents(p.amount), 0);
   // Un mois payé en deux fois est un seul mois ; suspendu par une pause, il n'a plus d'échéance (`paidAhead`).
   const months = paid.map(p => ({ p, f: payFor(c, p) })).filter(({ p, f }) => (f.kind === "abonnement" ? !isKey(f.of) || /** @type {string} */ (f.of) > today : f.kind === "libre" && p.date > today && b.formula === "mensuel" && onDueDay(b, p.date)));
-  const ahead = aheadSessions(c).filter(p => p.status === "paye"), kept = keptDays(c);
-  const u = forfaitUsage(b), left = u ? u.left : 0;
+  const waiting = waitingSessions(c).map(paidIn).filter(n => n > 0); // payée en plusieurs fois, une séance d'avance est UNE séance
+  const u = forfaitUsage(b), left = u ? u.left : 0, kept = u ? null : packRest(c);
   const owed = left ? sum(paymentsOf(c).filter(p => p.status !== "paye" && payFor(c, p).kind === "forfait")) : 0;
   /** @type {Prepaid} */
   const out = {
     months: { n: new Set(months.map(({ p, f }) => f.of || p.restOf || p.id)).size, cents: sum(months.map(x => x.p)) },
-    sessions: { n: ahead.length + kept.length, cents: sum(ahead.flatMap(p => withRests(paid, p.id))) + sum(kept.flat()) },
-    pack: { n: left, cents: Math.round(forfaitUnit(b) * left * 100), owed },
+    sessions: { n: waiting.length, cents: waiting.reduce((n, x) => n + x, 0) },
+    pack: kept || { n: left, cents: Math.round(forfaitUnit(b) * left * 100), owed },
   };
   return out.months.n || out.sessions.n || out.pack.n ? out : null;
 }
 
 /**
  * De ce qui est payé d'avance, ce que plus rien ne va faire : tout, une fois le suivi terminé ; sinon les mois d'avance d'un
- * élève passé à une autre formule, ou les séances d'avance d'un élève passé au mois. La fiche le garde écrit tant que le coach
- * n'a rien réglé (paiement supprimé ou corrigé). null : rien.
+ * élève passé à une autre formule, les séances d'avance d'un élève passé au mois, ou ce qui reste d'un forfait quitté (VC-09). La
+ * fiche le garde écrit tant que le coach n'a rien réglé (paiement supprimé ou corrigé, forfait repris ou dit réglé). null : rien.
  * @param {Client|null|undefined} c @param {number} now @returns {Prepaid|null}
  */
 export function strandedOf(c, now) {
   const p = prepaidOf(c, now), none = { n: 0, cents: 0 };
   if (!c || !p || c.status === "termine") return p;
-  const f = c.billing.formula, out = { months: f === "mensuel" ? none : p.months, sessions: f === "seance" ? none : p.sessions, pack: { ...none, owed: 0 } };
-  return out.months.n || out.sessions.n ? out : null;
+  const f = c.billing.formula, out = { months: f === "mensuel" ? none : p.months, sessions: f === "seance" ? none : p.sessions, pack: f === "forfait" ? { ...none, owed: 0 } : p.pack };
+  return out.months.n || out.sessions.n || out.pack.n ? out : null;
 }
 
 /**
@@ -70,6 +72,23 @@ export function prepaidText(p) {
   const of = (/** @type {number} */ c) => (c > 0 ? ` (${eur(c / 100)})` : ""), { months, sessions, pack } = p;
   const done = [months.n ? `${months.n} mois${of(months.cents)}` : "", sessions.n ? `${plural(sessions.n, "séance")}${of(sessions.cents)}` : "", pack.n && !pack.owed ? `${plural(pack.n, "séance")} de son forfait${of(pack.cents)}` : ""].filter(Boolean);
   return [done.length ? `Déjà payé, pas encore fait : ${joinFr(done)}.` : "", pack.n && pack.owed ? `Il reste ${plural(pack.n, "séance")} à son forfait, et ${eur(pack.owed / 100)} à payer.` : ""].filter(Boolean).join(" ");
+}
+
+/**
+ * L'inverse : demandé, et pas encore dû (un reste pour un mois pas commencé, ce qui manque à une séance d'avance pas encore faite).
+ * Terminer le suivi ou changer de formule ne l'efface pas : à dire avant. En centimes.
+ * @param {Client|null|undefined} c @param {number} now @returns {{ months: number, sessions: number }}
+ */
+export function askedEarly(c, now) {
+  const open = c && c.billing ? paymentsOf(c).filter(p => p.status !== "paye") : [], today = c ? todayOf(c, now) : "";
+  const sum = (/** @type {Payment[]} */ l) => l.reduce((n, p) => n + cents(p.amount), 0);
+  return { months: sum(open.filter(p => { const f = payFor(c, p); return f.kind === "abonnement" && !!f.of && f.of > today; })), sessions: sum(open.filter(beforeSession)) };
+}
+/** « 25 € sont pour une séance pas encore faite : supprime ce paiement si tu ne le demandes plus. » « » : rien. @param {ReturnType<typeof askedEarly>} e */
+export function askedEarlyText(e) {
+  const of = (/** @type {number} */ n, /** @type {string} */ what) => (n ? [`${eur(n / 100)} ${n < 200 ? "est" : "sont"} pour ${what} pas encore ${what === "un mois" ? "commencé" : "faite"}`] : []);
+  const l = [...of(e.months, "un mois"), ...of(e.sessions, "une séance")];
+  return l.length ? `${joinFr(l)} : supprime ${l.length > 1 ? "ces paiements si tu ne les" : "ce paiement si tu ne le"} demandes plus.` : "";
 }
 
 /**

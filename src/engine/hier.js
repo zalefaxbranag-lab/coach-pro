@@ -27,6 +27,7 @@ import { MEAL_MOMENTS } from "./nutrition.js";
 import { coachDays } from "./shared.js";
 import { patchLog, settle } from "./settle.js";
 import { countSession, releaseSession } from "./charges.js";
+import { moveCharge, sessionCharge } from "./charges.js";
 import { excusedBy } from "./excused.js";
 import { addMessage, arr, newId } from "./ops.js";
 import { at, clientOf, countsForAgenda, daysOf, dayKeyOf, isKey, isNum, logDays, logsOf, LIVE_MS, programFor, programOn, programStart, rulesOf, setsOf, shift, todayOf, tzAt, tzOf } from "./util.js";
@@ -373,7 +374,9 @@ export function moveLogDays(w, clientId, date, logId, now) {
 export const movePastSession = safe((w, a, now) => {
   const c = clientOf(w, a.clientId), log = c && fixableLog(w, c.id, a.date, a.logId, now);
   if (!c || !log || !moveLogDays(w, c.id, a.date, log.id, now).includes(a.to)) return w;
-  const free = releaseSession(w, c.id, log.id), billed = free !== w;
+  // Déjà payée, même en partie : son paiement la suit tel quel (`moveCharge`). Sinon elle est rendue, puis comptée à son vrai jour.
+  const cost = sessionCharge(c, log, a.date), follows = !!cost && (cost.paid || cost.by === "avant");
+  const free = follows ? w : releaseSession(w, c.id, log.id), billed = free !== w;
   const shiftMs = at(a.to, 12, 0, zoneOn(c, a.to)) - at(a.date, 12, 0, zoneOn(c, a.date));
   const then = daysOf(w, c.id)[a.to], stopped = excusedBy(then);
   /** @type {SessionLog} */
@@ -387,6 +390,7 @@ export const movePastSession = safe((w, a, now) => {
   const gone = settle(w, setDay(free, c.id, a.date, d => ({ ...d, sessions: logsOf(d).filter(l => l.id !== log.id) })), c.id, a.date, now, { by: "eleve" });
   let n = settle(gone, setDay(gone, c.id, a.to, d => ({ ...d, sessions: [...logsOf(d), moved] })), c.id, a.to, now, { by: "eleve" });
   if (billed) n = countSession(n, c.id, a.to, log.id, now, { force: true });
+  if (follows) n = moveCharge(n, c.id, log.id, a.date, a.to);
   const text = lateText(n, c, a.to, logsOf(daysOf(n, c.id)[a.to]).find(l => l.id === log.id) || moved, now);
   n = { ...n, messages: arr(n.messages).map(m => (aboutLog(m, c.id, log.id) && m.from === "app" && m.kind === "evenement" && /^Séance faite/.test(String(m.text)) ? { ...m, text } : m)) };
   return tell(n, c, a.date, `${c.firstName || "Ton élève"} a remis sa séance du ${fmtLong(a.date)} à son vrai jour : ${fmtLong(a.to)}.`, now, { type: "seance", id: log.id, label: log.name });

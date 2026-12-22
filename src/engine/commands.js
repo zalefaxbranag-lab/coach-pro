@@ -35,9 +35,12 @@ import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { ALERT_LABELS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText, pressedByMistake, mistakeEventText, clearanceWait } from "./alerts.js";
 import { invitedPhone, studentAway } from "./reach.js";
 import { cents, payFor, dueCovered, paymentsOfDue, duePaid, paidAhead, dueOnArrival, nextDueAfter, dueDayOf, onDueDay, deMoisOf, onDue, shiftDues, withRests, restPayment, correctionOf, onHold, PAY_KINDS } from "./payments.js";
+import { AHEAD_LABEL, apartOf, familyOf, fitRests, onPaidDay, paymentsOf, withAmounts, withoutPayments } from "./payments.js";
 import { forfaitCounted, renewPlan } from "./forfait.js";
 import { pushPayment, withCount, forfaitMemory, forfaitUses, chargeAbsence, releaseAbsence, countSession, waiveSession, tidyMoney, dueItems, payPlan, overLabel, forfaitLabel, billingWithout, settleAbsence } from "./charges.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
+import { dueMoved } from "./pause.js";
+import { formulaWas, withWas, keepPack, freshFormula, forgetFormula, recount, resumePack, settlePack } from "./formule.js";
 import { pauseStart, pausesOf, offIn, breaksOf, MAX_BREAKS, dueSuspended, resumePlanned, nextStartOf, pauseEventText, pauseDateText, resumeEventText } from "./pause.js";
 import { repriseOf } from "./reprise.js";
 import { closeForgotten } from "./settle.js";
@@ -2120,7 +2123,7 @@ export const markPaid = cmd((w, a, now) => {
     const n = { ...p, status: "paye", paidOn };
     if (method) n.method = method;
     else delete n.method;
-    return n;
+    return onPaidDay(n);
   }) } }));
 });
 
@@ -2153,12 +2156,13 @@ export const addPayment = cmd((w, a, now) => {
  * Encaisse un montant pour ce qui est dû (C05, paiement partiel) : `{ clientId, key, amount, paidOn?, method?, rest?, spill? }`.
  * - `key` : ce que le coach a choisi (`dueItems`) : l'identifiant d'un paiement en attente, `ech:<date>` pour une échéance
  *   à venir payée d'avance (ce jour-là, rien de plus ne sera demandé), `avance` pour la prochaine séance (à la séance : elle ne
- *   sera pas redemandée, RC-10), `au_dela` pour les séances faites au-delà du forfait (elles s'ajoutent au forfait, plus rien
- *   n'est dû), « tout » pour tout ce qui est dû, du plus ancien au plus récent.
- * - Montant plus petit : ce qui manque reste dû (« Abonnement de décembre (reste) », même échéance ; séance d'avance : demandé
- *   quand elle est notée), sauf `rest: false`.
+ *   sera pas redemandée, RC-10), `reste:<id>` pour ce qui manque à l'argent d'une séance retirée, `au_dela` pour les séances
+ *   faites au-delà du forfait (elles s'ajoutent au forfait, plus rien n'est dû), « tout » pour tout ce qui est dû, du plus
+ *   ancien au plus récent.
+ * - Montant plus petit : ce qui manque reste dû (« Abonnement de décembre (reste) », même échéance ; séance d'avance : dû
+ *   quand elle est notée, VC-02), sauf `rest: false`.
  * - Montant plus grand : avec `spill`, le surplus paie ce qui suit (autres paiements en attente, puis échéances à venir) ;
- *   sinon il compte sur ce paiement.
+ *   sinon il compte sur ce paiement, et ce qui restait à payer de la même chose baisse d'autant.
  * La répartition est celle de `payPlan`, que la feuille écrit avant de valider. Rien à payer à cette clé : même monde.
  */
 export const takePayment = cmd((w, a, now) => {
@@ -2174,25 +2178,43 @@ export const takePayment = cmd((w, a, now) => {
   let n = w;
   for (const { item, paid, rest } of plan.lines) {
     if (item.payment) {
-      const p = item.payment;
-      n = setClient(n, c.id, x => ({ ...x, billing: { ...x.billing, payments: arr(x.billing.payments).map(q => {
+      const p = item.payment, others = familyOf(c, p).filter(q => q.id !== p.id && q.status !== "paye"), owed = others.reduce((k, q) => k + cents(q.amount), 0);
+      // Payé plus que ce qui manquait : ce qui restait à payer de la même chose baisse d'autant.
+      const to = paid > item.cents ? fitRests(others, Math.max(0, owed - (paid - item.cents))) : new Map();
+      n = setClient(n, c.id, x => ({ ...x, billing: { ...x.billing, payments: withAmounts(arr(x.billing.payments).map(q => {
         if (!q || q.id !== p.id) return q;
         const { method: old, ...same } = q;
-        return { ...same, amount: paid / 100, ...how };
-      }) } }));
+        return onPaidDay({ ...same, amount: paid / 100, ...how });
+      }), to) } }));
       if (rest > 0 && keep) n = pushPayment(n, c.id, restPayment(c, p, rest), now);
       continue;
     }
+    if (item.key.startsWith("reste:")) { n = completeKept(n, c, item.key.slice(6), { paid, left: keep ? rest : 0 }, how, now); continue; }
     const over = item.kind === "au_dela", ahead = item.kind === "seance";
     n = pushPayment(n, c.id, { id: over ? `pay_${c.id}_audela_${today}` : `pay_${c.id}_${ahead ? "avance_" : ""}${item.date}`, date: ahead ? paidOn : item.date, amount: paid / 100, ...how, label: item.label, kind: /** @type {any} */ (item.kind),
-      ...(ahead ? { ahead: true, ...(rest > 0 && keep ? { owing: rest / 100 } : {}) } : { of: item.of || item.date }), ...(over ? { over: { n: item.count || 0, start: c.billing.start } } : {}) }, now);
-    if (ahead) continue;
+      ...(ahead ? { ahead: true } : { of: item.of || item.date }), ...(over ? { over: { n: item.count || 0, start: c.billing.start } } : {}) }, now);
     const p = arr(/** @type {Client} */ (clientOf(n, c.id)).billing.payments).slice(-1)[0]; // tel qu'il est écrit : son identifiant a pu changer
     if (over) n = topUp(n, c.id, item.count || 0);
     if (rest > 0 && keep) n = pushPayment(n, c.id, restPayment(c, p, rest), now);
   }
   return n;
 });
+
+/**
+ * Ce qui manquait à l'argent d'une séance retirée (`kept`) est payé, en tout ou en partie : il l'attend avec lui, et règlera la même
+ * séance. @param {World} w @param {Client} c @param {string} id @param {{ paid: number, left: number }} m centimes
+ * @param {Partial<Payment>} how @param {number} now @returns {World}
+ */
+function completeKept(w, c, id, { paid, left }, how, now) {
+  const p = paymentsOf(c).find(q => q.id === id), mine = new Set(p ? familyOf(c, p).map(q => q.id) : []);
+  if (!p) return w;
+  const n = setClient(w, c.id, x => ({ ...x, billing: { ...x.billing, payments: arr(x.billing.payments).map(q => {
+    if (!q || !mine.has(q.id) || (q.owing === undefined && q.id !== id)) return q;
+    const { owing, ...same } = q;
+    return q.id === id && left > 0 ? { ...same, owing: left / 100 } : same;
+  }) } }));
+  return pushPayment(n, c.id, /** @type {any} */ ({ ...restPayment(c, p, paid), kept: true, ...how }), now);
+}
 
 /** Séances en plus ajoutées au forfait, une fois réglées à part : 13 sur 10 devient 13 sur 13, plus rien n'est dû. @param {World} w @param {string} clientId @param {number} count */
 const topUp = (w, clientId, count) => setClient(w, clientId, x => ({ ...x, billing: withCount(x.billing, k => { k.total += count; k.carried += count; }) }));
@@ -2215,11 +2237,13 @@ export const billOver = cmd((w, a, now) => {
  * `paidOn` (jour de l'encaissement, jamais dans le futur), `method` (mode de règlement ; null le retire), `label`
  * (vide : gardé). Passé à « payé » sans jour : aujourd'hui ; déjà payé : son jour reste (un vieux paiement sans
  * `paidOn` reste compté à son échéance). Repassé « en attente » ou « en retard » : jour et mode d'encaissement
- * retirés, et le reste encore en attente d'un paiement incomplet le rejoint (un seul paiement, comme avant).
+ * retirés, et ce qui était encore en attente de la même chose le rejoint (un seul paiement, comme avant) ; un autre montant
+ * écrit en même temps : le tout ne change pas, ce qui restait à payer suit.
  * Payé avec un montant plus petit que ce qui était en attente : la différence reste due, « (reste) », même échéance
  * (paiement partiel), sauf `rest: false` (soldé). Déjà payé, puis corrigé (RC-01) : le tout ne change pas, le reste suit (100 €
  * sur 130 € corrigés à 130 €, les 30 € s'en vont ; à 80 €, il en reste 50) ; paiement à part : il n'en reste rien, sauf
- * `rest: true`. La feuille écrit ce calcul (`correctionOf`) avant de valider.
+ * `rest: true`. La feuille écrit ce calcul (`correctionOf`) avant de valider. D'une séance d'avance aussi (VC-03) : ce qui en
+ * manque est en attente avec elle, corrigé et retiré comme le reste d'un autre paiement.
  * Échéance repoussée : il règle toujours la même chose (`of`), les échéances suivantes seront demandées aussi (C03).
  * Paiement inconnu, valeur invalide ou rien qui change : même monde.
  */
@@ -2244,23 +2268,54 @@ export const editPayment = cmd((w, a, now) => {
     else if (old.status !== "paye") p.paidOn = coachDay(w, now);
     if (method) p.method = method;
     else if (method === null) delete p.method;
+    if (p.paidOn !== old.paidOn) p.date = onPaidDay(p).date;
   } else { delete p.paidOn; delete p.method; }
-  const wasPaid = old.status === "paye", fix = correctionOf(c, old, cents(p.amount));
-  let left = fix.was; // ce qu'il en restera à payer
+  const wasPaid = old.status === "paye", got = cents(p.amount), fix = correctionOf(c, old, got), kin = withRests(pays, old.id);
+  let rests = fix.rests, left = fix.was; // ce qu'il en restera à payer
+  /** Remis « en attente » : le premier de la suite, s'il l'est aussi, le reprend. @type {Payment|undefined} */
+  let into;
   if (p.status === "paye") left = (typeof a.rest === "boolean" ? a.rest : fix.keep) ? fix.left : 0;
-  // Remis « en attente » : ce qui en restait dû le rejoint, au lieu de deux paiements pour la même échéance. Un autre
-  // montant écrit en même temps : les deux restent, rien ne se perd.
-  else if (wasPaid && (cents(p.amount) === cents(old.amount) || cents(p.amount) === fix.whole)) { p.amount = fix.whole / 100; left = 0; }
-  let rests = fix.rests;
-  if (onHold(p)) { if (left > 0) p.owing = left / 100; else delete p.owing; }
-  else {
-    delete p.owing;
-    if (left !== rests.reduce((n, q) => n + cents(q.amount), 0)) rests = left > 0 && rests.length ? [{ ...rests[0], amount: left / 100 }] : [];
-  }
-  if (rests === fix.rests && JSON.stringify(p) === JSON.stringify(old)) return w;
-  const n = setClient(w, c.id, x => ({ ...x, billing: { ...x.billing, payments: pays.flatMap(q => (q === old ? [p] : fix.rests.includes(q) ? rests.filter(r => r.id === q.id) : [q])) } }));
-  return left > 0 && !onHold(p) && !rests.length ? pushPayment(n, c.id, restPayment(c, p, left), now) : n;
+  else if (wasPaid && (got === cents(old.amount) || got === fix.whole)) {
+    // Remis « en attente » : ce qui en restait dû le rejoint, au lieu de deux paiements pour la même échéance. Le coach a repoussé
+    // l'un d'eux : ils restent à part.
+    const up = rests.filter(q => !kin.includes(q)), apart = apartOf(c, old, p.date);
+    p.amount = (fix.whole - apart) / 100;
+    if (apart) rests = rests.filter(q => kin.includes(q));
+    else if (up[0] && a.label === undefined) into = { ...up[0], amount: p.amount };
+    left = 0;
+  // Un autre montant écrit en même temps : le tout ne change pas, rien ne se perd.
+  } else if (wasPaid) left = fix.was ? fix.left : 0;
+  // Déjà en attente, montant monté : ce qui en restait à payer par ailleurs baisse d'autant.
+  else if (got > cents(old.amount)) left = Math.max(0, fix.was - (got - cents(old.amount)));
+  // Rien n'est demandé pour l'instant (`onHold`) : ce qui manque reste écrit avec l'argent, une seule fois.
+  const holds = onHold(p), holder = (holds && familyOf(c, old).find(q => q.owing !== undefined)) || old;
+  if (holds && holder === old && left > 0) p.owing = left / 100; else delete p.owing;
+  /** @type {Set<string>} */
+  const gone = new Set();
+  // Payé en entier par ailleurs : remis « en attente », il ne réclame plus rien, il s'en va.
+  if (wasPaid && p.status !== "paye" && !fix.whole) { gone.add(p.id); into = undefined; }
+  let list = pays.map(q => (q === old ? p : holds && q === holder && cents(q.owing) !== left ? { ...q, owing: left / 100 } : q));
+  if (old.kept && p.status !== "paye") { list = unkeep(c, old, p, left, list, gone); left = 0; }
+  if (into) { const home = into; list = list.map(q => (q && q.id === home.id ? home : q)); gone.add(p.id); rests = rests.filter(q => q.id !== home.id); }
+  const to = holds ? new Map() : fitRests(rests, left), more = left > 0 && !holds && !rests.length;
+  if (!more && !gone.size && !to.size && JSON.stringify(list) === JSON.stringify(pays)) return w;
+  const n = setClient(w, c.id, x => ({ ...x, billing: { ...x.billing, payments: withoutPayments(withAmounts(list, to), gone) } }));
+  return more ? pushPayment(n, c.id, restPayment(c, p, left), now) : n;
 });
+
+/**
+ * L'argent d'une séance retirée (`old`) n'est pas arrivé, finalement (`p`, remis « en attente ») : rien n'est dû pour elle. Une
+ * autre partie en est payée : ce qui en manque l'attend avec elle, et sera demandé avec la prochaine séance. Sinon, c'est la
+ * prochaine séance, demandée d'avance : jamais en retard tant qu'elle n'est pas faite.
+ * @param {Client} c @param {Payment} old @param {Payment} p @param {number} left ce qui en manquait en plus (centimes)
+ * @param {Payment[]} list @param {Set<string>} gone @returns {Payment[]}
+ */
+function unkeep(c, old, p, left, list, gone) {
+  const all = (cents(p.amount) + left) / 100, other = familyOf(c, old).find(q => q.id !== old.id);
+  if (other) { gone.add(p.id); return list.map(q => { if (!q || q.id === p.id || !q.kept || !familyOf(c, old).some(x => x.id === q.id)) return q; const { owing, ...same } = q; return q.id === other.id && all > 0 ? { ...same, owing: all } : same; }); }
+  const { kept, of, ...same } = p;
+  return list.map(q => (q === p ? { ...same, amount: all, kind: /** @type {const} */ ("seance"), ahead: true, label: p.label === old.label ? AHEAD_LABEL : p.label } : q));
+}
 
 /**
  * Ce que règle un paiement, écrit dans le paiement avant de déplacer son échéance : sans ça, un paiement d'avant `kind`
@@ -2285,13 +2340,15 @@ export const removePayment = cmd((w, a) => {
   const gone = c && c.billing && typeof a.paymentId === "string" ? arr(c.billing.payments).find(p => p && p.id === a.paymentId) : null;
   if (!c || !gone) return w;
   const n = setClient(w, c.id, x => ({ ...x, billing: billingWithout(c, gone) }));
-  return gone.logId && !gone.restOf ? waiveSession(n, c.id, gone.logId) : n;
+  return gone.logId && (!gone.restOf || !paymentsOf(clientOf(n, c.id)).some(p => p.logId === gone.logId)) ? waiveSession(n, c.id, gone.logId) : n;
 });
 
 /**
  * Formule de l'élève : `formula` (mensuel, forfait, seance), `price`, `sessionsTotal` et `sessionsUsed` (forfait),
  * `start`, `nextDue` (prochaine échéance ; `null` la retire). L'échéance garde son jour du mois (`dueDay`) : les
  * suivantes tombent le même jour, bornées à la fin du mois (voir syncBilling). Valeur invalide : même monde.
+ * Autre formule (engine/formule.js, VC-09) : le prix de celle d'avant est gardé (`was`), et le forfait quitté aussi (`pack`), avec
+ * son compte ; un nouveau forfait le remplace, avec `carry` séances de l'ancien reportées en plus. Le reprendre : `changeFormula`.
  */
 export const setBilling = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
@@ -2311,12 +2368,23 @@ export const setBilling = cmd((w, a, now) => {
   if (a.nextDue !== undefined) {
     if (a.nextDue !== null && !isKey(a.nextDue)) return w;
     if (a.nextDue) {
+      // Les jours d'échéance d'avant restent connus, pour relire une pause passée (VC-10).
+      if (b.formula === "mensuel") b.dueBefore = dueMoved(c.billing && c.billing.formula === "mensuel" ? { ...c.billing, start: b.start } : { start: b.start }, a.nextDue);
       b.payments = movedDue(c, b, a.nextDue);
       b.nextDue = a.nextDue; b.dueDay = Number(a.nextDue.slice(8, 10));
     } else { delete b.nextDue; delete b.dueDay; }
   }
+  if (b.formula !== "mensuel" || !arr(b.dueBefore).length) delete b.dueBefore;
+  if (a.carry !== undefined && !intIn(a.carry, 0, 500)) return w;
+  if (c.billing && b.formula !== c.billing.formula) {
+    b.was = formulaWas(c, today);
+    const k = c.billing.formula === "forfait" ? keepPack(w, c, today) : null;
+    if (k) b.pack = k; else if (c.billing.formula === "forfait" || b.formula === "forfait") delete b.pack;
+    if (c.billing.formula === "forfait") { delete b.sessionsTotal; delete b.sessionsUsed; }
+  }
   if (b.formula === "forfait" && !isNum(b.sessionsTotal)) b.sessionsTotal = 10;
   if (b.formula === "forfait" && !isNum(b.sessionsUsed)) b.sessionsUsed = 0;
+  if (a.carry && b.formula === "forfait" && c.billing && c.billing.formula !== "forfait") { b.sessionsTotal = Math.min(500, /** @type {number} */ (b.sessionsTotal) + a.carry); b.carried = a.carry; }
   // Absences décomptées, chacune une fois (C01) : le compte écrit à la main vaut tel quel ; sinon, celui du forfait, doublons
   // en moins. Celles qui sortent du forfait (autre formule, début déplacé) restent en mémoire : jamais décomptées deux fois.
   const n = forfaitCounted(b);
@@ -2341,8 +2409,27 @@ export const setBilling = cmd((w, a, now) => {
   const memory = forfaitMemory(b, out, logs, today);
   delete b.absencesBefore;
   delete b.countedBefore;
-  return setClient(w, c.id, { billing: { ...b, ...memory } });
+  return setClient(w, c.id, { billing: withWas({ ...b, ...memory }, b.was) });
 });
+
+/**
+ * Changer de formule depuis la fiche (VC-09) : `setBilling`, et ce qui va avec (engine/formule.js). `resume` : le forfait quitté reprend
+ * où il en était, rien n'est redemandé, et les séances faites entre-temps, pas payées, s'en décomptent. `undo` : la formule quittée
+ * était une erreur (`freshFormula`) : ce qu'elle demandait ne l'est plus, et les séances faites depuis comptent dans la nouvelle.
+ * Rien à reprendre, ou valeur invalide : même monde.
+ */
+export const changeFormula = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId), b = c && c.billing, undo = a.undo === true;
+  if (!c || !b) return w;
+  // Une erreur ne laisse rien derrière elle : ni son prix, ni son échéance ; la formule d'avant garde son début.
+  const memory = (/** @type {World} */ n, /** @type {import("../lib/types.js").Billing["was"]} */ was, /** @type {string|undefined} */ start) => setClient(n, c.id, x => ({ ...x, billing: withWas({ ...x.billing, ...(start ? { start } : {}) }, was) }));
+  const fresh = undo && (a.resume === true || a.formula !== b.formula) ? freshFormula(w, c, now, a.formula) : null, back = fresh && a.formula !== "forfait" && b.was ? b.was[/** @type {"mensuel"|"seance"} */ (a.formula)] : null;
+  if (a.resume === true) { const n = resumePack(w, c.id, now, { undo }); return n === w ? w : memory(n, fresh ? b.was : formulaWas(c, todayOf(c, now)), undefined); }
+  const from = fresh ? forgetFormula(w, c.id, fresh) : w, n = setBilling(from, a, now);
+  return n === from ? w : !fresh ? n : memory(a.formula === "seance" ? recount(n, c.id, fresh.visits, now) : n, b.was, back && isKey(back.start) ? back.start : undefined);
+});
+/** Le forfait quitté pour une autre formule est réglé (rendu, ou fait autrement) : la fiche ne le garde plus (VC-09). `{ clientId }`. Aucun : même monde. */
+export const closePack = cmd((w, a) => (typeof a.clientId === "string" ? settlePack(w, a.clientId) : w));
 
 /**
  * Échéance mensuelle déplacée au `to` : payée d'avance, son paiement la suit, ceux des mois suivants aussi (sinon ils
@@ -2398,6 +2485,7 @@ export const renewForfait = cmd((w, a, now) => {
     delete nb.counted;
     delete nb.absencesBefore;
     delete nb.countedBefore;
+    delete nb.pack; // renouvelé depuis une autre formule : le nouveau forfait remplace l'ancien
     if (carry > 0) nb.carried = carry;
     else delete nb.carried;
     return { ...x, billing: { ...nb, ...memory } };
@@ -2427,7 +2515,8 @@ export const renewForfait = cmd((w, a, now) => {
  * - En pause (pause.js) : une échéance mensuelle qui tombe pendant la pause, avant la reprise prévue (sans date :
  *   toutes), avance sans paiement (abonnement suspendu), même rattrapée après la reprise ; celles d'après la reprise
  *   prévue sont demandées. Payée d'avance, l'échéance suspendue compte pour la première demandée ensuite. Le forfait
- *   attend la reprise. Suivi terminé, invitation pas encore ouverte : rien.
+ *   attend la reprise. L'échéance suspendue du jour même n'avance que le lendemain : une reprise aujourd'hui la demande
+ *   (VC-10). Suivi terminé, invitation pas encore ouverte : rien.
  * - Invité arrivé après sa première échéance (aucune autre échéance encore) : elle passe au jour de son arrivée, avec son
  *   paiement si elle est déjà réglée d'avance.
  * - Séances retirées ou rouvertes, doublons d'un ancien monde : remis au propre d'abord (`tidyMoney`, charges.js).
@@ -2464,8 +2553,11 @@ function advanceDues(world, clientId, now) {
   /** @type {string[]} */
   const dues = [];
   let next = due;
+  // Échéance du jour, suspendue par la pause en cours : une reprise aujourd'hui la demandera (VC-10).
+  const waits = (/** @type {string} */ k) => paused && k === today && dueSuspended(c, k);
   if (b.formula === "forfait") dues.push(due);
-  else for (let i = 0; next <= today && i < 2400; i++) { dues.push(next); next = nextDueAfter(next, day); }
+  else for (let i = 0; next <= today && !waits(next) && i < 2400; i++) { dues.push(next); next = nextDueAfter(next, day); }
+  if (next === b.nextDue && !dues.length) return world;
   const amount = inRange(b.price, 0, 100000) ? b.price : 0;
   for (const k of dues.slice(-DUE_CATCHUP)) {
     const cur = /** @type {Client} */ (clientOf(w, c.id));
@@ -2557,7 +2649,8 @@ export const editNote = cmd((w, a, now) => {
  * Pause (pause.js, NC-07) : `pausedOn` est son premier jour ; une pause ou une fin qui se termine est gardée dans
  * `breaks` (`[premier jour, jour de la reprise)`) : jours neutres dans l'agenda et les bilans, échéances suspendues,
  * élèves actifs d'un mois passé. Le programme attend l'élève : ses semaines et le cycle suivant déjà prévu reculent
- * d'autant (`progressOf`, `moveNextCycle`). Avec un coach, le fil le dit (l'élève et le coach le voient) : la pause et sa
+ * d'autant (`progressOf`, `moveNextCycle`). À la reprise, l'échéance du jour est demandée tout de suite, avec ce qui attendait
+ * (`syncBilling`, VC-10). Avec un coach, le fil le dit (l'élève et le coach le voient) : la pause et sa
  * reprise prévue, une date de reprise changée, la reprise et la séance qui vient. Juste après la pause (rien d'autre dans le
  * fil, moins de 30 min), une date changée corrige ce message, une reprise le retire (une hésitation n'envoie pas trois
  * messages).
@@ -2574,7 +2667,7 @@ export const setClientStatus = cmd((w, a, now) => {
   const offFrom = was === "en_pause" && a.status !== "en_pause" ? pauseStart(c, daysOf(w, c.id), today)
     : was === "termine" && a.status !== "termine" && isNum(c.endedAt) ? dayKeyOf(/** @type {number} */ (c.endedAt), tzOf(c)) : null;
   const since = was === "en_pause" ? pauseStart(c, daysOf(w, c.id), today) : offFrom;
-  const n = moveNextCycle(setClient(w, c.id, x => {
+  const moved = moveNextCycle(setClient(w, c.id, x => {
     /** @type {Client} */
     const n = { ...x, status: a.status };
     if (until) n.pausedUntil = until;
@@ -2586,6 +2679,7 @@ export const setClientStatus = cmd((w, a, now) => {
     else { delete n.endedBy; delete n.endedAt; }
     return n;
   }), c, today, since);
+  const n = a.status === "actif" ? syncBilling(moved, c.id, now) : moved;
   const coach = coachName(n);
   if (!coach || a.status === "termine") return n;
   const thread = arr(n.messages).filter(m => m && m.clientId === c.id);
@@ -3246,6 +3340,7 @@ export const COMMANDS = Object.freeze({
   editPayment, removePayment, takePayment, billOver, billSession, offerSession, editNote, cardBack,
   setCoachRules, setCoach, reportAlert, withdrawAlert, leaveCoach, rejoinCoach, broadcast, cancelNextProgram, startNextProgramNow,
   moveSession, unmoveSession, setMax, removeSession, fixSession,
+  changeFormula, closePack,
 });
 
 /**

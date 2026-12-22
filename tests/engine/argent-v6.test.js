@@ -16,7 +16,7 @@ import { store } from "../../src/lib/store.js";
 import { tsAt, addDays } from "../../src/lib/dates.js";
 import { demoCoach } from "../../src/demo/simulate.js";
 import { unnotedOf } from "../../src/engine/presence.js";
-import { activityOf, paymentRows } from "../../src/views/coach/activity-data.js";
+import { activityOf, isLate, paymentRows } from "../../src/views/coach/activity-data.js";
 import { payBadge } from "../../src/views/coach/activity.js";
 import { sendRemind, markRemindedOutside, targetOfCard } from "../../src/views/coach/activity-remind.js";
 import { loggableDays, lastUnnoted } from "../../src/views/coach/client-today.js";
@@ -590,16 +590,77 @@ test("RC-11 : 13 séances sur 10 : « Forfait dépassé », et ses 135 € sont 
 
 /* ================= Tous les gestes, au hasard ================= */
 
-test("gestes au hasard, à la séance et au forfait : ce que la feuille annonce est ce qui est fait, et l'encaissé ne bouge jamais seul", () => {
-  const C = (/** @type {unknown} */ v) => Math.round(Number(v || 0) * 100);
-  for (let s = 1; s <= 24; s++) {
+/** Centimes. @param {unknown} v */
+const C = v => Math.round(Number(v || 0) * 100);
+/**
+ * Les séances de Tom, chacune avec ses paiements, relues sans le moteur : faite, absence facturée, payée ou demandée d'avance, ou
+ * retirée après avoir été payée. @param {World} w @returns {Map<string, any[]>}
+ */
+function bySession(w) {
+  const l = bill(w).payments, out = new Map();
+  /** Le premier paiement de la suite, même supprimé. @param {any} p */
+  const root = p => { let r = p; for (let i = 0; r.restOf && i < 60; i++) { const up = l.find((/** @type {any} */ q) => q.id === r.restOf); if (!up) return r.restOf; r = up; } return r.id; };
+  for (const p of l) {
+    const k = p.logId ? `séance ${p.logId}` : p.kept ? `retirée le ${p.of}` : p.kind === "absence" ? `absence du ${p.of}` : p.ahead ? `d'avance ${root(p)}` : `à part ${p.id}`;
+    out.set(k, [...(out.get(k) || []), p]);
+  }
+  return out;
+}
+/** Déjà payé, et réclamé (en attente, ou gardé pour plus tard). @param {any[]} g */
+const money = g => ({ paid: g.reduce((n, p) => n + (p.status === "paye" ? C(p.amount) : 0), 0), asked: g.reduce((n, p) => n + (p.status === "paye" ? C(p.owing) : C(p.amount)), 0) });
+/**
+ * « Le total réclamé pour une séance ne dépasse jamais son prix » (VC-02, VC-03) : payée en plusieurs fois, c'est UNE séance. Et ce qui
+ * lui manque n'est jamais en retard avant qu'elle soit faite, même des mois après. Payée d'avance, elle n'a pas d'échéance : son jour
+ * est celui où l'argent est arrivé.
+ * @param {World} w @param {string} day @param {() => string} say
+ */
+function neverMore(w, day, say) {
+  const far = addDays(day, 70);
+  for (const [k, g] of bySession(w)) {
+    const { paid, asked } = money(g);
+    assert.ok(asked <= Math.max(0, 5500 - paid), `${k} : ${paid / 100} € payés, ${asked / 100} € réclamés pour une séance à 55 €. ${say()}`);
+    for (const p of g.filter(q => q.ahead && !q.logId && !q.of)) {
+      assert.ok(!isLate(p, far), `${k} : « ${p.label} » en retard avant la séance. ${say()}`);
+      if (p.status === "paye") assert.equal(p.date, p.paidOn, `${k} : « ${p.label} », une échéance qui n'existe pas. ${say()}`);
+    }
+  }
+}
+/**
+ * Un geste sur une séance d'avance, ou sur la place d'une séance dans la semaine (null : ce geste n'en est pas un) : l'élève en fait
+ * une dans son app (`train`), change la sienne de jour (`move`) ou la retire (`undo`) ; payée d'avance en partie (`aheadpart`), complétée
+ * (`rest`), remise en attente (`unpaid`). @param {World} x @param {string} act @param {string} day @param {number} now @param {() => number} R
+ */
+function step(x, act, day, now, R) {
+  const c = cl(x), pick = (/** @type {any[]} */ l) => l[Math.floor(R() * l.length)], mine = () => E.sessionList(E.daysOf(x, "tom"), 9, E.programFor(x, "tom")).filter(z => z.log.by !== "coach");
+  if (act === "train") return logsDone(x, day) ? x : train(x, day);
+  if (act === "undo") { const z = pick(mine()); return z ? E.dropPastSession(x, { clientId: "tom", date: z.date, logId: z.log.id }, now) : x; }
+  if (act === "move") {
+    const z = pick(mine()), to = z && pick(E.moveLogDays(x, "tom", z.date, z.log.id, now));
+    if (!to) return x;
+    const y = E.movePastSession(x, { clientId: "tom", date: z.date, logId: z.log.id, to }, now), was = E.sessionCharge(c, z.log, z.date), is = E.sessionCharge(cl(y), z.log, to);
+    if (y !== x && was && was.paid) assert.deepEqual([is && is.amount, is && is.cashed], [was.amount, was.cashed], `${z.date} → ${to} : son argent la suit, ni plus ni moins`);
+    return y;
+  }
+  if (act === "aheadpart") { const l = E.dueItems(c, day), k = l[l.length - 1]; return k ? take(x, { key: k.key, amount: 1 + Math.floor(R() * (k.cents / 100 - 1)) }, day) : x; }
+  if (act === "rest") { const k = E.dueItems(c, day).find(i => i.ahead && i.paid); return k ? take(x, { key: k.key, amount: R() < 0.5 ? k.cents / 100 : 1 + Math.floor(R() * (k.cents / 100 - 1)) }, day) : x; }
+  if (act === "unpaid") { const p = pick(E.paymentsOf(c).filter(q => q.status === "paye")); return p ? E.editPayment(x, { clientId: "tom", paymentId: p.id, status: "en_attente" }, now) : x; }
+  return null;
+}
+/** Une séance est-elle déjà faite, ou en cours, ce jour-là ? @param {World} w @param {string} day */
+const logsDone = (w, day) => ((E.daysOf(w, "tom")[day] || {}).sessions || []).length > 0;
+
+test("gestes au hasard, à la séance et au forfait : ce que la feuille annonce est ce qui est fait, l'encaissé ne bouge jamais seul, et une séance ne réclame jamais plus que son prix", () => {
+  for (let s = 1; s <= 36; s++) {
     let r = s * 7919;
     const R = () => { r = (r * 1103515245 + 12345) & 0x7fffffff; return r / 0x7fffffff; }, pick = (/** @type {any[]} */ l) => l[Math.floor(R() * l.length)];
-    let w = s % 2 ? tom(UNIT) : tom({ formula: "forfait", price: 96, sessionsTotal: 2, sessionsUsed: 1 });
-    for (let d = 0; d < 21; d++) {
-      const day = addDays(DAY, d), now = T(day, 9 + (d % 9)), c = cl(w), open = due(w, day), had = C(cashed(w));
-      w = E.syncWorld(w, T(day, 7));
-      const act = pick(["log", "past", "drop", "part", "paid", "ahead", "edit", "del", "abs", "back"]);
+    // Deux élèves à la séance pour un au forfait : c'est là que l'argent d'avance se joue.
+    let w = s % 3 ? tom(UNIT) : tom({ formula: "forfait", price: 96, sessionsTotal: 2, sessionsUsed: 1 });
+    /** @type {string[]} */
+    const said = [];
+    for (let d = 0; d < 28; d++) {
+      w = E.syncWorld(w, T(addDays(DAY, d), 7));
+      const day = addDays(DAY, d), now = T(day, 20), c = cl(w), open = due(w, day), had = C(cashed(w));
+      const act = pick(["log", "past", "drop", "part", "paid", "ahead", "edit", "edit", "del", "abs", "back", "train", "train", "move", "move", "undo", "aheadpart", "aheadpart", "rest", "unpaid"]);
       let x = w;
       if (act === "log" || act === "past") {
         const date = act === "log" ? day : addDays(day, -1 - Math.floor(R() * 6)), ch = E.absenceCharge(c, date), got = !ch && E.receivedOn(c, date), unit = bill(w).formula === "seance";
@@ -632,11 +693,13 @@ test("gestes au hasard, à la séance et au forfait : ce que la feuille annonce 
       } else if (act === "abs") {
         const z = E.queue(w, now, { split: true }).find(q => q.ref && q.ref.kind === "absence");
         if (z) x = E.resolveCard(w, z.id, "decompter", now);
-      } else {
+      } else if (act === "back") {
         const z = E.board(w, now, { split: true }).seen.find(q => q.ref && q.ref.kind === "absence");
         if (z) x = E.cardBack(w, { cardId: z.id }, now);
-      }
-      if (["log", "past", "drop", "abs", "back"].includes(act)) assert.equal(C(cashed(x)), had, `${s} ${day} ${act} : l'encaissé ne bouge pas`);
+      } else x = step(w, act, day, now, R) || w;
+      if (["log", "past", "drop", "abs", "back", "train", "move", "undo"].includes(act)) assert.equal(C(cashed(x)), had, `${s} ${day} ${act} : l'encaissé ne bouge pas`);
+      said.push(`${day.slice(5)} ${act}`);
+      if (bill(w).formula === "seance") neverMore(x, day, () => `Graine ${s} : ${said.slice(-8).join(", ")}\n${pays(w).join("\n")}\n→\n${pays(x).join("\n")}`);
       w = E.syncWorld(x, now);
       assert.equal(E.syncWorld(w, now), w, `${s} ${day} ${act} : rien de plus au passage suivant`);
       const csv = paymentRows(w, now, "élève", { year: "tout" }).slice(1);
@@ -646,30 +709,39 @@ test("gestes au hasard, à la séance et au forfait : ce que la feuille annonce 
   }
 });
 
-test("à la séance, sans toucher aux montants : payé, dû et gardé font toujours le prix des séances comptées, dans tous les ordres", () => {
-  const C = (/** @type {unknown} */ v) => Math.round(Number(v || 0) * 100), sum = (/** @type {any[]} */ l) => l.reduce((n, p) => n + C(p.amount), 0);
+test("à la séance, sans toucher aux montants : payé, dû et gardé font toujours le prix de chaque séance, d'avance, faite, retirée ou déplacée, dans tous les ordres", () => {
+  const sum = (/** @type {any[]} */ l) => l.reduce((n, p) => n + C(p.amount), 0);
   for (let s = 1; s <= 30; s++) {
     let r = s * 104729;
     const R = () => { r = (r * 1103515245 + 12345) & 0x7fffffff; return r / 0x7fffffff; }, pick = (/** @type {any[]} */ l) => l[Math.floor(R() * l.length)];
-    let w = tom(UNIT);
+    let w = tom(UNIT, { format: s % 2 ? "presentiel" : "distance" });
     /** @type {string[]} */
     const said = [];
     for (let i = 0; i < 60; i++) {
-      const day = addDays(DAY, Math.floor(i / 3)), now = T(day, 8 + (i % 3) * 5), c = cl(w), act = pick(["log", "past", "past", "drop", "drop", "part", "paid", "ahead", "abs", "back", "pas_la", "unpaid", "pause", "resume"]);
+      const day = addDays(DAY, Math.floor(i / 3)), now = T(day, 8 + (i % 3) * 5), c = cl(w), act = pick(["log", "past", "past", "drop", "drop", "part", "paid", "ahead", "abs", "back", "pas_la", "unpaid", "unpaid", "pause", "resume", "train", "move", "move", "undo", "aheadpart", "aheadpart", "rest"]);
       let x = E.syncWorld(w, T(day, 7));
       if (act === "log" || act === "past") x = E.logSessionForClient(x, { clientId: "tom", date: act === "log" ? day : addDays(day, -1 - Math.floor(R() * 8)) }, now);
       else if (act === "drop") { const l = E.sessionList(E.daysOf(x, "tom"), 9, E.programFor(x, "tom")).filter(z => z.log.by === "coach"); if (l.length) { const z = pick(l); x = drop(x, z.date, z.log.id, day); } }
       else if (act === "part" || act === "paid" || act === "ahead") { const l = E.dueItems(c, day), k = act === "ahead" ? l[l.length - 1] : pick(l); x = take(x, { key: k.key, amount: act === "part" ? Math.max(1, Math.round(k.cents / 230)) : k.cents / 100 }, day); }
       else if (act === "abs" || act === "pas_la") { const z = E.queue(x, now, { split: true }).find(q => q.ref && q.ref.kind === "absence"); if (z) x = E.resolveCard(x, z.id, act === "abs" ? "decompter" : "pas_la", now); }
       else if (act === "back") { const z = E.board(x, now, { split: true }).seen.find(q => q.ref && q.ref.kind === "absence"); if (z) x = E.cardBack(x, { cardId: z.id }, now); }
-      else if (act === "unpaid") { const p = pick(E.paymentsOf(c).filter(q => q.status === "paye" && !E.onHold(q))); if (p) x = E.editPayment(x, { clientId: "tom", paymentId: p.id, status: "en_attente" }, now); }
-      else x = E.setClientStatus(x, { clientId: "tom", status: act === "pause" ? "en_pause" : "actif" }, now);
-      w = E.syncWorld(x, now);
+      else if (act === "pause" || act === "resume") x = E.setClientStatus(x, { clientId: "tom", status: act === "pause" ? "en_pause" : "actif" }, now);
+      else x = step(x, act, day, act === "train" ? T(day, 18) : now, R) || x;
+      const before = w;
+      w = E.syncWorld(x, act === "train" ? T(day, 21) : now);
       said.push(`${day.slice(5)} ${act}`);
-      const k = cl(w), l = E.paymentsOf(k), paid = l.filter(p => p.status === "paye"), unused = E.aheadSessions(k).length + E.keptDays(k).length;
-      const done = new Set(l.filter(p => p.logId).map(p => p.logId)).size + new Set(l.filter(p => p.kind === "absence" && !p.kept).map(p => p.of)).size;
-      assert.equal(sum(l) + l.reduce((n, p) => n + C(p.owing), 0), 5500 * (done + unused), `graine ${s} : ${said.slice(-8).join(", ")}\n${pays(w).join("\n")}`);
-      if (!["part", "paid", "ahead", "unpaid"].includes(act)) assert.equal(sum(paid), sum(E.paymentsOf(c).filter(p => p.status === "paye")), `graine ${s} ${act} : l'encaissé ne bouge pas`);
+      const say = () => `Graine ${s} : ${said.slice(-8).join(", ")}\n${pays(before).join("\n")}\n→\n${pays(w).join("\n")}`;
+      neverMore(w, day, say);
+      // Ni plus, ni moins : ce qui est payé et ce qui est encore demandé, ou gardé pour elle, font son prix, en un seul reste.
+      const all = bySession(w), k = cl(w), l = E.paymentsOf(k), paid = l.filter(p => p.status === "paye");
+      for (const [name, g] of all) {
+        const { paid: got, asked } = money(g);
+        assert.equal(got + asked, 5500, `${name} : ${got / 100} € payés, ${asked / 100} € réclamés. ${say()}`);
+        assert.ok(g.filter(p => p.status !== "paye").length <= 1, `${name} : deux restes pour une séance. ${say()}`);
+      }
+      // Autant de séances d'avance que la fiche en compte : payée en deux fois, une seule.
+      assert.equal(E.waitingSessions(k).length, [...all.keys()].filter(n => /^(?:retirée|d'avance)/.test(n)).length, say());
+      if (!["part", "paid", "ahead", "unpaid", "aheadpart", "rest"].includes(act)) assert.equal(sum(paid), sum(E.paymentsOf(c).filter(p => p.status === "paye")), `${act} : l'encaissé ne bouge pas. ${say()}`);
     }
   }
 });

@@ -96,7 +96,13 @@ export { forfaitBought, forfaitUnit, renewPlan } from "./forfait.js";
 // reçu (RC-10) ; ce que le coach doit encore à l'élève (RC-09).
 export { correctionOf, onHold, aheadSessions, beforeSession, keptDays } from "./payments.js";
 export { removalOf, receivedFor, receivedOn } from "./charges.js";
+// Une séance d'avance payée en plusieurs fois est UNE séance (VC-02, VC-03) : ce qui est payé, ce qui en manque.
+export { waitingSessions, missingIn, paidIn, familyOf, apartOf, priceOf } from "./payments.js";
+export { askedAhead } from "./charges.js";
+export { askedEarly, askedEarlyText } from "./solde.js";
 export { prepaidOf, strandedOf, prepaidText, careFirst } from "./solde.js";
+export { packOf, packRest, packMoney, packBilling, forfaitOf, freshFormula, resumePlan, dueBack } from "./formule.js";
+export { changeFormula, closePack } from "./commands.js";
 export { alertUnseen } from "./subjects.js";
 // Séances en présentiel pas encore notées, avant une pause, la fin du suivi ou une autre formule (RC-08).
 export { unnotedOpen, todayUnnoted, withoutUnsaid } from "./presence.js";
