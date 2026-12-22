@@ -667,3 +667,10 @@
 .ca-tile .ca-form { align-items: flex-start; line-height: 1.35; }
 .ca-tile .ca-form svg { margin-top: 1px; }
 /* /lot v6-fiche */
+
+/* lot v7-fiche : exercice mis de côté ce jour-là (à cocher s'il a été fait, donc pas barré) ; effort réglé, ou retiré */
+.ca-log-item.aside .strong, .ca-log-item.aside .sub { text-decoration: none; }
+.ca-log-effort-set { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px 12px; flex-wrap: wrap; }
+/* « Revenir à « Full body débutant » (semaine 6) » : le nom du programme se lit en entier, sur deux lignes s'il le faut. */
+.btn.ca-back { max-width: 100%; padding: 8px 12px; white-space: normal; text-align: left; line-height: 1.25; }
+/* /lot v7-fiche */

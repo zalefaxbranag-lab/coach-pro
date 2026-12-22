@@ -10,6 +10,7 @@ import { painListOf } from "./readiness.js";
 import { isRecordSet } from "./progression.js";
 import { activeMinutes, setCounts } from "./session.js";
 import { pausesOf, offIn } from "./pause.js";
+import { detourOn, detoursOf } from "./detour.js";
 import { excusedBy } from "./excused.js";
 import { alertsOf } from "./alerts.js";
 import { coachDays } from "./shared.js";
@@ -140,8 +141,10 @@ export function plannedIn(client, program, days, from, to, today, o = {}) {
   const free = new Map();
   // Pauses du suivi, passées et en cours (src/engine/pause.js) : jours neutres, comme dans l'agenda.
   const offs = pausesOf(client, days, today);
+  // Assigné par erreur, jamais commencé, puis repris (detour.js) : jours neutres aussi, sauf une séance en présentiel.
+  const idle = pastProgramsOf(client).filter(e => e.idle);
   /** @param {number} d */
-  const off = d => offs.length > 0 && offIn(offs, kn(d));
+  const off = d => (offs.length > 0 && offIn(offs, kn(d))) || (idle.length > 0 && !!detourOn(idle, kn(d)) && !inPersonOn(client, kn(d)));
   const ps = programStart(client, program);
   const firsts = firstDays(days, ps), begun = o.begun ? firsts.program : -Infinity;
   /** Jours [lo, hi] jugés avec un rythme ; `own` : celui du programme en cours. @param {ReturnType<typeof scheduleOf>} s @param {number} lo @param {number} hi @param {boolean} [own] */
@@ -183,6 +186,12 @@ export function plannedIn(client, program, days, from, to, today, o = {}) {
   };
   /** Jours neutres (une séance faite compte comme prévue, rien n'est manqué). @param {number} lo @param {number} hi */
   const neutral = (lo, hi) => { for (let d = lo; d <= hi; d++) if (hasCounted(days[kn(d)])) planned++; };
+  /** Jours d'un autre programme : son rythme ; un détour, dès la première séance faite avec lui. @param {import("../lib/types.js").PastProgram} e @param {number} lo @param {number} hi */
+  const other = (e, lo, hi) => {
+    let x = lo;
+    if (e.aside) while (x <= hi && !hasCounted(days[kn(x)])) x++;
+    if (x <= hi) judge(scheduleOf(/** @type {any} */ ({ schedule: e.schedule })), x, hi);
+  };
   // Avant le programme en cours : le rythme des programmes d'avant (`client.pastPrograms`, K7), sinon jours neutres.
   const a = ps.key ? Math.max(a0, dn(ps.key)) : a0;
   let d = a0;
@@ -190,19 +199,33 @@ export function plannedIn(client, program, days, from, to, today, o = {}) {
     const lo = Math.max(d, dn(e.from)), hi = Math.min(a - 1, b, dn(e.to));
     if (hi < lo) continue;
     neutral(d, lo - 1);
-    judge(scheduleOf(/** @type {any} */ ({ schedule: e.schedule })), lo, hi);
+    other(e, lo, hi);
     d = hi + 1;
   }
   neutral(d, Math.min(a - 1, b));
+  // Avec le programme en cours, sans les jours passés avec un autre avant d'y revenir.
+  const detours = a <= b ? detoursOf(client, program).filter(e => e.aside) : [];
+  for (const e of detours) other(e, Math.max(a, dn(e.from)), Math.min(b, dn(e.to)));
+  /** @param {ReturnType<typeof scheduleOf>} s @param {number} lo @param {number} hi */
+  const own = (s, lo, hi) => {
+    let x = lo;
+    for (const e of detours) {
+      if (dn(e.to) < x) continue;
+      if (dn(e.from) > hi) break;
+      if (dn(e.from) > x) judge(s, x, dn(e.from) - 1, true);
+      x = dn(e.to) + 1;
+    }
+    if (x <= hi) judge(s, x, hi, true);
+  };
   // Planning changé en cours de programme (`program.rhythms`, C06) : chaque période avec ses jours.
   let lo = a;
   for (const r of a <= b ? pastRhythms(program) : []) {
     if (r.to < lo) continue;
     if (lo > b) break;
-    judge(r.sc, lo, Math.min(b, r.to), true);
+    own(r.sc, lo, Math.min(b, r.to));
     lo = r.to + 1;
   }
-  if (lo <= b) judge(sc, lo, b, true);
+  if (lo <= b) own(sc, lo, b);
   for (const e of free.values()) planned += Math.max(Math.round(e.raw), Math.min(e.per, e.did));
   const made = extra.length ? pairMadeUp(lost, extra) : null;
   const rest = made && made.size ? missed.filter(k => !made.has(dn(k))) : missed;
@@ -231,7 +254,7 @@ const countedOn = day => logsOf(day).filter(countsForAgenda).length;
 
 /**
  * Programmes d'avant d'un élève (K7), valides et rangés par date de début.
- * @param {Client} client @returns {{programId:string, from:string, to:string, schedule:any}[]}
+ * @param {Client} client @returns {import("../lib/types.js").PastProgram[]}
  */
 function pastProgramsOf(client) {
   const list = Array.isArray(client.pastPrograms) ? client.pastPrograms : [];

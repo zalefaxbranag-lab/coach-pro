@@ -9,16 +9,20 @@
  * la période sont donc encore là, dans une seule carte (queue.js).
  * Suivi mis en pause ou terminé, nouveau programme : les séances d'avant attendent toujours leur réponse (RC-08). Une séance
  * donnée se compte, que l'élève continue ou non ; le délai ne court pas pendant la pause, ni après la fin.
+ * Douleur forte, signe grave ou « malade » ce jour-là (VC-04) : la séance a pu avoir lieu avant. La question se pose pareil, et
+ * la noter reste possible (noted-plan.js).
  */
 import { agenda, moveAt } from "./agenda.js";
+import { excusedBy } from "./excused.js";
 import { withCoachSince } from "./fiche.js";
+import { beforeStop } from "./noted-plan.js";
 import { daysOf, programFor, rulesOf, todayOf, shift, gap, logDays, logsOf, countsForAgenda, inPersonOn, isNum, dayKeyOf, tzOf, hasCounted, isKey } from "./util.js";
 import { pausesOf, offIn } from "./pause.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Program} Program */
-/** @typedef {{ id:string, clientId:string, date:string, sessionId:string, name:string, cancelled:boolean }} Unnoted */
+/** `sick` : l'élève a noté « malade » ce jour-là. @typedef {{ id:string, clientId:string, date:string, sessionId:string, name:string, cancelled:boolean, sick?:boolean }} Unnoted */
 
 /** Jours pendant lesquels une séance en présentiel pas notée se rappelle au coach. */
 export const UNNOTED_DAYS = 7;
@@ -94,7 +98,7 @@ function waitsOn(world, date, today, off) {
  * @returns {{ program: Program, from: string, to: string }[]}
  */
 function programsSince(world, c, start) {
-  const past = (Array.isArray(c.pastPrograms) ? c.pastPrograms : []).filter(e => e && isKey(e.from) && isKey(e.to) && e.to >= start);
+  const past = (Array.isArray(c.pastPrograms) ? c.pastPrograms : []).filter(e => e && isKey(e.from) && isKey(e.to) && e.to >= start && !(e.idle && e.programId === c.programId));
   const all = [...past.map(e => ({ program: world.programs.find(p => p && p.id === e.programId), from: e.from, to: e.to })), { program: programFor(world, c.id), from: start, to: "" }];
   return /** @type {{ program: Program, from: string, to: string }[]} */ (all.filter(x => x.program && Array.isArray(x.program.sessions) && x.program.sessions.length > 0));
 }
@@ -117,9 +121,10 @@ export function unnotedOf(world, c, now) {
  */
 function unnotedIn(world, c, program, now, off) {
   const today = todayOf(c, now), start = shift(today, -AWAY_MAX), waits = (/** @type {World} */ w, /** @type {string} */ date, /** @type {string} */ to) => waitsOn(w, date, to, off);
-  return agenda(c, program, daysOf(world, c.id), rulesOf(world, c.id), now, { decisions: world.decisions }).days
-    .filter(d => (d.absent || d.cancelled) && (!d.sick || d.stop) && d.date < today && d.date >= start && waits(world, d.date, today))
-    .map(d => ({ id: unnotedId(c.id, d.date), clientId: c.id, date: d.date, sessionId: d.sessionId || "", name: d.name || "Séance", cancelled: !!d.cancelled }));
+  const days = daysOf(world, c.id);
+  return agenda(c, program, days, rulesOf(world, c.id), now, { decisions: world.decisions }).days
+    .filter(d => (d.absent || d.cancelled) && d.date < today && d.date >= start && waits(world, d.date, today))
+    .map(d => ({ id: unnotedId(c.id, d.date), clientId: c.id, date: d.date, sessionId: d.sessionId || "", name: d.name || "Séance", cancelled: !!d.cancelled, ...(excusedBy(days[d.date]) === "malade" ? { sick: true } : {}) }));
 }
 
 /**
@@ -146,13 +151,13 @@ export const unnotedOpen = (world, c, now) => unnotedOf(world, c, now).filter(u 
 
 /**
  * La séance avec le coach prévue aujourd'hui et pas notée, ou null : la pause ou la fin du suivi commence aujourd'hui, elle ne
- * serait plus dans la file demain. La feuille demande si elle a eu lieu, avant (RC-08).
+ * serait plus dans la file demain. La feuille demande si elle a eu lieu, avant (RC-08), même un jour arrêté depuis (VC-04).
  * @param {World} world @param {Client} c @param {number} now @returns {{ date:string, name:string }|null}
  */
 export function todayUnnoted(world, c, now) {
   const program = programFor(world, c.id), days = daysOf(world, c.id), today = todayOf(c, now);
   if (!program || (c.status && c.status !== "actif") || !withCoachSince(c, today) || hasCounted(days[today])) return null;
-  const ag = agenda(c, program, days, rulesOf(world, c.id), now, { decisions: world.decisions });
+  const ag = agenda(c, program, excusedBy(days[today]) ? beforeStop(days, today) : days, rulesOf(world, c.id), now, { decisions: world.decisions });
   const d = ag.schedule.mode === "fixe" ? ag.days.find(x => x.date === today) : null; // rythme libre : aucun rendez-vous à dire
   return d && d.kind === "seance" && !d.optional && !d.inProgress && inPersonOn(c, today, d.movedFrom || null) ? { date: today, name: d.name || "Séance" } : null;
 }

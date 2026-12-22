@@ -4,6 +4,7 @@
    coach n'a pas touché suit le jour choisi (ce qui était prévu ce jour-là). Fonctions pures. */
 import { joinFr } from "../../lib/format.js";
 
+/** @typedef {import("../../engine/noted-plan.js").NotedLine} NotedLine */
 /** @typedef {import("./sets-rows.js").RowDraft} RowDraft */
 /** @typedef {import("./sets-rows.js").RowItem} RowItem */
 /** Par séance, puis par ligne et exercice : la ligne telle que le coach l'a réglée. @typedef {Record<string, Record<string, { name: string, row: RowDraft }>>} LogEdits */
@@ -11,6 +12,28 @@ import { joinFr } from "../../lib/format.js";
 
 /** Une ligne remplacée ce jour-là (douleur, zone à ménager) est un autre exercice : ses chiffres ne vont pas à l'autre. @param {RowItem} it */
 const keyOf = it => `${it.itemId}|${it.exerciseId || ""}`;
+/**
+ * Les lignes à montrer (`notedLines`, engine/noted-plan.js). Un exercice remplacé ce jour-là montre son remplaçant, et dit de qui il
+ * prend la place ; `real` : les lignes où le coach a dit que c'est celui du programme qui a été fait (VC-04).
+ * @param {readonly NotedLine[]} lines @param {readonly string[]} [real]
+ */
+export const itemsOf = (lines, real = []) => lines.map(l => {
+  const own = !!l.was && real.includes(l.itemId), a = own && l.was ? l.was : l, b = own ? l : l.was;
+  return { itemId: l.itemId, name: a.name, exerciseId: a.exerciseId, ref: a.sets[0], sets: a.sets, planned: l.planned, ...(b ? { other: b.name, instead: own ? "" : b.name } : {}) };
+});
+
+/**
+ * Ce qui s'est passé ce jour-là, dit au coach avant les exercices : pourquoi ils sont tous là, ou pourquoi seule la mobilité est
+ * cochée. « » : un jour ordinaire. @param {import("../../engine/noted-plan.js").NotedSession} s @param {string} first @param {boolean} today
+ */
+export function stopWords(s, first, today) {
+  const when = today ? "aujourd'hui" : "ce jour-là", soft = s.wait && s.lines.some(l => !l.planned);
+  const head = s.stop === "malade" ? `${first} a noté « malade » ${when}.` : s.stop ? `${s.stop === "douleur" ? "Douleur forte signalée" : "Signe grave signalé"} ${when}.` : "";
+  const list = soft ? "En attendant le feu vert d'un médecin, seule la mobilité était prévue : elle est cochée. Coche ce que vous avez fait d'autre."
+    : !s.stop ? "" : `${s.stop === "malade" ? "Si la séance a eu lieu, la voici" : "Voici la séance"} telle qu'elle était prévue avant : décoche ce qui n'a pas été fait.`;
+  return [head, list].filter(Boolean).join(" ");
+}
+
 /** @param {RowDraft} a @param {RowDraft} b */
 const sameRow = (a, b) => a.on === b.on && a.sets.length === b.sets.length
   && a.sets.every((s, i) => { const t = b.sets[i]; return s.reps === t.reps && (s.kg || 0) === (t.kg || 0) && s.sec === t.sec && s.m === t.m; });

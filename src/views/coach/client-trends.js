@@ -6,6 +6,7 @@ import { fmtDM, fmtShort, addDays, mondayOf } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed, pct } from "../../lib/format.js";
 import { daysOf, coachDaysOf, programFor, todayOf, exerciseSeries, weightSeries, weeklyAdherence, exercisesOf, recordsOf, metrics, studentAway, sessionsUnseen } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
+import { fmtSec } from "../../domain/program.js"; // une durée se lit comme chez l'élève : « 15 min 31 », jamais « 931 s »
 import { Select, Stat, Empty } from "../../ui/components.js";
 import { LineChart, BarChart, Sparkline } from "../../ui/charts.js";
 import { Icon } from "../../ui/icons.js";
@@ -25,7 +26,9 @@ export const stoppedWord = n => (n ? ` · ${n} ${n > 1 ? "arrêtées" : "arrêt�
 /** Unité d'une série (la plus parlante disponible). @param {{kg?:number, reps?:number, sec?:number}[]} s @returns {'kg'|'reps'|'sec'} */
 const unitOf = s => (s.some(p => Number.isFinite(p.kg) && /** @type {number} */ (p.kg) > 0) ? "kg" : s.some(p => Number.isFinite(p.reps)) ? "reps" : "sec");
 /** @param {number} v @param {'kg'|'reps'|'sec'} unit */
-const fmtUnit = (v, unit) => (unit === "kg" ? fmtKg(v) : unit === "reps" ? `${num(v, 0)} rép.` : `${num(v, 0)} s`);
+const fmtUnit = (v, unit) => (unit === "kg" ? fmtKg(v) : unit === "reps" ? `${num(v, 0)} rép.` : fmtSec(v));
+/** Écart sur la période : « +2,5 kg », « +3 rép. », « −1 min 20 ». @param {number} d @param {string} unit */
+const fmtDelta = (d, unit) => (unit === "sec" ? `${d > 0 ? "+" : "−"}${fmtSec(Math.abs(d))}` : `${signed(d, unit === "kg" ? 1 : 0)}${unit === "kg" ? " kg" : unit === "reps" ? " rép." : ""}`);
 
 /**
  * Section « Tendances ».
@@ -42,6 +45,8 @@ export function TrendsSection({ w, client, now }) {
   const cur = exId && exs.some(e => e.exerciseId === exId) ? exId : exs.length ? exs[0].exerciseId : null;
   const series = useMemo(() => (cur ? exerciseSeries(days, cur).slice(-24) : []), [days, cur]);
   const unit = unitOf(series);
+  // Une marche de 15 à 20 min se trace en minutes : l'axe dit « 15 min », « 20 min », pas « 1 000 s ».
+  const per = unit === "sec" && series.some(p => (p.sec || 0) >= 120) ? 60 : 1;
   // Les pesées que l'élève partage, sans celles d'une période restée privée (VE-10).
   const weights = useMemo(() => (consent.corps === false ? [] : weightSeries(coachDaysOf(w, client.id), addDays(today, -89), today)), [days, today, client.consent]);
   const weighed = weights.filter(p => Number.isFinite(p.kg));
@@ -69,8 +74,9 @@ export function TrendsSection({ w, client, now }) {
           options=${exs.map(e => ({ value: e.exerciseId, label: e.name }))} /></div>`}</div>
       ${series.length >= 2 ? html`<div class="card pad flat">
           <div class="between ca-mb8"><span class="small strong clamp1">${cur ? names(cur) : ""}</span>
-            ${delta !== null && html`<span class=${`small tnum ${delta > 0 ? "ca-up" : delta < 0 ? "ca-down" : "muted"}`}>${delta === 0 ? "stable" : `${signed(delta, unit === "kg" ? 1 : 0)}${unit === "kg" ? " kg" : unit === "reps" ? " rép." : " s"}`} depuis le ${fmtDM(firstP.date)}</span>`}</div>
-          <${LineChart} points=${series.map(p => ({ x: p.date, y: pick(p, unit) }))} fmt=${(/** @type {number} */ v) => fmtUnit(v, unit)} fmtX=${fmtDM}
+            ${delta !== null && html`<span class=${`small tnum ${delta > 0 ? "ca-up" : delta < 0 ? "ca-down" : "muted"}`}>${delta === 0 ? "stable" : fmtDelta(delta, unit)} depuis le ${fmtDM(firstP.date)}</span>`}</div>
+          <${LineChart} points=${series.map(p => ({ x: p.date, y: Number.isFinite(pick(p, unit)) ? /** @type {number} */ (pick(p, unit)) / per : null }))} fmt=${(/** @type {number} */ v) => fmtUnit(v * per, unit)} fmtX=${fmtDM}
+            fmtY=${unit === "sec" ? (/** @type {number} */ v) => `${num(v, 1)} ${per > 1 ? "min" : "s"}` : undefined}
             label=${`Meilleure série par séance : ${cur ? names(cur) : ""}`} seriesLabel="Meilleure série" height=${170} />
         </div>`
         : html`<${Empty} icon="dumbbell" title="Pas encore assez de séances" text=${`Les courbes apparaissent après deux séances ${unseen ? "notées ici" : deNom(first)}.`} />`}
@@ -109,7 +115,7 @@ export function TrendsSection({ w, client, now }) {
         ${recs.map(r => html`<li key=${r.exerciseId} class="row">
           <span class="tile ok" aria-hidden="true"><${Icon} name="trophy" /></span>
           <span class="grow stack" style="--gap:2px"><span class="title clamp1">${r.name}</span>
-            <span class="subline tnum">${[Number.isFinite(r.kg) && /** @type {number} */ (r.kg) > 0 ? fmtKg(/** @type {number} */ (r.kg)) : "", Number.isFinite(r.reps) ? `${r.reps} rép.` : "", Number.isFinite(r.sec) ? `${r.sec} s` : ""].filter(Boolean).join(" × ")}</span></span>
+            <span class="subline tnum">${[Number.isFinite(r.kg) && /** @type {number} */ (r.kg) > 0 ? fmtKg(/** @type {number} */ (r.kg)) : "", Number.isFinite(r.reps) ? `${r.reps} rép.` : "", Number.isFinite(r.sec) ? fmtSec(/** @type {number} */ (r.sec)) : ""].filter(Boolean).join(" × ")}</span></span>
           <span class="meta">${fmtShort(r.date)}</span>
         </li>`)}
       </ul>` : html`<p class="small muted">${unseen ? "Pas de record dans les séances notées ici." : "Pas encore de record."}</p>`}
@@ -161,7 +167,7 @@ export function MiniTrends({ w, client, now }) {
           <span class="strong tnum">${d.value}</span>
           <${Sparkline} values=${d.values} width=${96} height=${30} label=${`Tendance : ${d.label}`} />
         </div>`}
-      ${d.delta !== null && d.delta !== 0 && html`<span class="xs tnum muted">${signed(d.delta, d.unit === "kg" ? 1 : 0)}${d.unit === "kg" ? " kg" : d.unit === "reps" ? " rép." : d.unit === "sec" ? " s" : ""} sur la période</span>`}
+      ${d.delta !== null && d.delta !== 0 && html`<span class="xs tnum muted">${fmtDelta(d.delta, d.unit)} sur la période</span>`}
     </div>`)}
   </div>`;
 }

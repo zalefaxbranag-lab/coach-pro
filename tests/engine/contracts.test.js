@@ -518,7 +518,8 @@ test("K7 programmes d'avant : les semaines d'avant le nouveau programme se jugen
   const synced = E.syncWorld(q, T(addDays(MON, 22), 9));
   assert.deepEqual(/** @type {any} */ (E.clientOf(synced, "julie")).pastPrograms, [{ programId: cur.id, from: MON, to: addDays(MON, 20), schedule: { mode: "fixe", days: [1, 3, 5] } }]);
   const now = E.startNextProgramNow(q, { clientId: "julie" }, T(addDays(MON, 16), 9));
-  assert.deepEqual(/** @type {any} */ (E.clientOf(now, "julie")).pastPrograms, [{ programId: cur.id, from: MON, to: addDays(MON, 15), schedule: { mode: "fixe", days: [1, 3, 5] } }]);
+  // `next` (VC-07) : le cycle démarré avant l'heure garde son jour, pour revenir au programme d'avant comme si de rien n'était.
+  assert.deepEqual(/** @type {any} */ (E.clientOf(now, "julie")).pastPrograms, [{ programId: cur.id, from: MON, to: addDays(MON, 15), schedule: { mode: "fixe", days: [1, 3, 5] }, next: { programId: "prg_q", startsOn: addDays(MON, 21) } }]);
 });
 
 test("rythme souple : une séance faite compte comme prévue (jamais « 1 faite sur 0 prévue » le jour d'arrivée)", () => {

@@ -19,7 +19,7 @@ import { normRules, isNum, dn, kn, dayWord } from "./util.js";
 /** @typedef {import("../lib/types.js").Readiness} Readiness */
 /** @typedef {import("../lib/types.js").CoachRules} CoachRules */
 /** @typedef {'normale'|'prudente'|'legere'|'repos'} Mode */
-/** @typedef {{ zone:string, score:number, note?:string }} Pain */
+/** `seuil` : celui qui valait quand elle a été notée, si le coach l'a changé depuis (`limitOf`). @typedef {{ zone:string, score:number, note?:string, seuil?:number }} Pain */
 /** Douleur forte d'un jour d'avant (`date`), sans nouvelles aujourd'hui. @typedef {Pain & { date:string }} Asked */
 /**
  * pain : la plus forte douleur du jour ; firm : jamais « la séance normale quand même » ; byPain : le mode vient d'une
@@ -180,8 +180,16 @@ function cleanPain(p) {
   /** @type {Pain} */
   const out = { zone: p.zone, score: Math.max(0, Math.min(10, Math.round(p.score))) };
   if (typeof p.note === "string" && p.note.trim()) out.note = p.note.trim();
+  if (isNum(p.seuil)) out.seuil = p.seuil;
   return out;
 }
+/**
+ * Le seuil qui juge CETTE douleur (VC-08) : celui que l'élève connaissait en la notant (`seuil`, gardé par seuil.js quand le
+ * coach le change), sinon celui d'aujourd'hui. Un seuil baissé ne livre pas ce qui a été noté en confiance ; relevé, il ne
+ * cache pas ce qui a été transmis et ne lève aucune protection. Toute comparaison entre une douleur notée et le seuil passe ici.
+ * @param {{ seuil?:number }} p @param {number} threshold
+ */
+export const limitOf = (p, threshold) => (isNum(p.seuil) ? p.seuil : threshold);
 /**
  * Douleur valide d'un bilan de forme (la plus forte s'il y en a plusieurs), avec la note de l'élève s'il en a laissé une.
  * @param {Readiness|null|undefined} r @returns {Pain|null}
@@ -240,7 +248,7 @@ export function prudentText(list, ask, today, kept, small = []) {
   return `${askedText(ask, today)} : en attendant de tes nouvelles, séance prudente, ${sets}${swap}.${head}${mild}`;
 }
 /** Les gênes sous le seuil sur une zone que la séance sollicite. @param {readonly Pain[]} list @param {number} threshold @param {readonly string[]} [zones] */
-export const mildOf = (list, threshold, zones) => list.filter(p => p.score < threshold && p.zone !== "tete" && !isSeverePain(p.score, p.note) && (!zones || zones.includes(p.zone)));
+export const mildOf = (list, threshold, zones) => list.filter(p => p.score < limitOf(p, threshold) && p.zone !== "tete" && !isSeverePain(p.score, p.note) && (!zones || zones.includes(p.zone)));
 /** « Douleur au genou (7/10) », « Douleurs au genou (7/10) et à l'épaule (5/10) ». @param {readonly Pain[]} list */
 const painsHead = list => `${list.length > 1 ? "Douleurs" : "Douleur"} ${painsAu(list)}`;
 /** « Tu avais très mal au genou lundi (9/10) et à l'épaule le 3 févr. (8/10) ». @param {readonly Asked[]} ask @param {string} today */
@@ -312,7 +320,7 @@ export function readinessMode(readiness, rules, opts = {}) {
   if (strong.length) return { mode: "repos", why: severeText(strong), pain, painActive: true, severe: true, firm: true };
   const ask = opts.ask || [], today = opts.today || "";
   const hits = (/** @type {Pain} */ p) => !Array.isArray(opts.zones) || opts.zones.includes(p.zone);
-  const over = list.filter(p => p.score >= R.painThreshold);
+  const over = list.filter(p => p.score >= limitOf(p, R.painThreshold));
   const head = list.find(p => p.zone === "tete") || null;
   const firm = over.length > 0 || ask.length > 0;
   /** @type {Omit<ModeResult, "mode"|"why">} */
@@ -337,7 +345,7 @@ export function readinessMode(readiness, rules, opts = {}) {
     // Rien ne sollicite ce qui fait vraiment mal ; les gênes sollicitées gardent leur charge.
     const calm = [...over, ...ask];
     const held = mildOf(list, R.painThreshold, opts.zones);
-    const small = list.filter(p => p.score < R.painThreshold && !held.includes(p));
+    const small = list.filter(p => p.score < limitOf(p, R.painThreshold) && !held.includes(p));
     const untouched = (/** @type {readonly Pain[]} */ l) => `aucun exercice ne ${l.length > 1 ? "les" : zoneIt(l[0].zone)} sollicite aujourd'hui`;
     const parts2 = [];
     if (over.length) parts2.push(`${painsHead(over)} : ${untouched(over)}. Séance normale, à l'écoute de tes sensations.`);
@@ -492,7 +500,7 @@ export const STRONG_DAYS = 28;
  */
 export function painsToFollow(days, today, rules) {
   const D = days || {};
-  const min = Math.min(PAIN_FOLLOW, normRules(rules).painThreshold);
+  const threshold = normRules(rules).painThreshold;
   const t = dn(today);
   /** @type {FollowPain[]} */
   const out = [];
@@ -507,7 +515,7 @@ export function painsToFollow(days, today, rules) {
       if (known.includes(p.zone)) continue;
       known.push(p.zone);
       const severe = isSeverePain(p.score, p.note);
-      if (severe || (!past && t - d <= FOLLOW_DAYS && p.score >= min)) out.push({ zone: p.zone, score: p.score, date: key, ...(p.note ? { note: p.note } : {}), severe });
+      if (severe || (!past && t - d <= FOLLOW_DAYS && p.score >= Math.min(PAIN_FOLLOW, limitOf(p, threshold)))) out.push({ zone: p.zone, score: p.score, date: key, ...(p.note ? { note: p.note } : {}), severe });
     }
     if (r.pain === null) break;
     if (isNum(r.sleep) && painAnswered(r)) past = true;

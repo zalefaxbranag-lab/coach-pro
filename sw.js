@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "5a67879be0eb";
+const BUILD = "f09ea4f6bc62";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",
@@ -48,6 +48,7 @@ const FILES = [
   "src/engine/commands.js",
   "src/engine/cycle.js",
   "src/engine/decisions.js",
+  "src/engine/detour.js",
   "src/engine/excused.js",
   "src/engine/fiche.js",
   "src/engine/follow.js",
@@ -60,6 +61,7 @@ const FILES = [
   "src/engine/max.js",
   "src/engine/metrics.js",
   "src/engine/names.js",
+  "src/engine/noted-plan.js",
   "src/engine/nutrition.js",
   "src/engine/ops.js",
   "src/engine/pains.js",
@@ -67,6 +69,7 @@ const FILES = [
   "src/engine/payments.js",
   "src/engine/presence.js",
   "src/engine/preview.js",
+  "src/engine/program-back.js",
   "src/engine/progression.js",
   "src/engine/proposals.js",
   "src/engine/queue.js",
@@ -78,6 +81,7 @@ const FILES = [
   "src/engine/retrait.js",
   "src/engine/session.js",
   "src/engine/settle.js",
+  "src/engine/seuil.js",
   "src/engine/shared.js",
   "src/engine/silence.js",
   "src/engine/solde.js",
@@ -161,6 +165,7 @@ const FILES = [
   "src/views/coach/log-edits.js",
   "src/views/coach/money-parts.js",
   "src/views/coach/money-words.js",
+  "src/views/coach/program-back.js",
   "src/views/coach/programs-bits.js",
   "src/views/coach/programs.js",
   "src/views/coach/queue-ai.js",

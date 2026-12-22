@@ -2,13 +2,15 @@
 /* « Règles pour Nadia » (CP-31) : dans la fiche, le coach garde les règles de « Ma façon de coacher » ou en fixe
    d'autres pour cet élève seul (seuil de douleur, montée des charges, séance manquée). Choisir la même valeur que ses
    règles générales efface la règle propre : l'élève suit de nouveau les règles du coach, même si elles changent ensuite.
-   Chaque changement s'annule depuis le toast. */
+   Chaque changement s'annule depuis le toast. Un seuil de douleur changé ne vaut que pour la suite, et l'élève le lit dans le fil
+   (VC-08, engine/seuil.js). */
 import { html } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
 import { Segmented, Stepper, Button } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { nb } from "./activity-data.js";
+import { awayTail } from "./away.js";
 
 /** @typedef {import("../../lib/types.js").CoachRules} CoachRules */
 /** @typedef {import("../../lib/types.js").ClientRules} ClientRules */
@@ -25,7 +27,7 @@ const MISSED_LBL = { decaler: "décaler", sauter: "sauter", rattraper_weekend: "
 export function clientRuleTexts(r, base, first, away = false) {
   const mine = (/** @type {boolean} */ same, /** @type {string} */ txt) => (same ? "Comme tes règles." : `Pour ${first} seulement (tes règles : ${txt}).`);
   return {
-    pain: nb(`À partir de ${r.painThreshold}/10, sa séance passe en mode prudent${away ? " et l'exercice qui sollicite la zone est remplacé. En démo, tu n'en reçois rien : prends de ses nouvelles." : ", l'exercice qui sollicite la zone est remplacé, et tu reçois une carte Sécurité."} ${mine(r.painThreshold === base.painThreshold, `${base.painThreshold}/10`)}`),
+    pain: nb(`À partir de ${r.painThreshold}/10, sa séance passe en mode prudent${away ? " et l'exercice qui sollicite la zone est remplacé. En démo, tu n'en reçois rien : prends de ses nouvelles." : ", l'exercice qui sollicite la zone est remplacé, et tu reçois une carte Sécurité."} ${mine(r.painThreshold === base.painThreshold, `${base.painThreshold}/10`)} Un seuil changé ne vaut que pour la suite.`),
     auto: nb(`${r.autoProgression ? "Quand ta règle de progression est remplie, sa charge monte d'elle-même." : "Chaque hausse de charge t'est proposée dans « À traiter » : rien ne bouge sans ton accord."} ${mine(r.autoProgression === base.autoProgression, base.autoProgression ? "automatique" : "avec ton accord")}`),
     missed: nb(`Séance manquée : ${MISSED_LBL[r.missed]}. ${mine(r.missed === base.missed, MISSED_LBL[base.missed])}`),
   };
@@ -39,13 +41,16 @@ export function ClientRulesCard({ w, client }) {
   const r = E.rulesOf(w, client.id);
   const own = !!client.rules && (r.painThreshold !== base.painThreshold || r.autoProgression !== base.autoProgression || r.missed !== base.missed);
   const t = clientRuleTexts(r, base, first, E.studentAway(w, client));
-  /** @param {Record<string, any>|null} patch @param {string} msg */
-  const change = (patch, msg) => {
+  /** @param {Record<string, any>|null} patch @param {string} msg @param {string} [more] la suite du toast */
+  const change = (patch, msg, more = "") => {
     const now = Date.now();
     const token = store.update(`Règles de ${first} : ${msg}`, x => E.updateClient(x, { clientId: client.id, patch: { rules: patch } }, now));
     if (!token) return;
-    toast(nb(msg), { tone: "ok", undo: () => store.revert(token) });
+    toast(nb([msg, more].filter(Boolean).join(" ").trim()), { tone: "ok", undo: () => store.revert(token) });
   };
+  /** Le seuil change : l'élève le lit-il dans le fil ? */
+  const told = client.status === "termine" || E.awaitingInvite(client, E.daysOf(w, client.id)) ? ""
+    : E.studentAway(w, client) ? awayTail(w, [client.id]) : `${first[0].toUpperCase()}${first.slice(1)} le lit dans votre fil.`;
   /** Même valeur que la règle du coach : la règle propre s'efface. @param {keyof ClientRules} k @param {any} v */
   const val = (k, v) => (v === /** @type {any} */ (base)[k] ? null : v);
   return html`<section class="stack" style="--gap:8px" aria-label=${`Règles pour ${first}`}>
@@ -54,7 +59,7 @@ export function ClientRulesCard({ w, client }) {
         <h3 class="ca-h4">Règles pour ${first}</h3>
         <span class="xs muted">${own ? `Différentes de « Ma façon de coacher » pour ${first}.` : "Celles de « Ma façon de coacher »."}</span>
       </div>
-      ${own && html`<${Button} kind="ghost" size="s" icon="rotate-ccw" onClick=${() => change(null, `${first} suit de nouveau tes règles.`)}>Mes règles<//>`}
+      ${own && html`<${Button} kind="ghost" size="s" icon="rotate-ccw" onClick=${() => change(null, `${first} suit de nouveau tes règles.`, r.painThreshold === base.painThreshold ? "" : `Seuil de douleur : ${base.painThreshold}/10. ${told}`)}>Mes règles<//>`}
     </div>
     <div class="card cc-rules">
       <div class="cc-rule">
@@ -64,7 +69,7 @@ export function ClientRulesCard({ w, client }) {
             onChange=${(/** @type {number|null} */ v) => {
               if (v == null || Math.round(v) === r.painThreshold) return;
               const n = Math.round(v);
-              change({ painThreshold: val("painThreshold", n) }, n === base.painThreshold ? `Seuil ${E.deNom(first)} : ${n}/10, comme tes règles.` : `Seuil de douleur ${E.deNom(first)} : ${n}/10.`);
+              change({ painThreshold: val("painThreshold", n) }, n === base.painThreshold ? `Seuil ${E.deNom(first)} : ${n}/10, comme tes règles.` : `Seuil de douleur ${E.deNom(first)} : ${n}/10.`, told);
             }} />
         </div>
         <p class="small cc-rule-text" aria-live="polite">${t.pain}</p>

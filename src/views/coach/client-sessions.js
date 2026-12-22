@@ -8,13 +8,13 @@ import { html, useMemo, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { cap, eur, plural } from "../../lib/format.js";
-import { fmtDayRel, fmtDuration, fmtLong, fmtShort, tsAt, diffDays } from "../../lib/dates.js";
+import { fmtDayRel, fmtDuration, fmtLong, fmtShort, diffDays } from "../../lib/dates.js";
 import {
-  activeMinutes, clientOf, coachSession, countsForAgenda, daysOf, effortWordLow, fixSession, forfaitUsage, programFor, programOn, removeSession, rulesOf,
-  sessionCharge, sessionList, sessionOfLog, shownName, todayOf, todayPlan, tzOf, laSeance, BACK_DAYS, sessionInProgress,
+  activeMinutes, clientOf, coachSession, countsForAgenda, daysOf, effortWordLow, fixSession, forfaitUsage, notedLines, notedPlan, programFor, removeSession,
+  sessionCharge, sessionList, sessionOfLog, shownName, todayOf, laSeance, BACK_DAYS, sessionInProgress,
 } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
-import { Badge, Button, Collapsible, Notice, Stepper } from "../../ui/components.js";
+import { Badge, Button, Collapsible, Notice } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
@@ -23,7 +23,8 @@ import { TAP_GUARD_MS } from "./client-status.js";
 import { SessionMoney } from "./money-parts.js";
 import { keptText } from "./money-words.js";
 import { willRead } from "./away.js";
-import { SetRows, draftOf, oddRow, setsDone, setsSummary } from "./sets-rows.js";
+import { EffortField, SetRows, draftOf, oddRow, setsDone, setsSummary } from "./sets-rows.js";
+import { itemsOf } from "./log-edits.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -40,17 +41,8 @@ export function notedOn(w, clientId, day) {
   return (d && Array.isArray(d.sessions) ? d.sessions : []).filter(l => l && (l.status === "en_cours" || countsForAgenda(l)));
 }
 
-/**
- * La séance d'un jour, chiffrée comme elle était à faire ce jour-là, avec le programme d'alors (`programOn` : une séance
- * oubliée d'avant le cycle en cours garde ses exercices). @param {World} w @param {string} clientId @param {string} day
- * @param {number} now @param {string} [sessionId] une autre séance de ce programme
- */
-export function planOn(w, clientId, day, now, sessionId) {
-  const c = clientOf(w, clientId);
-  if (!c) return null;
-  const at = day === todayOf(c, now) ? now : tsAt(day, 12, 0, tzOf(c));
-  return todayPlan(c, programOn(w, clientId, day), daysOf(w, clientId), rulesOf(w, clientId), at, { sessionId, decisions: w.decisions, coachName: w.coach ? w.coach.firstName : undefined, solo: !w.coach });
-}
+/** La séance d'un jour, chiffrée comme elle était à faire ce jour-là, avant ce qui l'a arrêté (VC-04 : `notedPlan`, noted-plan.js). */
+export const planOn = notedPlan;
 
 /* ---------------- L'argent, d'après le moteur ---------------- */
 
@@ -81,15 +73,16 @@ export function refundLine(w, clientId, date, log, now, short = false) {
 
 /** Lignes d'une séance notée : les exercices de la séance, dans l'ordre ; les notés cochés, les autres prêts à l'être.
  * @param {World} w @param {string} clientId @param {string} date @param {SessionLog} log @param {number} now
+ * @param {readonly string[]} [real] exercices oubliés, remplacés ce jour-là, dont le coach dit que c'est celui du programme (VC-04)
  * @returns {{ items: RowItem[], rows: Record<string, RowDraft> }} */
-export function linesOf(w, clientId, date, log, now) {
-  // Ce qui était prévu, comme si la séance n'était pas encore notée : repère pour un chiffre étonnant, et valeurs d'un
-  // exercice oublié.
-  const bare = removeSession(w, { clientId, date, logId: log.id }, now);
-  const plan = planOn(bare, clientId, date, now, log.sessionId);
-  const planned = new Map((plan && plan.sessionId === log.sessionId ? plan.items : []).filter(it => it.sets.length > 0).map(it => [it.itemId, it]));
+export function linesOf(w, clientId, date, log, now, real = []) {
   const session = sessionOfLog(w, clientId, log), sets = log.sets || [];
   const names = new Map((session ? session.blocks || [] : []).flatMap(b => b.items || []).map(it => [it.id, it]));
+  // Ce qui était prévu, comme si la séance n'était pas encore notée : repère pour un chiffre étonnant, et valeurs d'un
+  // exercice oublié. Remplacé ce jour-là mais noté tel qu'il est écrit : ses chiffres à lui.
+  const bare = removeSession(w, { clientId, date, logId: log.id }, now), said = notedLines(bare, clientId, date, now, log.sessionId);
+  const asWritten = sets.filter(s => s.exerciseId && s.exerciseId === (names.get(s.itemId) || {}).exerciseId).map(s => s.itemId);
+  const planned = new Map(itemsOf(said.plan && said.plan.sessionId === log.sessionId ? said.lines : [], [...real, ...asWritten]).map(it => [it.itemId, it]));
   /** @type {RowItem[]} */
   const items = [];
   /** @type {Record<string, RowDraft>} */
@@ -99,7 +92,8 @@ export function linesOf(w, clientId, date, log, now) {
     if (!mine.length && !p) continue;
     const exerciseId = (mine[0] && mine[0].exerciseId) || (p && p.exerciseId) || (line && line.exerciseId) || null;
     // Oublié ce jour-là : l'exercice qui l'attendait (remplacé pour une douleur, le remplaçant), celui dont on montre les chiffres.
-    items.push({ itemId: id, exerciseId, name: mine.length ? setName(mine[0], line) : (p && p.name) || (line && line.name) || "Exercice", ref: p ? /** @type {any} */ (p.sets[0]) : null });
+    items.push({ itemId: id, exerciseId, name: mine.length ? setName(mine[0], line) : (p && p.name) || (line && line.name) || "Exercice", ref: p ? /** @type {any} */ (p.sets[0]) : null,
+      ...(!mine.length && p && p.other ? { other: p.other, instead: p.instead } : {}) });
     rows[id] = { on: mine.length > 0, sets: mine.length ? mine.map(s => draftOf(s, true)) : (p ? p.sets : []).map(s => draftOf(s)) };
   }
   return { items, rows };
@@ -150,12 +144,20 @@ function MineSheet({ w, client, date, log, now, onClose, finish, done }) {
   const toast = useToast(), confirm = useConfirm();
   // « Séance de Julie Mo. retirée. Son paiement de 55 € … » : deux élèves au même prénom, l'initiale du nom (RC-12).
   const first = shownName(w, client) || "ton élève", today = todayOf(client, now), a = { clientId: client.id, date, logId: log.id };
-  const start = useMemo(() => linesOf(w, client.id, date, log, now), [log.id]);
+  const [real, setReal] = useState(/** @type {string[]} */ ([]));
+  const start = useMemo(() => linesOf(w, client.id, date, log, now, real), [log.id, real]);
   const [rows, setRows] = useState(start.rows);
   const [open, setOpen] = useState(/** @type {string|null} */ (null));
-  const [rpe, setRpe] = useState(typeof log.rpe === "number" ? log.rpe : 7);
+  const was = typeof log.rpe === "number" ? log.rpe : null, [rpe, setRpe] = useState(/** @type {number|null} */ (was));
   const sets = renumber(setsDone(start.items, rows), log), had = (log.sets || []).length > 0, none = had && !sets.length;
-  const args = { ...a, ...(sets.length ? { sets } : {}), ...(rpe !== log.rpe && (typeof log.rpe === "number" || rpe !== 7) ? { rpe } : {}) };
+  const args = { ...a, ...(sets.length ? { sets } : {}), ...(rpe !== was ? { rpe } : {}) };
+  /** Un exercice oublié, remplacé ce jour-là : le coach dit lequel des deux a été fait. @param {string} id */
+  const swap = id => {
+    if (done) return;
+    const next = real.includes(id) ? real.filter(x => x !== id) : [...real, id];
+    setReal(next);
+    setRows(x => ({ ...x, [id]: { ...linesOf(w, client.id, date, log, now, next).rows[id], on: true } }));
+  };
   const changed = !done && !none && fixSession(w, args, now) !== w;
   const name = laSeance(log.name || "Séance");
   /** Croix, fond, retour : une correction pas enregistrée ne se perd pas d'un geste de travers (RC-05, comme la feuille où elle se note). */
@@ -202,14 +204,11 @@ function MineSheet({ w, client, date, log, now, onClose, finish, done }) {
     <div class="stack ca-scope ca-log" style="--gap:14px">
       <div class="stack" style="--gap:4px"><${Facts} client=${client} date=${date} log=${log} now=${now} />
         <p class="small" style="margin:0">Notée par toi. Corrige un chiffre, ou retire la séance si elle est notée pour la mauvaise personne ou le mauvais jour.</p></div>
-      ${start.items.length ? html`<${SetRows} items=${start.items} rows=${rows} disabled=${done} open=${open} onOpen=${setOpen}
+      ${start.items.length ? html`<${SetRows} items=${start.items} rows=${rows} disabled=${done} open=${open} onOpen=${setOpen} onSwap=${swap}
           onRow=${(/** @type {string} */ id, /** @type {RowDraft} */ r) => setRows(x => ({ ...x, [id]: r }))} />`
         : html`<${Notice} icon="dumbbell">Aucune série notée pour cette séance.<//>`}
       ${none && html`<${Notice} tone="warn" icon="info">Plus aucun exercice coché : si la séance n'a pas eu lieu, retire-la.<//>`}
-      <div class="ca-log-effort">
-        <span class="stack" style="--gap:1px"><span class="small strong">Effort ressenti</span><span class="xs muted">${rpe}/10 : ${effortWordLow(rpe)}</span></span>
-        <${Stepper} value=${rpe} min=${1} max=${10} step=${1} decimals=${0} label="Effort ressenti sur 10" onChange=${(/** @type {number} */ v) => setRpe(Math.round(v))} />
-      </div>
+      <${EffortField} value=${rpe} onChange=${setRpe} disabled=${done} />
       ${log.note && html`<blockquote class="ca-quote"><p class="pre wrap-any">${log.note}</p></blockquote>`}
       <${SessionMoney} client=${client} date=${date} log=${log} done=${done} finish=${finish} />
     </div>

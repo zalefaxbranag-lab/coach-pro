@@ -410,7 +410,14 @@ test("assigner (K7) : commencer à la fin du programme actuel (l'élève garde l
   const m = assignFrom(n, t, [a.id], "inutile", now + 60_000, []);
   assert.notEqual(/** @type {any} */ (E.programFor(m, a.id)).id, before.id);
   assert.equal(/** @type {any} */ (E.clientOf(m, a.id)).nextProgram, undefined);
-  assert.ok(!m.programs.some(p => p.id === ca.nextProgram.programId), "la copie qui attendait est retirée");
+  assert.equal(/** @type {any} */ (E.programProgress(m, a.id, now + 60_000)).next ?? null, null, "plus aucun cycle prévu");
+  // Sa copie reste de côté avec le programme d'avant, tant que le coach peut y revenir (VC-07) : elle reviendrait avec lui.
+  assert.equal(/** @type {any} */ (E.clientOf(m, a.id)).pastPrograms.slice(-1)[0].next.programId, ca.nextProgram.programId);
+  assert.equal(E.programsBefore(m, a.id, now + 60_000)[0].next?.startsOn, ca.nextProgram.startsOn);
+  // Un programme jamais commencé n'a rien à retrouver : la copie qui attendait est retirée.
+  const fresh = assignFrom(assignFrom(w, t, [a.id], "inutile", now, []), t, [a.id], "inutile", now + 30_000, [a.id]), over = assignFrom(fresh, t, [a.id], "inutile", now + 60_000, []);
+  const gone = /** @type {any} */ (E.clientOf(fresh, a.id)).nextProgram;
+  assert.ok(gone && !over.programs.some(p => p.id === gone.programId), "la copie qui attendait est retirée");
   // Plusieurs élèves : chacun selon son cas.
   const mix = assignFrom(w, t, [a.id, b.id], "inutile", now, [a.id]);
   assert.ok(/** @type {any} */ (E.clientOf(mix, a.id)).nextProgram);

@@ -225,7 +225,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     if (E.isSeverePain(pain.score, note)) return;
     const prudent = plan.mode === "prudente" && before.mode !== "prudente";
     setSheet({ kind: "painres", note: typeof note === "string" ? note : "", result: {
-      above: pain.score >= R.painThreshold, changes: planChanges(before, plan), prudent, prudentText: prudent ? prudentWords(before, plan) : undefined,
+      above: E.isSignal(pain, R.painThreshold), changes: planChanges(before, plan), prudent, prudentText: prudent ? prudentWords(before, plan) : undefined,
       consult: plan.consult, zone: pain.zone, score: pain.score,
     } });
   }, [plan]);

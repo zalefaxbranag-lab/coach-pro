@@ -19,8 +19,9 @@ import { sharedPlan, painAlternative, zonesOf, LIGHT_RULE, isDeloadWeek, activit
 import { bestsBeforeSet, beatsRecord, mainItemsOf, addBestLog, settleLoads, studentChanges } from "./progression.js";
 import { nutritionFor, nutritionModeOf, isNutritionMode, mealEmpty } from "./nutrition.js";
 import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
-import { zoneAu, zoneLe, painListOf, isSeverePain, strongPending } from "./readiness.js";
+import { zoneAu, zoneLe, painListOf, isSeverePain, limitOf, strongPending } from "./readiness.js";
 import { withPains, isSignal, alertToFollow } from "./hurt.js";
+import { notedMode, notedPlan } from "./noted-plan.js";
 import { syncAgendaDecisions, progressionDecisions, pruneRaises, applyOpenRaises, substitutionDecision, dayRecalcDecision, proposalDecision, applyEffects, revertEffects, undoNotice, isSafetyAdaptation, doneOnReplacement, isSupersededReplacement } from "./decisions.js";
 import { queue, draftFor, proposalExpired } from "./queue.js";
 import { agenda, progressOf, scheduleOf, moveAt } from "./agenda.js";
@@ -42,11 +43,13 @@ import { repriseOf } from "./reprise.js";
 import { closeForgotten } from "./settle.js";
 import { keepFiche, renameTexts, dropGoalProposals, tagsAfterFormat, tellFiche } from "./fiche.js";
 import { takeBack, correctSession, settleAfter } from "./retrait.js";
+import { leaveProgram, nextAside, takeProgramBack, worthKeeping } from "./program-back.js";
 import { shownName } from "./names.js";
 import { AWAY_MAX } from "./presence.js";
 import { closedState, followById, reopenedState } from "./follow.js";
 import { MEAL_MAX } from "../domain/plausible.js";
-import { SHARE_SCOPES, shareScope, privateCount } from "./shared.js";
+import { SHARE_SCOPES, shareScope, privateCount, swapSpares } from "./shared.js";
+import { newThresholds } from "./seuil.js";
 import { noteSaid } from "./care.js";
 import { pruneProposals, supersede, stillTrue } from "./proposals.js";
 
@@ -157,11 +160,14 @@ const coachName = w => (w.coach ? w.coach.firstName || "ton coach" : null);
 const altBy = coach => (coach ? `alternative prévue par ${coach === "ton coach" ? "le coach" : coach}` : "alternative prévue dans ton programme");
 /**
  * Règle affichée pour un remplacement sur douleur. `own` : prénom de l'élève quand son seuil lui est propre (CP-31).
- * @param {number} threshold @param {string|null} coach @param {string} [own]
+ * `old` : le seuil d'alors, changé depuis (VC-08).
+ * @param {number} threshold @param {string|null} coach @param {string} [own] @param {boolean} [old]
  */
-const painRule = (threshold, coach, own) => `Douleur au-dessus ${own ? `du seuil fixé pour ${own}` : "de ton seuil"} (${threshold}/10) : ${altBy(coach)}, sinon exercice retiré.`;
+const painRule = (threshold, coach, own, old = false) => `Douleur au-dessus ${old ? "du seuil d'alors" : own ? `du seuil fixé pour ${own}` : "de ton seuil"} (${threshold}/10) : ${altBy(coach)}, sinon exercice retiré.`;
 /** Prénom de l'élève si son seuil de douleur lui est propre (CP-31), sinon undefined. @param {World} w @param {Client} c */
 const ownPain = (w, c) => (rulesOf(w, c.id).painThreshold !== rulesOf(w).painThreshold ? c.firstName || "cet élève" : undefined);
+/** La règle d'un exercice changé pour cette douleur, avec le seuil qui l'a jugée. @param {World} w @param {Client} c @param {import("./hurt.js").Pain|undefined} p */
+const ruleOfPain = (w, c, p) => { const now = rulesOf(w, c.id).painThreshold, at = p ? limitOf(p, now) : now; return painRule(at, coachName(w), ownPain(w, c), at !== now); };
 /** Pourquoi il n'y a pas encore de séance possible. @param {World} w */
 const noProgramWhy = w => { const c = coachName(w); return c ? `Pas encore de programme : ${c} le prépare.` : "Pas encore de programme : choisis-en un dans Séances."; };
 
@@ -515,7 +521,7 @@ export const startSession = cmd((w, a, now) => {
     const rule = ruleOf.get(s.itemId);
     n = substitutionDecision(n, {
       clientId: c.id, logId: id, date: today, itemId: s.itemId, from: s.from, fromName: it ? it.name : s.from, to: s.to || null,
-      toName: s.to ? (getExercise(s.to) || { name: s.to }).name : undefined, why: s.why, rule: rule || painRule(R.painThreshold, coach, ownPain(w, c)),
+      toName: s.to ? (getExercise(s.to) || { name: s.to }).name : undefined, why: s.why, rule: rule || ruleOfPain(w, c, painListOf(plan.readiness).find(p => swapSpares(s, p.zone))),
       safety: rule === HEALTH_RULE ? "zone" : rule && rule !== LIGHT_RULE ? undefined : "douleur",
     }, now);
   }
@@ -616,7 +622,7 @@ export const substituteItem = cmd((w, a, now) => {
 export const reportPain = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c || !isZone(a.zone) || !inRange(a.score, 0, 10)) return w;
-  return hurt(w, c, [{ zone: a.zone, score: Math.round(a.score), note: cleanText(a.note, 500) || undefined }], now, { at: a.at, live: true });
+  return hurt(w, c, [{ zone: a.zone, score: Math.round(a.score), note: cleanText(a.note, 500) || undefined, live: true }], now, { at: a.at, live: true });
 });
 
 /**
@@ -638,7 +644,7 @@ export const reportPain = cmd((w, a, now) => {
 function hurt(w, c, said, now, o) {
   const R = rulesOf(w, c.id), today = todayOf(c, now), days = daysOf(w, c.id);
   const old = (days[today] || {}).readiness;
-  const r = o.base && o.silent ? o.base : withPains(o.base || old || { at: now }, said, days, today);
+  const r = o.base && o.silent ? o.base : withPains(o.base || old || { at: now }, said, days, today, R.painThreshold);
   let n = setDay(w, c.id, today, d => ({ ...d, readiness: r }));
   if (!said.length) return n; // rien de dit sur une douleur
   const before = painListOf(old), after = painListOf(r);
@@ -744,7 +750,7 @@ function spareOpen(w, was, c, open, hit, all, now, itemAt) {
     n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, subs: [...arr(l.subs).filter(s => s && s.itemId !== it.id), sub] }));
     n = substitutionDecision(n, {
       clientId: c.id, logId: open.log.id, date: open.date, itemId: it.id, from: sub.from, fromName, to: alt ? alt.ex.id : null,
-      toName: alt ? alt.ex.name : undefined, why, zone: p.zone, rule: isSignal(p, R.painThreshold) ? painRule(R.painThreshold, coach, ownPain(w, c)) : LIGHT_RULE, safety: "douleur",
+      toName: alt ? alt.ex.name : undefined, why, zone: p.zone, rule: isSignal(p, R.painThreshold) ? ruleOfPain(w, c, p) : LIGHT_RULE, safety: "douleur",
     }, now);
     changes.push(alt ? `${fromName} → ${alt.ex.name}` : `${fromName} retiré`);
   }
@@ -1722,17 +1728,18 @@ export const assignProgram = cmd((w, a, now) => {
     const copy = /** @type {any} */ ({ ...cloneForClient(t, { clientId: cid, id, now }), assignedAt: from });
     delete copy.rhythms; // plannings d'avant : ceux d'une autre copie
     if (shown) copy.name = shown;
-    // Un cycle déjà en attente est remplacé (sa copie, jamais commencée, est retirée).
+    const today = todayOf(c, now), old = programFor(n, cid), keep = !startKey && !!old && worthKeeping(n, c, old);
+    // Un cycle déjà en attente est remplacé : sa copie, jamais commencée, est retirée ; gardée de côté avec le programme
+    // d'aujourd'hui tant que le coach peut y revenir (assignation par erreur, program-back.js).
     const queued = c.nextProgram && typeof c.nextProgram.programId === "string" ? c.nextProgram.programId : null;
-    const programs = arr(n.programs).filter(p => !(queued && p && p.id === queued && p.id !== c.programId));
+    const programs = arr(n.programs).filter(p => !(queued && !keep && p && p.id === queued && p.id !== c.programId));
     n = upsertProgram({ ...n, programs }, copy);
-    const old = programFor(n, cid);
     // Suivi en pause : le cycle garde ses jours de suivi d'avance, la reprise fixera son jour (`moveNextCycle`).
-    const today = todayOf(c, now);
     const wait = startKey && isOff(c) ? { wait: Math.max(0, gap(resumePlanned(c, today) || shift(today, 1), startKey)) } : {};
     n = setClient(n, cid, x => {
       const { nextProgram, ...rest } = x;
-      return startKey ? { ...x, nextProgram: { programId: id, startsOn: startKey, ...wait } } : { ...withPast(rest, old, shift(today, -1)), programId: id };
+      return startKey ? { ...x, nextProgram: { programId: id, startsOn: startKey, ...wait } }
+        : { ...leaveProgram(rest, old, shift(today, -1), { keep, next: keep && old ? nextAside(n, x, old, today) : undefined }), programId: id };
     });
     const known = nextStartOf(clientOf(n, cid), today);
     const on = known ? ` le ${fmtDM(known)}` : ", après la reprise du suivi";
@@ -1744,17 +1751,10 @@ export const assignProgram = cmd((w, a, now) => {
 });
 
 /**
- * Programme quitté (K7) : ses jours suivis (de son début à `lastDay` inclus) et son rythme rejoignent
- * `client.pastPrograms` (8 au plus), pour juger l'assiduité des semaines d'avant le nouveau programme. Rien si l'élève
- * n'avait pas de programme ou ne l'a suivi aucun jour.
- * @param {Client} c @param {Program|null} old @param {string} lastDay
+ * Revient à un programme d'avant, quitté depuis moins de quatre semaines (VC-07 ; `{ clientId, programId }`, voir
+ * `programsBefore`) : ses réglages, sa semaine, son histoire ; l'élève le lit dans le fil.
  */
-function withPast(c, old, lastDay) {
-  const from = old ? programStart(c, old).key : null;
-  if (!old || !from || !isKey(lastDay) || lastDay < from) return c;
-  const keep = arr(c.pastPrograms).filter(e => e && isKey(e.to) && e.to < from);
-  return { ...c, pastPrograms: [...keep, { programId: old.id, from, to: lastDay, schedule: scheduleOf(old) }].slice(-8) };
-}
+export const backToProgram = cmd((w, a, now) => takeProgramBack(w, a, now, rythme));
 
 /**
  * Cycle suivant (K7) : le jour venu, le programme en attente (`client.nextProgram`) devient le programme de l'élève.
@@ -1767,7 +1767,7 @@ export function startNextProgram(w, clientId, now) {
   if (!c || isOff(c) || !nx || typeof nx.programId !== "string" || !isKey(nx.startsOn) || !isNum(now) || todayOf(c, now) < nx.startsOn) return w;
   const prog = arr(w.programs).find(p => p && p.id === nx.programId);
   const old = programFor(w, c.id);
-  let n = keepOpen(w, setClient(w, c.id, x => { const { nextProgram, ...rest } = x; return prog ? { ...withPast(rest, old, shift(nx.startsOn, -1)), programId: prog.id } : rest; }), now);
+  let n = keepOpen(w, setClient(w, c.id, x => { const { nextProgram, ...rest } = x; return prog ? { ...leaveProgram(rest, old, shift(nx.startsOn, -1)), programId: prog.id } : rest; }), now);
   // Écrit quand l'app est ouverte, parfois des jours après : on dit alors quand il a commencé (jamais « aujourd'hui »).
   const when = todayOf(c, now) === nx.startsOn ? "commence aujourd'hui" : `a commencé le ${fmtLong(nx.startsOn)}`;
   if (prog) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${prog.name} ${when}.` }, now);
@@ -1833,7 +1833,7 @@ export const startNextProgramNow = cmd((w, a, now) => {
   const { c, prog } = q;
   const old = programFor(w, c.id);
   let n = upsertProgram(w, /** @type {Program} */ ({ ...prog, assignedAt: now }));
-  n = setClient(n, c.id, x => { const { nextProgram, ...rest } = x; return { ...withPast(rest, old, shift(todayOf(x, now), -1)), programId: prog.id }; });
+  n = setClient(n, c.id, x => { const { nextProgram, ...rest } = x; const today = todayOf(x, now), keep = !!old && worthKeeping(w, c, old); return { ...leaveProgram(rest, old, shift(today, -1), { keep, next: keep && old ? nextAside(w, c, old, today) : undefined }), programId: prog.id }; });
   return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${prog.name} commence aujourd'hui.` }, now);
 });
 
@@ -2801,7 +2801,8 @@ export const updateClient = cmd((w, a, now) => {
     }
   }
   // Règles propres à cet élève (CP-31) : seuil de douleur, montée des charges, séance manquée. Le patch se fond dans les
-  // règles qu'il a déjà ; une clé à null revient à la règle du coach ; `rules: null` les efface toutes.
+  // règles qu'il a déjà ; une clé à null revient à la règle du coach ; `rules: null` les efface toutes. Un seuil de douleur
+  // changé ne vaut que pour la suite, et l'élève le lit dans le fil (seuil.js).
   if (p.rules !== undefined) {
     if (p.rules === null) drop.push("rules");
     else {
@@ -2836,7 +2837,7 @@ export const updateClient = cmd((w, a, now) => {
   // Objectif, suivi des repas ou cible changés : une proposition de calories faite avec les anciens tombe (C09).
   if (isNum(now) && (p.goal !== undefined || p.nutrition !== undefined || p.targets !== undefined || p.birthYear !== undefined)) n = pruneProposals(n, now, c.id);
   if (a.tell === true && !awaitingInvite(c, daysOf(w, c.id))) n = tellFiche(n, c, now);
-  return p.rules !== undefined ? applyOpenRaises(n) : n;
+  return p.rules !== undefined ? applyOpenRaises(newThresholds(w, n, now)) : n;
 });
 
 /**
@@ -2920,6 +2921,8 @@ export const addClient = cmd((w, a, now) => {
  * « Séance faite avec moi » : `{ clientId, date?, sessionId?, sets?, rpe?, minutes?, note?, startedAt? }`. `date` : aujourd'hui,
  * ou un jour passé (30 jours au plus) ; une séance par jour. Sans `sessionId`, celle prévue ce jour-là. Une séance oubliée
  * compte comme si elle avait été notée le jour même : records et hausses des séances faites depuis suivent (retrait.js).
+ * Un jour arrêté (douleur forte, signe grave, malade), elle se note aussi : le fait compte, sans proposer de hausse (VC-04,
+ * `notedMode`).
  */
 export const logSessionForClient = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
@@ -2931,8 +2934,8 @@ export const logSessionForClient = cmd((w, a, now) => {
   let sid = a.sessionId;
   if (sid !== undefined && !program.sessions.some(s => s.id === sid)) return w;
   if (!sid) {
-    const plan = sharedPlan(c, program, days, rulesOf(w, c.id), date === todayOf(c, now) ? now : at(date, 12, 0, tzOf(c)), { decisions: w.decisions, coachName: w.coach ? w.coach.firstName : undefined, solo: !w.coach });
-    sid = plan.sessionId || (plan.agenda.next && plan.agenda.next.sessionId) || program.sessions[0].id;
+    const plan = notedPlan(w, c.id, date, now);
+    sid = (plan && (plan.sessionId || (plan.agenda.next && plan.agenda.next.sessionId))) || program.sessions[0].id;
   }
   const session = program.sessions.find(s => s.id === sid);
   if (!session) return w;
@@ -2941,7 +2944,7 @@ export const logSessionForClient = cmd((w, a, now) => {
   const start = isNum(a.startedAt) && a.startedAt <= now ? a.startedAt : Math.min(now - minutes * 60000, at(date, 18, 0, tzOf(c)));
   const id = newId(a.id, "log", c.id, now, x => logIdTaken(w, c.id, x));
   /** @type {SessionLog} */
-  const log = { id, sessionId: session.id, name: session.name, mode: "normale", status: "en_cours", startedAt: start, sets: [], by: "coach", subs: [] };
+  const log = { id, sessionId: session.id, name: session.name, mode: notedMode(c, days, date), status: "en_cours", startedAt: start, sets: [], by: "coach", subs: [] };
   if (isDeloadWeek(w.decisions, c.id, date)) log.deload = true;
   // Reprise après une coupure, même notée par le coach : sans elle, la charge plus légère passerait pour une baisse.
   const back = rulesOf(w, c.id).reprise !== "meme" ? repriseOf(days, date) : null;
@@ -2983,17 +2986,18 @@ export const billSession = cmd((w, a, now) => (typeof a.clientId === "string" &&
 export const removeSession = cmd((w, a, now) => takeBack(w, a, now));
 /**
  * Séance notée par le coach, corrigée (C17) : `{ clientId, date, logId, sets, rpe? }`, `sets` : la liste entière des séries,
- * telle qu'elle doit être (`{ itemId, set?, reps?, kg?, sec?, m? }`, voir `correctSession`).
+ * telle qu'elle doit être (`{ itemId, set?, reps?, kg?, sec?, m? }`, voir `correctSession`) ; `rpe: null` retire l'effort.
  */
 export const fixSession = cmd((w, a, now) => correctSession(w, a, now, setFields));
 
-export const setCoachRules = cmd((w, a) => {
+/** Règles du coach : `{ rules }`, tout ou partie. Un seuil de douleur changé ne vaut que pour la suite ; chaque élève qu'il concerne le lit dans son fil (seuil.js). */
+export const setCoachRules = cmd((w, a, now) => {
   if (!w.coach || !a.rules || typeof a.rules !== "object") return w;
   const cur = normRules(w.coach.rules);
   const r = { ...cur, ...a.rules, deload: { ...cur.deload, ...(a.rules.deload || {}) } };
   const next = normRules(r);
   if (JSON.stringify(next) === JSON.stringify(w.coach.rules)) return w;
-  return applyOpenRaises(storeSetCoach(w, { rules: next }));
+  return applyOpenRaises(newThresholds(w, storeSetCoach(w, { rules: next }), now));
 });
 
 /**
@@ -3233,7 +3237,7 @@ export const COMMANDS = Object.freeze({
   approveDecision, refuseDecision, undoDecision, cardDone, cardLater, assignProgram, propagateTemplate, updateProgram,
   markPaid, addPayment, setBilling, renewForfait, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,
   editPayment, removePayment, takePayment, billOver, billSession, offerSession, editNote, cardBack,
-  setCoachRules, setCoach, reportAlert, withdrawAlert, leaveCoach, rejoinCoach, broadcast, cancelNextProgram, startNextProgramNow,
+  setCoachRules, setCoach, reportAlert, withdrawAlert, leaveCoach, rejoinCoach, broadcast, cancelNextProgram, startNextProgramNow, backToProgram,
   moveSession, unmoveSession, setMax, removeSession, fixSession,
 });
 
