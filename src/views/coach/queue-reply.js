@@ -12,7 +12,7 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, fmtClock } from "../../lib/dates.js";
 import { FLAGS } from "../../config.js";
-import { resolveCard, sendMessage, shownName, studentAway, clientOf } from "../../engine/index.js";
+import { resolveCard, saysPregnant, sendMessage, shownName, studentAway, clientOf, todayOf, toldMother } from "../../engine/index.js";
 import { keptHere } from "./away.js";
 import { Button, IconButton, Badge, AiBadge, Notice, TextArea } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -236,10 +236,11 @@ export function undoSend(w, token, clientId, p) {
 
 /**
  * Le copilote peut-il écrire pour cette carte ? Jamais pour un paiement ou une alerte de sécurité, ni pour prendre des
- * nouvelles après un signe grave ou une douleur forte (`ref.care`) : le modèle du moteur, ou les mots du coach.
+ * nouvelles après un signe grave ou une douleur forte (`ref.care`), ni pour accueillir une grossesse (`ref.news`) : le modèle du moteur,
+ * ou les mots du coach.
  * @param {Card} card
  */
-export const aiForCard = card => card.type !== "activite" && card.type !== "securite" && !(card.ref && card.ref.care);
+export const aiForCard = card => card.type !== "activite" && card.type !== "securite" && !(card.ref && (card.ref.care || card.ref.news));
 
 /** Le modèle de cette carte prend-il des nouvelles de l'élève (signe grave signalé, ou écrit : `ref.care`) ? @param {Card|null|undefined} card */
 export const takesNews = card => !!card && !!card.ref && ((card.type === "securite" && card.ref.kind === "alerte") || !!card.ref.care);
@@ -270,9 +271,12 @@ export const sentToast = (w, card, actionId, first, p) => (studentAway(w, client
   ? keptHere(first, !!p.blobId)
   : p.blobId ? endDot(`Note vocale de ${fmtClock(p.sec || 0)} envoyée à ${first}`) : actionToast(card, actionId, first));
 
-/** Message qui parle de santé (la même lecture que chez l'élève), d'une inquiétude ou d'une attente (« j'attends ta réponse ») : lu en premier. @param {unknown} text */
-export function isWorry(text) {
-  if (healthRead(text)) return true;
+/**
+ * Message qui parle de santé (la même lecture que chez l'élève), d'une grossesse, d'une inquiétude ou d'une attente (« j'attends ta
+ * réponse ») : lu en premier. `who` : de sa fiche, pour lire une grossesse ; `mother` : son coach la sait enceinte. @param {unknown} text @param {{ sex?: string, today?: string, mother?: import("../../ai/health-read.js").Mother }} [who]
+ */
+export function isWorry(text, who) {
+  if (healthRead(text, who ? who.mother : false) || saysPregnant(text, who)) return true;
   const t = String(text || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   return /(?<!pas )\bmal\b|douleur|bless|genou|\bdos\b|epaule|cheville|peur|inquiet|angoiss|attend\w* (?:ta|votre) reponse|avant de commencer/.test(t);
 }
@@ -288,7 +292,8 @@ export function CardContext({ w, card, now }) {
   const ids = card.ref && Array.isArray(card.ref.messageIds) ? new Set(card.ref.messageIds) : null;
   const msgs = ids ? (w.messages || []).filter(m => ids.has(m.id)).sort((a, b) => a.at - b.at) : [];
   if (msgs.length) {
-    const pinned = msgs.filter(m => isWorry(m.text));
+    const c = clientOf(w, card.clientId), who = c ? { sex: c.sex, today: todayOf(c, now), mother: toldMother(c) } : undefined;
+    const pinned = msgs.filter(m => isWorry(m.text, who));
     const others = msgs.filter(m => !pinned.includes(m));
     const tail = others.slice(-3);
     const hidden = msgs.length - pinned.length - tail.length;

@@ -9,7 +9,8 @@
  * une gêne (douleur d'une zone, ça gonfle, ça saigne, « c'est grave ? ») une réponse calme : la noter (forme du jour,
  * « J'ai mal ») et ce qui doit alerter, jamais le 15 ; une peur (« j'ai peur de mal faire », « je ne veux pas te
  * décevoir ») un mot rassurant, jamais le 15 (EN-02), et jamais « c'est normal » si elle parle du cœur ou du souffle ;
- * une question pratique propose l'assistant, qui répond tout de suite.
+ * une question pratique propose l'assistant, qui répond tout de suite. Une grossesse, ou un accouchement récent (E5-05) : ce que
+ * l'app en fait déjà, et « Ce n'est pas ça » ; elle passe avant une peur (« enceinte, j'ai peur pour le bébé »).
  */
 import { html, useState, useEffect, useRef } from "../../lib/html.js";
 import * as E from "../../engine/index.js";
@@ -20,7 +21,7 @@ import { haptic } from "../../lib/haptics.js";
 import { cleanText, cap } from "../../lib/format.js";
 import { fmtClock, fmtDayRel, diffDays } from "../../lib/dates.js";
 import { normalize } from "../../ai/safety.js";
-import { healthRead } from "../../ai/health-read.js";
+import { healthRead, stopFor } from "../../ai/health-read.js";
 import { isCareZone } from "../../domain/zones.js";
 import { TextArea, IconButton, Button, Input, Notice, List, Row, Empty } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -29,6 +30,8 @@ import { useToast, useStopScreen } from "../../ui/screen.js";
 import { shrinkPhoto } from "./thread-voice.js";
 import { NB } from "./settings-words.js";
 import { HealthSaid, GENE_WATCH, GENE_WATCH_ANY } from "./health-said.js";
+import { saidElsewhere } from "./talk-words.js";
+import { SaidNotice } from "./weight-care.js";
 
 export { GENE_WATCH, GENE_WATCH_ANY };
 
@@ -117,19 +120,20 @@ const dayOnly = (date, today) => fmtDayRel(date, today).replace(/ dernier$/, "")
  * @param {{ clientId: string, coachName: string, today: string, sessions: RecentSession[], prefill?: string,
  *   onSent: (sent: { token: any, text: string, ref: SessionRef|null, undoable?: boolean }) => void,
  *   restore?: { text: string, ref: SessionRef|null, n: number }|null, delay?: string, onAsk?: ((text: string) => void)|null,
- *   unreached?: boolean }} p
+ *   unreached?: boolean, base: string }} p
  */
-export function Composer({ clientId, coachName, today, sessions, prefill = "", onSent, restore = null, delay = "", onAsk = null, unreached = false }) {
+export function Composer({ clientId, coachName, today, sessions, prefill = "", onSent, restore = null, delay = "", onAsk = null, unreached = false, base }) {
   const toast = useToast();
   const stop = useStopScreen();
   const [text, setText] = useState(() => cleanText(prefill, 4000));
   const [ref, setRef] = useState(/** @type {SessionRef|null} */ (null));
   /**
    * Repère après un message inquiet : « sante » (la conduite fixe de ce qu'il dit, puis « {coach} te répond … »), « gene »
-   * (la noter, ce qui doit t'alerter, sans le 15), ou « peur » (un mot rassurant, puis prévenir {coach}). `photo` :
+   * (la noter, ce qui doit t'alerter, sans le 15), « grossesse » (ce que l'app en fait), ou « peur » (un mot rassurant, puis prévenir
+   * {coach}). `photo` :
    * message parti avec une photo (sa légende) ; `text`, `id` : le message, auquel une alerte se rattache.
    */
-  const [care, setCare] = useState(/** @type {null|{ kind: 'sante'|'gene'|'peur', text: string, id: string, photo?: boolean, zone?: string|null }} */ (null));
+  const [care, setCare] = useState(/** @type {null|{ kind: 'sante'|'gene'|'grossesse'|'peur', text: string, id: string, photo?: boolean, zone?: string|null }} */ (null));
   const [attach, setAttach] = useState(false);
   const [photo, setPhoto] = useState(/** @type {{ file: File, url: string }|null} */ (null));
   const [caption, setCaption] = useState("");
@@ -180,7 +184,7 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
    * @returns {{ token: any, danger: boolean }|null}
    */
   const deliver = (label, send, written, photo = false) => {
-    const read = written ? healthRead(written) : null;
+    const mother = E.isMother(E.clientOf(store.get(), clientId)), read = written ? healthRead(written, mother) : null;
     const d = read && read.kind === "danger" ? read : null;
     const now = Date.now();
     const mid = newMsgId();
@@ -192,10 +196,11 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
     if (!token) return null;
     if (d) {
       haptic("warn");
-      if (dangerSeen !== written) stop(d.danger, live && !d.before ? "seance" : "repos");
+      if (dangerSeen !== written) stop(stopFor(d.danger, written, mother), live && !d.before ? "seance" : "repos");
       dangerSeen = "";
     }
-    const kind = worryFrom(read);
+    const worry = worryFrom(read), who = E.clientOf(store.get(), clientId);
+    const kind = (!worry || worry === "peur") && who && saidElsewhere(who) && E.saysPregnant(written, { sex: who.sex, today }) ? "grossesse" : worry;
     setCare(kind ? { kind, text: written, id: mid, photo, zone: read && read.kind === "gene" ? read.zone : null } : null);
     return { token, danger: !!d };
   };
@@ -331,6 +336,8 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
       ${showCare && care && care.kind === "sante" && me && html`<div class="sb-composer-note" role="status"><${HealthSaid} key=${care.id} me=${me}
         text=${care.text} link=${{ msgId: care.id, quoted: true }} onClose=${() => setCare(null)}
         more=${unreached ? `Démo${NB}: ce message reste sur ce téléphone, ${coachName} ne le reçoit pas. Préviens ${coachName} toi-même (SMS ou appel).` : `${coachName} te répond ${delay || E.REPLY_ASAP}.`} /></div>`}
+      ${showCare && care && care.kind === "grossesse" && me && saidElsewhere(me) && html`<div class="sb-composer-note" role="status"><${SaidNotice} me=${me} base=${base} coach=${coachName} onNo=${() => setCare(null)}
+        more=${unreached ? `Démo${NB}: ce message reste sur ce téléphone, ${coachName} ne le reçoit pas.` : `${coachName} te répond ${delay || E.REPLY_ASAP}.`} /></div>`}
       ${showCare && care && care.kind === "gene" && html`<div class="sb-composer-note" role="status"><${Notice} tone="info" icon="hand"
         action=${html`<button type="button" class="btn ghost sm" onClick=${() => setCare(null)}>Compris</button>`}>
         ${geneText(coachName, unreached, delay, !!care.photo, care.zone || null)}

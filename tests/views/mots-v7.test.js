@@ -118,9 +118,8 @@ test("double toucher : le second, au même endroit et moins de 600 ms après, ne
 test("un seul lecteur : aucun écran de l'élève ne s'arrête au signe grave (detectDanger seul oubliait la tête qui tourne)", () => {
   const dir = new URL("../../src/views/student/", import.meta.url);
   const direct = readdirSync(dir).filter(f => f.endsWith(".js") && /import \{[^}]*\b(?:detectDanger|detectDangerIn|readSigns)\b[^}]*\} from/.test(readFileSync(new URL(f, dir), "utf8")));
-  // Les deux écrans qui appellent l'IA gardent ce contrôle AVANT l'appel, en plus de la lecture commune. listen.js n'a aucun champ :
-  // il trie un texte déjà lu, après l'écran du 3114 (E5-07).
-  assert.deepEqual(direct.sort(), ["assistant.js", "dictation.js", "listen.js"]);
+  // Aucun, même devant l'IA : `healthRead` sait en plus si l'élève est enceinte (« je saigne depuis ce matin »), `detectDanger` non.
+  assert.deepEqual(direct, []);
   // Chaque écran qui a un champ libre passe par la lecture commune, directement ou par une de ses pièces.
   for (const f of ["thread-composer.js", "dictation.js", "assistant.js", "session-end.js", "session-sheets.js", "weekly.js", "health.js", "pains-field.js", "readiness.js", "reach-sheet.js", "today-parts.js", "past-day.js"]) {
     const src = readFileSync(new URL(f, dir), "utf8");

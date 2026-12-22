@@ -41,7 +41,7 @@ export { formSeen, swapSpares, coachSwap, coachDecision, coachEvent } from "./sh
 // Sa journée, telle que la fiche du coach la dit : forme donnée à moitié, plusieurs douleurs, vraie raison d'une séance adaptée.
 export { formOfDay, modeSaid, hiddenToday, nightSaid, energySaid } from "./coach-day.js";
 export { weightTrend, lastWeighIn, lowWeight, lossNotice, ackLoss } from "./weight.js";
-export { careOf, careForCoach, pregnancyCare, careHushed, saysPregnant, noteSaid, clearSaid, leadPlan } from "./care.js";
+export { careOf, careForCoach, pregnancyCare, isMother, toldMother, careHushed, saysPregnant, noteSaid, clearSaid, leadPlan } from "./care.js";
 export { stillTrue, pruneProposals } from "./proposals.js";
 export { coachCheckin, sharedMetrics } from "./checkin.js";
 export { nutritionFor, coachNutrition, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, careLine, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";

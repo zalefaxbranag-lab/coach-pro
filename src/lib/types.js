@@ -80,7 +80,7 @@
  *   sur les calories et les séances, jusqu'à la réponse au questionnaire ou « Ce n'est pas ça ». priv : dit dans un échange privé (le
  *   coach n'en sait rien) (engine/care.js).
  * @typedef {{ answers:Record<string,boolean>, date:string, flagged:boolean, coachAck?:number, coachPlan?:number, careAt?:number, unsure?:string[],
- *   said?:{ at:number, priv?:boolean },
+ *   said?:{ at:number, priv?:boolean, born?:boolean },
  *   cleared?:{ at:number, by:'eleve'|'coach', ids:string[], before?:{ at:number, by:'eleve'|'coach', ids:string[] } }, talked?:{ at:number, ids:string[] }, whereUnsure?:boolean,
  *   zones:{zone:string, since:string, note?:string}[] }} Health */
 /** Facturation. nextDue : prochaine échéance (mensuel ; forfait : paiement du forfait d'une invitation) ; dueDay : son
@@ -280,10 +280,11 @@
 /** Échange privé de l'élève avec l'assistant (jamais visible par le coach, sauf « Transmettre »). pain : l'élève a parlé
  * d'une douleur (zone reconnue, sinon null) et peut la noter dans sa forme du jour ; alert : signe d'alerte reconnu (voir
  * `ALERT_KINDS` du moteur) ; alertAt : quand l'alerte a été transmise au coach (`reportAlert`), une seule fois ;
- * other : signe grave chez quelqu'un d'autre, à confirmer (« C'est de toi que tu parles ? »), otherNo : « Non ».
+ * other : signe grave chez quelqu'un d'autre, à confirmer (« C'est de toi que tu parles ? »), otherNo : « Non » ;
+ * health : la réponse propose d'ouvrir Moi › Santé (grossesse, accouchement récent).
  * @typedef {{ id:string, at:number, q:string, a?:string, label?:string, ai?:boolean, toCoach?:boolean,
  *   sentAt?:number, pain?:{zone:string|null}, alert?:Alert["kind"],
- *   alertAt?:number, other?:Alert["kind"], otherNo?:boolean }} AssistantTurn */
+ *   alertAt?:number, other?:Alert["kind"], otherNo?:boolean, health?:true }} AssistantTurn */
 
 /** Forme d'une semaine dite surtout à moitié (nuit ou énergie, pas les deux) : moyennes de 1 à 3 et jours notés ; `readinessAvg`
  * n'y est alors pas. @typedef {{ sleep?:number, sleepDays?:number, energy?:number, energyDays?:number }} FormHalf */

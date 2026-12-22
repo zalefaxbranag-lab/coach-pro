@@ -2,7 +2,7 @@
 /**
  * Assistant privé de l'élève : questions pratiques sur le plan, réponses de l'IA étiquetées, transmission au coach
  * en un geste. Historique privé (`w.assistant[clientId]`) : le coach ne voit rien, sauf ce qui lui est transmis.
- * Sécurité : `detectDanger` avant tout appel (écran d'arrêt, aucun appel). Un mot d'alerte (tête qui tourne, souffle, cœur),
+ * Sécurité : `healthRead` avant tout appel (écran d'arrêt, aucun appel). Un mot d'alerte (tête qui tourne, souffle, cœur),
  * la crainte d'un signe ou un signe chez quelqu'un d'autre : la conduite fixe, la même que dans le fil et la dictée, sans IA
  * (`care`, ELV-02). Repli honnête si l'IA ne répond pas (« réponse automatique »). Solo : « Ton assistant », pas de transmission.
  */
@@ -16,8 +16,7 @@ import { cleanText } from "../../lib/format.js";
 import { calendarKey, fmtTime } from "../../lib/dates.js";
 import { callAI, aiAvailable } from "../../ai/relay.js";
 import { localAnswer } from "../../ai/fallback.js";
-import { detectDanger } from "../../ai/safety.js";
-import { signOf } from "../../ai/health-read.js";
+import { healthRead, signOf, stopFor } from "../../ai/health-read.js";
 import { TopBar, PageHead, AiBadge, Badge, Button, IconButton, TextArea, Notice, Chip, Chips, Skeleton, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
@@ -118,7 +117,7 @@ export function AssistantView({ base, mode = "demo" }) {
    * champ, une porte ouverte prend leur place (E5-07). @param {any} kind @param {string} q @param {() => void} [after] */
   const halt = (kind, q, after) => {
     if (kind === "idees_noires") { heardDark(me.id); setText(""); setBlocked(null); setListen(true); }
-    stop(kind, "repos", askWho({ me, kind, text: q, coach: coach ? coachName : null, reach: !!coach && !coachUnreached(store.get()),
+    stop(stopFor(kind, q, E.isMother(me)), "repos", askWho({ me, kind, text: q, coach: coach ? coachName : null, reach: !!coach && !coachUnreached(store.get()),
       after: () => { if (after) after(); nav.go(base, { replace: true }); } }));
   };
   /**
@@ -128,8 +127,8 @@ export function AssistantView({ base, mode = "demo" }) {
   const ask = async (raw, again) => {
     const q = cleanText(raw, MAX_Q);
     if (!q || pending) return;
-    const d = detectDanger(q);
-    if (d) { setText(q); setBlocked(q); halt(d.kind, q, () => { setText(""); setBlocked(null); }); return; }
+    const d = healthRead(q, E.isMother(me));
+    if (d && d.kind === "danger") { setText(q); setBlocked(q); halt(d.danger, q, () => { setText(""); setBlocked(null); }); return; }
     setBlocked(null);
     const t0 = Date.now();
     const id = again ? again.id : uid("as");
@@ -230,7 +229,7 @@ export function AssistantView({ base, mode = "demo" }) {
     haptic(mine ? "warn" : "tick");
     if (!mine) { store.update("Réponse à l'assistant", x => setAssistant(x, me.id, turn.id, { otherNo: true }), { undoable: false }); return; }
     store.update("Alerte signalée", x => alertWorld(x, me.id, { ...turn, alert: turn.other }, t), { undoable: false });
-    stop(/** @type {any} */ (turn.other), "repos");
+    stop(stopFor(/** @type {any} */ (turn.other), turn.q, E.isMother(me)), "repos");
   };
   /** « Noter une douleur » : la forme du jour, question douleur ouverte. @param {AssistantTurn} turn */
   const notePain = turn => {
@@ -297,7 +296,7 @@ export function AssistantView({ base, mode = "demo" }) {
             showDay=${i === 0 || calendarKey(turns[i - 1].at, tz) !== calendarKey(t.at, tz)}
             pending=${!!pending && pending.id === t.id} onCancel=${() => pending && pending.ac.abort()}
             onForward=${forward} onRetry=${() => ask(t.q, t)} onOpenThread=${() => nav.go(`${base}/fil`)} busy=${!!pending}
-            onPain=${notePain} onAlert=${alertCoach} onWho=${sayWho} unreached=${unreachedHere}
+            onPain=${notePain} onHealth=${() => nav.go(`${base}/sante`)} onAlert=${alertCoach} onWho=${sayWho} unreached=${unreachedHere}
             onReach=${unreachedHere ? (/** @type {AssistantTurn} */ turn) => reachAlert(signOf(String(/** @type {any} */ (turn).alert || ""), turn.q)) : null} />`)}
         </div>
       </div>
@@ -308,7 +307,7 @@ export function AssistantView({ base, mode = "demo" }) {
         ${listen && html`<div class="sb-composer-note"><${ListenCard} me=${me} w=${w} now=${now} /></div>`}
         ${blocked && blocked === cleanText(text, MAX_Q) && html`<div class="sb-composer-note"><${Notice} tone="warn" icon="shield-alert"
           action=${coach ? (unreachedHere
-            ? html`<${Button} kind="secondary" icon="send" onClick=${() => { const d = detectDanger(blocked); reachAlert(d ? signOf(d.kind, blocked) : "autre"); }}>${`Prévenir ${coachName} (SMS, WhatsApp)`}<//>`
+            ? html`<${Button} kind="secondary" icon="send" onClick=${() => { const d = healthRead(blocked); reachAlert(d && d.kind === "danger" ? signOf(d.danger, blocked) : "autre"); }}>${`Prévenir ${coachName} (SMS, WhatsApp)`}<//>`
             : html`<${Button} kind="secondary" icon="message-circle" onClick=${() => writeCoach(blocked, true)}>Écrire à ${coachName}<//>`) : null}>
           ${coach ? `L'assistant ne peut pas répondre à ça. Écris directement à ${coachName}.` : "L'assistant ne peut pas répondre à ça. Parles-en à un professionnel de santé."}
         <//></div>`}
@@ -331,17 +330,17 @@ export function AssistantView({ base, mode = "demo" }) {
  * le coach d'un malaise : le jour même seulement), la transmission au coach.
  * @param {{ t: AssistantTurn, tz: string, todayCal: string, coachName: string, showDay: boolean, pending: boolean,
  *   busy: boolean, onCancel: () => void, onForward: (t: AssistantTurn) => void, onRetry: () => void, onOpenThread: () => void,
- *   onPain: (t: AssistantTurn) => void, onAlert: ((t: AssistantTurn) => void)|null, onWho: (t: AssistantTurn, mine: boolean) => void, unreached?: boolean,
+ *   onPain: (t: AssistantTurn) => void, onHealth: () => void, onAlert: ((t: AssistantTurn) => void)|null, onWho: (t: AssistantTurn, mine: boolean) => void, unreached?: boolean,
  *   onReach?: ((t: AssistantTurn) => void)|null }} p
  *   unreached : téléphone d'un élève invité, d'où rien ne part (EQ-15) : « gardé sur ce téléphone », jamais « transmis ».
  */
-function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, onForward, onRetry, onOpenThread, onPain, onAlert, onWho, unreached = false, onReach = null }) {
+function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, onForward, onRetry, onOpenThread, onPain, onHealth, onAlert, onWho, unreached = false, onReach = null }) {
   const day = calendarKey(t.at, tz);
   const x = /** @type {AssistantTurn & { pain?: { zone: string|null }, alert?: string, alertAt?: number }} */ (t);
   const isToday = day === todayCal;
   const alertAt = typeof x.alertAt === "number" ? x.alertAt : 0;
   const canAlert = !!onAlert && typeof x.alert === "string" && !alertAt && isToday;
-  const canPain = !!x.pain && isToday;
+  const canPain = !!x.pain && isToday, canHealth = !!x.health && isToday;
   const askWho = typeof t.other === "string" && !t.otherNo && !alertAt && isToday;
   return html`<div class="sb-turn">
     ${showDay && html`<div class="sb-day" role="separator"><span>${dayLabel(day, todayCal)}</span></div>`}
@@ -363,9 +362,10 @@ function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, on
               ${t.ai ? html`<${AiBadge} />` : html`<${Badge} icon="bot">${cap1(t.label || "réponse automatique")}<//>`}
             </div>
             <div class="sb-answer-t pre">${frSpace(t.a)}</div>
-            ${(canAlert || canPain) && html`<div class="sb-answer-acts mt12">
+            ${(canAlert || canPain || canHealth) && html`<div class="sb-answer-acts mt12">
               ${canAlert && html`<${Button} kind="danger-soft" icon="shield-alert" onClick=${() => onAlert && onAlert(t)}>${coachName ? `Prévenir ${coachName}` : "Noter ce malaise"}<//>`}
               ${canPain && html`<${Button} kind="secondary" icon="hand" onClick=${() => onPain(t)}>Noter une douleur<//>`}
+              ${canHealth && html`<${Button} kind="secondary" icon="heart" onClick=${onHealth}>Mettre à jour ma santé<//>`}
             </div>`}
             ${askWho && html`<div class="mt12 stack" role="group" aria-label="De qui parles-tu ?" style="--gap:8px"><p class="strong">C'est de toi que tu parles${NB}?</p>
               <div class="hstack wrap" style="--gap:8px"><${Button} kind="secondary" onClick=${() => onWho(t, true)}>${coachName && !unreached ? `Oui, préviens ${coachName}` : "Oui, c'est moi"}<//>

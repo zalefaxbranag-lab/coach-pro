@@ -11269,6 +11269,94 @@ J("S16", "solo", "Espace d'essai né de la démo : « Essai · données fictives
   });
 });
 
+J("E114", "élève", "Enceinte (« je suis encinte » dans le fil) : l'app en tient compte ; le lendemain « je saigne depuis ce matin » suffit : « Appelle ta maternité maintenant » ; assistant, dictée et « J'ai mal » au ventre aussi ; Léa ne lit ni « Bonne question » ni « tu as manqué ta séance » (E5-05)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const maternity = async (/** @type {string} */ from) => {
+    const stop = await stopShown(t, /^Appelle ta maternité maintenant$/), all = await textOf(stop);
+    ok(/Pas de numéro, ou pas de réponse : appelle le 15/.test(await plain(textOf(stop))), `${from} : le 15 en secours n'est pas dit : ${all.slice(0, 300)}`);
+    ok(JSON.stringify(await stop.locator("a.call").evaluateAll((/** @type {any[]} */ l) => l.map(a => a.getAttribute("href")))) === '["tel:15","tel:112","sms:114"]', `${from} : les numéros ont changé`);
+    return stop;
+  };
+  const write = async (/** @type {string} */ words) => { await t.go("#/eleve/fil"); await t.fill(/^Message à Léa/, words); await t.tap(/^Envoyer à Léa$/); };
+  await t.step("dans le fil, avec des fautes : l'app a compris, le dit, et ça se corrige d'un toucher", async () => {
+    await write("coucou Léa, je suis encinte de 3 mois !! je suis trop contente");
+    const card = t.page.locator(".sb-composer-note");
+    await card.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("rien après « je suis encinte »"); });
+    const all = await plain(textOf(card));
+    ok(/Une grossesse, ou un accouchement récent \?/.test(all) && /séances restent douces/.test(all) && /Mettre à jour ma santé/.test(all) && /Ce n'est pas ça/.test(all), `carte : ${all}`);
+    await onScreen(card, "la carte de la grossesse", .9);
+    await t.shot("grossesse-dite");
+  });
+  await t.step("le lendemain, « je saigne depuis ce matin », sans redire « enceinte » : la maternité d'abord, et Léa est prévenue", async () => {
+    await later(t, "2026-12-22T09:30:00+01:00");
+    await write("je saigne depuis ce matin");
+    const stop = await maternity("fil");
+    await t.shot("maternite");
+    await closeStop(t, stop, /^J'ai compris$/);
+    ok(JSON.stringify(await alertsOfJulie(t, "2026-12-22")) === '["autre"]', `alertes : ${JSON.stringify(await alertsOfJulie(t, "2026-12-22"))}`);
+    await t.go("#/eleve");
+    await t.see(/Pas de séance aujourd'hui/);
+    await t.see(/Appelle ta maternité aujourd'hui, même si ça passe/);
+    await t.notSee(/^Commencer/, "la séance est encore proposée");
+  });
+  await t.step("dictée : « bb bouge moins » : la même chose ; assistant : « j'ai mal au ventre » se montre le jour même", async () => {
+    await dictate(t, "bien dormi mais bb bouge moins depuis hier");
+    const stop = await maternity("dictée");
+    await closeStop(t, stop, /^(Non|Pas maintenant)$/);
+    await t.go("#/eleve/assistant");
+    await t.fill(/question|Écris/i, "j'ai mal au ventre");
+    await t.tap(/^(Envoyer|Demander)/);
+    await t.see(/ça se montre le jour même/, { timeout: 12000 });
+    await t.see(/appelle ta maternité, ou ta sage-femme/);
+  });
+  await t.step("chez Léa : l'alerte d'abord ; la réponse prête ne parle ni de séance manquée, ni de « bonne question »", async () => {
+    await t.toCoach();
+    const first = await textOf(t.page.locator(".ca-qwrap").first());
+    ok(/Julie/.test(first), `première carte : ${first.slice(0, 200)}`);
+    const said = await readyReply(t, /Julie/, /^(Écrire|Répondre)$/);
+    ok(/comment tu te sens|Comment ça va/i.test(said) && /ta maternité/.test(said) && !NO_CHEER.test(said) && !/manqué|pas vu passer|un médecin/i.test(said), `réponse prête : ${said}`);
+    await t.see(/Son app lui a dit d'appeler sa maternité, ou le 15/);
+    await t.shot("lea");
+  });
+});
+
+J("E115", "élève", "« Je pleure tous les soirs, plus goût à rien » : ni « rien à noter », ni « bonne question », le 3114 d'un toucher, dans le fil comme avec l'assistant ; Léa prend de ses nouvelles", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  await t.step("assistant : une réponse douce, sans l'IA ; le dire à Léa reste son choix", async () => {
+    await t.go("#/eleve/assistant");
+    await t.fill(/question|Écris/i, "je pleure tous les soirs en ce moment");
+    await t.tap(/^(Envoyer|Demander)/);
+    await t.see(/ça ne se règle pas en serrant les dents/, { timeout: 12000 });
+    await t.see(/le 3114 répond jour et nuit/);
+    await t.notSee(NO_CHEER, "l'assistant félicite ou dit « Rien à noter »");
+    ok((await alertsOfJulie(t)).length === 0, "une alerte est partie sans son accord");
+  });
+  await t.step("dans le fil : la carte, le 3114 d'un toucher, « Compris »", async () => {
+    await t.go("#/eleve/fil");
+    await t.fill(/^Message à Léa/, "Je pleure tous les soirs, j'ai plus goût à rien");
+    await t.tap(/^Envoyer à Léa$/);
+    const card = t.page.locator(".sb-composer-note");
+    await card.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte après ces mots"); });
+    ok(/Tu n'as pas à porter ça sans aide/.test(await textOf(card)), `carte : ${await textOf(card)}`);
+    ok((await card.locator('a[href="tel:3114"]').count()) === 1, "« Appeler le 3114 » absent");
+    await onScreen(card.locator('a[href="tel:3114"]'), "« Appeler le 3114 »");
+    await onScreen(card.getByRole("button", { name: nb(/^Compris$/) }), "« Compris »");
+    await t.shot("pas-sans-aide");
+    await t.tap(/^Compris$/, card);
+    await card.waitFor({ state: "detached", timeout: 4000 }).catch(() => { throw new Check("« Compris » ne ferme pas la carte"); });
+  });
+  await t.step("chez Léa : à lire d'abord, et la réponse prête prend de ses nouvelles", async () => {
+    await t.toCoach();
+    const said = await readyReply(t, /Julie.*(pleure|goût à rien)/i, /^(Écrire|Répondre)$/);
+    ok(/3114/.test(said) && /t'appeler/.test(said) && !NO_CHEER.test(said), `réponse prête : ${said}`);
+    await t.shot("lea-prend-des-nouvelles");
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

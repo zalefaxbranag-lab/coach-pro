@@ -35,10 +35,10 @@ export function alertsLine(c, alerts, days, today) {
 /**
  * Ce qui passe avant le reste dans ce bilan : des idées noires écrites, le dernier signe grave signalé, sinon un signe dit dans ses
  * réponses, sinon la plus forte des douleurs fortes, sinon quelqu'un de son entourage qui va mal ; null : rien.
- * @param {{ alerts?:WeekAlert[], metrics?:any, answers?:any }|null|undefined} chk @returns {CheckinCare|null}
+ * @param {{ alerts?:WeekAlert[], metrics?:any, answers?:any }|null|undefined} chk @param {import("../ai/health-read.js").Mother} [mother] son coach la sait enceinte (`toldMother`) @returns {CheckinCare|null}
  */
-export function checkinCare(chk) {
-  const alerts = (chk && chk.alerts) || [], a = (chk && chk.answers) || {}, said = newsFirst([a.win, a.hard]);
+export function checkinCare(chk, mother) {
+  const alerts = (chk && chk.alerts) || [], a = (chk && chk.answers) || {}, said = newsFirst([a.win, a.hard], mother);
   if (alerts.length && !(said && saidDark(said))) return { kind: "alerte", alert: alerts[alerts.length - 1] };
   if (said && saidAlarm(said)) return { kind: "dit", said };
   const pains = (chk && chk.metrics && Array.isArray(chk.metrics.pains) ? chk.metrics.pains : []).filter((/** @type {any} */ p) => p && isSeverePain(p.score, p.note));

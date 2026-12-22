@@ -13,7 +13,7 @@ import { EXERCISES, exerciseByName, getExercise, isFeasible, feasibleAlternative
 import { noHarder } from "../domain/effort.js";
 import { parseMeal } from "../domain/nutrition.js";
 import { ZONE_IDS } from "../domain/zones.js";
-import { saysPregnant } from "../engine/care.js";
+import { asksPregnancy, pregnancyRead } from "./pregnancy-read.js";
 import { deNom, formWords } from "../engine/words.js";
 import { num, plural, joinFr, cap, clean, signed } from "../lib/format.js";
 
@@ -937,11 +937,14 @@ export function sampleImport(now = Date.now()) {
  *   alternatives : ids d'exercice prévus par le coach (comme `PlanItem.alternatives`)
  * @typedef {{ coachFirstName?:string, firstName?:string, level?:string, goal?:string, planToday?:string, recent?:string[],
  *   plan?:{ kind?:string, name?:string, items?:AnswerPlanItem[] }|null, program?:AnswerPlanItem[], missed?:'decaler'|'sauter'|'rattraper_weekend',
- *   schedule?:'fixe'|'souple', equipment?:string[], avoid?:string[], ban?:string[], coachUnreached?:boolean }} AnswerCtx
+ *   schedule?:'fixe'|'souple', equipment?:string[], avoid?:string[], ban?:string[], coachUnreached?:boolean, sex?:string, today?:string,
+ *   born?:'attend'|'vu' }} AnswerCtx
  *   program : les exercices de tout son programme (la séance du jour ne les a pas tous) : « le squat » est d'abord le sien ;
  *   avoid : zones à épargner aujourd'hui (douleurs, zones à ménager) : aucun remplacement proposé n'en sollicite une ;
  *   ban : exercices que ses séances écartent en ce moment (grossesse, séance douce, ELV-06) : jamais proposés ;
- *   coachUnreached : téléphone d'un élève invité, d'où rien ne part (EQ-15) : jamais « {coach} est au courant ».
+ *   coachUnreached : téléphone d'un élève invité, d'où rien ne part (EQ-15) : jamais « {coach} est au courant » ;
+ *   sex, today : de sa fiche, pour lire une grossesse (« on attend un bébé », « accouché en novembre ») ; born : ce que ses séances en
+ *   font déjà (« attend » : douces tant que « J'en ai parlé » manque ; « vu » : adaptées).
  */
 
 /** Réponse automatique. `known` : vraie réponse (pas une excuse) ; `generic` : excuse, la question n'est pas comprise ;
@@ -950,7 +953,12 @@ export function sampleImport(now = Date.now()) {
  * `care` : conduite de santé (mot d'alerte, crainte d'un signe, signe chez quelqu'un d'autre) : ce texte fixe est LA réponse,
  * l'IA n'est pas appelée (aucun texte de santé écrit par l'IA ; elle ne connaît ni la grossesse, ni la douleur, ni l'avis attendu, jamais envoyés) ; `other` : « c'est de toi que tu parles ? », avec le signe.
  * @typedef {{ reply:string, toCoach:boolean, label:'réponse automatique', known?:true, generic?:true, care?:true, other?:DangerKind,
- *   pain?:{ zone:string|null }, alert?:'malaise', danger?:true, kind?:DangerKind }} LocalAnswer
+ *   pain?:{ zone:string|null }, alert?:'malaise', health?:true, danger?:true, kind?:DangerKind }} LocalAnswer
+ */
+
+/**
+ * Une réponse toute prête. `health` : proposer d'ouvrir Moi › Santé (grossesse, accouchement récent).
+ * @typedef {{ reply:string, toCoach:boolean, pain?:{ zone:string|null }, care?:boolean, health?:boolean }} Topic
  */
 
 /** La lecture santé (`healthRead`) et ses textes fixes vivent dans src/ai/health-read.js, partagés avec les écrans et le moteur. */
@@ -1133,7 +1141,7 @@ export function localAnswer(text, ctx = {}) {
   const q = typeof text === "string" ? text.slice(0, 1500) : "";
   const c = isObj(ctx) ? ctx : {};
   // La même lecture que le fil (`healthRead`) : signe grave, malaise, gêne, peur.
-  const read = healthRead(q);
+  const read = healthRead(q, !!c.born);
   const coach = clean(c.coachFirstName, 40);
   if (read && read.kind === "danger") return { reply: "", toCoach: !!coach, label, danger: true, kind: read.danger };
   const n = normMap(q).n.replace(/\s+/g, " ");
@@ -1142,13 +1150,14 @@ export function localAnswer(text, ctx = {}) {
   const care = read && read.kind !== "gene" && read.kind !== "peur" ? careSaid(read) : null;
   if (read && care) {
     const tell = !coach ? "" : read.kind === "alerte" ? (care.tell && !read.past ? ` Quand ça va mieux, préviens ${coach}.` : ` Dis-le aussi à ${coach}.`)
-      : read.kind === "si" ? ` Si ça t'inquiète, parles-en à ${coach}.` : "";
+      : read.kind === "si" ? ` Si ça t'inquiète, parles-en à ${coach}.` : read.kind === "larmes" ? ` Tu peux aussi le dire à ${coach}, si tu en as envie.` : "";
     return { reply: `${care.text}${tell}`, toCoach: !!coach, label, known: true, care: true, ...(care.tell ? { alert: /** @type {const} */ ("malaise") } : {}),
       ...(read.kind === "proche" ? { other: read.danger } : {}) };
   }
   try {
-    const known = saysPregnant(q) ? pregnantAnswer(coach) : topicAnswer(n, c, coach);
-    if (known) return { reply: known.reply, toCoach: known.toCoach, label, known: true, ...(known.pain ? { pain: known.pain } : {}), ...(known.care ? { care: true } : {}) };
+    const born = pregnancyRead(q, { sex: c.sex, today: c.today });
+    const known = born || asksPregnancy(q) ? pregnantAnswer(coach, born, c.born === "vu", painIn(n)) : topicAnswer(n, c, coach);
+    if (known) return { reply: known.reply, toCoach: known.toCoach, label, known: true, ...(known.pain ? { pain: known.pain } : {}), ...(known.care ? { care: true } : {}), ...(known.health ? { health: true } : {}) };
   } catch { /* réponse générale ci-dessous */ }
   if (!coach) return { reply: "Je n'ai pas de réponse toute prête à cette question sans l'IA. Réessaie un peu plus tard.", toCoach: false, label, generic: true };
   if (c.coachUnreached === true) return { reply: `Je n'ai pas de réponse toute prête à cette question sans l'IA. Pose-la directement à ${coach} (SMS ou appel)${NB}: rien ne part de ce téléphone (démo).`, toCoach: false, label, generic: true };
@@ -1157,18 +1166,24 @@ export function localAnswer(text, ctx = {}) {
 
 /**
  * Grossesse ou accouchement récent (VE-07) : un conseil fixe et prudent, à qui en parler, et où le dire pour que l'app en
- * tienne compte. Rien sur ce qu'il faudrait manger ou faire. @param {string} coach prénom du coach ('' en solo)
- * @returns {{ reply:string, toCoach:boolean, pain?:{ zone:string|null }, care?:boolean }}
+ * tienne compte. Rien sur ce qu'il faudrait manger ou faire, et jamais l'IA (`care`) : elle n'en sait pas plus qu'une sage-femme.
+ * `born` : l'élève l'a dit de sa propre grossesse, ou de son accouchement ; null, une question générale : rien n'est retenu.
+ * `seen` : un professionnel de santé l'a déjà vue (« J'en ai parlé »), ses séances ne sont plus seulement douces.
+ * @param {string} coach prénom du coach ('' en solo) @param {'grossesse'|'naissance'|null} born @param {boolean} [seen] @returns {Topic}
  */
-const pregnantAnswer = coach => ({
-  reply: `Enceinte, ou après un accouchement, demande d'abord à ta sage-femme ou à ton médecin ce que tu peux faire. Note-le aussi dans Moi › Santé : l'app en tient compte, et ne te propose pas de manger moins.${coach ? ` Dis-le à ${coach} si tu veux, pour adapter tes séances.` : ""}`,
-  toCoach: !!coach,
-});
+const pregnantAnswer = (coach, born, seen = false, pain = null) => {
+  const who = born === "grossesse" ? "Enceinte, demande" : born === "naissance" ? "Après un accouchement, demande" : "Pendant une grossesse, ou après un accouchement, demande";
+  const what = !born ? `Si c'est ton cas, note-le dans Moi${NB}› Santé${NB}: l'app en tient compte.`
+    : seen ? `L'app en tient déjà compte${NB}: tes séances sont adaptées, et elle ne te propose pas de manger moins.`
+    : `D'ici là, tes séances restent douces, et l'app ne te propose pas de manger moins. Mets aussi à jour Moi${NB}› Santé.`;
+  return { reply: `${who} d'abord à ta sage-femme ou à ton médecin ce que tu peux faire${pain ? ", et parle-lui de cette douleur" : ""}. ${pain ? "Note-la aussi ici, pour ménager la zone. " : ""}${what}${coach ? ` Dis-le à ${coach} si tu veux, pour adapter tes séances.` : ""}`,
+    toCoach: !!coach, care: true, health: true, ...(pain ? { pain } : {}) };
+};
 
 /**
  * Réponse à une question pratique reconnue, ou null.
  * @param {string} n texte normalisé @param {Record<string, any>} c ctx @param {string} coach prénom du coach ('' en solo)
- * @returns {{ reply:string, toCoach:boolean, pain?:{ zone:string|null }, care?:boolean }|null}
+ * @returns {Topic|null}
  */
 function topicAnswer(n, c, coach) {
   const plan = isObj(c.plan) ? c.plan : null;

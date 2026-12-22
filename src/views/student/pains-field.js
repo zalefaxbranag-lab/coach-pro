@@ -88,12 +88,12 @@ export const savedRows = (rows, pain) => saidOf(rows, pain).filter(r => r.score 
 /**
  * Un signe grave écrit dans un mot nouveau (« j'ai perdu connaissance hier soir »), même sans zone ni intensité : il passe avant
  * tout ce qui manque, et part comme une alerte, pas comme une douleur (P1-1, ELV-02). null sinon.
- * @param {readonly PainRow[]} rows @param {boolean|null} pain
+ * @param {readonly PainRow[]} rows @param {boolean|null} pain @param {import("../../ai/health-read.js").Mother} [mother] enceinte, ou après un accouchement (`E.isMother`)
  * @returns {{ zone: string|null, score: number|null, note: string, kind: import("../../ai/safety.js").DangerKind, before: boolean }|null}
  */
-export function graveOf(rows, pain) {
+export function graveOf(rows, pain, mother) {
   for (const r of pain ? rows : []) {
-    const note = r.note.trim(), read = r.from !== "avant" && note && note !== r.told ? noteRead(r.zone, note) : null;
+    const note = r.note.trim(), read = r.from !== "avant" && note && note !== r.told ? noteRead(r.zone, note, mother) : null;
     if (read && read.kind === "danger") return { zone: r.zone, score: r.score, note, kind: read.danger, before: !!read.before };
   }
   return null;
@@ -122,7 +122,7 @@ export function AskRow({ row, onChange }) {
  * grave, comme pour « Poitrine ». @param {{ me: Client, row: PainRow, grave: any }} p
  */
 function NoteSaid({ me, row, grave }) {
-  const note = row.note.trim(), read = noteRead(row.zone, note);
+  const note = row.note.trim(), read = noteRead(row.zone, note, E.isMother(me));
   if (!read) return null;
   if (read.kind === "danger") return note !== row.told ? grave : null;
   return html`<div class="sa-said" role="status"><${HealthSaid} key=${read.kind} me=${me} text=${note} read=${read} /></div>`;

@@ -8,6 +8,7 @@
  *   élève invité (rien n'en part) : SMS et WhatsApp, message déjà écrit, comme dans l'assistant.
  * - Quelqu'un d'autre : « C'est de toi que tu parles ? » ; « Oui » suit le chemin d'un signe grave (alerte, écran d'arrêt).
  * - Signe grave : l'écran d'arrêt l'a dit ; la carte reste après lui.
+ * - Des larmes, plus de forces, enceinte ou après une naissance : à qui le dire, et « Appeler le 3114 ».
  * - Gêne d'une zone : où la noter et ce qui doit alerter, jamais le 15 (seulement si l'écran donne `onPain`).
  * « Alerte envoyée » se lit dans le monde, jamais dans l'écran : annulée ou retirée, la carte ne le dit plus.
  */
@@ -17,7 +18,8 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { cleanText } from "../../lib/format.js";
 import * as E from "../../engine/index.js";
-import { healthRead, noteRead, careSaid, worstOf, worstRead, mustCare, signOf } from "../../ai/health-read.js";
+import { healthRead, noteRead, careSaid, worstOf, worstRead, mustCare, signOf, stopFor } from "../../ai/health-read.js";
+import { STOP_SCREEN } from "../../ai/safety.js";
 import { isCareZone } from "../../domain/zones.js";
 import { LS_PREFIX } from "../../config.js";
 import { hash } from "../../lib/rng.js";
@@ -47,9 +49,9 @@ export const GENE_WATCH_ANY = `Ce qui doit t'alerter${NB}: la douleur augmente o
  * @returns {Said|null}
  */
 export function sessionSaid(w, clientId, log) {
-  const words = log ? E.sessionWords(w, clientId, log) : [];
+  const words = log ? E.sessionWords(w, clientId, log) : [], mother = E.isMother(E.clientOf(w, clientId));
   const day = log ? Object.values(E.daysOf(w, clientId)).find(d => !!d && Array.isArray(d.sessions) && d.sessions.some(l => l && l.id === log.id)) : null;
-  const hit = worstOf([...words.map(x => x.text), ...E.painWords(day).filter(x => mustCare(noteRead(x.zone, x.text)))]);
+  const hit = worstOf([...words.map(x => x.text), ...E.painWords(day).filter(x => mustCare(noteRead(x.zone, x.text, mother)))], mother);
   if (!log || !hit) return null;
   const msg = words.find(x => x.msgId && x.text === hit.text);
   return { ...hit, link: { logId: log.id, ...(msg ? { msgId: msg.msgId, quoted: true } : {}) } };
@@ -83,7 +85,7 @@ export function HealthSaid({ me, text, read, link, past = false, more = "", once
   const toast = useToast();
   const stop = useStopScreen();
   const [off, setOff] = useState(false);
-  const said = read === undefined ? healthRead(text) : read;
+  const said = read === undefined ? healthRead(text, E.isMother(me)) : read;
   const r = past && said && said.kind === "alerte" ? { ...said, past: /** @type {const} */ (true) } : said;
   if (!r || off) return null;
   const coach = w.coach ? w.coach.firstName : null;
@@ -122,12 +124,13 @@ export function HealthSaid({ me, text, read, link, past = false, more = "", once
   const itsMe = () => {
     if (!ask || !ask.me || r.kind !== "proche") return;
     ask.me.onYes();
-    stop(/** @type {any} */ (r.danger), "repos");
+    stop(stopFor(r.danger, text, E.isMother(me)), "repos");
     if (onAnswer) onAnswer(true);
   };
-  return html`<${Notice} tone=${c.tone} icon=${c.tone === "danger" ? "shield-alert" : r.kind === "proche" ? "circle-help" : "info"} title=${c.title}
+  return html`<${Notice} tone=${c.tone} icon=${c.tone === "danger" ? "shield-alert" : r.kind === "proche" ? "circle-help" : c.listen ? "heart" : "info"} title=${c.title}
     action=${html`<div class="stack sh-said-acts" style="--gap:8px" onClickCapture=${stopEcho}>${reach}<div class="hstack wrap" style="--gap:8px">
       ${c.call && html`<a class="btn secondary" href="tel:15"><${Icon} name="phone" />Appeler le 15</a>`}
+      ${c.listen && html`<a class="btn secondary" href=${STOP_SCREEN.prevention.href}><${Icon} name="phone" />Appeler le ${STOP_SCREEN.prevention.number}</a>`}
       ${c.tell && !told && html`<${Button} kind="danger-soft" icon="shield-alert" onClick=${tell}>${coach ? `Prévenir ${coach}` : "Noter ce malaise"}<//>`}
       ${ask && ask.me && html`<${Button} kind="secondary" onClick=${itsMe}>${ask.me.yes}<//><${Button} kind="ghost" onClick=${close}>${ask.me.no}<//>`}
       ${onClose && r.kind !== "proche" && html`<${Button} kind="ghost" onClick=${close}>Compris<//>`}
@@ -146,12 +149,12 @@ export function useFieldSaid(me) {
   const stop = useStopScreen();
   const [text, setText] = useState("");
   const check = (/** @type {string} */ t) => {
-    const r = me ? healthRead(t) : null;
+    const mother = E.isMother(me), r = me ? healthRead(t, mother) : null;
     setText(mustCare(r) ? t : "");
     if (!me || !r || r.kind !== "danger") return;
     const w = store.get();
     if (r.danger === "idees_noires") heardDark(me.id);
-    stop(r.danger, "repos", askWho({ me, kind: r.danger, text: t, coach: w.coach ? w.coach.firstName : null, reach: !!w.coach && coachReceives(w) }));
+    stop(stopFor(r.danger, t, mother), "repos", askWho({ me, kind: r.danger, text: t, coach: w.coach ? w.coach.firstName : null, reach: !!w.coach && coachReceives(w) }));
   };
   return { check, card: me && text ? html`<div class="sa-said" role="status"><${HealthSaid} key=${text} me=${me} text=${text} onClose=${() => setText("")} /></div>` : null };
 }
@@ -197,7 +200,7 @@ export function SessionSaid({ base, me, w, log }) {
 export function SaidToday({ base, me, w, date }) {
   const day = E.daysOf(w, me.id)[date];
   if (!day || E.activeAlertsOf(day).length) return null;
-  const note = worstOf(E.painWords(day)), logs = Array.isArray(day.sessions) ? day.sessions : [];
+  const note = worstOf(E.painWords(day), E.isMother(me)), logs = Array.isArray(day.sessions) ? day.sessions : [];
   const hits = [...logs.map(l => (l && l.status !== "en_cours" ? sessionSaid(w, me.id, l) : null)), note ? { ...note, link: {} } : null];
   return html`<${SaidCard} base=${base} me=${me} hits=${/** @type {Said[]} */ (hits.filter(h => !!h && mustCare(h.read)))} />`;
 }

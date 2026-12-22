@@ -9,7 +9,7 @@ import { haptic } from "../../lib/haptics.js";
 import * as E from "../../engine/index.js";
 import { getExercise, isPerHand, EQUIPMENT } from "../../domain/exercises.js";
 import { ZONES, zoneLabel } from "../../domain/zones.js";
-import { healthRead, noteRead, isAlarm } from "../../ai/health-read.js";
+import { healthRead, noteRead, isAlarm, stopFor } from "../../ai/health-read.js";
 import { Button, Chip, LinkButton, Notice, TextArea } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
@@ -234,11 +234,11 @@ export function StopSheet({ onClose, onPain, onStopped, me, w, logId, setsDone, 
   const [why, setWhy] = useState(/** @type {string|null} */ (null));
   const [note, setNote] = useState("");
   const typed = coach ? note.trim() : "";
-  const read = healthRead(typed), danger = read && read.kind === "danger" ? read : null;
+  const mother = E.isMother(me), read = healthRead(typed, mother), danger = read && read.kind === "danger" ? read : null;
   const go = () => {
     const at = Date.now();
     if (danger) {
-      stop(danger.danger, danger.before ? "repos" : "seance");
+      stop(stopFor(danger.danger, typed, mother), danger.before ? "repos" : "seance");
       store.update("Alerte signalée", x => alertWorld(x, { clientId: me.id, kind: danger.danger, note: typed, logId, source: "texte" }, at), { undoable: false });
       onClose();
       return;
@@ -353,8 +353,8 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, wit
   const known = E.painListOf(plan.readiness);
   const same = zone ? known.find(p => p.zone === zone) || null : null;
   const chest = zone === CHEST;
-  const read = noteRead(zone, typed), said = read && read.kind === "danger" ? read : null;
-  const danger = chest ? { kind: /** @type {import("../../ui/screen.js").StopKind} */ ("coeur"), before: false } : said ? { kind: said.danger, before: !!said.before } : null;
+  const mother = E.isMother(me), read = noteRead(zone, typed, mother), said = read && read.kind === "danger" ? read : null;
+  const danger = chest ? { kind: /** @type {import("../../ai/safety.js").DangerKind} */ ("coeur"), before: false } : said ? { kind: said.danger, before: !!said.before } : null;
   const severe = !danger && !!zone && score !== null && E.isSeverePain(score, typed || (same ? same.note : ""));
   /**
    * Écran d'arrêt d'abord, puis l'alerte (séance arrêtée). La feuille se ferme : l'écran de séance montre ensuite
@@ -373,7 +373,7 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, wit
     onClose();
   };
   const send = () => {
-    if (danger) { raise(danger.kind, danger.kind, chest ? ["Douleur dans la poitrine pendant la séance.", typed].filter(Boolean).join(" ") : painAlertNote(zone, score, typed), chest ? undefined : "texte", danger.before); return; }
+    if (danger) { raise(danger.kind, stopFor(danger.kind, typed, mother), chest ? ["Douleur dans la poitrine pendant la séance.", typed].filter(Boolean).join(" ") : painAlertNote(zone, score, typed), chest ? undefined : "texte", danger.before); return; }
     if (!zone || score === null) return;
     const at = Date.now();
     const before = plan;
@@ -466,7 +466,7 @@ export function PainResultSheet({ onClose, result, coach, w, note, onStop, onEnd
   // Là où l'écran dirait que le coach est prévenu (douleur au-dessus du seuil, note, arrêt) : la vérité, une fois.
   const unreached = !!coach && !reach && (result.above || !!note.trim() || !!onStop) ? notReceivedLine(w, coach.firstName) : "";
   const me = w.me ? w.clients.find(c => c.id === w.me.clientId) : null;
-  const read = noteRead(result.zone, note), alarm = isAlarm(read), halt = onStop || (alarm ? onEnd : undefined);
+  const read = noteRead(result.zone, note, E.isMother(me)), alarm = isAlarm(read), halt = onStop || (alarm ? onEnd : undefined);
   const toSend = unreached && coach ? painReachText(coach.firstName, me ? me.firstName : undefined,
     { where: E.zoneAu(result.zone), score: result.score, session, note }) : "";
   // « Ce qui doit t'alerter » (« Arrête… ») : arrêter la séance se fait aussi d'ici.

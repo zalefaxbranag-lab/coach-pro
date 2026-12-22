@@ -13,7 +13,7 @@ import { zoneLabel } from "../domain/zones.js";
 import { agenda, progressOf, deJour } from "./agenda.js";
 import { metrics, plannedIn, sessionsCounted } from "./metrics.js";
 import { sessionInProgress, liveWords } from "./session.js";
-import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, gap, shift, mondayDn, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, inviteToSend, endDot } from "./util.js";
+import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, gap, shift, mondayDn, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, inviteToSend, endDot, answersStudent } from "./util.js";
 import { seanceNom, doneOf, deNom, low, lateTxt, latesTxt } from "./words.js";
 import { arr } from "./ops.js";
 import { noCheer } from "./said.js";
@@ -25,12 +25,13 @@ import { flaggedAnswers } from "../domain/health.js";
 import { sessionsUnseen } from "./reach.js";
 import { shownName } from "./names.js";
 import { gestureWords, hiddenAs } from "./follow.js";
-import { lastActivityAt, silenceOf, silenceTitle, silenceDone, answersStudent } from "./silence.js";
+import { lastActivityAt, silenceOf, silenceTitle, silenceDone } from "./silence.js";
 import { painsOf, painSentence } from "./pains.js";
 import { alertsToSee, alertCovers, healthOf, lossOf, clearanceOf, latePaymentsOf, owedTogether, spentForfaitOf } from "./subjects.js";
 import { unnotedOpen } from "./presence.js";
 
-export { lastActivityAt, answersStudent } from "./silence.js";
+export { lastActivityAt } from "./silence.js";
+export { answersStudent };
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */

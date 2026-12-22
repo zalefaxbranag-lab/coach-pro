@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as S from "../../src/ai/safety.js";
 import * as C from "./health-corpus.js";
-import { healthRead, noteRead, painIn, plainText, careSaid, mustCare, isAlarm, worstOf, worstRead } from "../../src/ai/health-read.js";
+import { healthRead, noteRead, painIn, plainText, careSaid, mustCare, isAlarm, worstOf, worstRead, stopFor, MOTHER_DO } from "../../src/ai/health-read.js";
 import { painsGone, splitText } from "../../src/ai/pains.js";
 import { localAnswer } from "../../src/ai/fallback.js";
 
@@ -209,6 +209,44 @@ test("worstOf et worstRead : une note se donne avec sa zone ; le plus sérieux p
   const hits = [{ text: "a", read: /** @type {any} */ ({ kind: "gene", zone: null }) }, { text: "b", read: /** @type {any} */ ({ kind: "danger", danger: "autre" }) }];
   assert.equal(worstRead(hits), hits[1]);
   assert.equal(worstRead([]), null);
+});
+
+/* ═════════════ Enceinte, ou après un accouchement ═════════════ */
+
+test("une grossesse déjà connue : « je saigne depuis ce matin » suffit ; sans elle, ces mots ne disent pas la même chose", () => {
+  for (const t of C.ENCEINTE.grave) {
+    const r = healthRead(t, true), alone = healthRead(t);
+    assert.ok(r && r.kind === "danger" && r.mother, `${t} → ${JSON.stringify(r)}`);
+    assert.equal(stopFor("autre", t, true), "maternite", t);
+    assert.ok(!alone || !("mother" in alone) || /b[ée]b[ée]|contractions/.test(t), `${t} → ${JSON.stringify(alone)}`);
+  }
+  for (const t of C.ENCEINTE.doute) {
+    const r = healthRead(t, true);
+    assert.ok(r && r.kind === "alerte" && !r.malaise && r.mother, `${t} → ${JSON.stringify(r)}`);
+    assert.equal(careSaid(r)?.text, MOTHER_DO, t);
+  }
+  for (const t of C.ENCEINTE.rien) assert.ok(!isAlarm(healthRead(t, true)), `${t} → ${JSON.stringify(healthRead(t, true))}`);
+});
+
+test("la grossesse n'enlève jamais un signe : le cœur, la poitrine, les idées noires gardent leur écran", () => {
+  for (const [kind, list] of Object.entries(C.GRAVE)) for (const t of list) {
+    const r = healthRead(t, true);
+    assert.ok(r && r.kind === "danger", `${t} → ${JSON.stringify(r)}`);
+    if (kind !== "autre") { assert.equal(r.kind === "danger" && r.danger, kind, t); assert.equal(stopFor(kind, t, true), kind, t); }
+  }
+  for (const t of [...C.TETE, ...C.DOUTE]) assert.ok(isAlarm(healthRead(t, true)), t);
+  // L'alerte reste « autre » : une grossesse dite en privé ne s'y écrit pas ; seul l'écran, sur son téléphone, change.
+  assert.deepEqual(healthRead("je suis enceinte et je saigne"), { kind: "danger", danger: "autre", mother: true });
+  assert.equal(stopFor("autre", "je suis enceinte et je saigne"), "maternite");
+  assert.equal(stopFor("autre", "je me suis cogné la tête et je vomis"), "autre");
+  assert.equal(stopFor("signe", "je saigne", true), "signe");
+});
+
+test("enceinte, une douleur au ventre se montre, même notée d'un seul toucher ; le dos, non", () => {
+  assert.equal(noteRead("abdos", "", true)?.kind, "alerte");
+  assert.equal(noteRead("abdos", ""), null);
+  assert.equal(noteRead("bas_dos", "", true), null);
+  assert.equal(noteRead("abdos", "à en pleurer", true)?.kind, "danger");
 });
 
 /* ═════════════ « Je n'ai plus mal » ═════════════ */

@@ -22,7 +22,7 @@ import { coachReceives, notReceivedLine, bilanReachText } from "./coach-reach.js
 import { TellCoach } from "./reach-sheet.js";
 import { sessionsDoneText } from "./session-plan.js";
 import { HealthSaid } from "./health-said.js";
-import { worstOf, mustCare } from "../../ai/health-read.js";
+import { worstOf, mustCare, stopFor } from "../../ai/health-read.js";
 
 /** @typedef {import("../../lib/types.js").Checkin} Checkin */
 /** @typedef {'energy'|'hunger'|'stress'|'sleep'} ScaleKey */
@@ -174,7 +174,7 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
     // Signe grave écrit dans le bilan : le bilan part ET le coach reçoit une alerte (K1), dès le premier envoi ; puis
     // l'écran d'arrêt « hors séance ». Le texte qui l'a levée est celui qui l'a décrit. Un mot d'alerte (tête qui tourne,
     // nausée) : sa carte, au-dessus de « Envoyé ».
-    const heard = worstOf([win, hard]);
+    const mother = E.isMother(c), heard = worstOf([win, hard], mother);
     const danger = heard && heard.read.kind === "danger" ? heard.read.danger : null, said = heard ? heard.text : "";
     /** @type {any} */
     const answers = { energy: d.energy, hunger: d.hunger, stress: d.stress, sleep: d.sleep };
@@ -187,7 +187,7 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
     }, danger ? { undoable: false } : undefined);
     if (!token) { toast("Bilan impossible à envoyer : il a peut-être déjà été validé.", { tone: "danger" }); return; }
     setEditing(false);
-    if (danger) { haptic("warn"); stop(danger, "repos"); return; }
+    if (danger) { haptic("warn"); stop(stopFor(danger, said, mother), "repos"); return; }
     haptic(heard && mustCare(heard.read) ? "warn" : "success");
     toast(sent ? (reach ? `Bilan mis à jour pour ${coachName}.` : "Bilan mis à jour.") : reach ? `Bilan envoyé à ${coachName}.` : coach ? "Bilan gardé sur ce téléphone." : "Bilan gardé.",
       { tone: "ok", undo: () => store.revert(token) });
@@ -200,7 +200,7 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
   if (sent && !editing) {
     const line = reach && coach && chk ? sentLine(coach, chk, now, E.tzOf(c), today) : null;
     // Un signe raconté dans le bilan parle de la semaine passée : la conduite « après coup ».
-    const heard = worstOf([a.win, a.hard]);
+    const heard = worstOf([a.win, a.hard], E.isMother(c));
     return html`${recap}
       ${heard && mustCare(heard.read) && html`<div class="sb-wk-care" role="status"><${HealthSaid} key=${heard.text} me=${c} text=${heard.text} read=${heard.read} past=${true} once=${`bilan-${week}`} /></div>`}
       <div class="sb-sent card pad-l">

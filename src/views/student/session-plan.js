@@ -980,12 +980,15 @@ export const snapKg = v => Math.round(v * 4) / 4;
  * Ce que l'élève voit après une alerte de sécurité du jour (K1) : titre, conseil du moteur, bouton pour revoir l'écran
  * d'arrêt. Jamais « Continuer la séance ». La ligne sur le coach n'est pas ici : « Alerte envoyée » seulement si le
  * coach la reçoit vraiment (`alertLine` de coach-reach.js, EQ-15), ce que ce module pur ne sait pas.
- * @param {{ kind: string, stopped: boolean, why: string }} a
- *   kind : catégorie de l'alerte ; stopped : une séance a été arrêtée ; why : texte de l'agenda
+ * @param {{ kind: string, stopped: boolean, why: string, mother?: boolean }} a
+ *   kind : catégorie de l'alerte ; stopped : une séance a été arrêtée ; why : texte de l'agenda ; mother : ses mots ont ouvert l'écran
+ *   « maternité » (`stopFor`) : c'est elle qu'on appelle, pas « un médecin ». Dit ici, sur son téléphone, jamais dans l'agenda : son
+ *   coach le lit aussi, et la grossesse peut être privée
  * @returns {{ title: string, text: string, again: string, screen: 'autre'|'idees_noires' }}
  */
-export function alertView({ kind, stopped, why }) {
+export function alertView({ kind, stopped, why, mother = false }) {
   const listen = kind === "idees_noires";
+  if (mother && !listen) return { title: stopped ? "Séance arrêtée" : "Pas de séance aujourd'hui", text: "Appelle ta maternité aujourd'hui, même si ça passe. Pas de sport avant leur avis.", again: "Revoir les numéros d'urgence", screen: "autre" };
   // Rien n'a été arrêté : le titre dit déjà « Pas de séance aujourd'hui », et « pas d'autre séance » en supposerait une.
   const text = (why || "").replace(/^Séance arrêtée\s*:\s*/i, "").replace(stopped ? /^$/ : /^pas d'autre séance aujourd'hui\.\s*/i, "");
   return {

@@ -1480,13 +1480,14 @@ export const answerHealth = cmd((w, a, now) => {
   for (const id of HEALTH_IDS) { if (typeof a.answers[id] !== "boolean") return w; answers[id] = a.answers[id]; }
   const unsure = HEALTH_IDS.filter(id => answers[id] === true && (a.unsure || []).includes(id));
   const flagged = isFlagged(answers);
-  // Le questionnaire fait foi : un mot écrit avant (`health.said`) n'est pas repris. Les propositions qu'une réponse rend
+  // Le questionnaire fait foi : un mot écrit avant (`health.said`) n'est pas repris, sauf que l'enfant est né. Les propositions qu'une réponse rend
   // fausses (grossesse, feu vert attendu) tombent tout de suite.
   return pruneProposals(setClient(w, c.id, x => {
     const zones = x.health && Array.isArray(x.health.zones) ? x.health.zones : [];
     /** @type {import("../lib/types.js").Health} */
     const h = { answers, date: todayOf(x, now), flagged, zones };
     if (unsure.length) h.unsure = unsure;
+    if (answers.grossesse === true && x.health && x.health.said && x.health.said.born) h.said = { at: x.health.said.at, born: true };
     // Le coach a déjà vu ces réponses : son « avis médical vu » reste, sauf si un nouveau « oui » apparaît.
     const before = x.health && x.health.answers ? x.health.answers : {};
     if (x.health && x.health.coachAck && !HEALTH_IDS.some(id => answers[id] === true && before[id] !== true)) h.coachAck = x.health.coachAck;
@@ -2832,8 +2833,8 @@ export function soloWorldFrom(world, clientId, now) {
   const h = c.health || { answers: {}, date: "", flagged: false, zones: [] };
   /** @type {any} */
   const health = { answers: { ...(h.answers || {}) }, date: h.date || "", flagged: !!h.flagged, zones: arr(h.zones).map(z => ({ ...z })) };
-  // Ce que l'élève a dit de sa santé la suit (feu vert et sa date, « J'en ai parlé », « je ne sais pas »).
-  for (const k of ["unsure", "cleared", "talked", "whereUnsure"]) if (/** @type {any} */ (h)[k] !== undefined) health[k] = JSON.parse(JSON.stringify(/** @type {any} */ (h)[k]));
+  // Ce que l'élève a dit de sa santé la suit (feu vert et sa date, « J'en ai parlé », « je ne sais pas », une grossesse écrite dans le fil).
+  for (const k of ["unsure", "cleared", "talked", "whereUnsure", "said", "careAt"]) if (/** @type {any} */ (h)[k] !== undefined) health[k] = JSON.parse(JSON.stringify(/** @type {any} */ (h)[k]));
   const { lastCoachView, ...consent } = /** @type {any} */ (c.consent || {});
   /** @type {any} */
   const me = {

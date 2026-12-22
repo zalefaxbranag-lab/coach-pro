@@ -8,7 +8,7 @@
  * qui ne pourra pas l'être : il ne promet que ce que « Tout noter » notera.
  * Un autre jour (« hier », « lundi », VE-12) : le texte est lu jour par jour (dictation-days.js), l'aperçu range les lignes
  * par jour, et demande le jour quand il n'est pas sûr ; rien d'un autre jour n'est noté aujourd'hui.
- * Sécurité : `detectDanger` avant toute analyse (écran d'arrêt, aucun appel). Un mot d'alerte sans signe grave net (« j'ai
+ * Sécurité : `healthRead` avant toute analyse (écran d'arrêt, aucun appel). Un mot d'alerte sans signe grave net (« j'ai
  * la tête qui tourne », « des vertiges », « je suis essoufflée »), une crainte (« si je fais un malaise ? ») ou un signe chez
  * quelqu'un d'autre : la même lecture que le fil et l'assistant (`healthRead`, VE-14, ELV-02), et la même carte en tête de
  * l'aperçu (health-said.js), jamais « Rien à noter » ; le reste de la dictée se note comme d'habitude.
@@ -23,8 +23,7 @@ import { NB } from "./settings-words.js";
 import { callAI, aiAvailable } from "../../ai/relay.js";
 import { validateActions, describeAction } from "../../ai/actions.js";
 import { localDictee } from "../../ai/fallback.js";
-import { healthRead, isAlarm } from "../../ai/health-read.js";
-import { detectDanger } from "../../ai/safety.js";
+import { healthRead, isAlarm, stopFor } from "../../ai/health-read.js";
 import { addDays, fmtLong, partsIn } from "../../lib/dates.js";
 import { TopBar, Button, IconButton, TextArea, Input, Field, Check, Chip, Chips, Notice, AiBadge, Badge, Empty, List, Row, Stepper, Segmented } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -50,6 +49,7 @@ import { HealthSaid, useFieldSaid, saidDone } from "./health-said.js";
 import { heardDark, withoutGrave } from "./listen.js";
 import { stopEcho } from "./echo.js";
 import { SevereAdvice, painsToTell } from "./severe-steps.js";
+import { SaidAsk, SaidNotice } from "./weight-care.js";
 
 /** @typedef {import("../../lib/types.js").Action} Action */
 /** @typedef {import("./dictation-ctx.js").DicteeCtx} DicteeCtx */
@@ -60,9 +60,9 @@ import { SevereAdvice, painsToTell } from "./severe-steps.js";
  * `note` : l'IA n'a pas répondu, l'analyse locale a pris le relais (dit dans l'aperçu, pas dans un toast qui
  * couvrirait les boutons). `parts` : le texte, jour par jour (chaque action porte le jour du sien, `day`).
  * `heard` : ce que le texte dit de la santé (mot d'alerte, crainte d'un signe, signe chez quelqu'un d'autre) : sa carte passe
- * en tête de l'aperçu.
+ * en tête de l'aperçu. `born` : une grossesse ou un accouchement récent (E5-05) ; false : « Ce n'est pas ça ».
  * @typedef {{ text: string, ctx: DicteeCtx, actions: import("./dictation-days.js").DatedAction[], rejected: { raw?: unknown, why: string }[], reply: string,
- *   ai: boolean, label: string, note?: string, parts?: DayPart[], heard?: import("../../ai/health-read.js").HealthRead, answered?: boolean }} Analysis
+ *   ai: boolean, label: string, note?: string, parts?: DayPart[], heard?: import("../../ai/health-read.js").HealthRead, answered?: boolean, born?: boolean }} Analysis
  */
 /** Morceaux lus par l'IA dans une même dictée, au plus (un appel par jour dit) ; au-delà, l'analyse du téléphone. */
 const MAX_CALLS = 4;
@@ -201,8 +201,10 @@ export function DictationView({ base, mode = "demo" }) {
   const scroller = useRef(/** @type {HTMLDivElement|null} */ (null));
   const online = aiAvailable();
   useEffect(() => () => { alive.current = false; }, []);
-  /** Tout ce qui a été dit parle de santé, et a eu sa suite (« Prévenir Léa », la douleur notée) : le texte n'attend plus. */
-  const spent = !!(me && res && res.heard && cleanText(text, MAX) === res.text && onlyHeard(res) && saidDone(w, me, res.text, res.heard));
+  /** Une grossesse dite ici ou ailleurs, que l'app compte déjà. */
+  const care = me ? E.pregnancyCare(me) : null;
+  /** Tout ce qui a été dit parle de santé, et a eu sa suite (« Prévenir Léa », la douleur notée, la grossesse comptée) : le texte n'attend plus. */
+  const spent = !!(me && res && cleanText(text, MAX) === res.text && onlyHeard(res) && (!res.heard || saidDone(w, me, res.text, res.heard)) && (!res.born || !!care));
   // Le brouillon suit la saisie et l'aperçu ; il disparaît une fois noté (ou effacé).
   useEffect(() => {
     if (!me || phase === "busy") return;
@@ -236,7 +238,7 @@ export function DictationView({ base, mode = "demo" }) {
 
   /** Ce que le texte dit d'autre et qui peut être noté (« j'ai fait ma séance, mais… »), sans la phrase du signe ; "" sinon. @param {string} t @param {boolean} dark */
   const restOf = (t, dark) => {
-    const rest = withoutGrave(t), ctx = rest ? dicteeCtx(store.get(), me.id, Date.now(), today) : null;
+    const rest = withoutGrave(t, E.isMother(me)), ctx = rest ? dicteeCtx(store.get(), me.id, Date.now(), today) : null;
     const l = ctx ? /** @type {any} */ (localDictee(rest, /** @type {any} */ (ctx))) : null;
     return l && !l.danger && Array.isArray(l.actions) && l.actions.some((/** @type {Action} */ a) => !dark || a.type !== "note_coach") ? rest : "";
   };
@@ -256,7 +258,7 @@ export function DictationView({ base, mode = "demo" }) {
     };
     const home = () => nav.go(base, { replace: true });
     if (dark) { heardDark(me.id); forget(); }
-    stop(kind, "repos", { ...askWho({ me, kind, text: t, coach: coach ? coachName : null, reach: !!coach && !unreached, after: () => { if (!dark) forget(); home(); } }),
+    stop(stopFor(kind, t, E.isMother(me)), "repos", { ...askWho({ me, kind, text: t, coach: coach ? coachName : null, reach: !!coach && !unreached, after: () => { if (!dark) forget(); home(); } }),
       onLeave: () => {
         if (dark) { home(); return; }
         forget();
@@ -282,8 +284,8 @@ export function DictationView({ base, mode = "demo" }) {
   const analyze = async () => {
     const t = cleanText(text, MAX);
     if (!t || phase === "busy") return;
-    const d = detectDanger(t);
-    if (d) { halt(d.kind, t); return; }
+    const mother = E.isMother(me), read0 = healthRead(t, mother);
+    if (read0 && read0.kind === "danger") { halt(read0.danger, t); return; }
     setRestored(false);
     const at = Date.now(), world = store.get(), today = E.todayOf(me, at);
     // Un texte retrouvé, dit un jour d'avant : ses mots (« bien dormi », « hier ») partent de ce jour-là. Repris
@@ -322,11 +324,14 @@ export function DictationView({ base, mode = "demo" }) {
     // Mot d'alerte, crainte ou signe chez quelqu'un d'autre (VE-14, ELV-02) : la conduite passe en tête de l'aperçu, et la
     // phrase n'est pas « pas comprise » ; aucun mot de l'IA à côté. Une gêne que rien d'autre ne reprend (« ça gonfle ») : où
     // la noter.
-    const read0 = healthRead(t), rated = ratesOf(a).length > 0 || a.actions.some(x => x.type === "forme" && !!(/** @type {any} */ (x).pain));
+    const rated = ratesOf(a).length > 0 || a.actions.some(x => x.type === "forme" && !!(/** @type {any} */ (x).pain));
     const heard = read0 && (aboutHealth(read0) || (read0.kind === "gene" && !rated)) ? read0 : undefined;
-    const rejected = stillUnread(a.rejected, a.actions, { w, clientId: me.id, ctx, numbers: showNums });
-    a = { ...a, actions: /** @type {any[]} */ (byKind(/** @type {any[]} */ (a.actions))), rejected,
-      ...(heard ? { heard, rejected: rejected.filter(r => !heardIt(r, heard.kind === "gene")), reply: a.ai && a.actions.length && !aboutHealth(heard) ? a.reply : "" } : {}) };
+    // Une grossesse, un accouchement récent (E5-05) : l'aperçu demande s'il faut en tenir compte ; ces mots, et la peur qui va avec, ne
+    // sont pas « pas compris ».
+    const who = { sex: me.sex, today }, born = E.saysPregnant(t, who);
+    const rejected = stillUnread(a.rejected, a.actions, { w, clientId: me.id, ctx, numbers: showNums }).filter(r => !born || !bornIt(r, who));
+    a = { ...a, actions: /** @type {any[]} */ (byKind(/** @type {any[]} */ (a.actions))), rejected, ...(born ? { born, reply: "" } : {}),
+      ...(heard ? { heard, rejected: rejected.filter(r => !heardIt(r, heard.kind === "gene", mother)), reply: a.ai && a.actions.length && !born && !aboutHealth(heard) ? a.reply : "" } : {}) };
     setRes(a);
     const ok = a.actions.map(x => !ask(x, ctx));
     setChecked(ok);
@@ -352,7 +357,7 @@ export function DictationView({ base, mode = "demo" }) {
     const token = store.update("Dictée notée", x => {
       const r = applyActionsReport(x, ctx, acts, t);
       if (!report) report = r;
-      return E.noteSaid(r.world, { clientId: me.id, text: res.text, priv: true }, t); // grossesse dite ici (VE-07)
+      return res.born === false ? r.world : E.noteSaid(r.world, { clientId: me.id, text: res.text, priv: true }, t); // grossesse dite ici (VE-07)
     });
     const rep = /** @type {ApplyReport} */ (report || applyActionsReport(store.get(), ctx, [], t));
     setDone({ report: rep, token });
@@ -449,6 +454,21 @@ export function DictationView({ base, mode = "demo" }) {
   const alertCard = res && res.heard && !res.answered ? html`<div class="sb-dict-alert"><${HealthSaid} key=${res.text} me=${me} text=${res.text} read=${res.heard} onAnswer=${answered}
     onPain=${(/** @type {string|null} */ zone) => nav.go(`${base}/forme?douleur=1${zone ? `&zone=${encodeURIComponent(zone)}` : ""}`)} /></div>` : null;
 
+  /** « Oui, en tenir compte » : tout de suite, sans attendre « Tout noter ». */
+  const takeBorn = () => {
+    if (!res) return;
+    const t = Date.now();
+    const token = store.update("Grossesse prise en compte", x => E.noteSaid(x, { clientId: me.id, text: res.text, priv: true }, t));
+    if (!token) { toast("Impossible de l'enregistrer. Réessaie.", { tone: "danger" }); return; }
+    haptic("success");
+    toast(`C'est pris en compte.`, { icon: "heart", tone: "ok", undo: () => store.revert(token) });
+  };
+  /** « Ce n'est pas ça » : rien n'en est retenu ; rien d'autre à noter, le texte s'en va. */
+  const notBorn = () => { if (!res) return; if (onlyHeard({ ...res, born: true }) && !res.heard) restart(); else setRes({ ...res, born: false }); };
+  const bornCard = res && res.born && (!care || care.said) ? html`<div class="sb-dict-alert">${care
+    ? html`<${SaidNotice} me=${me} base=${base} coach=${coach ? coachName : null} onNo=${notBorn} />`
+    : html`<${SaidAsk} coach=${coach ? coachName : null} reads=${res.actions.some(x => x.type === "note_coach")} onYes=${takeBorn} onNo=${() => { haptic("tick"); notBorn(); }} />`}</div>` : null;
+
   const top = html`<${TopBar} title="Dis-moi ce que tu as fait" fallback=${base} />`;
   /** Basculer une case. @param {number} i @param {boolean} v */
   const pick = (i, v) => setChecked(cs => cs.map((c, j) => (j === i ? v : c)));
@@ -473,6 +493,7 @@ export function DictationView({ base, mode = "demo" }) {
         <p class="sub">${n ? "Rangé au bon endroit. Tu peux tout annuler." : "Rien ne correspondait à ta journée : voici pourquoi."}</p>
       </div>
       ${isAlarm(res.heard) && html`<div class="mt16">${alertCard}</div>`}
+      ${bornCard && html`<div class="mt16">${bornCard}</div>`}
       ${[...strong].map(([k, pains]) => html`<div class="mt16" key=${`douleur-${k}`}><${SevereAdvice} pains=${pains} when=${k === today ? undefined : pastWord(k, today)} aware=${coach ? awareLine(w, coachName) : ""}>
         <${TellCoach} coach=${coach ? coachName : null} text=${painDayText(coachName, me ? me.firstName : undefined, { pains: painsToTell(pains), when: k === today ? undefined : pastWord(k, today) })} /><//></div>`)}
       ${report.past.map(p => html`<div class="mt16" key=${p.date}><${Notice} tone="ok" icon="calendar-check" title=${`${p.name} notée ${p.date === today ? "aujourd'hui" : `pour ${pastWord(p.date, today)}`}.`}
@@ -536,13 +557,13 @@ export function DictationView({ base, mode = "demo" }) {
     const lateOn = (/** @type {string} */ d) => (trial && d !== today ? trial.past.find(p => p.date === d) : null) || null;
     const isPast = (/** @type {number} */ i) => { const d = res.actions[i].day ? res.actions[i].day.date : res.ctx.date; return d !== today; };
     return html`<div class="scroll sb-dict-scroll" ref=${scroller}>${top}<div class="page sb-dict">
-      ${alertCard}${mealSaid.card}
+      ${alertCard}${bornCard}${mealSaid.card}
       <div class="sb-ai-reply">
         <span class="sb-ai-mark" aria-hidden="true"><${Icon} name="sparkles" /></span>
         <div class="grow stack" style="--gap:6px">
           <div class="hstack wrap" style="--gap:8px"><span class="strong">${who}</span>
             ${res.ai ? html`<${AiBadge} />` : html`<${Badge} icon="scan-text">Analyse locale<//>`}</div>
-          <p class="sb-ai-text">${(!SAYS_SAVED.test(res.reply) && frSpace(res.reply)) || (res.actions.length ? "Voici ce que j'ai compris. Touche une ligne pour la corriger, décoche ce qui est faux." : res.heard ? "Rien d'autre à noter dans ce que tu as dit." : "Je n'ai rien reconnu à noter.")}</p>
+          <p class="sb-ai-text">${(!SAYS_SAVED.test(res.reply) && frSpace(res.reply)) || (res.actions.length ? "Voici ce que j'ai compris. Touche une ligne pour la corriger, décoche ce qui est faux." : res.born && care && !care.said ? `C'est déjà dans Moi${NB}› Santé${NB}: l'app en tient compte.` : res.heard || res.born !== undefined ? "Rien d'autre à noter dans ce que tu as dit." : "Je n'ai rien reconnu à noter.")}</p>
           ${res.ai && (res.actions.length > 0 || toRate.length > 0) && html`<p class="xs sb-dict-pending"><${Icon} name="info" />Rien n'est encore noté tant que tu ne valides pas.</p>`}
         </div>
       </div>
@@ -582,7 +603,7 @@ export function DictationView({ base, mode = "demo" }) {
             <//>
             ${g.day && g.day.sure && lateOn(g.day.date) && !g.ids.some(i => res.actions[i].type === "seance_faite") && html`<p class="small muted sa-p sh-late-note">Ta séance ${ofPast(g.day.date, today)} sera notée faite : ${/** @type {any} */ (lateOn(g.day.date)).name}.</p>`}
           </section>`)
-        : toRate.length || outs.length || res.heard ? null : html`<${Empty} icon="scan-text" title="Rien à noter" text="Essaie avec des chiffres : « squat 3 × 8 à 60 kg, bien dormi, midi riz poulet »." />`}
+        : toRate.length || outs.length || res.heard || res.born ? null : html`<${Empty} icon="scan-text" title="Rien à noter" text="Essaie avec des chiffres : « squat 3 × 8 à 60 kg, bien dormi, midi riz poulet »." />`}
       ${toRate.length > 0 && html`<section class="section">
         <div class="section-head"><h2 class="h3">Douleur à noter ?</h2></div>
         <${List} label="Douleurs dites sans note">
@@ -669,11 +690,14 @@ export function DictationView({ base, mode = "demo" }) {
 }
 
 /** Un mot d'alerte, une crainte ou un signe chez quelqu'un d'autre : sa carte en tête de l'aperçu. @param {import("../../ai/health-read.js").HealthRead|null} h */
-const aboutHealth = h => !!h && (h.kind === "alerte" || h.kind === "si" || h.kind === "proche");
+const aboutHealth = h => !!h && (h.kind === "alerte" || h.kind === "larmes" || h.kind === "si" || h.kind === "proche");
 /** Ce texte ne parle que de santé : rien d'autre à noter, à demander ou à redire. @param {Analysis} a */
-const onlyHeard = a => !!a.heard && !a.actions.length && !a.rejected.length && !ratesOf(a).length && !(a.parts || []).some(p => p.out);
-/** Le morceau « pas compris » est cette phrase elle-même, déjà traitée en tête. @param {{ raw?: unknown }} r @param {boolean} gene la carte parle d'une gêne */
-const heardIt = (r, gene) => { const t = r.raw && typeof r.raw === "object" ? /** @type {any} */ (r.raw).text : "", h = typeof t === "string" ? healthRead(t) : null; return aboutHealth(h) || (gene && !!h && h.kind === "gene"); };
+const onlyHeard = a => (!!a.heard || !!a.born) && !a.actions.length && !a.rejected.length && !ratesOf(a).length && !(a.parts || []).some(p => p.out);
+/** Le morceau « pas compris » est cette phrase elle-même, déjà traitée en tête. @param {{ raw?: unknown }} r @param {boolean} gene la carte parle d'une gêne @param {import("../../ai/health-read.js").Mother} mother */
+const heardIt = (r, gene, mother) => { const t = r.raw && typeof r.raw === "object" ? /** @type {any} */ (r.raw).text : "", h = typeof t === "string" ? healthRead(t, mother) : null; return aboutHealth(h) || (gene && !!h && h.kind === "gene"); };
+
+/** Le morceau « pas compris » parle de la grossesse, ou de la peur qui va avec. @param {{ raw?: unknown }} r @param {{ sex?: string, today?: string }} who */
+const bornIt = (r, who) => { const t = r.raw && typeof r.raw === "object" ? /** @type {any} */ (r.raw).text : "", h = typeof t === "string" ? healthRead(t) : null; return E.saysPregnant(t, who) || (!!h && h.kind === "peur"); };
 
 /** Première lettre en minuscule (« Ta séance… » → « ta séance… »). @param {string} t */
 const lower1 = t => (t ? t[0].toLowerCase() + t.slice(1) : t);

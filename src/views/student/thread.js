@@ -294,7 +294,7 @@ function Thread({ base, me, coach, prefill }) {
       </button>`}
     </div>
 
-    <${Composer} clientId=${me.id} coachName=${coachName} today=${today} sessions=${recent} prefill=${prefill}
+    <${Composer} base=${base} clientId=${me.id} coachName=${coachName} today=${today} sessions=${recent} prefill=${prefill}
       onSent=${onSent} restore=${draftBack} delay=${unreached ? "" : delay} unreached=${unreached}
       onAsk=${E.rulesOf(w).assistant === "saisies" ? null : (/** @type {string} */ q) => nav.go(`${base}/assistant?q=${encodeURIComponent(q)}`)} />
 

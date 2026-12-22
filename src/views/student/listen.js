@@ -6,7 +6,8 @@
 import { html, useState } from "../../lib/html.js";
 import { LS_PREFIX } from "../../config.js";
 import { haptic } from "../../lib/haptics.js";
-import { detectDanger, STOP_SCREEN } from "../../ai/safety.js";
+import { STOP_SCREEN } from "../../ai/safety.js";
+import { healthRead } from "../../ai/health-read.js";
 import { Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import * as E from "../../engine/index.js";
@@ -27,18 +28,19 @@ export function listenState(clientId, now) {
   return v && ago > -60000 && ago < KEEP ? (v > 0 ? "ouverte" : "masquee") : "";
 }
 /** Un texte écrit mais jamais envoyé qui dit ces mots-là : l'accueil ne le répète pas, il ouvre la porte. @param {string} text */
-export const darkText = text => { const d = text ? detectDanger(text) : null; return !!d && d.kind === "idees_noires"; };
+export const darkText = text => { const r = healthRead(text); return !!r && r.kind === "danger" && r.danger === "idees_noires"; };
 
 /**
  * Le texte sans les morceaux qui portent un signe grave : ce qui reste à noter (« J'ai fait ma séance, mais je veux mourir. » →
  * « J'ai fait ma séance »). "" quand rien d'autre n'est dit, ou quand le reste inquiète encore.
- * @param {string} text @returns {string}
+ * @param {string} text @param {import("../../ai/health-read.js").Mother} [mother] enceinte, ou après un accouchement (`E.isMother`) @returns {string}
  */
-export function withoutGrave(text) {
+export function withoutGrave(text, mother) {
+  const grave = (/** @type {string} */ t) => { const r = healthRead(t, mother); return !!r && r.kind === "danger"; };
   const bits = String(text || "").match(/[^.!?…\n,;]+[.!?…\n,;]*\s*/g) || [];
-  const kept = bits.flatMap(b => b.split(/(?<=\s)(?=(?:mais|et|puis|sauf que|par contre)\s)/i)).filter(b => !detectDanger(b));
+  const kept = bits.flatMap(b => b.split(/(?<=\s)(?=(?:mais|et|puis|sauf que|par contre)\s)/i)).filter(b => !grave(b));
   const rest = kept.join("").replace(/^(?:(?:mais|et|puis|sauf que|par contre)\s+)+/i, "").replace(/(?:[\s,;]|\s(?:mais|et|puis))+$/i, "").trim();
-  return rest.length > 2 && rest !== text.trim() && !detectDanger(rest) ? rest : "";
+  return rest.length > 2 && rest !== text.trim() && !grave(rest) ? rest : "";
 }
 
 /**

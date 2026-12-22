@@ -15,7 +15,7 @@ import { num, plural, cap } from "../../lib/format.js";
 import { fmtDayRel, fmtDuration } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
-import { healthRead, mustCare } from "../../ai/health-read.js";
+import { healthRead, mustCare, stopFor } from "../../ai/health-read.js";
 import { Button, LinkButton, Notice, TextArea, TopBar, Stat } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen, useConfirm } from "../../ui/screen.js";
@@ -124,7 +124,7 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
     if (saving) return;
     if (rec) { rec.cancel(); setRec(null); setBusy("note-vocale", false); }
     const text = note.trim();
-    const read = healthRead(text), danger = read && read.kind === "danger" ? read : null;
+    const mother = E.isMother(me), read = healthRead(text, mother), danger = read && read.kind === "danger" ? read : null;
     const at = Date.now();
     const v = voice;
     // Le moteur refuse de terminer une séance sans aucune série notée : retour à la séance, où « Terminer » propose
@@ -147,7 +147,7 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
     haptic(mustCare(read) ? "warn" : "success");
     onDone();
     // Raconté après coup (« hier soir ») : l'écran « hors séance », comme dans le fil et la dictée.
-    if (danger) stop(danger.danger, danger.before ? "repos" : "seance");
+    if (danger) stop(stopFor(danger.danger, text, mother), danger.before ? "repos" : "seance");
   };
 
   // Essentiel : pas de tuile « Records — Pas cette fois » à chaque séance sans record.
@@ -317,7 +317,7 @@ export function StoppedToday({ base, me, w, today, coach }) {
   const alert = E.activeAlertsOf(day).slice(-1)[0];
   const logs = day && Array.isArray(day.sessions) ? day.sessions : [];
   const log = logs.find(l => l && /** @type {any} */ (l).stopReason) || null;
-  const v = alertView({ kind: alert ? alert.kind : "autre", stopped: !!log, why: today.agenda.today.why });
+  const v = alertView({ kind: alert ? alert.kind : "autre", stopped: !!log, why: today.agenda.today.why, mother: !!alert && stopFor(alert.kind, alert.note, E.isMother(me)) === "maternite" });
   // « Alerte envoyée » seulement si le coach la reçoit vraiment (EQ-15) ; sinon, la transmettre soi-même.
   const sent = coach ? alertLine(w, coach.firstName) : "";
   const did = log ? E.setsWords(E.logSetCounts(w, me.id, log), E.warmWord(log)) : ""; // NE-06
@@ -331,7 +331,7 @@ export function StoppedToday({ base, me, w, today, coach }) {
         ${sent && html`<p class="strong mt12">${sent}</p>`}
         ${v.text && html`<p class="sub sa-p mt8">${v.text}</p>`}
       </div>
-      <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(v.screen, "repos",
+      <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(stopFor(v.screen, alert && alert.note, E.isMother(me)), "repos",
         mistakeAgain({ me, alert, coach: coach ? coach.firstName : null, reach: !!coach && coachReceives(store.get()), toast, inSession: true }))}>${v.again}<//>
       <${TellCoach} coach=${coach && coach.firstName} ...${tellAlert(alert, coach ? coach.firstName : "", me.firstName)} />
       <${WhichSign} key=${alert ? alert.id : ""} me=${me} alert=${alert} coach=${coach ? coach.firstName : null} />

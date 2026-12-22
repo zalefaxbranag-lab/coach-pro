@@ -12,6 +12,7 @@ import { num } from "../../lib/format.js";
 import { coachUnreached } from "./coach-reach.js";
 import { avoidZones, lightWords } from "./session-plan.js";
 import { EXERCISES } from "../../domain/exercises.js";
+import { talkPending } from "../../domain/health.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {{ firstName:string, coachFirstName:string, level:'essentiel'|'complet'|'expert', goal:string, planToday:string, recent:string[] }} QuestionCtx */
@@ -104,7 +105,7 @@ export function questionCtx(w, clientId, now) {
  * @typedef {{ name: string, exerciseId?: string, restSec?: number, alternatives?: string[] }} LocalPlanItem
  * @typedef {QuestionCtx & { plan: { kind: string, name: string, items: LocalPlanItem[] }|null, program?: LocalPlanItem[],
  *   missed: 'decaler'|'sauter'|'rattraper_weekend', schedule?: 'fixe'|'souple', equipment?: string[], avoid?: string[], ban?: string[],
- *   coachUnreached?: boolean }} LocalCtx
+ *   coachUnreached?: boolean, sex?: string, today?: string, born?: 'attend'|'vu' }} LocalCtx
  */
 
 /** Ce que la réponse automatique lit d'un exercice prévu. @param {any[]} list @returns {LocalPlanItem[]} */
@@ -155,6 +156,10 @@ export function localCtx(w, clientId, now) {
   if (ban) ctx.ban = EXERCISES.filter(e => ban(e) && !kept.has(e.id)).map(e => e.id);
   // Téléphone d'un élève invité (EQ-15) : la réponse automatique ne dit jamais que le coach est au courant.
   if (coachUnreached(w)) ctx.coachUnreached = true;
+  // Grossesse, accouchement récent (E5-05) : de quoi lire « on attend un bébé », et ce que ses séances en font déjà.
+  ctx.today = E.todayOf(c, now);
+  if (c.sex) ctx.sex = c.sex;
+  if (E.pregnancyCare(c)) ctx.born = talkPending(c.health).includes("grossesse") ? "attend" : "vu";
   return ctx;
 }
 
@@ -184,7 +189,7 @@ export function answersLocally(answer, q, ctx) {
  * @param {any} r réponse de `localAnswer` @returns {{ pain?: { zone: string|null }, alert?: string, other?: string }}
  */
 export function answerExtras(r) {
-  /** @type {{ pain?: { zone: string|null }, alert?: string, other?: string }} */
+  /** @type {{ pain?: { zone: string|null }, alert?: string, other?: string, health?: true }} */
   const out = {};
   if (!r || typeof r !== "object" || r.danger) return out;
   if (r.pain && typeof r.pain === "object") {
@@ -193,6 +198,7 @@ export function answerExtras(r) {
   }
   if (typeof r.alert === "string" && /** @type {readonly string[]} */ (E.ALERT_KINDS).includes(r.alert)) out.alert = r.alert;
   if (typeof r.other === "string" && /** @type {readonly string[]} */ (E.ALERT_KINDS).includes(r.other)) out.other = r.other;
+  if (r.health === true) out.health = true;
   return out;
 }
 

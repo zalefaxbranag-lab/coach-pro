@@ -114,6 +114,18 @@ test("écran d'arrêt physique : 15, 112, SMS 114, texte fixe", () => {
   assert.deepEqual(S.stopScreenFor("toString"), S.stopScreenFor("autre"));
 });
 
+test("écran « maternité » : elle d'abord, puis le 15 ; les mêmes numéros, partout, et rien que l'app ne sait pas", () => {
+  for (const where of /** @type {("repos"|"seance"|undefined)[]} */ (["repos", "seance", undefined])) {
+    const s = S.stopScreenFor("maternite", where);
+    assert.equal(s.title, "Appelle ta maternité maintenant");
+    assert.deepEqual(s.numbers.map(n => n.href), ["tel:15", "tel:112", "sms:114"]);
+    const all = [s.title, s.lead, s.line, ...s.steps, s.footer].join(" ");
+    assert.match(all, /15/);
+    assert.deepEqual(S.checkVocabulary(all), { ok: true, found: [] });
+    assert.ok(!/fausse couche|normal|rassur/i.test(all), all);
+  }
+});
+
 test("écran idées noires : écoute d'abord (3114), puis secours, aucune mention de séance", () => {
   const s = S.stopScreenFor("idees_noires");
   assert.equal(s.title, "Tu n'as pas à garder ça pour toi");

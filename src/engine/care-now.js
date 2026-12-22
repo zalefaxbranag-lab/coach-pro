@@ -8,6 +8,7 @@ import { alertsToSee, activeAlerts } from "./subjects.js";
 import { painsOf, painOver } from "./pains.js";
 import { checkinCare } from "./health-week.js";
 import { saidAlarm, saidDark } from "./said.js";
+import { toldMother } from "./care.js";
 import { clientOf, daysOf, todayOf, gap, isNum } from "./util.js";
 
 /** @typedef {import("../lib/types.js").World} World */
@@ -44,7 +45,7 @@ const rankOf = x => (x.kind === "dit" ? (saidDark(x.said) ? 0 : saidAlarm(x.said
  * @param {World} world @param {{ clientId:string, alerts?:any[], metrics?:any }} chk @param {number} now @returns {CheckinCare|null}
  */
 export function checkinCareNow(world, chk, now) {
-  const c = clientOf(world, chk.clientId), own = checkinCare(chk), cur = c ? careNow(world, c, now) : null;
+  const c = clientOf(world, chk.clientId), own = checkinCare(chk, toldMother(c)), cur = c ? careNow(world, c, now) : null;
   if (!own || !cur) return own || cur;
   if (rankOf(own) !== rankOf(cur)) return rankOf(own) < rankOf(cur) ? own : cur;
   const day = (/** @type {CheckinCare} */ x) => (x.kind === "alerte" ? x.alert.date : x.kind === "douleur" ? x.pain.date : "");

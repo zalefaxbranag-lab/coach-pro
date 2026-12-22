@@ -14,7 +14,7 @@ import { scrollInto } from "../../lib/scroll.js";
 import { cap, num } from "../../lib/format.js";
 import * as E from "../../engine/index.js";
 import { isZone } from "../../domain/zones.js";
-import { isAlarm, mustCare, worstOf } from "../../ai/health-read.js";
+import { isAlarm, mustCare, worstOf, stopFor } from "../../ai/health-read.js";
 import { sleepCheck } from "../../domain/plausible.js";
 import { Button, Empty, Notice, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -101,7 +101,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   // sans intensité à donner ni sommeil à remplir d'abord.
   const chest = !!pain && rows.some(x => x.zone === CHEST);
   // Un signe grave écrit dans un mot (« j'ai perdu connaissance hier soir ») : pareil, même sans zone ni intensité.
-  const grave = graveOf(rows, pain);
+  const mother = E.isMother(me), grave = graveOf(rows, pain, mother);
   const asks = rows.map((x, i) => ({ x, i })).filter(o => o.x.from === "avant");
   // Une douleur forte sans nouvelles se demande d'abord ; puis le sommeil, l'énergie, et « Une (autre) douleur ? ». Une douleur
   // dite s'enregistre seule.
@@ -174,7 +174,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
     return run;
   };
   /** Signe grave écrit : l'écran d'arrêt, dit comme il faut (en séance, au repos, ou raconté après coup). @param {number} at @param {boolean} [stay] l'élève quitte déjà l'écran */
-  const stopGrave = (at, stay = false) => { if (grave) stop(grave.kind, !grave.before && E.sessionInProgress(store.get(), me.id, at) ? "seance" : "repos"); if (!stay) nav.go(base, { replace: true }); };
+  const stopGrave = (at, stay = false) => { if (grave) stop(stopFor(grave.kind, grave.note, mother), !grave.before && E.sessionInProgress(store.get(), me.id, at) ? "seance" : "repos"); if (!stay) nav.go(base, { replace: true }); };
 
   // Quitter sans « Enregistrer » (retour, onglet) : rien de ce qui est dit ne se perd (ELV-05). Lu au dernier instant ;
   // rien touché depuis l'ouverture, « Enregistrer » ou « Annuler » : rien à faire.
@@ -209,7 +209,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
     }
     const now = after ? E.painListOf(after.readiness) : [];
     const coachAware = !!coach && now.some(p => E.isSignal(p, R.painThreshold));
-    const strong = after && after.agenda.today.painStop ? strongOf(now) : [], said = worstOf(now.map(p => ({ text: p.note, zone: p.zone })));
+    const strong = after && after.agenda.today.painStop ? strongOf(now) : [], said = worstOf(now.map(p => ({ text: p.note, zone: p.zone })), mother);
     setResult({ mode: after ? after.mode : plan.mode, modeWhy: after ? after.modeWhy : "", kind: after ? after.kind : plan.kind, changes, coachAware,
       consult: after ? after.consult : undefined, ...(strong.length ? { severe: strong } : {}), ...(said && mustCare(said.read) ? { said } : {}) });
     // Annuler : le formulaire revient tel qu'il était, questions sans réponse comprises.

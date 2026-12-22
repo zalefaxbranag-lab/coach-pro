@@ -152,15 +152,15 @@ export const fromCare = a => a.source === "texte" && a.kind === "malaise" && !!a
 
 /**
  * Pourquoi de la carte : ce qui s'est passé, ce que l'élève a vu, quoi faire. `unsure` : « Je ne sais pas » à « C'était quoi ? » ;
- * `care` : la conduite, pas l'écran des secours (`fromCare`).
- * @param {AlertKind} kind @param {string} when @param {boolean} stopped @param {string} first @param {string} [note] @param {{ unsure?: boolean, care?: boolean }} [more]
+ * `care` : la conduite, pas l'écran des secours (`fromCare`). `mother` : l'écran « Appelle ta maternité » (`stopFor`).
+ * @param {AlertKind} kind @param {string} when @param {boolean} stopped @param {string} first @param {string} [note] @param {{ unsure?: boolean, care?: boolean, mother?: boolean }} [more]
  */
-export function alertWhy(kind, when, stopped, first, note, { unsure = false, care = false } = {}) {
+export function alertWhy(kind, when, stopped, first, note, { unsure = false, care = false, mother = false } = {}) {
   const which = kind !== "signe" ? "" : unsure ? ` ${first} ne sait pas dire lequel des trois.` : " On ne sait pas lequel des trois : demande-lui.";
   const parts = [`Signalé ${when}${stopped ? ", séance arrêtée" : ""}.${which}`];
   parts.push(kind === "idees_noires"
     ? "L'écran d'écoute (3114, 24 h/24) s'est affiché. Prends des nouvelles maintenant, sans attendre."
-    : `${care ? "Son app lui a dit quoi faire, et quand appeler le 15." : "L'écran des secours (15, 112) s'est affiché."} Prends des nouvelles maintenant, par téléphone si tu peux.`);
+    : `${mother ? "Son app lui a dit d'appeler sa maternité, ou le 15." : care ? "Son app lui a dit quoi faire, et quand appeler le 15." : "L'écran des secours (15, 112) s'est affiché."} Prends des nouvelles maintenant, par téléphone si tu peux.`);
   if (note) {
     const t = note.replace(/\s+/g, " ");
     const cut = t.length > 120 ? `${t.slice(0, 119).trimEnd()}…` : t;

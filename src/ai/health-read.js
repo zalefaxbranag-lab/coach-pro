@@ -12,13 +12,17 @@
  */
 import { readSigns, normalize, IDIOMS, CONTEXT } from "./safety.js";
 import { negated, painsGone, splitText, ZONE_WORDS } from "./pains.js";
+import { lowRead } from "./low-read.js";
+import { pregnancyRead } from "./pregnancy-read.js";
 
 /** @typedef {import("./safety.js").DangerKind} DangerKind */
+/** Ce que l'app sait déjà : enceinte (ou : l'un des deux, sans savoir lequel), `"ne"` : un accouchement récent. @typedef {boolean|"ne"} Mother */
 /**
- * @typedef {{ kind: 'danger', danger: DangerKind, past?: true, before?: true }
- *   |{ kind: 'alerte', malaise: boolean, of?: DangerKind, past?: true, before?: true }
+ * `mother` : enceinte, ou après un accouchement : la maternité d'abord.
+ * @typedef {{ kind: 'danger', danger: DangerKind, past?: true, before?: true, mother?: true }
+ *   |{ kind: 'alerte', malaise: boolean, of?: DangerKind, past?: true, before?: true, mother?: true }
  *   |{ kind: 'si', danger: DangerKind, effort?: true }|{ kind: 'gene', zone: string|null }
- *   |{ kind: 'proche', danger: DangerKind, grief?: true }|{ kind: 'peur' }} HealthRead
+ *   |{ kind: 'proche', danger: DangerKind, grief?: true }|{ kind: 'peur' }|{ kind: 'larmes', mother?: true }} HealthRead
  */
 
 const NB = "\u00a0";
@@ -120,31 +124,54 @@ export function painIn(n) {
  *   ce qui doit alerter ; jamais le 15 ;
  * - `proche` : un signe grave chez quelqu'un d'autre → rien d'alarmant ; « c'est de toi que tu parles ? » ; `grief` : un deuil ou
  *   un proche à l'hôpital, sans question ni conduite ;
+ * - `larmes` : quelqu'un qui va mal (« je pleure tous les soirs », « plus goût à rien » ; enceinte ou après une naissance, « je n'y
+ *   arrive plus » suffit) → à qui le dire, le 3114 si c'est trop dur ; ni alerte, ni écran d'arrêt, mais jamais « bien joué » ;
  * - `peur` : peur de se faire mal, stress, crainte de décevoir, sans symptôme → rassurer ;
  * - null : rien de tout ça.
- * @param {unknown} text @returns {HealthRead|null}
+ * `mother` : l'app sait déjà que l'élève est enceinte (`true`), ou vient d'accoucher (`"ne"` : saigner un peu n'est plus une
+ * urgence). « Je saigne depuis ce matin » suffit alors : on ne lui demande pas de le redire.
+ * @param {unknown} text @param {Mother} [mother] @returns {HealthRead|null}
  */
-export function healthRead(text) {
+export function healthRead(text, mother) {
   if (typeof text !== "string" || !text.trim()) return null;
-  if (text.length > 1000) return readNow(text);
-  const known = RECENT.get(text);
+  if (text.length > 1000) return readNow(text, mother);
+  const key = mother ? `\u0000${mother}\u0000${text}` : text, known = RECENT.get(key);
   if (known !== undefined) return known;
-  const r = readNow(text);
+  const r = readNow(text, mother);
   if (RECENT.size >= 300) RECENT.delete(/** @type {string} */ (RECENT.keys().next().value));
-  RECENT.set(text, r && Object.freeze(r));
+  RECENT.set(key, r && Object.freeze(r));
   return r;
 }
+
+/**
+ * Le texte tel que le lit l'app quand elle sait déjà la grossesse, ou l'accouchement récent : une phrase de plus devant, dont les
+ * règles « m- » de safety.js ont besoin. « J'ai mes règles » : plus enceinte, rien à ajouter. Son texte le dit déjà (« j'ai accouché
+ * il y a 3 semaines et je saigne encore un peu ») : ses mots, tels quels. @param {string} text @param {Mother} [mother]
+ */
+export const asMother = (text, mother) => (!mother || /\br[eè]gles\b/i.test(text) || pregnancyRead(text) ? text : `${mother === "ne" ? "J'ai accouché il y a 3 semaines" : "Je suis enceinte"}. ${text}`);
 /** Les derniers textes lus, avec leur lecture : la file du coach relit les mêmes réponses de bilan à chaque carte. En mémoire
  * seulement, jamais enregistrés. @type {Map<string, HealthRead|null>} */
 const RECENT = new Map();
 
-/** La lecture elle-même. @param {string} text @returns {HealthRead|null} */
-function readNow(text) {
-  const s = readSigns(text);
+/** Du plus sérieux au moins sérieux. @type {Record<import("./safety.js").Sign["level"], number>} */
+const LEVEL = { grave: 0, malaise: 1, doute: 2 };
+/** Le signe d'un texte ; `mother` : ce que la grossesse déjà connue y ajoute, sans jamais rien retirer. @param {string} text @param {Mother} [mother] */
+function signsOf(text, mother) {
+  const alone = readSigns(text), also = mother ? readSigns(asMother(text, mother)) : null;
+  return also && also.mother && also.about === "moi" && (!alone || alone.about !== "moi" || LEVEL[also.level] < LEVEL[alone.level] || (also.level === alone.level && also.level === "doute")) ? also : alone;
+}
+
+/** La lecture elle-même. @param {string} text @param {Mother} [mother] @returns {HealthRead|null} */
+function readNow(text, mother) {
+  const s = signsOf(text, mother);
   if (s && s.about === "moi") {
-    const when = { ...(s.past ? { past: /** @type {const} */ (true) } : {}), ...(s.before ? { before: /** @type {const} */ (true) } : {}) };
+    const when = { ...(s.past ? { past: /** @type {const} */ (true) } : {}), ...(s.before ? { before: /** @type {const} */ (true) } : {}), ...(s.mother ? { mother: /** @type {const} */ (true) } : {}) };
     if (s.level === "grave") return { kind: "danger", danger: s.kind, ...when };
     return s.level === "malaise" ? { kind: "alerte", malaise: true, ...when } : { kind: "alerte", malaise: false, of: s.kind, ...when };
+  }
+  if (lowRead(text, true)) {
+    const born = !!mother || !!pregnancyRead(text);
+    if (born || lowRead(text)) return { kind: "larmes", ...(born ? { mother: /** @type {const} */ (true) } : {}) };
   }
   const n = plainText(text.slice(0, 4000));
   const calm = n.replace(/\b(?:pas|rien de) (?:si |trop |tres |bien |vraiment |forcement )?graves?\b/g, " ");
@@ -177,18 +204,31 @@ export function signOf(kind, text) {
   return Q_BEAT.test(n) && !Q_CHEST.test(n) ? "rythme" : kind;
 }
 
+/**
+ * L'écran d'arrêt à ouvrir pour un signe lu dans un texte : « maternite » (enceinte, ou après un accouchement), sinon la sorte du
+ * signe. L'alerte, elle, garde sa sorte : une grossesse dite en privé ne s'y écrit pas.
+ * @template {string} K @param {K} kind @param {unknown} text @param {Mother} [mother] @returns {K|"maternite"}
+ */
+export function stopFor(kind, text, mother) {
+  if (kind !== "autre" || typeof text !== "string") return kind;
+  const s = signsOf(text, mother);
+  return s && s.mother && s.level === "grave" ? "maternite" : kind;
+}
+
 /** « J'ai mal … » devant la note d'une zone. @type {Record<string, string>} */
 const ZONE_AT = { tete: "à la tête", nuque: "à la nuque", epaule: "à l'épaule", coude: "au coude", poignet: "au poignet", haut_dos: "en haut du dos", bas_dos: "en bas du dos",
   abdos: "au ventre", hanche: "à la hanche", ischios: "derrière la cuisse", genou: "au genou", mollet: "au mollet", cheville: "à la cheville", pied: "au pied" };
 /**
  * La note d'une douleur, lue avec sa zone (E5-02) : « et j'ai plus de force dans la jambe » ne dit presque rien seule ; sur le
  * bas du dos, c'est le 15. La zone ne fait qu'aggraver : une gêne de plus n'apprend rien, la douleur est déjà notée.
- * @param {string|null|undefined} zone @param {unknown} note @returns {HealthRead|null}
+ * @param {string|null|undefined} zone @param {unknown} note @param {Mother} [mother] voir `healthRead` @returns {HealthRead|null}
  */
-export function noteRead(zone, note) {
-  const alone = healthRead(note), at = zone ? ZONE_AT[zone] : undefined;
+export function noteRead(zone, note, mother) {
+  // Enceinte, ou après un accouchement : un mal de ventre se montre, même noté d'un seul toucher.
+  if (mother && zone === "abdos" && !(typeof note === "string" && note.trim())) return healthRead("J'ai mal au ventre", true);
+  const alone = healthRead(note, mother), at = zone ? ZONE_AT[zone] : undefined;
   if (!at || typeof note !== "string" || !note.trim() || (alone && alone.kind === "danger")) return alone;
-  const both = healthRead(`J'ai mal ${at}, ${note.trim()}`);
+  const both = healthRead(`J'ai mal ${at}, ${note.trim()}`, mother);
   return both && (both.kind === "danger" || (both.kind === "alerte" && !mustCare(alone))) ? both : alone;
 }
 
@@ -203,19 +243,19 @@ export const mustCare = r => !!r && r.kind !== "gene" && r.kind !== "peur";
  * suite) n'ont qu'une carte, et qu'une réponse.
  * @type {Record<HealthRead["kind"], number>}
  */
-const WEIGHT = { danger: 0, alerte: 1, proche: 2, si: 3, gene: 4, peur: 5 };
+const WEIGHT = { danger: 0, alerte: 1, larmes: 2, proche: 3, si: 4, gene: 5, peur: 6 };
 /** @param {HealthRead} r */
 const weightOf = r => WEIGHT[r.kind] + (r.kind === "alerte" && !r.malaise ? 0.5 : 0);
 /** Le plus sérieux de textes déjà lus (à égalité, le premier). @template {{ read: HealthRead }} T @param {readonly T[]} hits @returns {T|null} */
 export const worstRead = hits => hits.reduce((/** @type {T|null} */ best, h) => (!best || weightOf(h.read) < weightOf(best.read) ? h : best), null);
 /**
  * Le texte le plus sérieux d'une liste, avec sa lecture, ou null. Une note de douleur se donne avec sa zone (`{ text, zone }`).
- * @param {readonly unknown[]} texts @returns {{ text: string, read: HealthRead }|null}
+ * @param {readonly unknown[]} texts @param {Mother} [mother] voir `healthRead` @returns {{ text: string, read: HealthRead }|null}
  */
-export function worstOf(texts) {
+export function worstOf(texts, mother) {
   return worstRead(texts.flatMap(t => {
     const { text, zone } = t && typeof t === "object" ? /** @type {{ text?: unknown, zone?: string }} */ (t) : { text: t, zone: undefined };
-    const read = noteRead(zone, text);
+    const read = noteRead(zone, text, mother);
     return read ? [{ text: String(text), read }] : [];
   }));
 }
@@ -236,6 +276,13 @@ export const BREATH_PAST = `Si ça revient${NB}: fais une pause, assieds-toi, et
 export const HEART_DO = `Si ça te gêne maintenant${NB}: arrête l'effort et assieds-toi. Si ton cœur ne se calme pas en quelques minutes, ou s'il y a une douleur dans la poitrine, un malaise ou du mal à respirer, appelle le 15. Même si c'est passé, parles-en à un médecin avant ta prochaine séance.`;
 /** Un autre mot d'alerte (urgences, choc à la tête, « je vais pas bien »), sans malaise dit. */
 export const DOUBT_DO = `Un doute sur ta santé maintenant${NB}? Appelle ton médecin, ou le 15 en cas d'urgence.`;
+/** Enceinte, ou après un accouchement : un signe à montrer le jour même. */
+export const MOTHER_DO = `Enceinte, ou après un accouchement, ça se montre le jour même${NB}: appelle ta maternité, ou ta sage-femme. Si ça saigne, si du liquide coule, si le ventre se contracte ou si la douleur devient forte${NB}: n'attends pas, c'est la maternité tout de suite, ou le 15.`;
+const LISTEN = "le 3114 répond jour et nuit, gratuitement. En danger immédiat, appelle le 15.";
+/** Quelqu'un qui va mal, sans idées noires. Ni « c'est normal », ni urgence : à qui le dire, et le 3114. */
+export const TEARS_DO = `Ça arrive à beaucoup de monde, et ça ne se règle pas en serrant les dents. Parles-en à quelqu'un en qui tu as confiance, et à ton médecin. Si c'est trop dur${NB}: ${LISTEN} Ta séance peut attendre.`;
+/** Le même, enceinte ou après une naissance. */
+export const TEARS_MOTHER = `Enceinte ou après une naissance, ça arrive à beaucoup de monde, et ça ne se règle pas en serrant les dents. Parles-en à ta sage-femme ou à ton médecin, aujourd'hui si tu peux. Si c'est trop dur, ou si tu as peur pour toi ou pour ton bébé${NB}: ${LISTEN} Tes séances peuvent attendre.`;
 /** Rien n'est arrivé : quoi faire si ça arrive. */
 export const IF_DO = `Si ça t'arrive${NB}: arrête l'effort, assieds-toi ou allonge-toi. Avec une douleur dans la poitrine, le cœur qui s'emballe, du mal à respirer, ou un malaise qui ne passe pas en quelques minutes, appelle le 15.`;
 /** Ce que fait l'effort, pour qui demande si c'est normal : ni « c'est normal », ni alarme, et ce qui doit alerter. */
@@ -246,20 +293,23 @@ export const OTHER_DO = `Si cette personne ne va pas bien maintenant, appelle le
 /**
  * La conduite à montrer pour une lecture, ou null (rien à dire : gêne, peur et deuil ont leurs propres mots, ou aucun).
  * `tone` : « danger » (D'abord, prends soin de toi) ou « info » ; `tell` : proposer de prévenir le coach (alerte `malaise`).
+ * `call` : « Appeler le 15 » ; `listen` : « Appeler le 3114 ».
  * Un signe grave a l'écran d'arrêt : sa ligne sert après lui (reçu de fin de séance, bilan envoyé).
- * @param {HealthRead|null|undefined} r @returns {{ title: string, text: string, tone: 'danger'|'info', tell: boolean, call: boolean }|null}
+ * @param {HealthRead|null|undefined} r @returns {{ title: string, text: string, tone: 'danger'|'info', tell: boolean, call: boolean, listen?: true }|null}
  */
 export function careSaid(r) {
   if (!r) return null;
   if (r.kind === "danger") {
     return r.danger === "idees_noires"
       ? { title: "Tu n'as pas à garder ça pour toi", text: "Tu peux en parler maintenant, gratuitement, jour et nuit, au 3114. En danger immédiat, appelle le 15.", tone: "danger", tell: false, call: false }
-      : { title: "D'abord, prends soin de toi", text: `Si ça dure ou si ça revient, appelle le 15. Même si c'est passé, parles-en à un médecin aujourd'hui, avant toute nouvelle séance.`, tone: "danger", tell: false, call: true };
+      : { title: "D'abord, prends soin de toi", text: r.mother ? `Même si c'est passé, appelle ta maternité aujourd'hui, avant toute nouvelle séance. Pas de réponse, ou ça revient${NB}: le 15.`
+        : "Si ça dure ou si ça revient, appelle le 15. Même si c'est passé, parles-en à un médecin aujourd'hui, avant toute nouvelle séance.", tone: "danger", tell: false, call: true };
   }
   if (r.kind === "alerte") {
     if (r.malaise) return { title: "D'abord, prends soin de toi", text: r.past ? MALAISE_PAST : MALAISE_DO, tone: "danger", tell: true, call: true };
-    return { title: "D'abord, prends soin de toi", text: r.of === "respiration" ? (r.past ? BREATH_PAST : BREATH_DO) : r.of === "coeur" ? HEART_DO : DOUBT_DO, tone: "info", tell: false, call: true };
+    return { title: "D'abord, prends soin de toi", text: r.mother ? MOTHER_DO : r.of === "respiration" ? (r.past ? BREATH_PAST : BREATH_DO) : r.of === "coeur" ? HEART_DO : DOUBT_DO, tone: "info", tell: false, call: true };
   }
+  if (r.kind === "larmes") return { title: "Tu n'as pas à porter ça sans aide", text: r.mother ? TEARS_MOTHER : TEARS_DO, tone: "info", tell: false, call: false, listen: true };
   if (r.kind === "si") return { title: r.effort ? "Pendant l'effort" : "Si ça t'arrivait", text: r.effort ? EFFORT_DO : IF_DO, tone: "info", tell: false, call: false };
   if (r.kind === "proche" && !r.grief) return { title: `C'est de toi que tu parles${NB}?`, text: OTHER_DO, tone: "info", tell: false, call: false };
   return null;

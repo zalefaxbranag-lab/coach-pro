@@ -9,6 +9,7 @@ import { healthRead, noteRead, isAlarm, mustCare, worstOf } from "../ai/health-r
 import { activeAlertsOf } from "./alerts.js";
 import { painListOf } from "./readiness.js";
 import { daysOf, logsOf, dayKeyOf, tzOf } from "./util.js";
+import { toldMother } from "./care.js";
 import { arr } from "./ops.js";
 
 /** @typedef {import("../lib/types.js").World} World */
@@ -17,9 +18,9 @@ import { arr } from "./ops.js";
 /** @typedef {import("../ai/health-read.js").HealthRead} HealthRead */
 /** Un texte de l'élève et ce qu'il dit de sa santé. @typedef {{ text: string, read: HealthRead }} Said */
 
-/** Le texte le plus sérieux, s'il demande des nouvelles avant toute autre réponse ; sinon null. @param {readonly unknown[]} texts @returns {Said|null} */
-export function newsFirst(texts) {
-  const hit = worstOf(texts);
+/** Le texte le plus sérieux, s'il demande des nouvelles avant toute autre réponse ; sinon null. @param {readonly unknown[]} texts @param {import("../ai/health-read.js").Mother} [mother] son coach la sait enceinte (`toldMother`) @returns {Said|null} */
+export function newsFirst(texts, mother) {
+  const hit = worstOf(texts, mother);
   return hit && mustCare(hit.read) ? hit : null;
 }
 
@@ -47,21 +48,31 @@ export const painWords = day => painListOf(day && day.readiness).flatMap(p => (p
  * « la tête qui tourne à la fin ». @param {World} world @param {Client} c @param {string} date
  */
 export function noCheer(world, c, date) {
-  const day = daysOf(world, c.id)[date];
-  return activeAlertsOf(day).length > 0 || painWords(day).some(x => isAlarm(noteRead(x.zone, x.text))) || logsOf(day).some(l => sessionWords(world, c.id, l).some(x => isAlarm(healthRead(x.text))));
+  const day = daysOf(world, c.id)[date], mum = toldMother(c);
+  const low = (/** @type {HealthRead|null} */ r) => isAlarm(r) || (!!r && r.kind === "larmes");
+  return activeAlertsOf(day).length > 0 || painWords(day).some(x => low(noteRead(x.zone, x.text, mum))) || logsOf(day).some(l => sessionWords(world, c.id, l).some(x => low(healthRead(x.text, mum))));
 }
 
 /** Depuis ce jour, l'élève a-t-il écrit que ça n'allait pas, pour lui ou pour un proche ? On prend des nouvelles, on ne relance pas. @param {World} world @param {Client} c @param {string} from @param {number} now */
 export function wroteUnwell(world, c, from, now) {
-  const tz = tzOf(c);
+  const tz = tzOf(c), mum = toldMother(c);
   return arr(world.messages).some(m => {
     if (!m || m.clientId !== c.id || m.from !== "eleve" || !m.text || m.at > now || dayKeyOf(m.at, tz) < from) return false;
-    const r = healthRead(m.text);
+    const r = healthRead(m.text, mum);
     return mustCare(r) && !!r && r.kind !== "si";
   });
 }
 
 /* ═════════════ Les réponses toutes prêtes ═════════════ */
+
+/** Enceinte, ou après un accouchement : c'est la maternité qu'on appelle, pas « un médecin ». `day` : à voir le jour même, sans urgence. @param {string} first @param {boolean} [day] @returns {string[]} */
+export const motherNews = (first, day) => (day ? [
+  `${first}, j'ai bien lu ton message. Comment tu te sens maintenant ? Ça se montre le jour même : appelle ta maternité ou ta sage-femme aujourd'hui, même si ça passe. Si ça devient fort : tout de suite, ou le 15. Ta séance attendra. Quand est-ce que je peux t'appeler ?`,
+  `Merci de me l'avoir dit, ${first}. Comment ça va maintenant ? As-tu pu appeler ta maternité ou ta sage-femme ? C'est à voir aujourd'hui, même si ça passe ; et si ça devient fort, tout de suite, ou le 15. Rien ne presse pour ta séance. Dis-moi quand je peux t'appeler.`,
+] : [
+  `${first}, j'ai bien lu ton message. Comment tu te sens maintenant ? As-tu pu appeler ta maternité ? Sinon, fais-le tout de suite, même si ça passe ; pas de réponse, ou ça empire : le 15. Pas de séance avant leur avis. Quand est-ce que je peux t'appeler ?`,
+  `Bonjour ${first}, je prends de tes nouvelles : comment tu te sens, et qu'est-ce que ta maternité t'a dit ? Si ça continue ou si ça revient, rappelle-la sans attendre, ou le 15. Pas de séance avant leur avis, et dis-moi quand t'appeler.`,
+]);
 
 const IF_BACK = "Si ça revient, arrête l'effort et assieds-toi ; si ça ne passe pas en quelques minutes, appelle le 15.";
 
@@ -84,6 +95,14 @@ export const fearNews = first => [
  */
 export function newsReplies(r, first) {
   if (r.kind === "danger" && r.danger === "idees_noires") return darkNews(first);
+  if (r.kind === "larmes") {
+    const who = r.mother ? "à ta sage-femme ou à ton médecin, aujourd'hui si tu peux" : "à quelqu'un en qui tu as confiance, et à ton médecin";
+    return [
+      `${first}, merci de me l'avoir écrit. Comment tu te sens aujourd'hui ? Tu n'as pas à porter ça sans aide : parles-en ${who}. Si c'est trop dur, le 3114 répond jour et nuit, gratuitement. Tes séances peuvent attendre. Est-ce que je peux t'appeler ?`,
+      `Je suis là, ${first}, et tu as bien fait de me le dire. Tes séances attendront. Est-ce que tu as pu en parler ${who.replace(", aujourd'hui si tu peux", "")} ? Si c'est trop dur, appelle le 3114, à toute heure. Et dis-moi quand je peux t'appeler.`,
+    ];
+  }
+  if ((r.kind === "danger" || r.kind === "alerte") && r.mother) return motherNews(first, r.kind === "alerte");
   if (r.kind === "danger") return [
     `${first}, j'ai bien lu ton message. Comment tu te sens maintenant ? Si ça revient, appelle le 15 tout de suite. Avant de reprendre, demande l'avis d'un médecin. Quand est-ce que je peux t'appeler ?`,
     `Bonjour ${first}, je prends de tes nouvelles : ça va mieux ? Si ça recommence, c'est le 15, sans attendre. Vois un médecin avant ta prochaine séance, et dis-moi quand t'appeler.`,
@@ -127,6 +146,7 @@ export function bilanNews(said, first, odd) {
   const r = said.read, q = quoted(said.text);
   if (saidDark(said)) return `${first}, avant tout : comment tu vas ? Ce que tu m'as écrit compte pour moi. Dis-moi quand je peux t'appeler. Et à tout moment, le 3114 répond, jour et nuit, gratuitement.`;
   if (r.kind !== "danger" && r.kind !== "alerte") return newsReplies(r, first)[odd ? 1 : 0];
+  if (r.mother) return `${odd ? `Avant ta semaine, ${first}, je prends de tes nouvelles.` : `${first}, d'abord toi.`} Tu m'as écrit ${q} : ${odd ? "est-ce que ça va mieux ?" : "comment tu te sens aujourd'hui ?"} Si tu n'as pas encore appelé ta maternité, fais-le ${r.kind === "danger" ? "maintenant" : "aujourd'hui"}, même si c'est passé ; pas de réponse, ou ça empire : le 15. Quand est-ce que je peux t'appeler ?`;
   const back = r.kind === "danger" ? "Si ça revient, appelle le 15 tout de suite." : IF_BACK;
   return odd ? `Avant ta semaine, ${first}, je prends de tes nouvelles. Tu m'as écrit ${q} : est-ce que ça va mieux ? As-tu pu en parler à un médecin ? ${back} Quand est-ce que je peux t'appeler ?`
     : `${first}, d'abord toi. Tu m'as écrit ${q} : comment tu te sens aujourd'hui ? ${back} Parles-en à un médecin avant ta prochaine séance, et dis-moi quand je peux t'appeler.`;
@@ -135,8 +155,9 @@ export function bilanNews(said, first, odd) {
 /** Ce que l'écran du bilan dit avant tout le reste. @param {Said} said @returns {{ title: string, text: string, tone: 'danger'|'info' }} */
 export function bilanNotice(said) {
   const r = said.read, first = "Prends de ses nouvelles avant de parler du reste : la réponse prête commence par là.";
+  if (r.kind === "larmes") return { title: "Un moment difficile dans ses réponses", text: `${quoted(said.text)} ${first}`, tone: "info" };
   if (r.kind === "proche") return { title: r.grief ? "Un moment difficile dans ses réponses" : "Quelqu'un de son entourage ne va pas bien", text: `${quoted(said.text)} ${first}`, tone: "info" };
   const dark = saidDark(said);
   return { title: dark ? "Idées noires dans ses réponses" : r.kind === "danger" ? "Signe grave dans ses réponses" : "Ses réponses parlent de sa santé",
-    text: `${quoted(said.text)} ${dark ? "Le 3114 répond jour et nuit. " : r.kind === "danger" ? "Si ça ne va pas maintenant : le 15. " : ""}${first}`, tone: "danger" };
+    text: `${quoted(said.text)} ${dark ? "Le 3114 répond jour et nuit. " : r.kind === "danger" ? `Si ça ne va pas maintenant : ${r.mother ? "sa maternité, ou " : ""}le 15. ` : ""}${first}`, tone: "danger" };
 }

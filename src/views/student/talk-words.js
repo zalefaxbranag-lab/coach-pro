@@ -69,3 +69,6 @@ export function saidText(me, coach) {
   const care = E.pregnancyCare(me), waits = talkPending(me.health).includes("grossesse");
   return `Tu en as parlé dans l'app${care && care.priv && coach ? ` (${coach} ne l'a pas lu)` : ""}. En attendant ta réponse au questionnaire santé, ${waits ? `tes séances restent douces (marche et mobilité)` : "tes séances restent adaptées"}, et l'app ne te propose pas de manger moins.`;
 }
+
+/** Avant d'en tenir compte (aperçu d'une dictée) : ce que l'app en ferait. `coach` : à qui rien n'est dit, null pour ne pas en parler. @param {string|null|undefined} coach */
+export const askSaid = coach => `Si oui, tes séances restent douces (marche et mobilité) tant que tu n'en as pas parlé à ta sage-femme ou à ton médecin, et l'app ne te propose pas de manger moins.${coach ? ` ${coach} ne lit pas ta dictée.` : ""}`;

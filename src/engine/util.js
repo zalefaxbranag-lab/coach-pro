@@ -561,3 +561,11 @@ export function replyHoursOf(coach) {
   if (/dans la journ[ée]e/.test(t)) return 24;
   return null;
 }
+
+/**
+ * Un message du coach vaut-il réponse à ce que l'élève a écrit avant ? Pas un envoi groupé (il ne répond à personne en
+ * particulier), ni la réponse à un bilan (elle parle du bilan : une question posée à côté reste ouverte, CR-03). Pour
+ * fermer la question en validant le bilan, le parcours des bilans y répond à part, dans le même envoi.
+ * @param {import("../lib/types.js").Message|null|undefined} m
+ */
+export const answersStudent = m => !!m && m.from === "coach" && !m.broadcast && !m.card && !(m.ref && m.ref.type === "bilan");

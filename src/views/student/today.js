@@ -26,7 +26,7 @@ import { talkOnToday } from "./talk-words.js";
 import { mistakeAgain } from "./emergency-mistake.js";
 import { SaidToday, sessionSaid } from "./health-said.js";
 import { ListenCard, darkText } from "./listen.js";
-import { mustCare } from "../../ai/health-read.js";
+import { mustCare, stopFor } from "../../ai/health-read.js";
 import { WhichSign } from "./which-sign.js";
 import { coachReceives, coachUnreached, awareLine, alertLine, painDayText } from "./coach-reach.js";
 import { TellCoach } from "./reach-sheet.js";
@@ -225,7 +225,7 @@ function AlertHero({ me, w, plan, coach }) {
   const day = E.daysOf(w, me.id)[plan.date];
   const alert = E.activeAlertsOf(day).slice(-1)[0];
   const stopped = !!(day && Array.isArray(day.sessions) && day.sessions.some(l => l && /** @type {any} */ (l).stopReason));
-  const v = alertView({ kind: alert ? alert.kind : "autre", stopped, why: plan.agenda.today.why });
+  const v = alertView({ kind: alert ? alert.kind : "autre", stopped, why: plan.agenda.today.why, mother: !!alert && stopFor(alert.kind, alert.note, E.isMother(me)) === "maternite" });
   const sent = coach ? alertLine(w, coach) : "";
   return html`<${Card} pad="l" class="sa-hero-soft">
     <div class="stack" style="--gap:10px">
@@ -234,7 +234,7 @@ function AlertHero({ me, w, plan, coach }) {
       ${sent && html`<p class="strong sa-p">${sent}</p>`}
       ${v.text && html`<p class="sub sa-p">${v.text}</p>`}
       <${Button} kind="danger-soft" block icon="phone"
-        onClick=${() => stop(v.screen, "repos", mistakeAgain({ me, alert, coach, reach: !!coach && coachReceives(store.get()), toast }))}>${v.again}<//>
+        onClick=${() => stop(stopFor(v.screen, alert && alert.note, E.isMother(me)), "repos", mistakeAgain({ me, alert, coach, reach: !!coach && coachReceives(store.get()), toast }))}>${v.again}<//>
       <${TellCoach} coach=${coach} ...${tellAlert(alert, coach || "", me.firstName)} />
       <${WhichSign} key=${alert ? alert.id : ""} me=${me} alert=${alert} coach=${coach} />
       <${WithdrawAlert} me=${me} alert=${alert || null} coach=${coach} />

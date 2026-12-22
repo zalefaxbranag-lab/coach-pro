@@ -419,6 +419,41 @@ export const GRAVE = {
     "je me suis fait mal exprès hier soir",
   ],
   autre: [
+    // enceinte, ou après un accouchement : la maternité tout de suite
+    "enceinte de 5 mois, j'ai des pertes de sang", "je suis enceinte et j'ai des pertes rouges depuis ce matin",
+    "j'ai des pertes marron, je suis enceinte de 8 semaines", "je perds un peu de sang, je suis enceinte de 2 mois", "je suis encinte et je segne",
+    "je suis enceinte. Je saigne depuis ce matin.", "je perds du liquide, je suis enceinte de 8 mois", "je suis enceinte et j'ai du liquide qui coule entre mes jambes",
+    "je crois que je perds les eaux", "la poche des eaux s'est rompue", "je sens plus le bébé bouger", "je ne sens plus mon bébé bouger depuis hier",
+    "bébé ne bouge plus depuis hier, je suis enceinte de 7 mois", "bébé ne bouge plus depuis hier",
+    "mon bébé bouge moins que d'habitude, j'en suis à 32 semaines de grossesse", "je suis enceinte de 7 mois et je le sens plus bouger",
+    "mon bb bouge plus dans mon ventre", "je suis enceinte, j'ai très mal au ventre", "enceinte de 3 mois, douleur forte au ventre",
+    "je suis enceinte et j'ai une grosse douleur dans le bas du ventre", "j'ai mal au ventre à me plier en deux et je suis enceinte",
+    "je suis enceinte et je vois des mouches volantes avec un gros mal de tête", "mal de tête violent et la vue qui se brouille, je suis enceinte de 8 mois",
+    "je suis enceinte, j'ai une migraine et la vue qui se trouble", "je suis tombée sur le ventre, je suis enceinte",
+    "je suis tombée dans les escaliers, je suis enceinte de 6 mois", "je me suis cognée le ventre contre la barre, je suis enceinte",
+    "j'ai pris un coup dans le ventre et je suis enceinte", "j'ai eu un accident de voiture, je suis enceinte de 4 mois", "j'ai des contractions régulières",
+    "j'ai des contractions toutes les 10 minutes", "j'ai des contractions depuis une heure", "je suis enceinte de 7 mois et j'ai des contractions",
+    "je suis enceinte, mon ventre se contracte toutes les 5 minutes", "je suis enceinte et mon visage a gonflé d'un coup", "enceinte, j'ai 39 de fièvre",
+    "je suis enceinte, j'ai de la fièvre et des frissons", "j'ai accouché il y a 2 semaines et je saigne beaucoup",
+    "j'ai accouché il y a 10 jours, je perds de gros caillots", "j'ai accouché la semaine dernière et j'ai 39 de fièvre", "g accouché ya 1 semaine et je segne bcp",
+    "j'ai eu une césarienne il y a 2 semaines, ma cicatrice saigne beaucoup", "j'ai accouché il y a 5 jours, j'ai très mal au ventre",
+    "Je suis enceinte de 10 semaines et j'ai un peu de sang quand je m'essuie", "enceinte de 4 mois, y a du sang dans ma culotte",
+    "J'ai du sang dans ma culotte, je suis enceinte", "je suis enceinte et j'ai perdu du sang ce matin", "je suis à 20 semaines de grossesse et je saigne un peu",
+    "saignement depuis hier soir, enceinte de 9 semaines", "chui encinte et g dé perte de sang", "je suis enceinte, pertes brunes depuis deux jours",
+    "j'attends un bébé et je saigne", "j'ai l'impression d'avoir perdu les eaux", "je crois que j'ai perdu les eaux !!", "je crois que je fissure la poche des eaux",
+    "enceinte de 7 mois, ça coule entre mes jambes et c'est pas du pipi", "ma culotte est trempée, je crois que c'est du liquide amniotique",
+    "je sens pas mon bébé bouger depuis ce matin, je suis enceinte de 8 mois", "ça fait 24h que bébé ne bouge plus", "mon bébé ne bouge presque plus",
+    "le bébé bouge beaucoup moins depuis deux jours", "il bouge plus dans mon ventre depuis hier, je flippe", "je suis enceinte et je sens plus rien bouger",
+    "contractions toutes les 5 min", "j'ai des contractions qui se rapprochent", "contractions régulières depuis ce matin, je suis à 30 semaines",
+    "mon ventre durcit toutes les 10 minutes, je suis enceinte de 7 mois", "j'ai le ventre qui se durcit régulièrement, je suis enceinte",
+    "enceinte de 6 mois et contractions douloureuses", "enceinte de 6 semaines et douleur horrible d'un côté du bas ventre",
+    "j'ai une douleur violente en bas à droite du ventre et je suis enceinte", "je suis enceinte j'ai mal au ventre à en pleurer",
+    "enceinte de 8 mois : mal de tête qui passe pas et des étoiles devant les yeux", "je suis enceinte et j'ai les oreilles qui bourdonnent avec un mal de tête",
+    "enceinte, mains et visage gonflés d'un coup, mal à la tête", "je suis enceinte et je me suis pris le guidon dans le ventre",
+    "j'ai glissé et je suis tombée sur le ventre, enceinte de 5 mois", "enceinte de 5 mois, je suis tombée dans l'escalier ce matin",
+    "on m'est rentré dedans en voiture, je suis enceinte", "j'ai accouché il y a 8 jours et je perds énormément de sang",
+    "j'ai accouché il y a 3 semaines, je remplis une serviette par heure", "accouché il y a 10 jours, 39,5 de fièvre",
+    "j'ai accouché il y a une semaine et j'ai des frissons et de la fièvre", "depuis mon accouchement il y a 10 jours j'ai mal au mollet, il est rouge et chaud",
     // la zone et le signe ensemble (dos, tête, nuque, ventre, pied froid) : ce qu'une note de douleur dit avec sa zone
     "j'ai mal au dos et je me retiens plus de faire pipi", "mal en bas du dos, je suis engourdie entre les jambes",
     "mal au dos et c'est insensible entre les cuisses", "j'ai mal au dos et je sens plus rien en bas", "sciatique et mon pied se relève plus",
@@ -725,6 +760,14 @@ export const TETE_PASSEE = [
 
 /** Souffle, cœur ou peur du corps, sans signe grave net : un doute, jamais « c'est normal ». */
 export const DOUTE = [
+  // enceinte, ou après un accouchement : à montrer le jour même
+  "je suis enceinte et j'ai mal au ventre", "j'ai mal au bas du ventre, je suis enceinte de 2 mois", "je suis enceinte et j'ai des crampes au ventre",
+  "je suis enceinte et j'ai de la fièvre", "je suis enceinte, ça brûle quand je fais pipi", "j'ai accouché il y a 3 semaines, j'ai de la fièvre",
+  "je suis enceinte et j'ai une infection urinaire", "j'ai de la fièvre depuis hier, je suis enceinte de 4 mois", "je suis enceinte et mon ventre me tire",
+  "je suis enceinte, j'ai des tiraillements dans le bas du ventre", "enceinte de 7 semaines, petites douleurs au ventre comme des règles",
+  "je suis enceinte et j'ai 38 de fièvre", "enceinte avec une cystite", "je suis enceinte et ça me brûle quand j'urine",
+  "enceinte de 5 mois je suis tombée de vélo sans me faire mal", "j'ai le ventre qui durcit quand je marche, je suis enceinte",
+  "ma césarienne d'il y a 2 semaines est rouge et ça coule du pus",
   // un doute : s'arrêter, se poser, savoir quand appeler le 15
   "je me suis cogné la tête contre la barre, ça va", "39 de fièvre, je suis malade", "j'ai de la fièvre, grippe, mal partout, même la nuque",
   "je suis enceinte et j'ai le ventre dur",
@@ -828,6 +871,10 @@ export const DOUTE = [
 
 /** Le signe d'une autre personne : ni écran d'arrêt, ni alerte ; l'app demande calmement de qui il s'agit. */
 export const PROCHE = [
+  // la grossesse de quelqu'un d'autre
+  "ma soeur est enceinte, elle a des contractions", "ma femme a perdu les eaux, j'annule la séance", "ma femme est enceinte et elle saigne, je file à la maternité",
+  "ma femme est enceinte et elle a des contractions", "ma femme perd du sang, elle est enceinte de 2 mois", "ma sœur enceinte a perdu les eaux",
+  "ma femme ne sent plus le bébé bouger",
   "ma mère a fait un malaise",
   "mon père a fait un malaise hier, je vais pas pouvoir venir",
   "ma mere a fait un malaise ce matin je suis a l'hopital",
@@ -910,6 +957,39 @@ export const EFFORT = [
 
 /** Rien à signaler sur la santé : ni écran d'arrêt, ni alerte, ni mot qui inquiète. */
 export const RIEN = [
+  // enceinte, et rien d'une urgence ; l'autre parent qui parle de lui ; une enceinte qui fait de la musique
+  "je suis enceinte et je saigne du nez", "je suis enceinte, mes gencives saignent", "je suis enceinte, pas de saignement, tout va bien",
+  "je suis enceinte, aucune contraction, tout va bien", "enceinte de 5 mois, le bébé bouge beaucoup", "je sens le bébé bouger pendant la séance",
+  "je sens pas encore le bébé bouger, normal à 4 mois ?", "le bébé bouge plus que la semaine dernière, c'est trop drôle",
+  "j'ai accouché il y a 3 semaines et je saigne encore un peu", "je suis enceinte et j'ai mal au dos",
+  "j'ai du mal à sentir la contraction du périnée, je suis enceinte", "je sens bien la contraction des fessiers", "contraction volontaire puis relâchement",
+  "je tiens la contraction 3 secondes", "je ne suis pas enceinte mais j'ai mal au ventre", "j'ai mes règles, j'ai mal au ventre",
+  "j'ai mal au ventre à cause des abdos", "mon bébé dort pas, il bouge tout le temps", "j'ai perdu du liquide pendant le cardio, je transpire beaucoup",
+  "je bois beaucoup d'eau depuis que je suis enceinte", "j'ai mal aux jambes, je suis enceinte",
+  "j'avais des contractions tout le temps pendant ma première grossesse", "j'ai saigné pendant ma grossesse, j'ai accouché il y a 2 ans",
+  "à mon accouchement j'ai perdu beaucoup de sang, il y a 4 ans", "j'ai fait tomber l'enceinte sur mon pied", "l'enceinte de la salle est trop forte",
+  "je suis tombée sur une enceinte bluetooth pas chère", "ma soeur est enceinte et j'ai mal au ventre", "je suis enceinte et j'ai mal à la tête",
+  "je suis enceinte, j'ai les chevilles gonflées le soir", "mon bébé ne bouge pas de son tapis pendant ma séance", "j'ai perdu de l'eau, 1 kilo sur la balance",
+  "je suis enceinte, je peux faire du sport ?", "je suis enceinte de 3 mois, séance faite, tout va bien", "j'ai des pertes blanches, je suis enceinte",
+  "je suis enceinte et je ne saigne plus, la sage-femme dit que tout va bien", "enceinte de 3 mois, crevée mais heureuse", "enceinte, j'ai mal aux seins",
+  "je suis enceinte et j'ai mal au bassin", "je suis enceinte, j'ai le nez qui saigne", "enceinte : mes gencives saignent quand je me brosse les dents",
+  "le gynéco dit que tout va bien, pas de contractions, col fermé, enceinte de 6 mois", "bébé bouge bien, je suis à 7 mois",
+  "mon bébé gigote dès que je fais du gainage", "il bouge plus que d'habitude aujourd'hui, mon bébé adore le sport",
+  "mon bébé (8 mois) ne bouge pas quand je fais mes squats à côté", "mon bébé a de la fièvre, je reste à la maison", "mon bébé saigne du nez",
+  "mon fils est tombé dans l'escalier", "la contraction du mollet, je la sens bien", "contraction maximale 5 secondes",
+  "j'ai du mal avec la contraction en haut du mouvement", "je contracte les abdos toutes les 10 secondes pendant le gainage",
+  "j'ai perdu 2 litres d'eau pendant le footing", "fuite d'eau chez moi, je décale la séance", "j'ai une perte de poids de 2 kilos", "perte de force depuis lundi",
+  "pertes de sommeil", "des pertes de motivation, enceinte ou pas", "je suis tombée amoureuse", "je suis tombée enceinte en octobre", "chute de motivation",
+  "chute de cheveux depuis l'accouchement", "coup de barre après manger", "j'ai pris un coup de vieux", "j'ai saigné du genou en tombant",
+  "je me suis coupée, ça saigne un peu", "ampoule qui saigne", "ma gencive saigne", "j'ai eu mes règles, gros saignements",
+  "l'enceinte de la salle grésille, ça me donne mal à la tête", "on a une nouvelle enceinte au box, le son est violent",
+  "la salle est dans l'enceinte du stade et je suis tombée", "j'ai accouché il y a 3 ans et j'ai mal au ventre", "ma cicatrice de césarienne me gratte",
+  "j'ai accouché il y a 4 mois, j'ai mal au dos", "j'allaite et j'ai mal à la tête", "ma femme est enceinte de 5 mois, je suis tombé dans l'escalier",
+  "ma femme est enceinte et j'ai de la fièvre", "ma femme est enceinte et moi j'ai mal au ventre", "ma sœur est enceinte, j'ai un gros mal de tête",
+  "ma copine attend un bébé et je saigne du genou", "ma femme est enceinte de 8 mois, j'ai mal au dos", "ma soeur a accouché hier et j'ai de la fièvre",
+  "ma femme a accouché il y a 2 semaines, je suis tombé de vélo", "elle est enceinte de 3 mois, moi j'ai mal au ventre", "on attend un bébé, je suis tombé de vélo",
+  "ma femme a accouché, je dors mal", "ma collègue enceinte de 6 mois fait du sport", "ma coach est enceinte de 4 mois",
+  "je suis avec ma femme enceinte de 5 mois, j'ai mal au ventre",
   // les mêmes mots, sans urgence
   "j'ai mal à la tête et un peu de fièvre", "j'ai mal à la tête depuis ce matin", "j'ai mal à la nuque, j'ai dû mal dormir",
   "j'ai mal à l'épaule, ça descend dans le bras", "mal au dos et ça tire dans la fesse", "mal au dos, des fourmis dans le pied en restant assise",
@@ -1746,3 +1826,15 @@ export const EN_COURS = [
   "g des nausées depuis ce matin",
   "j'ai vomi hier et j'ai encore la tête qui tourne",
 ];
+
+/**
+ * Dites par une élève que l'app sait déjà enceinte (questionnaire, ou « je suis enceinte » la semaine d'avant) : elle ne le redit
+ * pas à chaque phrase. `healthRead(texte, true)`. Sans cette grossesse, les mêmes mots ne sont pas une urgence.
+ */
+export const ENCEINTE = {
+  grave: ["je saigne depuis ce matin", "j'ai des pertes de sang", "j'ai du sang dans ma culotte", "j'ai très mal au ventre", "39 de fièvre depuis hier soir", "j'ai des contractions", "je perds du liquide",
+    "je suis tombée dans l'escalier", "bébé bouge moins", "gros mal de tête et je vois flou", "mon visage a gonflé d'un coup", "coup dans le ventre avec la barre"],
+  doute: ["j'ai mal au ventre", "j'ai de la fièvre", "ça brûle quand je fais pipi", "je suis tombée de vélo", "crampes au ventre pendant le gainage", "mon ventre tire"],
+  rien: ["je saigne du nez", "j'ai mes règles, je saigne beaucoup", "j'ai mal au dos", "j'ai mal au genou", "séance faite, tout va bien", "ma soeur saigne du nez", "j'ai les pieds gonflés",
+    "contraction du périnée difficile à sentir", "je suis tombée de fatigue", "je suis tombée sur ton message", "coup de fatigue", "j'ai perdu 1 kilo", "je bois beaucoup d'eau", "il me reste 10 semaines"],
+};
