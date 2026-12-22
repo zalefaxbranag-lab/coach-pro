@@ -37,7 +37,7 @@ test("séances en présentiel pas notées : une carte ou trois, le même nombre 
   assert.deepEqual([cardSubjects(six), cardSubjects(six, "s"), cardSubjects(six, "g"), cardSubjects(six, "x")], [3, 2, 1, 0]);
   assert.equal(cardMeta(six).label, "À noter");
   assert.deepEqual(foldLines([six, apart[0]], "élève").map(l => l.text), ["4 séances en présentiel à noter"]);
-  const st = { tone: "ok", icon: "flame", label: "Régulier", sentence: "Séance de lundi pas notée." };
+  const st = { tone: "ok", icon: "flame", label: "Régularité", sentence: "Séance de lundi pas notée." };
   assert.deepEqual(topicState(st, [six]), { tone: "warn", icon: "calendar-x", label: "À noter", sentence: "Séance de lundi pas notée." });
 });
 

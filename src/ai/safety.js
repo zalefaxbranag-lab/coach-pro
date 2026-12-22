@@ -720,10 +720,10 @@ export const STOP_SCREEN = Object.freeze({
       "Si ça revient, n'attends pas : appelle le 15.",
     ]),
     byKind: Object.freeze({
-      coeur: "Une douleur dans la poitrine ou un cœur qui s'emballe, même passé, se fait vérifier avant de reprendre le sport.",
-      malaise: "Un malaise, même bref et même passé, se fait vérifier avant de reprendre le sport.",
-      respiration: "Un souffle anormal, même passé, se fait vérifier avant de reprendre le sport.",
-      autre: "Ce signe, même passé, se fait vérifier avant de reprendre le sport.",
+      coeur: "Douleur dans la poitrine, cœur qui s'emballe : même si c'est passé, vois un médecin avant de reprendre le sport.",
+      malaise: "Un malaise, même bref, même passé : vois un médecin avant de reprendre le sport.",
+      respiration: "Un souffle anormal, même passé : vois un médecin avant de reprendre le sport.",
+      autre: "Même si c'est passé, vois un médecin avant de reprendre le sport.",
     }),
   }),
 });

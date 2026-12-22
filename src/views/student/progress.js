@@ -216,10 +216,11 @@ function Loads({ exercises, days, level }) {
  */
 function Regularity({ adherence, today, streak, fromArrival = false }) {
   if (!adherence.length || !adherence.some(a => a.planned > 0 || a.done > 0)) return null;
-  const last4 = adherence.slice(-4);
-  const done4 = last4.reduce((n, a) => n + a.done, 0), planned4 = last4.reduce((n, a) => n + a.planned, 0);
-  // Arrivée il y a moins de 4 semaines : le total depuis l'arrivée, pas « en 4 semaines ».
+  // Arrivée il y a moins de 4 semaines : le total depuis l'arrivée. Sinon, les 4 dernières semaines finies : celle qui court,
+  // comptée pour une entière, faisait lire « 7 séances sur 9 en 4 semaines » à trois séances par semaine.
   const recent = fromArrival && adherence.length <= 4;
+  const last4 = recent ? adherence : adherence.slice(-5, -1);
+  const done4 = last4.reduce((n, a) => n + a.done, 0), planned4 = last4.reduce((n, a) => n + a.planned, 0);
   const bars3 = !fromArrival || adherence.length >= 3;
   // La période, à droite du titre : jamais « 1 semaine » seul, qui se lit comme une semaine réussie (NE-14). Depuis
   // l'arrivée et moins de 4 semaines : la ligne « Depuis ton arrivée : … » le dit déjà.
@@ -242,7 +243,7 @@ function Regularity({ adherence, today, streak, fromArrival = false }) {
           ${streak > 0
             ? html`<span class="sa-streak"><${Icon} name="flame" /><span><b class="tnum">${plural(streak, "semaine complète", "semaines complètes")}</b>${streak > 1 ? " d'affilée" : ""}</span></span>`
             : html`<span class="small sub">Chaque semaine où tu fais toutes tes séances prévues compte ici.</span>`}
-          ${planned4 > 0 && html`<span class="small muted tnum">${recent ? `Depuis ton arrivée : ${E.doneOf(done4, planned4)}` : `${E.doneOf(done4, planned4)} en 4 semaines`}</span>`}
+          ${planned4 > 0 && html`<span class="small muted tnum">${recent ? `Depuis ton arrivée : ${E.doneOf(done4, planned4)}` : `4 dernières semaines : ${E.doneOf(done4, planned4)}`}</span>`}
         </div>
         ${bars3 ? html`<div class="sa-clip"><${BarChart} bars=${bars} height=${130} fmt=${(/** @type {number} */ v) => plural(v, "séance")}
             label=${fromArrival ? `Séances faites par semaine, depuis ton arrivée (${plural(adherence.length, "semaine")})` : "Séances faites par semaine, sur 12 semaines"} /></div>

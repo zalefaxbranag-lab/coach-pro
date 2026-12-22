@@ -7,10 +7,10 @@ import { readFileSync } from "node:fs";
 import { checkVocabulary } from "../../src/ai/safety.js";
 import { tsAt, dayKey } from "../../src/lib/dates.js";
 import { simulate } from "../../src/demo/simulate.js";
-import { queue, pendingCheckins, autopilot, clientOf, coachTzOf } from "../../src/engine/index.js";
+import { queue, pendingCheckins, autopilot, clientOf, coachTzOf, speaksToStudent } from "../../src/engine/index.js";
 import {
   effortOf, effortLabel, aboutMinutes, visibleActions, actionToast, foldText, matchesQuery, searchFields, monthYear,
-  answerWord, withoutLabel, speaksToStudent, asSeenBy, roundMin, splitCount, checkinOrder, savedMinutes, fmtElapsed,
+  answerWord, withoutLabel, asSeenBy, roundMin, splitCount, checkinOrder, savedMinutes, fmtElapsed,
   fmtChrono, nextCheckinDay, groupBy, cut, trimFacts, safe,
 } from "../../src/views/coach/queue-logic.js";
 import { shareableMetrics, checkinKpis, prTxt } from "../../src/views/coach/checkin-step.js";

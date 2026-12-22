@@ -46,7 +46,7 @@ const HOWTO = Object.freeze({
   "hack-squat": [[
     "Dos et épaules plaqués contre les appuis, pieds largeur d'épaules sur le plateau.",
     "Descends en contrôlant, genoux dans l'axe des pieds.",
-    "Remonte en poussant dans tout le pied, sans verrouiller les genoux.",
+    "Remonte en poussant dans tout le pied, sans tendre les genoux à fond.",
   ], "Décoller les talons ou le bas du dos en bas du mouvement.",
   "Muscle l'avant des cuisses avec le dos guidé et soutenu par la machine."],
   "squat-smith": [[
@@ -319,7 +319,7 @@ const HOWTO = Object.freeze({
   "Cible le haut des pectoraux, chaque bras travaillant de son côté."],
   "developpe-machine": [[
     "Règle le siège pour avoir les poignées à hauteur de poitrine.",
-    "Pousse devant toi sans verrouiller les coudes en fin de mouvement.",
+    "Pousse devant toi sans tendre les coudes à fond.",
     "Reviens lentement, sans laisser la charge retomber.",
   ], "Hausser les épaules vers les oreilles en poussant.",
   "Muscle les pectoraux avec un geste guidé, simple pour débuter."],
@@ -417,7 +417,7 @@ const HOWTO = Object.freeze({
   "Muscle les épaules, chaque bras de son côté."],
   "developpe-epaules-machine": [[
     "Règle le siège : poignées à hauteur d'oreilles, dos contre le dossier.",
-    "Pousse vers le haut sans verrouiller les coudes.",
+    "Pousse vers le haut sans tendre les coudes à fond.",
     "Redescends lentement, sans laisser la charge retomber.",
   ], "Hausser les épaules vers les oreilles en poussant.",
   "Muscle les épaules avec un geste guidé, simple pour débuter."],

@@ -151,7 +151,7 @@ export function clientState(world, clientId, now) {
   if (clearance && clearance.shown) return out("warn", goLabel, "triangle-alert", needsGo);
   // Nouvel élève : arrivé (invitation ouverte) il y a moins de 3 jours
   const joined = c.invite && isNum(c.invite.joinedAt) ? dayKeyOf(c.invite.joinedAt, tzOf(c)) : c.since;
-  if (joined && gap(joined, today) < 3 && gap(joined, today) >= 0) return out("info", "Nouveau", "info", endDot(`${first} a rejoint ton suivi ${dayWord(joined, today)}`));
+  if (joined && gap(joined, today) < 3 && gap(joined, today) >= 0) return out("info", "Vient d'arriver", "info", endDot(`${first} a rejoint ton suivi ${dayWord(joined, today)}`));
   // Décrochage : la règle de la carte (silence.js).
   const quiet = silenceOf(world, c, now);
   const silent = quiet ? `${silenceTitle(quiet, first)}.${did(silenceDone(world, quiet, first, now))}` : "";
@@ -189,7 +189,7 @@ export function clientState(world, clientId, now) {
   if (pp && (pp.over || pp.daysLeft <= 7)) {
     const since = gap(pp.endsOn, today);
     return out("info", "Fin de programme", "clock", pp.over ? `Programme terminé ${since === 1 ? "hier" : `depuis ${since} jours`}.`
-      : pp.daysLeft === 0 ? "Programme : dernier jour aujourd'hui." : `Programme terminé ${pp.daysLeft === 1 ? "demain" : `dans ${pp.daysLeft} jours`}.`);
+      : pp.daysLeft === 0 ? "Programme : dernier jour aujourd'hui." : `Programme : fin ${pp.daysLeft === 1 ? "demain" : `dans ${pp.daysLeft} jours`}.`);
   }
   if (!ag) return out("info", "Sans programme", "info", `${first} attend son programme.`);
   // Bravo
@@ -202,7 +202,7 @@ export function clientState(world, clientId, now) {
   // App sur un autre téléphone (V1) : ses séances sans le coach n'arrivent pas ici. Ni « 0 séance », ni « Tout roule ».
   if (sessionsUnseen(world, c)) return out("info", "Sur son téléphone", "info", `${first} suit son programme sur son téléphone : en démo, rien n'en arrive ici.`);
   const streak = regularWeeks(world, c.id, now);
-  if (streak.now >= 4 && !streak.broken) return out("ok", "Régulier", "flame", `${first} n'a manqué aucune séance depuis ${streak.now} semaines.`);
+  if (streak.now >= 4 && !streak.broken) return out("ok", "Régularité", "flame", `${first} n'a manqué aucune séance depuis ${streak.now} semaines.`);
   // La semaine : le compteur que voit l'élève (`weekGoal`, une seule règle), dit dès qu'une séance compte.
   const goal = program ? weekGoalOf(c, program, days, ag, today) : null;
   const week = goal && goal.done > 0 && goal.text ? `${goal.text} cette semaine` : "";

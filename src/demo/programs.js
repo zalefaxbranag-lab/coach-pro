@@ -29,7 +29,7 @@ const SPECS = [
       + "sur toutes les séries, ajoute un peu de charge la fois suivante. Note tes charges : je m'en sers pour ajuster la suite.",
     sessions: [
       "Squat goblet : talons au sol, descends en contrôlant. Si un genou tire, réduis l'amplitude et dis-le-moi.",
-      "Presse : pieds à largeur de hanches, ne verrouille pas les genoux en haut. Fentes : petit pas, buste droit.",
+      "Presse : pieds à largeur de hanches, garde les genoux un peu pliés en haut. Fentes : petit pas, buste droit.",
       "Soulevé de terre roumain : dos plat, les haltères frôlent les cuisses. Arrête la descente quand l'arrière des cuisses tire.",
     ],
   },

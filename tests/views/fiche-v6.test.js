@@ -270,7 +270,7 @@ test("aujourd'hui, nutrition, tendances et règles : rien de ce que l'app ne peu
   const food = fiche(NutritionSection, nadia(), "nadia");
   assert.match(food, /En démo, ton choix reste ici : il ne change rien sur son téléphone/);
   assert.doesNotMatch(food, /voit de ses repas|ne partage pas/);
-  assert.match(fiche(NutritionSection, START, "julie"), /Ce que Julie voit de ses repas dans son appli/);
+  assert.match(fiche(NutritionSection, START, "julie"), /Ce que Julie voit de ses repas dans son app\./);
   const R = E.rulesOf(START);
   assert.match(clientRuleTexts(R, R, "Nadia").pain, /tu reçois une carte Sécurité/);
   assert.doesNotMatch(clientRuleTexts(R, R, "Nadia", true).pain, /tu reçois/);

@@ -24,11 +24,11 @@ const WORLD = simulate({ now: NOW });
 
 test("délai « dans la journée » : avant 21 h le jour même ; reçu le soir, le lendemain midi ; la nuit, le soir qui vient", () => {
   const mon10 = T("2026-12-14", 10);
-  assert.deepEqual(replyDue(mon10, "dans la journée", T("2026-12-14", 15), TZ), { text: "tu réponds dans la journée, avant 21 h · reste 6 h", tone: "neutral" });
+  assert.deepEqual(replyDue(mon10, "dans la journée", T("2026-12-14", 15), TZ), { text: "tu réponds dans la journée, avant 21 h · il te reste 6 h", tone: "neutral" });
   assert.equal(replyDue(mon10, "dans la journée", T("2026-12-14", 22), TZ)?.tone, "danger", "21 h passée : en retard");
   const mon19 = T("2026-12-14", 19);
   assert.equal(replyDeadline(mon19, "dans la journée", TZ), T("2026-12-15", 12));
-  assert.match(String(replyDue(mon19, "dans la journée", T("2026-12-14", 20), TZ)?.text), /demain avant 12 h · reste 16 h$/);
+  assert.match(String(replyDue(mon19, "dans la journée", T("2026-12-14", 20), TZ)?.text), /demain avant 12 h · il te reste 16 h$/);
   // 2 h du matin (journée de l'app : la veille) : l'échéance est 21 h le jour même, pas le lendemain soir.
   const night = T("2026-12-14", 2); // mardi 15, 2 h
   assert.equal(replyDeadline(night, "dans la journée", TZ), T("2026-12-15", 21));

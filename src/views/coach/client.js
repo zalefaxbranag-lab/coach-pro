@@ -9,7 +9,7 @@ import { haptic } from "../../lib/haptics.js";
 import { scrollInto } from "../../lib/scroll.js";
 import { fmtAgo, fmtLong, isKey, dayKey, addDays } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
-import { tonMot } from "../../lib/elision.js";
+import { tonMot, motOf } from "../../lib/elision.js";
 import { isFictional, phoneOf, showPhone, telHref } from "../../lib/phone.js";
 import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, coachCycleView, programFor, daysOf, todayOf, programProgress, withCoachSince, studentAway, unnotedOpen, inviteToSend } from "../../engine/index.js";
 import { farAway, willRead } from "./away.js";
@@ -94,8 +94,8 @@ export function ClientView({ base }) {
   const client = clientOf(w, id);
   if (!client) {
     return html`<div class="scroll ca-scope">
-      <${TopBar} title="Élève" fallback=${`${base}/eleves`} />
-      <div class="page"><${Empty} icon="users" title="Élève introuvable" text="Cette fiche n'existe plus ou a été retirée de cet espace."
+      <${TopBar} title=${cap(motOf(w))} fallback=${`${base}/eleves`} />
+      <div class="page"><${Empty} icon="users" title=${`${cap(motOf(w))} introuvable`} text="Cette fiche n'existe plus ou a été retirée de cet espace."
         action=${html`<${Button} kind="primary" onClick=${() => nav.go(`${base}/eleves`, { replace: true })}>Voir la liste<//>`} /></div>
     </div>`;
   }

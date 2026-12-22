@@ -64,7 +64,7 @@ export const HEALTH_INTRO =
 
 /** Texte affiché si toutes les réponses sont « non ». */
 export const HEALTH_OK =
-  "Merci. Rien à signaler pour l'instant. Si ta santé change, refais ce questionnaire. Ce questionnaire n'est pas un avis médical.";
+  "Merci. Rien à signaler pour l'instant. Si ta santé change, refais ce questionnaire. Il ne remplace pas un avis médical.";
 
 /**
  * Vrai si au moins une réponse est « oui ». Robuste : entrée absente ou abîmée → faux ;

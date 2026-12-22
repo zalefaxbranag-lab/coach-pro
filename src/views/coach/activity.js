@@ -213,7 +213,7 @@ export function ActivityView({ base }) {
       <//>`}
       <div class="mt12">
         ${a.rows.length === 0
-          ? html`<${Card}><${Empty} icon="users" title=${`Aucun ${word} pour l'instant`} text="Invite ton premier élève : ses paiements apparaîtront ici."
+          ? html`<${Card}><${Empty} icon="users" title=${`Aucun ${word} pour l'instant`} text=${`Invite ton premier ${word} : ses paiements apparaîtront ici.`}
               action=${html`<${Button} icon="user-plus" onClick=${() => nav.go(`${base}/inviter`)}>Inviter<//>`} /><//>`
           : rows.length === 0
             ? html`<${Notice} tone="ok">${filter === "retard" ? "Aucun paiement en retard." : "Aucun forfait ne se termine bientôt."}<//>`
@@ -263,7 +263,7 @@ function BeforeSheet({ open, year, before, onClose }) {
       <${Button} kind="secondary" onClick=${onClose}>Annuler<//>
       <${Button} kind="primary" icon="check" onClick=${save}>Enregistrer<//>`}>
     <div class="stack" style="--gap:12px">
-      <p class="small sub cc-before-lead">${nb(`Ce que tu as encaissé depuis le 1er janvier ${year}, avant de suivre tes paiements dans ${APP_NAME}. Il compte pour les seuils, pas dans tes revenus par mois.`)}</p>
+      <p class="small sub cc-before-lead">${nb(`Ce que tu as encaissé depuis le 1er janvier ${year}, avant de suivre tes paiements dans ${APP_NAME}. Ça compte pour les seuils, pas dans tes revenus par mois.`)}</p>
       <${Field} label="Montant en euros" error=${error} hint="Ton comptable ou ton relevé URSSAF te le donne.">
         <${Input} value=${text} onInput=${v => { setText(v); if (error) setError(""); }} inputMode="decimal" placeholder="21 000" label="Montant en euros" onEnter=${save} autoFocus=${true} />
       <//>
@@ -468,7 +468,7 @@ function Thresholds({ a, onBefore }) {
   const passed = ts.filter(t => t.passed);
   const alert = !!near || passed.length > 0;
   const next = ts.find(t => !t.passed);
-  const what = (/** @type {{ id: string }} */ t) => (t.id === "tva" ? "la franchise de TVA" : "le plafond micro-entreprise");
+  const what = (/** @type {{ id: string }} */ t) => (t.id === "tva" ? "le seuil de TVA" : "le plafond micro-entreprise");
   const pr = a.projection;
   const nextYear = String(Number(a.year) + 1);
   // La projection compte aussi ce qui est en retard (il est attendu) : la phrase le dit.
@@ -487,7 +487,7 @@ function Thresholds({ a, onBefore }) {
         : html`<span class="small sub">${nb(`Déjà encaissé en ${a.year} avant ${APP_NAME} ?`)}</span>
           <${Button} kind="secondary" size="s" icon="plus" class="cc-before-edit" onClick=${onBefore}>Indiquer<//>`}
     </div>`}
-    <div class="cc-gauge mt16" role="img" aria-label=${`${money(a.total)} encaissés en ${a.year}${a.before > 0 ? `, dont ${money(a.before)} avant ${APP_NAME}` : ""}. ${ts.map(t => `${t.label} : ${eur(t.amount)}, atteinte à ${Math.round(t.ratio * 100)} %`).join(". ")}.`}>
+    <div class="cc-gauge mt16" role="img" aria-label=${`${money(a.total)} encaissés en ${a.year}${a.before > 0 ? `, dont ${money(a.before)} avant ${APP_NAME}` : ""}. ${ts.map(t => `${t.label} : ${eur(t.amount)}, tu en es à ${Math.round(t.ratio * 100)} %`).join(". ")}.`}>
       <div class=${`cc-gauge-track${alert ? " warn" : ""}`}>
         <i style=${`width:${(fill * 100).toFixed(2)}%`}></i>
         ${a.before > 0 && html`<i class="cc-gauge-before" style=${`width:${(fillBefore * 100).toFixed(2)}%`}></i>`}
@@ -514,7 +514,7 @@ function Thresholds({ a, onBefore }) {
         : html`Sur ${nextYear}, à ce rythme (≈${"\u00a0"}${about(pr.perMonth)}/mois) : environ ${about(pr.nextYear)}, ${pr.nextYear >= pr.target.amount * 90 ? "juste " : ""}sous ${what(pr.target)}.`}`}</p>`}
     ${alert && html`<div class="mt12"><${Notice} tone="warn" title=${near ? `Tu approches du seuil : ${lc1(near.short)} (${Math.round(near.ratio * 100)} %)` : `Seuil dépassé : ${lc1(passed[passed.length - 1].short)}`}>
       Parles-en à ton comptable pour anticiper (TVA, statut).<//></div>`}
-    <p class="xs muted mt12 cc-note"><${Icon} name="info" size=${14} />${nb(`Seuils indicatifs ${a.year} (prestations de services), à vérifier avec ton comptable. Calculé sur les paiements notés dans ${APP_NAME}${a.before > 0 ? " et le montant d'avant que tu as indiqué" : ""}${pr ? `, rythme des ${pr.months > 1 ? `${pr.months} derniers mois pleins` : "dernier mois plein"}` : ""}.`)}</p>
+    <p class="xs muted mt12 cc-note"><${Icon} name="info" size=${14} />${nb(`Seuils indicatifs ${a.year} (prestations de services), à vérifier avec ton comptable. Calcul : paiements notés dans ${APP_NAME}${a.before > 0 ? `, montant d'avant ${APP_NAME}` : ""}${pr ? `, rythme des ${pr.months > 1 ? `${pr.months} derniers mois pleins` : "dernier mois plein"}` : ""}.`)}</p>
   <//>`;
 }
 

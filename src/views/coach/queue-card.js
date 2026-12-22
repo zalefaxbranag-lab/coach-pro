@@ -22,13 +22,14 @@ import { LogSessionSheet } from "./client-today.js";
 import { RenewSheet, PaySheet } from "./client-admin.js";
 import { RemindSheet, targetOfCard } from "./activity-remind.js";
 import { keptText } from "./money-words.js";
+import { leMot, motOf } from "../../lib/elision.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
 /** @typedef {Card["actions"][number]} CardAction */
 
 /**
- * « tu réponds sous 24 h en semaine, reste 27 h » : une virgule plutôt qu'un point médian (sur iPhone la ligne se
+ * « tu réponds sous 24 h en semaine, il te reste 27 h » : une virgule plutôt qu'un point médian (sur iPhone la ligne se
  * coupe, et « · reste 27 h » commençait la deuxième ligne) ; le reste ne se coupe jamais. @param {string} t
  */
 function dueText(t) {
@@ -241,7 +242,7 @@ export function QueueCard({ w, card, now, live, selected, fresh, leaving, enter,
   const due = card.type === "question" ? questionDue(card, w.coach && /** @type {any} */ (w.coach).replyDelay, now, coachTzOf(w)) : null;
   const titleId = `ca-q-${card.id}`;
   const cls = ["ca-qwrap", enter && "ca-enter", leaving && "ca-leave"].filter(Boolean).join(" ");
-  const subject = c ? firstNameOf(w, c.id) : "l'élève";
+  const subject = c ? firstNameOf(w, c.id) : leMot(motOf(w));
   // Plusieurs élèves dans une carte (séances en présentiel pas notées) : pas l'avatar d'un seul, et toucher la déplie.
   const group = sessionsIn(card).length > 0;
   const button = (/** @type {typeof acts[0]} */ a) => html`<button type="button" key=${a.id} disabled=${leaving}

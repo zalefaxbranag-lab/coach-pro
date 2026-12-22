@@ -79,6 +79,9 @@ export function deJour(key, ref) {
 
 /** Élision devant un prénom : « d'Antoine », « de Thomas », « de Yanis » ; « qu'Inès ». */
 export { deNom, queNom };
+
+/** Le texte s'adresse-t-il à l'élève (« tu », « ta séance », « t'as »…) ? @param {string} text */
+export const speaksToStudent = text => /(^|[^\p{L}])(?:(?:tu|te|toi|ton|ta|tes)(?![\p{L}])|t['’](?=\p{L}))/iu.test(String(text || ""));
 /**
  * « d'Extension thoracique », « de Hip thrust », « de Y-T-W » : un nom d'exercice après « à la place », « au lieu ». Le h des
  * noms de la bibliothèque (haussements, hip thrust) ne s'élide pas, ni le y. @param {string} name

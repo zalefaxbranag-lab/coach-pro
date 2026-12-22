@@ -23,7 +23,8 @@ import { painListOf, isSeverePain, limitOf, strongPending, zoneAu, zoneLe } from
 import { examPending } from "./exam.js";
 import { zoneLabel } from "../domain/zones.js";
 import { pregnancyHushed } from "../domain/pregnancy.js";
-import { exName, queNom } from "./words.js";
+import { exName, queNom, speaksToStudent } from "./words.js";
+import { motOf, leMot, duMot } from "../lib/elision.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Consent} Consent */
@@ -232,6 +233,15 @@ export function citesOf(d) {
   return [];
 }
 
+/** « l'alternative prévue par Léa », lue par Léa : « ton alternative ». Écrite une fois pour l'élève (session.js, commands.js). */
+const COACH_ALT = /(?:l'|une )?alternative prévue par .+?(?=\.(?:\s|$)|\s:|,|$)/gi;
+/** @param {string} t */
+const yourAlt = t => t.replace(COACH_ALT, x => (x[0] === "A" ? "Ton alternative" : "ton alternative"));
+/** Une raison, telle que le coach la lit. Si elle tutoie l'élève (« en attendant de tes nouvelles »), elle lui est montrée citée (« Expliqué à Julie : « … » ») : les mots de l'élève, sans y toucher. @param {string} t */
+const toCoach = t => (speaksToStudent(t) ? t : yourAlt(t));
+/** Une règle, que seul le coach lit, avec son mot pour la personne : « Choix du client. » @param {World} w @param {string} t */
+const inHisWords = (w, t) => yourAlt(t).replace(/\bpar l'élève\b/, `par ${leMot(motOf(w))}`).replace(/\bde l'élève\b/, duMot(motOf(w)));
+
 /** Le coach peut-il lire ce que cite cette décision ? @param {Client|null|undefined} client @param {Decision|null|undefined} d */
 export const whyShared = (client, d) => citesOf(d).every(s => coachSees(client, s)) && !offThatDay(client, d);
 /**
@@ -252,7 +262,7 @@ function offThatDay(client, d) {
 export function coachWhy(client, d) {
   if (!d) return "";
   if (isSwap(d) && pregnancyHushed(client, String(d.why || ""), d.rule)) return swapAlone(d);
-  if (whyShared(client, d)) return d.why;
+  if (whyShared(client, d)) return isSwap(d) ? toCoach(String(d.why || "")) : d.why;
   if (isSwap(d)) return swapAlone(d);
   const data = d.data || {};
   const first = (client && client.firstName) || "ton élève";
@@ -311,7 +321,7 @@ function privateSwap(w, c, date, s) {
  * @param {{ from?:string, to?:string|null, why?:string, rule?:string }} s @returns {string}
  */
 export function coachSwap(w, c, date, s) {
-  if (!privateSwap(w, c, date, s)) return String(s.why || "");
+  if (!privateSwap(w, c, date, s)) return toCoach(String(s.why || ""));
   return s.to ? `${exName(s.from)} → ${exName(s.to)} : exercice adapté aujourd'hui.` : `${exName(s.from)} : exercice retiré aujourd'hui.`;
 }
 
@@ -325,7 +335,9 @@ export function coachDecision(w, d) {
   if (!c) return d;
   if (!isSwap(d)) { const why = coachWhy(c, d); return why === d.why ? d : { ...d, why }; }
   const data = d.data || {};
-  return privateSwap(w, c, isKey(data.date) ? data.date : "", d) ? { ...d, why: swapAlone(d), rule: "", data: { ...data, zone: null } } : d;
+  if (privateSwap(w, c, isKey(data.date) ? data.date : "", d)) return { ...d, why: swapAlone(d), rule: "", data: { ...data, zone: null } };
+  const why = toCoach(String(d.why || "")), rule = inHisWords(w, String(d.rule || ""));
+  return why === (d.why || "") && rule === (d.rule || "") ? d : { ...d, why, rule };
 }
 
 /** Baisse d'une douleur signalée plus tôt le même jour (`hurt`, commands.js) : « Douleur au genou : 2/10 maintenant (6/10 plus tôt aujourd'hui). », « Ana n'a plus mal au genou (…) ». */

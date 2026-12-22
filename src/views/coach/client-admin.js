@@ -37,7 +37,7 @@ export const NUTRITION_CHOICES = /** @type {const} */ ([
   { value: "aucune", label: "Pas de suivi", sub: "Rien sur les repas", icon: "circle-x" },
   { value: "habitudes", label: "Habitudes", sub: "Repas et habitudes, sans chiffres", icon: "circle-check" },
   { value: "calories", label: "Calories", sub: "Total du jour, moyenne de la semaine", icon: "flame" },
-  { value: "macros", label: "Macros", sub: "Calories, protéines, reste du jour", icon: "utensils" },
+  { value: "macros", label: "Macros", sub: "Calories et protéines restantes", icon: "utensils" },
 ]);
 
 /** Ce qui manque pour calculer une cible, côté coach. @type {Record<string, string>} */
@@ -64,7 +64,7 @@ export function targetLine(nut, mode) {
 }
 
 /**
- * Section « Nutrition » : le mode de suivi (ce que son appli montre) et la cible, fixée par le coach ou calculée.
+ * Section « Nutrition » : le mode de suivi (ce que son app montre) et la cible, fixée par le coach ou calculée.
  * @param {{ w: World, client: Client, now: number }} props
  */
 export function NutritionSection({ w, client, now }) {
@@ -86,7 +86,7 @@ export function NutritionSection({ w, client, now }) {
     const token = store.update(`Nutrition ${deNom(first)}`, x => updateClient(x, { clientId: client.id, nutrition: m }, t));
     if (!token) { toast("Rien n'a changé.", { tone: "danger" }); return; }
     haptic("success");
-    toast(`Nutrition ${deNom(first)} : ${label(m)}. ${willRead(w, client, "Son appli s'adapte tout de suite.", first)}`, { tone: "ok", undo: () => store.revert(token) });
+    toast(`Nutrition ${deNom(first)} : ${label(m)}. ${willRead(w, client, "Son app s'adapte tout de suite.", first)}`, { tone: "ok", undo: () => store.revert(token) });
   };
   /** @param {{kcal:number, protein:number}|null} targets */
   const saveTargets = targets => {
@@ -101,7 +101,7 @@ export function NutritionSection({ w, client, now }) {
   const line = targetLine(nut, mode);
   const shared = !client.consent || client.consent.nutrition !== false, away = studentAway(w, client);
   return html`<div class="card pad flat stack" style="--gap:12px">
-    <p class="small sub" style="margin:0">${away ? `En démo, ton choix reste ici : il ne change rien sur son téléphone, et les repas ${deNom(first)} n'arrivent pas ici.` : `Ce ${queNom(first)} voit de ses repas dans son appli. Tu peux changer quand tu veux.`}</p>
+    <p class="small sub" style="margin:0">${away ? `En démo, ton choix reste ici : il ne change rien sur son téléphone, et les repas ${deNom(first)} n'arrivent pas ici.` : `Ce ${queNom(first)} voit de ses repas dans son app. Tu peux changer quand tu veux.`}</p>
     <${Choices} label="Suivi nutrition" value=${mode} onChange=${setMode} cols=${2}
       options=${NUTRITION_CHOICES.map(c => ({ value: c.value, label: c.label, sub: c.sub, icon: c.icon }))} />
     ${numbers && !edit && html`<div class="ca-nut-target">
@@ -119,7 +119,7 @@ export function NutritionSection({ w, client, now }) {
         <button type="button" class="btn ghost ca-tap" onClick=${() => setEdit(false)}>Annuler</button>
       </div>
     </div>`}
-    ${!shared && !away && mode !== "aucune" && html`<${Notice} icon="lock">${first} ne partage pas ses repas avec toi : son appli les suit, tu ne vois pas ses saisies.<//>`}
+    ${!shared && !away && mode !== "aucune" && html`<${Notice} icon="lock">${first} ne partage pas ses repas avec toi : son app les suit, tu ne vois pas ses saisies.<//>`}
   </div>`;
 }
 

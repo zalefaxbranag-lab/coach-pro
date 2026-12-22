@@ -245,12 +245,14 @@ test("brouillon de bilan : avec un ajustement validé, la phrase d'avant ne dit 
   const sentences = (/** @type {string} */ s) => s.split(/(?<=[.!?])\s+/);
   const CAP = /garde le cap|même plan|Rien ne change/;
   const NOTHING = /on ne change pas|Rien à corriger|garde le cap|même plan|Rien ne change/;
-  // Antoine, −150 kcal : avant l'accord, le cap ; après, « on ajuste une seule chose », puis la nouvelle cible.
+  // Antoine, −150 kcal : avant l'accord, rien de décidé, donc ni la cible, ni « on garde le même plan » à côté d'une proposition
+  // qui attend ; après, « on ajuste une seule chose », puis la nouvelle cible.
   const ant = /** @type {Checkin} */ (w.checkins.filter(k => k.clientId === "antoine").pop());
   const cal = /** @type {any} */ (w.decisions.find(d => (ant.proposals || []).includes(d.id) && d.kind === "calories"));
   const before = draft(w, ant);
   assert.match(before, /on ne change pas tout pour autant\./, before);
-  assert.match(sentences(before)[2], CAP, before);
+  assert.match(sentences(before)[2], /je te (?:le )?dis vite/i, before);
+  assert.doesNotMatch(before, CAP, before);
   const yes = E.approveDecision(w, { decisionId: cal.id }, now);
   const after = draft(yes, ant);
   assert.match(after, /Tu m'as écrit « Le poids ne bouge plus depuis deux semaines » : c'est fréquent à ce stade, on ajuste une seule chose\. Je baisse ta cible à 2\s350 kcal par jour \(−150\) à partir de demain\.$/, after);

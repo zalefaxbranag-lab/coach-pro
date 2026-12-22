@@ -169,7 +169,7 @@ test("C07 : cartes déjà vues avant ce lot (une par jour, une par « plus de 7 
   }
 });
 
-test("C07 : « N semaines sans manquer » : le vrai nombre, et une félicitation par palier, une seule fois", () => {
+test("C07 : « N semaines complètes d'affilée » : le vrai nombre, et une félicitation par palier, une seule fois", () => {
   let w = join(blank(), "ines", "Inès", "2026-09-07");
   /** @type {string[]} */
   const cards = [];

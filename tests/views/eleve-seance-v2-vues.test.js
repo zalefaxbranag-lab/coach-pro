@@ -195,7 +195,7 @@ test("EN-01 « Ce qui a bougé » : jamais un « Annuler » nu ; le bouton dit c
   const dec = x => /** @type {Decision} */ ({ id: "d", clientId: "emma", at: 0, family: "logistique", kind: "exercice_remplace", title: "Pompes mains surélevées → Pompes sur les genoux", why: "", rule: "Choix de l'élève.", status: "appliquee", engine: "", data: { from: "pompes-inclinees", to: "pompes-genoux" }, ...x });
   assert.deepEqual(undoWords(dec({})), { label: "Remettre « Pompes mains surélevées »", done: "« Pompes mains surélevées » revient dans ta séance." });
   // Une variante pour le genou remplacée à la main : c'est elle qui revient, pas le squat.
-  const back = undoWords(dec({ title: "Squat goblet → Abduction allongé sur le côté", data: { from: "squat-goblet", to: "abduction-allongee", prev: { itemId: "i", from: "squat-goblet", to: "pont-fessier", why: "" } } }));
+  const back = undoWords(dec({ title: "Squat goblet → Abduction sur le côté", data: { from: "squat-goblet", to: "abduction-allongee", prev: { itemId: "i", from: "squat-goblet", to: "pont-fessier", why: "" } } }));
   assert.equal(back.label, "Remettre « Pont fessier »");
   assert.equal(undoWords(dec({ kind: "seance_sautee", data: { name: "Séance B" } })).label, "Décaler la séance B");
   assert.equal(undoWords(dec({ kind: "seance_retiree", data: { name: "Séance B" } })).label, "Remettre la séance B");

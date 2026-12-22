@@ -1,7 +1,7 @@
 // @ts-check
 /* Aujourd'hui (`/eleve`, `/solo`) : une seule action dominante selon la journée (commencer, reprendre, repos,
    malade, séance faite), les suivis des jours d'avant (douleur, malade, retour ; une douleur forte sans nouvelles passe
-   avant l'action du jour, VE-01), puis la forme du jour en trois touches (repliée les jours de repos), ce que le moteur a décidé (annulable), et le reste de la journée (pesée,
+   avant l'action du jour, VE-01), puis la forme du jour en trois questions (repliée les jours de repos), ce que le moteur a décidé (annulable), et le reste de la journée (pesée,
    repas, habitudes, cycle, mot du coach, bilan). Le jour bascule à 4 h (moteur). */
 import { html, useMemo, useRef, useEffect, useState, Fragment } from "../../lib/html.js";
 import { store, useWorld, useNow } from "../../lib/store.js";

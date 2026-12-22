@@ -367,11 +367,11 @@ function LeaveSheet({ open, onClose, name, program, busy, onExport, onLeave, unr
   }, [open, check]);
   return html`<${Sheet} open=${open} onClose=${onClose} title=${`Arrêter ton suivi avec ${name}${NB}?`}
     footer=${html`<${Button} kind="ghost" onClick=${onClose}>Annuler<//><${Button} kind="danger" loading=${busy} disabled=${typeof soloExists !== "boolean"} onClick=${onLeave}>Arrêter mon suivi<//>`}>
-    <p class="sub sc-sheet-lead">${`Tu continues sur ${APP_NAME}, sans coach${program ? `${NB}: « ${program.name} » devient ton programme` : ""}.`}</p>
+    <p class="sub sc-sheet-lead">${`Tu continues sur ${APP_NAME}, sans coach${program ? `, avec ton programme « ${program.name} »` : ""}.`}</p>
     <div class="sc-keep">
       <div class="sc-keep-h ok"><${Icon} name="circle-check" />Tu gardes</div>
       <ul class="sc-bullets">
-        <li><${Icon} name="clipboard-list" /><span>Ton programme actuel, qui devient le tien.</span></li>
+        <li><${Icon} name="clipboard-list" /><span>Ton programme actuel.</span></li>
         <li><${Icon} name="calendar" /><span>Tout ton historique${NB}: séances, séries, forme, pesées, repas et cycle.</span></li>
         <li><${Icon} name="heart" /><span>Tes réponses santé et tes questions à l'assistant.</span></li>
       </ul>

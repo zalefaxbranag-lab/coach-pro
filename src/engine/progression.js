@@ -306,7 +306,7 @@ export const usableOf = hist => (Array.isArray(hist) ? hist : []).filter(h => h 
  */
 
 /** Toutes les séries en haut de la fourchette, au poids du corps : comment aller plus loin. */
-const CORSER = " Ralentis la descente pour corser.";
+const CORSER = " Pour plus de difficulté, descends plus lentement.";
 
 /**
  * Cible de la prochaine fois pour un exercice.

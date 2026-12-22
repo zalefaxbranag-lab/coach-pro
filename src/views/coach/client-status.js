@@ -18,6 +18,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { DateInput } from "./client-admin.js";
 import { deNom } from "./queue-logic.js";
+import { tonMot } from "../../lib/elision.js";
 import { paymentsOf, pauseMoneyText } from "./activity-data.js";
 import { clientDossier, dossierName } from "./settings-backup.js";
 import { MoneyRow, UnnotedFirst } from "./money-parts.js";
@@ -80,11 +81,11 @@ export async function exportDossier(w, c) {
  * `E.repriseOf` au jour de la reprise, null si la règle du coach n'allège pas).
  * @param {Client} client @param {string|null} until reprise prévue (null : sans date) @param {string} today
  * @param {{ week: number, weeks: number, endsOn: string, daysLeft: number, over: boolean, paused?: boolean }|null} [prog]
- * @param {{ days: number }|null} [rep]
+ * @param {{ days: number }|null} [rep] @param {string} [who] sans prénom connu : le mot du coach (`tonMot`)
  * @returns {{ plan: string, seen: string, money: string, program: string, back: string }}
  */
-export function pauseSheetText(client, until, today, prog = null, rep = null) {
-  const first = (!client.provisionalName && client.firstName) || "ton élève";
+export function pauseSheetText(client, until, today, prog = null, rep = null, who = "ton élève") {
+  const first = (!client.provisionalName && client.firstName) || who;
   const already = client.status === "en_pause";
   /** @type {Client} */
   const next = { ...client, status: "en_pause", pausedOn: already && isKey(client.pausedOn) ? client.pausedOn : today };
@@ -135,7 +136,7 @@ export function PauseSheet({ w, client, now, onClose, onLog }) {
   const ok = until === null || (isKey(until) && until > today);
   // Retour après deux semaines ou plus sans séance : allégé (règle du coach). Sans date de reprise, on le dit au conditionnel.
   const rep = rulesOf(w, client.id).reprise === "meme" ? null : until && ok ? repriseOf(daysOf(w, client.id), until) : { days: 14 };
-  const said = pauseSheetText(client, ok ? until : null, today, programProgress(w, client.id, now), rep), note = already ? null : unnotedNote(w, client, now);
+  const said = pauseSheetText(client, ok ? until : null, today, programProgress(w, client.id, now), rep, tonMot(w)), note = already ? null : unnotedNote(w, client, now);
   const [closing, setClosing] = useState(false);
   const go = () => {
     if (!ok || closing) return;

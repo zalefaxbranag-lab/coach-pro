@@ -11,7 +11,8 @@
  */
 import { zoneLabel } from "../domain/zones.js";
 import { jointWhy } from "../domain/health.js";
-import { joinFr, num } from "../lib/format.js";
+import { joinFr } from "../lib/format.js";
+import { fmtDuration } from "../lib/dates.js";
 import { isNum, daysOf, todayOf, rulesOf, dayWord } from "./util.js";
 import { painListOf, painOf, painAnswered, strongPending, HEAD_SOFT } from "./readiness.js";
 import { isSignal } from "./hurt.js";
@@ -30,9 +31,9 @@ import { coachDays, coachSees, formSeen } from "./shared.js";
 const NIGHT = ["Mauvaise nuit", "Nuit correcte", "Bonne nuit"];
 const ENERGY = ["Énergie basse", "Énergie moyenne", "Énergie haute"];
 
-/** « Mauvaise nuit (5 h) », « Nuit de 7 h » (les heures seules ne disent pas si elle était bonne), ou "". @param {Readiness} r */
+/** « Mauvaise nuit (5 h) », « Nuit de 7 h 15 » (jamais « 7,25 h » ; les heures seules ne disent pas si elle était bonne), ou "". @param {Readiness} r */
 export function nightSaid(r) {
-  const h = isNum(r.sleepH) ? `${num(/** @type {number} */ (r.sleepH), 2)}\u00a0h` : "", word = NIGHT[Number(r.sleep) - 1] || "";
+  const h = isNum(r.sleepH) ? fmtDuration(/** @type {number} */ (r.sleepH) * 60).replace(/ /g, "\u00a0") : "", word = NIGHT[Number(r.sleep) - 1] || "";
   return word ? `${word}${h ? ` (${h})` : ""}` : h ? `Nuit de ${h}` : "";
 }
 /** « Énergie basse », ou "". @param {Readiness} r */

@@ -16,6 +16,7 @@ import { store, useWorld, removeProgram } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { uid } from "../../lib/ids.js";
 import { plural } from "../../lib/format.js";
+import { tonMot } from "../../lib/elision.js";
 import { fmtAgo } from "../../lib/dates.js";
 import { APP_NAME } from "../../config.js";
 import { Button, IconButton, Empty, Notice, TopBar, Row, List } from "../../ui/components.js";
@@ -126,7 +127,7 @@ function LibraryView({ base, t }) {
             : html`<span class="muted">Aucun ${word || "élève"} ne le suit pour l'instant.</span>`}
         </div>
       </div>
-      <${Notice} tone="info" icon="lock">Les modèles de la bibliothèque ne se modifient pas. Duplique-le pour l'adapter : ta copie rejoint ${quote("Mes programmes")}. Touche un exercice pour voir la fiche que lit ${leMot(word || "élève")}.<//>
+      <${Notice} tone="info" icon="lock">Ce modèle ne se modifie pas : duplique-le pour l'adapter, ta copie rejoint ${quote("Mes programmes")}. Touche un exercice pour voir la fiche que lit ${leMot(word || "élève")}.<//>
       <div class="cb-ro-plan">
         <${Plan} program=${t} act=${act} selId="" selSession="" open=${(/** @type {string} */ id) => !collapsed.has(id)} extKeys=${NO_KEYS} readOnly=${true} />
       </div>
@@ -339,7 +340,7 @@ function EditView({ base, saved }) {
     const msg = client && isNext && pending ? dot(`Enregistré. ${who} commencera cette version ${pending.startsOn ? `le ${dayLabel(pending.startsOn)}` : pending.when}`)
       : client && (isOld || !seen) ? "Enregistré."
       // Invitation pas encore ouverte : personne ne « voit » encore rien.
-      : client && E.awaitingInvite(client, E.daysOf(token, client.id)) ? dot(`Enregistré dans le programme ${client.provisionalName ? "de ton élève" : deNom(who)}`)
+      : client && E.awaitingInvite(client, E.daysOf(token, client.id)) ? dot(`Enregistré dans le programme ${deNom(client.provisionalName ? tonMot(token) : who)}`)
       : client ? `Enregistré. ${willRead(token, client, `${who} voit ces changements à sa prochaine séance.`, who)}`
       : nIssues ? `Programme enregistré. ${nIssues > 1 ? `${nIssues} points` : "1 point"} à vérifier.` : "Programme enregistré.";
     toast(msg, { tone: "ok", undo: () => store.revert(token) });

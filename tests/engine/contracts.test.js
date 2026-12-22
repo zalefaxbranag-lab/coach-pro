@@ -381,7 +381,7 @@ test("K7 programProgress et carte de fin de programme : 7 jours avant, prolonger
   assert.equal(E.programProgress(E.updateProgram(w, { program: { ...p, weeks: undefined } }, T(MON, 10)), "julie", T(MON, 10)), null, "sans durée");
   const fin = (/** @type {World} */ x, /** @type {number} */ t) => E.queue(x, t, { all: true }).find(c => c.ref && c.ref.kind === "fin_programme");
   assert.equal(fin(w, T(addDays(MON, 47), 10)), undefined, "8 jours avant : rien");
-  const titles = [[48, "Programme de Julie terminé dans 7 jours"], [54, "Programme de Julie terminé demain"], [55, "Programme de Julie se termine aujourd'hui"],
+  const titles = [[48, "Programme de Julie : fin dans 7 jours"], [54, "Programme de Julie : fin demain"], [55, "Programme de Julie se termine aujourd'hui"],
     [56, "Programme de Julie terminé hier"], [60, "Programme de Julie terminé depuis 5 jours"]];
   for (const [d, title] of titles) assert.equal(fin(w, T(addDays(MON, /** @type {number} */ (d)), 10))?.title, title, String(d));
   const t = T(addDays(MON, 50), 10);

@@ -37,7 +37,7 @@ import { at, clientOf, countsForAgenda, daysOf, gap, isKey, isNum, logDays, logs
 export const RETURN_DAYS = 28;
 /** Entrées gardées dans `client.pastPrograms` (les plus récentes). */
 const MAX_PAST = 8;
-/** Fin de programme : l'app propose elle-même un nouveau cycle (carte « Programme … terminé dans 7 jours »). */
+/** Fin de programme : l'app propose elle-même un nouveau cycle (carte « Programme … : fin dans 7 jours »). */
 const END_DAYS = 7;
 
 /** Suivi arrêté (pause ou fin) ? @param {Client} c */

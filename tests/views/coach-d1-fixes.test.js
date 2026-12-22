@@ -85,14 +85,14 @@ test("délai de réponse promis (K5) : reste, retard, week-end", () => {
   assert.equal(replyHours("dans la journée"), 24);
   assert.equal(replyHours("quand je peux"), null);
   const mon10 = tsAt("2026-12-14", 10, 0, TZ);
-  assert.deepEqual(replyDue(mon10, "sous 24 h en semaine", tsAt("2026-12-14", 20, 0, TZ), TZ), { text: "tu réponds sous 24 h · reste 14 h", tone: "neutral" });
+  assert.deepEqual(replyDue(mon10, "sous 24 h en semaine", tsAt("2026-12-14", 20, 0, TZ), TZ), { text: "tu réponds sous 24 h · il te reste 14 h", tone: "neutral" });
   assert.deepEqual(replyDue(mon10, "sous 24 h en semaine", tsAt("2026-12-15", 12, 0, TZ), TZ), { text: "tu réponds sous 24 h · en retard de 2 h", tone: "danger" });
   assert.equal(replyDue(mon10, "sous 24 h", tsAt("2026-12-15", 9, 0, TZ), TZ)?.tone, "warn");
   // « en semaine » : le samedi et le dimanche ne comptent pas.
   const sat10 = tsAt("2026-12-19", 10, 0, TZ);
   assert.equal(replyDue(sat10, "sous 24 h en semaine", tsAt("2026-12-21", 20, 0, TZ), TZ)?.tone, "neutral");
-  // Le week-end allonge l'attente : « en semaine » reste écrit, sinon « reste 30 h » contredirait « sous 24 h ».
-  assert.equal(replyDue(sat10, "sous 24 h en semaine", NOW, TZ)?.text, "tu réponds sous 24 h en semaine · reste 30 h");
+  // Le week-end allonge l'attente : « en semaine » reste écrit, sinon « il te reste 30 h » contredirait « sous 24 h ».
+  assert.equal(replyDue(sat10, "sous 24 h en semaine", NOW, TZ)?.text, "tu réponds sous 24 h en semaine · il te reste 30 h");
   // Lundi 0 h–4 h compte déjà comme un jour de semaine (jours du calendrier, pas la règle des 4 h).
   // (tsAt du « jour » 21 à 1 h = mardi 22 à 1 h : échéance mardi 0 h, pas mardi 4 h.)
   assert.equal(replyDue(sat10, "sous 24 h en semaine", tsAt("2026-12-21", 1, 0, TZ), TZ)?.text, "tu réponds sous 24 h · en retard de 1 h");
@@ -105,7 +105,7 @@ test("délai de réponse promis (K5) : reste, retard, week-end", () => {
   // Le monde de démo : chaque carte Question dit le délai de Léa.
   for (const c of E.queue(WORLD, NOW).filter(x => x.type === "question")) {
     const due = questionDue(c, WORLD.coach && /** @type {any} */ (WORLD.coach).replyDelay, NOW, TZ);
-    assert.ok(due && /^tu réponds sous 24 h( en semaine)? · (reste|en retard de) /.test(due.text), due && due.text);
+    assert.ok(due && /^tu réponds sous 24 h( en semaine)? · (il te reste|en retard de) /.test(due.text), due && due.text);
   }
 });
 
@@ -198,7 +198,7 @@ test("élèves : un sujet ouvert prime sur « Tout roule » (C-P2-8)", () => {
   assert.equal(st.sentence, "Antoine : −150 kcal par jour ?");
   assert.equal(topicState(fine, [pay]).label, "Paiement");
   // libellé court : tient à côté du nom sur iPhone (« Fin de programme » était coupé)
-  const fin = /** @type {any} */ (mk({ type: "activite", rank: 6, title: "Programme d'Émilie terminé dans 6 jours", ref: { kind: "fin_programme" } }));
+  const fin = /** @type {any} */ (mk({ type: "activite", rank: 6, title: "Programme d'Émilie : fin dans 6 jours", ref: { kind: "fin_programme" } }));
   assert.equal(topicState(fine, [fin]).label, "Fin de cycle");
   assert.equal(topicState(fine, []), fine);
   // le statut « Invitation envoyée » n'est pas répété dans la phrase de la ligne
@@ -290,7 +290,7 @@ test("bilan hors IA : le modèle du moteur dit les décisions validées une seul
   assert.equal(count(ines.text, said), 1, ines.text);
   assert.equal(count(ines.text, "allégée"), 1, "dit une seule fois");
   assert.doesNotMatch(ines.text, /garde le cap|même plan|Rien ne change/);
-  // Antoine : baisse de calories proposée, puis validée ; avant, le cap ; après, la nouvelle cible, une fois.
+  // Antoine : baisse de calories proposée, puis validée ; avant, « je te dis vite » ; après, la nouvelle cible, une fois.
   const before = draftOf(WORLD, "chk_antoine_2026-12-14").text;
   assert.doesNotMatch(before, /kcal par jour/);
   const n = E.approveDecision(WORLD, { decisionId: "dec_antoine_calories_2026-12-14" }, NOW);

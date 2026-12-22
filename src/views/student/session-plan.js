@@ -75,8 +75,10 @@ export const SPORT_WORDS = Object.freeze([
   { word: "Banc", text: "Un banc de salle de sport, plat et solide, pour t'allonger ou t'appuyer." },
   { word: "Machine", text: "Un appareil de salle de sport qui guide le mouvement : tu t'assois, tu règles le siège à ta taille, et tu choisis le poids avec une broche glissée dans une pile de plaques." },
   { word: "Poulie", text: "Une machine avec un câble et une poignée, reliés à une pile de poids : tu choisis le poids avec la broche, puis tu tires la poignée." },
+  { word: "Full body", text: "En français, « corps entier » : une séance qui fait travailler les jambes, le dos, la poitrine et les bras." },
+  { word: "Circuit", text: "Plusieurs exercices faits l'un après l'autre, presque sans pause. Un tour, c'est tous les exercices une fois." },
   { word: "Séance de reprise", text: "Une séance un peu plus légère après deux semaines ou plus sans séance : moins de poids, une série de moins. Ça remonte ensuite, de séance en séance." },
-  { word: "Séance prudente", text: "Une séance plus douce quand quelque chose fait mal : pas de poids en plus, et les exercices qui sollicitent la zone sont remplacés. Une séance complète perd aussi une série par exercice." },
+  { word: "Séance prudente", text: "Une séance plus douce quand quelque chose fait mal : pas de poids en plus, et les exercices qui sollicitent la zone sont remplacés. Il y a souvent une série de moins par exercice." },
 ]);
 
 /**
@@ -984,7 +986,8 @@ export const snapKg = v => Math.round(v * 4) / 4;
  */
 export function alertView({ kind, stopped, why }) {
   const listen = kind === "idees_noires";
-  const text = (why || "").replace(/^Séance arrêtée\s*:\s*/i, "");
+  // Rien n'a été arrêté : le titre dit déjà « Pas de séance aujourd'hui », et « pas d'autre séance » en supposerait une.
+  const text = (why || "").replace(/^Séance arrêtée\s*:\s*/i, "").replace(stopped ? /^$/ : /^pas d'autre séance aujourd'hui\.\s*/i, "");
   return {
     title: listen ? "Prends soin de toi" : stopped ? "Séance arrêtée" : "Pas de séance aujourd'hui",
     text: text ? text[0].toUpperCase() + text.slice(1) : "",
@@ -1145,10 +1148,10 @@ export function finishGate(w, clientId, now, logId) {
 }
 
 /**
- * Ce qu'il reste à dire de la forme du jour : `what` (« énergie, douleur ») et `touches` (« deux touches »). Une nuit dictée, une
+ * Ce qu'il reste à dire de la forme du jour : `what` (« énergie, douleur ») et `asks` (« deux questions »). Une nuit dictée, une
  * douleur déjà dite ne se redemandent pas. @param {import("../../lib/types.js").Readiness|null|undefined} r
  */
 export function formLeft(r) {
   const what = [r && r.sleep ? "" : "sommeil", r && r.energy ? "" : "énergie", E.painAnswered(r) ? "" : "douleur"].filter(Boolean);
-  return { what: what.join(", "), touches: ["", "une touche", "deux touches", "trois touches"][what.length] };
+  return { what: what.join(", "), asks: ["", "une question", "deux questions", "trois questions"][what.length] };
 }

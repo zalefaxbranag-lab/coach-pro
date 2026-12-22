@@ -175,7 +175,7 @@ export function AssistantView({ base, mode = "demo" }) {
       if (token && store.revert(token)) setText(q);
       return;
     }
-    toast(!r.ok && r.error && r.error.message ? r.error.message : "L'assistant n'est pas joignable pour l'instant. Réponse automatique à la place.", { tone: "danger" });
+    toast(!r.ok && r.error && r.error.message ? r.error.message : "L'IA n'est pas joignable pour l'instant. Réponse automatique à la place.", { tone: "danger" });
     fallback();
   };
 
@@ -285,7 +285,7 @@ export function AssistantView({ base, mode = "demo" }) {
           <//>
         </div>`}
 
-        <div class="sb-rows" role="log" aria-label=${`Échanges avec ${title.toLowerCase()}`} aria-live="polite">
+        <div class="sb-rows" role="log" aria-label=${`Échanges avec ${title[0].toLowerCase()}${title.slice(1)}`} aria-live="polite">
           ${turns.map((t, i) => html`<${Turn} key=${t.id} t=${t} tz=${tz} todayCal=${todayCal} coachName=${coachName}
             showDay=${i === 0 || calendarKey(turns[i - 1].at, tz) !== calendarKey(t.at, tz)}
             pending=${!!pending && pending.id === t.id} onCancel=${() => pending && pending.ac.abort()}

@@ -909,7 +909,7 @@ function sessionLine(s, keys) {
 }
 /** Libellé de chaque champ du programme dans un conflit. */
 const HEAD_LABEL = /** @type {Record<string, string>} */ ({
-  name: "Nom du programme", weeks: "Durée du programme", notes: "Consignes pour l'élève", goal: "Objectif", level: "Suivi dans l'app",
+  name: "Nom du programme", weeks: "Durée du programme", notes: "Consignes du programme", goal: "Objectif", level: "Suivi dans l'app",
   coachNotes: "Tes notes privées", audience: "Public",
 });
 /** Un champ du programme en mots. @param {any} p @param {string} k */

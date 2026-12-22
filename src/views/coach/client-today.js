@@ -6,7 +6,7 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, addDays, diffDays } from "../../lib/dates.js";
 import { kg as fmtKg, num, plural } from "../../lib/format.js";
-import { queNom } from "../../lib/elision.js";
+import { queNom, tonMot } from "../../lib/elision.js";
 import {
   todayFor, sessionInProgress, coachDaysOf, coachNutrition, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, clientOf, nutritionModeOf,
   programOn, todayOf, absenceKnown, shownName, logSessionForClient, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow, inPersonOn,
@@ -154,7 +154,7 @@ export function waitingLine(f, pv, level = "Essentiel") {
  * @param {{ w: World, client: Client, now: number, waiting?: boolean, onOpen?: (date: string, logId: string) => void }} props
  */
 export function TodaySection({ w, client, now, waiting = false, onOpen }) {
-  const f = (!client.provisionalName && client.firstName) || "ton élève";
+  const f = (!client.provisionalName && client.firstName) || tonMot(w);
   if (!waiting) return !farAway(w, client) ? html`<${TodayBody} w=${w} client=${client} now=${now} onOpen=${onOpen} />` : html`<div class="ca-plan">
     <span class="tile neutral" aria-hidden="true"><${Icon} name="smartphone" /></span>
     <div class="grow stack" style="--gap:2px"><span class="strong">Tout se note sur son téléphone</span>
@@ -567,11 +567,11 @@ export function WeekStrip({ ag, days, label, known }) {
  * La phrase sous la semaine : ce que le coach peut en faire, seulement quand elle a un objet. Jours fixes avec une
  * séance à déplacer : « Un empêchement ? … » ; rythme libre : l'élève choisit ses jours, rien à déplacer ; suivi en pause
  * ou terminé : rien n'est prévu. Sinon (rien à déplacer cette semaine) : rien.
- * @param {Client} client @param {import("../../engine/agenda.js").Agenda} ag @param {boolean} movable
+ * @param {Client} client @param {import("../../engine/agenda.js").Agenda} ag @param {boolean} movable @param {string} [who] sans prénom connu : le mot du coach (`tonMot`)
  * @returns {{ kind: 'move'|'libre'|'pause'|'fin', text: string }|null}
  */
-export function weekNote(client, ag, movable) {
-  const f = (!client.provisionalName && client.firstName) || "ton élève";
+export function weekNote(client, ag, movable, who = "ton élève") {
+  const f = (!client.provisionalName && client.firstName) || who;
   if (client.status === "en_pause") return { kind: "pause", text: "Suivi en pause : rien n'est prévu d'ici la reprise, rien à déplacer." };
   if (client.status === "termine") return { kind: "fin", text: "Suivi terminé : plus rien n'est prévu." };
   if (ag.schedule.mode === "souple") {
@@ -579,7 +579,7 @@ export function weekNote(client, ag, movable) {
     return { kind: "libre", text: `Rythme libre : ${f} choisit ses jours${per > 0 ? ` (${plural(per, "séance")} par semaine)` : ""}, rien à déplacer.` };
   }
   // Texte lu par un lecteur d'écran ; à l'écran, l'icône du bouton remplace « Déplacer ».
-  return movable ? { kind: "move", text: "Un empêchement ? Touche « Déplacer » pour déplacer une séance à un autre jour." } : null;
+  return movable ? { kind: "move", text: "Un empêchement ? Touche « Déplacer » pour changer une séance de jour." } : null;
 }
 
 const DEC_ICON = { seance_decalee: "calendar-clock", seance_sautee: "calendar-x", rattrapage_propose: "calendar-check", seance_retiree: "calendar-x",
@@ -618,7 +618,7 @@ export function WeekSection({ w, client, now, onOpen }) {
     canMove: fixed && d.kind === "seance" && (d.status === "prevue" || d.status === "aujourdhui") && !d.optional && !d.inProgress
       && !!moveOptions(w, client.id, d.date, now, "coach") }));
   // La phrase sous la semaine n'apparaît que si elle a un objet (une séance à déplacer, un rythme libre, une pause).
-  const note = weekNote(client, ag, rows.some(r => r.canMove));
+  const note = weekNote(client, ag, rows.some(r => r.canMove), tonMot(w));
   return html`<div class="stack" style="--gap:14px">
     <${WeekStrip} ag=${ag} days=${shown} label=${isLater ? "Semaine prochaine" : "Semaine"} known=${(/** @type {string} */ k) => absenceKnown(w, client.id, k)} />
     ${fixed && nextWeek.length > 0 && html`<${Segmented} label="Semaine affichée" value=${isLater} onChange=${(/** @type {boolean} */ v) => { haptic("tick"); setLater(v); }}
@@ -659,7 +659,7 @@ export function WeekSection({ w, client, now, onOpen }) {
       })}
     </ul>
     ${note && html`<p class="xs muted ca-week-note">${note.kind === "move"
-      ? html`${"Un empêchement ? Touche "}<${Icon} name="calendar-clock" class="ca-inline" /><span class="sr-only">« Déplacer »</span>${" pour déplacer une séance à un autre jour."}`
+      ? html`${"Un empêchement ? Touche "}<${Icon} name="calendar-clock" class="ca-inline" /><span class="sr-only">« Déplacer »</span>${" pour changer une séance de jour."}`
       : note.text}</p>`}
     ${receipts.length > 0 && html`<div class="stack" style="--gap:8px">
       <h3 class="ca-h4">Ce que l'app a ajusté (7 jours)</h3>

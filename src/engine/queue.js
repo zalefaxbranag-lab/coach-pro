@@ -13,6 +13,7 @@
  */
 import { fmtDM } from "../lib/dates.js";
 import { eur, plural, joinFr, cap as capFirst } from "../lib/format.js";
+import { motOf, mots } from "../lib/elision.js";
 import { fmtKg, num } from "./util.js";
 import { hash } from "../lib/rng.js";
 import { scheduleOf, progressOf } from "./agenda.js";
@@ -237,7 +238,7 @@ function cardsFor(world, c, now, msgsBy) {
     const since = gap(pp.endsOn, today);
     const prog = `Programme ${deNom(first)}`;
     const title = pp.over ? (since === 1 ? `${prog} terminé hier` : `${prog} terminé depuis ${since} jours`)
-      : pp.daysLeft === 0 ? `${prog} se termine aujourd'hui` : pp.daysLeft === 1 ? `${prog} terminé demain` : `${prog} terminé dans ${pp.daysLeft} jours`;
+      : pp.daysLeft === 0 ? `${prog} se termine aujourd'hui` : pp.daysLeft === 1 ? `${prog} : fin demain` : `${prog} : fin dans ${pp.daysLeft} jours`;
     const src = program.templateId || program.id;
     out.push(card(c, "activite", `c-act-fin-${program.id}-${pp.endsOn}`, title,
       `${endDot(`${program.name} : semaine ${pp.week} sur ${pp.weeks}, ${pp.over ? "terminé le" : "fin le"} ${fmtDM(pp.endsOn)}`)} Prépare la suite : un nouveau cycle, ou 4 semaines de plus.`,
@@ -392,8 +393,8 @@ function cardsFor(world, c, now, msgsBy) {
   if (program && scheduleOf(program).mode === "fixe") {
     const { weeks: st, last, broken } = regularWeeks(world, c.id, now);
     if (last && !broken && streakStep(st) && calm()) {
-      out.push(card(c, "bravo", `c-bravo-streak-${c.id}-${st}w-${last}`, `${first} : ${st} semaines sans manquer`,
-        `${st} semaines d'affilée avec toutes les séances prévues.`, cap(at(shift(last, 7), 6, 0, tz)),
+      out.push(card(c, "bravo", `c-bravo-streak-${c.id}-${st}w-${last}`, `${first} : ${st} semaines complètes d'affilée`,
+        "Toutes ses séances prévues ont été faites.", cap(at(shift(last, 7), 6, 0, tz)),
         [{ id: "feliciter", label: "Féliciter", primary: true }, { id: "vu", label: "Vu" }], { kind: "regularite", weeks: st }));
     }
   }
@@ -427,7 +428,7 @@ function cardsFor(world, c, now, msgsBy) {
 
 /**
  * Délai de réponse annoncé par le coach (K5) : `replyDelay` (son texte) et `replyBy` (instant limite, si le texte donne
- * une durée), pour « tu réponds sous 24 h · reste 4 h ».
+ * une durée), pour « tu réponds sous 24 h · il te reste 4 h ».
  * @param {World} world @param {number} firstAt
  */
 function replyRef(world, firstAt) {
@@ -530,7 +531,7 @@ function awayCard(world, list, now) {
   return {
     id: `c-act-abs-groupe-${hash(items.map(x => x.id).join("|")).toString(36)}`, clientId: items[items.length - 1].clientId, type: "activite", rank: RANK.activite,
     title: clients.length > 1 ? `${n} en présentiel pas notées` : `${n} avec ${shownName(world, clients[0])} pas notées`,
-    why: `${endDot(clients.length > 1 ? `${when} : ${whoIn(world, list)}` : when)} Si tu n'étais pas là, dis-le d'un geste : rien n'est décompté, et rien ne compte comme manqué pour ${clients.length > 1 ? "tes élèves" : shownName(world, clients[0])}. Sinon, vois-les une par une.`,
+    why: `${endDot(clients.length > 1 ? `${when} : ${whoIn(world, list)}` : when)} Si tu n'étais pas là, dis-le d'un geste : rien n'est décompté, et rien ne compte comme manqué pour ${clients.length > 1 ? `tes ${mots(motOf(world))}` : shownName(world, clients[0])}. Sinon, vois-les une par une.`,
     at: Math.max(...list.map(c => c.at)), actions: [...(away ? acts : [acts[1], acts[0]]).map((a, i) => (i ? a : { ...a, primary: true })), { id: "plus_tard", label: "Plus tard" }],
     ref: { kind: "absences", cardIds: items.map(x => x.id), clientIds: clients, items, from, to },
   };
@@ -810,7 +811,8 @@ function bilanDraft(world, c, chk, now) {
     facts.push(d === 0 ? "poids stable" : `poids ${d > 0 ? "+" : "−"}${num(Math.abs(d), 1)} kg`);
   }
   const fear = an && an.hard ? newsFirst([an.hard]) : null, scared = !!fear && fear.read.kind === "si";
-  const open = !an ? pickW([`${first}, je n'ai pas eu tes réponses cette semaine`, `Pas de réponses cette semaine, ${first}`])
+  const open = !an ? facts.length ? pickW([`${first}, je n'ai que tes chiffres cette semaine`, `Je n'ai que tes chiffres cette semaine, ${first}`])
+    : pickW([`${first}, je n'ai pas eu tes réponses cette semaine`, `Pas de réponses cette semaine, ${first}`])
     : good && !scared ? pickW([`Belle semaine, ${first}`, `Bravo ${first}`, `Rien à redire, ${first}`, `Super semaine, ${first}`])
       : pickW([`Merci pour ton bilan, ${first}`, `Bien reçu, ${first}`, `Merci ${first}`]);
   const win = an && an.win ? an.win : "";
@@ -821,6 +823,8 @@ function bilanDraft(world, c, chk, now) {
   // Ajustements validés par le coach (dits en 3e phrase) : la 2e phrase ne doit pas annoncer qu'on ne change rien.
   const adjusts = decisionParts(world, chk);
   const adj = adjusts.length > 1 ? "on ajuste deux choses" : "on ajuste une seule chose";
+  // Une proposition de l'app attend encore la décision du coach : jamais « rien ne change » à côté d'elle.
+  const waits = !adjusts.length && openProposals(world, c, todayOf(c, now)).length > 0;
   // 2. La réponse à la difficulté citée (ou ce que montrent les chiffres)
   let s2 = "";
   const hard = an && an.hard ? an.hard : "";
@@ -866,9 +870,9 @@ function bilanDraft(world, c, chk, now) {
   else if (!good && m.waiting && !(m.missed || []).length) s2 = pickW(["Ta première séance t'attend : dis-moi si un autre jour te va mieux.", "On démarre à ton rythme : dis-moi ce qui t'aiderait à lancer ta première séance."]);
   else if (!good) s2 = pickW(["La séance manquée, on l'oublie : c'est la régularité sur le mois qui compte.", "Une séance de moins, ce n'est pas grave : on reprend au prochain créneau."]);
   else if (adjusts.length) s2 = pickW([`Tu es exactement sur le bon rythme : ${adj}.`, `C'est la régularité qui paie, et ${adj}.`]);
-  else s2 = pickW(["Rien à corriger de mon côté.", "Tu es exactement sur le bon rythme.", "C'est la régularité qui paie, continue."]);
+  else s2 = pickW([waits ? "Garde ce rythme." : "Rien à corriger de mon côté.", "Tu es exactement sur le bon rythme.", "C'est la régularité qui paie, continue."]);
   // 3. La décision : ce que le coach a validé (approuvé ou appliqué), les deux s'il y en a deux ; sinon le cap.
-  const s3 = sentenceOf(adjusts) || pickW(["Je garde le cap pour la semaine prochaine.", "On garde le même plan la semaine prochaine.", "Rien ne change pour la semaine prochaine : on continue."]);
+  const s3 = sentenceOf(adjusts) || (waits && pickW(["Je te dis vite si on change quelque chose.", "Pour la suite, je regarde et je te dis vite.", "Si on ajuste quelque chose, je te le dis vite."])) || pickW(["Je garde le cap pour la semaine prochaine.", "On garde le même plan la semaine prochaine.", "Rien ne change pour la semaine prochaine : on continue."]);
   // Espaces normalisées (citations de l'élève, espace fine des milliers) ; sans rien à changer, pas de remplacement.
   const out = `${s1} ${s2} ${s3}`;
   return (/[^\S ]| {2}/.test(out) ? out.replace(/\s+/g, " ") : out).trim();

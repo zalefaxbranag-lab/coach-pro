@@ -252,7 +252,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
           ${override && plan.mode === "normale" && html`<${Notice} tone="info" title="Séance normale, comme tu l'as choisi">Écoute tes sensations : tu peux alléger à tout moment.<//>`}
           ${!readinessDone && !plan.sick && html`<${Notice} tone="info" icon="activity" title="Ta forme du jour adapte la séance"
               action=${html`<${Button} kind="soft" size="s" icon="activity" onClick=${() => nav.go(`${base}/forme`)}>Remplir ma forme (20 s)<//>`}>
-            ${`${cap(formLeft(plan.readiness).what)} : ${formLeft(plan.readiness).touches}.`}<//>`}
+            ${`${cap(formLeft(plan.readiness).what)} : ${formLeft(plan.readiness).asks}.`}<//>`}
           ${plan.discovery && !chosen && plan.sessionId && html`<${Notice} tone="info" icon="sparkles" title=${`Version découverte : ${plan.minutes || 20} min`}
               action=${html`<${Button} kind="soft" size="s" icon="play" onClick=${() => nav.go(`${base}/seance/${encodeURIComponent(/** @type {string} */ (plan.sessionId))}`, { replace: true })}>Faire la séance entière<//>`}>
             L'échauffement, puis ${plural(plan.items.filter(it => it.blockType !== "mobilite").length, "exercice")} de deux séries : de quoi apprendre les mouvements sans te presser. La séance entière viendra la fois suivante.<//>`}

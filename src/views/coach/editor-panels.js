@@ -293,7 +293,7 @@ function DemoLinkField({ value, word, onChange }) {
   const bad = !!value.trim() && !demoLinkOf(value);
   return html`<div class="cb-demo" onFocusIn=${() => setLeft(false)} onFocusOut=${() => setLeft(true)}>
     <${Field} label="Lien vers ta démo (YouTube, Instagram…)"
-      error=${bad && left ? "Ce lien est incomplet : copie-le en entier depuis l'appli, il commence par https://" : undefined}
+      error=${bad && left ? "Ce lien est incomplet : copie-le en entier depuis l'app, il commence par https://" : undefined}
       hint=${`Facultatif. ${cap(leMot(word))} l'ouvre depuis sa séance, sous l'exercice.`}>
       <${TextField} value=${value} label="Lien vers ta démo" maxLength=${300} placeholder="https://youtu.be/…" onChange=${onChange} />
     <//>

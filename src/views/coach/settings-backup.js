@@ -5,7 +5,7 @@
    partage, et jamais les notes privées du coach. Fonctions pures. */
 import { repair } from "../../lib/store.js";
 import { APP_NAME, VERSION } from "../../config.js";
-import { dayKey, fmtTime, fmtClock, isKey } from "../../lib/dates.js";
+import { dayKey, fmtDuration, fmtTime, fmtClock, isKey } from "../../lib/dates.js";
 import { eur, kg, plural, cleanText } from "../../lib/format.js";
 import { deNom } from "../../lib/elision.js";
 import { slug, frDate, paymentsOf, statusOf, paidDayOf, PAY_METHOD_LABEL } from "./activity-data.js";
@@ -149,7 +149,7 @@ export function clientDossier(w, clientId, now) {
   if (consent.forme !== false) {
     const forms = keys.filter(k => days[k].readiness).map(k => {
       const r = /** @type {any} */ (days[k].readiness);
-      const bits = [r.sleep ? `nuit ${["", "mauvaise", "correcte", "bonne"][r.sleep] || ""}` : "", Number.isFinite(r.sleepH) ? `sommeil ${String(r.sleepH).replace(".", ",")} h` : "", r.energy ? `énergie ${["", "basse", "moyenne", "bonne"][r.energy] || ""}` : "",
+      const bits = [r.sleep ? `nuit ${["", "mauvaise", "correcte", "bonne"][r.sleep] || ""}` : "", Number.isFinite(r.sleepH) ? `sommeil ${fmtDuration(r.sleepH * 60)}` : "", r.energy ? `énergie ${["", "basse", "moyenne", "bonne"][r.energy] || ""}` : "",
         ...painListOf(r).map(p => `gêne ${p.score}/10 (${zoneLabel(p.zone).toLowerCase()})`)].filter(Boolean); // une par zone (VE-04)
       return bits.length ? `${frDate(k)} : ${bits.join(", ")}` : "";
     }).filter(Boolean);

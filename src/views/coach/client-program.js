@@ -140,7 +140,7 @@ export function ProgramSection({ w, client, base, now }) {
         <div class="stack grow" style="--gap:2px">
           <span class="strong wrap-any">${p.name}</span>
           <span class="small sub">${programSummary(p)}${p.weeks && !progTxt ? ` · ${p.weeks} semaines` : ""}</span>
-          <span class="xs muted">Version ${p.version || 1} · modifié le ${fmtShort(dayKey(p.updatedAt || now, tzOf(client)))}${t ? ` · d'après «\u00a0${t.name}\u00a0»` : ""}</span>
+          <span class="xs muted">Version ${p.version || 1} du ${fmtShort(dayKey(p.updatedAt || now, tzOf(client)))}${t ? ` · d'après «\u00a0${t.name}\u00a0»` : ""}</span>
           ${drafts.has(p.id) && html`<span class="cb-draft-badge"><${Badge} tone="warn" icon="pencil">Brouillon non enregistré<//></span>`}
         </div>
       </div>

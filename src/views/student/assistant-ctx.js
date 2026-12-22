@@ -102,25 +102,16 @@ export function questionCtx(w, clientId, now) {
 
 /**
  * @typedef {{ name: string, exerciseId?: string, restSec?: number, alternatives?: string[] }} LocalPlanItem
- * @typedef {QuestionCtx & { plan: { kind: string, name: string, items: LocalPlanItem[] }|null,
+ * @typedef {QuestionCtx & { plan: { kind: string, name: string, items: LocalPlanItem[] }|null, program?: LocalPlanItem[],
  *   missed: 'decaler'|'sauter'|'rattraper_weekend', schedule?: 'fixe'|'souple', equipment?: string[], avoid?: string[], ban?: string[],
  *   coachUnreached?: boolean }} LocalCtx
  */
 
-/**
- * Contexte de la réponse automatique, calculée sur le téléphone : celui de la question, plus le plan du jour
- * (exercices, repos, alternatives prévues), la règle de séance ratée, le rythme du programme et le matériel.
- * JAMAIS envoyé à l'IA (vie privée) : seulement pour `localAnswer`.
- * @param {World} w @param {string} clientId @param {number} now @returns {LocalCtx|null}
- */
-export function localCtx(w, clientId, now) {
-  const base = questionCtx(w, clientId, now);
-  const c = E.clientOf(w, clientId);
-  if (!base || !c) return null;
-  const plan = /** @type {any} */ (E.todayFor(w, clientId, now));
+/** Ce que la réponse automatique lit d'un exercice prévu. @param {any[]} list @returns {LocalPlanItem[]} */
+function localItems(list) {
   /** @type {LocalPlanItem[]} */
   const items = [];
-  for (const it of plan && Array.isArray(plan.items) ? plan.items.slice(0, 30) : []) {
+  for (const it of list) {
     if (!it || typeof it.name !== "string") continue;
     /** @type {LocalPlanItem} */
     const x = { name: it.name };
@@ -129,6 +120,21 @@ export function localCtx(w, clientId, now) {
     if (Array.isArray(it.alternatives)) x.alternatives = it.alternatives.filter((/** @type {unknown} */ a) => typeof a === "string");
     items.push(x);
   }
+  return items;
+}
+
+/**
+ * Contexte de la réponse automatique, calculée sur le téléphone : celui de la question, plus le plan du jour
+ * (exercices, repos, alternatives prévues), les exercices du reste de son programme, la règle de séance ratée, le rythme du programme et le matériel.
+ * JAMAIS envoyé à l'IA (vie privée) : seulement pour `localAnswer`.
+ * @param {World} w @param {string} clientId @param {number} now @returns {LocalCtx|null}
+ */
+export function localCtx(w, clientId, now) {
+  const base = questionCtx(w, clientId, now);
+  const c = E.clientOf(w, clientId);
+  if (!base || !c) return null;
+  const plan = /** @type {any} */ (E.todayFor(w, clientId, now));
+  const items = localItems(plan && Array.isArray(plan.items) ? plan.items.slice(0, 30) : []);
   const program = E.programFor(w, clientId);
   const mode = program && program.schedule ? program.schedule.mode : undefined;
   /** @type {LocalCtx} */
@@ -137,6 +143,8 @@ export function localCtx(w, clientId, now) {
     plan: plan ? { kind: String(plan.kind || ""), name: String(plan.name || ""), items } : null,
     missed: E.rulesOf(w, clientId).missed, // en solo aussi : la règle par défaut s'applique
   };
+  // « Je peux remplacer le squat ? » un jour sans squat : le sien, avec les alternatives du coach, pas celui de la bibliothèque.
+  if (program) ctx.program = localItems(program.sessions.flatMap(s => s.blocks.flatMap(b => b.items)).slice(0, 120));
   if (mode === "fixe" || mode === "souple") ctx.schedule = mode;
   if (Array.isArray(c.equipment)) ctx.equipment = c.equipment.filter(x => typeof x === "string");
   // Zones à épargner aujourd'hui : aucun remplacement proposé n'en sollicite une (VE-03).

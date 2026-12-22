@@ -489,10 +489,10 @@ function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, lat
   const toggle = id => { haptic("tick"); setOff(o => (o.includes(id) ? o.filter(x => x !== id) : [...o, id])); };
   const title = replacing.length ? `Remplacer le programme de ${studentsLabel(replacing.length, word)} ?` : `Assigner à ${studentsLabel(n, word)} ?`;
   const what = late
-    ? (nLate === n ? "Chacun le commence à la fin de son programme actuel." : `${nLate > 1 ? `${nLate} le commencent` : "1 le commence"} à la fin de leur programme actuel, les autres dès leur prochaine séance.`)
+    ? (nLate === n ? `Chaque ${word} le commence à la fin de son programme actuel.` : `${nLate > 1 ? `${nLate} le commencent à la fin de leur` : "1 le commence à la fin de son"} programme actuel, ${n - nLate > 1 ? "les autres dès leur" : "l'autre dès sa"} prochaine séance.`)
     : replacing.length
-      ? `${replacing.length === n ? "Leur programme en cours s'arrête" : `Le programme en cours ${deNom(someNames(replacing, store.get()))} s'arrête`} à leur prochaine séance. L'historique de chacun reste intact.`
-      : "Chacun le commence à sa prochaine séance.";
+      ? `${replacing.length === n ? "Leur programme en cours s'arrête" : `Le programme en cours ${deNom(someNames(replacing, store.get()))} s'arrête`} à ${replacing.length > 1 ? "leur prochaine séance. Leur" : "sa prochaine séance. Son"} historique reste intact.`
+      : `Chaque ${word} le commence à sa prochaine séance.`;
   return html`<${Sheet} open=${open} onClose=${onClose} title=${title}
     footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//>
       <${Button} kind=${replacing.length ? "danger" : "primary"} icon="users" disabled=${!ids.length} onClick=${() => onConfirm(ids)}>
@@ -589,13 +589,13 @@ function WhenChoice({ value, onChange, chosen, later, current }) {
     const more = later.length - shown.length;
     const dates = shown.map(l => `${whoIs(l.id)} ${l.startsOn ? `le ${fmtDM(l.startsOn)}` : "après la reprise du suivi"}`);
     const rest = chosen.filter(c => !later.some(l => l.id === c.id));
-    lateSub = dot(joinFr(more ? [...dates, `${more} autres, chacun à sa date`] : dates))
+    lateSub = dot(joinFr(more ? [...dates, `${more} autres, à leur date`] : dates))
       + (rest.length === 1 ? ` ${nameOf(rest[0])} : dès sa prochaine séance.` : rest.length > 1 ? ` Les ${rest.length} autres : dès leur prochaine séance.` : "");
   }
   const opts = /** @type {{ v: StartPick, title: string, sub: string }[]} */ ([
     { v: "apres", title: `Commencer à la fin de ${one ? "son" : "leur"} programme actuel`, sub: lateSub },
     { v: "maintenant", title: `Remplacer dès ${one ? "sa" : "leur"} prochaine séance`,
-      sub: one && p0 ? `${quote(p0.name)} s'arrête là. Son historique reste intact.` : "Les programmes en cours s'arrêtent là. L'historique de chacun reste intact." },
+      sub: one && p0 ? `${quote(p0.name)} s'arrête là. Son historique reste intact.` : "Les programmes en cours s'arrêtent là. L'historique reste intact." },
   ]);
   /** @param {StartPick} v */
   const choose = v => { if (v !== value) { haptic("tick"); onChange(v); } };
@@ -676,8 +676,8 @@ function Summary({ t, first, n, preview, prog, again, word, cycle, progress, sta
   const waits = typeof startsOn === "string"; // début différé ("" : après la reprise du suivi)
   const others = n - 1;
   const othersSoon = others - othersLate;
-  const othersText = !othersLate ? `Et ${studentsLabel(others, word)} de plus, chacun à partir de sa prochaine séance.`
-    : !othersSoon ? `Et ${studentsLabel(others, word)} de plus, chacun à la fin de son programme actuel.`
+  const othersText = !othersLate ? `Et ${studentsLabel(others, word)} de plus, dès ${others > 1 ? "leur" : "sa"} prochaine séance.`
+    : !othersSoon ? `Et ${studentsLabel(others, word)} de plus, à la fin de ${others > 1 ? "leur" : "son"} programme actuel.`
     : `Et ${studentsLabel(others, word)} de plus : ${othersLate} à la fin de ${othersLate > 1 ? "leur" : "son"} programme actuel, ${othersSoon} dès ${othersSoon > 1 ? "leur" : "sa"} prochaine séance.`;
   return html`<section class="card cb-as-sum" aria-labelledby="cb-as-sum-t" aria-live="polite">
     <div class="cb-as-sum-head">
@@ -714,7 +714,7 @@ function Summary({ t, first, n, preview, prog, again, word, cycle, progress, sta
       <ul class="cb-as-warn">${checks.map(c => html`<li key=${c.id}><span class="strong">${c.title}.</span> ${c.sub}</li>`)}</ul>
     <//>`}
     ${again.length > 0 && !(cycle && again.length === 1 && first && again[0].id === first.id) && html`<${Notice} tone="warn" icon="triangle-alert">
-      ${joinFr(again.map(nameOf))} ${again.length > 1 ? "suivent" : "suit"} déjà ce programme : une copie neuve remplacera la ${again.length > 1 ? "leur" : "sienne"}, réglages propres compris (charges, alternatives, jours).
+      ${joinFr(again.map(nameOf))} ${again.length > 1 ? "suivent" : "suit"} déjà ce programme : une copie neuve remplacera la ${again.length > 1 ? "leur et effacera leurs" : "sienne et effacera ses"} réglages (charges, alternatives, jours).
     <//>`}
   </section>`;
 }

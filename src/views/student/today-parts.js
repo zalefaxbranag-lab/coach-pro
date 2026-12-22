@@ -1,5 +1,5 @@
 // @ts-check
-/* Aujourd'hui : les cartes secondaires. Forme du jour en trois touches, reçus (décisions du moteur, annulables),
+/* Aujourd'hui : les cartes secondaires. Forme du jour en trois questions, reçus (décisions du moteur, annulables),
    pesée, repas, habitudes. Chaque geste écrit tout de suite dans le monde, avec « Annuler ». Pesée et repas disent
    toujours si le coach les voit (partage choisi par l'élève). */
 import { html, useState } from "../../lib/html.js";
@@ -7,7 +7,7 @@ import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { cap, kg as fmtKg, num, plural } from "../../lib/format.js";
-import { addDays, diffDays, fmtAgo, fmtTime, isKey } from "../../lib/dates.js";
+import { addDays, diffDays, fmtAgo, fmtDuration, fmtTime, isKey } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { parseMeal } from "../../domain/nutrition.js";
@@ -49,8 +49,8 @@ export const ENERGY = [
   { value: 2, label: "Moyenne", icon: "activity" },
   { value: 3, label: "Haute", icon: "zap" },
 ];
-/** « 7,5 h de sommeil », ou "". @param {import("../../lib/types.js").Readiness|null|undefined} r */
-const hoursWords = r => (r && typeof r.sleepH === "number" ? `${num(r.sleepH, 2)}\u00a0h de sommeil` : "");
+/** « 7 h 30 de sommeil », ou "". @param {import("../../lib/types.js").Readiness|null|undefined} r */
+const hoursWords = r => (r && typeof r.sleepH === "number" ? `${fmtDuration(r.sleepH * 60).replace(/ /g, "\u00a0")} de sommeil` : "");
 /**
  * Résumé d'une forme en mots : « Bien dormi · énergie haute · pas de douleur » ; « Moyen » se lit « Sommeil moyen »
  * (seul, « Moyen » ne dit pas de quoi il s'agit, NE-10). @param {import("../../lib/types.js").Readiness} r
@@ -74,7 +74,7 @@ export function halfWords(r) {
   return `${cap(said.join(", "))} : c'est noté. ${s ? (e ? "Et une douleur ?" : "Et ton énergie ?") : h ? "Bien ou mal dormi ?" : "Et ta nuit ?"}`;
 }
 
-/* ================= Forme du jour, en trois touches ================= */
+/* ================= Forme du jour, en trois questions ================= */
 
 /**
  * Trois rangées (sommeil, énergie, douleur). Chaque réponse est gardée dès qu'elle est touchée : « Commencer » juste après
@@ -149,7 +149,7 @@ export function ReadinessQuick({ base, me, plan, compact = false }) {
   return html`<${Card}>
     <div class="sa-quick">
       <div class="between"><div class="strong">Ta forme du jour</div><button type="button" class="sa-link" onClick=${() => nav.go(`${base}/forme`)}>Détails<${Icon} name="chevron-right" size=${16} /></button></div>
-      <p class="small sub" style="margin:2px 0 0">${`${cap(formLeft(part).touches)}${plan.kind === "seance" ? " : ta séance s'adapte." : ", pour suivre ta récupération."}`}</p>
+      <p class="small sub" style="margin:2px 0 0">${`${cap(formLeft(part).asks)}${plan.kind === "seance" ? " : ta séance s'adapte." : ", pour suivre ta récupération."}`}</p>
       ${row({ label: "Sommeil", opts: SLEEP, value: sleep, onPick: v => { setSleep(v); maybeSave(v, energy, noPain); } })}
       ${row({ label: "Énergie", opts: ENERGY, value: energy, onPick: v => { setEnergy(v); maybeSave(sleep, v, noPain); } })}
       <div class="sa-qrow">

@@ -5,7 +5,7 @@
 import { fmtDuration, fmtDM, fmtShort, addDays, dayKey, diffDays, tsAt, fmtTime } from "../../lib/dates.js";
 import { num, joinFr, kg as fmtKg } from "../../lib/format.js";
 import { deNom, queNom } from "../../lib/elision.js";
-import { replyHours, replyDeadline, sameDayReply as sameDay, clientOf, dueOf, todayOf, queue, unansweredOf, BILAN_REVIEW_MINUTES, bilansReviewMinutes, validateCheckin, resolveCard, sendMessage, decisionTitle } from "../../engine/index.js";
+import { replyHours, replyDeadline, sameDayReply as sameDay, clientOf, dueOf, todayOf, queue, unansweredOf, BILAN_REVIEW_MINUTES, bilansReviewMinutes, validateCheckin, resolveCard, sendMessage, decisionTitle, speaksToStudent } from "../../engine/index.js";
 import { GOALS } from "../../domain/program.js";
 
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -346,7 +346,7 @@ export function laterChoices(now, tz, deadline, tomorrowAt) {
 }
 
 /**
- * Rappel du délai promis sur une question : « tu réponds sous 24 h · reste 4 h », « … · en retard de 2 h ».
+ * Rappel du délai promis sur une question : « tu réponds sous 24 h · il te reste 4 h », « … · en retard de 2 h ».
  * Texte libre du coach sans heures : « tu réponds dans la journée ». Rien sans délai réglé. « en semaine » : samedi
  * et dimanche ne comptent pas.
  * @param {number} at arrivée de la question @param {unknown} delay `coach.replyDelay` @param {number} now @param {string} tz
@@ -366,7 +366,7 @@ export function replyDue(at, delay, now, tz) {
   const base = `tu réponds ${promise}${sd}`;
   if (due === null) return { text: base, tone: "neutral" };
   if (diff < 0) return { text: `${base} · en retard de ${span(-diff)}`, tone: "danger" };
-  return { text: `${base} · reste ${span(diff)}`, tone: diff < 2 * 3600000 ? "warn" : "neutral" };
+  return { text: `${base} · il te reste ${span(diff)}`, tone: diff < 2 * 3600000 ? "warn" : "neutral" };
 }
 
 /* ---------------- Fiche élève ---------------- */
@@ -547,7 +547,7 @@ function topicMeta(card) {
 
 /**
  * Statut affiché d'un élève dans la liste : un sujet ouvert dans la file prime sur un état positif (« Tout roule »,
- * « Régulier », « Record »…) ; l'alerte, la question, la relance ou la séance en direct du moteur restent.
+ * « Régularité », « Record »…) ; l'alerte, la question, la relance ou la séance en direct du moteur restent.
  * @template {{ tone: string, label: string, icon: string, sentence: string }} S
  * @param {S} st @param {Card[]} cards cartes de l'élève, dans l'ordre de la file
  * @returns {S}
@@ -670,9 +670,6 @@ export function withoutLabel(sentence, label) {
   return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : s;
 }
 
-/** Le texte s'adresse-t-il à l'élève (« tu », « ta séance », « t'as »…) ? @param {string} text */
-export const speaksToStudent = text => /(^|[^\p{L}])(?:(?:tu|te|toi|ton|ta|tes)(?![\p{L}])|t['’](?=\p{L}))/iu.test(String(text || ""));
-
 /**
  * Explication écrite pour l'élève, montrée au coach comme telle (sinon « tu » semble parler au coach) :
  * « Tu as raté samedi… » → « Expliqué à Thomas : « Tu as raté samedi… » ».
@@ -680,7 +677,8 @@ export const speaksToStudent = text => /(^|[^\p{L}])(?:(?:tu|te|toi|ton|ta|tes)(
  */
 export function asSeenBy(text, first) {
   const t = String(text || "").trim();
-  if (!t || !speaksToStudent(t)) return t;
+  // « ton alternative » s'adresse au coach (`coachSwap`, engine/shared.js) : la phrase est déjà pour lui.
+  if (!t || !speaksToStudent(t.replace(/\bton alternative\b/gi, ""))) return t;
   return `Expliqué à ${first || "ton élève"} : «\u00a0${t}\u00a0»`;
 }
 

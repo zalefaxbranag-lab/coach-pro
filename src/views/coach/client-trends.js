@@ -33,6 +33,19 @@ const fmtDelta = (d, unit) => (unit === "sec" ? `${d > 0 ? "+" : "−"}${fmtSec(
 const unsaidWord = n => (n ? `, ${n} pas ${n > 1 ? "notées" : "notée"}` : "");
 
 /**
+ * La période des chiffres du haut : les 4 dernières semaines finies, comme chez l'élève (Progrès) et l'assiduité de l'aperçu ; celle
+ * qui court, comptée pour une entière, faisait lire « 7 sur 9 en 4 semaines » à trois séances par semaine. Suivi trop récent
+ * pour ça : depuis sa première semaine, celle-ci comprise.
+ * @param {{ week: string, planned: number, done: number }[]} adh `weeklyAdherence`, la semaine en cours en dernier @param {string} today
+ * @returns {{ from: string, to: string, title: string }}
+ */
+export function trendsPeriod(adh, today) {
+  const monday = mondayOf(today), first = adh.findIndex(a => a.planned > 0 || a.done > 0);
+  return first >= 0 && adh.length - first <= 4 ? { from: adh[first].week, to: today, title: "Depuis son arrivée" }
+    : { from: addDays(monday, -28), to: addDays(monday, -1), title: "4 dernières semaines" };
+}
+
+/**
  * Section « Tendances ».
  * @param {{ w: World, client: Client, now: number }} props
  */
@@ -55,7 +68,10 @@ export function TrendsSection({ w, client, now }) {
   // Séances en présentiel pas notées : ni faites ni manquées, dites à part, comme au bilan (VC-12).
   const adh = useMemo(() => weeklyAdherence(client, programFor(w, client.id), days, 12, today).map(a => withoutUnsaid(w, client, a)), [w, client.id, k]);
   const recs = useMemo(() => recordsOf(days, names).slice(0, 6), [days]);
-  const m4 = useMemo(() => withoutUnsaid(w, client, metrics(client, days, addDays(mondayOf(today), -21), today, { program: programFor(w, client.id), today, viewer: "coach", names, begun: true })), [w, client.id, k]);
+  const per4 = trendsPeriod(adh, today);
+  const m4 = useMemo(() => withoutUnsaid(w, client, metrics(client, days, per4.from, per4.to, { program: programFor(w, client.id), today, viewer: "coach", names, begun: true })), [w, client.id, k]);
+  // Un record battu ce matin compte tout de suite : la semaine en cours aussi, et c'est dit.
+  const prs = useMemo(() => (per4.to === today ? m4 : metrics(client, days, per4.from, today, { program: programFor(w, client.id), today, viewer: "coach", names, begun: true })).prs.length, [m4]);
   const last = series[series.length - 1], firstP = series[0];
   const delta = last && firstP && series.length > 1 ? (pick(last, unit) || 0) - (pick(firstP, unit) || 0) : null;
   const wFirst = weighed[0], wLast = weighed[weighed.length - 1];
@@ -64,12 +80,15 @@ export function TrendsSection({ w, client, now }) {
   const away = studentAway(w, client), unseen = sessionsUnseen(w, client);
 
   return html`<div class="stack" style="--gap:18px">
+    <section class="stack" style="--gap:10px" aria-label=${per4.title}>
+    <h3 class="ca-h4">${per4.title}</h3>
     <div class="kpis">
-      <${Stat} k="Séances (4 sem.)" v=${`${m4.done}`} sub=${`${unseen ? "notées ici" : m4.planned ? `sur ${m4.planned} prévues` : "faites"}${unseen ? "" : unsaidWord(m4.unsaid)}${stoppedWord(m4.abandoned)}`} />
-      <${Stat} k="Assiduité" v=${m4.planned && !unseen ? pct(Math.min(1, m4.done / m4.planned)) : "—"} sub=${unseen ? "en partie sur son téléphone" : "4 dernières semaines"} />
-      <${Stat} k="Volume soulevé" v=${m4.tonnage ? `${num(Math.round(m4.tonnage / 100) / 10, 1)} t` : "—"} sub=${m4.tonnagePrev ? `${signed(Math.round(((m4.tonnage - m4.tonnagePrev) / m4.tonnagePrev) * 100), 0)} % vs avant` : "sur 4 semaines"} />
-      <${Stat} k="Records" v=${`${m4.prs.length}`} sub="sur 4 semaines" />
+      <${Stat} k="Séances" v=${`${m4.done}`} sub=${`${unseen ? "notées ici" : m4.planned ? `sur ${m4.planned} prévues` : "faites"}${unseen ? "" : unsaidWord(m4.unsaid)}${stoppedWord(m4.abandoned)}`} />
+      <${Stat} k="Assiduité" v=${m4.planned && !unseen ? pct(Math.min(1, m4.done / m4.planned)) : "—"} sub=${unseen ? "en partie sur son téléphone" : "des séances prévues"} />
+      <${Stat} k="Volume soulevé" v=${m4.tonnage ? `${num(Math.round(m4.tonnage / 100) / 10, 1)} t` : "—"} sub=${m4.tonnagePrev ? `${signed(Math.round(((m4.tonnage - m4.tonnagePrev) / m4.tonnagePrev) * 100), 0)} % vs avant` : "au total"} />
+      <${Stat} k="Records" v=${`${prs}`} sub=${per4.to === today ? "au total" : "cette semaine comprise"} />
     </div>
+    </section>
 
     <section class="stack" style="--gap:10px" aria-label="Charges par exercice">
       <div class="between"><h3 class="ca-h4">Charges</h3>

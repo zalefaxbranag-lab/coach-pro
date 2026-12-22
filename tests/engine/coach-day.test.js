@@ -45,8 +45,8 @@ test("forme donnée à moitié : ce qui est dit se lit, ce qui ne l'est pas auss
   const cases = [
     [{ sleep: 1 }, ["Mauvaise nuit", "Pas dit : énergie et douleur"]],
     [{ energy: 1 }, ["Énergie basse", "Pas dit : nuit et douleur"]],
-    [{ sleepH: 7.5 }, ["Nuit de 7,5\u00a0h", "Pas dit : énergie et douleur"]],
-    [{ sleep: 1, sleepH: 4.25, energy: 1 }, ["Mauvaise nuit (4,25\u00a0h)", "Énergie basse", "Pas dit : douleur"]],
+    [{ sleepH: 7.5 }, ["Nuit de 7\u00a0h\u00a030", "Pas dit : énergie et douleur"]],
+    [{ sleep: 1, sleepH: 4.25, energy: 1 }, ["Mauvaise nuit (4\u00a0h\u00a015)", "Énergie basse", "Pas dit : douleur"]],
     [{ sleep: 3, energy: 3, pain: null }, ["Bonne nuit", "Énergie haute", "Aucune douleur"]],
     [{ sleep: 2, energy: 2, pains: [{ zone: "genou", score: 6 }] }, ["Nuit correcte", "Énergie moyenne", "Douleur : genou, 6/10"]],
   ];

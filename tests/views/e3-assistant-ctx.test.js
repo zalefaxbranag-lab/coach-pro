@@ -52,12 +52,13 @@ test("réponse automatique : le plan du jour, la règle de séance ratée, le ry
   assert.ok(q && l);
   if (!q || !l) return;
   // Ce qui part à l'IA ne change pas : aucun des champs du téléphone.
-  for (const k of ["plan", "missed", "schedule", "equipment"]) assert.equal(k in q, false, k);
-  assert.deepEqual({ ...l, plan: undefined, missed: undefined, schedule: undefined, equipment: undefined }, { ...q, plan: undefined, missed: undefined, schedule: undefined, equipment: undefined });
+  for (const k of ["plan", "program", "missed", "schedule", "equipment"]) assert.equal(k in q, false, k);
+  const { plan: _p, program: _g, missed: _m, schedule: _s, equipment: _e, ...rest } = l;
+  assert.deepEqual(rest, q);
   const plan = E.todayFor(w, id, now);
   assert.equal(l.plan?.name, plan.name);
   assert.equal(l.plan?.items.length, plan.items.length);
-  for (const it of l.plan?.items || []) {
+  for (const it of [...(l.plan?.items || []), ...(l.program || [])]) {
     assert.deepEqual(Object.keys(it).filter(k => !["name", "exerciseId", "restSec", "alternatives"].includes(k)), [], "rien d'autre que nom, exercice, repos, alternatives");
   }
   assert.equal(l.missed, E.rulesOf(w).missed);

@@ -936,8 +936,9 @@ export function sampleImport(now = Date.now()) {
  * @typedef {{ name?:string, exerciseId?:string, restSec?:number, alternatives?:string[] }} AnswerPlanItem
  *   alternatives : ids d'exercice prévus par le coach (comme `PlanItem.alternatives`)
  * @typedef {{ coachFirstName?:string, firstName?:string, level?:string, goal?:string, planToday?:string, recent?:string[],
- *   plan?:{ kind?:string, name?:string, items?:AnswerPlanItem[] }|null, missed?:'decaler'|'sauter'|'rattraper_weekend',
+ *   plan?:{ kind?:string, name?:string, items?:AnswerPlanItem[] }|null, program?:AnswerPlanItem[], missed?:'decaler'|'sauter'|'rattraper_weekend',
  *   schedule?:'fixe'|'souple', equipment?:string[], avoid?:string[], ban?:string[], coachUnreached?:boolean }} AnswerCtx
+ *   program : les exercices de tout son programme (la séance du jour ne les a pas tous) : « le squat » est d'abord le sien ;
  *   avoid : zones à épargner aujourd'hui (douleurs, zones à ménager) : aucun remplacement proposé n'en sollicite une ;
  *   ban : exercices que ses séances écartent en ce moment (grossesse, séance douce, ELV-06) : jamais proposés ;
  *   coachUnreached : téléphone d'un élève invité, d'où rien ne part (EQ-15) : jamais « {coach} est au courant ».
@@ -1087,7 +1088,7 @@ function exerciseAt(words, items, lib) {
 
 /**
  * Exercice nommé dans la question : après le verbe (« remplacer le squat »), après « au lieu de », sinon n'importe où
- * (le plan du jour d'abord). `instead` : l'exercice proposé à la place (« … par du vélo », « du vélo au lieu de … »).
+ * (le plan du jour d'abord, puis le reste de son programme). `instead` : l'exercice proposé à la place (« … par du vélo », « du vélo au lieu de … »).
  * @param {string} n texte normalisé @param {AnswerPlanItem[]} items
  */
 function exercisesIn(n, items) {
@@ -1209,7 +1210,7 @@ function topicAnswer(n, c, coach) {
   if (Q_LOAD.test(n) && !Q_BODYWEIGHT.test(n)) {
     const later = coach && c.coachUnreached !== true ? ` Note le poids utilisé : ${coach} ajustera la suite.` : " Note le poids utilisé : la suite s'ajustera.";
     return {
-      reply: `Si ta séance indique déjà un poids pour cet exercice, prends celui-là. Sinon, pour une première fois : commence sans poids ou très léger, 2 à 4 kg (une bouteille d'eau d'1,5 L pèse environ 1,5 kg). Si c'était facile, prends un peu plus à la série suivante ; si c'était trop dur, garde ou baisse le poids. Pas d'haltère ? Une bouteille ou un sac à dos chargé fait l'affaire, ou fais le mouvement sans poids.${later}`,
+      reply: `Si ta séance indique déjà un poids pour cet exercice, prends celui-là. Sinon, pour une première fois : commence sans poids ou très léger, 2 à 4 kg (une bouteille d'eau d'1,5 L pèse environ 1,5 kg). Si c'était facile, prends un peu plus à la série suivante ; si c'était trop dur, baisse le poids. Pas d'haltère ? Une bouteille ou un sac à dos chargé fait l'affaire, ou fais le mouvement sans poids.${later}`,
       toCoach: false,
     };
   }
@@ -1280,7 +1281,7 @@ function topicAnswer(n, c, coach) {
   const skipWord = /\b(?:saute\w*|zappe\w*|retire\w*|enleve\w*|supprime\w*|pas faire)\b/.test(n) && !Q_SESSION.test(n);
   const changeWord = /\bchang\w*/.test(n);
   if (!replaceWords && !skipWord && !changeWord) return null;
-  const { target, instead } = exercisesIn(n, items);
+  const { target, instead } = exercisesIn(n, Array.isArray(c.program) ? [...items, ...c.program.filter(isObj).slice(0, 120)] : items);
   const skip = skipWord && !!target;
   if (replaceWords || skip || (changeWord && target)) {
     // Une raison de santé écarte des exercices : la réponse du téléphone, jamais celle de l'IA, qui n'en sait rien (ELV-06).

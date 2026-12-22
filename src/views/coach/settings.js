@@ -222,7 +222,7 @@ function BrandCard({ coach }) {
   };
   /** @param {Word} v */
   const pickWord = v => {
-    const undo = updateCoach("Mot pour tes élèves", { word: v });
+    const undo = updateCoach("Mot pour les personnes suivies", { word: v });
     if (undo) toast(nb(`Tu dis maintenant « ${v} ».`), { tone: "ok", undo });
   };
   return html`<${Card}>
