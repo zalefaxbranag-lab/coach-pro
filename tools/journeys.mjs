@@ -7385,7 +7385,7 @@ J("E68", "élève", "Poids repris en partage après trois semaines sans : l'app 
     const s = await t.sheetOpen(/Et ce que tu as déjà noté \?/);
     await t.see(/21 pesées/);
     await t.shot("deja-note");
-    await t.tap(/^Seulement la suite$/, s);
+    await t.tap(/^Seulement la suite/, s);
     await t.sheetClosed();
     await t.see(/Tes 21 pesées notées sans partage restent pour toi : Léa ne les voit pas\./);
   });
