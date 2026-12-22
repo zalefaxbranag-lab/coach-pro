@@ -26,7 +26,8 @@ import { rapidLoss } from "./metrics.js";
 import { MEAL_MOMENTS } from "./nutrition.js";
 import { coachDays } from "./shared.js";
 import { patchLog, settle } from "./settle.js";
-import { releaseSession } from "./charges.js";
+import { countSession, releaseSession } from "./charges.js";
+import { excusedBy } from "./excused.js";
 import { addMessage, arr, newId } from "./ops.js";
 import { at, clientOf, countsForAgenda, daysOf, dayKeyOf, isKey, isNum, logDays, logsOf, LIVE_MS, programFor, programOn, programStart, rulesOf, setsOf, shift, todayOf, tzAt, tzOf } from "./util.js";
 
@@ -345,6 +346,50 @@ export const dropPastSession = safe((w, a, now) => {
   n = { ...n, messages: arr(n.messages).filter(m => !(m && (gone.has(m.id) || (m.kind === "reaction" && gone.has(/** @type {any} */ (m).replyTo)))))
     .map(m => { if (!about(m)) return m; const { ref, ...rest } = m; return rest; }) };
   return settle(w, n, c.id, a.date, now, { by: "eleve" });
+});
+
+/**
+ * Séance notée au mauvais jour (celle d'hier, faite « en direct » ce matin) : les jours où elle peut aller, d'aujourd'hui au plus
+ * ancien. Un des sept derniers jours sans autre séance, où l'élève suivait le même programme. Jamais une séance arrêtée pour un
+ * signe grave ou une douleur : c'est ce jour-là que ça s'est passé.
+ * @param {World} w @param {string} clientId @param {string} date @param {string} logId @param {number} now @returns {string[]}
+ */
+export function moveLogDays(w, clientId, date, logId, now) {
+  const c = clientOf(w, clientId), log = c && fixableLog(w, c.id, date, logId, now);
+  if (!c || !log || log.status === "en_cours" || log.stopReason || log.endReason === "douleur") return [];
+  const days = daysOf(w, c.id), was = programThen(w, c, date);
+  return [todayOf(c, now), ...backDays(w, c.id, now)].filter(k => {
+    if (k === date || logsOf(days[k]).some(l => countsForAgenda(l) || isLive(l, now))) return false;
+    const p = programThen(w, c, k);
+    return !!p && !!was && p.id === was.id;
+  });
+}
+
+/**
+ * Change le jour d'une séance notée : `{ clientId, date, logId, to }` (`moveLogDays`). Elle garde ses séries, son ressenti et son
+ * mot ; elle est « notée après coup » (son heure vraie n'est pas connue). Les deux jours, les records, les charges de la suite, la
+ * semaine, les bilans pas validés, ce qu'elle a coûté et le fil sont comme si elle avait été notée au bon jour tout de suite.
+ */
+export const movePastSession = safe((w, a, now) => {
+  const c = clientOf(w, a.clientId), log = c && fixableLog(w, c.id, a.date, a.logId, now);
+  if (!c || !log || !moveLogDays(w, c.id, a.date, log.id, now).includes(a.to)) return w;
+  const free = releaseSession(w, c.id, log.id), billed = free !== w;
+  const shiftMs = at(a.to, 12, 0, zoneOn(c, a.to)) - at(a.date, 12, 0, zoneOn(c, a.date));
+  const then = daysOf(w, c.id)[a.to], stopped = excusedBy(then);
+  /** @type {SessionLog} */
+  const moved = {
+    ...log, startedAt: log.startedAt + shiftMs, ...(isNum(log.endedAt) ? { endedAt: log.endedAt + shiftMs } : {}), late: now,
+    // Faite un jour où l'app disait repos : elle compte, elle ne fera monter aucune charge.
+    ...(stopped && log.mode !== "legere" ? { mode: /** @type {const} */ ("prudente") } : {}),
+    sets: setsOf(log).map(s => (isNum(s.at) ? { ...s, at: s.at + shiftMs } : s)),
+  };
+  // En deux temps, chacun remis d'accord : elle n'a pas eu lieu ce jour-là, puis elle a eu lieu l'autre jour.
+  const gone = settle(w, setDay(free, c.id, a.date, d => ({ ...d, sessions: logsOf(d).filter(l => l.id !== log.id) })), c.id, a.date, now, { by: "eleve" });
+  let n = settle(gone, setDay(gone, c.id, a.to, d => ({ ...d, sessions: [...logsOf(d), moved] })), c.id, a.to, now, { by: "eleve" });
+  if (billed) n = countSession(n, c.id, a.to, log.id, now, { force: true });
+  const text = lateText(n, c, a.to, logsOf(daysOf(n, c.id)[a.to]).find(l => l.id === log.id) || moved, now);
+  n = { ...n, messages: arr(n.messages).map(m => (aboutLog(m, c.id, log.id) && m.from === "app" && m.kind === "evenement" && /^Séance faite/.test(String(m.text)) ? { ...m, text } : m)) };
+  return tell(n, c, a.date, `${c.firstName || "Ton élève"} a remis sa séance du ${fmtLong(a.date)} à son vrai jour : ${fmtLong(a.to)}.`, now, { type: "seance", id: log.id, label: log.name });
 });
 
 /* ================= Pesée, repas, forme, douleur, habitude d'un jour passé ================= */

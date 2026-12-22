@@ -725,6 +725,10 @@ programme et fuseau d'alors), puis son seul journal est greffé à sa date, term
   laquelle) ; `E.pastPlan(w, { clientId, date, sessionId?, logId?, mode? }, now)` → `{ plan, log, resumed }|null` (les séries prévues
   ce jour-là) ; `E.logPastSession({ clientId, date, sessionId?, logId?, sets?, rpe?, note?, id? })` (`sets` comme `logSets` ; aucune :
   « faite », sans les chiffres ; `logId` : compléter une séance). `E.dropPastSession({ clientId, date, logId })` : une séance `late`.
+- **Séance notée au mauvais jour** (celle d'hier, faite « en direct » ce matin) : `E.moveLogDays(w, clientId, date, logId, now)` donne les
+  jours où elle peut aller (sept jours, sans autre séance, même programme) ; `E.movePastSession({ clientId, date, logId, to })` l'y met avec
+  ses séries, son ressenti et son mot : exactement ce qu'aurait donné `logPastSession` ce jour-là (agenda, charges, records, argent, fil),
+  vérifié sur 160 histoires (`tests/engine/changer-de-jour.test.js`).
 - **Séries d'une séance finie** : `E.fixPastSet({ clientId, date, logId, itemId, set, patch|null })`, `E.addPastSet(…)` ; `E.fixableLog`
   dit si c'est permis (jamais une séance notée par le coach, `by: "coach"`).
 - **Reste de la journée** : `E.setPastWeight({ clientId, date, kg|null })`, `E.logPastMeal({ …logMeal, date, moment? })`,

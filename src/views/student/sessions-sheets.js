@@ -2,7 +2,8 @@
 /* Séances : feuilles d'aperçu d'une séance du programme (avec les charges préparées par le moteur), détail d'une
    séance passée (séries par exercice, records, ressenti, note), qui se corrige pendant sept jours (VE-12), et détail d'une
    série hors programme. */
-import { html, useState } from "../../lib/html.js";
+import { html, useEffect, useRef, useState } from "../../lib/html.js";
+import { scrollInto } from "../../lib/scroll.js";
 import { useNav } from "../../lib/nav.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
@@ -147,6 +148,12 @@ export function HistorySheet({ me, w, entry, mode, base, now, onClose, onComplet
     if (write("Séries corrigées", (x, at) => others.reduce((n, s) => E.fixPastSet(n, { ...ref, itemId: s.itemId, set: s.set, patch: { kg: again.to } }, at), x), `Corrigé : ${plural(others.length, "série")} à ${num(again.to, 2)} kg.`)) setAgain(null);
   };
   const keep = () => { if (write("Séance gardée", (x, at) => E.abandonSession(x, { clientId: me.id, logId: log.id }, at), groups.length ? "C'est gardé : ce que tu as fait compte." : "Séance annulée : elle ne compte pas.")) onClose(); };
+  // Notée au mauvais jour (celle d'hier, faite « en direct » ce matin) : elle garde tout et va à son vrai jour.
+  const today = E.todayOf(me, now), otherDays = fix ? E.moveLogDays(w, me.id, entry.date, log.id, now) : [];
+  const [moving, setMoving] = useState(false), askRef = useRef(/** @type {HTMLElement|null} */ (null));
+  useEffect(() => { if (moving) scrollInto(askRef.current, "center"); }, [moving]);
+  /** @param {string} to */
+  const moveTo = to => { if (write("Séance changée de jour", (x, at) => E.movePastSession(x, { ...ref, to }, at), `${entry.name || "Séance"} : notée ${E.dayWord(to, today)}.`)) setMoving(false); };
   const remove = () => { if (write("Séance retirée", (x, at) => E.dropPastSession(x, ref, at), `${entry.name || "Séance"} retirée.`)) onClose(); };
   if (edit) {
     return html`<${EditSetSheet} onClose=${() => setEdit(null)} s=${edit} item=${/** @type {any} */ ({ name: nameOf(edit.itemId, edit.exerciseId), exerciseId: edit.exerciseId })} level=${level}
@@ -200,7 +207,13 @@ export function HistorySheet({ me, w, entry, mode, base, now, onClose, onComplet
         <${Button} kind="secondary" size="s" icon="plus" onClick=${onComplete}>Je l'ai fait aussi<//>
       </div>`}
       ${log.by === "coach" && entry.date >= E.backFrom(me, now) && html`<p class="small muted sa-p">Notée par ${w.coach ? w.coach.firstName || "ton coach" : "ton coach"}. Un chiffre faux ? Dis-le-lui.</p>`}
-      ${(onDay || (fix && log.late)) && html`<div class="sh-entry">
+      ${moving && otherDays.length > 0 && html`<div class="card pad stack" style="--gap:10px" role="group" aria-labelledby="sh-move-h" ref=${askRef}>
+        <div class="strong" id="sh-move-h">C'était quel jour ?</div>
+        <div class="hstack wrap" style="--gap:8px">${otherDays.map(k => html`<${Button} key=${k} kind="secondary" size="s" onClick=${() => moveTo(k)}>${cap(E.dayWord(k, today))}<//>`)}</div>
+        <p class="xs muted sa-p">Tes séries, ton ressenti et ton mot restent. Ta semaine et tes prochaines charges suivent.</p>
+      </div>`}
+      ${(onDay || (fix && (log.late || otherDays.length > 0))) && html`<div class="sh-entry">
+        ${otherDays.length > 0 && !moving && html`<button type="button" class="sa-link sh-quiet" onClick=${() => { haptic("tick"); setMoving(true); }}><${Icon} name="calendar" size=${16} />Ce n'était pas ce jour-là</button>`}
         ${onDay && html`<button type="button" class="sa-link sh-quiet" onClick=${onDay}><${Icon} name="pencil" size=${16} />Le reste de ce jour-là (forme, pesée…)</button>`}
         ${fix && log.late && html`<button type="button" class="sa-link sh-quiet" onClick=${remove}><${Icon} name="trash-2" size=${16} />Retirer cette séance</button>`}
       </div>`}

@@ -8284,6 +8284,43 @@ J("C73", "coach", "Retour de vacances le 11 janvier : un mot à tous ses élève
   });
 });
 
+J("E85", "élève", "Séance d'hier faite « en direct » ce matin par erreur : « Ce n'était pas ce jour-là » › « Hier » : lundi est « Faite », mardi redevient libre, Léa lit le bon jour, et tout s'annule", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-22T10:00:00+01:00", "#/eleve/seances", ({ E, T, demo }) => {
+    let w = E.syncWorld(demo(), T("2026-12-22", 7));
+    const id = E.programFor(w, "julie").sessions[1].id; // séance B, prévue lundi
+    w = E.startSession(w, { clientId: "julie", sessionId: id }, T("2026-12-22", 8));
+    const it = E.todayFor(w, "julie", T("2026-12-22", 8, 1)).items.find((/** @type {any} */ i) => i.blockType !== "mobilite");
+    for (let i = 1; i <= 3; i++) w = E.logSet(w, { clientId: "julie", itemId: it.itemId, reps: 10, kg: 40 }, T("2026-12-22", 8, 2 * i));
+    return E.finishSession(w, { clientId: "julie", rpe: 6 }, T("2026-12-22", 8, 30));
+  });
+  const cell = (/** @type {number} */ i) => t.page.locator(".sa-wd").nth(i).getAttribute("aria-label");
+  await t.step("la séance est notée mardi ; lundi est vide", async () => {
+    ok(/^Mardi 22, aujourd'hui : Faite/.test(await cell(1) || ""), `mardi : ${await cell(1)}`);
+    await t.page.locator(".sa-wd").nth(1).click();
+    await t.sheetOpen(/Séance B/);
+    await t.tap(/^Ce n'était pas ce jour-là$/);
+    await t.see(/C'était quel jour \?/);
+    await t.page.waitForTimeout(700);
+    await t.shot("quel-jour");
+    await t.tap(/^Hier$/);
+    await t.toast(/Séance B : notée hier\./);
+    await t.see(/lundi 21 décembre · notée après coup/i);
+  });
+  await t.step("lundi est « Faite », mardi est libre ; les trois séries ont suivi", async () => {
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
+    ok(/^Lundi 21 : Faite/.test(await cell(0) || ""), `lundi : ${await cell(0)}`);
+    ok(!/Faite/.test(await cell(1) || ""), `mardi : ${await cell(1)}`);
+    const r = await t.saved("demo", (/** @type {any} */ w) => ["2026-12-21", "2026-12-22"].map(k => ((w.days.julie[k] || {}).sessions || []).map((/** @type {any} */ l) => `${l.status} ${l.sets.length}`).join()));
+    ok(r[0] === "faite 3" && r[1] === "", `journal : ${JSON.stringify(r)}`);
+  });
+  await t.step("chez Léa, le fil dit le bon jour", async () => {
+    await t.toCoach();
+    await t.go("#/coach/eleve/julie?tab=fil");
+    await t.see(/Séance faite lundi 21 décembre, notée après coup : Séance B, 3 séries/);
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };
