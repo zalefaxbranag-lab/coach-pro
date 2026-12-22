@@ -7721,7 +7721,26 @@ J("C62", "coach", "Deux Julie chez Léa : la file, la réponse et la liste disen
   });
 });
 
-J("C63", "coach", "Antoine : « −150 kcal par jour ? » proposé quand son poids stagnait ; trois semaines après, il perd vite : la carte n'est plus là, et une carte restée ouverte sur un autre écran ne change rien (C09)", { key: true }, async t => {
+J("C63", "coach", "Antoine : « −150 kcal par jour ? » proposé quand son poids stagnait ; trois semaines après, il perd vite : la proposition est retirée d'elle-même, ses calories n'ont pas bougé (C09)", { key: true }, async t => {
+  await liveWorld(t, "2027-01-11T09:00:00+01:00", "#/coach", ({ E, T, demo, live }) => {
+    const w0 = demo(), last = Object.keys(w0.days.antoine).sort().reverse().map(k => w0.days.antoine[k].weight).find(Boolean).kg;
+    let i = 0;
+    return live(w0, "2027-01-11", (/** @type {any} */ w, /** @type {string} */ k) => {
+      w = E.logWeight(w, { clientId: "antoine", kg: Math.round((last - 0.2 * ++i) * 10) / 10 }, T(k, 7, 5));
+      return k < "2027-01-11" ? E.logMeal(w, { clientId: "antoine", label: "Repas du jour", kcal: 2300, protein: 130 }, T(k, 20)) : w;
+    });
+  });
+  await t.step("la file : plus de « −150 kcal » pour quelqu'un qui perd déjà un kilo et demi par semaine", async () => {
+    await unfold(t);
+    ok(!(await cardsOf(t, /Antoine : −\d+ kcal/)).length, `l'app propose encore de manger moins : ${(await cardsOf(t, /Antoine : −\d+ kcal/)).join(" | ")}`);
+  });
+  await t.step("sa fiche non plus, et sa cible est restée la même", async () => {
+    const r = await t.world(w => ({ open: w.decisions.filter(d => d.clientId === "antoine" && d.kind === "calories" && d.status === "proposee").map(d => d.title), kcal: (w.clients.find(c => c.id === "antoine").targets || {}).kcal }));
+    ok(!r.open.some((/** @type {string} */ x) => /−\d/.test(x)) && r.kcal > 0, `propositions ouvertes : ${JSON.stringify(r)}`);
+  });
+});
+
+J("C64", "coach", "Une proposition cesse d'être vraie pendant que Léa la lit : « Approuver » ne change rien, et l'app le dit (C09)", {}, async t => {
   await liveWorld(t, "2026-12-21T09:35:00+01:00", "#/coach", ({ demo }) => demo());
   const target = () => t.world(w => (w.clients.find(c => c.id === "antoine").targets || {}).kcal);
   let before = 0;
