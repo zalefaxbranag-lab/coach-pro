@@ -258,7 +258,7 @@ export function ActivitySection({ w, client, now }) {
         return html`<li key=${p.id} class="row ca-pay">
           <button type="button" class="ca-pay-main" onClick=${() => openPay(p, "modifier")}
               aria-label=${`${label}, ${eur(p.amount)}, ${status.toLowerCase()} : corriger ou supprimer`}>
-            <span class="grow stack" style="--gap:2px"><span class="title clamp2">${label}</span>
+            <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${label}</span>
               <span class="subline tnum">${payLine(p)}</span></span>
             ${p.status === "paye" && badge}
             <${Icon} name="chevron-right" class="chev" />

@@ -168,7 +168,7 @@ export function PhotosSection({ base, me, w, mode }) {
 function Thumb({ ph, onOpen }) {
   const url = useBlobUrl(ph.blobId);
   return html`<button type="button" class="sa-ph-thumb" onClick=${onOpen} aria-label=${`Photo de ${poseLabel(ph.pose).toLowerCase()}, ${fmtShort(ph.date)}`}>
-    ${url ? html`<img src=${url} alt="" loading="lazy" decoding="async" />` : html`<span class="sa-ph-missing" aria-hidden="true"><${Icon} name="image" /></span>`}
+    ${url ? html`<img src=${url} alt="" decoding="async" />` : html`<span class="sa-ph-missing" aria-hidden="true"><${Icon} name="image" /></span>`}
     <span class="sa-ph-cap">${poseLabel(ph.pose)} · ${fmtDM(ph.date)}</span>
   </button>`;
 }

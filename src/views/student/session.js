@@ -234,7 +234,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
           <div class="stack" style="--gap:6px">
             <div class="eyebrow">${sessionEyebrow(plan, { first: noSessionYet(days), chosen: !!chosen, fallback: "Aujourd'hui" })}</div>
             <h2 class="h1 sa-pre-title wrap-any">${plan.name || "Séance"}</h2>
-            ${focus && html`<div class="sa-pre-focus clamp2">${focus}</div>`}
+            ${focus && html`<div class="sa-pre-focus">${focus}</div>`}
             <div class="sa-pre-meta tnum">
               ${plan.minutes ? html`<span><${Icon} name="clock" size=${16} />${plan.minutes} min</span>` : null}
               ${nItems && shortCount(plan) ? html`<span><${Icon} name="dumbbell" size=${16} />${shortCount(plan)}</span>` : plan.mode === "legere" ? html`<span><${Icon} name="footprints" size=${16} />${lightWords(plan)}</span>` : null}
@@ -328,11 +328,11 @@ export function PreBlock({ block, level, progItem, cues, onHowTo }) {
       const plain = words && !cues ? plainOf(it.exerciseId) : "";
       return html`<div class="row" key=${it.itemId}>
         <span class="grow stack" style="--gap:2px">
-          <span class="title clamp2 wrap-any">${it.name}</span>
-          ${plain && html`<span class="xs sub clamp3">${plain}</span>`}
+          <span class="title wrap-any">${it.name}</span>
+          ${plain && html`<span class="xs sub">${plain}</span>`}
           <span class="subline tnum">${(block.type === "amrap" ? prescText(it, progItem(it.itemId)) : targetText(it, progItem(it.itemId), undefined, level)) || "Selon la consigne"}</span>
-          ${(!words || it.target.say) && block.type !== "mobilite" && it.target.why && it.target.kind !== "prevu" && html`<span class="xs muted clamp2">${it.target.why}</span>`}
-          ${cues && cueOf(it) && html`<span class="xs sub clamp3 sa-cue-line"><${Icon} name="info" size=${13} />${cueOf(it)}</span>`}
+          ${(!words || it.target.say) && block.type !== "mobilite" && it.target.why && it.target.kind !== "prevu" && html`<span class="xs muted">${it.target.why}</span>`}
+          ${cues && cueOf(it) && html`<span class="xs sub sa-cue-line"><${Icon} name="info" size=${13} />${cueOf(it)}</span>`}
         </span>
         ${it.sub && html`<${Badge} tone="warn" icon="repeat">Remplacé<//>`}
         ${onHowTo && it.exerciseId && html`<button type="button" class="sa-help" aria-label=${`Comment faire : ${it.name}`} onClick=${() => onHowTo(it)}><${Icon} name="circle-help" /></button>`}

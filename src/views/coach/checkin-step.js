@@ -16,7 +16,7 @@ import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { detectDangerIn } from "../../ai/safety.js";
 import { FLAGS } from "../../config.js";
-import { fullName } from "./queue-data.js";
+import { fullName, longName } from "./queue-data.js";
 import { answerWord, cut, LEVEL_LABEL, shareableMetrics, prTxt, approvedToast, lightOf, checkinNotes, deNom, endDot, keepUnits, openQuestion, bilanLateDays } from "./queue-logic.js";
 import { useCopilot, summaryOr, bilanCard, bilanRequests, readyCopilot, copilotOn, autoBilans, COACH_DANGER_NOTE } from "./queue-ai.js";
 import { useReply, CardContext } from "./queue-reply.js";
@@ -329,7 +329,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
         ${kpis.map(k => html`<div key=${k.key} class="card pad ca-kpi"><${Stat} k=${k.k} v=${k.v} delta=${k.delta} dir=${k.dir || "flat"} good=${k.good ?? null} sub=${k.sub} /></div>`)}
       </div>
       ${prs.length > 0 && html`<ul class="ca-prs" aria-label="Records de la semaine">
-        ${prs.slice(0, 4).map(p => html`<li key=${p.exerciseId}><${Icon} name="trophy" /><span class="clamp1">${p.name}</span><span class="tnum strong">${prTxt(p)}</span></li>`)}
+        ${prs.slice(0, 4).map(p => html`<li key=${p.exerciseId}><${Icon} name="trophy" /><span class="ca-pr-name wrap-any">${p.name}</span><span class="tnum strong">${prTxt(p)}</span></li>`)}
       </ul>`}
     </section>
     ${pains.length > 0 && html`<section class="ca-ck-sec" aria-labelledby=${`ck-p-${chk.id}`}>
@@ -390,7 +390,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
         <header class="ca-ck-head">
           <${Avatar} person=${client} size="l" />
           <div class="grow stack" style="--gap:2px">
-            <h2 class="h2 clamp1 ca-ck-name" tabindex="-1" ref=${headRef}>${fullName(client)}</h2>
+            <h2 class=${`h2 wrap-any ca-ck-name${longName(fullName(client)) ? " long" : ""}`} tabindex="-1" ref=${headRef}>${fullName(client)}</h2>
             <span class="small sub ca-ck-sub">Semaine du ${weekTxt} · ${LEVEL_LABEL[client.level] || "Essentiel"}</span>
             ${flag && html`<span class="ca-ck-flag-u"><${Status} tone=${flag.tone} icon=${flag.icon} label=${flag.label} /></span>`}
           </div>

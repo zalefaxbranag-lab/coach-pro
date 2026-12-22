@@ -134,7 +134,7 @@ export function MoveSheet({ w, clientId, from, now, by, onClose, onDone, tellAft
                 <span class=${`tile ${ch.origin ? "" : ch.best ? "ok" : "neutral"}`} aria-hidden="true">${ch.origin
                   ? html`<${Icon} name="undo-2" />` : html`<span class="tnum strong">${Number(d.slice(8))}</span>`}</span>
                 <span class="grow stack" style="--gap:1px;min-width:0">
-                  <span class="mv-title"><span class="title clamp1">${title}</span>${badge && html`<${Badge} tone="ok">${badge}<//>`}</span>
+                  <span class="mv-title"><span class="title wrap-any">${title}</span>${badge && html`<${Badge} tone="ok">${badge}<//>`}</span>
                   ${sub && html`<span class=${`subline${ch.warn ? " mv-warn" : ""}`}>${sub}</span>`}
                 </span>
                 <${Icon} name="chevron-right" class="chev" />

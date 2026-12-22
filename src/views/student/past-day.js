@@ -23,7 +23,8 @@ import { noSessionYet, painWord } from "./session-plan.js";
 import { CHEST } from "./session-sheets.js";
 import { HistorySheet } from "./sessions-sheets.js";
 import { ENERGY, MealAsk, NO_GUILT, SLEEP, mealQuestion, mealSubline, readinessWords, weighCheck, weighShown } from "./today-parts.js";
-import { LateSheet, useReveal } from "./past-session.js";
+import { LateSheet } from "./past-session.js";
+import { useReveal } from "../../ui/reveal.js";
 import { didIt, ofPast, pastTitle, pastWord, weighNear } from "./past-words.js";
 import { awareLine, coachUnreached, painDayText } from "./coach-reach.js";
 import { ReachButtons } from "./reach-sheet.js";
@@ -317,6 +318,7 @@ function FormEdit({ me, w, date, today, day, onDone, onClose }) {
   const painReady = pain === false || (pain === true && !!zone && score !== null);
   const ready = chest || (pain === true ? painReady : !!(newSleep || newEnergy || pain === false));
   const kept = useRef(false);
+  const where = useReveal(pain === true); // petit iPhone : « Où ? » serait tout entière sous le bouton du bas
   // Feuille fermée, autre jour ou autre ligne ouverte avant « Noter » : ce qui est dit se garde (ELV-05).
   useKeepSaid(() => {
     if (kept.current || !ready) return;
@@ -364,7 +366,7 @@ function FormEdit({ me, w, date, today, day, onDone, onClose }) {
         <button type="button" aria-pressed=${String(pain === true)} onClick=${() => { haptic("tick"); setPain(pain === true ? null : true); }}><${Icon} name="hand" /><span>${had ? "Une autre" : "Oui"}</span></button>
       </div></div>
     ${pain === true && html`<div class="stack" style="--gap:12px">
-      <div><div class="sa-q">Où ?</div>
+      <div ref=${where}><div class="sa-q">Où ?</div>
         <div class="sa-zones" role="group" aria-label="Zone de la douleur">
           <${Chip} pressed=${zone === CHEST} onClick=${() => setZone(CHEST)}>Poitrine<//>
           ${ZONES.map(z => html`<${Chip} key=${z.id} pressed=${zone === z.id} onClick=${() => setZone(z.id)}>${z.label}<//>`)}

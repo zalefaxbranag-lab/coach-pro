@@ -91,8 +91,8 @@ export function ExercisePicker({ open, onClose, title, onPick, allowFree = true,
   const row = (e, lead) => html`<div role="listitem" key=${e.id}><button type="button" class="row cb-pick" onClick=${() => pick({ exerciseId: e.id })}>
     <span class="tile" aria-hidden="true"><${Icon} name=${pickIcon(e)} /></span>
     <span class="grow stack" style="--gap:2px">
-      ${lead ? html`<span class="title clamp2">${lead}</span>` : html`<span class="title clamp1">${e.name}</span>`}
-      <span class="subline clamp1">${pickSub(e)}</span>
+      ${lead ? html`<span class="title wrap-any">${lead}</span>` : html`<span class="title wrap-any">${e.name}</span>`}
+      <span class="subline wrap-any">${pickSub(e)}</span>
     </span>
     <${Icon} name="plus" class="chev" />
   </button></div>`;
@@ -124,7 +124,7 @@ export function ExercisePicker({ open, onClose, title, onPick, allowFree = true,
         ${allowFree && query && !exact && html`<div role="listitem"><button type="button" class="row cb-pick cb-pick-free" onClick=${() => pick({ name: query })}>
           <span class="tile neutral" aria-hidden="true"><${Icon} name="pencil" /></span>
           <span class="grow stack" style="--gap:2px">
-            <span class="title clamp1">Ajouter ${quote(query)} tel quel</span>
+            <span class="title wrap-any">Ajouter ${quote(query)} tel quel</span>
             <span class="subline">Hors bibliothèque : pas de suivi des charges, d'alternatives ni de fiche.</span>
           </span>
           <${Icon} name="plus" class="chev" />
@@ -242,7 +242,7 @@ export function PropagateSheet({ open, onClose, preview, word, onApply, take = N
             <button type="button" class="row cb-check-row" role="checkbox" aria-checked=${String(on)} onClick=${() => toggle(p.clientId)}>
               <span class="check" data-on=${String(on)} aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>
               <span class="grow stack" style="--gap:2px">
-                <span class="title clamp1">${p.firstName}</span>
+                <span class="title wrap-any">${p.firstName}</span>
                 <span class="subline">${sub}</span>
               </span>
             </button>

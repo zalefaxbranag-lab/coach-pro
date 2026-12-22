@@ -282,6 +282,7 @@ button.row:active, a.row:active { background: var(--surface-3); }
 @keyframes pulse { 50% { box-shadow: 0 0 0 2px var(--surface), 0 0 0 6px color-mix(in srgb, var(--ok) 30%, transparent); } }
 .badge { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 999px; font-size: 12.5px; font-weight: 650; white-space: nowrap; background: var(--surface-2); color: var(--text-2); border: 1px solid var(--line); max-width: 100%; flex: none; }
 .badge > span { overflow: hidden; text-overflow: ellipsis; }
+.badge.long { height: auto; min-height: 24px; padding-block: 3px; border-radius: 13px; white-space: normal; line-height: 1.25; } /* une phrase entière, pas un mot : jamais « … » */
 .badge svg { width: 14px; height: 14px; flex: none; }
 .badge.danger { background: var(--danger-bg); color: var(--danger); border-color: transparent; }
 .badge.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
@@ -301,9 +302,12 @@ button.row:active, a.row:active { background: var(--surface-3); }
 :where(.cb-sugg, .sa-reasons, .sa-zones, .ca-chips, .ca-methods .chips, .ca-wrapchips .chips, .ca-tools .chips, .cc-rule .chips, .cc-wrap-chips, .cc-act .chips, .sa-chiprow, .sb-suggest-box .chips, .sb-examples .chips, .sc-chip-wrap, .sp-goals .chips) > .chip { flex: 0 1 auto; max-width: 100%; height: auto; min-height: 36px; padding-top: 6px; padding-bottom: 6px; white-space: normal; text-align: left; line-height: 1.3; }
 
 /* ---------- Contrôles ---------- */
-.seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; padding: 3px; background: var(--surface-3); border-radius: 13px; }
+.seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(min-content, 1fr); gap: 3px; padding: 3px; background: var(--surface-3); border-radius: 13px; }
 .seg button { border: 0; background: transparent; border-radius: 10px; min-height: 36px; padding: 0 10px; font-weight: 620; font-size: 14px; color: var(--text-2); white-space: nowrap; min-width: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: background var(--dur), color var(--dur); }
 .seg button svg { width: 16px; height: 16px; flex: none; }
+/* Un choix se lit en entier : « Rattraper » prend la place qu'il lui faut, « Avec mon accord » passe à la ligne. */
+.seg button > .clamp1 { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.2; text-align: center; }
+@container screen (max-width: 340px) { .seg button { padding: 4px 7px; gap: 5px; } }
 .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 .toggle { position: relative; width: 51px; height: 31px; flex: none; border-radius: 999px; border: 0; background: var(--surface-3); transition: background var(--dur); padding: 0; }
 .toggle::after { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.22); transition: transform var(--dur) var(--ease); }
@@ -349,6 +353,9 @@ button.row:active, a.row:active { background: var(--surface-3); }
 .stat { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .stat .k { font-size: 12.5px; color: var(--text-3); font-weight: 620; }
 .stat .v { font-family: var(--font-display); font-size: 22px; font-weight: 730; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.12; }
+.stat .v.v.long { font-size: 20px; }
+.stat .v.v.xlong { font-size: 18px; letter-spacing: -.03em; }
+@container screen (max-width: 380px) { .stat .v.v.long { font-size: 17px; } .stat .v.v.xlong { font-size: 15px; } }
 .stat .d { font-size: 12.5px; font-weight: 620; display: inline-flex; align-items: center; gap: 3px; }
 .stat .d svg { width: 14px; height: 14px; }
 .up { color: var(--ok); } .down { color: var(--danger); } .flat { color: var(--text-3); }
@@ -632,7 +639,7 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -1
 .sc-textsize-hint { margin: 0 2px; }
 /* Mes écrans (Moi, cycle, menu de l'app reçue par lien) : le titre et l'explication d'une rangée ne sont jamais coupés
    (« … »), même en texte « Très grande » ou sur 320 px : ils passent à la ligne. */
-.wrap-rows .row .title.clamp1 { white-space: normal; overflow-wrap: break-word; }
+.wrap-rows .row .title.clamp1, .wrap-rows .row .subline.clamp1 { white-space: normal; overflow-wrap: break-word; }
 .wrap-rows .row .subline.clamp2 { display: block; -webkit-line-clamp: unset; overflow: visible; }
 /* Choix en ligne aux mots de longueurs inégales (« Rien » / « Phase seulement », « Aucun » … « Abondant ») : chaque
    case prend au moins la largeur de son mot, le reste se partage ; plus de mot coupé à 320 px. */

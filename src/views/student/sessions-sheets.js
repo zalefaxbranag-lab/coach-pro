@@ -185,7 +185,7 @@ export function HistorySheet({ me, w, entry, mode, base, now, onClose, onComplet
       ${groups.length
         ? html`<div class="list sa-hist">
             ${groups.map(g => html`<div class="sa-hist-ex" key=${g.key}>
-              <div class="strong clamp2 wrap-any">${nameOf(g.itemId, g.exerciseId)}</div>
+              <div class="strong wrap-any">${nameOf(g.itemId, g.exerciseId)}</div>
               <ol class="sa-hist-sets">
                 ${g.sets.map((s, i) => {
                   const body = html`<span class="muted">${i + 1}.</span> <span>${setText(s)}</span>

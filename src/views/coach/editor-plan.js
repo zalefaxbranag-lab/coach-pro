@@ -8,6 +8,7 @@ import { html, useRef, useEffect, useLayoutEffect, useMemo, useState } from "../
 import { useWorld } from "../../lib/store.js";
 import { Icon } from "../../ui/icons.js";
 import { IconButton } from "../../ui/components.js";
+import { useReveal } from "../../ui/reveal.js";
 import { describeItem, describeBlock, sessionMinutes, programSummary, BLOCK_TYPES } from "../../domain/program.js";
 import { getExercise, isPerHand } from "../../domain/exercises.js";
 import { plural } from "../../lib/format.js";
@@ -106,8 +107,10 @@ export function WeekLine({ week }) {
  * @param {{ week: { parts: string[], note: string, byDay: boolean } }} props
  */
 export function WeekText({ week }) {
+  // Des noms de séance longs : une ligne par jour, sans « · » qui se retrouverait seul sur la sienne.
+  const lines = week.byDay && week.parts.some(x => x.length > 30);
   return html`${week.byDay
-    ? week.parts.map((x, k) => html`${k ? " · " : ""}<span class="cb-week-p">${x}</span>`)
+    ? week.parts.map((x, k) => html`${k && !lines ? " · " : ""}<span class=${`cb-week-p${lines ? " line" : ""}`}>${x}</span>`)
     : week.parts[0]}${week.note && html`<span class="sub">${week.byDay ? ` (${week.note})` : ` — ${week.note}`}</span>`}`;
 }
 
@@ -167,15 +170,15 @@ const PlanSession = memo(function PlanSession({ s, index, day, act, open, selId,
   const facts = [s.focus || "", mins ? approxMin(mins) : "", exercisesWords(count) || count.warm || plural(0, "exercice")].filter(Boolean).join(" · ");
   const issue = act.issueOf(s.id);
   const selected = selId === s.id;
-  const bodyId = `cb-ses-${s.id}`;
-  return html`<section class=${`card cb-ses${selected ? " is-sel" : ""}${act.isHl(s.id) ? " is-hl" : ""}`} aria-label=${s.name} data-node=${s.id}>
+  const bodyId = `cb-ses-${s.id}`, box = useReveal(open, { atMount: false });
+  return html`<section ref=${box} class=${`card cb-ses${selected ? " is-sel" : ""}${act.isHl(s.id) ? " is-hl" : ""}`} aria-label=${s.name} data-node=${s.id}>
     <div class="cb-ses-head">
       <button type="button" class="cb-ses-toggle" aria-expanded=${String(open)} aria-controls=${bodyId}
         onClick=${() => act.toggle(s.id)} data-nav="1">
         <span class=${`cb-letter${day ? " is-day" : ""}`} aria-hidden="true">${day ? DAY_SHORT[day - 1] : letterOf(index)}</span>
         <span class="cb-ses-text">
-          <span class="cb-ses-name clamp1">${day ? html`<span class="sr-only">${DAY_LONG[day - 1]} : </span>` : null}${s.name}</span>
-          <span class="cb-ses-facts clamp1">${facts}</span>
+          <span class="cb-ses-name wrap-any">${day ? html`<span class="sr-only">${DAY_LONG[day - 1]} : </span>` : null}${s.name}</span>
+          <span class="cb-ses-facts">${facts}</span>
         </span>
         ${issue && html`<span class="cb-warn" title=${issue}><${Icon} name="triangle-alert" /><span class="sr-only">${issue}</span></span>`}
         <${Icon} name=${open ? "chevron-up" : "chevron-down"} class="chev" />
@@ -183,7 +186,7 @@ const PlanSession = memo(function PlanSession({ s, index, day, act, open, selId,
       ${!readOnly && html`<${IconButton} icon="pencil" size="s" label=${`Modifier ${s.name}`} pressed=${selected} onClick=${() => act.select("session", s.id)} />`}
     </div>
     ${open && html`<div class="cb-ses-body" id=${bodyId}>
-      ${s.notes && html`<p class="small sub cb-ses-notes wrap-any clamp2">${s.notes}</p>`}
+      ${s.notes && html`<p class="small sub cb-ses-notes wrap-any">${s.notes}</p>`}
       ${s.blocks.map((b, k) => html`<${PlanBlock} key=${b.id} b=${b} act=${act} selId=${selId} readOnly=${readOnly}
         sessionId=${s.id} index=${k} issue=${act.issueOf(b.id)} mark=${act.markOf(b.id)} />`)}
       ${!s.blocks.length && html`<p class="small muted cb-ses-empty">Séance vide.${readOnly ? "" : " Ajoute un bloc d'exercices ou une consigne."}</p>`}
@@ -279,8 +282,8 @@ function PlanItem({ it, act, selected, readOnly, free, fromBlock, issue, mark, h
       ${desc
         ? html`<span class="cb-item-desc"><${Chunks} desc=${desc} /></span>`
         : !free && html`<span class="cb-item-desc muted">${readOnly ? "Libre" : "À préciser"}</span>`}
-      ${note && html`<span class="cb-item-note clamp2">${note}</span>`}
-      ${alts.length > 0 && html`<span class="cb-item-alts xs muted clamp2">ou : ${alts.join(", ")}</span>`}
+      ${note && html`<span class="cb-item-note wrap-any">${note}</span>`}
+      ${alts.length > 0 && html`<span class="cb-item-alts xs muted wrap-any">ou : ${alts.join(", ")}</span>`}
     </span>
     ${mark && html`<span class="cb-mark">${mark}</span>`}
     ${!linked && !readOnly && html`<span class="cb-free" title="Exercice libre, hors bibliothèque">libre</span>`}

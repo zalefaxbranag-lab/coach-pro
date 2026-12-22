@@ -9,10 +9,10 @@ import { monthShort, monthLabel } from "./activity-data.js";
 
 /** @typedef {import("./activity-data.js").MonthBar} MonthBar */
 
-/** Montant court : « 1 240 € », « 12,4 k€ ». @param {number} c centimes */
-export function eurShort(c) {
+/** Montant court : « 1 240 € », « 12,4 k€ » ; barres serrées : « 12 k€ ». @param {number} c centimes @param {boolean} [tight] */
+export function eurShort(c, tight = false) {
   const v = Math.round(c / 100);
-  return v >= 10000 ? `${num(v / 1000, 1)} k€` : eur(v);
+  return v >= 10000 ? `${num(v / 1000, tight ? 0 : 1)} k€` : eur(v);
 }
 
 /** Barre aux coins du haut arrondis. @param {number} x @param {number} y @param {number} w @param {number} h @param {number} r */
@@ -35,6 +35,8 @@ export function RevenueChart({ months, label, height = 176 }) {
   const H = (/** @type {number} */ v) => (v > 0 ? Math.max(3, (v / max) * ih) : 0);
   const base = top + ih;
   const last = months.length - 1;
+  /** Au-dessus de sa barre, sans sortir du graphique (première et dernière barres). @param {number} mid @param {string} t */
+  const inside = (mid, t) => { const half = t.length * 3.2; return Math.min(Math.max(mid, half), Math.max(half, width - half)); };
   const tip = sel != null ? months[sel] : null;
   return html`<div class="chart cc-rev" ref=${ref}>
     <svg width=${width} height=${height} role="img" aria-label=${label} onPointerLeave=${() => setSel(null)}>
@@ -44,14 +46,15 @@ export function RevenueChart({ months, label, height = 176 }) {
         const hp = H(m.paid), he = m.expected > 0 ? Math.max(3, (m.expected / max) * ih) : 0;
         const dim = sel != null && sel !== i ? 0.5 : 1;
         const cur = i === last;
+        const amount = m.paid > 0 ? eurShort(m.paid, bw + gap < 54) : "";
         return html`<g key=${m.ym} onPointerEnter=${() => setSel(i)} onPointerDown=${() => setSel(i)}>
           <rect x=${x - gap / 2} y="0" width=${bw + gap} height=${height} fill="transparent" />
           ${he > 0 && html`<path d=${topRounded(x + 0.75, base - hp - he + 0.75, bw - 1.5, he - 0.75, 5)} fill="var(--accent)" fill-opacity="0.16"
             stroke="var(--accent)" stroke-opacity="0.75" stroke-width="1.5" stroke-dasharray="3 3" opacity=${dim} />`}
           ${hp > 0 && html`<path d=${topRounded(x, base - hp, bw, hp, he > 0 ? 0 : 5)} fill="var(--accent)" opacity=${dim} />`}
           ${hp === 0 && he === 0 && html`<rect x=${x} y=${base - 2} width=${bw} height="2" rx="1" fill="var(--line-2)" />`}
-          ${m.paid > 0 && html`<text x=${x + bw / 2} y=${base - hp - he - 7} text-anchor="middle" font-size="11.5" font-weight=${cur ? 700 : 600}
-            fill=${cur ? "var(--text)" : "var(--text-2)"} class="tnum">${eurShort(m.paid)}</text>`}
+          ${amount && html`<text x=${inside(x + bw / 2, amount)} y=${base - hp - he - 7} text-anchor="middle" font-size="11.5" font-weight=${cur ? 700 : 600}
+            fill=${cur ? "var(--text)" : "var(--text-2)"} class="tnum">${amount}</text>`}
           <text x=${x + bw / 2} y=${height - 6} text-anchor="middle" font-size="11.5" font-weight=${cur ? 700 : 500}
             fill=${cur || sel === i ? "var(--text)" : "var(--text-3)"}>${monthShort(m.ym)}</text>
         </g>`;

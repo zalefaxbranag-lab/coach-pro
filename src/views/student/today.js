@@ -397,7 +397,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
       <div class="stack" style="--gap:10px">
         <div class="eyebrow">${since.text}</div>
         <h2 class="sa-hero-title clamp2 wrap-any">${since.long ? "Ta séance n'est pas terminée" : "Reprendre ta séance"}</h2>
-        <div class="sa-hero-meta tnum clamp1">${plan.log.name} · ${pw.text}</div>
+        <div class="sa-hero-meta tnum wrap-any">${plan.log.name} · ${pw.text}</div>
         <${ProgressBar} value=${pw.value} label=${pw.label} />
         <${Button} kind="inverse" size="l" block icon="play" onClick=${go}>Reprendre<//>
         ${since.long && done > 0 && html`<${Button} kind="secondary" block icon="flag"
@@ -467,7 +467,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
           <span class=${`sa-hero-ico ${ok ? "ok" : ""}`} aria-hidden="true"><${Icon} name=${ok ? "badge-check" : "circle-pause"} /></span>
           <div class="grow stack" style="--gap:2px">
             <h2 class="sa-hero-title">${ok ? "Séance faite" : "Séance arrêtée en route"}</h2>
-            <div class="small sub clamp1">${log.name}</div>
+            <div class="small sub wrap-any">${log.name}</div>
           </div>
         </div>
         ${recap.length > 0 && html`<div class="sa-recap tnum" role="list">
@@ -509,8 +509,8 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
         <p class="sub sa-p">${firstOfferLine(nx.date, plan.date)}</p>
         <div class="sa-first-offer stack" style="--gap:4px">
           <div class="eyebrow">${sessionEyebrow(plan, { first: true, fallback: "Ta première séance" })}</div>
-          <div class="sa-first-offer-name clamp2 wrap-any">${plan.name}</div>
-          ${focus && html`<div class="small sub clamp2">${focus}</div>`}
+          <div class="sa-first-offer-name wrap-any">${plan.name}</div>
+          ${focus && html`<div class="small sub">${focus}</div>`}
           ${meta && html`<div class="small sub tnum">${meta}</div>`}
           ${plan.mode !== "normale" && html`<div class="sa-hero-mode">${modeBadge(plan.mode, plan.modeBy)}<span class="small">${light || plan.modeWhy}</span></div>`}
         </div>
@@ -532,8 +532,8 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
     return html`<${Card} hero pad="l" class="sa-hero">
       <div class="stack" style="--gap:10px">
         <div class="eyebrow">${sessionEyebrow(plan, { first: firstEver, fallback: "Ta séance" })}</div>
-        <h2 class="sa-hero-title clamp2 wrap-any">${plan.name}</h2>
-        ${focus && html`<div class="sa-hero-focus clamp2">${focus}</div>`}
+        <h2 class="sa-hero-title wrap-any">${plan.name}</h2>
+        ${focus && html`<div class="sa-hero-focus">${focus}</div>`}
         ${meta && html`<div class="sa-hero-meta tnum">${meta}</div>`}
         ${plan.mode !== "normale" && html`<div class="sa-hero-mode">${modeBadge(plan.mode, plan.modeBy)}<span class="small">${light || plan.modeWhy}</span></div>`}
         ${special && html`<p class="small sa-hero-why sa-p">${plan.why}</p>`}

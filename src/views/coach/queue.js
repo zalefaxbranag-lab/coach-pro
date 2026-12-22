@@ -174,7 +174,7 @@ export function QueueView({ base }) {
                 const c = clientOf(w, x.clientId);
                 return html`<button type="button" key=${x.clientId} class="row" onClick=${() => { haptic("tap"); nav.go(`${base}/eleve/${encodeURIComponent(x.clientId)}`); }}>
                   <${Avatar} person=${c} size="s" presence=${live.has(x.clientId) ? "live" : null} />
-                  <span class="grow stack" style="--gap:2px"><span class="title clamp1">${firstNameOf(w, x.clientId)}</span><span class="subline clamp2">${withoutLabel(x.sentence, "Tout roule")}</span></span>
+                  <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${firstNameOf(w, x.clientId)}</span><span class="subline wrap-any">${withoutLabel(x.sentence, "Tout roule")}</span></span>
                   <${Icon} name="chevron-right" class="chev" />
                 </button>`;
               })}
@@ -267,7 +267,7 @@ function BilansBar({ w, n, ids, care = "", onStart }) {
   return html`<button type="button" class="card ca-bilans" onClick=${onStart}
       aria-label=${`${label}, environ ${min} min. ${care ? `${care}. ` : ""}Commencer les bilans de la semaine`}>
     <span class="tile" aria-hidden="true"><${Icon} name="clipboard-list" /></span>
-    <span class="ca-bilans-txt" aria-hidden="true"><span class="strong tnum">${label}</span><span class="ca-bilans-min tnum"> · ≈ ${min} min</span>${care && html`<span class="ca-bilans-care">${care}</span>`}</span>
+    <span class="ca-bilans-txt" aria-hidden="true"><span class="strong tnum">${label}</span><span class="ca-bilans-min tnum"><span class="ca-bilans-sep"> · </span>≈ ${min} min</span>${care && html`<span class="ca-bilans-care">${care}</span>`}</span>
     <span class="ca-faces" aria-hidden="true">${people.map(c => html`<${Avatar} key=${c && c.id} person=${c} size="s" />`)}</span>
     <span class="ca-bilans-go" aria-hidden="true">Commencer</span>
     <${Icon} name="chevron-right" class="chev" />
@@ -336,7 +336,7 @@ function HandledToday({ w, now, list }) {
           const kind = card.ref && card.ref.kind, held = kind === "absences" || (kind === "absence" && !!/** @type {any} */ (daysOf(w, card.clientId)[day] || {}).cancelled);
           return html`<li key=${card.id} class="row ca-handled-row">
             <${Avatar} person=${clientOf(w, card.clientId)} size="s" />
-            <span class="grow stack" style="--gap:2px"><span class="title clamp1">${card.title}</span><span class="subline clamp1">${cardMeta(card).label} · ${seenWords(card, (w.cards || {})[idsOf(card)[0]], tz, now, held)}</span></span>
+            <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${card.title}</span><span class="subline wrap-any">${cardMeta(card).label} · ${seenWords(card, (w.cards || {})[idsOf(card)[0]], tz, now, held)}</span></span>
             <button type="button" class="btn ghost ca-tap" onClick=${() => back(card)} aria-label=${`Remettre « ${card.title} » dans la file`}>Remettre</button>
           </li>`;
         })}

@@ -392,10 +392,10 @@ export function ficheTab(param) {
   return { tab: "aujourdhui", section: null };
 }
 
-/** « Rien noté aujourd'hui : forme, poids et repas » (vide si tout est noté). @param {string[]} parts */
+/** « Pas encore noté aujourd'hui : forme, poids et repas » (vide si tout est noté). @param {string[]} parts */
 export function nothingLine(parts) {
   const p = (Array.isArray(parts) ? parts : []).filter(x => typeof x === "string" && x);
-  return p.length ? `Rien noté aujourd'hui : ${joinFr(p)}.` : "";
+  return p.length ? `Pas encore noté aujourd'hui : ${joinFr(p)}.` : "";
 }
 
 /**

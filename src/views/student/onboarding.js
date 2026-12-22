@@ -631,7 +631,7 @@ export function SoloOnboarding({ base }) {
       </div>
       <div class="card hero sc-preview" aria-hidden="true">
         <div class="eyebrow">${wait ? "Ta première séance, en douceur" : "Ta première séance, quand tu veux"}</div>
-        <div class="h2 clamp1">${first ? first.name : chosen ? chosen.template.sessions[0]?.name || "" : ""}</div>
+        <div class="h2 wrap-any">${first ? first.name : chosen ? chosen.template.sessions[0]?.name || "" : ""}</div>
         <div class="sub small">${first && first.why ? first.why
           : first && !first.today ? `Prévue ${first.rel}${chosen ? ` · ${chosen.name}` : ""}`
           : chosen ? `${chosen.name} · ${chosen.summary}` : ""}</div>

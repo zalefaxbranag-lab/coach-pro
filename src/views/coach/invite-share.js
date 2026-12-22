@@ -100,8 +100,8 @@ export function InviteShare({ base, id }) {
             <div class="cc-share-head">
               <div class="stack" style="--gap:2px;min-width:0">
                 <span class="eyebrow">Invitation pour</span>
-                <span class="h2 clamp2">${name}</span>
-                <span class="small cc-share-sub clamp2">${[level?.label, goalLabel(c.goal?.type || "remise_en_forme"), program?.name].filter(Boolean).join(" · ")}</span>
+                <span class="h2 wrap-any">${name}</span>
+                <span class="small cc-share-sub wrap-any">${[level?.label, goalLabel(c.goal?.type || "remise_en_forme"), program?.name].filter(Boolean).join(" · ")}</span>
               </div>
             </div>
             <div class="cc-qr"><${QrCode} text=${link} size=${208} label=${`Code QR de l'invitation${first ? ` ${deNom(first)}` : ""}`} /></div>
@@ -147,7 +147,7 @@ export function InviteShare({ base, id }) {
           <//>
 
           <div class="stack" style="--gap:8px">
-            <${Button} kind="soft" icon="eye" block onClick=${viewAs}><span class="clamp1">Voir ce que reçoit ${who}</span><//>
+            <${Button} kind="soft" icon="eye" block onClick=${viewAs}>Voir ce que reçoit ${who}<//>
             ${looking && presenting && html`<p class="small cc-look" role="status">Regarde le téléphone à droite <${Icon} name="arrow-right" size=${16} /></p>`}
             ${joined && html`<${Button} kind="ghost" icon="user" block onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(c.id)}`)}>Voir sa fiche<//>`}
             ${others > 0 && html`<${Button} kind=${fresh ? "ghost" : "secondary"} icon="send" block onClick=${() => nav.go(`${base}/inviter?envoyer=1`)}>${others > 1 ? `Envoyer les ${others} autres` : "Envoyer la suivante"}<//>`}
@@ -181,5 +181,5 @@ export function StartFollowButton({ client, who }) {
     toast(`Suivi ${deNom(who)} démarré : ${what}.`, { tone: "ok", undo: () => store.revert(token) });
   };
   const label = `${who[0].toUpperCase()}${who.slice(1)} a commencé : démarrer le suivi`;
-  return html`<${Button} kind="secondary" icon="play" onClick=${start} label=${label}><span class="clamp2">${label}</span><//>`;
+  return html`<${Button} kind="secondary" icon="play" onClick=${start}>${label}<//>`;
 }

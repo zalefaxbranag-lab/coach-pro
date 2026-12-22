@@ -397,7 +397,7 @@ function Assign({ base, t, eleve, cycle }) {
     <span class="tile cb-as-ico" aria-hidden="true"><${Icon} name=${goalIcon(t.goal)} /></span>
     <div class="grow stack cb-as-tpl-text" style="--gap:4px">
       <span class="eyebrow">${lib ? `Modèle ${APP_NAME}` : t.clientId ? `Programme ${owner ? deNom(nameOf(owner)) : `de ton ${word}`}` : "Mon programme"}</span>
-      <h2 class="h3 clamp2 wrap-any" id="cb-as-name">${t.name}</h2>
+      <h2 class="h3 wrap-any" id="cb-as-name">${t.name}</h2>
       <span class="subline">${[programSummary(t), facts.minutes ? approxMin(facts.minutes) : "", goalLabel(t.goal), audienceLabel(t.audience), t.level === "tous" ? "" : levelFact(t.level)].filter(Boolean).join(" · ")}</span>
       ${target && html`<div class="cb-as-change">
         <${Button} kind="secondary" size="s" icon="repeat" onClick=${() => setPicker(true)}>Changer de programme<//>
@@ -665,8 +665,8 @@ function ClientCheck({ c, on, prog, t, onToggle, cycle, after }) {
     <span class="check" data-on=${String(on)} aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>
     <${Avatar} person=${c} />
     <span class="grow stack" style="--gap:2px">
-      <span class="title clamp1 wrap-any">${name}</span>
-      <span class=${`subline clamp2 wrap-any${!prog ? " cb-as-free" : ""}`}>
+      <span class="title wrap-any">${name}</span>
+      <span class=${`subline wrap-any${!prog ? " cb-as-free" : ""}`}>
         ${same && html`<${Icon} name="circle-check" size=${14} class="cb-as-same" />`}${sub}
       </span>
     </span>
@@ -703,13 +703,13 @@ function Summary({ t, first, n, preview, prog, again, word, cycle, progress, sta
   return html`<section class="card cb-as-sum" aria-labelledby="cb-as-sum-t" aria-live="polite">
     <div class="cb-as-sum-head">
       <${Avatar} person=${first} size="s" />
-      <h2 class="h3 clamp1 wrap-any" id="cb-as-sum-t">${unseen ? `Aperçu pour ${nameOf(first)}` : `${nameOf(first)} verra`}</h2>
+      <h2 class="h3 wrap-any" id="cb-as-sum-t">${unseen ? `Aperçu pour ${nameOf(first)}` : `${nameOf(first)} verra`}</h2>
     </div>
     ${up.length
       ? html`<ol class="cb-as-days">
           ${up.map((d, i) => html`<li key=${d.date + i} class="cb-as-day">
             <span class="cb-as-date tnum">${dayLabel(d.date)}${d.today && html`<span class="cb-as-today">aujourd'hui</span>`}</span>
-            <span class="cb-as-ses clamp1 wrap-any">${d.name}</span>
+            <span class="cb-as-ses wrap-any">${d.name}</span>
           </li>`)}
         </ol>
         ${preview && preview.souple && html`<p class="xs muted cb-as-note">Jours libres : ${programSummary(t).replace(/, jours libres$/, "")}, les dates sont des propositions.</p>`}`

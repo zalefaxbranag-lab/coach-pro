@@ -13,6 +13,7 @@ import { ZONES } from "../../domain/zones.js";
 import { healthRead } from "../../ai/health-read.js";
 import { Button, Chip, TextArea } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
+import { skipSecondTap, useReveal } from "../../ui/reveal.js";
 import { PainScale, TWICE_MS } from "./session-ui.js";
 import { painWord, zoneWord } from "./session-plan.js";
 import { dayRef, yourZone } from "./today-follow.js";
@@ -173,9 +174,11 @@ export function PainsField({ rows, setRows, pain, onNone, onYes, me, alertButton
   const added = useRef(-Infinity);
   // La nouvelle question arrive à l'écran : sur un petit téléphone, elle serait au-dessus de ce qu'on voit.
   const fresh = useRef(/** @type {HTMLElement|null} */ (null));
-  useEffect(() => { if (performance.now() - added.current < TWICE_MS) scrollInto(fresh.current, "start", false); }, [rows.length]);
+  useEffect(() => { if (performance.now() - added.current < TWICE_MS) { scrollInto(fresh.current, "start", false); skipSecondTap(); } }, [rows.length]);
+  // « Oui » : « Où ? » vient à l'écran (petit iPhone : elle était sous le pli), et le second toucher d'un doigt pressé n'y choisit rien.
+  const where = useReveal(pain === true, { atMount: false });
   /** @param {string} id */
-  const pickZone = id => { if (performance.now() - added.current >= TWICE_MS) change(last, { zone: id }); };
+  const pickZone = id => change(last, { zone: id });
   const add = () => { haptic("tick"); added.current = performance.now(); setOpen(null); setRows([...rows, { zone: null, from: "ici", score: null, note: "" }]); };
   const title = others ? "Une autre douleur ?" : "Une douleur ?";
   return html`<section class="sa-rq" aria-labelledby="sa-rq-pain" ref=${sectionRef}>
@@ -189,7 +192,7 @@ export function PainsField({ rows, setRows, pain, onNone, onYes, me, alertButton
       ${shown.filter(x => x.r !== cur).map(({ r, i }) => html`<${NotedRow} key=${r.zone} me=${me} row=${r} open=${open === r.zone} graveHint=${graveHint}
         onOpen=${() => setOpen(r.zone)} onChange=${(/** @type {any} */ p) => change(i, p)} noteLabel=${noteLabel} />`)}
       ${cur && html`<div class="stack sa-painnew" style="--gap:16px" key="ici" ref=${fresh}>
-        <div>
+        <div ref=${where}>
           <div class="sa-q">${shown.length > 1 ? "Où encore ?" : "Où ?"}</div>
           <div class="sa-zones" role="group" aria-label="Zone de la douleur">
             <${Chip} key=${CHEST} pressed=${cur.zone === CHEST} onClick=${() => pickZone(CHEST)}>Poitrine<//>

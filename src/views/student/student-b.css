@@ -249,6 +249,7 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-dict-pending { margin: 2px 0 0; display: flex; align-items: center; gap: 6px; color: var(--text-2); font-weight: 600; }
 .sb-dict-pending svg { width: 14px; height: 14px; flex: none; }
 .sb-said { margin: 14px 4px 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--line-2); color: var(--text-3); font-size: 14px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.sb-said.all { display: block; -webkit-line-clamp: unset; overflow: visible; }
 .sb-rejected-box { margin-top: 18px; }
 .sb-rejected-hint { margin: 10px 4px 0; }
 .sb-rejected { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }

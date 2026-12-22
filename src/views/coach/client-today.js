@@ -75,7 +75,7 @@ export function LiveSession({ w, client, now, limit = 6 }) {
         const f = s.feel ? FEEL[s.feel] : null;
         return html`<li key=${`${s.itemId}-${s.set}-${s.at}`} class="ca-set">
           <span class="grow stack" style="--gap:1px">
-            <span class="small strong clamp1">${setName(s, items.get(s.itemId))}</span>
+            <span class="small strong wrap-any">${setName(s, items.get(s.itemId))}</span>
             <span class="xs sub tnum">Série ${s.set} · ${setText(s)}</span>
           </span>
           ${s.pr && html`<${Badge} tone="ok" icon="trophy">Record<//>`}
@@ -99,7 +99,7 @@ function DoneRecap({ w, log, client, onOpen }) {
   const prs = recordsOfSets(sets); // un par exercice, chacun cité : même source que la carte « Bravo » et le fil (NC-09)
   return html`<div class="ca-done">
     <div class="between">
-      <span class="hstack" style="--gap:8px"><${Icon} name="circle-check" class="ca-ok" /><span class="strong clamp1">${log.status === "abandonnee" ? "Séance arrêtée" : "Séance faite"} · ${log.name}</span></span>
+      <span class="hstack" style="--gap:8px"><${Icon} name="circle-check" class="ca-ok" /><span class="strong wrap-any">${log.status === "abandonnee" ? "Séance arrêtée" : "Séance faite"} · ${log.name}</span></span>
       <span class="xs muted tnum">${log.late ? "notée après coup" : fmtTime(log.startedAt, tzOf(client))}</span>
     </div>
     <div class="ca-chips mt8">
@@ -197,7 +197,7 @@ function TodayBody({ w, client, now, onOpen }) {
     session = html`<div class="ca-plan">
       <span class="tile" aria-hidden="true"><${Icon} name="dumbbell" /></span>
       <div class="grow stack" style="--gap:2px">
-        <span class="strong clamp2">${head}</span>
+        <span class="strong wrap-any">${head}</span>
         <span class="small sub">${[plan.minutes ? `environ ${fmtDuration(plan.minutes)}` : "", planWords(plan), shortWords(plan), mode].filter(Boolean).join(" · ")}</span>
       </div>
     </div>`;
@@ -254,7 +254,7 @@ function TodayBody({ w, client, now, onOpen }) {
           const v = day && day.habits ? day.habits[h] : undefined;
           return html`<li key=${h} class="hstack" style="--gap:8px">
             <${Icon} name=${v === true ? "circle-check" : v === false ? "circle-x" : "circle-dot"} class=${v === true ? "ca-ok" : "ca-dim"} />
-            <span class="small grow clamp1">${h}</span><span class="xs muted">${v === true ? "fait" : v === false ? "pas fait" : "pas noté"}</span>
+            <span class="small grow wrap-any">${h}</span><span class="xs muted">${v === true ? "fait" : v === false ? "pas fait" : "pas noté"}</span>
           </li>`;
         })}
       </ul>
@@ -668,7 +668,7 @@ export function WeekSection({ w, client, now, onOpen }) {
           <span class=${`tile ${r.decision.status === "annulee" ? "neutral" : ""}`} aria-hidden="true"><${Icon} name=${decIcon(r.decision.kind)} /></span>
           <span class="grow stack" style="--gap:2px">
             <span class="title ca-dec-title">${decisionTitle(r.decision)}</span>
-            <span class="subline clamp3 wrap-any">${asSeenBy(r.text, client.firstName)}</span>
+            <span class="subline wrap-any">${asSeenBy(r.text, client.firstName)}</span>
             <span class="xs muted">${r.decision.rule ? `${r.decision.rule} · ` : ""}${fmtAgo(r.decision.at, now)}</span>
             ${(r.canUndo || r.decision.status === "annulee") && html`<span class="ca-decrow-foot">
               ${r.decision.status === "annulee" ? html`<${Status} tone="neutral" icon="undo-2" label="Annulée" />` : html`<span></span>`}

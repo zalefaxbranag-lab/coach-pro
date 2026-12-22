@@ -139,7 +139,7 @@ export function SessionsView({ base, mode }) {
   const frees = E.freeList(days, 60);
   const rows = mergeHistory(history, frees);
   const coach = mode === "demo" ? w.coach : null;
-  const shown = more ? rows : rows.slice(0, 8);
+  const long = rows.length > 9, shown = more || !long ? rows : rows.slice(0, 8);
   /** La séance d'un jour passé (celle de l'agenda, même restée ouverte). @param {{date: string, logId?: string}} d */
   const histOf = d => (d.logId && history.find(h => h.log.id === d.logId)) || history.find(h => h.date === d.date && h.log.status !== "en_cours") || null;
   const coachNotes = program && typeof program.notes === "string" ? program.notes.trim() : "";
@@ -233,7 +233,7 @@ export function SessionsView({ base, mode }) {
                             onClick=${() => (now_ ? nav.go(`${base}/seance/aujourdhui`) : setPreview({ id: u.sessionId, date: u.date }))}>
                           <span class=${cx("tile", now_ ? "" : "neutral")} aria-hidden="true"><${Icon} name=${now_ ? "play" : "calendar"} /></span>
                           <span class="grow stack" style="--gap:2px">
-                            <span class="title clamp1">${u.name}</span>
+                            <span class="title wrap-any">${u.name}</span>
                             <span class="subline">${cap(fmtDayRel(u.date, today))}${about ? ` · ${about}` : ""}${u.optional ? " · si tu en as envie" : ""}${u.offered ? " · possible dès aujourd'hui" : ""}</span>
                           </span>
                           <${Icon} name="chevron-right" class="chev" />
@@ -258,7 +258,7 @@ export function SessionsView({ base, mode }) {
                       return html`<button type="button" class="row" key=${s.id} onClick=${() => setPreview({ id: s.id, date: null })}>
                         <span class="tile" aria-hidden="true"><${Icon} name="dumbbell" /></span>
                         <span class="grow stack" style="--gap:2px">
-                          <span class="title clamp1">${s.name}</span>
+                          <span class="title wrap-any">${s.name}</span>
                           <span class="subline">${[s.focus, usual ? planCount(usual) : ""].filter(Boolean).join(" · ")}</span>
                           ${discovery && discovery.sessionId === s.id && html`<span class="subline">La première fois${NB}: ${shortWords(discovery.plan)}</span>`}
                         </span>
@@ -278,8 +278,8 @@ export function SessionsView({ base, mode }) {
                           ? html`<button type="button" class="row" key=${`libre:${r.f.entry.id}`} onClick=${() => setFree(r.f)}>
                               <span class="tile neutral" aria-hidden="true"><${Icon} name="dumbbell" /></span>
                               <span class="grow stack" style="--gap:2px">
-                                <span class="title clamp1">${r.f.name}</span>
-                                <span class="subline tnum clamp2">${freeLine(r.f, today)}</span>
+                                <span class="title wrap-any">${r.f.name}</span>
+                                <span class="subline tnum wrap-any">${freeLine(r.f, today)}</span>
                               </span>
                               <${Icon} name="chevron-right" class="chev" />
                             </button>`
@@ -287,14 +287,14 @@ export function SessionsView({ base, mode }) {
                               <span class=${cx("tile", r.h.log.status === "faite" ? "ok" : r.h.log.status === "en_cours" ? "info" : "neutral")} aria-hidden="true">
                                 <${Icon} name=${r.h.log.status === "faite" ? "circle-check" : r.h.log.status === "en_cours" ? "circle-play" : "circle-pause"} /></span>
                               <span class="grow stack" style="--gap:2px">
-                                <span class="title clamp1">${r.h.name}</span>
-                                <span class="subline tnum clamp2">${histLine(r.h, today)}</span>
+                                <span class="title wrap-any">${r.h.name}</span>
+                                <span class="subline tnum wrap-any">${histLine(r.h, today)}</span>
                               </span>
                               ${countRecords(r.h.log.sets) > 0 && html`<span class="sa-pr sm"><${Icon} name="trophy" />${countRecords(r.h.log.sets) > 1 ? `${countRecords(r.h.log.sets)} records` : "Record"}</span>`}
                               <${Icon} name="chevron-right" class="chev" />
                             </button>`)}
                       </div>
-                      ${rows.length > 8 && html`<${Button} kind="ghost" block class="mt8" onClick=${() => setMore(!more)}>${more ? "Voir moins" : `Voir tout (${rows.length})`}<//>`}`
+                      ${long && html`<${Button} kind="ghost" block class="mt8" onClick=${() => setMore(!more)}>${more ? "Voir moins" : `Voir tout (${rows.length})`}<//>`}`
                     : html`<${Card}><${Empty} icon="dumbbell" title="Pas encore de séance" text="Tes séances apparaîtront ici, avec tes séries et tes records." /><//>`}
                 </section>
               </div>

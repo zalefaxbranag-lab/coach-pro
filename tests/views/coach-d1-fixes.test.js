@@ -115,8 +115,8 @@ test("fiche : 4 onglets, anciens liens, une ligne « rien noté », pas de doubl
   assert.deepEqual(ficheTab("tendances"), { tab: "programme", section: "tendances" });
   assert.deepEqual(ficheTab("fil"), { tab: "fil", section: null });
   assert.deepEqual(ficheTab(undefined), { tab: "aujourdhui", section: null });
-  assert.equal(nothingLine(["forme", "poids", "repas"]), "Rien noté aujourd'hui : forme, poids et repas.");
-  assert.equal(nothingLine(["", "poids"]), "Rien noté aujourd'hui : poids.");
+  assert.equal(nothingLine(["forme", "poids", "repas"]), "Pas encore noté aujourd'hui : forme, poids et repas.");
+  assert.equal(nothingLine(["", "poids"]), "Pas encore noté aujourd'hui : poids.");
   assert.equal(nothingLine([]), "");
   assert.equal(detailWithout("Semaine 13 · 2 séances sur 3 · poids +0,2 kg/sem.", "Tout roule : 2 séances sur 3 cette semaine."), "Semaine 13 · poids +0,2 kg/sem.");
   // L'échelle unique du moteur, celle que l'élève touche en fin de séance (EN-05).

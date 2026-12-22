@@ -51,7 +51,7 @@ function Records({ log }) {
   return html`<div class="list sa-recs">
     ${recs.map(r => html`<div class="row" key=${r.exerciseId}>
       <span class="tile warn" aria-hidden="true"><${Icon} name="trophy" /></span>
-      <span class="grow stack" style="--gap:2px"><span class="title clamp2 wrap-any">${r.name}</span><span class="subline tnum">${r.text}</span></span>
+      <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${r.name}</span><span class="subline tnum">${r.text}</span></span>
       <span class="sa-pr"><${Icon} name="trophy" />Record</span>
     </div>`)}
   </div>`;
@@ -237,8 +237,8 @@ export function Congrats({ base, mode, me, w, logId, date }) {
       ${log && prs > 0 && !care && html`<div class="sa-congrats-recs"><${Records} log=${log} /></div>`}
       ${next && html`<div class="card pad sa-congrats-next">
         <span class="tile" aria-hidden="true"><${Icon} name="calendar" /></span>
-        <span class="grow stack" style="--gap:2px"><span class="small muted">Prochaine séance</span><span class="strong clamp1">${next.name} · ${fmtDayRel(next.date, ag ? ag.date : date)}</span>
-          ${nextAbout && html`<span class="small sub clamp2">${nextAbout}</span>`}</span>
+        <span class="grow stack" style="--gap:2px"><span class="small muted">Prochaine séance</span><span class="strong wrap-any">${next.name} · ${fmtDayRel(next.date, ag ? ag.date : date)}</span>
+          ${nextAbout && html`<span class="small sub wrap-any">${nextAbout}</span>`}</span>
       </div>`}
       <${Button} size="l" block icon="house" class="mt24" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
       ${log && !care && html`<${SendRecap} w=${w} me=${me} log=${log} class="mt8" />`}
@@ -460,7 +460,7 @@ export function SessionNotices({ me, w, plan, now }) {
         <span class="tile" aria-hidden="true"><${Icon} name="circle-pause" /></span>
         <div class="grow stack" style="--gap:2px">
           <h2 class="h3">Séance pas terminée</h2>
-          <span class="small sub tnum clamp2">${[stale.log.name, cap(fmtDayRel(stale.date, plan.date)), notedWords(sc, word)].filter(Boolean).join(" · ")}</span>
+          <span class="small sub tnum wrap-any">${[stale.log.name, cap(fmtDayRel(stale.date, plan.date)), notedWords(sc, word)].filter(Boolean).join(" · ")}</span>
         </div>
       </div>
       <p class="small sub sa-p mt8">${noted

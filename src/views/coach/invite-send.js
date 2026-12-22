@@ -14,6 +14,7 @@ import { haptic } from "../../lib/haptics.js";
 import { mots } from "../../lib/elision.js";
 import { TopBar, Button, LinkButton, Empty, ProgressBar, TextArea } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
+import { useReveal } from "../../ui/reveal.js";
 import { useToast, useCloseToasts } from "../../ui/screen.js";
 import { linksTo } from "../shared/outside-links.js";
 import { NAME_SLOT, LINK_SLOT, alreadyPaid, fillMessage, goalLabel, dropInvite, inviteMessage, knownFirst, linkOf, markSent, priceLine, sentWords, toSendOf } from "./invite-data.js";
@@ -49,7 +50,7 @@ export function InviteSend({ base }) {
   const [held, setHeld] = useState(/** @type {string|null} */ (null));
   const [later, setLater] = useState(/** @type {string[]} */ ([]));
   const [own, setOwn] = useState(() => { const d = loadDraft(store.get(), MESSAGE_KEY); return d ? d.text : null; });
-  const [writing, setWriting] = useState(false);
+  const [writing, setWriting] = useState(false), msgBox = useReveal(writing);
   const [copyBox, setCopyBox] = useState("");
   const timer = useRef(0);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -142,7 +143,7 @@ export function InviteSend({ base }) {
               ${rest.length > 0 && html`<${Button} kind="ghost" size="s" onClick=${() => { haptic("tick"); clearTimeout(timer.current); setHeld(null); setLater([...later.filter(x => x !== c.id), c.id]); }}>Plus tard<//>`}
             </div>
           </section>
-          <div class=${`card cc-more${writing ? " is-open" : ""}`}>
+          <div class=${`card cc-more${writing ? " is-open" : ""}`} ref=${msgBox}>
             <button type="button" class="cc-more-head" aria-expanded=${String(writing)} aria-controls="cc-send-msg" onClick=${() => { haptic("tick"); setWriting(!writing); }}>
               <span class="grow stack" style="--gap:2px"><span class="strong">Message</span>
                 <span class="small muted cc-more-sum">${own !== null ? "Le tien, avec le prénom et le lien de chacun" : "Celui de l'app, avec le prénom et le lien de chacun"}</span></span>

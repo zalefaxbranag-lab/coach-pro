@@ -13,7 +13,7 @@
  * quelqu'un d'autre : la même lecture que le fil et l'assistant (`healthRead`, VE-14, ELV-02), et la même carte en tête de
  * l'aperçu (health-said.js), jamais « Rien à noter » ; le reste de la dictée se note comme d'habitude.
  */
-import { html, useState, useEffect, useMemo, useRef } from "../../lib/html.js";
+import { html, useState, useEffect, useLayoutEffect, useMemo, useRef } from "../../lib/html.js";
 import * as E from "../../engine/index.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
@@ -534,7 +534,7 @@ export function DictationView({ base, mode = "demo" }) {
           action=${online ? html`<${Button} kind="secondary" icon="rotate-ccw" onClick=${analyze}>Réessayer avec l'IA<//>` : null}>
         ${res.note} : analyse faite sur ton téléphone, en plus simple.
       <//></div>`}
-      <blockquote class="sb-said pre">${res.text}</blockquote>
+      <${Said} text=${res.text} />
       ${res.actions.length > 0
         ? (byDay ? groups : [{ key: "", day: null, ids: res.actions.map((_, i) => i) }]).map((g, gi) => html`<section class="section" key=${g.key}>
             ${g.day ? html`<${DayHead} day=${g.day} today=${today} count=${plural(g.ids.length, "élément")} onDay=${(/** @type {string} */ d) => setDay(g.ids, d)} onAsk=${() => setAsking({ ids: g.ids })} />`
@@ -606,7 +606,7 @@ export function DictationView({ base, mode = "demo" }) {
         : html`<${Button} kind="secondary" onClick=${() => setRating(null)}>Annuler<//><${Button} icon="check" disabled=${score === null} onClick=${addPain}>Ajouter<//>`}>
       <div class="stack" style="--gap:12px">
         ${rating.then && html`<p class="small">Tu as parlé d'une douleur sans dire à quel point. Donne-lui une note pour la noter avec le reste.</p>`}
-        <blockquote class="sb-said pre">${rating.said}</blockquote>
+        <${Said} text=${rating.said} />
         <div class="sa-q">À quel point ? <span class="sa-q-word">${score === null ? "De 1 (gêne légère) à 10 (très forte)" : `${score}/10 · ${painWord(score)}`}</span></div>
         <${PainScale} score=${score} onPick=${setScore} />
         <p class="xs muted">${rating.day && rating.day.date !== today ? `Notée à la journée ${ofPast(rating.day.date, today)}. Aujourd'hui, l'app te demandera comment ça va.` : html`Notée dans ta forme du jour, comme avec « J'ai mal » : si elle est forte, ta séance s'adapte${coachName && !unreached ? ` et ${coachName} reçoit une alerte` : ""}.${unreached ? ` Démo${NB}: rien ne part de ce téléphone, préviens ${coachName} toi-même.` : ""}`}</p>
@@ -667,6 +667,21 @@ const heardIt = (r, gene) => { const t = r.raw && typeof r.raw === "object" ? /*
 
 /** Première lettre en minuscule (« Ta séance… » → « ta séance… »). @param {string} t */
 const lower1 = t => (t ? t[0].toLowerCase() + t.slice(1) : t);
+
+/**
+ * Ce que l'élève a dit : trois lignes, et tout le texte d'un toucher, pour le comparer à ce que l'app a compris.
+ * @param {{ text: string }} p
+ */
+function Said({ text }) {
+  const [all, setAll] = useState(false);
+  const [cut, setCut] = useState(false);
+  const ref = useRef(/** @type {HTMLElement|null} */ (null));
+  useLayoutEffect(() => { const el = ref.current; if (el && !all) setCut(el.scrollHeight > el.clientHeight + 2); }, [text, all]);
+  return html`<div>
+    <blockquote ref=${ref} class=${`sb-said pre${all ? " all" : ""}`}>${text}</blockquote>
+    ${(cut || all) && html`<button type="button" class="btn ghost s" aria-expanded=${String(all)} onClick=${() => { haptic("tick"); setAll(!all); }}>${all ? "Réduire" : "Relire tout ce que tu as dit"}</button>`}
+  </div>`;
+}
 
 /**
  * Corriger une ligne de l'aperçu avant de la noter : séries, répétitions (ou durée, ou distance) et charge d'une série ;

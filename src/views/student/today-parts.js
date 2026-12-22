@@ -184,7 +184,7 @@ export function Receipts({ me, w, now, agenda, onLate }) {
   const today = E.todayOf(me, now);
   const list = receiptsShown(E.receiptsFor(w, me.id, now).filter(r => r.decision.kind !== "journee_recalculee"), today, me, { blocked: blockedToday(agenda) });
   if (!list.length) return null;
-  const shown = all ? list : list.slice(0, 3);
+  const long = list.length > 4, shown = all || !long ? list : list.slice(0, 3); // jamais « Tout voir » pour une seule ligne cachée
   // Le jour d'une séance dite « pas faite », tant qu'on peut encore la noter à ce jour-là.
   const back = onLate ? E.backDays(w, me.id, now) : [];
   /** @param {import("../../lib/types.js").Decision} d @returns {string|null} */
@@ -202,7 +202,7 @@ export function Receipts({ me, w, now, agenda, onLate }) {
     toast(u.done, { icon: "undo-2", undo: () => store.revert(token) });
   };
   return html`<section class="section" aria-labelledby="sa-rec-h">
-    <div class="section-head"><h2 class="h3" id="sa-rec-h">Ce qui a bougé</h2>${list.length > 3 && html`<button type="button" class="sa-link" onClick=${() => setAll(!all)}>${all ? "Moins" : `Tout (${list.length})`}</button>`}</div>
+    <div class="section-head"><h2 class="h3" id="sa-rec-h">Ce qui a bougé</h2>${long && html`<button type="button" class="sa-link" onClick=${() => setAll(!all)}>${all ? "Moins" : `Tout (${list.length})`}</button>`}</div>
     <div class="list">
       ${shown.map(r => { const v = receiptView(r.decision, r.text, today, me), late = lateOf(r.decision); return html`<div class="row sa-receipt" key=${r.decision.id}>
         <span class="tile neutral" aria-hidden="true"><${Icon} name=${r.decision.family === "progression" ? "trending-up" : r.decision.kind === "exercice_remplace" || r.decision.kind === "exercice_retire" ? "repeat" : "calendar-clock"} /></span>

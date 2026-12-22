@@ -2,11 +2,11 @@
 /* Fiche élève : tout ce que le coach doit savoir d'un coup d'œil (état, aujourd'hui en direct, semaine, tendances,
    programme, fil, santé, activité, notes). Téléphone : quatre onglets collants (Aujourd'hui, Programme, Fil, Dossier) ;
    grand écran : deux colonnes avec toutes les sections. */
-import { html, useState, useEffect, useMemo, useRef } from "../../lib/html.js";
+import { html, useState, useEffect, useLayoutEffect, useMemo, useRef } from "../../lib/html.js";
 import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
-import { scrollInto } from "../../lib/scroll.js";
+import { scrollInto, showFromTabs } from "../../lib/scroll.js";
 import { fmtAgo, fmtLong, isKey, dayKey, addDays } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
 import { tonMot, motOf } from "../../lib/elision.js";
@@ -19,7 +19,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { CallIcon } from "../shared/call.js";
 import { linksTo } from "../shared/outside-links.js";
-import { useClock, stateOf, useWide, fullName } from "./queue-data.js";
+import { useClock, stateOf, useWide, fullName, longName } from "./queue-data.js";
 import { LEVEL_LABEL, FORMAT_LABEL, monthYear, withoutLabel, detailWithout, FICHE_TABS, ficheTab, progressText, withProgress, extraTags, keepUnits, deNom, queNom, openQuestion } from "./queue-logic.js";
 import { TodaySection, WeekSection, LogSessionSheet, lastUnnoted } from "./client-today.js";
 import { TrendsSection } from "./client-trends.js";
@@ -110,6 +110,7 @@ function Fiche({ w, client, now, base }) {
   const wide = useWide(rootRef);
   const start = ficheTab(nav.params.tab);
   const [tab, setTab] = useState(start.tab);
+  const [picked, setPicked] = useState(0); // un onglet vient d'être touché
   const [menu, setMenu] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
   // Séance à noter ouverte depuis la feuille de pause ou de fin du suivi, qui reste dessous (RC-08).
@@ -172,7 +173,10 @@ function Fiche({ w, client, now, base }) {
   }, [unseen, tab, wide]);
 
   /** @param {string} t */
-  const select = t => { setTab(t); haptic("tick"); };
+  const select = t => { setTab(t); setPicked(x => x + 1); haptic("tick"); };
+  const tabsRef = useRef(/** @type {HTMLDivElement|null} */ (null)), colsRef = useRef(/** @type {HTMLDivElement|null} */ (null));
+  // Le fil va de lui-même au dernier message.
+  useLayoutEffect(() => { if (picked && tab !== "fil") showFromTabs(tabsRef.current, colsRef.current); }, [picked]);
   const write = () => { haptic("tap"); setTab("fil"); setFocusKey(x => x + 1); };
   const invite = () => { setMenu(false); haptic("tap"); nav.go(`${base}/inviter?eleve=${encodeURIComponent(id)}`); };
 
@@ -261,7 +265,7 @@ function Fiche({ w, client, now, base }) {
       <header class="ca-fhead">
         <${Avatar} person=${client} size="xl" presence=${live ? "live" : null} />
         <div class="grow stack" style="--gap:6px">
-          <div class="ca-fname-row"><div class="h2 wrap-any ca-fname" ref=${nameRef}>${name}</div>
+          <div class="ca-fname-row"><div class=${`h2 wrap-any ca-fname${longName(name) ? " long" : ""}`} ref=${nameRef}>${name}</div>
             <${IconButton} icon="pencil" label="Modifier la fiche" onClick=${openEdit} /></div>
           ${client.goal && client.goal.label && html`<p class="sub wrap-any ca-goal"><${Icon} name="target" class="ca-inline" />${client.goal.label}</p>`}
           <div class="ca-chips">
@@ -299,13 +303,13 @@ function Fiche({ w, client, now, base }) {
       <//>`}
       ${notShared && html`<div class="ca-mt12"><${Notice} icon="lock">${notShared}<//></div>`}
 
-      ${!wide && html`<div class="ca-ftabs"><${Tabs} label="Sections de la fiche" tabs=${tabs} active=${tab} onSelect=${select} /></div>`}
+      ${!wide && html`<div class="ca-ftabs" ref=${tabsRef}><${Tabs} label="Sections de la fiche" tabs=${tabs} active=${tab} onSelect=${select} /></div>`}
 
       ${wide ? html`<div class="ca-fcols">
           <div class="ca-fcol">${LEFT.map(render)}</div>
           <div class="ca-fcol">${RIGHT.map(render)}</div>
         </div>`
-      : html`<div class="ca-fcols"><div class="ca-fcol">${(IN_TAB[tab] || IN_TAB.aujourdhui).map(render)}</div></div>`}
+      : html`<div class="ca-fcols" ref=${colsRef}><div class="ca-fcol">${(IN_TAB[tab] || IN_TAB.aujourdhui).map(render)}</div></div>`}
     </div>
   </div>`,
   menu && html`<div key="menu" class="ca-scope"><${Sheet} open=${true} onClose=${() => setMenu(false)} title=${first}>

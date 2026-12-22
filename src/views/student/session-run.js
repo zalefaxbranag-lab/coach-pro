@@ -14,6 +14,7 @@ import { plainOf, drawingOf } from "../../domain/beginner.js";
 import { findItem, fmtSec, videoUrlOf } from "../../domain/program.js";
 import { Button, Chip, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
+import { useReveal } from "../../ui/reveal.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import {
   buildSteps, firstOpenStep, isStepDone, stepCounts, stepTitle, groupPosition, restAfter, restLeft, lastSet,
@@ -562,7 +563,7 @@ function RestCard({ rest, left, now, adj, level, last, lastItem, nextText, feelL
       </div>
     </div>
     ${counting && html`<div class="sa-rest-bar" aria-hidden="true"><i style=${`width:${ratio * 100}%`}></i></div>`}
-    ${nextText && html`<div class="sa-rest-next small clamp1">${nextText}</div>`}
+    ${nextText && html`<div class="sa-rest-next small clamp2">${nextText}</div>`}
     ${feelable && last && html`<div class="sa-rest-feel">
       <span class="sa-rest-fk">${feelLabel}</span>
       <${FeelPicker} level=${level} s=${last} onFeel=${onFeel} compact />
@@ -735,10 +736,10 @@ export function SetEntry({ item, values, level, title, onLog, compact, setDo }) 
  * @param {{ item: PlanItem, before: SetLog[], log: SessionLog, level: string, fresh: string, onEdit: (s: SetLog, item: PlanItem) => void }} p
  */
 function BeforeSets({ item, before, log, level, fresh, onEdit }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false), box = useReveal(open);
   const text = `${item.sub ? "Avant le remplacement" : "Aussi noté"} : ${beforeText(before, id => exName(id, item))}`;
   const several = new Set(before.map(s => s.exerciseId || "")).size > 1;
-  return html`<div class="sa-before">
+  return html`<div class="sa-before" ref=${box}>
     <button type="button" class="sa-before-btn" aria-expanded=${String(open)} onClick=${() => setOpen(!open)}>
       <${Icon} name="repeat" size=${16} /><span class="grow">${text}</span><${Icon} name=${open ? "chevron-up" : "chevron-down"} size=${16} />
     </button>
@@ -786,7 +787,7 @@ function StepSeries(p) {
 function StepGroup(p) {
   const { step, level, log, progItem, fresh, logOne, onEdit, onReplace, next, goNext, today } = p;
   const pos = groupPosition(step);
-  const [showDone, setShowDone] = useState(false);
+  const [showDone, setShowDone] = useState(false), doneBox = useReveal(showDone);
   // Nom du bloc selon le niveau : « Superset », « Circuit », « Chaque minute » (« EMOM » en Expert).
   const head = blockName(step.block, level);
   const restTxt = typeof step.block.restSec === "number" && step.block.restSec > 0 ? `repos ${fmtSec(step.block.restSec)} après chaque tour` : "pas de repos prévu entre les tours";
@@ -813,14 +814,14 @@ function StepGroup(p) {
                   title=${`Tour ${pos.round + 1} sur ${pos.rounds}`} setDo=${p.setDo} onLog=${(/** @type {any} */ v) => logOne(it, v)} />`
             : html`<div class="sa-gline">
                 <span class="sa-letter" aria-hidden="true">${letter}</span>
-                <span class="grow stack" style="--gap:2px"><span class="strong clamp1">${it.name}</span>
+                <span class="grow stack" style="--gap:2px"><span class="strong wrap-any">${it.name}</span>
                   <span class="small muted tnum">${(doneThisRound || done) && logged.length ? `Fait : ${level === "essentiel" ? setWords(logged[logged.length - 1]) : setText(logged[logged.length - 1])}` : doneThisRound || done ? "Fait" : prescText(it, progItem(it.itemId))}</span></span>
                 ${doneThisRound || done ? html`<span class="sa-okmark" aria-label="Fait"><${Icon} name="check" stroke=${3} /></span>` : html`<span class="xs muted">Ensuite</span>`}
               </div>`}
         </div>`;
       })}
     </div>
-    ${doneSets.length > 0 && html`<div class="mt16">
+    ${doneSets.length > 0 && html`<div class="mt16" ref=${doneBox}>
       <button type="button" class="sa-link" aria-expanded=${String(showDone)} onClick=${() => setShowDone(!showDone)}>
         <${Icon} name=${showDone ? "chevron-up" : "chevron-down"} size=${16} />${showDone ? "Masquer" : "Voir"} les séries notées (${doneSets.length})</button>
       ${showDone && html`<div class="sa-sets mt8">${doneSets.map(({ s, it }) => html`<${DoneRow} key=${`${s.itemId}:${s.set}`} s=${s} n=${s.set} level=${level}

@@ -491,7 +491,7 @@ function EditView({ base, saved }) {
     ${client && !isNext && html`<div class="card cb-copy">
       <span class="tile" aria-hidden="true"><${Icon} name=${isOld ? "rotate-ccw" : "user"} /></span>
       <div class="grow stack" style="--gap:2px">
-        <div class="strong clamp2">${isOld ? "Ancien programme" : "Programme"} ${deNom(who)}</div>
+        <div class="strong wrap-any">${isOld ? "Ancien programme" : "Programme"} ${deNom(who)}</div>
         <div class="small sub wrap-any">${isOld
           ? (active ? `${who} suit maintenant ${quote(active.name)}. Celui-ci reste dans son historique.` : `${who} n'a plus de programme en cours. Celui-ci reste dans son historique.`)
           : tpl ? dot(`Copie de ${quote(tpl.name)}. Tes changements ne touchent ${queNom(who)}`) : dot(`Copie d'un modèle qui n'existe plus. Tes changements ne touchent ${queNom(who)}`)}</div>

@@ -201,12 +201,12 @@ function SwapSheet({ w, card, now, onClose, onPick }) {
       ${list.map(it => {
         const alts = alternativesFor(it.exerciseId, zone ? [zone] : [], ban ? 400 : 4).filter(e => !ban || !ban(e)).slice(0, 4);
         return html`<section key=${it.itemId} class="stack" style="--gap:8px">
-          <div class="between"><span class="strong clamp1">${it.sub ? it.sub.toName : it.name}</span><span class="xs muted">${it.done} ${it.done > 1 ? "séries faites" : "série faite"} sur ${it.sets.length}</span></div>
+          <div class="between"><span class="strong wrap-any">${it.sub ? it.sub.toName : it.name}</span><span class="xs muted">${it.done} ${it.done > 1 ? "séries faites" : "série faite"} sur ${it.sets.length}</span></div>
           ${alts.length ? html`<div class="list">
             ${alts.map(e => html`<button type="button" key=${e.id} class="row ca-swap" onClick=${() => { haptic("tap"); onPick({ itemId: it.itemId, toExerciseId: e.id }); }}>
               <span class="tile ok" aria-hidden="true"><${Icon} name="repeat" /></span>
-              <span class="grow stack" style="--gap:2px"><span class="title clamp1">${e.name}</span>
-                <span class="subline clamp1">${(e.zones || []).length ? `Sollicite : ${e.zones.map(z => zoneLabel(z).toLowerCase()).join(", ")}` : "Sans zone sensible"}</span></span>
+              <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${e.name}</span>
+                <span class="subline wrap-any">${(e.zones || []).length ? `Sollicite : ${e.zones.map(z => zoneLabel(z).toLowerCase()).join(", ")}` : "Sans zone sensible"}</span></span>
               <${Icon} name="chevron-right" class="chev" />
             </button>`)}
           </div>` : html`<${Notice}>Aucune alternative connue pour cet exercice.<//>`}

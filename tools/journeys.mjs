@@ -191,6 +191,8 @@ function paceTaps(page) {
   const click = L.click;
   L.click = async function (/** @type {any} */ opts = {}) {
     const pg = this.page(), inSession = /\/seance\//.test(pg.url());
+    // Un toucher fait parfois bouger l'écran (ce qui s'ouvre vient sous les yeux, ui/reveal.js) : la place se lit une fois posé.
+    if (pg.__lastTap && Date.now() - pg.__lastTap.at < 300) await pg.evaluate(() => new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(() => r(0))); setTimeout(() => r(0), 200); })).catch(() => {});
     const box = await (inSession ? this.scrollIntoViewIfNeeded({ timeout: opts.timeout ?? 8000 }).then(() => this.boundingBox({ timeout: 2000 })) : this.boundingBox({ timeout: 1000 })).catch(() => null);
     const at = box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null;
     const last = pg.__lastTap;
@@ -3597,7 +3599,7 @@ J("E21", "élève", "« Je suis malade », puis le lendemain « Tu vas mieux ? �
     await t.toCoach();
     await t.openClient("Julie");
     await t.ficheTab("Aujourd'hui");
-    await t.see(/Rien noté aujourd'hui : forme/);
+    await t.see(/Pas encore noté aujourd'hui : forme/);
     await t.notSee(/Aucune douleur/);
   });
 });
@@ -3735,6 +3737,17 @@ async function doubleTap(t, name) {
   await t.page.waitForTimeout(140);
   await t.page.mouse.click(x, y);
   await t.page.waitForTimeout(900);
+}
+/** Vraiment sous les yeux : ni sous le pli, ni derrière une barre. @param {any} loc @param {string} what @param {number} [part]  part du bloc qui doit se voir */
+async function onScreen(loc, what, part = .95) {
+  await loc.first().waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`${what} : introuvable`); });
+  const seen = await loc.first().evaluate((/** @type {HTMLElement} */ el) => {
+    const r = el.getBoundingClientRect(), x = r.left + Math.min(24, r.width / 2);
+    let n = 0, ok = 0;
+    for (let y = r.top + 2; y < r.bottom - 1; y += 4) { n++; const h = y >= 0 && y < innerHeight ? document.elementFromPoint(x, y) : null; if (h && (el.contains(h) || h.contains(el))) ok++; }
+    return n ? ok / n : 0;
+  });
+  ok(seen >= part, `${what} : on n'en voit que ${Math.round(seen * 100)} %`);
 }
 /** Réponses santé cochées (« Oui », « Non », « Je ne sais pas » ou « »), question par question. */
 const healthPicked = t => t.page.evaluate(() => [...document.querySelectorAll(".sc-hq")].map(g => (g.querySelector('.sc-yn[aria-pressed="true"]')?.textContent || "").trim()));
@@ -8128,8 +8141,10 @@ J("E80", "élève", "« Hier, l'épaule à 9 » : la feuille d'hier dit tout de 
     await t.tap(/Noter ou corriger hier/);
     const sh = await t.sheetOpen(/Hier/);
     await t.tap(/^(Corriger|Ajouter) : forme$/, sh);
+    await t.page.waitForTimeout(750); // petit iPhone : « Oui » arrive juste sous le doigt, la garde du double toucher le protège
     await t.tap(/^(Oui|Une autre)$/, sh);
     await t.page.waitForTimeout(750);
+    await onScreen(sh.getByRole("group", { name: "Zone de la douleur" }), "« Où ? » après « Oui »");
     await t.chip("Épaule", sh);
     await t.page.waitForTimeout(750); // l'échelle arrive sous le doigt : même garde
     await sh.getByRole("button", { name: /^9 sur 10/ }).first().click();
@@ -8311,7 +8326,7 @@ J("E84", "élève", "Aujourd'hui : « Mal dormi » et « Basse » touchés, puis
     await t.tap(/^Basse$/);
     const r = await t.saved("demo", (/** @type {any} */ w) => { const x = w.days.julie["2026-12-21"].readiness; return [x.sleep, x.energy, "pain" in x]; });
     ok(r[0] === 1 && r[1] === 1 && r[2] === false, `gardé : ${JSON.stringify(r)}`);
-    await t.see(/Une touche : ta séance s'adapte\./);
+    await t.see(/Une question : ta séance s'adapte\./);
     await t.tap(/^Commencer/);
     await t.see(/Nuit difficile et peu d'énergie : séance légère/);
     await t.shot("reponses-gardees");
@@ -8450,7 +8465,7 @@ J("C76", "coach", "« J'ai mal dormi », dicté sept matins, l'énergie jamais d
   await t.step("la fiche : « Mauvaise nuit », puis ce qui n'est pas dit ; la forme n'est pas « pas notée »", async () => {
     await t.see(/Mauvaise nuit/);
     await t.see(/Pas dit : énergie et douleur/);
-    await t.see(/Rien noté aujourd'hui : poids, repas et habitudes\./);
+    await t.see(/Pas encore noté aujourd'hui : poids, repas et habitudes\./);
     await t.notSee(/Aucune douleur/, "« Aucune douleur » à la place de Julie");
   });
   await t.step("le bilan : sept nuits mauvaises, énergie pas dite", async () => {
@@ -10830,6 +10845,114 @@ J("E107", "élève", "Élève invitée : l'épaule à 9 hier, puis le genou à 9
     await s.tap(/^Tout annuler$/);
     await s.toast(/Annulé : rien n'est noté/);
     await s.notSee(/Douleur très forte au genou/, "la consigne reste après « Tout annuler »");
+  });
+});
+
+J("C104", "coach", "Retrouver quelqu'un dans la liste : un numéro qui vient d'appeler, écrit comme on veut ; quelqu'un d'un autre filtre ou au suivi terminé n'est jamais « introuvable »", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  await engineDo(t, "Numéro de Julie", `return E.updateClient(w, { clientId: "julie", patch: { phone: "0639980123" } }, now)`);
+  await engineDo(t, "Suivi de Karim terminé", `return E.setClientStatus(w, { clientId: "karim", status: "termine" }, now)`);
+  await t.go("#/coach/eleves");
+  const search = t.page.getByRole("searchbox", { name: /Rechercher un/ }).first();
+  const names = async () => { const l = t.page.locator(".ca-clist, .ca-table tbody").first(); return (await l.count()) ? plain(textOf(l)) : ""; };
+  await t.step("« +33 6 39 98 01 23 », puis « 98 01 23 » : Julie, et elle seule", async () => {
+    for (const q of ["+33 6 39 98 01 23", "0639980123", "98 01 23"]) {
+      await search.fill(q);
+      await t.page.waitForTimeout(250);
+      const n = await names();
+      ok(/Julie/.test(n) && !/Antoine|Sophie|Camille/.test(n), `« ${q} » : ${n.slice(0, 160)}`);
+    }
+    await t.shot("par-numero");
+  });
+  await t.step("dans « Impayés », chercher Julie : l'app dit qu'elle est ailleurs, et y mène", async () => {
+    await search.fill("");
+    await t.chip(/^Impayés/);
+    await search.fill("Julie");
+    await t.see(/Julie Moreau n'est pas dans « Impayés »\./);
+    await t.shot("autre-filtre");
+    await t.tap(/^Voir sa ligne$/);
+    ok(/Julie/.test(await names()), "Julie n'apparaît pas");
+  });
+  await t.step("Karim, suivi terminé : trouvé quand même", async () => {
+    await search.fill("Karim");
+    await t.see(/Karim Haddad : suivi terminé\./);
+    await t.tap(/^Voir sa ligne$/);
+    ok(/Karim/.test(await names()), "Karim n'apparaît pas");
+    await search.fill("zzz");
+    await t.see(/Aucun élève ne correspond à « zzz »/);
+  });
+});
+
+J("E108", "élève", "Une réponse qui ouvre une question la montre : « Oui » à la douleur (page Forme), même touché deux fois, et rien n'est choisi à sa place", { se: true }, async t => {
+  await t.page.clock.install({ time: new Date("2026-12-22T09:00:00+01:00") });
+  await t.enterStudent("Julie");
+  await t.go("#/eleve/forme");
+  const zones = t.page.getByRole("group", { name: "Zone de la douleur" }).first();
+  await t.step("« Oui », deux fois de suite au même endroit : « Où ? » est sous les yeux, aucune zone cochée", async () => {
+    const yes = t.page.getByRole("group", { name: /douleur \?/ }).getByRole("button", { name: /^Oui$/ }).first();
+    await yes.scrollIntoViewIfNeeded();
+    const b = await yes.boundingBox();
+    if (!b) throw new Check("« Oui » introuvable");
+    await t.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    await t.page.waitForTimeout(150);
+    await t.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    await t.page.waitForTimeout(700);
+    await onScreen(zones, "« Où ? » après « Oui »", .75); // petit iPhone : huit rangées de zones, la dernière dépasse et le montre
+    ok(await zones.locator('[aria-pressed="true"]').count() === 0, "une zone a été choisie par le second toucher");
+    await t.shot("ou");
+  });
+  await t.step("une zone, une note : tout se touche", async () => {
+    await t.chip("Genou");
+    await t.page.getByRole("button", { name: /^4 sur 10/ }).first().click();
+    await t.see(/4\/10/);
+  });
+});
+
+J("C105", "coach", "Un onglet de la fiche montre son contenu dès le début, même quand la barre d'onglets est tout en bas de l'écran ou qu'on avait défilé loin", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  if (t.wide) { await t.openClient("Julie"); await t.see(/Full body débutant/); return; } // grand écran : pas d'onglets, tout est là
+  await t.openClient("Julie");
+  const tab = (/** @type {string} */ name) => t.page.getByRole("group", { name: "Sections de la fiche" }).getByRole("button", { name: new RegExp(`^${name}`) }).first();
+  const first = () => t.page.locator(".ca-fcols .ca-sec, .ca-fcols > .ca-fcol > *").first();
+  for (const name of ["Programme", "Dossier"]) await t.step(`« ${name} » : son début est à l'écran, sous les onglets`, async () => {
+    await tab(name).click();
+    await t.page.waitForTimeout(700);
+    const at = await t.page.evaluate(() => {
+      const s = document.querySelector(".ca-fiche"), bar = document.querySelector(".ca-ftabs"), body = document.querySelector(".ca-fcols");
+      const b = s.getBoundingClientRect();
+      return { bar: Math.round(bar.getBoundingClientRect().bottom - b.top), body: Math.round(body.getBoundingClientRect().top - b.top), h: Math.round(b.height) };
+    });
+    ok(at.body >= at.bar - 2 && at.body < at.h * .62, `« ${name} » commence à ${at.body} px (barre à ${at.bar}, écran de ${at.h})`);
+    ok(await first().count() > 0, "rien dans l'onglet");
+    await t.shot(name.toLowerCase());
+    // Tout en bas de l'onglet, avant de passer au suivant : le suivant repart de son début.
+    await t.page.evaluate(() => { const s = document.querySelector(".ca-fiche"); s.scrollTop = s.scrollHeight; });
+    await t.page.waitForTimeout(250);
+  });
+});
+
+J("C106", "coach", "Séance notée par le coach : « Ajuster » montre ses réglages, même sur la dernière ligne visible ; touché deux fois, il ne règle rien", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  await t.step("Sophie, séance en présentiel pas notée › « Séance faite : la noter »", async () => {
+    await t.tap(/^Séance faite : la noter$/, await sophieCard(t));
+  });
+  const sh = await t.sheetOpen(/Séance faite avec moi/);
+  await t.step("« Ajuster » le 2e exercice, deux touchers : ouvert, visible, les séries n'ont pas bougé", async () => {
+    await t.page.waitForTimeout(700);
+    const row = sh.locator(".ca-log-item").nth(1), before = await plain(textOf(row.locator(".sub").first()));
+    const b = await row.getByRole("button", { name: /^Ajuster/ }).boundingBox();
+    if (!b) throw new Check("« Ajuster » introuvable");
+    const x = b.x + b.width / 2, y = Math.min(b.y + b.height / 2, await t.page.evaluate(() => { const f = document.querySelector(".sheet .sheet-foot"); return f ? f.getBoundingClientRect().top - 6 : innerHeight; }));
+    await t.page.mouse.click(x, y);
+    await t.page.waitForTimeout(150);
+    await t.page.mouse.click(x, y);
+    await t.page.waitForTimeout(700);
+    await onScreen(row.locator(".ca-log-edit, .ca-each"), "les réglages après « Ajuster »");
+    ok(await plain(textOf(row.locator(".sub").first())) === before, "le second toucher a changé la séance");
+    await t.shot("ajuster");
   });
 });
 

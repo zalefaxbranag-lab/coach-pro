@@ -9,6 +9,7 @@ import { kg as fmtKg, num, parseNum, plural } from "../../lib/format.js";
 import { fmtDist, fmtSec } from "../../domain/program.js";
 import { getExercise, isPerHand } from "../../domain/exercises.js";
 import { Check, IconButton, Stepper } from "../../ui/components.js";
+import { useReveal } from "../../ui/reveal.js";
 import { oddValues } from "../student/session-plan.js";
 import { deEx, effortWordLow } from "../../engine/index.js";
 import { useHold } from "./queue-data.js";
@@ -155,8 +156,8 @@ export function SetRows({ items, rows, onRow, open, onOpen, disabled = false, on
   // Lignes réglées série par série, à la demande (elles le sont d'office quand les séries diffèrent).
   const [apart, setApart] = useState(/** @type {string[]} */ ([]));
   const aside = `Pas prévu ${today ? "aujourd'hui" : "ce jour-là"}`;
-  // Un exercice vient de changer sous le doigt : le second toucher ne le rechange pas.
-  const hold = useHold(items.map(it => it.exerciseId || "").join("|"), { atMount: false });
+  // Un exercice vient de changer sous le doigt : le second toucher ne le rechange pas (une ligne qui s'ouvre : `useReveal`).
+  const hold = useHold(items.map(it => it.exerciseId || "").join("|"), { atMount: false }), shown = useReveal(open);
   return html`<ul class="ca-log-list" onClickCapture=${hold.swallow}>
     ${items.map(it => {
       const r = rows[it.itemId];
@@ -178,10 +179,10 @@ export function SetRows({ items, rows, onRow, open, onOpen, disabled = false, on
       const timed = s0.reps === null && s0.sec !== null, far = s0.reps === null && s0.sec === null && s0.m !== null;
       const did = [setsSummary(r.sets), it.instead ? `à la place ${deEx(it.instead)}` : ""].filter(Boolean).join(" · ");
       const other = onSwap && it.other && html`<button type="button" class="ca-link" disabled=${disabled} onClick=${() => { haptic("tick"); onSwap(it.itemId); }}>C'était plutôt ${it.other}</button>`;
-      return html`<li key=${it.itemId} class=${`ca-log-item${r.on ? "" : it.planned === false ? " off aside" : " off"}`}>
+      return html`<li key=${it.itemId} ref=${isOpen ? shown : null} class=${`ca-log-item${r.on ? "" : it.planned === false ? " off aside" : " off"}`}>
         <div class="ca-log-row">
           <${Check} checked=${r.on} onChange=${(/** @type {boolean} */ v) => { if (!disabled) onRow(it.itemId, { ...r, on: v }); }} label=${`${it.name} : fait`} />
-          <span class="grow stack" style="--gap:1px;min-width:0"><span class="small strong clamp2">${it.name}</span><span class="xs sub tnum">${r.on ? did : it.planned === false ? aside : "Pas fait"}</span></span>
+          <span class="grow stack" style="--gap:1px;min-width:0"><span class="small strong wrap-any">${it.name}</span><span class="xs sub tnum">${r.on ? did : it.planned === false ? aside : "Pas fait"}</span></span>
           ${r.on && html`<button type="button" class="btn ghost ca-tap" disabled=${disabled} aria-expanded=${String(isOpen)} aria-label=${`${isOpen ? "Fermer" : "Ajuster"} ${it.name}`}
             onClick=${() => { haptic("tick"); onOpen(isOpen ? null : it.itemId); }}>${isOpen ? "OK" : "Ajuster"}</button>`}
         </div>

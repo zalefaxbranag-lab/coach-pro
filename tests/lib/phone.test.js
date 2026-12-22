@@ -1,7 +1,7 @@
 // @ts-check
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cleanPhone, showPhone, worldDigits, worldPhone, homePhone, homeCode, codeOfTz, phoneExample, phoneOf, ownPhone, phoneOk, isFictional, fictionalPhone, telHref, smsHref, whatsappHref, phoneIn } from "../../src/lib/phone.js";
+import { cleanPhone, showPhone, worldDigits, worldPhone, homePhone, homeCode, codeOfTz, phoneExample, phoneOf, ownPhone, phoneOk, isFictional, fictionalPhone, telHref, smsHref, whatsappHref, phoneIn, phoneMatches } from "../../src/lib/phone.js";
 
 const nb = (/** @type {string} */ s) => s.replace(/\u00a0/g, " ");
 
@@ -109,4 +109,15 @@ test("numéro au milieu d'une ligne : trouvé, sans manger le prix d'à côté",
   // Écrit comme en Suisse ou en Belgique, sans indicatif.
   assert.deepEqual(f("Nadia 079 123 45 67 120 €"), ["0791234567", "Nadia 120 €"]);
   assert.deepEqual(f("Marc 0470 12 34 56, 90"), ["0470123456", "Marc , 90"]);
+});
+
+test("chercher par numéro : entier ou la fin, toutes les écritures ; jamais sur trois chiffres ni sur un mot", () => {
+  const home = "0639980123", away = "+41791234567", intl = "+33639980123";
+  for (const q of ["06 39 98 01 23", "0639980123", "+33 6 39 98 01 23", "0033639980123", "+33 (0)6 39 98 01 23", "06.39.98.01.23", "98 01 23", "0123", "01 23"]) {
+    assert.ok(phoneMatches(home, q), `${q} → ${home}`);
+    assert.ok(phoneMatches(intl, q), `${q} → ${intl}`);
+  }
+  for (const q of ["+41 79 123 45 67", "0041 79 123 45 67", "079 123 45 67", "4567"]) assert.ok(phoneMatches(away, q), `${q} → ${away}`);
+  for (const q of ["", "   ", "123", "Julie", "78 kg", "06 39 98 01 24", "+41 6 39 98 01 24", "retard"]) assert.ok(!phoneMatches(home, q), `« ${q} » trouve ${home}`);
+  assert.ok(!phoneMatches(null, "0639980123") && !phoneMatches(undefined, "0639980123") && !phoneMatches("", "0639980123"));
 });

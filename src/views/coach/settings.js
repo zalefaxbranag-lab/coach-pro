@@ -110,7 +110,7 @@ export function CoachSettings({ base }) {
       <div class="cc-profile-top">
         <span class="cc-ink"><${Avatar0} coach=${coach} /></span>
         <div class="grow stack" style="--gap:4px">
-          <div class="h2 clamp2">${name}</div>
+          <div class="h2 wrap-any">${name}</div>
           <div class="small muted">Coach · ${active} ${active > 1 ? words : word} ${active > 1 ? "actifs" : "actif"}</div>
         </div>
       </div>

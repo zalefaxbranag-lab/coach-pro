@@ -223,7 +223,7 @@ export function AutopilotView({ base }) {
         <div class="ca-dec-head">
           <${Avatar} person=${c} size="s" />
           <span class="grow stack" style="--gap:0">
-            <span class="xs muted clamp1">${firstNameOf(w, d.clientId)} · ${fmtDayRel(dayKey(d.at, tz), today)}</span>
+            <span class="xs muted wrap-any">${firstNameOf(w, d.clientId)} · ${fmtDayRel(dayKey(d.at, tz), today)}</span>
             <h3 class="ca-h4">${decisionTitle(d)}</h3>
           </span>
           <span class="tile" aria-hidden="true"><${Icon} name=${decIcon(d.kind)} /></span>
@@ -272,11 +272,11 @@ export function AutopilotView({ base }) {
                 <${Avatar} person=${c} size="s" />
                 <div class="grow stack" style="--gap:3px">
                   <div class="ca-decrow-top">
-                    <span class="strong clamp1">${firstNameOf(w, d.clientId)}</span>
+                    <span class="strong wrap-any">${firstNameOf(w, d.clientId)}</span>
                     <span class="xs muted tnum">${fmtTime(d.at, tz)}</span>
                   </div>
                   <span class="ca-dec-title">${decisionTitle(d)}</span>
-                  <span class="small sub clamp2 wrap-any">${asSeenBy(d.why, firstNameOf(w, d.clientId))}</span>
+                  <span class="small sub wrap-any">${asSeenBy(d.why, firstNameOf(w, d.clientId))}</span>
                   ${d.rule && html`<span class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></span>`}
                   <div class="ca-decrow-foot">
                     <${Status} tone=${st.tone} icon=${st.icon} label=${st.label} />

@@ -65,6 +65,8 @@ export function cycleInfo(client, days, today) {
 export function coachCycleView(world, clientId, now) {
   const c = clientOf(world, clientId);
   if (!c || !c.cycle || !c.cycle.enabled || !c.consent || c.consent.cycle !== "phase") return null;
+  // Suivi terminé : le compte des jours ne continue pas sous les yeux de son ancien coach.
+  if (c.status === "termine") return null;
   // Dit seulement à l'assistant : rien ne change ici, sinon ce silence soudain le dirait au coach.
   const care = pregnancyCare(c), h = care && care.priv && c.health ? { ...c.health, said: undefined } : c.health;
   const info = cycleInfo(h === c.health ? c : { ...c, health: h }, daysOf(world, clientId), todayOf(c, now));

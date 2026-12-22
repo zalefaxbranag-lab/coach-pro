@@ -185,7 +185,7 @@ export function RemindSheet({ target, onClose }) {
       <div class="hstack cc-remind-who">
         <${Avatar} person=${c} />
         <div class="grow stack" style="--gap:2px">
-          <span class="strong clamp1">${name}</span>
+          <span class="strong wrap-any">${name}</span>
           <span class="small muted">${ctx}</span>
         </div>
       </div>

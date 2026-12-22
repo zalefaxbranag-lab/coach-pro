@@ -373,7 +373,7 @@ function LateCard({ item, care, onCare, sentAt, now, onOpen, onPaid, onRemind })
       <button type="button" class="cc-who" onClick=${() => onOpen(c)} aria-label=${`Fiche ${E.deNom(name)}`}>
         <${Avatar} person=${c} />
         <span class="grow stack" style="--gap:4px">
-          <span class="strong clamp1">${name}</span>
+          <span class="strong wrap-any">${name}</span>
           <span class="cc-todo-line"><${Status} tone="danger" icon="triangle-alert" label=${`En retard de ${plural(item.daysLate, "jour")}`} />
             <span class="small muted">${p.restOf ? "reste d'un paiement, " : ""}échéance du ${whole(dm(p.date))}</span></span>
           ${sentAt && html`<span class="small muted cc-sent"><${Icon} name="send" size=${14} /> Rappel envoyé ${fmtAgo(sentAt, now)}</span>`}
@@ -409,7 +409,7 @@ function ForfaitCard({ item, care, onCare, onOpen, onRenew, onRemind }) {
       <button type="button" class="cc-who" onClick=${() => onOpen(c)} aria-label=${`Fiche ${E.deNom(name)}`}>
         <${Avatar} person=${c} />
         <span class="grow stack" style="--gap:4px">
-          <span class="strong clamp1">${name}</span>
+          <span class="strong wrap-any">${name}</span>
           <span class="cc-todo-line"><${Status} tone="warn" icon=${f.over > 0 ? "triangle-alert" : "hourglass"} label=${f.over > 0 ? "Forfait dépassé" : f.left <= 0 ? "Forfait terminé" : "Bientôt fini"} />
             <span class=${f.over > 0 ? "small strong" : "small muted"}>${line}</span></span>
         </span>

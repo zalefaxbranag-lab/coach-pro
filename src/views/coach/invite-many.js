@@ -15,6 +15,7 @@ import { mots } from "../../lib/elision.js";
 import { GOALS } from "../../domain/program.js";
 import { TopBar, Card, Button, Field, Input, Segmented, Select, Stepper, TextArea, Check, Empty, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
+import { useReveal } from "../../ui/reveal.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { homeOf } from "../shared/outside-links.js";
@@ -72,7 +73,7 @@ export function InviteMany({ base }) {
   const [picked, setPicked] = useState(/** @type {Record<string, boolean>} */ ({}));
   const [all, setAll] = useState(() => initialForAll(store.get()));
   const [priceRaw, setPriceRaw] = useState(() => priceText(all.price));
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState(false), moreBox = useReveal(more);
   const [open, setOpen] = useState(/** @type {string|null} */ (null));
   const box = useRef(/** @type {HTMLDivElement|null} */ (null)), out = useRef(/** @type {HTMLDivElement|null} */ (null));
   const code = homeOf(w);
@@ -141,7 +142,7 @@ export function InviteMany({ base }) {
             </div>
           <//>
 
-          <div class=${`card cc-more${more ? " is-open" : ""}`}>
+          <div class=${`card cc-more${more ? " is-open" : ""}`} ref=${moreBox}>
             <button type="button" class="cc-more-head" aria-expanded=${String(more)} aria-controls="cc-many-all" onClick=${() => { haptic("tick"); setMore(!more); }}>
               <span class="grow stack" style="--gap:2px">
                 <span class="strong">Pour tous</span>

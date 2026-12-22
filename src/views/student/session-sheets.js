@@ -56,7 +56,7 @@ export function PlanList({ steps, cur, closed, onGo, level }) {
       const num = warm(s) ? 0 : ++n;
       return html`<div role="listitem" key=${s.key}><button type="button" class=${cx("sa-plan-row", i === cur && "cur", st, passed && "passee")} onClick=${() => onGo(i)} aria-current=${i === cur ? "step" : undefined}>
         <span class="sa-plan-ico" aria-hidden="true">${st === "fait" ? html`<${Icon} name=${passed ? "minus" : "check"} stroke=${3} />` : num ? num : html`<${Icon} name="flame" />`}</span>
-        <span class="grow stack" style="--gap:1px"><span class="clamp1 strong">${stepTitle(s, level)}</span><span class="xs muted tnum">${sub}</span></span>
+        <span class="grow stack" style="--gap:1px"><span class="strong wrap-any">${stepTitle(s, level)}</span><span class="xs muted tnum">${sub}</span></span>
         <span class="sa-plan-st xs">${passed ? (i === cur ? "Ici" : "") : st === "fait" ? "Fait" : st === "en_cours" ? "En cours" : i === cur ? "Ici" : ""}</span>
       </button></div>`;
     })}
@@ -117,7 +117,7 @@ export function ReplaceSheet({ onClose, onPain, item, me, w, plan, logId }) {
   /** @param {import("../../domain/exercises.js").Exercise} e @param {boolean} byCoach */
   const row = (e, byCoach) => html`<button type="button" class="row" key=${e.id} onClick=${() => choose(e)}>
     <span class=${cx("tile", byCoach ? "" : "neutral")} aria-hidden="true"><${Icon} name=${byCoach ? "badge-check" : "dumbbell"} /></span>
-    <span class="grow stack" style="--gap:2px"><span class="title clamp1">${e.name}</span><span class="subline clamp1">${gear(e)}</span></span>
+    <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${e.name}</span><span class="subline wrap-any">${gear(e)}</span></span>
     <${Icon} name="chevron-right" class="chev" />
   </button>`;
   const asking = why === "materiel" && (kit === null || askKit);

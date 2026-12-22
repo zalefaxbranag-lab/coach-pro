@@ -43,12 +43,12 @@ const fiche = (View, w, id, props = {}) => rendu(() => html`<${MemoryNav} start=
 test("« j'ai mal dormi », dicté : la fiche le dit, et ne dit plus « rien noté » de la forme", () => {
   const w = E.saveReadiness(START, { clientId: "julie", sleep: 1 }, T(8, 30)), t = fiche(TodaySection, w, "julie");
   assert.match(t, /Forme du jour Mauvaise nuit Pas dit : énergie et douleur/);
-  assert.match(t, /Rien noté aujourd'hui : poids, repas et habitudes\./);
+  assert.match(t, /Pas encore noté aujourd'hui : poids, repas et habitudes\./);
   assert.doesNotMatch(t, /Aucune douleur/);
   // Le dossier exporté aussi : une nuit dite en un mot n'y manquait pas moins.
   assert.match(clientDossier(w, "julie", NOW), /21\/12\/2026 : nuit mauvaise$/m);
   const none = fiche(TodaySection, START, "julie");
-  assert.match(none, /Rien noté aujourd'hui : forme, poids, repas et habitudes\./);
+  assert.match(none, /Pas encore noté aujourd'hui : forme, poids, repas et habitudes\./);
   assert.doesNotMatch(none, /Forme du jour/);
 });
 
@@ -260,7 +260,7 @@ test("aujourd'hui, nutrition, tendances et règles : rien de ce que l'app ne peu
   for (const format of ["presentiel", "hybride"]) {
     const w = nadia({ format, coachDays: format === "hybride" ? [1, 4] : undefined });
     const today = fiche(TodaySection, w, "nadia");
-    assert.doesNotMatch(today, /Rien noté/);
+    assert.doesNotMatch(today, /Pas encore noté/);
     assert.match(today, /Forme, poids(, repas)?( et (repas|habitudes))? : sur son téléphone\. En démo, rien n'en arrive ici\./, format);
     const t = fiche(TrendsSection, w, "nadia");
     assert.doesNotMatch(t, /Pas assez de pesées/);

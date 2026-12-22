@@ -42,7 +42,7 @@ function PhotoThumb({ blobId, alt }) {
     }).catch(() => { if (alive) setMissing(true); });
     return () => { alive = false; release(u); };
   }, [blobId]);
-  if (url) return html`<img class="ca-photo" src=${url} alt=${alt} loading="lazy" />`;
+  if (url) return html`<img class="ca-photo" src=${url} alt=${alt} />`;
   return html`<span class="ca-photo ph" role="img" aria-label=${alt}><${Icon} name="image" />${missing ? html`<span class="xs">Photo absente de cet appareil</span>` : null}</span>`;
 }
 
@@ -85,7 +85,7 @@ function Bubble({ m, text, tz, first }) {
   const refIcon = ref ? /** @type {any} */ (REF_ICON)[ref.type] || "paperclip" : "";
   return html`<div class=${`ca-msg ${mine ? "mine" : "theirs"}`}>
     <div class="ca-bubble">
-      ${ref && html`<span class="ca-ref"><${Icon} name=${refIcon} /><span class="clamp1">À propos de : ${ref.label}</span></span>`}
+      ${ref && html`<span class="ca-ref"><${Icon} name=${refIcon} /><span class="clamp2">À propos de : ${ref.label}</span></span>`}
       ${m.toCoach && html`<span class="ca-ref"><${Icon} name="bot" /><span>Transmis par l'assistant</span></span>`}
       ${m.kind === "vocal" && html`<${VoicePlayer} blobId=${m.blobId} sec=${m.sec} tone=${mine ? "mine" : "theirs"} />`}
       ${m.kind === "photo" && html`<${PhotoThumb} blobId=${m.blobId} alt=${mine ? "Photo envoyée" : `Photo envoyée par ${first}`} />`}

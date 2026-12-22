@@ -16,6 +16,7 @@ import { haptic } from "../../lib/haptics.js";
 import { GOALS, programSummary } from "../../domain/program.js";
 import { TopBar, Card, Button, Field, Input, Segmented, Select, Stepper, Chip, TextArea } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
+import { useReveal } from "../../ui/reveal.js";
 import { useToast } from "../../ui/screen.js";
 import {
   LEVEL_INFO, NUTRITION_INFO, PLACE_INFO, initialForm, suggestTemplate, suggestionHint, placeNote, defaultNutrition, newClientId, createInvite,
@@ -52,7 +53,7 @@ function InviteForm({ base }) {
   const [f, setF] = useState(() => initialForm(store.get()));
   const [tplTouched, setTplTouched] = useState(false);
   const [foodTouched, setFoodTouched] = useState(false);
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState(false), moreBox = useReveal(more);
   // Prix tel que tapé (« 59,90 ») : jamais arrondi à l'euro ; le formulaire garde le montant lu, au centime.
   const [priceRaw, setPriceRaw] = useState(() => priceText(f.price));
   const word = w.coach?.word || "élève";
@@ -140,7 +141,7 @@ function InviteForm({ base }) {
             </div>
           <//>
 
-          <div class=${`card cc-more${more ? " is-open" : ""}`}>
+          <div class=${`card cc-more${more ? " is-open" : ""}`} ref=${moreBox}>
             <button type="button" class="cc-more-head" aria-expanded=${String(more)} aria-controls="cc-inv-more" onClick=${() => { haptic("tick"); setMore(!more); }}>
               <span class="grow stack" style="--gap:2px">
                 <span class="strong">Plus d'options</span>
@@ -232,9 +233,9 @@ function InvitePreview({ coach, first, f, tplName, welcome, word }) {
     <div class="card hero pad-l cc-inv-card" aria-hidden="true">
       <div class="hstack" style="--gap:10px">
         <span class="cc-inv-logo">${coach ? (coach.firstName || "?").trim()[0] || "?" : "?"}</span>
-        <div class="stack" style="--gap:0"><span class="strong clamp1">${coachName}</span><span class="xs muted">t'invite sur ${APP_NAME}</span></div>
+        <div class="stack" style="--gap:0"><span class="strong wrap-any">${coachName}</span><span class="xs muted">t'invite sur ${APP_NAME}</span></div>
       </div>
-      <div class="h2 mt16 clamp2">Salut${first ? ` ${first}` : ""} !</div>
+      <div class="h2 mt16 wrap-any">Salut${first ? ` ${first}` : ""} !</div>
       <p class="sub cc-inv-card-text">${tplName ? html`Ton programme t'attend${"\u00a0"}: <b>${tplName}</b>.` : `${coach ? coach.firstName : "Ton coach"} prépare ton programme.`}</p>
       <div class="cc-inv-tags">
         <span class="cc-inv-tag">${goalLabel(f.goal)}</span>

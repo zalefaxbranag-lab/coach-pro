@@ -5,7 +5,7 @@
    Un message réécrit qui parle d'un signe (« j'ai fait un malaise hier ») a sa conduite, comme dans le fil (health-said.js,
    ELV-02). `ReachSheet` : une feuille ; `ReachButtons` : les boutons, en ligne, sous un avertissement déjà affiché
    (résultat d'une douleur) ; `TellCoach` : un seul bouton, qui ouvre la feuille, là où l'app dit de prévenir soi-même. */
-import { html, useState, useEffect } from "../../lib/html.js";
+import { html, useState, useLayoutEffect } from "../../lib/html.js";
 import { haptic } from "../../lib/haptics.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Button, TextArea } from "../../ui/components.js";
@@ -50,8 +50,8 @@ export function ReachButtons({ coach, text, onSend }) {
 export function ReachSheet({ open, coach, text, onClose, title, lead, back = null }) {
   const toast = useToast();
   const [msg, setMsg] = useState(text);
-  // Chaque ouverture repart du message prévu (une feuille rouverte pour un autre message ne garde pas l'ancien).
-  useEffect(() => { if (open) setMsg(text); }, [open, text]);
+  // Chaque ouverture repart du message prévu, avant d'être peinte : l'ancien ne se lit pas, et ne part pas, même un instant.
+  useLayoutEffect(() => { if (open) setMsg(text); }, [open, text]);
   const clean = msg.trim();
   // Seulement ses mots à lui : le message prévu dit déjà ce que l'app sait (une alerte levée plus tôt).
   const w = store.get(), said = useFieldSaid(w.clients.find(c => c.id === w.me.clientId));

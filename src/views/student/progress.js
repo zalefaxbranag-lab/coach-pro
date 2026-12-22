@@ -127,10 +127,10 @@ function Progress({ base, mode, me, now }) {
 /** @param {{ records: ReturnType<typeof E.recordsOf>, today: string, plain?: boolean }} p */
 function Records({ records, today, plain = false }) {
   const [all, setAll] = useState(false);
-  const shown = all ? records : records.slice(0, 5);
+  const long = records.length > 6, shown = all || !long ? records : records.slice(0, 5);
   return html`<section class="section" aria-labelledby="sa-recs-h">
     <div class="section-head"><h2 class="h3" id="sa-recs-h">Records</h2>
-      ${records.length > 5 && html`<button type="button" class="sa-link" onClick=${() => setAll(!all)}>${all ? "Moins" : `Tous (${records.length})`}</button>`}</div>
+      ${long && html`<button type="button" class="sa-link" onClick=${() => setAll(!all)}>${all ? "Moins" : `Tous (${records.length})`}</button>`}</div>
     ${records.length
       ? html`<div class="list">
           ${shown.map(r => {
@@ -138,7 +138,7 @@ function Records({ records, today, plain = false }) {
             return html`<div class="row" key=${r.exerciseId}>
               <span class="tile warn" aria-hidden="true"><${Icon} name="trophy" /></span>
               <span class="grow stack" style="--gap:2px">
-                <span class="title clamp2">${r.name}</span>
+                <span class="title wrap-any">${r.name}</span>
                 <span class="subline tnum">${plain ? plainSet(/** @type {any} */ (r)) : setText(/** @type {any} */ (r))}</span>
               </span>
               <span class="stack sa-rec-meta" style="--gap:4px">

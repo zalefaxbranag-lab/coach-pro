@@ -2,6 +2,7 @@
 /* Composants d'interface. Tout texte passé en enfant est échappé par Preact : ne jamais construire de HTML. */
 import { html, frTypo, Component, useState, useEffect, useLayoutEffect, useRef } from "../lib/html.js";
 import { Icon } from "./icons.js";
+import { useReveal } from "./reveal.js";
 import { useNav } from "../lib/nav.js";
 import { initials, parseTyped, parseEuros, num } from "../lib/format.js";
 import { haptic } from "../lib/haptics.js";
@@ -102,14 +103,15 @@ export function Avatar({ person, size = "m", presence, label, color }) {
 }
 
 /* ---------- Badges, statuts ---------- */
-/** @param {{ tone?: 'neutral'|'danger'|'warn'|'ok'|'info'|'accent'|'ai'|'solid', icon?: string, title?: string, children?: any }} p */
-export function Badge({ tone = "neutral", icon, title, children }) {
-  return html`<span class=${cx("badge", tone !== "neutral" && tone)} title=${title}>${icon && html`<${Icon} name=${icon} />`}<span>${children}</span></span>`;
+/** @param {{ tone?: 'neutral'|'danger'|'warn'|'ok'|'info'|'accent'|'ai'|'solid', icon?: string, title?: string, children?: any, class?: string }} p */
+export function Badge({ tone = "neutral", icon, title, children, class: cls }) {
+  return html`<span class=${cx("badge", tone !== "neutral" && tone, cls)} title=${title}>${icon && html`<${Icon} name=${icon} />`}<span>${children}</span></span>`;
 }
 const STATUS_ICON = { danger: "shield-alert", warn: "triangle-alert", ok: "circle-check", info: "info", accent: "circle-dot", neutral: "circle-dot" };
 /** Un statut ne repose jamais sur la couleur seule : icône + mot. @param {{ tone: 'danger'|'warn'|'ok'|'info'|'accent'|'neutral', label: string, icon?: string }} p */
 export function Status({ tone, label, icon }) {
-  return html`<${Badge} tone=${tone} icon=${icon || STATUS_ICON[tone] || "circle-dot"}>${label}<//>`;
+  const long = typeof label === "string" && label.length > 18; // une phrase : elle passe à la ligne au lieu de finir en « … »
+  return html`<${Badge} tone=${tone} icon=${icon || STATUS_ICON[tone] || "circle-dot"} class=${long ? "long" : undefined}>${label}<//>`;
 }
 /** @param {{ label?: string }} p */
 export function AiBadge({ label = "Rédigé par l'IA" }) { return html`<${Badge} tone="ai" icon="sparkles">${label}<//>`; }
@@ -306,9 +308,11 @@ export function ProgressBar({ value, tone = "accent", label, height }) {
 export function Stat({ k, v, delta, dir = "flat", good = null, sub }) {
   const tone = good == null ? "flat" : good ? "up" : "down";
   const ico = dir === "up" ? "trending-up" : dir === "down" ? "trending-down" : null;
+  // « 12 345,67 € » dans une demi-largeur de téléphone : plus petit, jamais hors de sa carte.
+  const n = typeof v === "string" ? v.length : 0;
   return html`<div class="stat">
     <span class="k">${k}</span>
-    <span class="v">${v}</span>
+    <span class=${cx("v", n >= 12 ? "xlong" : n >= 9 && "long")}>${v}</span>
     ${delta && html`<span class=${cx("d", tone)}>${ico && html`<${Icon} name=${ico} />`}${delta}</span>`}
     ${sub && html`<span class="xs muted">${sub}</span>`}
   </div>`;
@@ -392,8 +396,8 @@ export function SideNav({ brand, tabs, active, onSelect, foot }) {
 }
 /** Section repliable (« Tout roule (12) »). @param {{ title: any, count?: number, defaultOpen?: boolean, children?: any }} p */
 export function Collapsible({ title, count, defaultOpen = false, children }) {
-  const [open, setOpen] = useState(defaultOpen);
-  return html`<div>
+  const [open, setOpen] = useState(defaultOpen), box = useReveal(open, { atMount: false });
+  return html`<div ref=${box}>
     <button type="button" class="row" style="min-height:48px;padding-left:4px;padding-right:4px" aria-expanded=${String(open)} onClick=${() => setOpen(!open)}>
       <span class="h3 grow" style="font-size:16px">${title}${count != null && html` <span class="muted tnum">(${count})</span>`}</span>
       <${Icon} name=${open ? "chevron-up" : "chevron-down"} class="chev" />
@@ -403,7 +407,16 @@ export function Collapsible({ title, count, defaultOpen = false, children }) {
 }
 /** Onglets horizontaux défilants (sections d'une fiche). @param {{ tabs: {id: string, label: string, count?: number|null}[], active: string, onSelect: (id: string) => void, label?: string }} p */
 export function Tabs({ tabs, active, onSelect, label }) {
-  return html`<${Chips} label=${label}>${tabs.map(t => html`<${Chip} key=${t.id} pressed=${t.id === active} count=${t.count} onClick=${() => onSelect(t.id)}>${t.label}<//>`)}<//>`;
+  const strip = useRef(/** @type {HTMLDivElement|null} */ (null));
+  // Petit écran : la rangée glisse sur le côté. L'onglet ouvert reste entier à l'écran, même ouvert par un lien.
+  useLayoutEffect(() => {
+    const s = strip.current, el = s && s.querySelector('[aria-pressed="true"]');
+    if (!s || !el || s.scrollWidth <= s.clientWidth) return;
+    const box = s.getBoundingClientRect(), r = el.getBoundingClientRect();
+    if (r.right > box.right - 2) s.scrollLeft += r.right - box.right + 2;
+    else if (r.left < box.left + 2) s.scrollLeft -= box.left - r.left + 2;
+  }, [active]);
+  return html`<div class="chips" role="group" aria-label=${label} ref=${strip}>${tabs.map(t => html`<${Chip} key=${t.id} pressed=${t.id === active} count=${t.count} onClick=${() => onSelect(t.id)}>${t.label}<//>`)}</div>`;
 }
 
 /* ---------- Barrière d'erreur ---------- */

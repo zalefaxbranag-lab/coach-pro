@@ -242,7 +242,7 @@ function TheirsSheet({ w, client, date, log, now, onClose, finish, done, onWrite
         <p class="small" style="margin:0">${live ? `${cap(first)} est en séance en ce moment.` : left ? `Quittée avant la fin, jamais terminée. ${first} peut encore garder ce qui est fait, ou la compléter, dans son app.` : `Notée par ${first} dans son app : c'est son journal, cette séance ne se corrige pas d'ici. Un chiffre te paraît faux ? ${canFix ? `Écris-lui : ${first} peut le corriger dans son app.` : "Parlez-en dans votre fil."}`}</p></div>
       ${lines.length ? html`<ul class="ca-log-list">
         ${lines.map(l => html`<li key=${l.key} class="ca-log-item"><div class="ca-log-row">
-          <span class="grow stack" style="--gap:1px;min-width:0"><span class="small strong clamp2">${setName(l.items[0], names.get(l.items[0].itemId))}</span>
+          <span class="grow stack" style="--gap:1px;min-width:0"><span class="small strong wrap-any">${setName(l.items[0], names.get(l.items[0].itemId))}</span>
             <span class="xs sub tnum">${setsSummary(l.items.map(s => draftOf(s)))}</span></span>
           ${l.items.some(s => s.pr) && html`<${Badge} tone="ok" icon="trophy">Record<//>`}
         </div></li>`)}
@@ -276,7 +276,7 @@ export function PastSessions({ w, client, now, onOpen }) {
         return html`<li key=${s.log.id}><button type="button" class="row" onClick=${() => { haptic("tap"); onOpen(s.date, s.log.id); }}
             aria-label=${`${s.name || "Séance"}, ${dayWords(s.date, today)}${mine ? ", avec toi" : ""} : ouvrir`}>
           <span class=${`tile${mine ? "" : " neutral"}`} aria-hidden="true"><${Icon} name=${mine ? "users" : "dumbbell"} /></span>
-          <span class="grow stack" style="--gap:2px"><span class="title clamp1">${s.name || "Séance"}</span><span class="subline">${cap(fmtShort(s.date))}${what ? ` · ${what}` : ""}</span></span>
+          <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${s.name || "Séance"}</span><span class="subline">${cap(fmtShort(s.date))}${what ? ` · ${what}` : ""}</span></span>
           <${Icon} name="chevron-right" class="chev" />
         </button></li>`;
       })}

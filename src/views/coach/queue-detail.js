@@ -50,8 +50,8 @@ export function QueuePreview({ w, card, now, base }) {
     <div class="ca-prev-head">
       <${Avatar} person=${c} size="l" presence=${live ? "live" : null} />
       <div class="grow stack" style="--gap:2px">
-        <span class="h3 clamp1">${fullName(c)}</span>
-        <span class="small sub clamp1">${[c.goal && c.goal.label, LEVEL_LABEL[c.level]].filter(Boolean).join(" · ")}</span>
+        <span class="h3 wrap-any">${fullName(c)}</span>
+        <span class="small sub wrap-any">${[c.goal && c.goal.label, LEVEL_LABEL[c.level]].filter(Boolean).join(" · ")}</span>
       </div>
       <${Button} kind="secondary" iconRight="chevron-right" onClick=${() => { haptic("tap"); nav.go(`${base}/eleve/${encodeURIComponent(c.id)}`); }}>Ouvrir la fiche<//>
     </div>
@@ -66,7 +66,7 @@ export function QueuePreview({ w, card, now, base }) {
       : plan && html`<div class="ca-plan">
           <span class=${`tile ${planTone}`} aria-hidden="true"><${Icon} name=${planIcon} /></span>
           <div class="grow stack" style="--gap:2px">
-            <span class="strong clamp2">${plan.kind === "faite" ? `Séance faite aujourd'hui : ${plan.name || "séance"}` : plan.kind === "seance" ? (plan.agenda.today.kind === "seance" ? todayTitle(plan.agenda.today, plan.date, plan.agenda.next) : `Prévu aujourd'hui : ${plan.name || "séance"}`) : plan.agenda.today.paused ? todayTitle(plan.agenda.today, plan.date, plan.agenda.next) : plan.sick ? "Malade : repos aujourd'hui" : "Repos aujourd'hui"}</span>
+            <span class="strong wrap-any">${plan.kind === "faite" ? `Séance faite aujourd'hui : ${plan.name || "séance"}` : plan.kind === "seance" ? (plan.agenda.today.kind === "seance" ? todayTitle(plan.agenda.today, plan.date, plan.agenda.next) : `Prévu aujourd'hui : ${plan.name || "séance"}`) : plan.agenda.today.paused ? todayTitle(plan.agenda.today, plan.date, plan.agenda.next) : plan.sick ? "Malade : repos aujourd'hui" : "Repos aujourd'hui"}</span>
             ${plan.kind === "seance" && html`<span class="small sub">${plan.setsDone ? doneOf(plan.setsDone, plan.setsPlanned, "série") : planWords(plan) || `${plan.setsPlanned} ${plan.setsPlanned > 1 ? "séries prévues" : "série prévue"}`}</span>`}
           </div>
         </div>`}
@@ -111,8 +111,8 @@ function BilanDetail({ w, card, now }) {
       if (Array.isArray(m.prs) && m.prs.length) bits.push(`${m.prs.length} record${m.prs.length > 1 ? "s" : ""}`);
       return html`<li key=${chk.id} class="row">
         <${Avatar} person=${c} size="s" />
-        <span class="grow stack" style="--gap:2px"><span class="title clamp1">${firstNameOf(w, chk.clientId)} · semaine du ${fmtDM(chk.week)}</span>
-          <span class="subline clamp2">${bits.join(" · ")}${chk.answers ? " · réponses reçues" : ""}</span></span>
+        <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${firstNameOf(w, chk.clientId)} · semaine du ${fmtDM(chk.week)}</span>
+          <span class="subline wrap-any">${bits.join(" · ")}${chk.answers ? " · réponses reçues" : ""}</span></span>
       </li>`;
     })}
   </ul>`;
@@ -144,7 +144,7 @@ export function QueueContext({ w, card, now, base, onAction }) {
     ${held.length > 0 && html`<ul class="list plain">
       ${held.map(x => html`<li key=${x.id} class="row">
         <${Avatar} person=${clientOf(w, x.clientId)} size="s" />
-        <span class="grow stack" style="--gap:2px"><span class="title clamp1">${firstNameOf(w, x.clientId)}</span><span class="subline">${fmtShort(x.date)}</span></span>
+        <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${firstNameOf(w, x.clientId)}</span><span class="subline">${fmtShort(x.date)}</span></span>
       </li>`)}
     </ul>`}
     ${(card.type === "securite" || card.type === "decrochage" || card.type === "bravo") && c && html`<div class="stack" style="--gap:8px">

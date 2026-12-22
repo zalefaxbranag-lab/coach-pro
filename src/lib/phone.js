@@ -113,6 +113,24 @@ export const ownPhone = x => { const p = phoneOf(x); return isFictional(p) ? nul
 /** Ce qui est tapé peut s'enregistrer : rien, ou un numéro complet. @param {string} raw */
 export const phoneOk = raw => !String(raw ?? "").trim() || !!cleanPhone(raw);
 
+/** Le numéro sans ce qui change selon l'écriture : ni indicatif, ni « 0 » du début. @param {string} s */
+const bareDigits = s => {
+  const d = s.replace(/\D/g, "");
+  if (!s.startsWith("+") && !d.startsWith("00")) return d.replace(/^0/, "");
+  const far = d.replace(/^00/, ""), code = CODES.find(c => far.startsWith(c)) || "";
+  return far.slice(code.length).replace(/^0/, "");
+};
+/**
+ * « Qui vient de m'appeler ? » : ce qui est cherché est le numéro de cette personne, entier ou en partie (quatre chiffres au
+ * moins), quelle que soit l'écriture (« 06 39 98 01 23 », « +33 6 39… », « 01 23 »). @param {string|null|undefined} p @param {unknown} typed
+ */
+export function phoneMatches(p, typed) {
+  const s = String(typed ?? "").normalize("NFKC").trim(), d = s.replace(/\D/g, "");
+  if (!p || d.length < 4 || !/^[+\d][\d\s().\-\u2010-\u2015/]*$/.test(s)) return false;
+  const bare = bareDigits(s.replace(/\(0\)/g, ""));
+  return p.replace(/\D/g, "").includes(d) || (bare.length >= 4 && bareDigits(p).includes(bare));
+}
+
 /** Appeler. @param {string} p */
 export const telHref = p => `tel:${p}`;
 /** SMS déjà écrit ; sans numéro, le destinataire se choisit dans l'app qui s'ouvre. `?&body=` marche sur iPhone et sur Android. @param {string} text @param {string|null} [p] */

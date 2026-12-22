@@ -95,7 +95,7 @@ export function TrendsSection({ w, client, now }) {
         ${exs.length > 1 && html`<div class="ca-select"><${Select} label="Exercice" value=${cur} onChange=${(/** @type {string|null} */ v) => setExId(v)}
           options=${exs.map(e => ({ value: e.exerciseId, label: e.name }))} /></div>`}</div>
       ${series.length >= 2 ? html`<div class="card pad flat">
-          <div class="between ca-mb8"><span class="small strong clamp1">${cur ? names(cur) : ""}</span>
+          <div class="between ca-mb8"><span class="small strong wrap-any">${cur ? names(cur) : ""}</span>
             ${delta !== null && html`<span class=${`small tnum ${delta > 0 ? "ca-up" : delta < 0 ? "ca-down" : "muted"}`}>${delta === 0 ? "stable" : fmtDelta(delta, unit)} depuis le ${fmtDM(firstP.date)}</span>`}</div>
           <${LineChart} points=${series.map(p => ({ x: p.date, y: Number.isFinite(pick(p, unit)) ? /** @type {number} */ (pick(p, unit)) / per : null }))} fmt=${(/** @type {number} */ v) => fmtUnit(v * per, unit)} fmtX=${fmtDM}
             fmtY=${unit === "sec" ? (/** @type {number} */ v) => `${num(v, 1)} ${per > 1 ? "min" : "s"}` : undefined}
@@ -136,7 +136,7 @@ export function TrendsSection({ w, client, now }) {
       ${recs.length ? html`<ul class="list plain">
         ${recs.map(r => html`<li key=${r.exerciseId} class="row">
           <span class="tile ok" aria-hidden="true"><${Icon} name="trophy" /></span>
-          <span class="grow stack" style="--gap:2px"><span class="title clamp1">${r.name}</span>
+          <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${r.name}</span>
             <span class="subline tnum">${[Number.isFinite(r.kg) && /** @type {number} */ (r.kg) > 0 ? fmtKg(/** @type {number} */ (r.kg)) : "", Number.isFinite(r.reps) ? `${r.reps} rép.` : "", Number.isFinite(r.sec) ? fmtSec(/** @type {number} */ (r.sec)) : ""].filter(Boolean).join(" × ")}</span></span>
           <span class="meta">${fmtShort(r.date)}</span>
         </li>`)}

@@ -9,6 +9,7 @@ import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, dayShort, weekday } from "../../lib/dates.js";
+import { phoneMatches, phoneOf } from "../../lib/phone.js";
 import { cap, eur, plural } from "../../lib/format.js";
 import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf, awaitingInvite, daysOf, weekGoal, absenceKnown, nextAskedDue, studentAway, sessionsUnseen } from "../../engine/index.js";
 import { farAway, groupWords } from "./away.js";
@@ -206,6 +207,9 @@ export function sortRows(rows, sort) {
   return list.sort((a, b) => a.order - b.order || recent(a, b) || name(a, b));
 }
 
+/** Les filtres, comme sur leurs puces. @type {Record<Filter, string>} */
+const FILTER_LABEL = { avoir: "À voir", tous: "Tous", retard: "Impayés", pause: "En pause", termines: "Terminés" };
+
 /** @param {{ base: string }} props */
 export function ClientsView({ base }) {
   const w = useWorld();
@@ -259,7 +263,11 @@ export function ClientsView({ base }) {
   const inFilter = r => (filter === "avoir" ? r.see : filter === "retard" ? r.late > 0 : filter === "pause" ? r.c.status === "en_pause" : filter === "termines" ? r.c.status === "termine" : r.c.status !== "termine");
   /** « retard », « impayé » : trouvent les élèves qui doivent de l'argent. @param {{late: number}} r */
   const extra = r => (r.late > 0 ? ["retard", "paiement en retard", "impayé"] : []);
-  const shown = sortRows(rows.filter(r => inFilter(r) && matchesQuery(searchFields(r.c, extra(r)), q)), sort);
+  /** Le nom, l'objectif, une étiquette… ou le numéro de téléphone (« qui vient de m'appeler ? »). @param {{ c: Client, late: number }} r */
+  const found = r => matchesQuery(searchFields(r.c, extra(r)), q) || phoneMatches(phoneOf(r.c), q);
+  const shown = sortRows(rows.filter(r => inFilter(r) && found(r)), sort);
+  /** Rien dans ce filtre, mais la personne existe : on dit où (« Terminés »), au lieu de « aucun élève ». */
+  const elsewhere = q.trim() && !shown.length ? rows.filter(found) : [];
   /** Pastille « 150 € en retard » (rouge). @param {number} late centimes */
   const latePill = late => (late > 0 ? html`<span class="ca-latepill"><${Icon} name="euro" />${eur(late / 100)} en retard</span>` : null);
   /** @param {string} id */
@@ -293,8 +301,13 @@ export function ClientsView({ base }) {
       </div>
 
       ${!shown.length ? html`<div class="card pad-l">
-          ${q.trim()
-            ? html`<${Empty} icon="search" title=${`Aucun ${word} ne correspond à « ${q.trim()} ».`} text="Vérifie l'orthographe ou cherche un objectif, une étiquette."
+          ${elsewhere.length
+            ? html`<${Empty} icon="search" title=${elsewhere.length > 1 ? `Pas dans « ${FILTER_LABEL[filter]} », mais ${elsewhere.length} ${words} ailleurs.`
+                  : elsewhere[0].c.status === "termine" ? `${fullName(elsewhere[0].c)} : suivi terminé.` : `${fullName(elsewhere[0].c)} n'est pas dans « ${FILTER_LABEL[filter]} ».`}
+                text=${elsewhere.length > 1 ? elsewhere.slice(0, 3).map(r => `${fullName(r.c)}${r.c.status === "termine" ? " (suivi terminé)" : ""}`).join(", ") + (elsewhere.length > 3 ? "…" : "") : ""}
+                action=${html`<${Button} kind="secondary" onClick=${() => pick(elsewhere.every(r => r.c.status === "termine") ? "termines" : "tous")}>${elsewhere.length > 1 ? "Les voir" : "Voir sa ligne"}<//>`} />`
+            : q.trim()
+            ? html`<${Empty} icon="search" title=${`Aucun ${word} ne correspond à « ${q.trim()} ».`} text="Vérifie l'orthographe, ou cherche un objectif, une étiquette, un numéro."
                 action=${html`<${Button} kind="secondary" onClick=${() => setQ("")}>Effacer<//>`} />`
             : filter === "avoir" ? html`<${Empty} icon="circle-check" title="Personne à voir pour l'instant." text="Tout roule : l'app te préviendra." />`
             : filter === "pause" ? html`<${Empty} icon="moon" title="Aucun suivi en pause." />`
@@ -332,7 +345,7 @@ export function ClientsView({ base }) {
             <button type="button" class="row ca-crow" onClick=${() => go(c.id)}>
               <${Avatar} person=${c} presence=${st.label === "En séance" ? "live" : null} />
               <span class="grow stack" style="--gap:3px">
-                <span class="ca-crow-top"><span class="title clamp1">${fullName(c)}</span><${Status} tone=${st.tone} icon=${st.icon} label=${st.label} /></span>
+                <span class="ca-crow-top"><span class="title wrap-any">${fullName(c)}</span><${Status} tone=${st.tone} icon=${st.icon} label=${st.label} /></span>
                 <span class="subline clamp2">${withoutLabel(st.sentence, st.label)}</span>
                 ${latePill(late)}
                 <span class="xs muted ca-crow-meta">${topics > 0 && html`<span class="ca-see-n ca-nw">${topics} ${topics > 1 ? "sujets" : "sujet"} à voir</span>${NB}· `}<span class="ca-lvl ca-nw">${LEVEL_LABEL[c.level] || "Essentiel"}</span>${NB}· <span class="ca-nw">${last ? fmtAgo(last, now) : studentAway(w, c) ? "saisies sur son téléphone" : "aucune saisie"}</span></span>
