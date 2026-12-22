@@ -12,7 +12,7 @@
  * jamais « la séance normale quand même » (`firm`). Le cycle ne change jamais le mode tout seul.
  */
 import { zoneLabel } from "../domain/zones.js";
-import { getExercise } from "../domain/exercises.js";
+import { getExercise, onKnees } from "../domain/exercises.js";
 import { cap, joinFr } from "../lib/format.js";
 import { normRules, isNum, dn, kn, dayWord } from "./util.js";
 
@@ -292,14 +292,29 @@ export function lightSpares(list) {
   };
 }
 
-/** La consigne d'une séance légère, avec ce qui reste possible. @param {{ walk:boolean, bike:boolean }} p @param {readonly string[]} [zones] à ménager aujourd'hui */
-export function lightText({ walk, bike }, zones = []) {
+/** Durée annoncée d'une séance légère : sans marche ni vélo, il n'en reste que quelques minutes (ELV-01). @param {{ walk:boolean, bike:boolean }} p */
+export const lightMinutes = ({ walk, bike }) => (walk || bike ? 30 : 10);
+
+/** « Quelques minutes de mobilité », en mots simples, quand la séance n'a pas ses mouvements à elle : jamais une zone à ménager, ni un
+ * genou à ménager posé au sol. */
+const MOVES = Object.freeze([["cercles-epaules", "de grands cercles avec les bras"], ["chat-vache", "le dos rond puis creux à quatre pattes"],
+  ["mobilite-chevilles", "le genou avancé vers un mur sans décoller le talon"], ["etirement-nuque", "de petits mouvements lents de la tête"], ["respiration", "quelques respirations lentes"]]);
+
+/**
+ * La consigne d'une séance légère, avec ce qui reste possible.
+ * @param {{ walk:boolean, bike:boolean }} p @param {readonly string[]} [zones] à ménager aujourd'hui
+ * @param {boolean} [bare] la séance n'a aucun mouvement de mobilité à elle : la consigne en donne
+ */
+export function lightText({ walk, bike }, zones = [], bare = false) {
   const ok = lightSpares(zones.map(zone => ({ zone }))).permits;
-  if (walk && ok) return `Marche${bike ? " ou vélo" : ""} tranquille, 20 à 30 min, en pouvant parler, seulement ${ok} : dès que ça fait mal, arrête. Puis quelques minutes de mobilité.`;
-  if (walk && bike) return "Marche ou vélo tranquille, 20 à 30 min, en pouvant parler. Puis quelques minutes de mobilité.";
-  if (walk) return "Marche tranquille, 20 à 30 min, en pouvant parler. Arrête si ça fait mal. Puis quelques minutes de mobilité.";
-  if (bike) return "Si tu as un vélo : 20 à 30 min tranquilles, en pouvant parler. Pas de marche aujourd'hui. Puis quelques minutes de mobilité.";
-  return "Pas de marche ni de vélo aujourd'hui : quelques minutes de mobilité suffisent.";
+  const free = bare ? MOVES.filter(([id]) => !(getExercise(id) || { zones: [] }).zones.some(z => zones.includes(z)) && !(zones.includes("genou") && onKnees(id))) : [];
+  const moves = free.length ? ` : ${joinFr([...free.filter(([id]) => id !== "respiration").slice(0, 2), free[free.length - 1]].map(m => m[1]))}` : "";
+  const end = `Puis quelques minutes de mobilité${moves}.`;
+  if (walk && ok) return `Marche${bike ? " ou vélo" : ""} tranquille, 20 à 30 min, en pouvant parler, seulement ${ok} : dès que ça fait mal, arrête. ${end}`;
+  if (walk && bike) return `Marche ou vélo tranquille, 20 à 30 min, en pouvant parler. ${end}`;
+  if (walk) return `Marche tranquille, 20 à 30 min, en pouvant parler. Arrête si ça fait mal. ${end}`;
+  if (bike) return `Si tu as un vélo : 20 à 30 min tranquilles, en pouvant parler. Pas de marche aujourd'hui. ${end}`;
+  return moves ? `Pas de marche ni de vélo aujourd'hui. Quelques minutes de mobilité suffisent${moves}.` : "Pas de marche ni de vélo aujourd'hui : quelques minutes de mobilité suffisent.";
 }
 
 /**

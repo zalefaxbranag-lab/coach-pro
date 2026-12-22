@@ -242,7 +242,7 @@ export function talkCovered(c, by) {
   return talkIds(c.health).filter(id => !(by === "coach" && id === "grossesse" && care && care.priv));
 }
 /** Événement du fil : le coach note que l'élève en a parlé. @param {string} first @param {string} coach */
-export const talkNotedText = (first, coach) => `${coach === "ton coach" ? "Ton coach" : coach} a noté que ${first} en a parlé à un professionnel de santé : les séances reprennent.`;
+export const talkNotedText = (first, coach) => `${coach === "ton coach" ? "Ton coach" : coach} l'a noté : ${first} en a parlé à un professionnel de santé. Les séances reprennent.`;
 
 /**
  * Grossesse ou accouchement récent : le coach choisit lui-même les exercices, `{ clientId, on: boolean }`. L'app ne remplace

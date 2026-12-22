@@ -5,7 +5,8 @@ import { fmtSec, fmtDist, sessionMinutes } from "../../domain/program.js";
 import { isPerHand, getExercise, alternativesFor, isFeasible, EQUIPMENT, onKnees } from "../../domain/exercises.js";
 import { easierFor } from "../../domain/beginner.js";
 import { noHarder } from "../../domain/effort.js";
-import { pregnancyAvoids, PREGNANCY_RULE } from "../../domain/pregnancy.js";
+import { PREGNANCY_RULE } from "../../domain/pregnancy.js";
+import { SOFT } from "../../engine/swap.js";
 import { cap, num } from "../../lib/format.js";
 import { fmtDuration } from "../../lib/dates.js";
 import { isRecordSet, doneOf, blockLabel, canFinishSession, zonesTon, lightSpares, zoneLe, painListOf, EFFORT_WORDS, effortWord, replacementItem } from "../../engine/index.js";
@@ -686,7 +687,7 @@ export function blockDoneTitle(type, level, word) {
  * @param {Step} step @param {string} [level]
  */
 export function stepTitle(step, level) {
-  if (step.kind === "texte") return step.block.id.startsWith("express-") ? "Échauffement" : "Consigne";
+  if (step.kind === "texte") return step.block.id.startsWith("express-") ? "Échauffement" : step.block.id.startsWith("legere-") ? "Activité douce" : "Consigne";
   if (step.kind === "series") return step.items[0].name;
   const names = step.items.map(i => i.name);
   if (step.kind === "groupe" || step.kind === "mobilite") {
@@ -1001,8 +1002,9 @@ export function alertView({ kind, stopped, why }) {
  * Genou à ménager ou douloureux : ce qui se fait en appui sur les genoux (« Pompes sur les genoux », à quatre pattes)
  * ne vient jamais en premier ; il passe à part, en dernier (`kneeling`, avec `byCoach` s'il était prévu par le coach),
  * et la feuille dit comment protéger les genoux (NE-13).
- * Grossesse ou accouchement récent (ELV-06) : ni saut, ni plat ventre, ni effort soutenu parmi les idées ; les alternatives du
- * coach restent s'il choisit lui-même les exercices.
+ * Grossesse ou accouchement récent, séance douce (ELV-06) : rien parmi les idées de ce que la séance écarte elle-même (un sprint à
+ * la place de pas écartés, en attendant l'avis d'un médecin) ; pendant une grossesse, les alternatives du coach restent s'il choisit
+ * lui-même les exercices. Séance prudente : les idées de l'app ne sont jamais plus dures que l'exercice à remplacer.
  * @param {PlanItem} item @param {Client} me @param {TodayPlan} plan @param {string} why  'machine'|'materiel'|'dur'
  * @returns {{ coachAlts: Exercise[], others: Exercise[], easier: Exercise[], kneeling: { e: Exercise, byCoach: boolean }[],
  *   avoid: string[], kit: string[]|null, byKit: boolean }}
@@ -1012,16 +1014,19 @@ export function replaceChoices(item, me, plan, why) {
   const orig = item.sub ? item.sub.from : cur;
   const avoid = avoidZones(me, plan);
   const kit = Array.isArray(me.equipment) ? me.equipment.filter(q => typeof q === "string") : null;
-  const care = !!E.pregnancyCare(me), mild = (/** @type {Exercise} */ e) => !care || !pregnancyAvoids(e);
+  const guard = E.guardFor(me, plan), mild = (/** @type {Exercise} */ e) => !guard.ban || !guard.ban(e);
   const okBase = (/** @type {Exercise} */ e) => e.id !== cur && e.id !== orig && !e.zones.some(z => avoid.includes(z));
   // Une zone à épargner : jamais une idée plus dure, ni avec plus de chocs, que l'exercice à remplacer (VE-02).
-  const calm = (/** @type {Exercise} */ e) => !avoid.length || !getExercise(orig || cur) || noHarder(e.id, orig || cur);
+  const calm = (/** @type {Exercise} */ e, tight = avoid.length > 0) => !tight || !getExercise(orig || cur) || noHarder(e.id, orig || cur);
+  const prudent = avoid.length > 0 || (!!plan && plan.mode === "prudente");
   const fits = (/** @type {Exercise} */ e) => !kit || isFeasible(e.id, kit);
-  const planned = /** @type {Exercise[]} */ ((Array.isArray(item.alternatives) ? item.alternatives : []).map(getExercise).filter(e => e && okBase(e) && calm(e) && (mild(e) || E.leads(me))));
+  const planned = /** @type {Exercise[]} */ ((Array.isArray(item.alternatives) ? item.alternatives : []).map(getExercise).filter(e => e && okBase(e) && calm(e) && (mild(e) || guard.lead)));
   const coachAlts = planned.filter(fits);
-  // Avec un matériel, toute la liste du même mouvement ou de la même région : le filtre peut en écarter beaucoup.
-  const pool = alternativesFor(orig || cur, avoid, kit ? Infinity : 14).filter(e => okBase(e) && calm(e) && mild(e) && !planned.some(c => c.id === e.id));
+  // Avec un matériel, ou une séance qui écarte des exercices, toute la liste du même mouvement ou de la même région : le filtre peut en écarter beaucoup.
+  const pool = alternativesFor(orig || cur, avoid, kit || guard.ban ? Infinity : 14).filter(e => okBase(e) && calm(e, prudent) && mild(e) && !planned.some(c => c.id === e.id));
   let others = pool.filter(fits);
+  // Séance douce, rien autour de l'exercice prévu : les mobilités que la séance choisirait elle-même.
+  if (!others.length && plan && plan.mode === "legere") others = /** @type {Exercise[]} */ (SOFT.map(getExercise)).filter(e => okBase(e) && mild(e) && fits(e));
   // Pas le matériel : ce qui en demande le moins d'abord (le tapis et la chaise sont toujours là), dans l'ordre sinon.
   if (why === "materiel") others = others.map((e, i) => ({ e, i, g: gearNeeded(e) })).sort((a, b) => a.g - b.g || a.i - b.i).map(x => x.e);
   const byKit = !!kit && (planned.length > coachAlts.length || pool.slice(0, 8).some(e => !fits(e)));

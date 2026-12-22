@@ -153,7 +153,7 @@ export function AssistantView({ base, mode = "demo" }) {
       const a = f && typeof f.reply === "string" && f.reply.trim() ? f.reply : "Je ne peux pas te répondre pour le moment.";
       answer({ a, label: (f && f.label) || "réponse automatique", ai: false, toCoach: !!coach && !!f && f.toCoach === true }, "Réponse automatique");
     };
-    if (!online || !ctx) { fallback(); return; }
+    if (!online || !ctx || (f && f.care)) { fallback(); return; }
     const ac = new AbortController();
     setPending({ id, ac });
     const r = await callAI("question", { text: q, ctx }, { signal: ac.signal });

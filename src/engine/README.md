@@ -607,6 +607,10 @@ L'app ne donne pas d'avis médical : elle s'abstient, et renvoie vers la sage-fe
 - **Dite dans un échange privé** (`said.priv`) : la séance s'adapte, et rien ne l'apprend au coach (`careHushed`, `pregnancyHushed`) : ni carte,
   ni raison, ni bouton.
 - **« En douceur »** ne s'écrit qu'au-dessus d'une séance vraiment adoucie (`plan.mode === "legere"`).
+- **Ce que l'app ne choisit ni ne propose** (`guardOf`, swap.js ; `guardFor(client, plan)`) : la même règle pour les remplacements d'office,
+  « Remplacer », la réponse automatique de l'assistant (`ctx.ban`, jamais envoyé à l'IA) et « Changer l'exercice » chez le coach. Grossesse :
+  ce que ses séances écartent. Séance légère, quelle qu'en soit la raison : ni saut, ni poids, ni effort (`isCalm`) ; un poids écrit dans
+  l'échauffement laisse aussi sa place. Séance prudente : une idée de l'app n'est jamais plus dure que l'exercice à remplacer.
 
 ### Après une douleur forte (engine/exam.js, ELV-08)
 « Aucune douleur » le lendemain d'un « ça a craqué » ne dit pas que tout est réglé. Dans l'ordre :

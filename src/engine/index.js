@@ -17,7 +17,7 @@ export { isWarmBlock, warmItemIds, warmWord, setCounts, logSetCounts, planCounts
 export { blockLabel, describeBlock } from "../domain/program.js";
 // La dose d'un remplaçant (même temps d'effort, jamais plus que son bloc), et la durée d'une séance construite (ELV-01).
 export { doseFor, dosePatch, repairDoses, builtMinutes } from "./dose.js";
-export { usualPlan, usualMinutes, programMinutes, careSwaps, careSessions, leads } from "./care-plan.js";
+export { usualPlan, usualMinutes, programMinutes, careSwaps, careSessions, leads, guardFor } from "./care-plan.js";
 export { nextTarget, itemHistory, incrementFor, recordable, isRecordSet, mainItemsOf, coachSetting, nextTargets, showLoads, settleLoads, studentChanges } from "./progression.js";
 // Charges en « % du max » : le max de l'élève (noté par le coach ou estimé) et les kilos du plan.
 export { percentMaxes, percentKg } from "./progression.js";

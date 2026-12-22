@@ -191,7 +191,7 @@ test("le coach le sait comme le reste du questionnaire : carte, état, séance d
   assert.match(E.modeSaid(w, C(w), plan(w)), /avis d'un professionnel de santé attendu/);
   const noted = talked(seen, "coach");
   assert.equal(plan(noted).mode, "prudente");
-  assert.ok(noted.messages.some(m => m.clientId === "nina" && /Léa a noté que Nina en a parlé à un professionnel de santé/.test(m.text || "")));
+  assert.ok(noted.messages.some(m => m.clientId === "nina" && /^Léa l'a noté : Nina en a parlé à un professionnel de santé\. Les séances reprennent\.$/.test(m.text || "")));
   assert.equal(E.queue(noted, T0 + 10 * DAY).some(c => c.clientId === "nina" && /professionnel de santé/.test(c.title)), false);
 });
 

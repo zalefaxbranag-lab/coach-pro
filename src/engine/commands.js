@@ -8,7 +8,7 @@
 import { getExercise, EQUIPMENT } from "../domain/exercises.js";
 import { isZone, isCareZone } from "../domain/zones.js";
 import { HEALTH_IDS, isFlagged, clearanceIds, talkIds, talkPending } from "../domain/health.js";
-import { pregnancyAvoids, pregnancyLast, PREGNANCY_RULE } from "../domain/pregnancy.js";
+import { PREGNANCY_RULE } from "../domain/pregnancy.js";
 import { parseMeal } from "../domain/nutrition.js";
 import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopyDetail, GOALS as GOAL_LIST } from "../domain/program.js";
 import { getTemplate } from "../domain/templates.js";
@@ -16,6 +16,7 @@ import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach
 import { clean, cleanText, plural } from "../lib/format.js";
 import { fmtDM, fmtLong } from "../lib/dates.js";
 import { hash } from "../lib/rng.js";
+import { guardOf } from "./swap.js";
 import { sharedPlan, painAlternative, zonesOf, LIGHT_RULE, CALM_RULE, isDeloadWeek, activityEnd, activeMinutes, careZonesOf, HEALTH_RULE, equipmentOf, warmItemIds, logSetCounts, setsWords, warmWord } from "./session.js";
 import { bestsBeforeSet, beatsRecord, mainItemsOf, addBestLog, settleLoads, studentChanges } from "./progression.js";
 import { nutritionFor, nutritionModeOf, isNutritionMode, mealEmpty } from "./nutrition.js";
@@ -737,7 +738,7 @@ function spareOpen(w, was, c, open, hit, all, now, itemAt) {
     if (pi.done >= pi.sets.length && pi.sets.length > 0) continue; // déjà terminé
     // Jamais un remplaçant qui sollicite une zone à ménager du profil santé ou une autre douleur du jour ; sans matériel
     // d'abord pour un débutant dont le matériel n'est pas connu (EN-11).
-    const alt = painAlternative(it, avoid, taken, { kit, bare: c.level === "essentiel" && !kit, gentle: mobility.has(it.id), sore, ...(pregnancyCare(c) ? { ban: pregnancyAvoids, last: pregnancyLast } : {}) });
+    const alt = painAlternative(it, avoid, taken, { kit, bare: c.level === "essentiel" && !kit, gentle: mobility.has(it.id), sore, ...guardOf({ pregnant: !!pregnancyCare(c), mode: open.log.mode }) });
     if (alt) taken.add(alt.ex.id);
     const fromName = cur && cur.to ? (getExercise(cur.to) || { name: it.name }).name : it.name;
     const why = alt

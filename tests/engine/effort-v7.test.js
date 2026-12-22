@@ -121,14 +121,16 @@ function cases() {
 }
 
 test("ELV-01, balayage : programmes × matériel × zones × niveaux × douleurs, aucune séance infaisable ni plus longue qu'annoncé", () => {
-  const all = cases(), step = 15485863; // premier : chaque cas une fois, dans un ordre mêlé, aussi loin que le temps le permet
+  // `step`, premier : chaque cas une fois, dans un ordre mêlé. `least` cas toujours vus, même sur une machine chargée, puis
+  // aussi loin que cinq secondes le permettent.
+  const all = cases(), step = 15485863, least = 1500;
   /** @type {Map<string, { w: World, id: string }>} */
   const worlds = new Map();
   /** @type {Set<string>} */
   const bad = new Set(), seenT = new Set();
   let seen = 0, swaps = 0;
   const end = performance.now() + 5000;
-  for (let k = 0; k < all.length && performance.now() < end; k++) {
+  for (let k = 0; k < all.length && (k < least || performance.now() < end); k++) {
     const c = all[(k * step) % all.length], solo = c.how === "solo" || c.how === "forme";
     const key = [c.t.id, c.place, c.level, c.zone, solo].join("|");
     let x = worlds.get(key);
@@ -149,7 +151,7 @@ test("ELV-01, balayage : programmes × matériel × zones × niveaux × douleurs
   }
   assert.deepEqual([...bad].slice(0, 8), [], `${bad.size} défauts sur ${seen} séances`);
   assert.equal(seenT.size, TEMPLATES.length, "chaque programme de la bibliothèque");
-  assert.ok(seen >= Math.min(all.length, 1200), `${seen} séances vues sur ${all.length}`);
+  assert.ok(seen >= least, `${seen} séances vues sur ${all.length}`);
   assert.ok(swaps > seen, `${swaps} remplacements vus`); // le balayage remplace vraiment quelque chose
 });
 

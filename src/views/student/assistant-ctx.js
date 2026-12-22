@@ -10,7 +10,8 @@ import { setAssistant } from "../../lib/store.js";
 import { addDays, diffDays, weekday, dayName } from "../../lib/dates.js";
 import { num } from "../../lib/format.js";
 import { coachUnreached } from "./coach-reach.js";
-import { avoidZones } from "./session-plan.js";
+import { avoidZones, lightWords } from "./session-plan.js";
+import { EXERCISES } from "../../domain/exercises.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {{ firstName:string, coachFirstName:string, level:'essentiel'|'complet'|'expert', goal:string, planToday:string, recent:string[] }} QuestionCtx */
@@ -36,7 +37,8 @@ export function recentDay(key, today) {
  * @param {any} plan  TodayPlan du moteur
  */
 export function planSentence(plan) {
-  if (!plan || plan.kind === "repos" || !Array.isArray(plan.items) || !plan.items.length) return "Repos";
+  const light = plan && plan.mode === "legere" && plan.kind !== "repos" ? `séance légère, ${low(lightWords(plan))}, sans charge` : "";
+  if (!plan || plan.kind === "repos" || !Array.isArray(plan.items) || (!plan.items.length && !light)) return "Repos";
   const name = String(plan.name || "Séance du jour");
   if (plan.kind === "faite") return `${name} : séance déjà faite aujourd'hui`;
   const parts = [];
@@ -53,10 +55,10 @@ export function planSentence(plan) {
     parts.push(`${low(String(it.name || ""))}${vol ? ` ${vol}` : ""}${kg}`.trim());
   }
   // Version courte du jour (CB-13, EQ-07) : l'assistant sait pourquoi la séance dure 20 min.
-  const tag = plan.discovery ? " (version découverte de 20 min : sa toute première séance ; la séance entière viendra la fois suivante)"
+  const tag = light ? ` (${light})` : plan.discovery ? " (version découverte de 20 min : sa toute première séance ; la séance entière viendra la fois suivante)"
     : plan.express ? " (version express de 20 min : reprise en douceur après une pause)"
     : plan.reprise ? ` (séance de reprise après ${E.breakSaid(plan.reprise)} : une série de moins et des objectifs plus légers cette semaine)` : "";
-  const s = `${name}${tag} : ${parts.filter(Boolean).join(", ")}`;
+  const s = `${name}${tag}${parts.length ? ` : ${parts.filter(Boolean).join(", ")}` : ""}`;
   return s.length > 580 ? `${s.slice(0, 577)}…` : s;
 }
 
@@ -101,7 +103,7 @@ export function questionCtx(w, clientId, now) {
 /**
  * @typedef {{ name: string, exerciseId?: string, restSec?: number, alternatives?: string[] }} LocalPlanItem
  * @typedef {QuestionCtx & { plan: { kind: string, name: string, items: LocalPlanItem[] }|null,
- *   missed: 'decaler'|'sauter'|'rattraper_weekend', schedule?: 'fixe'|'souple', equipment?: string[], avoid?: string[],
+ *   missed: 'decaler'|'sauter'|'rattraper_weekend', schedule?: 'fixe'|'souple', equipment?: string[], avoid?: string[], ban?: string[],
  *   coachUnreached?: boolean }} LocalCtx
  */
 
@@ -140,6 +142,9 @@ export function localCtx(w, clientId, now) {
   // Zones à épargner aujourd'hui : aucun remplacement proposé n'en sollicite une (VE-03).
   const avoid = plan ? avoidZones(c, plan) : [];
   if (avoid.length) ctx.avoid = avoid;
+  // Grossesse, séance douce (ELV-06) : ce que « Remplacer » n'y propose pas non plus.
+  const { ban, lead } = E.guardFor(c, plan), kept = new Set(lead ? items.flatMap(x => x.alternatives || []) : []);
+  if (ban) ctx.ban = EXERCISES.filter(e => ban(e) && !kept.has(e.id)).map(e => e.id);
   // Téléphone d'un élève invité (EQ-15) : la réponse automatique ne dit jamais que le coach est au courant.
   if (coachUnreached(w)) ctx.coachUnreached = true;
   return ctx;

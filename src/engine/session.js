@@ -7,15 +7,15 @@
 import { getExercise, isFeasible, isDemanding, EQUIPMENT } from "../domain/exercises.js";
 import { sessionMinutes } from "../domain/program.js";
 import { CLEARANCE_WAIT, jointWhere, jointWhy, JOINT_RULE, talkPending, talkWait } from "../domain/health.js";
-import { pregnancyAvoids, pregnancyLast, pregnancyWhy, pregnancySwap, pregnancyGone, PREGNANCY_RULE, PREGNANCY_PACE } from "../domain/pregnancy.js";
+import { pregnancyAvoids, pregnancyWhy, pregnancySwap, pregnancyGone, PREGNANCY_RULE, PREGNANCY_PACE } from "../domain/pregnancy.js";
 import { clearanceWait } from "./alerts.js";
 import { pregnancyCare } from "./care.js";
 import { isCareZone, zoneLabel } from "../domain/zones.js";
 import { agenda } from "./agenda.js";
-import { readinessMode, painListOf, painSaid, strongPending, zoneAu, zoneLe, zonesTon, longPain, prudentText, mildOf, lightParts, lightSpares, lightText } from "./readiness.js";
+import { readinessMode, painListOf, painSaid, strongPending, zoneAu, zoneLe, zonesTon, longPain, prudentText, mildOf, lightParts, lightMinutes, lightSpares, lightText } from "./readiness.js";
 import { isSignal } from "./hurt.js";
 import { examsOf, strongPains } from "./exam.js";
-import { equipmentAlternative, zoneSafeAlternative, painAlternative, missingGear } from "./swap.js";
+import { equipmentAlternative, zoneSafeAlternative, painAlternative, missingGear, guardOf, isLoaded, notCalm } from "./swap.js";
 import { itemHistory, nextTarget, historyHold, afterStrong, targetHelp } from "./progression.js";
 import { doseFor, shortItem, calmBlock, builtMinutes } from "./dose.js";
 import { repriseOf, repriseWhy } from "./reprise.js";
@@ -272,8 +272,8 @@ export function equipmentOf(client) {
 }
 /** Règle affichée au coach pour un mouvement changé dans une séance légère, à cause d'une gêne sous son seuil (VE-05). */
 export const LIGHT_RULE = "Séance légère : aucun exercice ne sollicite une zone douloureuse, même un peu.";
-/** Règle affichée au coach pour un exercice exigeant sorti d'une séance douce (des montées de genoux à l'échauffement). */
-export const CALM_RULE = "Séance douce : marche et mobilité, sans saut ni exercice exigeant.";
+/** Règle affichée au coach pour un exercice sorti d'une séance douce (des montées de genoux, un poids à l'échauffement). */
+export const CALM_RULE = "Séance douce : marche et mobilité, sans charge, sans saut ni exercice exigeant.";
 /** Règle affichée au coach pour un exercice adapté au matériel de l'élève. */
 export const EQUIP_RULE = "Matériel noté par l'élève : variante faisable avec ce qu'il y a sous la main.";
 // Le choix d'un remplaçant, une seule règle (swap.js) : jamais une zone à épargner, jamais plus dur, avec le matériel noté.
@@ -589,8 +589,6 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   // sans hausse automatique, et ce que l'app choisit encore (matériel, douleur) reste doux.
   const preg = pregnancyCare(client), lead = !!preg && !opts.solo && !!(client.health && client.health.coachPlan);
   const pregnant = !!preg && !lead;
-  /** @type {import("./swap.js").SwapGuard} */
-  const guard = preg ? { ban: pregnancyAvoids, last: pregnancyLast, lead } : {};
   // « Je ne sais pas où » (os ou articulation, sans zone choisie, NC-02) : séance prudente, sans exercice exigeant ;
   // une séance légère choisie reste possible, jamais la séance normale.
   const jointNsp = jointWhere(client && client.health) === "nsp";
@@ -618,6 +616,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   }
   if (!log && jointNsp && mode === "normale") { mode = "prudente"; modeWhy = jointWhy(); byPain = false; } // même choisie
   if (!log && pregnant && mode === "normale") { mode = "prudente"; modeWhy = pregnancyWhy(preg); byPain = false; }
+  const guard = guardOf({ pregnant: !!preg, mode, lead }); // ce qu'aucun remplacement ne choisit aujourd'hui
   // Reprise après une coupure (deux semaines ou plus sans séance d'entraînement) : la première semaine est prudente, une
   // série de moins et des objectifs plus légers (engine/reprise.js). Une séance commencée garde la sienne.
   const reprise = log ? log.reprise || null : session && R.reprise !== "meme" ? repriseOf(D, today) : null;
@@ -752,10 +751,10 @@ function buildPlan(client, program, days, R, now, opts, carried) {
           const alt = preChosen(it.id) || zoneSafeAlternative(it, avoid, kit, taken, { bare, gentle: b.type === "mobilite", sore, ...guard });
           if (!alt) { removed.push({ itemId: it.id, name, why: pregnancyGone(name, exId), rule: PREGNANCY_RULE }); continue; }
           sub = { from: exId, fromName: name, to: alt.ex.id, toName: alt.ex.name, why: pregnancySwap(name, alt.ex.name, exId, alt.soft ? " (mobilité douce)" : alt.byCoach && coach ? `, l'alternative prévue par ${coach}` : ""), rule: PREGNANCY_RULE };
-        } else if (mode === "legere" && !log && exId && getExercise(exId) && isDemanding(/** @type {Exercise} */ (getExercise(exId)))) {
-          // Séance douce : seule la mobilité du programme y reste, et des montées de genoux n'en sont pas.
+        } else if (mode === "legere" && !log && notCalm(exId)) {
+          // Séance douce : seule la mobilité du programme y reste, et des montées de genoux ou un poids n'en sont pas.
           const alt = zoneSafeAlternative(it, avoid, kit, taken, { bare, gentle: true, sore, ...guard });
-          if (!alt) { removed.push({ itemId: it.id, name, why: `Retiré : ${name} est exigeant, et cette séance reste douce.`, rule: CALM_RULE }); continue; }
+          if (!alt) { removed.push({ itemId: it.id, name, why: `Retiré : ${name} ${isLoaded(exId) ? "se fait avec un poids, et cette séance reste sans charge" : "est exigeant, et cette séance reste douce"}.`, rule: CALM_RULE }); continue; }
           sub = { from: exId, fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `Séance douce : ${name} → ${alt.ex.name}.`, rule: CALM_RULE };
         } else if (jointNsp && !log && exId && isDemanding(/** @type {Exercise} */ (getExercise(exId) || { id: exId }))) {
           // « Je ne sais pas où » : un exercice exigeant (sauts, tractions…) laisse sa place à une variante simple.
@@ -852,7 +851,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
       if (pb.items.length || (b.type === "texte" && b.text)) blocks.push(pb);
     }
     if (short && !warm) blocks.unshift({ id: `express-${today}`, type: "texte", text: expressWarmup(avoid), items: [] });
-    if (mode === "legere") blocks.push({ id: `legere-${today}`, type: "texte", text: lightText(lightParts(avoid), avoid), items: [] });
+    if (mode === "legere") blocks.push({ id: `legere-${today}`, type: "texte", text: lightText(lightParts(avoid), avoid, !blocks.some(b => b.type === "mobilite" && b.items.length)), items: [] });
   }
   const items = blocks.flatMap(b => b.items);
   // Séries de travail : sans l'échauffement ni la mobilité (`planCounts`), ici comme partout.
@@ -871,7 +870,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const asWritten = mode === "normale" && !deload && !removed.length && !substitutions.length;
   const built = () => builtMinutes(/** @type {Session} */ (session), builtBlocks(blocks, followed));
   if (session && short) { const m = built(); minutes = m <= SHORT_MIN / 2 ? m : SHORT_MIN; } // presque plus rien à faire : dix minutes, pas vingt
-  else if (session) minutes = mode === "legere" ? 30 : asWritten ? Math.max(5, Math.round(minutesOf(session) / 5) * 5) : built();
+  else if (session) minutes = mode === "legere" ? lightMinutes(lightParts(avoid)) : asWritten ? Math.max(5, Math.round(minutesOf(session) / 5) * 5) : built();
   let kind = ag.today.kind, why = ag.today.why;
   // Version découverte (CB-13) : la toute première séance d'un élève Essentiel ; sinon l'express d'après une pause.
   const discovery = short && !!ag.today.discovery;

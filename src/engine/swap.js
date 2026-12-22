@@ -9,13 +9,15 @@
  *   (`isDemanding`) même à la place d'un exercice exigeant ;
  * - se fait avec le matériel noté par l'élève (`kit`), quand il est connu ;
  * - n'est pas déjà dans la séance (`taken`) ;
- * - n'est pas de ceux que la santé de l'élève écarte (`ban` : une grossesse, domain/pregnancy.js), quelle que soit la raison du
- *   remplacement : un rowing sans élastique ne devient pas un Superman à plat ventre.
+ * - n'est pas de ceux que la santé de l'élève ou une séance douce écartent (`ban`, `guardOf`), quelle que soit la raison du
+ *   remplacement : un rowing sans élastique ne devient pas un Superman à plat ventre pendant une grossesse, ni un oiseau aux
+ *   haltères dans une séance « sans charge ».
  * À choix égal, il laisse aussi tranquille une gêne sous le seuil (`sore`). Rien ne convient : null, l'exercice est retiré
  * et la séance dit pourquoi.
  */
 import { getExercise, alternativesFor, isFeasible, bodyweightVariant, isDemanding, isEasy, onKnees, KNEELING } from "../domain/exercises.js";
-import { noHarder, impactOf } from "../domain/effort.js";
+import { noHarder, impactOf, effortOf } from "../domain/effort.js";
+import { pregnancyAvoids, pregnancyLast } from "../domain/pregnancy.js";
 
 /** @typedef {import("../domain/exercises.js").Exercise} Exercise */
 /** @typedef {import("../lib/types.js").Item} Item */
@@ -28,6 +30,29 @@ import { noHarder, impactOf } from "../domain/effort.js";
  * @typedef {{ avoid?:string[], sore?:string[], kit?:string[]|null, taken?:Set<string>, bare?:boolean, gentle?:boolean } & SwapGuard} SwapOpts
  * @typedef {{ ban?:(e:Exercise) => boolean, last?:(e:Exercise) => boolean, lead?:boolean }} SwapGuard
  */
+
+/** Mobilité, ou mouvement simple sans matériel. @param {Exercise} e */
+const simple = e => e.region === "mobilite" || (isEasy(e.id) && isFeasible(e.id, []) && !isDemanding(e));
+/**
+ * Ce qui a sa place dans une séance douce (« marche et mobilité, sans charge ») : la mobilité, la marche, un mouvement facile sans
+ * matériel. Ni saut, ni poids, ni effort. @param {Exercise} e
+ */
+export const isCalm = e => simple(e) && effortOf(e.id) <= 2;
+/** Un poids à soulever ? @param {string|null|undefined} id */
+export const isLoaded = id => { const e = getExercise(id); return !!e && e.load === "charge"; };
+/** Écrit dans la mobilité du programme, mais pas à sa place dans une séance douce : un exercice exigeant, un saut, un poids. @param {string|null|undefined} id */
+export const notCalm = id => { const e = getExercise(id); return !!e && (isDemanding(e) || isLoaded(e.id)); };
+/**
+ * Ce que l'app ne choisit pas, ni ne propose, à cet élève aujourd'hui (ELV-06) : la même règle pour un remplacement d'office,
+ * « Remplacer », l'assistant et « Changer l'exercice » chez le coach. Grossesse ou accouchement récent : ce que ses séances écartent.
+ * Séance douce : ce qui n'est pas doux (`isCalm`), même si le coach choisit les exercices (`lead`).
+ * @param {{ pregnant?: boolean, mode?: string|null, lead?: boolean }} o @returns {SwapGuard} vide : rien de particulier
+ */
+export function guardOf({ pregnant = false, mode = "", lead = false }) {
+  const soft = mode === "legere";
+  if (!pregnant && !soft) return {};
+  return { ban: e => (pregnant && pregnancyAvoids(e)) || (soft && !isCalm(e)), last: pregnant ? pregnancyLast : undefined, lead: lead && !soft };
+}
 
 /** Mobilité douce, dernier recours : un mouvement simple, sans matériel, dans cet ordre. */
 export const SOFT = Object.freeze(["chat-vache", "rotation-thoracique", "cercles-epaules", "mobilite-chevilles", "etirement-nuque", "respiration"]);
@@ -132,7 +157,7 @@ function search(item, why, o) {
   const soft = () => { const s = firstOf([() => lib(SOFT.map(getExercise))], sore); return s ? { ...s, soft: true } : null; };
   const wide = () => (from ? lib(around(from.id, avoid)) : []);
   if (o.gentle) {
-    const easy = (/** @type {Swap} */ x) => x.ex.region === "mobilite" || (isEasy(x.ex.id) && plain(x.ex) && !isDemanding(x.ex));
+    const easy = (/** @type {Swap} */ x) => simple(x.ex);
     return firstOf([() => coach.filter(easy), () => wide().filter(easy)], sore) || soft();
   }
   if (why === "materiel") {
@@ -141,7 +166,7 @@ function search(item, why, o) {
       () => lib(alternativesFor(from.id, avoid, 80).filter(e => e.pattern === from.pattern || from.alternatives.includes(e.id))),
       () => lib((NEAR[from.pattern] || []).map(getExercise)),
     ], sore);
-    // Rien, à cause d'une zone à épargner (ou d'une grossesse) : une mobilité douce plutôt que rien (le vélo de fin, un pied douloureux).
+    // Rien, à cause d'une zone à épargner, d'une grossesse ou d'une séance douce : une mobilité plutôt que rien (le vélo de fin, un pied douloureux).
     return pick || ((avoid.length || o.ban) && swapFor(item, "materiel", { ...o, avoid: [], sore: [], ban: undefined }) ? soft() : null);
   }
   if (o.bare && !kit) {

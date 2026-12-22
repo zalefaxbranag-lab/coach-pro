@@ -8,6 +8,7 @@
  */
 import { clientOf, dayKeyOf, isKey, isNum, programFor, rulesOf, tzOf } from "./util.js";
 import { sharedPlan } from "./session.js";
+import { guardOf } from "./swap.js";
 import { careHushed, pregnancyCare } from "./care.js";
 import { CLEARANCE_IDS, TALK_IDS, talkPending } from "../domain/health.js";
 import { PREGNANCY_RULE, PREGNANCY_WITHOUT } from "../domain/pregnancy.js";
@@ -48,6 +49,12 @@ export const programMinutes = (world, clientId, program, now) => (program.sessio
 
 /** Le coach choisit lui-même les exercices de cet élève (`leadPlan`). @param {Client|null|undefined} c */
 export const leads = c => !!pregnancyCare(c) && isNum(c && c.health && c.health.coachPlan);
+
+/**
+ * Ce que l'app ne propose pas d'elle-même à cet élève aujourd'hui, dans « Remplacer », l'assistant et « Changer l'exercice » du coach :
+ * la règle de sa séance (`guardOf`). @param {Client|null|undefined} c @param {{ mode?: string }|null|undefined} plan
+ */
+export const guardFor = (c, plan) => guardOf({ pregnant: !!pregnancyCare(c), mode: plan && plan.mode, lead: leads(c) });
 
 /**
  * Ce que l'app remplace d'office dans ce programme pour une grossesse ou un accouchement récent, exercice par exercice : une fois que

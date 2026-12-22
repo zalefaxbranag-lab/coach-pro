@@ -5520,6 +5520,15 @@ const flatOf = async loc => (await textOf(loc)).replace(/\s+/g, " ").trim();
 
 J("E59", "élève", "Novice qui ne sait pas pour son genou : séance découverte ménagée avec des exercices simples, « Remettre » un changement, « J'ai mal » 5/10 → séance prudente puis arrêtée, peur ≠ urgence (EN-03, EN-07, EN-09)", { key: true, se: true }, async t => {
   const { s } = await emmaJoins(t, { answers: ["Non", "Non", "Non", "Je ne sais pas", "Non", "Non", "Je ne sais pas"], zones: ["Genou"] });
+  await s.step("« Une autre raison ? Je ne sais pas » : séances douces, dites comme telles, jusqu'à « J'en ai parlé » (ELV-06)", async () => {
+    await s.see(/À voir avec un professionnel de santé/);
+    await s.see(/tes séances restent douces/);
+    const all = await s.text();
+    ok(!/version découverte/i.test(all), "une version découverte annoncée alors que la séance reste douce");
+    await s.tap(/^J'en ai parlé$/);
+    await s.tap(/^Oui, j'en ai parlé$/);
+    await s.toast(/C'est noté/);
+  });
   await s.step("Aujourd'hui : première séance en version découverte, 20 min, 3 exercices", async () => {
     await s.see(/première séance · version découverte/i);
     await s.see(/20 min · 3 exercices \+ échauffement/);

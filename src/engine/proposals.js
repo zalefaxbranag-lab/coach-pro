@@ -18,7 +18,7 @@
  * Jamais de baisse quand manger moins n'a pas de sens (care.js). Seuils du poids : weight.js.
  * Pur.
  */
-import { isNum, roundTo, dn, kn, gap, isKey, normRules, clientOf, daysOf, programFor, rulesOf, todayOf, sessionItems } from "./util.js";
+import { isNum, roundTo, dn, kn, gap, isKey, normRules, clientOf, daysOf, programFor, rulesOf, todayOf, sessionItems, logsOf } from "./util.js";
 import { num, fmtKg } from "./util.js";
 import { joinFr } from "../lib/format.js";
 import { low } from "./words.js";
@@ -29,6 +29,7 @@ import { coachDays, coachSees, whyShared } from "./shared.js";
 import { careOf, careForCoach, pregnancyCare } from "./care.js";
 import { weightTrend, rapidLoss, lastWeighIn, STABLE, STABLE_KEEP } from "./weight.js";
 import { mealNums } from "../domain/plausible.js";
+import { talkPending } from "../domain/health.js";
 import { painListOf, longPain } from "./readiness.js";
 import { isSignal } from "./hurt.js";
 import { clearanceWait } from "./alerts.js";
@@ -248,9 +249,17 @@ function hurts(days, from, today, R) {
   return !!longPain(days, today);
 }
 
+/** Séances douces en ce moment, ou depuis `from` (marche et mobilité) : « facile » ne dit alors rien d'une série de plus (ELV-06).
+ * @param {Client} c @param {Record<string, Day>} days @param {string} from @param {string} to */
+function gentle(c, days, from, to) {
+  if (clearanceWait(c, days) || pregnancyCare(c) || talkPending(c.health).length) return true;
+  for (let d = dn(from); d <= dn(to); d++) if (logsOf(days[kn(d)]).some(l => l.mode === "legere")) return true;
+  return false;
+}
+
 /**
  * Proposition « +1 série » (Complet et Expert) : trois semaines complètes, séances jugées faciles, bonne forme, et rien
- * qui dise le contraire (douleur, feu vert attendu, grossesse, reprise après une coupure).
+ * qui dise le contraire (douleur, feu vert attendu, grossesse, séances douces, reprise après une coupure).
  * @param {Client} client @param {Program|null} program @param {Record<string, Day>} days @param {Metrics} m chiffres de la semaine
  * @param {{ week:string, to:string, today:string, rules:CoachRules, decisions:Decision[] }} o @returns {Proposal|null}
  */
@@ -259,7 +268,7 @@ export function volumeProposal(client, program, days, m, o) {
   if ((lvl !== "complet" && lvl !== "expert") || !program || m.planned < 2 || m.adherence < 1) return null;
   if (!isNum(m.rpeAvg) || m.rpeAvg > 7 || !isNum(m.readinessAvg) || m.readinessAvg < 2.3) return null;
   if (o.decisions.some(d => d.kind === "volume" && d.status !== "proposee" && gap(kn(Math.floor(d.at / 86400000)), to) < 28)) return null;
-  if (hurts(days, kn(dn(week) - 14), to, o.rules) || clearanceWait(client, days) || pregnancyCare(client) || repriseOf(days, to)) return null;
+  if (hurts(days, kn(dn(week) - 14), to, o.rules) || gentle(client, days, kn(dn(week) - 14), to) || repriseOf(days, to)) return null;
   for (const back of [7, 14]) {
     const p = metrics(client, days, kn(dn(week) - back), kn(dn(week) - back + 6), { program, today, viewer: "coach" });
     if (p.planned < 2 || p.adherence < 1) return null;
@@ -285,7 +294,7 @@ function volumeTrue(w, c, d, today) {
   const sets = new Map(arr(p.sessions).flatMap(s => sessionItems(s).map(it => /** @type {[string, number|undefined]} */ ([it.id, it.sets]))));
   if (!data.items.every((/** @type {any} */ i) => i && sets.get(i.itemId) === i.from)) return false;
   const from = isKey(data.week) ? data.week : kn(Math.floor(d.at / 86400000) - 6);
-  if (hurts(days, from, today, R) || clearanceWait(c, days) || pregnancyCare(c) || rested(c, p, days, today)) return false;
+  if (hurts(days, from, today, R) || gentle(c, days, from, today) || rested(c, p, days, today)) return false;
   const yesterday = kn(dn(today) - 1);
   if (from > yesterday) return true;
   if (plannedIn(c, p, days, from, yesterday, today).missed.length) return false;

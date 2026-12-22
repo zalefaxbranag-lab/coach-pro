@@ -92,7 +92,7 @@ function sessionSays(world, c, now) {
   const plan = todayFor(world, c.id, now);
   if (!plan || !plan.sessionId || plan.kind !== "seance" || plan.optional) return "";
   if (plan.mode === "prudente") return "Sa séance du jour passe en mode prudent.";
-  if (plan.mode === "legere") return "Sa séance du jour est légère : marche et mobilité.";
+  if (plan.mode === "legere") return `Sa séance du jour est légère : ${(plan.light || "marche, mobilité").replace(", ", " et ")}.`;
   return plan.mode === "repos" ? "Pas de séance aujourd'hui : repos." : "Sa séance du jour reste normale.";
 }
 
