@@ -9,7 +9,7 @@
 import { eur, plural, joinFr } from "../lib/format.js";
 import { todayOf, isKey, dayWord } from "./util.js";
 import { shownName } from "./names.js";
-import { alertTitle, stillTitle } from "./alerts.js";
+import { alertTitle } from "./alerts.js";
 import { alertsToSee } from "./subjects.js";
 import { cents, paymentsOf, payFor, aheadSessions, keptDays, withRests, onDueDay } from "./payments.js";
 import { forfaitUsage, forfaitUnit } from "./forfait.js";
@@ -80,7 +80,6 @@ export function prepaidText(p) {
 export function careFirst(world, c, now) {
   const x = alertsToSee(world, c, now).find(a => !a.seen);
   if (!x) return "";
-  const first = shownName(world, c) || "Ton élève", today = todayOf(c, now);
-  const what = x.still ? stillTitle(x.alert.kind, first, x.date, today) : `${alertTitle(x.alert.kind, first)}${x.date === today ? "" : ` ${dayWord(x.date, today)}`}`;
-  return `${what} : prends d'abord des nouvelles.`;
+  const today = todayOf(c, now);
+  return `${alertTitle(x.alert.kind, shownName(world, c) || "Ton élève")}${x.date === today ? "" : ` ${dayWord(x.date, today)}`} : prends d'abord des nouvelles.`;
 }

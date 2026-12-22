@@ -223,8 +223,11 @@ export function releaseAbsence(w, clientId, date) {
 
 /* ================= Séances (C04) ================= */
 
-/** Paiements d'une séance notée (le sien, et son reste). @param {Client} c @param {string} logId */
-const paymentsOfLog = (c, logId) => paymentsOf(c).filter(p => p.logId === logId || p.id === `pay_${logId}`);
+/**
+ * Paiements d'une séance notée (le sien, et son reste). Un paiement d'avant `kind` ne dit sa séance que par son identifiant ; un
+ * autre, qui a pu en régler une autre depuis, jamais. @param {Client} c @param {string} logId
+ */
+const paymentsOfLog = (c, logId) => paymentsOf(c).filter(p => p.logId === logId || (!p.kind && p.id === `pay_${logId}`));
 /** Séance d'un journal et son jour, ou null. @param {World} w @param {string} clientId @param {string} logId @returns {{ date: string, log: SessionLog }|null} */
 function logOf(w, clientId, logId) {
   for (const e of logDays(daysOf(w, clientId))) for (const log of logsOf(e.day)) if (log.id === logId) return { date: e.key, log };

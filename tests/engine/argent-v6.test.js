@@ -289,6 +289,19 @@ test("RC-03, RC-10 : séance payée, notée au mauvais jour : retirée puis not�
   await undone(off, x => log(x, WED));
 });
 
+test("RC-10 : une séance remise à son vrai jour (même journal, autre date) emmène son paiement ; la suivante se paie", () => {
+  const LOG = `s_${DAY}`, TUE = "2026-12-22", paid = (/** @type {number} */ n) => take(log(tom(UNIT), DAY), { key: `pay_${LOG}`, amount: n });
+  /** Ce que fait un changement de jour : la séance est rendue, puis comptée de nouveau, avec le même identifiant. @param {World} w */
+  const move = w => {
+    const free = E.releaseSession(w, "tom", LOG), days = E.daysOf(free, "tom"), one = /** @type {any} */ (days[DAY].sessions).find((/** @type {any} */ l) => l.id === LOG);
+    return E.countSession({ ...free, days: { ...free.days, tom: { ...days, [DAY]: { ...days[DAY], sessions: [] }, [TUE]: { ...(days[TUE] || {}), sessions: [one] } } } }, "tom", TUE, LOG, T(TUE, 20), { force: true });
+  };
+  assert.deepEqual([pays(move(paid(55))), E.keptDays(cl(move(paid(55)))).length, bill(move(paid(55))).payments[0].paidOn], [[`${TUE} 55 paye Séance du 22 déc.`], 0, DAY]);
+  assert.deepEqual(pays(move(paid(30))), [`${TUE} 30 paye Séance du 22 déc.`, `${TUE} 25 en_attente Séance du 22 déc. (reste)`]);
+  assert.deepEqual(pays(move(log(tom(UNIT), DAY))), [`${TUE} 55 en_attente Séance du 22 déc.`]);
+  assert.equal(due(log(move(paid(55)), "2026-12-23"), "2026-12-23"), 55);
+});
+
 test("RC-10 : absence déjà payée, remise puis « Vu » : l'argent règle l'absence, pas la séance suivante", () => {
   const FRI = "2026-12-18", ABS = `c-act-abs-tom-${FRI}`, t = T("2026-12-19", 10);
   let w = E.resolveCard(tom(UNIT), ABS, "decompter", t);
@@ -426,6 +439,7 @@ test("RC-07 : malaise pas encore vu : ni la file, ni Activité, ni WhatsApp n'en
   assert.equal(E.careFirst(ill, cl(ill), T("2026-12-22")), "Tom a signalé un malaise hier : prends d'abord des nouvelles.");
   assert.equal(sendRemind(ill, { ...target, client: cl(ill) }, "Salut Tom, ton règlement ?", now), ill, "la feuille ouverte avant n'envoie plus rien");
   assert.equal(E.resolveCard(ill, card().id, "relancer", now, { text: "Salut" }), ill);
+  assert.equal(E.careFirst(ill, cl(ill), T("2026-12-31")), "Tom a signalé un malaise le 21 déc. : prends d'abord des nouvelles.");
   const seen = E.cardDone(ill, { cardId: "c-sec-alert-a1", how: "vu" }, now);
   assert.equal(E.careFirst(seen, cl(seen), now), "");
   const sent = sendRemind(seen, { ...target, client: cl(seen) }, "Salut Tom, ton règlement ?", now);
