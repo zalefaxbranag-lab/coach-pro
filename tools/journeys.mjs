@@ -2130,7 +2130,9 @@ J("E02", "élève", "Santé : « oui » au questionnaire (PAR-Q+), puis signaux 
     const hrefs = await stop.locator("a.call").evaluateAll(as => as.map(a => a.getAttribute("href")));
     ok(hrefs[0] === "tel:3114", `premier numéro : ${hrefs[0]} (3114 attendu)`);
     ok(hrefs.includes("tel:15") && hrefs.includes("tel:112") && hrefs.includes("sms:114"), `numéros : ${hrefs.join(", ")}`);
-    await t.tap(/^J'ai compris$/, stop);
+    ok(/Tu veux que Léa le sache/.test(await textOf(stop)), "l'écran ne demande pas si Léa doit le savoir");
+    await t.page.waitForTimeout(900);
+    await t.tap(/^Pas maintenant$/, stop);
     const calls = t.aiCalls.filter(c => c.fn === "question" || /noires|poitrine/.test(c.text || ""));
     ok(calls.length === 0, `texte de danger envoyé à l'IA : ${JSON.stringify(calls)}`);
   });
@@ -5738,7 +5740,9 @@ J("E60", "élève", "Novice invitée qui ne peut pas lundi : « Demain » → me
   };
   await s.step("« Pas possible aujourd'hui ? » → « Demain » : un message prêt pour Léa, avec les deux dates", async () => {
     const sh = await prevenir();
-    const msg = await sh.getByRole("textbox").first().inputValue().catch(() => "");
+    // La feuille apparaît en fondu : son message est écrit à l'image suivante.
+    let msg = "";
+    for (let i = 0; i < 20 && !msg; i++) { msg = await sh.getByRole("textbox").first().inputValue().catch(() => ""); if (!msg) await new Promise(r => setTimeout(r, 100)); }
     ok(/^Bonjour Léa, c'est Emma\. J'ai changé le jour de ma séance \(Séance A\) : je la ferai mardi 22 décembre au lieu de lundi 21 décembre\.$/.test(msg.replace(/[\u00a0\u202f]/g, " ")), `message pour Léa : « ${msg} »`);
     ok(/Léa ne reçoit rien d'ici/.test(await flatOf(sh)), "la feuille ne dit pas que Léa ne reçoit rien");
     await s.shot("prevenir-lea");
