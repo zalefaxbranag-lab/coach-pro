@@ -187,7 +187,7 @@ test("résumé automatique : 3 phrases, chiffres seulement", () => {
   const r = autoSummary(m, { energy: 4, sleep: 3, stress: 2, hunger: 3, win: "J'ai couru 5 km sans m'arrêter ! Trop fière.", hard: "Le travail" }, "Julie");
   assert.equal(r.label, "résumé automatique");
   assert.equal(sentences(r.text).length, 3, r.text);
-  assert.match(r.text, /^Julie a fait 2 séances sur 3 prévues, avec 1 séance manquée\./);
+  assert.match(r.text, /^Julie a fait 2 séances sur 3 prévues, avec 1 séance pas faite\./);
   assert.match(r.text, /Volume soulevé 12,5\u00a0t \(\+13\u00a0% sur une semaine\), un record \(squat barre à 100\u00a0kg × 5\) et poids moyen 72,4\u00a0kg \(−0,5\u00a0kg\)\./);
   assert.match(r.text, /Forme du jour correcte en moyenne ; une douleur au genou \(4\/10\) ; énergie 4\/5, sommeil 3\/5, stress 2\/5, faim 3\/5 ; victoire : « J'ai couru 5 km sans m'arrêter » ; difficulté : « Le travail »\.$/);
   assert.ok(checkVocabulary(r.text).ok);

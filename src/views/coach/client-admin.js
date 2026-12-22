@@ -17,7 +17,7 @@ import { FORMULA_LABEL, PAY_STATUS, deNom, queNom } from "./queue-logic.js";
 import { forfaitCount, FORFAIT_SOON_LEFT, statusOf, isLate, payStatusText, PAY_METHOD_LABEL, methodPhrase, amountDoubt, cents, pauseMoneyText, pastPauseDues } from "./activity-data.js";
 import { heldRest, asksWords } from "./activity-data.js";
 import { aboveText, aheadName, aheadWhen, unpaidText } from "./money-words.js";
-import { freshText, moneyMoves, packText, resumeText, unsaidNote, uncountedAlone } from "./money-words.js";
+import { freshText, moneyMoves, packText, resumeText, unsaidNote, uncountedAlone, uncountedLost } from "./money-words.js";
 import { countRule, invitedHere, nextDueText, dueHint, dueSaid, dueSub, takenText, movedText, correctionText, deleteText, deletedText, keepDebtText, aheadText, times, overOptions, renewText, unnotedNote, uncountedNote } from "./money-words.js";
 import { UnnotedFirst, DropSheet } from "./money-parts.js";
 import { usualPrice } from "./invite-data.js";
@@ -624,13 +624,14 @@ export function BillingSheet({ w: w0, client: client0, now, onClose, to }) {
   const more = toForfait && !resume && rest && carry ? Math.min(500 - total, rest.n) : 0, over = Math.max(0, used - total - more);
   const pays = toForfait && !resume && record && n !== null && n > 0;
   const leaving = cur === "forfait" && formula !== "forfait", unit = forfaitUnit(b), other = formula !== cur;
-  // Séances pas encore notées, ou que rien n'a comptées : la nouvelle formule ne les compterait pas comme l'ancienne (RC-08).
-  const first1 = other && !resume ? unnotedNote(w, client, now, true) : null, free = other && !resume ? uncountedNote(uncountedAlone(w, client, now)) : "";
   // Formule prise par erreur : ce qu'elle demande peut ne plus l'être. Coché d'office en revenant à une formule d'avant, ou si rien
   // n'a été fait depuis ; sinon, c'est peut-être un vrai changement : au coach de le dire.
   const fresh = other ? freshFormula(w, client, now, formula) : null, [pick, setPick] = useState(/** @type {boolean|null} */ (null));
   const undoable = fresh && (fresh.cents > 0 ? !(resume && cur === "seance") : formula === "seance" && fresh.visits.length > 0 && !!n) ? fresh : null;
   const back = resume || !!was, undo = undoable ? (pick === null ? back || !undoable.visits.length : pick) : !!fresh && back;
+  // Séances pas encore notées, ou que rien n'a comptées : la nouvelle formule ne les compterait pas comme l'ancienne (RC-08).
+  // Celle d'avant, reprise après une erreur : elles y sont déjà, il n'y a rien à voir d'abord (V5C-03).
+  const first1 = other && !resume && !(undo && was) ? unnotedNote(w, client, now, true) : null;
   // Forfait quitté : ses séances au-delà (facturées à part, au prix de sa séance).
   const owed = leaving && !undo && f0.over > 0 ? Math.round(unit * f0.over * 100) / 100 : 0;
   const rule = countRule(formula, client.format, { who: first, days: client.coachDays, demo: invitedHere(w, client) ? "fiche" : false });
@@ -655,7 +656,8 @@ export function BillingSheet({ w: w0, client: client0, now, onClose, to }) {
     if (pays) { const z = addPayment(y, pay, t); if (z === y) return x; y = z; }
     return syncBilling(y, client.id, t); // échéance d'aujourd'hui : son paiement « en attente » tout de suite
   };
-  const after = other && ok ? clientOf(apply(w, now), client.id) : null;
+  const next = other && ok ? apply(w, now) : null, after = next && clientOf(next, client.id);
+  const free = !other || resume ? "" : uncountedNote(undo ? uncountedLost(w, client, now, next) : uncountedAlone(w, client, now));
   // Ce que sera l'échéance une fois enregistrée, mois déjà payés compris (V5C-03) ; prix pas encore lisible : la date seule.
   const dated = formula !== "mensuel" || !dueOk ? null : after || (ok && clientOf(apply(w, now), client.id)) || { ...client, billing: { ...b, formula, price: n || 1, nextDue: due, dueDay: domOf(due) } };
   const plan = resume ? resumePlan(w, client, now, { undo }) : null, moves = moneyMoves(client, after);

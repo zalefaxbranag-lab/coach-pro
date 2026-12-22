@@ -77,7 +77,7 @@ export function checkinKpis(m, c, light = {}) {
   out.push({
     key: "seances", k: "Assiduité", v: planned > 0 && done <= planned ? `${done} sur ${planned}` : String(done),
     sub: planned > 0 && done > planned ? `${pluralWord(done, "séance faite", "séances faites")} (${planned} ${planned > 1 ? "prévues" : "prévue"})${early}`
-      : planned > 0 ? `séances${early}${left && ` · ${left}`}${missed ? ` · ${missed} manquée${missed > 1 ? "s" : ""}${missedDays(m.missed)}` : ""}${blank && ` · ${blank}`}` : done ? `${pluralWord(done, "séance faite", "séances faites")}${early}${blank && ` · ${blank}`}` : blank || (m.waiting ? `programme pas commencé, ${m.waiting} ${m.waiting > 1 ? "séances prévues" : "séance prévue"}` : "aucune séance prévue"),
+      : planned > 0 ? `séances${early}${left && ` · ${left}`}${missed ? ` · ${missed} pas faite${missed > 1 ? "s" : ""}${missedDays(m.missed)}` : ""}${blank && ` · ${blank}`}` : done ? `${pluralWord(done, "séance faite", "séances faites")}${early}${blank && ` · ${blank}`}` : blank || (m.waiting ? `programme pas commencé, ${m.waiting} ${m.waiting > 1 ? "séances prévues" : "séance prévue"}` : "aucune séance prévue"),
   });
   const t = isNum(m.tonnage) ? m.tonnage : 0, tp = isNum(m.tonnagePrev) ? m.tonnagePrev : 0;
   if (t > 0 || tp > 0) {

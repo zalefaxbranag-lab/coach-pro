@@ -11053,6 +11053,7 @@ J("C115", "coach", "Hugo verse 500 € d'un coup : « il reste 100 € à payer 
     const s = await t.sheetOpen(/Formule et tarif/);
     await t.chip("Mensuel", s);
     await t.see(AHEAD);
+    ok(!/pas comptée/.test(await textOf(s)), "sa séance de ce matin est dans l'abonnement : rien n'est à voir d'abord");
     await t.shot("retour-au-mois");
     await t.tap(/^Enregistrer$/, s);
     await t.toast(/Formule d'Hugo : 200 € par mois, prochaine échéance le 28 mars\./);
