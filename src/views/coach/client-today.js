@@ -13,14 +13,16 @@ import {
   todayTitle,
   logSetCounts, setsWords, warmWord, planWords, liveWords, // comptes d'une séance, les mêmes que chez l'élève (NE-06, NC-06)
 } from "../../engine/index.js";
-import { Badge, Status, ProgressBar, Notice, Empty, Button, Stepper, Chips, Chip, Segmented, Select } from "../../ui/components.js";
+import { Badge, Status, ProgressBar, Notice, Empty, Button, Chips, Chip, Segmented, Select } from "../../ui/components.js";
 import { WeekDots } from "../../ui/charts.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import { SessionSheet, PastSessions, dayWords, notedOn, planOn, setName } from "./client-sessions.js";
-import { SetRows, draftOf, oddRow, setsDone } from "./sets-rows.js";
-import { keptWords, rowsOf, sessionShown, withEdit } from "./log-edits.js";
+import { EffortField, SetRows, draftOf, oddRow, setsDone } from "./sets-rows.js";
+import { itemsOf, keptWords, rowsOf, sessionShown, stopWords, withEdit } from "./log-edits.js";
+import { notedLines, todayUnnoted } from "../../engine/index.js"; // la séance d'un jour arrêté se note quand même (VC-04)
+import { fmtSec } from "../../domain/program.js";
 import { TAP_GUARD_MS } from "./client-status.js";
 import { asSeenBy, nothingLine, keepUnits, deNom, endDot, LEVEL_LABEL } from "./queue-logic.js";
 import { logCostText } from "./money-words.js";
@@ -36,12 +38,12 @@ import { cap } from "../../lib/format.js";
 /** @typedef {import("../../lib/types.js").SetLog} SetLog */
 /** @typedef {import("../../lib/types.js").SessionLog} SessionLog */
 
-/** Une série en mots : « 8 × 60 kg », « 12 répétitions », « 45 s », « 400 m ». @param {SetLog} s */
+/** Une série en mots : « 8 × 60 kg », « 12 répétitions », « 45 s », « 15 min 31 » (comme chez l'élève), « 400 m ». @param {SetLog} s */
 export function setText(s) {
   const parts = [];
   if (Number.isFinite(s.reps) && Number.isFinite(s.kg) && /** @type {number} */ (s.kg) > 0) parts.push(`${s.reps} × ${fmtKg(/** @type {number} */ (s.kg))}`);
   else if (Number.isFinite(s.reps)) parts.push(plural(/** @type {number} */ (s.reps), "répétition"));
-  if (Number.isFinite(s.sec)) parts.push(`${s.sec} s`);
+  if (Number.isFinite(s.sec)) parts.push(fmtSec(/** @type {number} */ (s.sec)));
   if (Number.isFinite(s.m)) parts.push(`${num(/** @type {number} */ (s.m), 0)} m`);
   return parts.join(" · ") || "Série notée";
 }
@@ -345,9 +347,12 @@ export function loggableDays(w, client, now, extra) {
   const end = keys[keys.length - 1], off = pausesOf(client, daysOf(w, client.id), today), prog = programFor(w, client.id);
   const miss = new Map(unnotedOpen(w, client, now).filter(u => client.status === "termine" || off.some(p => p.to === null || p.to > u.date) || programOn(w, client.id, u.date) !== prog).map(u => [u.date, u.name]));
   keys.push(...[...new Set([...miss.keys(), ...(extra ? [extra] : [])])].filter(k => k < end).sort().reverse());
+  // Aujourd'hui arrêté (malade, douleur forte) : l'agenda dit repos, le coach peut quand même avoir donné la séance prévue.
+  const here = todayUnnoted(w, client, now);
+  if (here) miss.set(today, here.name);
   return keys.map(date => {
     const d = ag ? ag.days.find(x => x.date === date) : null;
-    return { date, logs: notedOn(w, client.id, date), planned: miss.get(date) || (d && d.kind === "seance" && d.status !== "faite" ? d.name || "Séance" : ""), absent: miss.has(date) || !!(d && d.absent && date < today) };
+    return { date, logs: notedOn(w, client.id, date), planned: miss.get(date) || (d && d.kind === "seance" && d.status !== "faite" ? d.name || "Séance" : ""), absent: date < today && (miss.has(date) || !!(d && d.absent)) };
   });
 }
 /**
@@ -361,6 +366,7 @@ export const lastUnnoted = (w, client, now) => (loggableDays(w, client, now).fin
  * oubliée se note pour son jour), la séance prévue ce jour-là, cochée telle quelle ; le coach ajuste séries, répétitions,
  * charges et effort, puis note (forfait décompté ou paiement à la séance, comme le dit la feuille). Jour déjà noté : la
  * feuille le dit tout de suite et ouvre la séance, au lieu de proposer une séance neuve pour la refuser ensuite (C17).
+ * Jour arrêté depuis (douleur forte, signe grave, malade) : la séance d'avant, avec tous ses exercices (VC-04, noted-plan.js).
  * Changer de jour garde la séance choisie et ses réglages (RC-05, log-edits.js) ; ce qui ne peut pas suivre est dit, et gardé.
  * @param {{ w: World, clientId: string, date?: string, now: number, onClose: () => void, onDone?: () => void, onWrite?: () => void }} props
  */
@@ -382,12 +388,14 @@ export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone,
   const program = programOn(w, clientId, day); // celui de ce jour-là
   const plannedId = useMemo(() => plannedSessionId(w, clientId, day, now), [clientId, day]);
   const sid = sessionShown(program ? program.sessions.map(s => s.id) : [], wanted, plannedId);
-  const plan = useMemo(() => (sid ? planOn(w, clientId, day, now, sid) : null), [sid, clientId, day]);
-  const items = (plan ? plan.items : []).filter(it => it.sets.length > 0).map(it => ({ itemId: it.itemId, name: it.name, exerciseId: it.exerciseId, ref: it.sets[0], sets: it.sets }));
-  const asPlanned = /** @type {Record<string, import("./sets-rows.js").RowDraft>} */ (Object.fromEntries(items.map(it => [it.itemId, { on: true, sets: it.sets.map(s => draftOf(s)) }])));
+  const said = useMemo(() => (sid ? notedLines(w, clientId, day, now, sid) : null), [sid, clientId, day]);
+  /** Par séance : les exercices remplacés dont le coach dit que c'est celui du programme qui a été fait (VC-04). */
+  const [real, setReal] = useState(/** @type {Record<string, string[]>} */ ({}));
+  const items = itemsOf(said ? said.lines : [], real[sid]);
+  const asPlanned = /** @type {Record<string, import("./sets-rows.js").RowDraft>} */ (Object.fromEntries(items.map(it => [it.itemId, { on: it.planned, sets: it.sets.map(s => draftOf(s)) }])));
   const rows = rowsOf(items, asPlanned, edits, sid);
   const [open, setOpen] = useState(/** @type {string|null} */ (null));
-  const [rpe, setRpe] = useState(7);
+  const [rpe, setRpe] = useState(/** @type {number|null} */ (null));
   if (!client || !program) return null;
   /** Une ligne réglée par le coach : cette séance est la sienne, même s'il change de jour. @param {string} id @param {import("./sets-rows.js").RowDraft} r */
   const setRow = (id, r) => {
@@ -396,11 +404,19 @@ export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone,
     setEdits(e => withEdit(e, sid, it, asPlanned[id], r));
     setWanted({ sid, day });
   };
+  /** Remplacé ce jour-là : c'est l'autre exercice qui a été fait. Les chiffres réglés pour l'un ne vont pas à l'autre. @param {string} id */
+  const swap = id => {
+    const it = items.find(x => x.itemId === id);
+    if (!it || closing) return;
+    setEdits(e => withEdit(e, sid, it, asPlanned[id], asPlanned[id]));
+    setReal(o => { const l = o[sid] || []; return { ...o, [sid]: l.includes(id) ? l.filter(x => x !== id) : [...l, id] }; });
+    setWanted({ sid, day });
+  };
   const effect = logCostText(client, day); // ce que coûte cette séance, absence déjà comptée comprise
   const first = shownName(w, client) || "ton élève"; // deux élèves au même prénom : l'initiale du nom
   const here = days.find(d => d.date === day) || { logs: notedOn(w, clientId, day), planned: "" };
   const noted = here.logs[0] || null;
-  const own = Object.keys(edits).length > 0; // des réglages pas encore notés
+  const own = Object.keys(edits).length > 0 || Object.values(real).some(l => l.length > 0); // des réglages pas encore notés
   // S'il en attend pour un autre jour, la séance relue (ou retirée) rend la feuille, sans rien perdre.
   if (seen && noted) return html`<${SessionSheet} w=${w} clientId=${clientId} date=${day} logId=${noted.id} now=${now} onClose=${own ? () => setSeen(false) : onDone || onClose} onWrite=${onWrite} />`;
   /** @param {string} d */
@@ -410,7 +426,7 @@ export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone,
   // « Autre jour » commence par la dernière séance prévue et pas notée.
   const firstOlder = older.find(d => d.planned && !d.logs.length) || older[0];
   const chosen = items.filter(it => rows[it.itemId] && rows[it.itemId].on && rows[it.itemId].sets.length);
-  const when = dayWords(day, today);
+  const when = dayWords(day, today), stopped = said ? stopWords(said, first, day === today) : "";
   const followed = keptWords({ day, sid, planned: here.planned && sid !== plannedId ? here.planned : "", wanted, edits, items, name: (program.sessions.find(s => s.id === sid) || { name: "" }).name });
   /** Croix, fond, retour : ces réglages ne se perdent pas d'un geste de travers. « Annuler » ferme tout de suite. */
   const leave = async () => {
@@ -431,7 +447,7 @@ export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone,
     }
     const t = Date.now();
     /** @type {any} */
-    const args = { clientId, sessionId: sid, rpe, sets: setsDone(items, rows) };
+    const args = { clientId, sessionId: sid, ...(rpe === null ? {} : { rpe }), sets: setsDone(items, rows) };
     if (day !== today) args.date = day;
     const token = store.update(`Séance en présentiel ${deNom(first)}`, x => logSessionForClient(x, args, t));
     if (!token) { toast(endDot(`Rien n'a été noté : une séance est déjà notée ${when} pour ${first}`), { tone: "danger" }); return; }
@@ -469,7 +485,7 @@ export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone,
   }
 
   return html`<${Sheet} open=${true} onClose=${leave} title="Séance faite avec moi"
-      footer=${html`<${Button} kind="secondary" disabled=${closing} onClick=${onClose}>Annuler<//><${Button} kind="primary" icon="check" disabled=${closing || !chosen.length} onClick=${save}>Noter la séance<//>`}>
+      footer=${html`<${Button} kind="secondary" disabled=${closing} onClick=${onClose}>Annuler<//><${Button} kind="primary" icon="check" disabled=${closing || (items.length > 0 && !chosen.length)} onClick=${save}>Noter la séance<//>`}>
     <div class="stack ca-scope ca-log" style="--gap:14px">
       <p class="small sub" style="margin:0">${first}, ${when}${day !== today && diffDays(day, today) < 7 ? ` (${fmtShort(day)})` : ""}. Coche ce qui a été fait, ajuste si besoin.</p>
       ${dayPicker}
@@ -477,12 +493,10 @@ export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone,
         ${program.sessions.map(se => html`<${Chip} key=${se.id} pressed=${se.id === sid} onClick=${() => { if (!closing) setWanted({ sid: se.id, day }); }}>${se.name}<//>`)}
       <//>`}
       ${followed && html`<p class="small sub" style="margin:0" role="status"><${Icon} name="info" class="ca-inline" />${followed}</p>`}
-      ${!items.length ? html`<${Notice} icon="dumbbell">Cette séance n'a pas d'exercice à noter.<//>`
-        : html`<${SetRows} key=${sid} items=${items} rows=${rows} disabled=${closing} open=${open} onOpen=${setOpen} onRow=${setRow} />`}
-      <div class="ca-log-effort">
-        <span class="stack" style="--gap:1px"><span class="small strong">Effort ressenti</span><span class="xs muted">${rpe}/10 : ${effortWord(rpe)}</span></span>
-        <${Stepper} value=${rpe} min=${1} max=${10} step=${1} decimals=${0} label="Effort ressenti sur 10" onChange=${(/** @type {number} */ v) => setRpe(v)} />
-      </div>
+      ${stopped && html`<${Notice} icon="info">${stopped}<//>`}
+      ${!items.length ? html`<${Notice} icon="dumbbell">Rien à cocher dans cette séance : elle se note en entier.<//>`
+        : html`<${SetRows} key=${sid} items=${items} rows=${rows} disabled=${closing} open=${open} onOpen=${setOpen} onRow=${setRow} onSwap=${swap} today=${day === today} />`}
+      <${EffortField} value=${rpe} onChange=${setRpe} disabled=${closing} />
       ${effect && html`<p class="xs muted" style="margin:0"><${Icon} name="wallet" class="ca-inline" />${effect}</p>`}
     </div>
   <//>`;

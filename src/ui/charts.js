@@ -54,10 +54,10 @@ export function Sparkline({ values, width = 96, height = 28, color = "var(--acce
 /**
  * Courbe (ex. poids : pesées en points + moyenne 7 jours en trait).
  * @param {{ points: {x: string, y: number|null|undefined}[], avg?: {x: string, y: number|null|undefined}[],
- *   goal?: number|null, height?: number, fmt?: (v: number) => string, fmtX?: (x: string) => string, label: string,
- *   seriesLabel?: string, avgLabel?: string, color?: string, zeroBased?: boolean }} p
+ *   goal?: number|null, height?: number, fmt?: (v: number) => string, fmtY?: (v: number) => string, fmtX?: (x: string) => string, label: string,
+ *   seriesLabel?: string, avgLabel?: string, color?: string, zeroBased?: boolean }} p  fmtY : l'axe, écrit plus court que le reste
  */
-export function LineChart({ points, avg, goal, height = 180, fmt = v => String(Math.round(v * 10) / 10), fmtX = x => x, label, seriesLabel = "Valeurs", avgLabel = "Moyenne", color = "var(--accent)", zeroBased = false }) {
+export function LineChart({ points, avg, goal, height = 180, fmt = v => String(Math.round(v * 10) / 10), fmtY = fmt, fmtX = x => x, label, seriesLabel = "Valeurs", avgLabel = "Moyenne", color = "var(--accent)", zeroBased = false }) {
   const ref = useRef(/** @type {HTMLDivElement|null} */ (null));
   const width = useWidth(ref);
   const [hover, setHover] = useState(/** @type {number|null} */ (null));
@@ -94,7 +94,7 @@ export function LineChart({ points, avg, goal, height = 180, fmt = v => String(M
         onPointerMove=${onMove} onPointerDown=${onMove} onPointerLeave=${() => setHover(null)}>
       ${tk.map(v => html`<g key=${v}>
         <line x1=${left} x2=${left + iw} y1=${Y(v)} y2=${Y(v)} stroke="var(--line)" stroke-width="1" />
-        <text x=${left - 8} y=${Y(v) + 4} text-anchor="end" font-size="11" fill="var(--text-3)" class="tnum">${fmt(v)}</text>
+        <text x=${left - 8} y=${Y(v) + 4} text-anchor="end" font-size="11" fill="var(--text-3)" class="tnum">${fmtY(v)}</text>
       </g>`)}
       ${Number.isFinite(goal) && html`<g>
         <line x1=${left} x2=${left + iw} y1=${Y(/** @type {number} */ (goal))} y2=${Y(/** @type {number} */ (goal))} stroke="var(--text-3)" stroke-width="1.5" stroke-dasharray="5 5" />

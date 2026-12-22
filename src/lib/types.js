@@ -25,7 +25,7 @@
  *   pausedUntil?:string, pausedOn?:string, breaks?:{from:string, to:string}[], rules?:ClientRules,
  *   maxes?:Record<string, {kg:number, at:number}>, lossSeen?:string,
  *   nextProgram?:{programId:string, startsOn:string, wait?:number},
- *   pastPrograms?:{programId:string, from:string, to:string, schedule:Schedule}[],
+ *   pastPrograms?:PastProgram[],
  *   tzBefore?:{tz:string, to:number}[],
  *   formats?:{to:string, format?:'distance'|'presentiel'|'hybride', coachDays?:number[], level?:Level}[] }} Client
  * phone : numéro noté par le coach (lib/phone.js : « 0612345678 » ou « +41… »), jamais dans le lien ni envoyé à l'IA.
@@ -49,11 +49,18 @@
  *   jour `startsOn` (à la synchronisation, `syncWorld`), jamais pendant une pause : `wait`, jours de suivi qui restaient
  *   avant lui quand le suivi s'est arrêté (posé avec la pause, retiré à la reprise, qui fixe le nouveau jour).
  * pastPrograms : programmes d'avant (K7, 8 au plus, posés par le moteur quand le programme change) : jours suivis
- *   (`from` → `to` inclus) et rythme ; l'assiduité des semaines d'avant le programme en cours se juge avec eux.
+ *   (`from` → `to` inclus) et rythme ; l'assiduité des semaines d'avant le programme en cours se juge avec eux, et le coach
+ *   peut revenir au dernier (`backToProgram`, voir PastProgram).
  * tzBefore : fuseaux d'avant, en voyage (l'heure suit le téléphone de l'élève, engine/fuseau.js) : `to`, instant du
  *   changement ; ce qui a été noté avant se lit à l'heure d'alors (`tzAt`).
  * formats : fiches d'avant (« Modifier la fiche », 12 au plus, la plus ancienne d'abord) : format, jours avec le coach et
  *   niveau qui valaient jusqu'au jour `to` inclus ; chaque jour passé se juge avec la sienne (`ficheAt`, engine/util.js). */
+/** Programme d'avant. aside : jours passés avec lui avant de revenir à un autre (« Revenir à … », engine/detour.js) ; idle :
+ *   jours où ce programme-ci était remplacé par un autre que personne n'a commencé (assigné par erreur) ; next : cycle suivant
+ *   prévu quand le coach l'a remplacé, gardé pour le retour (`follows` : à la fin de ce programme). `to` avant `from` : quitté
+ *   le jour même, aucun jour suivi.
+ * @typedef {{ programId:string, from:string, to:string, schedule:Schedule, aside?:boolean, idle?:boolean,
+ *   next?:{ programId:string, startsOn:string, wait?:number, follows?:boolean } }} PastProgram */
 /** @typedef {{ seances:true, forme:boolean, corps:boolean, nutrition:boolean, photos:boolean, cycle:'rien'|'phase',
  *   grantedAt:number, lastCoachView?:Record<string,number>, off?:Partial<Record<ShareScope, number>>,
  *   priv?:Partial<Record<ShareScope, {from:number, to:number}[]>> }} Consent
@@ -179,12 +186,14 @@
  * @typedef {{ id:string, at:number, kind:'coeur'|'malaise'|'respiration'|'idees_noires'|'autre', note?:string,
  *   logId?:string, source?:'texte'|'bouton', msgId?:string, withdrawnAt?:number }} Alert */
 /** @typedef {{ at:number, sleepH?:number, sleep?:1|2|3, energy?:1|2|3,
- *   pain?:{zone:string, score:number, note?:string}|null, pains?:{zone:string, score:number, note?:string}[], noPain?:string[],
+ *   pain?:{zone:string, score:number, note?:string, seuil?:number}|null, pains?:{zone:string, score:number, note?:string, seuil?:number}[], noPain?:string[],
  *   afterSick?:'oui'|'unpeu', afterSickAt?:number, afterAlert?:'oui'|'non', afterAlertAt?:number, afterAlertId?:string, late?:number }} Readiness
  * pain : la plus forte douleur du jour ; null : « aucune douleur » ; absent : rien de dit (« Tu vas mieux ? » seul, ou une
  *   nuit notée alors qu'une douleur forte d'un jour d'avant attend toujours des nouvelles, VE-01).
  * pains : toutes les douleurs du jour, une par zone, la plus forte d'abord ; seulement s'il y en a au moins deux (VE-04).
  *   Se lisent avec `painListOf` (engine/readiness.js).
+ * seuil (d'une douleur) : le seuil de douleur du coach quand elle a été notée, s'il a changé depuis (engine/seuil.js) ; absent : celui
+ *   d'aujourd'hui. Se lit avec `limitOf` (engine/readiness.js).
  * noPain : zones dont l'élève a dit « je n'ai plus mal » aujourd'hui (réponse à « Ton genou aujourd'hui ? », ou douleur retirée).
  * late : noté après coup, à cet instant (engine/hier.js).
  * afterSick : réponse à « Tu vas mieux ? » le lendemain d'un jour malade (« un peu » : séance légère ce jour-là).
@@ -215,7 +224,7 @@
  *   ref?:{type:'seance'|'serie'|'bilan'|'alerte', id:string, label:string}, ai?:boolean, seenAt?:number,
  *   toCoach?:boolean, replyTo?:string, broadcast?:boolean, card?:'relance'|'felicitations',
  *   move?:{from:string, to:string, sessionId:string, by:'eleve'|'coach'}, pause?:{until:string|null, start?:boolean}, decision?:string,
- *   fiche?:{format?:'distance'|'presentiel'|'hybride', coachDays?:number[], level?:Level, goal?:string} }} Message
+ *   fiche?:{format?:'distance'|'presentiel'|'hybride', coachDays?:number[], level?:Level, goal?:string}, seuil?:number }} Message
  * replyTo : message visé par une réaction ; broadcast : envoi groupé du coach (ne vaut pas réponse à une question) ;
  * card : mot proposé par une carte de la file (relance, félicitations), qui ne vaut pas réponse à une question non plus ;
  * move : événement « séance déplacée » (jour d'origine, jour d'arrivée), pour fusionner les déplacements faits à la suite ;

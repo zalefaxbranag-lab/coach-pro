@@ -18,7 +18,7 @@
  * Pur.
  */
 import { isNum, isKey, at, tzOf, num, daysOf, clientOf, dayKeyOf, rulesOf } from "./util.js";
-import { painListOf, isSeverePain, strongPending, zoneAu, zoneLe } from "./readiness.js";
+import { painListOf, isSeverePain, limitOf, strongPending, zoneAu, zoneLe } from "./readiness.js";
 import { zoneLabel } from "../domain/zones.js";
 import { exName, queNom } from "./words.js";
 
@@ -116,7 +116,7 @@ const PAINS = new WeakMap();
 /**
  * Les journées d'un élève pour ses douleurs, telles que le coach peut les lire : tout ce qui est partagé (`coachDays`), et,
  * d'une forme du jour qui ne l'est pas (ou restée privée), seulement ce qui est transmis pour sa sécurité : une douleur à
- * partir du seuil, ou forte. Ni le reste de la forme, ni « aucune douleur ». Rien à cacher : le même objet.
+ * partir du seuil (celui de cette douleur, `limitOf`), ou forte. Ni le reste de la forme, ni « aucune douleur ». Rien à cacher : le même objet.
  * @param {Client|null|undefined} client @param {Record<string, Day>} days @param {number} threshold @returns {Record<string, Day>}
  */
 export function coachPainDays(client, days, threshold) {
@@ -130,7 +130,7 @@ export function coachPainDays(client, days, threshold) {
   for (const key in days) {
     const r = days[key] && days[key].readiness;
     if (!r || (seen[key] && seen[key].readiness)) continue;
-    const told = painListOf(r).filter(p => p.score >= threshold || isSeverePain(p.score, p.note));
+    const told = painListOf(r).filter(p => p.score >= limitOf(p, threshold) || isSeverePain(p.score, p.note));
     if (told.length) out[key] = { ...seen[key], readiness: /** @type {any} */ ({ at: r.at, pain: told[0], ...(told.length > 1 ? { pains: told } : {}) }) };
   }
   memo.set(String(threshold), out);
@@ -293,7 +293,8 @@ function privateSwap(w, c, date, s) {
   if (formSeen(c, days, date)) return false;
   if (MILD.test(rule)) return true;
   const threshold = rulesOf(w, c.id).painThreshold, said = /\((\d+)\/10\)/.exec(why);
-  if (said && Number(said[1]) >= threshold) return false;
+  const cited = painListOf((days[date] || {}).readiness).find(p => swapSpares(s, p.zone));
+  if (said && Number(said[1]) >= limitOf(cited || {}, threshold)) return false;
   const told = [...painListOf((coachPainDays(c, days, threshold)[date] || {}).readiness), ...strongPending(days, date)];
   return !told.some(p => swapSpares(s, p.zone));
 }

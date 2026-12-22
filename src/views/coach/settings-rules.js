@@ -10,6 +10,7 @@ import { Segmented, Stepper, Chip, Chips } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { leMot, duMot } from "../../lib/elision.js";
 import { nb } from "./activity-data.js";
+import { readBy } from "./client-rules.js";
 
 /** @typedef {import("../../lib/types.js").CoachRules} CoachRules */
 /** @typedef {import("../../lib/types.js").World} World */
@@ -46,7 +47,7 @@ export function ruleTexts(r, word) {
     reprise: r.reprise === "meme"
       ? "Après deux semaines ou plus sans séance, la première séance reprend les charges d'avant, sans les monter."
       : "Après deux semaines ou plus sans séance, la première semaine est allégée : une série de moins, charges −10 % (−20 % après quatre semaines, −30 % après huit). Elles remontent ensuite de séance en séance. Une charge que tu choisis passe toujours telle quelle.",
-    pain: `À partir de ${r.painThreshold}/10, la séance passe en mode prudent et l'exercice qui sollicite la zone est remplacé par ton alternative (sinon retiré). Tu reçois une carte Sécurité.`,
+    pain: `À partir de ${r.painThreshold}/10, la séance passe en mode prudent et l'exercice qui sollicite la zone est remplacé par ton alternative (sinon retiré). Tu reçois une carte Sécurité. Un seuil changé ne vaut que pour la suite.`,
     assistant: r.assistant === "saisies"
       ? `L'assistant aide ${the} à noter séance, forme et repas ; les questions te sont posées à toi, dans le fil.`
       : `L'assistant répond aussi aux questions pratiques sur ton plan (exercice, horaire, matériel) ; le reste, ${the} peut te l'envoyer d'un geste.`,
@@ -83,10 +84,10 @@ export function RulesCard({ world }) {
   const t = ruleTexts(r, word);
   /** @param {Partial<CoachRules>} patch @param {string} msg */
   const change = (patch, msg) => {
-    const now = Date.now();
+    const now = Date.now(), before = store.get();
     const token = store.update(`Règle : ${msg}`, w => E.setCoachRules(w, { rules: patch }, now));
     if (!token) return;
-    toast(nb(msg), { tone: "ok", undo: () => store.revert(token) });
+    toast(nb([msg, readBy(before, token)].filter(Boolean).join(" ")), { tone: "ok", undo: () => store.revert(token) });
   };
   const missedLbl = { decaler: "décaler", sauter: "sauter", rattraper_weekend: "rattraper le week-end" };
   const progLbl = { double: "double", lineaire: "linéaire", ressenti: "au ressenti" };

@@ -27,6 +27,7 @@ export { careNow, checkinCareNow } from "./care-now.js";
 export { excusedBy } from "./excused.js";
 export { painListOf, painOn, painSaid, painsToFollow, strongPending, STRONG_DAYS, painAdvice, painsAu, zoneTon, zonesTon, askedText, severeText, lightSpares } from "./readiness.js";
 export { withPains, isSignal, alertToFollow } from "./hurt.js";
+export { thresholdTold } from "./seuil.js"; // seuil de douleur changé : qui le lit dans son fil (VC-08)
 export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weeklyAdherence, sessionsCounted, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";
 // Ce que le coach voit (partages, périodes privées), poids, prudence sur les calories, propositions encore vraies.
 export { coachDays, coachDaysOf, coachPainDays, coachSees, coachWhy, hiddenCount, privateCount, SHARE_SCOPES } from "./shared.js";
@@ -71,7 +72,7 @@ export {
   markPaid, addPayment, setBilling, renewForfait, syncBilling, DUE_CATCHUP, addNote, removeNote, setClientStatus, updateClient, addClient, logSessionForClient,
   setCoachRules, setCoach, syncWorld, tick, resolveCard, COMMANDS, run, canStartSession, canFinishSession, propagationPreview, templateOf,
   prepareCheckin, inviteCode, clearCycleDays, unreact, logFreeSet, removeFreeSet,
-  reportAlert, withdrawAlert, clearHealth, unclearHealth, clearanceEventText, talkHealth, talkEventText, stoppedToday, leaveCoach, rejoinCoach, soloWorldFrom, broadcast, startNextProgram, cancelNextProgram, startNextProgramNow,
+  reportAlert, withdrawAlert, clearHealth, unclearHealth, clearanceEventText, talkHealth, talkEventText, stoppedToday, leaveCoach, rejoinCoach, soloWorldFrom, broadcast, startNextProgram, cancelNextProgram, startNextProgramNow, backToProgram,
   moveSession, unmoveSession, moveOptions, moveBack, MOVE_DAYS, setMax, removeSession, fixSession,
 } from "./commands.js";
 // Élève dont l'app vit sur un autre téléphone (V1, sans synchronisation) : rien n'y part d'ici, rien n'en arrive.
@@ -106,6 +107,9 @@ export { changeFormula, closePack } from "./commands.js";
 export { alertUnseen } from "./subjects.js";
 // Séances en présentiel pas encore notées, avant une pause, la fin du suivi ou une autre formule (RC-08).
 export { unnotedOpen, todayUnnoted, withoutUnsaid } from "./presence.js";
+// La séance que le coach note pour un jour : ses exercices d'avant ce qui l'a arrêté (VC-04).
+export { notedPlan, notedLines } from "./noted-plan.js";
+export { programsBefore, RETURN_DAYS } from "./program-back.js";
 // Noter ou corriger après coup, sept jours en arrière (VE-12) ; séance oubliée ouverte ; fuseau du téléphone de l'élève.
 export { BACK_DAYS, backDays, backFrom, pastSessions, pastPlan, logPastSession, fixableLog, fixPastSet, addPastSet, dropPastSession, moveLogDays, movePastSession, setPastWeight, logPastMeal, dropPastMeal, setPastHabit, setPastForm, reportPastPain, missedDays } from "./hier.js";
 export { settle, closeForgotten, FORGOTTEN_DAYS } from "./settle.js";

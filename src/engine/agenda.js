@@ -13,11 +13,12 @@
  * de la règle pour le jour concerné.
  */
 import { dayName } from "../lib/dates.js";
-import { dn, kn, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart, logsOf, awaitingInvite, hasCounted, inPersonOn, ficheAt, endDot } from "./util.js";
+import { dn, kn, shift, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart, logsOf, awaitingInvite, hasCounted, inPersonOn, ficheAt, endDot } from "./util.js";
 import { laSeance, SeanceNom } from "./words.js";
 import { activeAlertsOf, alertTodayWhy } from "./alerts.js";
 import { painOf, isSeverePain, severePainWhy } from "./readiness.js";
 import { pausesOf, offIn, pauseWhy, resumePlanned } from "./pause.js";
+import { detourOn, detoursOf } from "./detour.js";
 import { excusedBy, missedWords } from "./excused.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -213,7 +214,8 @@ export function overridesFrom(decisions, clientId, missed) {
  * Les jours sans suivi (pause, ou fin puis reprise : `pausesOf`) ne comptent pas : le programme attend l'élève, la
  * semaine ne bouge pas pendant une pause et la fin recule d'autant. Pause en cours : `paused`, `daysLeft` compte les jours
  * de suivi qui restent, et `endsOn` part de la reprise prévue ; sans date, de demain au plus tôt (`open` : la fin recule
- * encore chaque jour, à ne pas annoncer).
+ * encore chaque jour, à ne pas annoncer). Les jours passés avec un autre programme avant de revenir à celui-ci (detour.js)
+ * ne comptent pas non plus.
  * @param {Client} client @param {Program|null|undefined} program @param {string} today @param {Record<string, Day>} [days]
  * @returns {{ week:number, weeks:number, startedOn:string, endsOn:string, daysLeft:number, over:boolean, paused?:boolean, open?:boolean }|null}
  */
@@ -223,11 +225,12 @@ export function progressOf(client, program, today, days) {
   if (!start) return null;
   const weeks = Math.round(program.weeks);
   const s = dn(start), t = dn(today);
-  let end = s + weeks * 7 - 1, off = 0, paused = false;
-  const until = resumePlanned(client, today);
-  for (const p of pausesOf(client, days, today)) {
-    const a = Math.max(s, dn(p.from)), b = p.to !== null ? dn(p.to) : until ? dn(until) : t + 1;
-    if (a > end || b <= a) continue; // pause d'après la fin du programme, ou d'avant son début
+  let end = s + weeks * 7 - 1, off = 0, paused = false, seen = s;
+  const until = resumePlanned(client, today), pauses = pausesOf(client, days, today), aside = detoursOf(client, program);
+  for (const p of aside.length ? [...aside.map(e => ({ from: e.from, to: /** @type {string|null} */ (shift(e.to, 1)) })), ...pauses].sort((x, y) => (x.from < y.from ? -1 : x.from > y.from ? 1 : 0)) : pauses) {
+    const a = Math.max(seen, dn(p.from)), b = p.to !== null ? dn(p.to) : until ? dn(until) : t + 1;
+    if (a > end || b <= a) continue; // pause d'après la fin du programme, ou d'avant son début ; jours déjà comptés
+    seen = b;
     end += b - a;
     off += Math.max(0, Math.min(b, t) - a);
     if (p.to === null) paused = true;
@@ -328,7 +331,7 @@ function walk(client, program, days, rules, today, overrides) {
   // Invité pas encore arrivé (K11), suivi terminé : aucune séance prévue. Suivi en pause : les jours d'avant la pause
   // gardent leur sens ; dès son premier jour, et pendant les pauses passées (`breaks`), jours neutres (pause.js).
   const active = (!client.status || client.status === "actif" || client.status === "en_pause") && !awaitingInvite(client, days);
-  const offSpans = pausesOf(client, days, today);
+  const offSpans = pausesOf(client, days, today), detours = detoursOf(client, program);
   // Niveau de ce jour-là : un niveau changé en route ne refait pas les reçus des jours passés (C17).
   const essentiel = client.level === "essentiel", dated = Array.isArray(client.formats) && client.formats.length > 0;
   /** @param {string} key */
@@ -505,6 +508,14 @@ function walk(client, program, days, rules, today, overrides) {
       continue;
     }
     if (d < progDn) { out.push({ date: key, kind: "repos", status: "repos" }); prevSession = false; continue; }
+    // Un autre programme ces jours-là, avant de revenir à celui-ci (detour.js) : rien de prévu ni de manqué, on repart de
+    // zéro. Personne ne l'avait commencé : la séance en présentiel a pu avoir lieu, elle attend la réponse du coach.
+    const other = detours.length ? detourOn(detours, key) : undefined;
+    if (other && !(other.idle && inPersonAt(d))) {
+      out.push({ date: key, kind: "repos", status: "repos" });
+      lag = 0; miss = 0; express = false; catchup = null; prevSession = false;
+      continue;
+    }
     if (fixed) {
       const catchDay = !!catchup && !train && wd >= 6 && d <= catchup.until;
       const mv = moved(d);

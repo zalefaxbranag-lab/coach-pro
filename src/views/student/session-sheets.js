@@ -388,7 +388,7 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, wit
     haptic("ok");
     const prudent = !!after && after.mode === "prudente" && before.mode !== "prudente";
     if (sc === 0) { onClose(); toast("Tant mieux ! C'est noté.", { icon: "activity", undo: () => store.revert(token) }); return; }
-    setResult({ above: sc >= R.painThreshold, changes, prudent, prudentText: prudent ? prudentWords(before, after) : undefined, consult: after ? after.consult : undefined, zone: z, score: sc });
+    setResult({ above: !!after && E.painListOf(after.readiness).some(p => p.zone === z && E.isSignal(p, R.painThreshold)), changes, prudent, prudentText: prudent ? prudentWords(before, after) : undefined, consult: after ? after.consult : undefined, zone: z, score: sc });
   };
   /**
    * Fermer (croix, fond, « Annuler ») avec une douleur déjà posée : l'app demande, elle ne la perd pas sans un mot (ELV-05).

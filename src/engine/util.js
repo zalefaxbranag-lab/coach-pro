@@ -429,13 +429,14 @@ export function programFor(w, clientId) {
 }
 /**
  * Programme d'un élève un jour donné : celui d'aujourd'hui, ou celui d'avant (`client.pastPrograms`) pour un jour d'avant son
- * début. Une séance oubliée de vendredi se note avec le programme de vendredi, même si le cycle suivant a commencé lundi.
+ * début, ou passé avec un autre avant d'y revenir (detour.js). Une séance oubliée de vendredi se note avec le programme de
+ * vendredi, même si le cycle suivant a commencé lundi.
  * @param {World} w @param {string} clientId @param {string} key @returns {Program|null}
  */
 export function programOn(w, clientId, key) {
   const c = clientOf(w, clientId), cur = programFor(w, clientId), start = c && cur ? programStart(c, cur).key : null;
-  if (!c || !start || key >= start || !Array.isArray(c.pastPrograms)) return cur;
-  const e = c.pastPrograms.find(x => x && x.from <= key && key <= x.to);
+  if (!c || !start || !Array.isArray(c.pastPrograms)) return cur;
+  const e = c.pastPrograms.find(x => x && (key < start || x.aside) && x.from <= key && key <= x.to);
   return (e && w.programs.find(p => p && p.id === e.programId && Array.isArray(p.sessions) && p.sessions.length > 0)) || cur;
 }
 /** Séance d'un programme. @param {Program|null|undefined} p @param {string} id @returns {Session|null} */

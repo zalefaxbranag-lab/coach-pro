@@ -113,7 +113,8 @@ export function clientDossier(w, clientId, now) {
   out.push(`Statut : ${status}${end}${pause}`);
 
   const prog = (w.programs || []).find(p => p && p.id === c.programId);
-  const past = Array.isArray(c.pastPrograms) ? c.pastPrograms : [];
+  // Sans les jours où un programme assigné par erreur avait remplacé celui-ci (engine/detour.js).
+  const past = (Array.isArray(c.pastPrograms) ? c.pastPrograms : []).filter(x => x && !x.idle && x.from <= x.to);
   if (prog || past.length) {
     head("Programmes");
     if (prog) out.push(`En cours : ${prog.name}`);

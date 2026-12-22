@@ -19,6 +19,7 @@ import { ClientRulesCard } from "./client-rules.js";
 import { awayTail } from "./away.js";
 import { perHandText } from "./editor-plan.js";
 import { MaxRow } from "./client-maxes.js";
+import { ProgramBack } from "./program-back.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -150,6 +151,7 @@ export function ProgramSection({ w, client, base, now }) {
       <div class="ca-row-acts mt12">
         ${ending && html`<${Button} kind="primary" icon="repeat" onClick=${() => nav.go(`${base}/assigner/${encodeURIComponent(p.templateId || p.id)}?eleve=${encodeURIComponent(client.id)}&cycle=1`)}>Nouveau cycle<//>`}
         <${Button} kind="secondary" icon="pencil" onClick=${() => nav.go(`${base}/programme/${encodeURIComponent(p.id)}`)}>Modifier pour ${first}<//>
+        <${ProgramBack} w=${w} client=${client} now=${now} />
       </div>
     </div>
     ${comeback && html`<${Notice} tone="info" icon="circle-play" title="Reprise en douceur">${comeback}<//>`}

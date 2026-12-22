@@ -14,7 +14,7 @@ import { eur, plural, joinFr, cap as capFirst } from "../lib/format.js";
 import { fmtKg, num } from "./util.js";
 import { hash } from "../lib/rng.js";
 import { scheduleOf, progressOf } from "./agenda.js";
-import { zoneAu, zoneLe, painAdvice } from "./readiness.js";
+import { zoneAu, zoneLe, limitOf, painAdvice } from "./readiness.js";
 import { openLog } from "./util.js";
 import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, kn, logsOf, setsOf, countsForAgenda, isNum, isKey, variant, dayKeyOf, endDot, replyHoursOf, awaitingInvite, dayWord } from "./util.js";
 import { getExercise } from "../domain/exercises.js";
@@ -118,9 +118,11 @@ function painCard(world, c, now, p) {
   } else if (severe) {
     said.push(`Douleur forte signalée ${(p.note.during || stopped) && isToday ? "pendant la séance" : `${whenTxt(p.note.at, now, tz)}${p.note.during || stopped ? ", pendant la séance" : ""}`} : ${stopped ? "séance arrêtée, aucun exercice remplacé" : `pas ${logs.some(countsForAgenda) ? "d'autre séance" : "de séance"} ${isToday ? "aujourd'hui" : "ce jour-là"}`}. L'app lui a dit : ${painAdvice(zone).told(isToday ? "aujourd'hui" : "le jour même")}.`);
   } else if (p.note.signal) {
-    // Seuil de douleur propre à cet élève (CP-31) : la carte le dit, pour que le coach sache quelle règle a joué.
-    const own = R.painThreshold !== rulesOf(world).painThreshold, over = score > R.painThreshold;
-    said.push(`Douleur ${after ? "notée après coup," : "signalée"} ${p.note.during && isToday ? "pendant la séance" : `${whenTxt(p.note.at, now, tz)}${p.note.during ? ", pendant la séance" : ""}`}, ${own ? `${over ? "au-dessus du" : "au"} seuil fixé pour ${first} (${R.painThreshold}/10)` : `${over ? "au-dessus de" : "à"} ton seuil (${R.painThreshold}/10)`}.`);
+    // Seuil de douleur propre à cet élève (CP-31), ou changé depuis que la douleur est notée (VC-08) : la carte le dit, pour que
+    // le coach sache quelle règle a joué.
+    const limit = limitOf(p.note, R.painThreshold), then = limit !== R.painThreshold;
+    const own = R.painThreshold !== rulesOf(world).painThreshold, over = score > limit;
+    said.push(`Douleur ${after ? "notée après coup," : "signalée"} ${p.note.during && isToday ? "pendant la séance" : `${whenTxt(p.note.at, now, tz)}${p.note.during ? ", pendant la séance" : ""}`}, ${then ? `${over ? "au-dessus du" : "au"} seuil d'alors (${limit}/10)` : own ? `${over ? "au-dessus du" : "au"} seuil fixé pour ${first} (${R.painThreshold}/10)` : `${over ? "au-dessus de" : "à"} ton seuil (${R.painThreshold}/10)`}.`);
     const swaps = subs.filter(s => s.to);
     if (swaps.length) {
       // L'exercice en cours d'abord, sinon le premier hors échauffement.
@@ -256,10 +258,10 @@ function cardsFor(world, c, now, msgsBy) {
     const left = rest === null ? "" : rest < 0 ? ` Déjà ${plural(-rest, "séance")} au-delà du forfait de ${b && b.sessionsTotal}.`
       : ` Forfait : ${plural(rest, "séance restante", "séances restantes")} sur ${b && b.sessionsTotal}.`;
     out.push(card(c, "activite", u.id, `${first} : séance ${deJour(u.date, today)} pas notée`,
-      `${already}Séance en présentiel prévue : ${u.name}. Rien n'est noté, et rien n'est décalé : tu choisis la suite.${left}`,
+      `${u.sick ? `${first} a noté « malade » ce jour-là. ` : ""}${already}Séance en présentiel prévue : ${u.name}. Rien n'est noté, et rien n'est décalé : tu choisis la suite.${left}`,
       cap(at(shift(u.date, 1), 8, 0, tz)),
       [{ id: "noter", label: UNNOTED.noter, primary: true }, ...(charge ? [{ id: "decompter", label: charge }] : []), { id: "pas_la", label: UNNOTED.pas_la }, ...(charge ? [] : [{ id: "vu", label: "Vu" }])],
-      { kind: "absence", date: u.date, sessionId: u.sessionId, sessionName: u.name }));
+      { kind: "absence", date: u.date, sessionId: u.sessionId, sessionName: u.name, ...(u.sick ? { sick: true } : {}) }));
   } }
   unnoted();
   // ---------- 1. Sécurité

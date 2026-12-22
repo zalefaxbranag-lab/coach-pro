@@ -123,7 +123,7 @@ const valuesOf = s => (s ? [s.reps, s.kg, s.sec, s.m].map(v => (isNum(v) ? v : "
  * Corrige une séance notée par le coach : `sets` est la liste entière, telle qu'elle doit être : `{ itemId, set?, reps?,
  * kg?, sec?, m?, exerciseId? }` (`set` : la série notée qu'elle corrige ; sans lui, une série en plus ; `exerciseId` : l'exercice
  * fait, pour un exercice oublié ce jour-là) ; une série absente de la liste est
- * retirée. `rpe` : effort (1 à 10). Records, hausses de charge et cibles suivent les nouveaux chiffres. Série inconnue,
+ * retirée. `rpe` : effort (1 à 10), ou null pour l'enlever. Records, hausses de charge et cibles suivent les nouveaux chiffres. Série inconnue,
  * valeur impossible, plus aucune série (c'est alors un retrait) ou rien qui change : même monde.
  * @param {World} w @param {{ clientId:string, date:unknown, logId:unknown, sets?:unknown, rpe?:unknown }} a @param {number} now
  * @param {(s: any, now: number) => any} read  série validée, ou null (`setFields`, commands.js)
@@ -133,8 +133,8 @@ export function correctSession(w, a, now, read) {
   const c = clientOf(w, a.clientId), log = c ? coachSession(w, c.id, a.date, a.logId) : null;
   if (!c || !log) return w;
   const id = c.id, date = /** @type {string} */ (a.date), was = setsOf(log);
-  if (a.rpe !== undefined && !(isNum(a.rpe) && a.rpe >= 1 && a.rpe <= 10)) return w;
-  const rpe = isNum(a.rpe) ? Math.round(a.rpe) : log.rpe;
+  if (a.rpe !== undefined && a.rpe !== null && !(isNum(a.rpe) && a.rpe >= 1 && a.rpe <= 10)) return w;
+  const rpe = isNum(a.rpe) ? Math.round(a.rpe) : a.rpe === null ? undefined : log.rpe;
   const session = sessionOfLog(w, id, log), lines = new Map(sessionItems(session).map(it => [it.id, it]));
   /** @type {SetLog[]} */
   let next = was;
@@ -174,6 +174,7 @@ export function correctSession(w, a, now, read) {
     next = next.map((s, i) => ({ s, i })).sort((x, y) => (x.s.at || 0) - (y.s.at || 0) || x.i - y.i).map(x => x.s);
   }
   if (!changed.length && rpe === log.rpe) return w;
-  const n = setDay(w, id, date, d => ({ ...d, sessions: logsOf(d).map(l => (l.id === log.id ? { ...l, sets: next, ...(rpe === undefined ? {} : { rpe }) } : l)) }));
+  const { rpe: _, ...kept } = log;
+  const n = setDay(w, id, date, d => ({ ...d, sessions: logsOf(d).map(l => (l.id === log.id ? { ...kept, sets: next, ...(rpe === undefined ? {} : { rpe }) } : l)) }));
   return changed.length ? resettle(w, n, id, date, changed, now) : n;
 }
