@@ -442,6 +442,17 @@ function walk(client, program, days, rules, today, overrides) {
   let lag = 0, miss = 0, express = false, lagToday = 0, prevSession = false, weekDn = -1, doneWeek = 0;
   /** @type {{sid:string, until:number}|null} */
   let catchup = null;
+  /** La règle du coach pour une séance prévue ce jour-là et pas faite, sauf si un reçu en a décidé autrement. @param {number} d @param {string} key */
+  const ruleOn = (d, key) => {
+    let rule = rules.missed;
+    if (overrides.size) for (const told of /** @type {const} */ (["decaler", "sauter", "rattraper_weekend"])) if (overrides.has(`${key}|regle:${told}`)) rule = told;
+    if (overrides.has(`${key}|seance_decalee`)) rule = "sauter";
+    else if (overrides.has(`${key}|seance_sautee`)) rule = "decaler";
+    else if (overrides.has(`${key}|rattrapage_propose`)) rule = "sauter";
+    return rule === "rattraper_weekend" && (!hasWeekendRest(d) || catchup) ? "sauter" : rule;
+  };
+  /** Le week-end où rattraper la séance du jour d : le sien, sinon le suivant. @param {number} d */
+  const weekendOf = d => (wdn(d) >= 6 ? mondayDn(d) + 13 : mondayDn(d) + 6);
   /** Séances en plus du planning, jour par jour (rythme fixe) : celles qui rattrapent un jour manqué (C15). @type {number[]} */
   const extra = [];
   const changes = new Set(rhythms.map(r => r.to + 1)); // premier jour d'un nouveau planning
@@ -532,15 +543,10 @@ function walk(client, program, days, rules, today, overrides) {
         if (inPersonAt(d)) { e.absent = true; out.push(e); prevSession = false; continue; }
         // Pas encore commencé (ED-18) : aucune règle, aucun événement, rien de compté comme raté.
         if (!started) { e.before = true; out.push(e); prevSession = false; continue; }
-        let rule = rules.missed;
-        if (overrides.size) for (const told of /** @type {const} */ (["decaler", "sauter", "rattraper_weekend"])) if (overrides.has(`${key}|regle:${told}`)) rule = told;
-        if (overrides.has(`${key}|seance_decalee`)) rule = "sauter";
-        else if (overrides.has(`${key}|seance_sautee`)) rule = "decaler";
-        else if (overrides.has(`${key}|rattrapage_propose`)) rule = "sauter";
-        if (rule === "rattraper_weekend" && (!hasWeekendRest(d) || catchup)) rule = "sauter";
-        const toDate = nextTrain(d);
+        const rule = ruleOn(d, key), toDate = nextTrain(d);
         if (rule === "decaler") {
-          lag += 1;
+          // Malade, ou arrêté net : ce n'est pas un retard. La séance promise reste la prochaine, jamais « retirée » (E5-09).
+          if (!sick) lag += 1;
           // Niveau Essentiel, deuxième retard d'affilée : la séance est retirée (jamais « décalée » et « retirée » le même jour).
           if (lag > 1 && essentielOn(key) && !overrides.has(`${key}|seance_retiree`)) {
             round = step(round, pid, ids);
@@ -554,7 +560,7 @@ function walk(client, program, days, rules, today, overrides) {
           events.push({ kind: "seance_sautee", date: key, sessionId: pid, name: pname, nextId: nid, nextName: nameOf(nid), toDate, sick, ...stop });
         } else {
           round = step(round, pid, ids);
-          const until = wd >= 6 ? mondayDn(d) + 13 : mondayDn(d) + 6;
+          const until = weekendOf(d);
           catchup = { sid: pid, until };
           events.push({ kind: "rattrapage_propose", date: key, sessionId: pid, name: pname, toDate: firstWeekendRest(d + 1, until), sick, ...stop });
         }
@@ -570,7 +576,16 @@ function walk(client, program, days, rules, today, overrides) {
       }
       // Aujourd'hui (rien de commencé) ou jours à venir : projection, chaque séance prévue est supposée faite.
       if (train || catchDay) {
-        if (isToday && excusedBy(day)) { out.push(restToday(key, day)); prevSession = false; continue; }
+        if (isToday && excusedBy(day)) {
+          // Ce que la règle du coach fera de cette séance dès demain, elle le fait ce soir : la prochaine annoncée est la bonne (E5-09).
+          const rule = train && started && !inPersonAt(d) && !(day && day.cancelled) ? ruleOn(d, key) : "decaler";
+          if (rule !== "decaler") {
+            const pid = pick(d);
+            round = step(round, pid, ids);
+            if (rule === "rattraper_weekend") catchup = { sid: pid, until: weekendOf(d) };
+          }
+          out.push(restToday(key, day)); prevSession = false; continue;
+        }
         if (catchDay && catchup) {
           out.push({ date: key, kind: "seance", status: isToday ? "aujourdhui" : "prevue", sessionId: catchup.sid, name: nameOf(catchup.sid), optional: true, catchup: true });
           catchup = null; // proposé une seule fois dans la projection

@@ -254,11 +254,15 @@ export function activityEnd(log, now) {
 /**
  * Durée d'une séance en minutes (temps actif, au moins 1) : celle notée à sa fin, sinon celle qu'elle aurait si elle
  * finissait à `now`. null si elle n'a pas de début, ou si elle a été notée après coup (`late`) : sa durée n'est pas connue.
+ * Arrêtée net (`stopReason` : douleur forte, signe grave), `endedAt` dit QUAND, pas combien de temps : quittée le matin après une
+ * série et arrêtée le soir, elle ne dure pas neuf heures (E5-08), et sans aucune série on ne sait pas.
  * @param {SessionLog} log @param {number} [now]
  */
 export function activeMinutes(log, now) {
   if (!log || !isNum(log.startedAt) || log.late) return null;
-  const end = isNum(log.endedAt) ? log.endedAt : activityEnd(log, isNum(now) ? now : lastActivity(log));
+  const cut = !!log.stopReason && isNum(log.endedAt);
+  if (cut && !setsOf(log).length && /** @type {number} */ (log.endedAt) - log.startedAt > TAIL_MS) return null;
+  const end = isNum(log.endedAt) && !cut ? log.endedAt : activityEnd(log, isNum(log.endedAt) ? log.endedAt : isNum(now) ? now : lastActivity(log));
   return Math.max(1, Math.round(activeMs(log, end) / 60000));
 }
 

@@ -81,7 +81,7 @@ function agendaTexts0(ev) {
     case "rattrapage_propose":
       return { title: `Rattrapage possible ${to || "ce week-end"}`, why: `${missed} : tu peux rattraper ${laSeance(ev.name)} ${to || "ce week-end"}, si tu veux.`, rule: RULE_LABELS.rattraper_weekend };
     case "seance_retiree":
-      return { title: `${SeanceNom(ev.name)} retirée`, why: `Pour ne pas accumuler de retard, ${laSeance(ev.name)} est retirée : on reprend avec ${laSeance(ev.nextName)}.`, rule: RULE_LABELS.seance_retiree };
+      return { title: `${SeanceNom(ev.name)} retirée`, why: `Rien à rattraper : ${laSeance(ev.name)} est retirée, on reprend avec ${laSeance(ev.nextName)}.`, rule: RULE_LABELS.seance_retiree };
     default:
       return { title: `Séance express${to ? ` ${to}` : ""}`, why: endDot(`Tu as fait une pause : on reprend en douceur avec une séance courte de 20 min${to ? ` ${to}` : ""}`), rule: RULE_LABELS.seance_express };
   }

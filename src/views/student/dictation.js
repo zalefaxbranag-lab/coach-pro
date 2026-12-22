@@ -24,7 +24,7 @@ import { callAI, aiAvailable } from "../../ai/relay.js";
 import { validateActions, describeAction } from "../../ai/actions.js";
 import { localDictee } from "../../ai/fallback.js";
 import { healthRead, isAlarm, stopFor } from "../../ai/health-read.js";
-import { addDays, fmtLong, partsIn } from "../../lib/dates.js";
+import { addDays, calendarKey, fmtLong, partsIn } from "../../lib/dates.js";
 import { TopBar, Button, IconButton, TextArea, Input, Field, Check, Chip, Chips, Notice, AiBadge, Badge, Empty, List, Row, Stepper, Segmented } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
@@ -216,7 +216,7 @@ export function DictationView({ base, mode = "demo" }) {
   // Chaque étape (saisie, aperçu, reçu) commence en haut : le même cadre défilant sert aux trois.
   useEffect(() => { if (phase !== "busy" && scroller.current) scroller.current.scrollTop = 0; }, [phase]);
 
-  const today = me ? E.todayOf(me, now) : "";
+  const today = me ? E.todayOf(me, now) : "", late = !!me && calendarKey(now, E.tzOf(me)) !== today; // entre minuit et 4 h
   /** Le jour où le texte retrouvé a été dit. */
   const saidDay = me ? E.todayOf(me, origin.current.said) : "";
   const minute = Math.floor(now / 60000);
@@ -574,7 +574,7 @@ export function DictationView({ base, mode = "demo" }) {
       <${Said} text=${res.text} />
       ${res.actions.length > 0
         ? (byDay ? groups : [{ key: "", day: null, ids: res.actions.map((_, i) => i) }]).map((g, gi) => html`<section class="section" key=${g.key}>
-            ${g.day ? html`<${DayHead} day=${g.day} today=${today} count=${plural(g.ids.length, "élément")} onDay=${(/** @type {string} */ d) => setDay(g.ids, d)} onAsk=${() => setAsking({ ids: g.ids })} />`
+            ${g.day ? html`<${DayHead} day=${g.day} today=${today} late=${late} count=${plural(g.ids.length, "élément")} onDay=${(/** @type {string} */ d) => setDay(g.ids, d)} onAsk=${() => setAsking({ ids: g.ids })} />`
               : html`<div class="section-head"><h2 class="h3">À noter</h2><span class="small muted tnum">${count} sur ${total}</span></div>`}
             <${List} label=${g.day ? `À noter, ${gi + 1} sur ${groups.length}` : "Ce que l'assistant a compris"}>
               ${g.ids.map(i => {
@@ -633,7 +633,7 @@ export function DictationView({ base, mode = "demo" }) {
     ${editing && html`<${EditSheet} key=${edit} action=${editing} showNumbers=${showNums}
       onClose=${() => setEdit(null)} onSave=${(/** @type {any} */ next) => { if (next.type === "repas" && next.label && next.label !== editing.label) mealSaid.check(next.label); saveEdit(/** @type {number} */ (edit), next); }}
       onSkip=${() => { pick(/** @type {number} */ (edit), false); setEdit(null); }} />`}
-    ${asking && res.actions[asking.ids[0]] && html`<${DayAsk} key=${`ask${asking.ids[0]}`} day=${res.actions[asking.ids[0]].day || { date: res.ctx.date, sure: true, options: [] }} today=${today}
+    ${asking && res.actions[asking.ids[0]] && html`<${DayAsk} key=${`ask${asking.ids[0]}`} day=${res.actions[asking.ids[0]].day || { date: res.ctx.date, sure: true, options: [] }} today=${today} late=${late}
       days=${Array.from({ length: E.BACK_DAYS + 1 }, (_, k) => addDays(today, -k))} lines=${asking.ids.map(i => titleOf(res.actions[i], res.ctx))}
       onDay=${(/** @type {string} */ d) => setDay(asking.ids, d, asking.then)} onClose=${() => setAsking(null)}
       onSkip=${asking.then ? () => { setChecked(cs => cs.map((c, j) => (asking.ids.includes(j) ? false : c))); setAsking(null); } : null} />`}

@@ -7,7 +7,7 @@ import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").Consent} Consent */
 /** @typedef {import("../../lib/types.js").Level} Level */
-/** @typedef {'seances'|'forme'|'corps'|'nutrition'|'photos'|'cycle'} ScopeId */
+/** @typedef {'seances'|'sante'|'forme'|'corps'|'nutrition'|'photos'|'cycle'} ScopeId */
 /** @typedef {'forme'|'corps'|'nutrition'|'photos'} ToggleScope */
 /**
  * @typedef {{ id: ScopeId, icon: string, title: string, what: string, why: string, noun: string, short: string,
@@ -19,6 +19,10 @@ export const SCOPES = [
   { id: "seances", icon: "dumbbell", title: "Séances", short: "séances", noun: "tes séances", locked: true,
     what: "Séances faites, séries, charges et ressenti.",
     why: "Toujours partagées : c'est nécessaire pour adapter ton programme." },
+  // Le dire là où l'élève croit que « le reste est privé » (E5-06) : une grossesse, un médicament pour le cœur.
+  { id: "sante", icon: "clipboard-list", title: "Questionnaire santé", short: "questionnaire santé", noun: "ton questionnaire santé", locked: true,
+    what: "Tes réponses et tes zones à ménager.",
+    why: "Toujours partagé : c'est ce qui évite un exercice risqué pour toi." },
   { id: "forme", icon: "battery-medium", title: "Forme du jour", short: "forme", noun: "ta forme du jour",
     what: "Sommeil, énergie et douleurs.",
     why: "Pour adapter ta séance les jours où ça ne va pas." },
@@ -51,18 +55,18 @@ export const scopeOf = id => /** @type {Scope} */ (SCOPES.find(s => s.id === id)
 export const TOGGLE_SCOPES = ["forme", "corps", "nutrition", "photos"];
 
 /**
- * Le périmètre est-il partagé ? Séances : toujours. Cycle : seulement en « phase » ET si le suivi est activé.
+ * Le périmètre est-il partagé ? Séances et questionnaire santé : toujours. Cycle : seulement en « phase » ET si le suivi est activé.
  * @param {Partial<Consent>|null|undefined} consent @param {ScopeId} id @param {boolean} [cycleOn]
  */
 export function isShared(consent, id, cycleOn = true) {
-  if (id === "seances") return true;
+  if (scopeOf(id).locked) return true;
   const c = consent || {};
   if (id === "cycle") return cycleOn && c.cycle === "phase";
   return c[id] === true;
 }
 
 /**
- * Résumé court de ce qui est partagé : « Séances, forme et poids ».
+ * Résumé court de ce qui est partagé : « Séances, questionnaire santé, forme et poids ».
  * @param {Partial<Consent>|null|undefined} consent @param {boolean} [cycleOn]
  */
 export function sharedSummary(consent, cycleOn = false) {
@@ -118,6 +122,22 @@ export const formeSafety = (coach, threshold, unreached = false) => (unreached
   // Téléphone d'un élève invité (EQ-15) : aucune alerte ne part d'ici ; le dire là où l'élève croirait être protégée.
   ? `Une douleur à partir de ${threshold}/10 ou un malaise${NB}: préviens ${coach} toi-même (SMS ou appel). Démo${NB}: rien ne part de ce téléphone.`
   : `Même sans partage, une douleur à partir de ${threshold}/10 et les alertes (malaise…) sont transmises à ${coach}, pour ta sécurité.`);
+
+/**
+ * « Le reste est privé. », sous ce que le coach voit : sans le partage de la forme, une alerte part quand même (`formeSafety`).
+ * @param {Partial<Consent>|null|undefined} consent
+ */
+export const restPrivate = consent => (isShared(consent, "forme") ? "Le reste est privé." : "Le reste est privé, sauf une alerte de santé.");
+
+/**
+ * Le questionnaire, côté coach : « Réponses vues par Léa le 21 déc. » dès que son coach l'a dit. Sans ça, l'app ne sait pas : jamais
+ * « Léa ne les a pas encore vues » alors que sa fiche est peut-être déjà ouverte (E5-12). Vide : rien à relire (tout est « Non »).
+ * @param {{ date?: string, flagged?: boolean, coachAck?: number|null }|null|undefined} h @param {string} coach @param {string} tz
+ */
+export function healthSeen(h, coach, tz) {
+  if (!h || !h.date || !h.flagged) return "";
+  return h.coachAck ? `Tes réponses, vues par ${coach} le ${fmtDM(dayKey(h.coachAck, tz))}` : `${coach} n'a pas encore confirmé les avoir lues`;
+}
 
 /**
  * Dernier accès du coach à un périmètre : « Vu par Léa hier à 18 h 12 », « Vu par Léa le 3 déc. » ;

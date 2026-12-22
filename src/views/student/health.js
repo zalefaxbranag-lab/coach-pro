@@ -15,7 +15,7 @@ import { noteRead, mustCare, stopFor } from "../../ai/health-read.js";
 import { dayKey, fmtDM, fmtLong } from "../../lib/dates.js";
 import { cleanText } from "../../lib/format.js";
 import { HealthQuestions, HealthAdvice, allAnswered, zonesAsked } from "./health-questions.js";
-import { coachReceives } from "./coach-reach.js";
+import { coachReceives, notReceivedLine } from "./coach-reach.js";
 import { ClearanceNotice, ClearanceStatus, TalkNotice, uncovered, waitOf } from "./clearance.js";
 import { talkedDone } from "./talk-words.js";
 import { NB } from "./settings-words.js";
@@ -128,7 +128,7 @@ export function HealthView({ base }) {
           <${TalkNotice} me=${me} coach=${coach ? name : null} />
           ${filled && h.flagged && coach && html`<p class=${`sc-ack${h.coachAck ? " ok" : ""}`}>
             <${Icon} name=${h.coachAck ? "badge-check" : "clock"} />
-            <span>${h.coachAck ? E.endDot(`${name} a vu tes réponses le ${fmtDM(dayKey(h.coachAck, tz))}`) : `${name} ne les a pas encore vues.`}</span>
+            <span>${h.coachAck ? E.endDot(`${name} a vu tes réponses le ${fmtDM(dayKey(h.coachAck, tz))}`) : coachReceives(w) ? `${name} n'a pas encore confirmé les avoir lues.` : notReceivedLine(w, name)}</span>
           </p>`}
           <div><${Button} kind=${filled ? "secondary" : "primary"} icon=${filled ? "pencil" : "clipboard-list"} onClick=${openQuiz}>
             ${filled ? "Mettre à jour" : "Remplir le questionnaire"}<//></div>

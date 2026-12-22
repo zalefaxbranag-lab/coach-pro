@@ -11357,6 +11357,140 @@ J("E115", "élève", "« Je pleure tous les soirs, plus goût à rien » : ni «
   });
 });
 
+J("E116", "élève", "« Oui » à la grossesse et à un médicament pour le cœur : l'app dit que Léa lit toujours le questionnaire santé, à l'arrivée comme dans Moi, et ne dit « vu » que si Léa l'a dit (E5-06, E5-12)", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  let link = "", cid = "", last = "";
+  await t.step("Léa invite Emma ; Emma s'installe sur le même appareil", async () => {
+    await t.enterCoach();
+    ({ link, cid } = await makeInvite(t, "Emma", { program: "Full body débutant" }));
+    await t.page.goto(link);
+    await t.settle();
+    last = await joinFlow(t, { coach: "Léa", first: "Emma", answers: ["Non", "Non", "Non", "Non", "Oui", "Oui", "Non"], before: async s => {
+      const note = s.page.locator(".sc-note").locator("visible=true").first();
+      await note.scrollIntoViewIfNeeded();
+      const said = await flatOf(note);
+      ok(said === "Léa voit : séances, questionnaire santé et forme. Le reste est privé.", `dernière page : « ${said} »`);
+      await s.shot("arrivee");
+    } });
+    ok(/questionnaire santé/.test(last), "l'arrivée ne dit pas que Léa lit le questionnaire santé");
+  });
+  const row = () => t.page.locator(".sc-scope").filter({ hasText: /Questionnaire santé/ }).first();
+  await t.step("Moi › Ce que Léa voit : le questionnaire est dans « Partagé », jamais dans « Privé », et ne se coupe pas", async () => {
+    await t.go("#/eleve/confidentialite");
+    const g = await flatOf(t.page.locator(".sc-glance").first());
+    ok(/Partagé ?Séances, questionnaire santé et forme/.test(g) && !/Privé[^]*santé/.test(g), `en résumé : ${g}`);
+    const r = await flatOf(row());
+    ok(/Toujours/.test(r) && /Tes réponses et tes zones à ménager/.test(r) && /Léa n'a pas encore confirmé les avoir lues/.test(r), `ligne : ${r}`);
+    ok(!(await row().getByRole("switch").count()), "un interrupteur laisse croire que ça se coupe");
+    await row().scrollIntoViewIfNeeded();
+    await t.shot("ce-que-lea-voit");
+    await t.tap(/^Voir mes réponses$/, row());
+    await t.see(/Rempli le/);
+    await t.see(/Léa n'a pas encore confirmé les avoir lues\./);
+    await t.notSee(/ne les a pas encore vues/, "l'app affirme que Léa n'a rien vu");
+  });
+  await t.step("Léa : « Vu avec Emma » ; Emma le lit, avec la date, aux deux endroits", async () => {
+    await engineDo(t, "Vu avec Emma", `return E.ackHealth(w, { clientId: ${JSON.stringify(cid)} }, now)`);
+    await t.go("#/eleve/sante");
+    await t.see(/Léa a vu tes réponses le 21 déc\./);
+    await t.go("#/eleve/confidentialite");
+    ok(/Tes réponses, vues par Léa le 21 déc\./.test(await flatOf(row())), `ligne après « Vu » : ${await flatOf(row())}`);
+  });
+});
+
+J("E117", "élève", "Séance quittée le matin après une série, « J'ai mal » 8/10 le soir : quelques minutes de séance, jamais « 9 h 10 », chez l'élève comme chez Léa ; le lendemain 5/10 : Léa lit les deux notes (E5-08, E5-11)", { se: true }, async t => {
+  await liveWorld(t, "2026-12-21T18:40:00+01:00", "#/eleve", ({ E, T, coached }) => {
+    let w = coached({ start: "2026-12-21", level: "essentiel" });
+    w = E.startSession(w, { clientId: "nadia" }, T("2026-12-21", 9, 30));
+    const it = E.todayFor(w, "nadia", T("2026-12-21", 9, 31)).items.find((/** @type {any} */ i) => i.unit === "reps");
+    return E.logSet(w, { clientId: "nadia", itemId: it.itemId, reps: 10 }, T("2026-12-21", 9, 34));
+  });
+  await t.step("18 h 40 : « Reprendre », « J'ai mal », genou 8/10 : séance arrêtée, avec sa vraie durée", async () => {
+    await t.tap(/^Reprendre/);
+    await t.idle();
+    await t.tap(/^J'ai mal$/);
+    const k = await t.sheetOpen(/^J'ai mal$/);
+    await t.page.waitForTimeout(700);
+    await t.chip("Genou", k);
+    await k.getByRole("button", { name: /^8 sur 10/ }).first().click();
+    await t.page.waitForTimeout(400);
+    await k.getByRole("button", { name: /Arrêter|Signaler/ }).first().click();
+    await t.see(/Séance arrêtée/);
+    const said = await plain(t.text());
+    ok(!/\b[2-9] h\b/.test(said) && /\b4 min\b/.test(said), `fin de séance : ${(said.match(/Séance arrêtée[^]{0,140}/) || [said.slice(0, 200)])[0]}`);
+    await t.shot("vraie-duree");
+  });
+  await t.step("chez Léa : la même durée ; le lendemain, 5/10 : « 8/10 hier, 5/10 aujourd'hui »", async () => {
+    await later(t, "2026-12-22T08:00:00+01:00");
+    await engineDo(t, "Forme du mardi", `return E.reportPain(w, { clientId: "nadia", zone: "genou", score: 5 }, now)`);
+    await t.toCoach();
+    await t.go("#/coach/eleves");
+    await t.see(/Nadia a mal au genou : 8\/10 hier, 5\/10 aujourd'hui\./);
+    await t.go("#/coach/eleve/nadia?tab=programme");
+    await t.notSee(/9 h 10/, "neuf heures de séance dans la fiche");
+  });
+});
+
+J("E118", "élève", "Malade mercredi, « Non, encore repos » vendredi : la séance promise pour lundi est la même samedi matin, jamais « retirée » ni « en retard » (E5-09)", { se: true }, async t => {
+  await liveWorld(t, "2026-12-23T08:30:00+01:00", "#/eleve/forme", ({ E, T, coached, session }) => session(coached({ start: "2026-12-21", level: "essentiel" }), T("2026-12-21", 18)));
+  const promised = async () => ((await plain(t.text())).match(/Prochaine séance [^:]{3,24} : (Séance [A-Z])/) || [])[1] || "";
+  let name = "";
+  await t.step("mercredi : « Je suis malade aujourd'hui » → repos, et la séance attend", async () => {
+    await t.tap(/^Je suis malade aujourd'hui$/);
+    await t.see(/Ta séance t'attendra\. Prends soin de toi\./);
+    await t.confirm(/^Oui, je suis malade$/);
+    await t.see(/Repos : prends soin de toi/);
+    await t.go("#/eleve");
+    name = await promised();
+    ok(name, `aucune séance annoncée mercredi : ${(await t.text()).slice(0, 300)}`);
+  });
+  await t.step("vendredi : « Non, encore repos » → la même, lundi", async () => {
+    await later(t, "2026-12-25T09:00:00+01:00");
+    await t.go("#/eleve");
+    await t.tap(/^Non, encore/);
+    await t.page.waitForTimeout(700);
+    ok(await promised() === name, `vendredi, l'app annonce « ${await promised()} » au lieu de « ${name} »`);
+    await t.see(/Prochaine séance lundi/);
+    await t.shot("encore-repos");
+  });
+  await t.step("samedi matin : toujours la même ; rien de « retiré »", async () => {
+    await later(t, "2026-12-26T09:00:00+01:00");
+    await t.go("#/eleve");
+    ok(await promised() === name, `samedi, l'app annonce « ${await promised()} » au lieu de « ${name} »`);
+    await t.notSee(/retirée|accumuler de retard/, "l'app reproche un retard à quelqu'un de malade");
+    const kinds = await t.saved("demo", (/** @type {any} */ w) => w.decisions.filter((/** @type {any} */ d) => d.clientId === "nadia").map((/** @type {any} */ d) => d.kind));
+    ok(!kinds.includes("seance_retiree"), `reçus : ${kinds.join(", ")}`);
+    await t.shot("samedi");
+  });
+});
+
+J("E119", "élève", "Dictée à 1 h du matin, « hier j'ai fait ma séance » : les puces disent la date, « Aujourd'hui, ven. 25 déc. » et « Hier, jeu. 24 déc. » (E5-10)", { se: true }, async t => {
+  await liveWorld(t, "2026-12-26T01:05:00+01:00", "#/eleve", ({ E, T, coached, session }) => session(coached({ start: "2026-12-21", level: "essentiel" }), T("2026-12-21", 18)));
+  t.aiOff();
+  await t.step("la question du jour, avec les dates et de quel « aujourd'hui » l'app parle", async () => {
+    await dictate(t, "hier j'ai fait ma séance en entier");
+    const q = t.page.locator(".sh-ask").first();
+    await q.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("à 1 h du matin, l'app ne demande pas le jour"); });
+    const said = await flatOf(q);
+    ok(/Aujourd'hui, ven\. 25 déc\./.test(said) && /Hier, jeu\. 24 déc\./.test(said), `puces : ${said}`);
+    ok(/Jusqu'à 4 h du matin, « aujourd'hui » reste vendredi\./.test(said), `explication : ${said}`);
+    await q.scrollIntoViewIfNeeded();
+    await t.shot("puces-datees");
+    await q.getByRole("button", { name: nb(/^Aujourd'hui, ven\. 25 déc\.$/) }).click();
+    await t.see(/1 sur 1/);
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Tout noter$|^Noter 1 élément$/);
+    await t.idle();
+    const got = await t.saved("demo", (/** @type {any} */ w) => ["2026-12-24", "2026-12-25"].map(k => ((w.days.nadia[k] || {}).sessions || []).map((/** @type {any} */ l) => l.status).join()));
+    ok(got[0] === "" && got[1] === "faite", `séance notée jeudi « ${got[0]} », vendredi « ${got[1]} »`);
+  });
+  await t.step("en plein jour, les puces restent courtes", async () => {
+    await later(t, "2026-12-26T10:00:00+01:00");
+    await dictate(t, "j'ai fait ma séance en entier hier ou aujourd'hui");
+    await t.notSee(/Jusqu'à 4 h du matin/, "l'explication de la nuit s'affiche en plein jour");
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

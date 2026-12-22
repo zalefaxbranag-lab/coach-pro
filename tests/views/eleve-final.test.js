@@ -267,7 +267,7 @@ test("EQ-19 deux séances pas faites : une entrée par séance (la dernière), p
   assert.deepEqual(mon.rows.map(r => r.decision.title), ["Séance B retirée", "Séance express lundi"]);
   assert.deepEqual(mon.rows.map(r => r.canUndo), [false, false]);
   for (const r of mon.rows) assert.doesNotMatch(`${r.decision.title} ${r.text}`, /rat[ée]|Pas de dette/i);
-  assert.equal(mon.rows[0].text, "Pour ne pas accumuler de retard, la séance B est retirée : on reprend avec la séance C.");
+  assert.equal(mon.rows[0].text, "Rien à rattraper : la séance B est retirée, on reprend avec la séance C.");
   // La séance retirée est annulée samedi : la séance B revient lundi, dit dans une entrée de ce moment-là (la dernière).
   const ret = /** @type {any} */ (sat.w.decisions.find(d => d.kind === "seance_retiree"));
   const undone = E.undoDecision(sat.w, { decisionId: ret.id, by: "eleve" }, T("2026-12-26", 9, 5));

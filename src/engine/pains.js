@@ -173,11 +173,15 @@ export function painTitle(p, first, today) {
 
 /**
  * La même chose en une phrase, pour la liste et la fiche : « Ana a mal au genou (5/10) aujourd'hui. », « … depuis hier. »,
- * « Ana signale une douleur au genou depuis 42 jours. » @param {PainSubject} p @param {string} first @param {string} today
+ * « Ana signale une douleur au genou depuis 42 jours. » Notée de nouveau depuis, plus forte ou plus faible : les deux notes, chacune à
+ * son jour (« Ana a mal au genou : 8/10 lundi, 2/10 aujourd'hui. »), jamais « a mal (8/10) » le jour où elle dit 2/10 (E5-11).
+ * @param {PainSubject} p @param {string} first @param {string} today
  */
 export function painSentence(p, first, today) {
   const au = zoneAu(p.zone), n = `(${p.note.score}/10)`, day = dayWord(p.note.date, today);
   if (painOver(p)) return endDot(`${first} a eu mal ${au} ${n} ${day}`);
+  const now = p.latest && p.latest.score !== p.note.score ? `${p.latest.score}/10 ${dayWord(p.latest.date, today)}` : "";
+  if (now) return endDot(`${first} a mal ${au}${p.long ? ` depuis ${p.days} jours` : ""} : ${p.note.score}/10 ${day}, ${now}`);
   if (p.long) return p.note.signal ? `${first} a mal ${au} ${n} depuis ${p.days} jours.` : `${first} signale une douleur ${au} depuis ${p.days} jours.`;
   return endDot(`${first} a mal ${au} ${n} ${p.note.date === today ? day : `depuis ${day}`}`);
 }

@@ -60,7 +60,7 @@ export const HEALTH_IDS = HEALTH_QUESTIONS.map(q => q.id);
 /** Texte d'introduction, affiché avant les questions. */
 export const HEALTH_INTRO =
   "Sept questions rapides avant de commencer. Si tu hésites, réponds «\u00a0Je ne sais pas\u00a0» : ça compte comme un oui, par prudence. " +
-  "Tes réponses aident ton coach à adapter ton programme.";
+  "Tes réponses sont vues par ton coach, pour adapter ton programme.";
 
 /** Texte affiché si toutes les réponses sont « non ». */
 export const HEALTH_OK =

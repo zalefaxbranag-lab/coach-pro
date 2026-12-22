@@ -9,7 +9,7 @@ import * as E from "../../engine/index.js";
 import { Badge, Button, Empty, Notice, Segmented, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { TOGGLE_SCOPES, consentReceipt, formeSafety, isShared, mealsWhat, privateSummary, scopeOf, seenText, sharedSummary } from "./privacy-scopes.js";
+import { TOGGLE_SCOPES, consentReceipt, formeSafety, healthSeen, isShared, mealsWhat, privateSummary, scopeOf, seenText, sharedSummary } from "./privacy-scopes.js";
 import { ScopeRow } from "./privacy-rows.js";
 import { useDataFiles } from "./settings-files.js";
 import { StillPrivate, useShare } from "./share-ask.js";
@@ -74,6 +74,9 @@ export function PrivacyView({ base }) {
       <section class="section">
         <div class="sc-scopes">
           <${ScopeRow} scope=${scopeOf("seances")} on=${true} coach=${name} seen=${seen("seances")} />
+          <${ScopeRow} scope=${scopeOf("sante")} on=${true} coach=${name} seen=${unreached ? "Reste sur ce téléphone (démo)" : healthSeen(me.health, name, tz)}>
+            <div class="mt4"><button type="button" class="link" onClick=${() => nav.go(`${base}/sante`)}>${me.health && me.health.date ? "Voir mes réponses" : "Remplir le questionnaire"}</button></div>
+          <//>
           ${TOGGLE_SCOPES.map(id => html`<${ScopeRow} key=${id} scope=${scopeOf(id)} on=${!!consent[id]} coach=${name}
             what=${id === "nutrition" ? mealsWhat(E.nutritionModeOf(me)) : undefined}
             why=${id === "forme" ? `${scopeOf(id).why} ${formeSafety(name, E.rulesOf(w, me.id).painThreshold, unreached)}` : undefined}

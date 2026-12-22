@@ -223,7 +223,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   const sick = async () => {
     if (chest) { raise("coeur", "Douleur dans la poitrine."); return; }
     const half = pain && rows.some(x => x.from === "ici" && x.zone && x.score === null);
-    const ok = await confirm({ title: "Repos pour aujourd'hui ?", text: `Ta séance t'attendra. Prends soin de toi.${half ? " Ta douleur n'a pas encore de note de 1 à 10 : pour la garder, touche « Non » et note-la d'abord." : ""}`, confirmLabel: "Oui, je suis malade", cancelLabel: "Non" });
+    const ok = await confirm({ title: "Repos pour aujourd'hui ?", text: `${E.rulesOf(w, me.id).missed === "decaler" ? "Ta séance t'attendra." : "On reprend quand ça va mieux."} Prends soin de toi.${half ? " Ta douleur n'a pas encore de note de 1 à 10 : pour la garder, touche « Non » et note-la d'abord." : ""}`, confirmLabel: "Oui, je suis malade", cancelLabel: "Non" });
     if (!ok) return;
     const at = Date.now(), run = filled(at);
     touched.current = false;
