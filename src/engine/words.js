@@ -9,6 +9,7 @@ import { plural, eur } from "../lib/format.js";
 import { fmtKg, num, secTxt } from "./util.js";
 import { gap, wdn, dn, isNum, dayKeyOf } from "./util.js";
 import { partsIn, DAY_START } from "../lib/dates.js";
+import { deNom, queNom } from "../lib/elision.js";
 import { DEFAULT_TZ } from "./util.js";
 
 /** « séance A », « séance « Haut A » ». @param {string|undefined} name */
@@ -76,11 +77,8 @@ export function deJour(key, ref) {
   return n < 7 ? `de ${dayName(wdn(dn(key)))}` : `du ${fmtDM(key)}`;
 }
 
-/** Élision devant une voyelle ou un h : « d'Antoine », « de Thomas ». @param {string} first */
-export function deNom(first) {
-  const f = (first || "").trim();
-  return /^[aeiouyhàâäéèêëîïôöùûüœæ]/i.test(f) ? `d'${f}` : `de ${f}`;
-}
+/** Élision devant un prénom : « d'Antoine », « de Thomas », « de Yanis » ; « qu'Inès ». */
+export { deNom, queNom };
 /**
  * « d'Extension thoracique », « de Hip thrust », « de Y-T-W » : un nom d'exercice après « à la place », « au lieu ». Le h des
  * noms de la bibliothèque (haussements, hip thrust) ne s'élide pas, ni le y. @param {string} name

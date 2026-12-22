@@ -212,7 +212,7 @@ export function CycleView({ base }) {
       ${coach && html`<section class="section">
         <${SectionHead} title=${`Avec ${name}`} />
         <div class="card pad stack" style="--gap:10px">
-          <div class="seg-fit"><${Segmented} value=${share} label=${`Cycle : ce que ${name} voit`}
+          <div class="seg-fit"><${Segmented} value=${share} label=${`Cycle : ce ${E.queNom(name)} voit`}
             options=${[{ value: "rien", label: "Rien" }, { value: "phase", label: "Phase seulement" }]} onChange=${setShare} /></div>
           <div class="sc-preview-line">${preview
             ? html`<${Icon} name="eye" /><span>${name} ${coachUnreached(w) ? "verrait" : "voit"}${NB}: « ${preview.label} »</span>`

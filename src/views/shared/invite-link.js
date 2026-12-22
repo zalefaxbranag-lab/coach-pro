@@ -24,6 +24,7 @@ import { store, logError, clearBlobs, repair } from "../../lib/store.js";
 import { idbGet } from "../../lib/idb.js";
 import { clean, cleanText } from "../../lib/format.js";
 import { phoneTz } from "../../lib/dates.js";
+import { deNom } from "../../lib/elision.js";
 import { isHex } from "../../ui/theme.js";
 import { DEFAULT_ACCENT, DEMO_SEED, VERSION } from "../../config.js";
 import { simulate } from "../../demo/simulate.js";
@@ -440,19 +441,17 @@ export async function landInvite(inv, io = BROWSER) {
 const A_WORD = { "élève": "d'un élève", client: "d'un client", "athlète": "d'un athlète" };
 /** @type {Record<string, string>} */
 const THE_WORD = { "élève": "de l'élève", client: "du client", "athlète": "de l'athlète" };
-/** « de Lucas », « d'Inès ». @param {string} name */
-const deName = name => (/^[aeiouyàâäéèêëîïôöûüÿ]/i.test(name) ? `d'${name}` : `de ${name}`);
 /**
  * Textes de la question posée quand une autre démo existe ici. @param {Invite} inv
  * @returns {{ title: string, text: string, open: string }}
  */
 export function replaceTexts(inv) {
   const c = inv.coach, first = clean(inv.student.firstName, 30);
-  const whose = first ? deName(first) : `${A_WORD[c.word] || A_WORD["élève"]} ${deName(c.firstName)}`;
+  const whose = first ? deNom(first) : `${A_WORD[c.word] || A_WORD["élève"]} ${deNom(c.firstName)}`;
   return {
-    title: `Invitation ${deName(`${c.firstName} ${c.lastName}`.trim())}`,
+    title: `Invitation ${deNom(`${c.firstName} ${c.lastName}`.trim())}`,
     text: `Ce lien ouvre l'app ${whose} sur ce navigateur et remplace la démo en cours.`,
-    open: `Ouvrir l'app ${first ? deName(first) : THE_WORD[c.word] || THE_WORD["élève"]}`,
+    open: `Ouvrir l'app ${first ? deNom(first) : THE_WORD[c.word] || THE_WORD["élève"]}`,
   };
 }
 

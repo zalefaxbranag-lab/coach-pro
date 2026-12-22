@@ -6,6 +6,7 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtTime, fmtAgo, fmtDuration, dayShort, weekday, fmtShort, addDays, diffDays } from "../../lib/dates.js";
 import { kg as fmtKg, num, plural } from "../../lib/format.js";
+import { queNom } from "../../lib/elision.js";
 import {
   todayFor, sessionInProgress, coachDaysOf, coachNutrition, tzOf, agendaFor, receiptsFor, undoDecision, dayWord, weightSeries, clientOf, nutritionModeOf,
   programOn, todayOf, absenceKnown, shownName, logSessionForClient, activeMinutes, moveOptions, aJour, deJour, firstSessionPreview, plannedWord, decisionTitle, effortWordLow, inPersonOn,
@@ -135,9 +136,8 @@ export const shortWords = x => (x.discovery ? "version découverte (1re séance)
  * @param {string} [level] niveau en mots (« Essentiel »)
  */
 export function waitingLine(f, pv, level = "Essentiel") {
-  const que = /^[aeiouyhàâäéèêëîïôöùûü]/i.test(f) ? "qu'" : "que ";
-  if (!pv) return `Sa première séance l'attend dès ${que}${f} ouvre l'invitation.`;
-  const des = `Dès ${que}${f} ouvre l'invitation`;
+  if (!pv) return `Sa première séance l'attend dès ${queNom(f)} ouvre l'invitation.`;
+  const des = `Dès ${queNom(f)} ouvre l'invitation`;
   const dur = pv.minutes ? fmtDuration(pv.minutes) : "";
   if (pv.discovery) {
     const instead = dur && pv.fullMinutes && pv.minutes && pv.fullMinutes > pv.minutes ? ` au lieu de ${fmtDuration(pv.fullMinutes)}` : "";

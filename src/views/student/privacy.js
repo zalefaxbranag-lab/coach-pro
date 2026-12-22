@@ -61,7 +61,7 @@ export function PrivacyView({ base }) {
   const priv = privateSummary(consent, showCycle && cycleOn);
 
   return html`<div class="scroll">
-    <${TopBar} title=${`Ce que ${name} voit`} fallback=${`${base}/moi`} />
+    <${TopBar} title=${`Ce ${E.queNom(name)} voit`} fallback=${`${base}/moi`} />
     <div class="page">
       <p class="sc-page-lead">Tu choisis. ${name} ne voit que ce que tu partages, et tu peux changer d'avis à tout moment.</p>
       ${unreached && html`<div class="sc-reach"><${Notice} tone="warn" icon="smartphone">Démo${NB}: ${name} ne reçoit rien de ce téléphone. Ces réglages disent seulement ce que tu acceptes de partager.<//></div>`}
@@ -83,7 +83,7 @@ export function PrivacyView({ base }) {
             ? html`<${ScopeRow} scope=${scopeOf("cycle")} on=${consent.cycle === "phase"} coach=${name} right=${null}
                 seen=${seen("cycle")}>
                 <div class="sc-scope-seg">
-                  <${Segmented} value=${consent.cycle === "phase" ? "phase" : "rien"} label=${`Cycle : ce que ${name} voit`}
+                  <${Segmented} value=${consent.cycle === "phase" ? "phase" : "rien"} label=${`Cycle : ce ${E.queNom(name)} voit`}
                     options=${[{ value: "rien", label: "Rien" }, { value: "phase", label: "Phase seulement" }]}
                     onChange=${(/** @type {'rien'|'phase'} */ v) => set("cycle", v)} />
                 </div>

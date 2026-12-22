@@ -32,7 +32,7 @@ export function askWho({ me, kind, text, coach, reach, after }) {
     }, { undoable: false });
     if (after) after();
   };
-  if (dark) return { me: { question: `Tu veux que ${coach} le sache${NB}?`, yes: `Oui, préviens ${coach}`, no: "Pas maintenant", note: `${coach} reçoit une alerte, avec tes mots.`, onYes } };
+  if (dark) return { me: { question: `Tu veux ${E.queNom(coach)} le sache${NB}?`, yes: `Oui, préviens ${coach}`, no: "Pas maintenant", note: `${coach} reçoit une alerte, avec tes mots.`, onYes } };
   return { me: {
     question: `C'est de toi que tu parles${NB}?`, yes: told ? `Oui, préviens ${coach}` : "Oui, c'est moi", no: "Non",
     note: `Si c'est oui${NB}: repos aujourd'hui, puis des séances douces jusqu'à l'avis d'un médecin${told ? `, et ${coach} reçoit une alerte` : ""}.`, onYes,

@@ -20,7 +20,7 @@
 import { isNum, isKey, at, tzOf, num, daysOf, clientOf, dayKeyOf, rulesOf } from "./util.js";
 import { painListOf, isSeverePain, strongPending, zoneAu, zoneLe } from "./readiness.js";
 import { zoneLabel } from "../domain/zones.js";
-import { exName } from "./words.js";
+import { exName, queNom } from "./words.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Consent} Consent */
@@ -252,8 +252,8 @@ export function coachWhy(client, d) {
   if (isSwap(d)) return swapAlone(d);
   const data = d.data || {};
   const first = (client && client.firstName) || "ton élève";
-  if (d.kind === "calories" && isNum(data.from) && isNum(data.to)) return `${num(data.from, 0)} → ${num(data.to, 0)} kcal par jour, avec ton accord. La raison reposait sur des données que ${first} ne partage plus.`;
-  return `La raison repose sur des données que ${first} ne partage plus.`;
+  if (d.kind === "calories" && isNum(data.from) && isNum(data.to)) return `${num(data.from, 0)} → ${num(data.to, 0)} kcal par jour, avec ton accord. La raison reposait sur des données ${queNom(first)} ne partage plus.`;
+  return `La raison repose sur des données ${queNom(first)} ne partage plus.`;
 }
 
 /* ================= Exercice changé pour une douleur (RE-02) ================= */

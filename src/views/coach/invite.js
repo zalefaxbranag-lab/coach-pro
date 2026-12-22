@@ -88,7 +88,7 @@ function InviteForm({ base }) {
     const now = Date.now();
     const id = newClientId(first, now);
     const form = { ...f };
-    const token = store.update(first ? `Invitation de ${first}` : "Invitation créée", x => createInvite(x, form, id, now));
+    const token = store.update(first ? `Invitation ${E.deNom(first)}` : "Invitation créée", x => createInvite(x, form, id, now));
     if (!token) { toast("L'invitation n'a pas pu être créée. Réessaie.", { tone: "danger" }); return; }
     const created = token.clients.find(c => c.id === id) || token.clients[token.clients.length - 1];
     haptic("success");
@@ -222,7 +222,7 @@ function InvitePreview({ coach, first, f, tplName, welcome, word }) {
   const coachName = coach ? `${coach.firstName} ${coach.lastName}`.trim() : "Ton coach";
   const level = LEVEL_INFO.find(l => l.value === f.level);
   return html`<div class="cc-inv-preview">
-    <div class="xs muted cc-inv-preview-k"><${Icon} name="eye" size=${14} />Ce que ${first || `ton ${word}`} va recevoir</div>
+    <div class="xs muted cc-inv-preview-k"><${Icon} name="eye" size=${14} />Ce ${E.queNom(first || `ton ${word}`)} va recevoir</div>
     <div class="card hero pad-l cc-inv-card" aria-hidden="true">
       <div class="hstack" style="--gap:10px">
         <span class="cc-inv-logo">${coach ? (coach.firstName || "?").trim()[0] || "?" : "?"}</span>

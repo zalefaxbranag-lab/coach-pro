@@ -9,7 +9,7 @@ import { kg as fmtKg, eur, plural } from "../../lib/format.js";
 import { GOALS, itemsOf, programSummary } from "../../domain/program.js";
 import { HEALTH_QUESTIONS } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
-import { nutritionModeOf, countsForAgenda, painListOf, deNom } from "../../engine/index.js";
+import { nutritionModeOf, countsForAgenda, painListOf, deNom, queNom } from "../../engine/index.js";
 import { mealNums } from "../../domain/plausible.js";
 import { SCOPES } from "./privacy-scopes.js";
 import { equipLabel } from "./onboarding-solo.js";
@@ -276,7 +276,7 @@ export function myDataHtml(w, clientId, now, tz, load = null) {
   ].filter(Boolean).join(" ");
   const body = [
     section("Profil", profileHtml),
-    section(unreached ? `Ce que tu acceptes de partager avec ${coachName}` : `Ce que ${coachName} voit`, shareHtml),
+    section(unreached ? `Ce que tu acceptes de partager avec ${coachName}` : `Ce ${queNom(coachName)} voit`, shareHtml),
     section("Santé", healthHtml),
     section("Programme en cours", programHtml),
     section("Séances", sessions.length ? table(["Jour", "Séance", "État", "Détail"], sessions) : ""),

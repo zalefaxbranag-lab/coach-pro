@@ -4,6 +4,7 @@
 
 import { fmtDuration, fmtDM, fmtShort, addDays, dayKey, diffDays, tsAt, fmtTime } from "../../lib/dates.js";
 import { num, joinFr, kg as fmtKg } from "../../lib/format.js";
+import { deNom, queNom } from "../../lib/elision.js";
 import { replyHours, replyDeadline, sameDayReply as sameDay, clientOf, dueOf, todayOf, queue, unansweredOf, BILAN_REVIEW_MINUTES, bilansReviewMinutes, validateCheckin, resolveCard, sendMessage, decisionTitle } from "../../engine/index.js";
 import { GOALS } from "../../domain/program.js";
 
@@ -488,17 +489,8 @@ export function keepUnits(s) {
   return String(s ?? "").replace(/(\d) (kg|g|h|min|s|kcal|t|km|m|%)(?=$|[\s/.,;:)·])/g, "$1\u00a0$2");
 }
 
-const ELIDE = /^[aeiouyhàâäéèêëîïôöùûüœæ]/i;
-/** Élision devant un prénom : « d'Antoine », « d'Inès », « de Thomas ». @param {unknown} first */
-export function deNom(first) {
-  const f = String(first ?? "").trim();
-  return ELIDE.test(f) ? `d'${f}` : `de ${f}`;
-}
-/** « qu'Émilie », « que Julie ». @param {unknown} first */
-export function queNom(first) {
-  const f = String(first ?? "").trim();
-  return ELIDE.test(f) ? `qu'${f}` : `que ${f}`;
-}
+/** Élision devant un prénom : « d'Antoine », « de Thomas », « de Yanis » ; « qu'Émilie », « que Julie ». */
+export { deNom, queNom };
 
 /**
  * Valide un bilan (réponse écrite ou vocale, ou rien) et, si le coach l'a demandé, répond dans le même envoi à la

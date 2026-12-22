@@ -15,7 +15,7 @@
 import { joinFr } from "../lib/format.js";
 import { dayName } from "../lib/dates.js";
 import { clientOf, shift, isKey, isNum, dayKeyOf, tzOf } from "./util.js";
-import { deNom } from "./words.js";
+import { deNom, queNom } from "./words.js";
 import { arr, addMessage } from "./ops.js";
 
 /** @typedef {import("../lib/types.js").World} World */
@@ -94,8 +94,6 @@ export const tagsAfterFormat = tags => arr(tags).filter(t => !FORMAT_TAGS.has(St
 const W = "\\p{L}\\p{N}_-";
 /** @param {string} s */
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** « que Julie », « qu'Inès ». @param {string} name */
-const queNom = name => (/^d'/.test(deNom(name)) ? `qu'${name}` : `que ${name}`);
 /**
  * Phrases du moteur où ce prénom est celui de l'élève à coup sûr : quand le coach porte le même (« Léa a rejoint le suivi de
  * Léa. »), ou quand le prénom est aussi un mot de l'app (« Max de tours »), seules celles-là changent.

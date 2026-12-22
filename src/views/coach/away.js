@@ -36,7 +36,7 @@ export const farAway = (w, c) => sessionsUnseen(w, c) && c.format === "distance"
 export const phoneLine = parts => (parts.length ? `${cap(joinFr(parts))} : sur son téléphone. En démo, rien n'en arrive ici.` : "");
 
 /** « le téléphone de Lucas », « les téléphones de Lucas et Zoé ». @param {string[]} names */
-const phonesOf = names => (names.length === 1 ? `le téléphone ${deNom(names[0])}` : `les téléphones de ${joinFr(names)}`);
+const phonesOf = names => (names.length === 1 ? `le téléphone ${deNom(names[0])}` : `les téléphones ${deNom(joinFr(names))}`);
 
 /** Après « Envoyer » dans le fil, la file ou Activité : rien n'est parti, le message est gardé. @param {string} first @param {boolean} [vocal] */
 export const keptHere = (first, vocal = false) => `${vocal ? "Note vocale gardée" : "Message gardé"} ici : rien ne part vers ${phonesOf([first])}.`;

@@ -5,6 +5,7 @@
  * et le cycle suivant déjà prévu pour un élève (K7 : `NextCycle`, aussi pour la fiche élève).
  */
 import { html, h, useRef, useEffect, useState } from "../../lib/html.js";
+import { deNom, queNom } from "../../lib/elision.js";
 import { useNav } from "../../lib/nav.js";
 import { Avatar, Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -84,11 +85,8 @@ export const approxMin = m => `\u2248\u00a0${m}\u00a0min`;
 export const quote = s => `\u00ab\u00a0${s}\u00a0\u00bb`;
 /** « à l'élève », « au client ». @param {string} word */
 export const auMot = word => (VOWEL.test(word) ? `à l'${word}` : `au ${word}`);
-/** « de Julie », « d'Émilie » : élision devant une voyelle ou un h, comme le moteur. @param {string} first */
-export function deNom(first) {
-  const f = (first || "").trim();
-  return /^[aeiouyhàâäéèêëîïôöùûüœæ]/i.test(f) ? `d'${f}` : `de ${f}`;
-}
+/** « de Julie », « d'Émilie » ; « que Julie », « qu'Émilie » : la règle de toute l'app. */
+export { deNom, queNom };
 
 /** Prénom d'un élève tel que le coach le lit : « Julie Mo. » s'il y a deux Julie. @param {Client} c */
 export const nameOf = c => (store.has() && E.shownName(store.get(), c)) || c.firstName;

@@ -19,6 +19,7 @@
 import { isKey, isNum, shift, logsOf, countsForAgenda, dayKeyOf, tzOf } from "./util.js";
 import { dueCovered, duePaid, dueDayOf, nextDueAfter, paidAhead } from "./payments.js";
 import { fmtLong } from "../lib/dates.js";
+import { queNom } from "../lib/elision.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Day} Day */
@@ -207,7 +208,7 @@ export function pauseWhy(until, today, coach) {
   const day = /** @type {string} */ (until);
   if (day > today) return `${who}. Reprise prévue ${leJour(day)} : d'ici là, rien n'est prévu et rien ne compte comme manqué.${kept}`;
   const when = day === today ? "aujourd'hui" : leJour(day);
-  return coach ? `Reprise prévue ${when} : tes séances repartent dès que ${coach} reprend ton suivi. Rien ne compte comme manqué.`
+  return coach ? `Reprise prévue ${when} : tes séances repartent dès ${queNom(coach)} reprend ton suivi. Rien ne compte comme manqué.`
     : `Reprise prévue ${when} : tes séances repartent à la reprise du suivi. Rien ne compte comme manqué.`;
 }
 

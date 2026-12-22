@@ -13,7 +13,7 @@ import { useWorld } from "../../lib/store.js";
 import { getExercise } from "../../domain/exercises.js";
 import { cap } from "../../lib/format.js";
 import { demoLinkOf } from "./editor-model.js";
-import { leMot } from "./programs-bits.js";
+import { leMot, deNom } from "./programs-bits.js";
 
 /** @typedef {import("../../lib/types.js").Item} Item */
 /** @typedef {import("../../domain/howto.js").HowTo} HowTo */
@@ -37,7 +37,7 @@ export function HowToPreview({ item, onClose }) {
   }, [id]);
   const ex = getExercise(id);
   const video = item && typeof item.videoUrl === "string" ? demoLinkOf(item.videoUrl) : "";
-  const demo = coach ? `Voir la démo de ${coach}` : "Voir la démo";
+  const demo = coach ? `Voir la démo ${deNom(coach)}` : "Voir la démo";
   return html`<${Sheet} open=${!!item} onClose=${onClose} title=${item ? item.name : ""}
     footer=${html`<${Button} kind="secondary" block onClick=${onClose}>Fermer<//>`}>
     ${item && html`<div class="stack cb-howto" style="--gap:14px" aria-busy=${how === undefined ? "true" : undefined}>

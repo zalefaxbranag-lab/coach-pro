@@ -360,7 +360,7 @@ export function JoinFlow({ base, clientId }) {
   } else if (step === 3) {
     const showCycle = me.sex !== "M";
     body = html`
-      <${StepTitle}>Ce que ${coachName} voit<//>
+      <${StepTitle}>Ce ${E.queNom(coachName)} voit<//>
       <p class="sc-lead">${unreached
         ? `Tu choisis ce que tu acceptes de partager, et tu pourras changer d'avis dans Moi. Démo${NB}: ${coachName} ne reçoit rien de ce téléphone.`
         : "Tu choisis ce que tu partages. Tu pourras changer d'avis à tout moment dans Moi."}</p>
@@ -370,7 +370,7 @@ export function JoinFlow({ base, clientId }) {
           why=${id === "forme" ? `${scopeOf(id).why} ${formeSafety(coachName, E.rulesOf(w, clientId).painThreshold, unreached)}` : undefined}
           onChange=${(/** @type {boolean} */ v) => setShare({ ...share, [id]: v })} />`)}
         ${showCycle && html`<${ScopeRow} scope=${scopeOf("cycle")} on=${false} coach=${coachName}
-          what="Rien n'est partagé." why=${`Si tu suis ton cycle dans Moi, c'est toi qui choisis ce que ${coachName} en voit.`}
+          what="Rien n'est partagé." why=${`Si tu suis ton cycle dans Moi, c'est toi qui choisis ce ${E.queNom(coachName)} en voit.`}
           right=${html`<${Badge} icon="lock">Privé<//>`} />`}
       </div>
       ${!share.corps && html`<p class="sc-note"><${Icon} name="scale" />${laterAsk(Coach)}</p>`}`;

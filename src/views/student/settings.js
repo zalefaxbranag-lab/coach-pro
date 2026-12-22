@@ -233,7 +233,7 @@ export function StudentSettings({ base, mode }) {
     <section class="section">
       <${SectionHead} title="Mon suivi" />
       <${List}>
-        ${!solo && html`<${Row} icon="eye" title=${`Ce que ${coach ? coach.firstName : "ton coach"} voit`} sub=${sharedSummary(consent, cycleOn)}
+        ${!solo && html`<${Row} icon="eye" title=${`Ce ${E.queNom(coach ? coach.firstName : "ton coach")} voit`} sub=${sharedSummary(consent, cycleOn)}
           onClick=${() => nav.go(`${base}/confidentialite`)} />`}
         ${showCycle && html`<${Row} icon="droplet" title="Mon cycle" sub=${cycleSub} onClick=${() => nav.go(`${base}/cycle`)} />`}
         <${Row} icon="heart" title="Santé" sub=${healthSub} onClick=${() => nav.go(`${base}/sante`)} />

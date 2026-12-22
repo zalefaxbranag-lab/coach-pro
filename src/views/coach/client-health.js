@@ -10,7 +10,7 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, fmtLong, fmtDM, dayKey, addDays } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
-import { ackHealth, clearHealth, unclearHealth, daysOf, coachPainDays, todayOf, tzOf, painListOf, painsNow, rulesOf, clearanceWait, physicalAlertsOf, alertWhat, stoppedToday, deNom, studentAway } from "../../engine/index.js";
+import { ackHealth, clearHealth, unclearHealth, daysOf, coachPainDays, todayOf, tzOf, painListOf, painsNow, rulesOf, clearanceWait, physicalAlertsOf, alertWhat, stoppedToday, deNom, queNom, studentAway } from "../../engine/index.js";
 import { HEALTH_QUESTIONS, HEALTH_SHORT, clearanceIds, jointWhere, talkPending, JOINT_ID } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Button, Notice, Check, Status } from "../../ui/components.js";
@@ -88,7 +88,7 @@ export function HealthSection({ w, client, now }) {
       text: `Ses séances redeviennent normales${soon}. ${willRead(w, client, `${cap(first)} le voit dans son fil.`, first)}`, confirmLabel: "Feu vert reçu", cancelLabel: "Pas encore" });
     if (!ok) return;
     const t = Date.now();
-    const token = store.update(`Feu vert médical de ${first}`, x => clearHealth(x, { clientId: client.id, by: "coach" }, t));
+    const token = store.update(`Feu vert médical ${deNom(first)}`, x => clearHealth(x, { clientId: client.id, by: "coach" }, t));
     if (!token) return;
     haptic("success");
     toast(`Feu vert noté\u00a0: séances normales${soon} pour ${first}.`, { tone: "ok", undo: () => store.revert(token) });
@@ -108,7 +108,7 @@ export function HealthSection({ w, client, now }) {
   // Os ou articulation : ce que ses séances font vraiment, selon « Où ? » (NC-02).
   const where = jointWhere(h);
   const jointNote = where === "nsp"
-    ? `Ne sait pas où : séances prudentes (une série de moins, sans ajouter de poids ni exercice exigeant) jusqu'à ce que ${first} choisisse une zone.`
+    ? `Ne sait pas où : séances prudentes (une série de moins, sans ajouter de poids ni exercice exigeant) jusqu'à ce ${queNom(first)} choisisse une zone.`
     : where === "sans-zone" ? `Aucune zone choisie : ses séances ne changent pas pour ça. ${first} peut choisir la zone dans Moi › Santé.` : "";
   // En parler avant (grossesse, autre raison) : le rappel que voit l'élève, jusqu'à « J'en ai parlé » (EN-09).
   const talk = talkPending(h);
@@ -143,7 +143,7 @@ export function HealthSection({ w, client, now }) {
                   ${answered} Ses séances ne sont pas bloquées : son app lui a donné un conseil pour ${each}. Adapte son programme si besoin.
                 <//>`}
           <ul class="ca-yes">${yes.map(q => html`<li key=${q.id}><${Icon} name="circle-dot" /><span>« ${q.text} »${unsure.has(q.id) ? html` <b class="ca-nsp">Ne sait pas</b>` : null}${q.id === JOINT_ID && jointNote ? html`<span class="ca-yes-note">${jointNote}</span>` : null}</span></li>`)}</ul>
-          ${talk.length > 0 && html`<p class="small">${`À voir avec un professionnel de santé (${talk.map(id => HEALTH_SHORT[id]).join(", ")}) : son app le lui rappelle jusqu'à ce que ${first} dise en avoir parlé.`}</p>`}
+          ${talk.length > 0 && html`<p class="small">${`À voir avec un professionnel de santé (${talk.map(id => HEALTH_SHORT[id]).join(", ")}) : son app le lui rappelle jusqu'à ce ${queNom(first)} dise en avoir parlé.`}</p>`}
           ${talked && html`<${Status} tone="ok" icon="circle-check" label=${`${first} dit en avoir parlé à un professionnel de santé le ${fmtLong(dayKey(talked.at, tzOf(client)))}`} />`}
           ${h.coachAck
             ? html`<${Status} tone="ok" icon="circle-check" label=${`Réponses vues avec ${first} le ${fmtLong(dayKey(h.coachAck, tzOf(client)))}`} />`

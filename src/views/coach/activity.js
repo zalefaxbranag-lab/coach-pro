@@ -370,7 +370,7 @@ function LateCard({ item, care, onCare, sentAt, now, onOpen, onPaid, onRemind })
   const name = `${c.firstName} ${c.lastName}`.trim();
   return html`<${Card} class="cc-todo">
     <div class="cc-todo-head">
-      <button type="button" class="cc-who" onClick=${() => onOpen(c)} aria-label=${`Fiche de ${name}`}>
+      <button type="button" class="cc-who" onClick=${() => onOpen(c)} aria-label=${`Fiche ${E.deNom(name)}`}>
         <${Avatar} person=${c} />
         <span class="grow stack" style="--gap:4px">
           <span class="strong clamp1">${name}</span>
@@ -406,7 +406,7 @@ function ForfaitCard({ item, care, onCare, onOpen, onRenew, onRemind }) {
   const done = `${E.forfaitUsedText(f)}${f.over ? `, soit ${f.over} au-delà du forfait` : ""}`;
   return html`<${Card} class="cc-todo">
     <div class="cc-todo-head">
-      <button type="button" class="cc-who" onClick=${() => onOpen(c)} aria-label=${`Fiche de ${name}`}>
+      <button type="button" class="cc-who" onClick=${() => onOpen(c)} aria-label=${`Fiche ${E.deNom(name)}`}>
         <${Avatar} person=${c} />
         <span class="grow stack" style="--gap:4px">
           <span class="strong clamp1">${name}</span>
@@ -533,7 +533,7 @@ function ClientTable({ rows, today, word, onOpen }) {
             ${rows.map(r => {
               const c = r.client, name = `${c.firstName} ${c.lastName}`.trim();
               return html`<tr key=${c.id} onClick=${() => onOpen(c)} class=${r.late.length ? "late" : undefined}>
-                <td><button type="button" class="cc-cell-who" onClick=${(/** @type {Event} */ e) => { e.stopPropagation(); onOpen(c); }} aria-label=${`Fiche de ${name}`}>
+                <td><button type="button" class="cc-cell-who" onClick=${(/** @type {Event} */ e) => { e.stopPropagation(); onOpen(c); }} aria-label=${`Fiche ${E.deNom(name)}`}>
                   <${Avatar} person=${c} size="s" /><span class="clamp1">${name}</span></button></td>
                 <td><span class="clamp1">${keep(formulaText(r))}</span></td>
                 <td class="tnum"><span class="clamp1">${keep(priceText(r))}</span></td>

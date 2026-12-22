@@ -27,6 +27,7 @@ import { lowWeight, rapidLoss } from "./weight.js";
 import { coachSees, coachDays } from "./shared.js";
 import { fmtDM } from "../lib/dates.js";
 import { setClient } from "../lib/store.js";
+import { deNom } from "../lib/elision.js";
 import { needsClearance } from "../domain/health.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -157,7 +158,7 @@ export function careForCoach(client, care, days, today) {
     case "mineur":
       return `${first} a moins de 18 ans, ou tout juste : ${no}.`;
     case "imc":
-      return coachSees(client, "corps") && lowWeight(client, coachDays(client, days), today) ? `Le poids ${/^[aeiouyhéèêâîô]/i.test(first) ? "d'" : "de "}${first} est déjà bas pour sa taille : l'app vise l'entretien et ne propose aucune baisse de calories.`
+      return coachSees(client, "corps") && lowWeight(client, coachDays(client, days), today) ? `Le poids ${deNom(first)} est déjà bas pour sa taille : l'app vise l'entretien et ne propose aucune baisse de calories.`
         : `En ce moment, l'app vise l'entretien pour ${first} et ne propose aucune baisse de calories.`;
     case "feu_vert":
       return `Le feu vert d'un médecin est attendu pour ${first} : l'app vise l'entretien et ne propose aucune baisse de calories d'ici là.`;

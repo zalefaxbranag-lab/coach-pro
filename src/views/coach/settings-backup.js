@@ -7,6 +7,7 @@ import { repair } from "../../lib/store.js";
 import { APP_NAME, VERSION } from "../../config.js";
 import { dayKey, fmtTime, fmtClock, isKey } from "../../lib/dates.js";
 import { eur, kg, plural, cleanText } from "../../lib/format.js";
+import { deNom } from "../../lib/elision.js";
 import { slug, frDate, paymentsOf, statusOf, paidDayOf, PAY_METHOD_LABEL } from "./activity-data.js";
 import { activeMinutes } from "../../engine/session.js";
 import { coachDays } from "../../engine/shared.js";
@@ -97,7 +98,7 @@ export function clientDossier(w, clientId, now) {
   /** @type {string[]} */
   const out = [];
   const head = (/** @type {string} */ t) => { out.push("", t.toUpperCase(), "-".repeat(t.length)); };
-  out.push(`Dossier de ${name}`);
+  out.push(`Dossier ${deNom(name)}`);
   out.push(`Préparé le ${frDate(dayKey(now, tz))}${coach ? ` par ${coach}` : ""}, avec ${APP_NAME}.`);
   out.push("Ce dossier reprend ce que l'élève partage avec son coach. Les notes privées du coach n'y sont pas.");
 

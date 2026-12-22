@@ -158,7 +158,7 @@ export function RemindSheet({ target, onClose }) {
     if (!clean || care) return;
     const now = Date.now();
     const t = target;
-    const token = store.update(t.kind === "paiement" ? `Relance de ${who}` : `Renouvellement proposé à ${who}`, x => sendRemind(x, t, clean, now));
+    const token = store.update(t.kind === "paiement" ? `Relance ${E.deNom(who)}` : `Renouvellement proposé à ${who}`, x => sendRemind(x, t, clean, now));
     if (!token) { toast("Le message n'est pas parti. Réessaie.", { tone: "danger" }); return; }
     haptic("success");
     onClose();
@@ -169,7 +169,7 @@ export function RemindSheet({ target, onClose }) {
   const outside = via => {
     const now = Date.now();
     const t = target;
-    const token = store.update(`Relance de ${who} par ${via}`, x => markRemindedOutside(x, t, now));
+    const token = store.update(`Relance ${E.deNom(who)} par ${via}`, x => markRemindedOutside(x, t, now));
     haptic("tap");
     onClose();
     if (token) toast(`Relance ${E.deNom(who)} notée (${via}).`, { tone: "ok", undo: () => store.revert(token) });

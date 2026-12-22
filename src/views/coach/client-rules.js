@@ -42,7 +42,7 @@ export function ClientRulesCard({ w, client }) {
   /** @param {Record<string, any>|null} patch @param {string} msg */
   const change = (patch, msg) => {
     const now = Date.now();
-    const token = store.update(`Règles de ${first} : ${msg}`, x => E.updateClient(x, { clientId: client.id, patch: { rules: patch } }, now));
+    const token = store.update(`Règles ${E.deNom(first)} : ${msg}`, x => E.updateClient(x, { clientId: client.id, patch: { rules: patch } }, now));
     if (!token) return;
     toast(nb(msg), { tone: "ok", undo: () => store.revert(token) });
   };

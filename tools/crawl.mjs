@@ -5,6 +5,7 @@
 // puis (iPhone clair) clique chaque bouton sûr de chaque écran en repartant de la démo de départ.
 // L'IA est coupée (le relais est bloqué) : ce sont les replis locaux qui tournent.
 // Usage : NODE_PATH=/usr/local/lib/node_modules_global node tools/crawl.mjs [--quick] [--no-click] [--out dossier] [--only coach|eleve|...]
+//   [--textes] : toutes les phrases lues à l'écran, dans <out>/textes.tsv (écran, phrase) ;
 //   [--clicks se-clair] : clique les boutons dans ce contexte-là (défaut : iphone-clair) ; [--ctx se-clair] : ce contexte seulement.
 //   [--at 2027-01-03T22:00:00+01:00] : l'app comme si on l'ouvrait à cet instant (la démo se cale sur le jour).
 import { createRequire } from "node:module";
@@ -23,6 +24,7 @@ const ONLY = opt("--only", "");
 const QUICK = flag("--quick");
 const CLICK = !flag("--no-click");
 const CLICKS_IN = opt("--clicks", "iphone-clair");
+const TEXTS = flag("--textes");
 const AT = opt("--at", "");
 if (AT && !Number.isFinite(Date.parse(AT))) { console.error(`--at : date illisible (${AT})`); process.exit(2); }
 mkdirSync(join(OUT, "shots"), { recursive: true });
@@ -57,6 +59,16 @@ async function settle(page, ms = 350) {
   await page.waitForTimeout(ms);
 }
 
+/** Phrases lues à l'écran (--textes), une seule fois chacune, avec le premier écran où elles paraissent. @type {Map<string, string>} */
+const phrases = new Map();
+/** Retire les textes du contrôle et les garde pour la relecture. @param {any} a @param {string} where */
+function keepText(a, where) {
+  if (!a) return a;
+  if (TEXTS) for (const t of a.text || []) for (const l of String(t).split("\n")) { const x = l.trim(); if (x.length > 3 && !phrases.has(x)) phrases.set(x, where); }
+  delete a.text;
+  return a;
+}
+
 /** Contrôles d'un écran, dans la page. */
 async function audit(page) {
   return page.evaluate(SUSPICIOUS_SRC => {
@@ -87,6 +99,8 @@ async function audit(page) {
     }
     const text = root.innerText || "";
     for (const line of text.split("\n")) if (SUSP.test(line)) out.suspicious.push(line.trim().slice(0, 120));
+    // Tout ce qui se lit à l'écran, sous-titres et textes préremplis compris : --textes les garde pour la relecture.
+    out.text = [text, ...[...root.querySelectorAll("textarea, input:not([type=hidden])")].map(e => e.value || e.placeholder || ""), ...[...root.querySelectorAll("[aria-label]")].map(e => e.getAttribute("aria-label") || "")];
     const CTRL = "button, a[href], [role=button], [role=tab], [role=switch], [role=checkbox], input:not([type=hidden]), select, textarea";
     for (const el of root.querySelectorAll(CTRL)) {
       if (!vis(el) || el.closest(".sr-only")) continue;
@@ -139,7 +153,7 @@ async function audit(page) {
       }
     }
     for (const img of root.querySelectorAll("img")) if (img.complete && img.naturalWidth === 0 && vis(img)) out.brokenImg.push(img.getAttribute("src") || "");
-    for (const k of Object.keys(out)) out[k] = [...new Set(out[k])].slice(0, 25);
+    for (const k of Object.keys(out)) if (k !== "text") out[k] = [...new Set(out[k])].slice(0, 25);
     return out;
   }, SUSPICIOUS.source);
 }
@@ -214,7 +228,7 @@ async function clickAll(page, route, rec) {
     try { await el.click({ timeout: 2500 }); } catch { continue; }
     await page.waitForTimeout(300);
     rec.clicks++;
-    const a = await audit(page).catch(() => null);
+    const a = keepText(await audit(page).catch(() => null), `${route} → « ${label || `#${i}`} »`);
     const after = rec.errors.slice(before);
     if (after.length || a?.suspicious.length || a?.overflow.length) {
       rec.clickIssues.push({ route, label: label || `#${i}`, errors: after, suspicious: a?.suspicious || [], overflow: a?.overflow || [] });
@@ -244,7 +258,7 @@ for (const ctxDef of CONTEXTS.filter(c => !CTX || c.name === CTX)) {
     current = route;
     await page.evaluate(r => { location.hash = `#${r}`; }, route);
     await settle(page);
-    const a = await audit(page);
+    const a = keepText(await audit(page), route);
     const shot = await shoot(route);
     rec.screens.push({ route, shot, ...a });
   };
@@ -253,7 +267,7 @@ for (const ctxDef of CONTEXTS.filter(c => !CTX || c.name === CTX)) {
   current = "/";
   await page.goto(BASE + "index.html#/");
   await settle(page, 600);
-  rec.screens.push({ route: "/", shot: await shoot("accueil"), ...(await audit(page)) });
+  rec.screens.push({ route: "/", shot: await shoot("accueil"), ...keepText(await audit(page), current) });
 
   // Démo : coach puis élève
   await page.evaluate(() => { location.hash = "#/coach"; });
@@ -276,7 +290,7 @@ for (const ctxDef of CONTEXTS.filter(c => !CTX || c.name === CTX)) {
       if (link) {
         await page.goto(link);
         await settle(page, 900);
-        rec.screens.push({ route: "/rejoindre → /eleve", shot: await shoot("invitation"), ...(await audit(page)) });
+        rec.screens.push({ route: "/rejoindre → /eleve", shot: await shoot("invitation"), ...keepText(await audit(page), current) });
       }
     }
     if (CLICK && name === CLICKS_IN) {
@@ -295,7 +309,7 @@ for (const ctxDef of CONTEXTS.filter(c => !CTX || c.name === CTX)) {
     current = "/solo";
     await page.evaluate(() => { location.hash = "#/solo"; });
     await settle(page, 600);
-    rec.screens.push({ route: "/solo", shot: await shoot("solo"), ...(await audit(page)) });
+    rec.screens.push({ route: "/solo", shot: await shoot("solo"), ...keepText(await audit(page), current) });
   }
   report.contexts[name] = rec;
   report.totals.screens += rec.screens.length;
@@ -309,6 +323,7 @@ await browser.close();
 server.close();
 report.finished = new Date().toISOString();
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 2));
+if (TEXTS) writeFileSync(join(OUT, "textes.tsv"), [...phrases].map(([t, w]) => `${w}\t${t}`).join("\n"));
 
 // Résumé lisible
 const lines = [`# Parcours du robot — ${report.finished}`, "", `Écrans : ${report.totals.screens} · clics : ${report.totals.clicks} · erreurs JS : ${report.totals.errors} · problèmes : ${report.totals.issues}`, ""];

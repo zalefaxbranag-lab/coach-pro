@@ -16,7 +16,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { useClock, stateOf, useWide, fullName } from "./queue-data.js";
-import { LEVEL_LABEL, FORMAT_LABEL, monthYear, withoutLabel, detailWithout, FICHE_TABS, ficheTab, progressText, withProgress, extraTags, keepUnits, deNom, openQuestion } from "./queue-logic.js";
+import { LEVEL_LABEL, FORMAT_LABEL, monthYear, withoutLabel, detailWithout, FICHE_TABS, ficheTab, progressText, withProgress, extraTags, keepUnits, deNom, queNom, openQuestion } from "./queue-logic.js";
 import { TodaySection, WeekSection, LogSessionSheet, lastUnnoted } from "./client-today.js";
 import { TrendsSection } from "./client-trends.js";
 import { ProgramSection } from "./client-program.js";
@@ -270,7 +270,7 @@ function Fiche({ w, client, now, base }) {
             <p class="ca-state-s wrap-any">Invitation envoyée.</p>
             <${Status} tone="info" icon="send" label="En attente" />
           </div>
-          <p class="small sub wrap-any">${client.invite && Number.isFinite(client.invite.sentAt) ? `Envoyée ${fmtAgo(client.invite.sentAt, now)}. ` : ""}Rien n'est prévu avant son arrivée : son programme démarre quand ${who} ouvre le lien.${away ? ` Tu ne le vois pas d'ici : dès que ${who} te le dit, démarre le suivi.` : ""}${provisional ? " Nom provisoire : son prénom s'affichera dès son arrivée." : ""}</p>
+          <p class="small sub wrap-any">${client.invite && Number.isFinite(client.invite.sentAt) ? `Envoyée ${fmtAgo(client.invite.sentAt, now)}. ` : ""}Rien n'est prévu avant son arrivée : son programme démarre quand ${who} ouvre le lien.${away ? ` Tu ne le vois pas d'ici : dès ${queNom(who)} te le dit, démarre le suivi.` : ""}${provisional ? " Nom provisoire : son prénom s'affichera dès son arrivée." : ""}</p>
           <div class="ca-row-acts"><${Button} kind="primary" icon="share-2" onClick=${invite}>Revoir le QR / renvoyer<//>${client.status !== "en_pause" && html`<${StartFollowButton} client=${client} who=${who} />`}</div>
         </div>`
       : html`<div class=${`card pad ca-state t-${state.tone}`}>

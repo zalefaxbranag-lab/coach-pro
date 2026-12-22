@@ -17,6 +17,7 @@
    vrai nombre d'élèves actifs ce jour-là (arrivés, pas encore partis, pas en pause : historique des pauses). */
 import { dayKey, addDays, diffDays, isKey, fmtDM, fmtShort, fmtDayRel, tsAt } from "../../lib/dates.js";
 import { eur, plural, joinFr } from "../../lib/format.js";
+import { deNom } from "../../lib/elision.js";
 import { beforeSession, coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS, forfaitUsage, forfaitEndFor, awaitingInvite, daysOf, countsForAgenda, suspendedDues, nextAskedDue, paidWhileOff, paidAhead, dueLeft, dueCovered, dueOnArrival, pausesOf, offIn, endDot, breaksOf, cents, paymentsOf, dueItems, strandedOf } from "../../engine/index.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -343,7 +344,7 @@ export function invitesText(invites, name = c => c.firstName || "") {
   if (seance.length) parts.push(seance.length === 1 ? `${eur(/** @type {number} */ (seance[0].price))}/séance` : "à la séance");
   const names = list.map(i => name(i.client)).filter(Boolean);
   // Deux invités du même prénom sans nom de famille : « à l'arrivée de Lucas et Lucas » ne dit rien.
-  const who = names.length === list.length && names.length <= 3 && new Set(names).size === names.length ? ` à l'arrivée de ${joinFr(names)}` : list.length > 1 ? " à chaque arrivée" : " à l'arrivée";
+  const who = names.length === list.length && names.length <= 3 && new Set(names).size === names.length ? ` à l'arrivée ${deNom(joinFr(names))}` : list.length > 1 ? " à chaque arrivée" : " à l'arrivée";
   return `${plural(list.length, "invitation en attente", "invitations en attente")}${parts.length ? ` · ${joinFr(parts)}` : ""}, ${list.length > 1 ? "comptées" : "comptée"}${who}`;
 }
 

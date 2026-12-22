@@ -488,7 +488,7 @@ function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, lat
   const what = late
     ? (nLate === n ? "Chacun le commence à la fin de son programme actuel." : `${nLate > 1 ? `${nLate} le commencent` : "1 le commence"} à la fin de leur programme actuel, les autres dès leur prochaine séance.`)
     : replacing.length
-      ? `${replacing.length === n ? "Leur programme en cours s'arrête" : `Le programme en cours de ${someNames(replacing, store.get())} s'arrête`} à leur prochaine séance. L'historique de chacun reste intact.`
+      ? `${replacing.length === n ? "Leur programme en cours s'arrête" : `Le programme en cours ${deNom(someNames(replacing, store.get()))} s'arrête`} à leur prochaine séance. L'historique de chacun reste intact.`
       : "Chacun le commence à sa prochaine séance.";
   return html`<${Sheet} open=${open} onClose=${onClose} title=${title}
     footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//>

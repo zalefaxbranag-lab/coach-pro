@@ -15,7 +15,7 @@ import { clientOf, percentMaxes, percentKg, byPercent } from "../../engine/index
 import { NumField, DurationField, RepsField, DaysField, TextField, spreadDays } from "./editor-fields.js";
 import { findPath, isChained, setsFromBlock, tempoOf, letterOf, itemMoves, demoLinkOf, weekPlan, weekPlanParts, DAY_LONG } from "./editor-model.js";
 import { blockLabel, WeekText, perHandText, useRealDays } from "./editor-plan.js";
-import { useWord, leMot, auMot, quote, deNom, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp } from "./programs-bits.js";
+import { useWord, leMot, auMot, quote, deNom, queNom, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp } from "./programs-bits.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Session} Session */
@@ -351,14 +351,14 @@ export function nextLoadHint(it, who, hand) {
   const kg = typeof it.kg === "number" ? it.kg : null, pct = typeof it.pct === "number" ? it.pct : null;
   if (kg === (cur.kg ?? null) && pct === (cur.pct ?? null)) {
     if (pct !== null) return "";
-    if (cur.kg === null || cur.kg === undefined) return cur.chosen ? `Sans charge à la prochaine séance ${deNom(who)}, comme tu l'as choisi. Ensuite, sa progression repartira de ce que ${who} aura fait.` : "";
-    return cur.chosen ? `Charge que tu as choisie pour la prochaine séance ${deNom(who)}. Ensuite, sa progression repartira de ce que ${who} aura fait.`
+    if (cur.kg === null || cur.kg === undefined) return cur.chosen ? `Sans charge à la prochaine séance ${deNom(who)}, comme tu l'as choisi. Ensuite, sa progression repartira de ce ${queNom(who)} aura fait.` : "";
+    return cur.chosen ? `Charge que tu as choisie pour la prochaine séance ${deNom(who)}. Ensuite, sa progression repartira de ce ${queNom(who)} aura fait.`
       : `Charge de la prochaine séance ${deNom(who)}, d'après sa progression.`;
   }
   if (pct !== null && kg === null) return ""; // les kilos d'un « % du max » : `pctHint`
   const from = typeof cur.kg === "number" && cur.kg > 0 ? cur.kg : cur.of ? cur.of.kg : 0;
   const was = from > 0 ? `, au lieu de ${txt(from)}` : "";
-  const then = `Ensuite, sa progression repartira de ce que ${who} aura fait.`;
+  const then = `Ensuite, sa progression repartira de ce ${queNom(who)} aura fait.`;
   return kg !== null && kg > 0 ? `${who} fera ${txt(kg)} à sa prochaine séance${was}. ${then}` : `${who} le fera sans charge à sa prochaine séance${was}. ${then}`;
 }
 /**

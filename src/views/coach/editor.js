@@ -33,7 +33,7 @@ import { Plan, ProgramHead, IssuesBox } from "./editor-plan.js";
 import { NodePanel } from "./editor-panels.js";
 import { PropagateSheet } from "./editor-sheets.js";
 import { useWorkspace, useLocal } from "./editor-workspace.js";
-import { goalLabel, levelFact, audienceLabel, programFacts, AvatarStack, quote, approxMin, NextCycle, nextCycleOf, useNextCycle, dayLabel, deNom, dot,
+import { goalLabel, levelFact, audienceLabel, programFacts, AvatarStack, quote, approxMin, NextCycle, nextCycleOf, useNextCycle, dayLabel, deNom, queNom, dot,
   propagationGroups, propagationNote, ChangeList, appliedText, followersOf, followText, removeCopiesText, removeRowSub, NO_FOLLOW,
   ConflictChoices, withTake, leMot } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
@@ -477,7 +477,7 @@ function EditView({ base, saved }) {
         <span class="tile" aria-hidden="true"><${Icon} name="calendar-clock" /></span>
         <div class="grow stack cb-next-text" style="--gap:2px">
           <span class="strong wrap-any">Prochain cycle ${deNom(who)}, ${pending.when}</span>
-          <span class="small sub wrap-any">${pending.current ? `Il prend la suite de ${quote(pending.current.name)}. ` : ""}${dot(`Tes changements ne touchent que ${who}`)}</span>
+          <span class="small sub wrap-any">${pending.current ? `Il prend la suite de ${quote(pending.current.name)}. ` : ""}${dot(`Tes changements ne touchent ${queNom(who)}`)}</span>
         </div>
         <${Button} kind="ghost" size="s" onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`)}>Fiche<//>
       </div>
@@ -492,7 +492,7 @@ function EditView({ base, saved }) {
         <div class="strong clamp2">${isOld ? "Ancien programme" : "Programme"} ${deNom(who)}</div>
         <div class="small sub wrap-any">${isOld
           ? (active ? `${who} suit maintenant ${quote(active.name)}. Celui-ci reste dans son historique.` : `${who} n'a plus de programme en cours. Celui-ci reste dans son historique.`)
-          : tpl ? dot(`Copie de ${quote(tpl.name)}. Tes changements ne touchent que ${who}`) : dot(`Copie d'un modèle qui n'existe plus. Tes changements ne touchent que ${who}`)}</div>
+          : tpl ? dot(`Copie de ${quote(tpl.name)}. Tes changements ne touchent ${queNom(who)}`) : dot(`Copie d'un modèle qui n'existe plus. Tes changements ne touchent ${queNom(who)}`)}</div>
       </div>
       <${Button} kind="ghost" size="s" onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`)}>Fiche<//>
     </div>`}

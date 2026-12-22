@@ -5,6 +5,7 @@
    coach. Les phrases qui promettent un compte « tout seul » le disent (`countRule`, `demo`). */
 import { cap, eur, plural, joinFr } from "../../lib/format.js";
 import { fmtDM, fmtShort, isKey } from "../../lib/dates.js";
+import { queNom } from "../../lib/elision.js";
 import { absenceCharge, sessionCharge, forfaitUsage, forfaitUsedText, payFor, cents, duePaid, dueLeft, dueDayOf, nextAskedDue, moisOf, endDot, correctionOf, onHold, removalOf, receivedFor, receivedOn, prepaidOf, aheadSessions, keptDays, unnotedOpen, todayUnnoted, todayOf, deJour } from "../../engine/index.js";
 import { isLate, daysLate } from "./activity-data.js";
 
@@ -40,7 +41,7 @@ export function countRule(formula, format, o = {}) {
       : `Chaque séance faite ${does}. Une fois les jours avec toi choisis dans sa fiche, seulement celles de ces jours-là.`;
     return `${rule}${far("note-la toi-même")}`;
   }
-  return `Chaque séance que ${who} termine dans son app ${does}.${far(unit ? `ajoute alors son paiement ${here ? "à la main" : "depuis sa fiche"}` : `corrige alors le compte ${here ? "à la main" : "dans sa fiche"}, « Formule et tarif »`)}`;
+  return `Chaque séance ${queNom(who)} termine dans son app ${does}.${far(unit ? `ajoute alors son paiement ${here ? "à la main" : "depuis sa fiche"}` : `corrige alors le compte ${here ? "à la main" : "dans sa fiche"}, « Formule et tarif »`)}`;
 }
 
 /**
