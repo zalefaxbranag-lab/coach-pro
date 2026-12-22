@@ -18,7 +18,8 @@ import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { VoicePlayer } from "./thread-voice.js";
 import { frSpace } from "./thread-model.js";
-import { coachReceives, notReceivedLine } from "./coach-reach.js";
+import { coachReceives, notReceivedLine, bilanReachText } from "./coach-reach.js";
+import { TellCoach } from "./reach-sheet.js";
 import { sessionsDoneText } from "./session-plan.js";
 import { HealthSaid } from "./health-said.js";
 import { worstOf, mustCare } from "../../ai/health-read.js";
@@ -36,6 +37,9 @@ export const SCALES = /** @type {{ key: ScaleKey, label: string, icon: string, w
 ]);
 /** Le moteur garde 300 caractères pour la victoire et la difficulté. */
 const MAX_TXT = 300;
+
+/** « Énergie : haute (4/5) », pour le message à envoyer soi-même ; "" sans réponse. @param {typeof SCALES[number]} s @param {unknown} v */
+const scaleLine = (s, v) => (typeof v === "number" && s.words[v - 1] ? `${s.label} : ${s.words[v - 1].toLowerCase()} (${v}/5)` : "");
 
 /** « du 14 au 20 déc. », « du 28 déc. au 3 janv. » @param {string} week */
 export function weekRange(week) {
@@ -209,6 +213,8 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
           ${line && line.write && html`<div class="mt8"><${Button} kind="secondary" icon="message-circle" onClick=${() => nav.go(`${base}/fil`)}>Écrire à ${coachName}<//></div>`}
         </div>
       </div>
+      ${coach && html`<${TellCoach} kind="primary" class="sb-wk-tell" coach=${coachName} label=${`Envoyer mon bilan à ${coachName}`} text=${bilanReachText(coachName, c.firstName,
+        { range: weekRange(week), lines: [...(m && m.planned > 0 ? [`Séances : ${sessionsDoneText(done, m.planned)}`] : []), ...SCALES.map(s => scaleLine(s, a[s.key])).filter(Boolean)], win: a.win, hard: a.hard })} />`}
       <${Answers} a=${a} />
       <div class="sb-wk-actions">
         <${Button} kind="secondary" icon="pencil" onClick=${() => setEditing(true)}>${chk && chk.status === "archive" ? "Compléter et renvoyer" : "Modifier mes réponses"}<//>

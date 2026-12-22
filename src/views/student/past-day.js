@@ -25,8 +25,9 @@ import { HistorySheet } from "./sessions-sheets.js";
 import { ENERGY, MealAsk, NO_GUILT, SLEEP, mealQuestion, mealSubline, readinessWords, weighCheck, weighShown } from "./today-parts.js";
 import { LateSheet, useReveal } from "./past-session.js";
 import { didIt, ofPast, pastTitle, pastWord, weighNear } from "./past-words.js";
-import { awareLine } from "./coach-reach.js";
-import { SevereAdvice, strongOf } from "./severe-steps.js";
+import { awareLine, coachUnreached, painDayText } from "./coach-reach.js";
+import { ReachButtons } from "./reach-sheet.js";
+import { SevereAdvice, painsToTell, strongOf } from "./severe-steps.js";
 import { useKeepSaid } from "./keep-said.js";
 import { useFieldSaid } from "./health-said.js";
 
@@ -119,7 +120,8 @@ function DaySheet({ me, w, now, base, mode, days, date, topic, onDate, onLate, o
         ${[...days].reverse().map(d => html`<button type="button" key=${d} aria-pressed=${String(d === date)} aria-label=${cap(diffDays(d, today) === 1 ? `Hier, ${fmtLong(d)}` : fmtLong(d))} onClick=${() => d !== date && onDate(d)}>
           <span aria-hidden="true">${diffDays(d, today) === 1 ? "Hier" : dayShort(weekday(d)).slice(0, 3)}</span><b class="tnum" aria-hidden="true">${Number(d.slice(8))}</b></button>`)}
       </div>`}
-      ${strong.length > 0 && html`<${SevereAdvice} pains=${strong} when=${pastWord(date, today)} aware=${mode === "demo" && w.coach ? awareLine(w, w.coach.firstName) : ""} headRef=${advice} />`}
+      ${strong.length > 0 && html`<${SevereAdvice} pains=${strong} when=${pastWord(date, today)} aware=${mode === "demo" && w.coach ? awareLine(w, w.coach.firstName) : ""} headRef=${advice}>
+        ${mode === "demo" && w.coach && coachUnreached(w) && html`<${ReachButtons} coach=${w.coach.firstName} text=${painDayText(w.coach.firstName, me.firstName, { pains: painsToTell(strong), when: pastWord(date, today) })} />`}<//>`}
       <div class="list sh-topics">
         <${SessionLine} ...${p} base=${base} onLate=${onLate} onLog=${onLog} onClose=${onClose} />
         ${(weighShown(me, all, today, mode === "solo") || (day && day.weight)) && html`<${Topic} icon="scale" title="Pesée" sub=${day && day.weight ? fmtKg(day.weight.kg) : "Rien de noté"}

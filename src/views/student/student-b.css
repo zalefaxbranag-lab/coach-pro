@@ -205,6 +205,7 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-sent-ico svg { width: 24px; height: 24px; }
 .sb-reply { margin-top: 18px; }
 .sb-reply-t { margin-top: 14px; font-size: 15.5px; line-height: 1.5; padding: 12px 14px; border-radius: 16px; border-top-left-radius: 6px; background: var(--surface-2); overflow-wrap: anywhere; }
+.sb-wk-tell { margin-top: 12px; }
 .sb-wk-actions { margin-top: 16px; display: flex; gap: 8px; flex-wrap: wrap; }
 .sb-wk-next { margin: 20px 4px 0; }
 .sb-ans { color: var(--text); font-weight: 650; font-size: 14px; }

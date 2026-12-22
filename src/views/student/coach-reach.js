@@ -6,6 +6,7 @@
    aucune de ces phrases. */
 import { coachOnDevice } from "../shared/spaces.js";
 import { phoneOf } from "../../lib/phone.js";
+import { cap, joinFr } from "../../lib/format.js";
 import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -66,7 +67,7 @@ export function reachText(coach, first, text = "") {
  * s'écrivent pas pour l'élève : « J'ai besoin de te parler », l'élève dit le reste s'il le veut.
  * @param {string} kind @param {string} coach @param {string} [first] */
 export function alertReachText(kind, coach, first) {
-  const what = { coeur: "une douleur à la poitrine", rythme: "des battements de cœur inhabituels", malaise: "un malaise", respiration: "du mal à respirer", autre: "un signe qui m'inquiète" };
+  const what = { coeur: "une douleur à la poitrine", rythme: "des battements de cœur inhabituels", malaise: "un malaise", respiration: "du mal à respirer", autre: "un signe qui m'inquiète", signe: "un signe qui m'inquiète" };
   const k = /** @type {Record<string, string>} */ (what)[kind];
   return k ? `${greet(coach, first)} J'ai eu ${k}. Peux-tu m'appeler ?` : `${greet(coach, first)} J'ai besoin de te parler. Peux-tu m'appeler ?`;
 }
@@ -77,4 +78,32 @@ export function painReachText(coach, first, { where, score, session, note, stopp
   const during = session ? `Pendant ma séance (${session})` : "Pendant ma séance";
   const n = String(note || "").trim();
   return `${greet(coach, first)} ${during}, j'ai eu mal ${where} : ${score}/10.${stopped ? " J'ai arrêté la séance." : ""}${n ? ` ${n}` : ""}`;
+}
+
+/** Les mots de l'élève, en phrase finie : « ça a craqué » → « Ça a craqué. » @param {unknown} t */
+const ended = t => { const s = cap(String(t || "").trim()); return !s || /[.!?…]$/.test(s) ? s : `${s}.`; };
+
+/** Douleur dite hors d'une séance, ou une fois la séance arrêtée : où, combien, et ce que l'élève en fait.
+ * @param {string} coach @param {string|undefined} first
+ * @param {{ pains: readonly { where: string, score: number, note?: string }[], when?: string, end?: string }} p
+ *   when : « hier », « lundi » (rien : maintenant) ; end : « J'ai arrêté ma séance. » */
+export function painDayText(coach, first, { pains, when, end }) {
+  const where = pains.length === 1 ? `${pains[0].where} : ${pains[0].score}/10` : joinFr(pains.map(p => `${p.where} (${p.score}/10)`));
+  return [greet(coach, first), `${when ? `${cap(when)}, j'ai eu mal` : "J'ai mal"} ${where}.`, ...pains.map(p => ended(p.note)), end].filter(Boolean).join(" ");
+}
+
+/** Le résumé d'une séance finie, ou arrêtée en route. @param {string} coach @param {string|undefined} first
+ * @param {{ name: string, finished: boolean, facts: string[], effort?: string, why?: string, records?: string, note?: string }} p
+ *   facts : « 42 min », « 14 séries + échauffement » ; effort : « dur » ; why : « trop dur » ; records : une phrase finie */
+export function sessionReachText(coach, first, { name, finished, facts, effort, why, records, note }) {
+  const f = facts.filter(Boolean).join(", ");
+  return [greet(coach, first), `J'ai ${finished ? "fait ma séance" : "arrêté ma séance en route"} (${name})${f ? ` : ${f}` : ""}.`,
+    why && `Raison : ${why}.`, effort && `Effort ressenti : ${effort}.`, records, ended(note)].filter(Boolean).join(" ");
+}
+
+/** Le bilan de la semaine, une ligne par réponse. @param {string} coach @param {string|undefined} first
+ * @param {{ range: string, lines: string[], win?: string, hard?: string }} p  range : « du 14 au 20 déc. » */
+export function bilanReachText(coach, first, { range, lines, win, hard }) {
+  return [`${greet(coach, first)} Mon bilan de la semaine (${range}) :`, ...lines, win && `Ma victoire : ${win}`, hard && `Ce qui a été dur : ${hard}`]
+    .filter(Boolean).join("\n");
 }

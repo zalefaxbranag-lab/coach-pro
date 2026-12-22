@@ -19,7 +19,7 @@ import { useGuardTwice } from "./session-ui.js";
 import { ExamNotice } from "./exam-ask.js";
 import { modeBadge } from "./session.js";
 import { countRecords, alertView, painWord, focusOf, sessionAbout, nameWithAbout, lowerFirst, progressWords, noSessionYet, sessionEyebrow, lightWords } from "./session-plan.js";
-import { WithdrawAlert, SessionNotices } from "./session-end.js";
+import { WithdrawAlert, SessionNotices, tellAlert } from "./session-end.js";
 import { ClearanceNotice, TalkNotice } from "./clearance.js";
 import { LossCard, SaidNotice } from "./weight-care.js";
 import { talkOnToday } from "./talk-words.js";
@@ -27,7 +27,9 @@ import { mistakeAgain } from "./emergency-mistake.js";
 import { SaidToday, sessionSaid } from "./health-said.js";
 import { mustCare } from "../../ai/health-read.js";
 import { WhichSign } from "./which-sign.js";
-import { coachReceives, coachUnreached, awareLine, alertLine } from "./coach-reach.js";
+import { coachReceives, coachUnreached, awareLine, alertLine, painDayText } from "./coach-reach.js";
+import { TellCoach } from "./reach-sheet.js";
+import { painsToTell } from "./severe-steps.js";
 import { NB } from "./settings-words.js";
 import { pendingDictationText, dropDictation } from "./dictation.js";
 import { LiveFollow, usePresenting } from "../shared/live-controls.js";
@@ -230,6 +232,7 @@ function AlertHero({ me, w, plan, coach }) {
       ${v.text && html`<p class="sub sa-p">${v.text}</p>`}
       <${Button} kind="danger-soft" block icon="phone"
         onClick=${() => stop(v.screen, "repos", mistakeAgain({ me, alert, coach, reach: !!coach && coachReceives(store.get()), toast }))}>${v.again}<//>
+      <${TellCoach} coach=${coach} ...${tellAlert(alert, coach || "", me.firstName)} />
       <${WhichSign} key=${alert ? alert.id : ""} me=${me} alert=${alert} coach=${coach} />
       <${WithdrawAlert} me=${me} alert=${alert || null} coach=${coach} />
     </div>
@@ -257,6 +260,7 @@ function PainStopHero({ base, me, w, plan, coach }) {
       <p class="sub sa-p">${E.painAdvice(strong[0] && strong[0].zone).do}</p>
       ${aware && html`<p class="small sub sa-p">${aware}</p>`}
       <${Button} kind="secondary" block icon="clipboard-list" onClick=${() => nav.go(`${base}/seance/aujourdhui`)}>Que faire maintenant<//>
+      <${TellCoach} coach=${coach} text=${coach ? painDayText(coach, me.firstName, { pains: painsToTell(strong), end: stopped ? "J'ai arrêté ma séance." : "" }) : ""} />
     </div>
   <//>`;
 }

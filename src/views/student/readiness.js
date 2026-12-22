@@ -22,12 +22,13 @@ import { useToast, useConfirm, useStopScreen } from "../../ui/screen.js";
 import { NumField, useSettled } from "./session-ui.js";
 import { painWord } from "./session-plan.js";
 import { SLEEP, ENERGY } from "./today-parts.js";
-import { coachReceives, coachUnreached, awareLine, alertLine } from "./coach-reach.js";
+import { coachReceives, coachUnreached, awareLine, alertLine, painDayText } from "./coach-reach.js";
+import { TellCoach } from "./reach-sheet.js";
 import { ALERT_BUTTON, CHEST } from "./session-sheets.js";
 import { PainsField, AskRow, startRows, savedRows, saidOf, formMissing, optionalLeft, halfRow, rowsWords, graveOf } from "./pains-field.js";
 import { HealthSaid } from "./health-said.js";
 import { undoPress, MISTAKE_NOTE, MISTAKE_NOTE_DAY } from "./emergency-mistake.js";
-import { SevereSteps, strongOf } from "./severe-steps.js";
+import { SevereSteps, painsToTell, strongOf } from "./severe-steps.js";
 import { useKeepSaid } from "./keep-said.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -324,6 +325,8 @@ function ResultView({ base, me, result, coach, onEdit, top }) {
   const go = (/** @type {string} */ to) => { if (settled()) nav.go(to, { replace: true }); };
   const w = useWorld();
   const said = result.said, card = said && html`<div class="sa-said" role="status"><${HealthSaid} me=${me} text=${said.text} read=${said.read} /></div>`;
+  /** Rien ne part de ce téléphone : de quoi le dire soi-même, juste sous la consigne. @param {readonly import("../../engine/readiness.js").Pain[]} list */
+  const tell = list => coach && list.length > 0 && html`<${TellCoach} class="mt8" coach=${coach.firstName} text=${painDayText(coach.firstName, me.firstName, { pains: painsToTell(list) })} />`;
   // Douleur forte (8/10 ou plus, ou blessure décrite) : pas de séance aujourd'hui, et quoi faire, sans détour. Plusieurs :
   // la conduite de chacune, quand elle n'est pas la même (un genou et la tête).
   if (result.severe) {
@@ -342,7 +345,7 @@ function ResultView({ base, me, result, coach, onEdit, top }) {
           <${SevereSteps} pains=${sv} />
         </section>
         ${result.coachAware && coach && html`<div class="mt16">${coachUnreached(w)
-          ? html`<${Notice} tone="warn" icon="smartphone">${alertLine(w, coach.firstName)}<//>`
+          ? html`<${Notice} tone="warn" icon="smartphone">${alertLine(w, coach.firstName)}<//>${tell(sv)}`
           : html`<${Notice} tone="info" icon="message-circle">${awareLine(w, coach.firstName)}<//>`}</div>`}
         <div class="stack mt24" style="--gap:10px">
           <${Button} size="l" block onClick=${() => go(base)}>Retour à Aujourd'hui<//>
@@ -369,7 +372,7 @@ function ResultView({ base, me, result, coach, onEdit, top }) {
       </section>`}
       <div class="stack mt16" style="--gap:10px">
         ${result.coachAware && coach && (coachUnreached(w)
-          ? html`<${Notice} tone="warn" icon="smartphone">${awareLine(w, coach.firstName)}<//>`
+          ? html`<${Notice} tone="warn" icon="smartphone">${awareLine(w, coach.firstName)}<//>${tell(E.painListOf((E.daysOf(w, me.id)[E.todayOf(me, Date.now())] || {}).readiness))}`
           : html`<${Notice} tone="info" icon="message-circle">${awareLine(w, coach.firstName)}<//>`)}
         ${result.consult && html`<${Notice} tone="warn" icon="info">${result.consult}<//>`}
       </div>

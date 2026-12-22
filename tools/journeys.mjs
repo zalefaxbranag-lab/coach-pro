@@ -3043,6 +3043,11 @@ J("E12", "élève", "Bilan de la semaine : le jour venu, la carte de l'accueil, 
     await s.toast(/Bilan gardé sur ce téléphone/);
     await s.see(/C'est gardé/);
     await s.see(/Samuel ne reçoit pas ce que tu notes sur ce téléphone/);
+    const k = await tellSheet(s, /^Envoyer mon bilan à Samuel$/, "Samuel");
+    ok(/^Bonjour Samuel, c'est Yanis\. Mon bilan de la semaine \(du .+\) :/.test(k.msg) && /Énergie : haute \(4\/5\)/.test(k.msg) && /Ma victoire : J'ai tenu mes 3 séances/.test(k.msg) && /Ce qui a été dur : Peu de sommeil mardi/.test(k.msg), `message : « ${k.msg} »`);
+    ok(k.sms.includes("Mon bilan de la semaine") && k.wa.includes("Mon bilan de la semaine"), `SMS : ${k.sms.slice(0, 80)} ; WhatsApp : ${k.wa.slice(0, 80)}`);
+    await s.shot("bilan-a-envoyer");
+    await k.close();
   });
   await s.step("enregistré : après rechargement, bilan envoyé avec les réponses", async () => {
     await s.reload();
@@ -4381,9 +4386,16 @@ J("E45", "élève", "Élève invitée par lien (rien ne part chez le coach) : do
     await s.see(/Séance arrêtée/);
     await s.see(/cette alerte ne part pas de ce téléphone\. Préviens Samuel toi-même/);
     await s.notSee(SAID_SENT, "l'écran de séance dit que l'alerte est partie");
+    const a = await tellSheet(s, /^Prévenir Samuel$/, "Samuel");
+    ok(a.msg === "Bonjour Samuel, c'est Inès. J'ai eu un signe qui m'inquiète. Peux-tu m'appeler ?", `message : « ${a.msg} »`);
+    await a.close();
     await s.tap(/^Retour à Aujourd'hui$/);
     await s.see(/cette alerte ne part pas de ce téléphone/);
     await s.notSee(SAID_SENT, "Aujourd'hui dit que l'alerte est partie");
+    await s.tap(/^Un malaise$/); // l'élève dit lequel : le message suit
+    const b = await tellSheet(s, /^Prévenir Samuel$/, "Samuel");
+    ok(/J'ai eu un malaise\. Peux-tu m'appeler \?/.test(b.msg) && /J'ai eu un malaise/.test(b.sms), `message : « ${b.msg} »`);
+    await b.close();
     await s.shot("alerte-invitee");
   });
   t.current = t;
@@ -5535,6 +5547,19 @@ async function emmaJoins(t, { answers = null, zones = [] } = {}) {
     welcome = await joinFlow(s, { coach: "Léa", first: "Emma", answers, zones });
   });
   return { s, welcome };
+}
+
+/**
+ * « Prévenir Léa » (ou « Envoyer le résumé à Léa ») sur le téléphone d'un élève invité : la feuille, le message déjà écrit, et à qui
+ * partent le SMS, WhatsApp et l'appel. `close` la referme. @param {any} s @param {RegExp} name @param {string} coach
+ */
+async function tellSheet(s, name, coach) {
+  await s.tap(name);
+  const k = await s.sheetOpen(name);
+  const msg = await plain(k.getByRole("textbox", { name: `Message pour ${coach}` }).inputValue());
+  const href = async (/** @type {RegExp} */ re) => decodeURIComponent(String((await k.getByRole("link", { name: re }).count()) ? await k.getByRole("link", { name: re }).first().getAttribute("href") : ""));
+  return { k, msg, sms: await plain(href(/SMS/)), wa: await plain(href(/WhatsApp/)), call: await href(/^Appeler/),
+    close: async () => { await s.tap(/^Fermer$/, k); await s.sheetClosed(); } };
 }
 
 /** Texte visible d'une feuille, espaces repliés. @param {any} loc */
@@ -10681,6 +10706,130 @@ J("C113", "coach", "Deux invitations prêtes et jamais envoyées, retirées depu
     ok(!!q && q.status === "termine" && q.paid.join() === "90", `Marc : ${JSON.stringify(q)}`);
     await t.go("#/coach/eleves");
     await t.see(/1 invitation à envoyer/);
+  });
+});
+
+J("E106", "élève", "Élève invitée : là où l'app dit « Préviens Léa toi-même », un bouton le fait, message déjà écrit et à son numéro : résumé de séance, genou à 9", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  let inv = { link: "", cid: "" };
+  await t.step("Léa note son numéro et invite Emma", async () => {
+    await t.enterCoach();
+    await engineDo(t, "Numéro du coach", `return E.setCoach(w, { phone: "0611223344" }, now)`);
+    inv = await makeInvite(t, "Emma", { program: "Full body débutant" });
+  });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.page.clock.install({ time: MONDAY_0930 });
+  await s.step("Emma rejoint et fait sa première séance ; « Un mot sur ta séance ? » dit qu'il partira avec le résumé", async () => {
+    await s.page.goto(inv.link);
+    await s.settle();
+    await joinFlow(s, { coach: "Léa", first: "Emma" });
+    await startToday(s);
+    await runAllSteps(s);
+    await s.tap(/^Terminer la séance$/, ".sa-dock");
+    await s.see(/Un mot sur ta séance/);
+    await s.see(/Juste après, tu pourras lui envoyer le résumé de ta séance, avec ce mot/);
+    await s.page.getByRole("group", { name: "Effort ressenti" }).getByRole("button", { name: /^Dur$/ }).click();
+    await s.fill(/^Note de séance/, "le squat était difficile");
+    await s.tap(/^Enregistrer la séance$/);
+    await s.see(/Séance enregistrée/);
+    await s.shot("seance-enregistree");
+  });
+  await s.step("« Envoyer le résumé à Léa » : durée, séries, effort et son mot, par SMS, WhatsApp ou téléphone, au numéro de Léa", async () => {
+    const k = await tellSheet(s, /^Envoyer le résumé à Léa$/, "Léa");
+    ok(/^Bonjour Léa, c'est Emma\. J'ai fait ma séance \(.+?\) : \d+ min, .*\d+ séries?.*\. Effort ressenti : dur\..* Le squat était difficile\.$/.test(k.msg), `message : « ${k.msg} »`);
+    ok(k.sms.startsWith("sms:+33611223344?") && k.wa.startsWith("https://wa.me/33611223344?text=") && k.call === "tel:+33611223344", `SMS ${k.sms.slice(0, 40)} ; WhatsApp ${k.wa.slice(0, 40)} ; appel ${k.call}`);
+    await s.shot("resume");
+    await k.close();
+  });
+  await s.step("mercredi, genou à 9 : sous la consigne, « Prévenir Léa » ; le message dit où, combien, et ses mots", async () => {
+    await s.idle();
+    await later(s, "2026-12-23T09:30:00+01:00");
+    await s.go("#/eleve/forme");
+    await s.see(/Ta forme du jour/);
+    await s.tap(/^Oui$/);
+    await s.chip("Genou");
+    await s.tap(/^9 sur 10/);
+    await s.page.getByRole("textbox", { name: /^Note/ }).last().fill("ça a craqué");
+    await s.tap(/^Enregistrer$/);
+    await s.see(/Pas de séance aujourd'hui/);
+    await s.see(/cette alerte ne part pas de ce téléphone/);
+    const k = await tellSheet(s, /^Prévenir Léa$/, "Léa");
+    ok(k.msg === "Bonjour Léa, c'est Emma. J'ai mal au genou : 9/10. Ça a craqué.", `message : « ${k.msg} »`);
+    await s.shot("douleur-forte");
+    await k.close();
+  });
+  await s.step("le même bouton sur Aujourd'hui, et sur « Que faire maintenant »", async () => {
+    await s.go("#/eleve");
+    await s.see(/Douleur forte : pas de séance aujourd'hui/);
+    const k = await tellSheet(s, /^Prévenir Léa$/, "Léa");
+    ok(/J'ai mal au genou : 9\/10/.test(k.msg), `message : « ${k.msg} »`);
+    await k.close();
+    await s.shot("aujourd-hui");
+    await s.tap(/^Que faire maintenant$/);
+    await s.see(/Ce que tu fais maintenant/i);
+    const p = await tellSheet(s, /^Prévenir Léa$/, "Léa");
+    ok(/J'ai mal au genou : 9\/10/.test(p.msg), `message : « ${p.msg} »`);
+    await p.close();
+    await s.shot("que-faire");
+  });
+});
+
+J("E107", "élève", "Élève invitée : l'épaule à 9 hier, puis le genou à 9 dicté : la consigne, et de quoi prévenir Léa tout de suite (SMS, WhatsApp, appel) ; aucun avis ne couvre « appelle le 15 »", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  let inv = { link: "", cid: "" };
+  await t.step("Léa note son numéro et invite Emma", async () => {
+    await t.enterCoach();
+    await engineDo(t, "Numéro du coach", `return E.setCoach(w, { phone: "0611223344" }, now)`);
+    inv = await makeInvite(t, "Emma", { program: "Full body débutant" });
+  });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.page.clock.install({ time: MONDAY_0930 });
+  await s.step("Emma rejoint", async () => {
+    await s.page.goto(inv.link);
+    await s.settle();
+    await joinFlow(s, { coach: "Léa", first: "Emma" });
+    await s.idle();
+  });
+  await s.step("mardi, « Noter ou corriger hier » : épaule à 9 → la consigne, puis SMS, WhatsApp et appel dans la même feuille", async () => {
+    await later(s, "2026-12-22T09:00:00+01:00");
+    await s.go("#/eleve");
+    await s.tap(/Noter ou corriger hier/);
+    const sh = await s.sheetOpen(/Hier/);
+    await s.tap(/^(Corriger|Ajouter) : forme$/, sh);
+    await s.tap(/^(Oui|Une autre)$/, sh);
+    await s.page.waitForTimeout(750); // l'échelle et les zones arrivent sous le doigt : la garde du double toucher
+    await s.chip("Épaule", sh);
+    await s.page.waitForTimeout(750);
+    await sh.getByRole("button", { name: /^9 sur 10/ }).first().click();
+    await s.tap(/^Noter$/, sh.locator(".sh-topic").filter({ hasText: /Forme/ }));
+    await s.see(/Douleur très forte à l'épaule/);
+    const href = async (/** @type {RegExp} */ re) => decodeURIComponent(String(await sh.getByRole("link", { name: re }).first().getAttribute("href")));
+    const sms = await plain(href(/SMS/));
+    ok(sms.startsWith("sms:+33611223344?") && /c'est Emma\. Hier, j'ai eu mal à l'épaule : 9\/10\./.test(sms), `SMS : ${sms}`);
+    ok((await href(/WhatsApp/)).startsWith("https://wa.me/33611223344?text=") && (await href(/^Appeler Léa/)) === "tel:+33611223344", "WhatsApp ou l'appel ne vont pas au numéro de Léa");
+    await s.shot("hier");
+    await s.page.keyboard.press("Escape");
+    await s.sheetClosed();
+  });
+  await s.step("dictée : « ce matin j'ai mal au genou à 9 sur 10, ça a craqué » → la consigne entière, et « Prévenir Léa »", async () => {
+    s.aiOff();
+    await dictate(s, "ce matin j'ai mal au genou à 9 sur 10, ça a craqué");
+    await s.tap(/^Tout noter$|^Noter 1 élément$/);
+    await s.see(/Douleur très forte au genou · 9\/10/);
+    await s.see(/Douleur insupportable ou membre déformé : appelle le 15/);
+    ok(!(await s.page.locator(".toast").locator("visible=true").filter({ hasText: /noté/ }).count()), "un avis couvre la consigne");
+    const k = await tellSheet(s, /^Prévenir Léa$/, "Léa");
+    ok(/^Bonjour Léa, c'est Emma\. J'ai mal au genou : 9\/10\./.test(k.msg), `message : « ${k.msg} »`);
+    await s.shot("dictee");
+    await k.close();
+  });
+  await s.step("« Tout annuler » rend tout : la douleur n'est plus notée", async () => {
+    await s.page.waitForTimeout(700);
+    await s.tap(/^Tout annuler$/);
+    await s.toast(/Annulé : rien n'est noté/);
+    await s.notSee(/Douleur très forte au genou/, "la consigne reste après « Tout annuler »");
   });
 });
 

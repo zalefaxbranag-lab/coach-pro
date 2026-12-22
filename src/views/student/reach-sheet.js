@@ -4,7 +4,7 @@
    son numéro s'il l'a donné, sinon l'élève choisit le contact dans l'app qui s'ouvre), ou le copie ; un autre l'appelle.
    Un message réécrit qui parle d'un signe (« j'ai fait un malaise hier ») a sa conduite, comme dans le fil (health-said.js,
    ELV-02). `ReachSheet` : une feuille ; `ReachButtons` : les boutons, en ligne, sous un avertissement déjà affiché
-   (résultat d'une douleur). */
+   (résultat d'une douleur) ; `TellCoach` : un seul bouton, qui ouvre la feuille, là où l'app dit de prévenir soi-même. */
 import { html, useState, useEffect } from "../../lib/html.js";
 import { haptic } from "../../lib/haptics.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -14,7 +14,7 @@ import { useToast } from "../../ui/screen.js";
 import { store } from "../../lib/store.js";
 import { linksTo } from "../shared/outside-links.js";
 import { CallButton } from "../shared/call.js";
-import { sendItSelf } from "./coach-reach.js";
+import { coachUnreached, sendItSelf } from "./coach-reach.js";
 import { useFieldSaid } from "./health-said.js";
 
 /**
@@ -76,4 +76,17 @@ export function ReachSheet({ open, coach, text, onClose, title, lead, back = nul
       <${Button} kind="ghost" icon="copy" disabled=${!clean} onClick=${copy}>Copier le message<//>
     </div>
   <//>`;
+}
+
+/**
+ * « Prévenir {coach} » : le bouton posé sous « Préviens Léa toi-même », et sa feuille avec le message déjà écrit. Une consigne sans
+ * bouton laissait l'élève chercher comment faire, juste après un malaise. Rien quand le coach reçoit tout (démo partagée), ni en solo.
+ * @param {{ coach: string|null|undefined, text: string, label?: string, kind?: 'primary'|'secondary'|'soft'|'ghost', icon?: string, class?: string }} p
+ */
+export function TellCoach({ coach, text, label, kind = "secondary", icon = "send", class: extra = "" }) {
+  const [open, setOpen] = useState(false);
+  if (!coach || !coachUnreached(store.get())) return null;
+  const name = label || `Prévenir ${coach}`;
+  return html`<${Button} kind=${kind} block icon=${icon} class=${extra} onClick=${() => setOpen(true)}>${name}<//>
+    <${ReachSheet} open=${open} coach=${coach} text=${text} title=${name} onClose=${() => setOpen(false)} />`;
 }

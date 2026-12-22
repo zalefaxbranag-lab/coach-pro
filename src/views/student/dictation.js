@@ -44,11 +44,12 @@ import { frSpace } from "./thread-model.js";
 import { PainScale } from "./session-ui.js";
 import { painWord } from "./session-plan.js";
 import { LS_PREFIX } from "../../config.js";
-import { coachUnreached, awareLine } from "./coach-reach.js";
+import { coachUnreached, awareLine, painDayText } from "./coach-reach.js";
+import { TellCoach } from "./reach-sheet.js";
 import { askWho } from "./danger-ask.js";
 import { HealthSaid, useFieldSaid, saidDone } from "./health-said.js";
 import { stopEcho } from "./echo.js";
-import { SevereAdvice } from "./severe-steps.js";
+import { SevereAdvice, painsToTell } from "./severe-steps.js";
 
 /** @typedef {import("../../lib/types.js").Action} Action */
 /** @typedef {import("./dictation-ctx.js").DicteeCtx} DicteeCtx */
@@ -341,7 +342,10 @@ export function DictationView({ base, mode = "demo" }) {
     setDone({ report: rep, token });
     setPhase("done");
     const n = rep.applied.length;
-    if (token && n) {
+    // Douleur forte ou signe grave : la consigne s'affiche, et le reçu dit déjà « noté » et « Tout annuler ». Un avis la cacherait.
+    const grave = isAlarm(res.heard) || rep.applied.some(x => { const a = /** @type {any} */ (x.action); return a.type === "forme" && a.pain && E.isSeverePain(a.pain.score, a.pain.note); });
+    if (token && n && grave) haptic("warn");
+    else if (token && n) {
       haptic("success");
       toast(`${plural(n, "élément noté", "éléments notés")}.`, { tone: "ok", undo: () => { const ok = store.revert(token); if (ok) { setDone(null); setPhase("preview"); } return ok; } });
     } else haptic("warn");
@@ -453,7 +457,8 @@ export function DictationView({ base, mode = "demo" }) {
         <p class="sub">${n ? "Rangé au bon endroit. Tu peux tout annuler." : "Rien ne correspondait à ta journée : voici pourquoi."}</p>
       </div>
       ${isAlarm(res.heard) && html`<div class="mt16">${alertCard}</div>`}
-      ${[...strong].map(([k, pains]) => html`<div class="mt16" key=${`douleur-${k}`}><${SevereAdvice} pains=${pains} when=${k === today ? undefined : pastWord(k, today)} aware=${coach ? awareLine(w, coachName) : ""} /></div>`)}
+      ${[...strong].map(([k, pains]) => html`<div class="mt16" key=${`douleur-${k}`}><${SevereAdvice} pains=${pains} when=${k === today ? undefined : pastWord(k, today)} aware=${coach ? awareLine(w, coachName) : ""}>
+        <${TellCoach} coach=${coach ? coachName : null} text=${painDayText(coachName, me ? me.firstName : undefined, { pains: painsToTell(pains), when: k === today ? undefined : pastWord(k, today) })} /><//></div>`)}
       ${report.past.map(p => html`<div class="mt16" key=${p.date}><${Notice} tone="ok" icon="calendar-check" title=${`${p.name} notée ${p.date === today ? "aujourd'hui" : `pour ${pastWord(p.date, today)}`}.`}
         action=${html`<${Button} kind="secondary" iconRight="chevron-right" onClick=${() => nav.go(p.blank ? `${base}/seances?jour=${p.date}` : `${base}/seances`)}>${p.blank ? "Ajouter les chiffres" : "Voir mes séances"}<//>`}>
         ${p.blank ? "Sans les chiffres : elle compte dans ta semaine." : "Un exercice oublié ? Tu peux la compléter ou la corriger dans Séances, pendant sept jours."}

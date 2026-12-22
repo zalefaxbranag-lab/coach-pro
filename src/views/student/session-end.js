@@ -20,11 +20,14 @@ import { Button, LinkButton, Notice, TextArea, TopBar, Stat } from "../../ui/com
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen, useConfirm } from "../../ui/screen.js";
 import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, clock, countRecords, alertView, finishGate, painWord, sessionAbout, exerciseCount, endModeLine, workSetsOf } from "./session-plan.js";
-import { coachReceives, notReceivedLine, awareLine, alertLine } from "./coach-reach.js";
+import { coachReceives, coachUnreached, notReceivedLine, awareLine, alertLine, alertReachText, painDayText, sessionReachText } from "./coach-reach.js";
+import { TellCoach } from "./reach-sheet.js";
+import { painsToTell } from "./severe-steps.js";
 import { mistakeAgain } from "./emergency-mistake.js";
 import { SessionSaid, sessionSaid } from "./health-said.js";
 import { WhichSign } from "./which-sign.js";
 import { planOn, shortWords } from "./first-offer.js";
+import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -177,7 +180,7 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
           <p class="small sub sa-rpe-word" aria-live="polite">${rpe === null ? (level === "essentiel" ? "Touche le mot qui te ressemble." : "1 : très facile · 10 : à fond") : level === "essentiel" ? "" : `${rpe}/10 · ${rpeWord(rpe)}`}</p>
         </section>
         <section class="section">
-          <div class="section-head"><h2 class="h3">${reach && coach ? `Un mot pour ${coach.firstName} ?` : "Une note pour toi ?"}</h2><span class="small muted">Facultatif</span></div>
+          <div class="section-head"><h2 class="h3">${reach && coach ? `Un mot pour ${coach.firstName} ?` : coach ? "Un mot sur ta séance ?" : "Une note pour toi ?"}</h2><span class="small muted">Facultatif</span></div>
           <${TextArea} value=${note} onInput=${setNote} rows=${3} maxLength=${1000} label=${reach && coach ? `Message pour ${coach.firstName}` : "Note de séance"}
             placeholder=${coach ? "Ce qui a été facile, dur, une gêne…" : "Ce que tu veux retenir pour la prochaine fois"} />
           ${coach && canRecord() && html`<div class="sa-voice mt8">
@@ -188,7 +191,7 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
                     <button type="button" class="sa-link" onClick=${() => { release(voice.url); setVoice(null); }}><${Icon} name="trash-2" size=${16} />Effacer</button>`
                 : html`<${Button} kind="secondary" icon="mic" onClick=${startRec}>Note vocale<//>`}
           </div>`}
-          ${coach && html`<p class="xs muted mt8">${reach ? `${coach.firstName} verra ta séance${note.trim() || voice ? " et ton mot" : ""} dans ton suivi.` : notReceivedLine(w, coach.firstName)}</p>`}
+          ${coach && html`<p class="xs muted mt8">${reach ? `${coach.firstName} verra ta séance${note.trim() || voice ? " et ton mot" : ""} dans ton suivi.` : `Démo${NB}: ${coach.firstName} ne reçoit pas ce que tu notes sur ce téléphone. Juste après, tu pourras lui envoyer le résumé de ta séance, avec ce mot.`}</p>`}
         </section>
       </div>
     </div>
@@ -238,9 +241,25 @@ export function Congrats({ base, mode, me, w, logId, date }) {
           ${nextAbout && html`<span class="small sub clamp2">${nextAbout}</span>`}</span>
       </div>`}
       <${Button} size="l" block icon="house" class="mt24" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
+      ${log && !care && html`<${SendRecap} w=${w} me=${me} log=${log} class="mt8" />`}
       <${Button} kind="ghost" block class="mt8" onClick=${() => nav.go(`${base}/progres`, { replace: true })}>Voir mes progrès<//>
     </div>
   </div>`;
+}
+
+/**
+ * Téléphone d'une élève invitée, d'un élève invité : rien ne part tout seul (V1). « Envoyer le résumé à Léa » : durée, séries, effort,
+ * records et le mot de fin, en une phrase déjà écrite. Rien quand le coach voit la séance, ni en solo.
+ * @param {{ w: World, me: Client, log: SessionLog, class?: string }} p
+ */
+function SendRecap({ w, me, log, class: extra = "" }) {
+  if (!w.coach || !coachUnreached(w)) return null;
+  const coach = w.coach.firstName, mins = E.activeMinutes(log), why = /** @type {any} */ (log).endReason;
+  const text = sessionReachText(coach, me.firstName, {
+    name: log.name, finished: log.status === "faite", facts: [mins ? fmtDuration(mins) : "", E.setsWords(E.logSetCounts(w, me.id, log), E.warmWord(log))],
+    effort: typeof log.rpe === "number" ? E.effortWordLow(log.rpe) : "", why: why && Object.hasOwn(E.END_REASONS, why) ? /** @type {any} */ (E.END_REASONS)[why] : "",
+    records: E.recordsSentence(E.recordsOfSets(log.sets || [])), note: log.note });
+  return html`<${TellCoach} coach=${coach} label=${`Envoyer le résumé à ${coach}`} text=${text} class=${extra} />`;
 }
 
 /**
@@ -267,11 +286,21 @@ export function DoneToday({ base, me, w, log, reason, more }) {
       </div>
       ${!care && html`<${Records} log=${log} />`}
       ${reason ? html`<${Notice} icon="bed">${reason}<//>` : !care && html`<${Notice} icon="bed">Récupère bien : c'est aussi là que tu progresses.<//>`}
+      ${!care && html`<${SendRecap} w=${w} me=${me} log=${log} />`}
       <${Button} kind="secondary" block icon="arrow-left" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
       ${more && html`<${Button} kind="ghost" block icon="list" onClick=${() => nav.go(`${base}/seances`)}>Faire une autre séance<//>`}
     </div>
   </div>`;
 }
+
+/**
+ * « Prévenir Léa » après une alerte qui n'est pas partie : le bouton et son message (`TellCoach`). Idées noires : « Parler à Léa ».
+ * @param {import("../../lib/types.js").Alert|null|undefined} alert @param {string} coach @param {string} first
+ */
+export const tellAlert = (alert, coach, first) => ({
+  text: alertReachText(alert ? alert.kind : "autre", coach, first),
+  label: alert && alert.kind === "idees_noires" ? `Parler à ${coach}` : undefined,
+});
 
 /**
  * Après une alerte de sécurité (bouton rouge de « J'ai mal », ou note qui décrit un signe grave) : la séance est
@@ -304,6 +333,7 @@ export function StoppedToday({ base, me, w, today, coach }) {
       </div>
       <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(v.screen, "repos",
         mistakeAgain({ me, alert, coach: coach ? coach.firstName : null, reach: !!coach && coachReceives(store.get()), toast, inSession: true }))}>${v.again}<//>
+      <${TellCoach} coach=${coach && coach.firstName} ...${tellAlert(alert, coach ? coach.firstName : "", me.firstName)} />
       <${WhichSign} key=${alert ? alert.id : ""} me=${me} alert=${alert} coach=${coach ? coach.firstName : null} />
       <${Button} kind="secondary" block icon="arrow-left" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
       <${WithdrawAlert} me=${me} alert=${alert || null} coach=${coach ? coach.firstName : null} />
@@ -377,7 +407,8 @@ function PainStopped({ base, me, w, today, coach }) {
       ${coach && (coachReceives(w)
         ? html`<${Notice} tone="info" icon="message-circle">${awareLine(w, coach.firstName)}<//>
             <${Button} block icon="message-circle" onClick=${() => nav.go(`${base}/fil`)}>Écrire à ${coach.firstName}<//>`
-        : html`<${Notice} tone="warn" icon="smartphone">${notReceivedLine(w, coach.firstName)}<//>`)}
+        : html`<${Notice} tone="warn" icon="smartphone">${notReceivedLine(w, coach.firstName)}<//>
+            <${TellCoach} kind="primary" coach=${coach.firstName} text=${painDayText(coach.firstName, me.firstName, { pains: painsToTell(strong), end: log ? "J'ai arrêté ma séance." : "" })} />`)}
       <${Button} kind="secondary" block icon="pencil" onClick=${() => nav.go(`${base}/forme`)}>Corriger la douleur notée<//>
       <${Button} kind="ghost" block icon="arrow-left" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
     </div>
