@@ -17,6 +17,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { NumField } from "./session-ui.js";
 import { modeBadge } from "./session.js";
+import { formLeft } from "./session-plan.js";
 import { dayRef } from "./today-follow.js";
 import { useShare } from "./share-ask.js";
 import { coachUnreached } from "./coach-reach.js";
@@ -140,7 +141,7 @@ export function ReadinessQuick({ base, me, plan, compact = false }) {
   return html`<${Card}>
     <div class="sa-quick">
       <div class="between"><div class="strong">Ta forme du jour</div><button type="button" class="sa-link" onClick=${() => nav.go(`${base}/forme`)}>Détails<${Icon} name="chevron-right" size=${16} /></button></div>
-      <p class="small sub" style="margin:2px 0 0">${plan.kind === "seance" ? "Trois touches : ta séance s'adapte." : "Trois touches, pour suivre ta récupération."}</p>
+      <p class="small sub" style="margin:2px 0 0">${`${cap(formLeft(part).touches)}${plan.kind === "seance" ? " : ta séance s'adapte." : ", pour suivre ta récupération."}`}</p>
       ${row({ label: "Sommeil", opts: SLEEP, value: sleep, onPick: v => { setSleep(v); maybeSave(v, energy, noPain); } })}
       ${row({ label: "Énergie", opts: ENERGY, value: energy, onPick: v => { setEnergy(v); maybeSave(sleep, v, noPain); } })}
       <div class="sa-qrow">

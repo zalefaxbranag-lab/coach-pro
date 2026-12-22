@@ -452,11 +452,15 @@ test("durée d'une série : saisie en secondes pour un effort court, en minutes 
 });
 
 test("forme repliée : ce qui est déjà noté se relit, jamais « Une mauvaise nuit ? » à qui vient de le dicter", async () => {
-  const { halfWords } = await import("../../src/views/student/today-parts.js");
+  const { halfWords } = await import("../../src/views/student/today-parts.js"), { formLeft } = await import("../../src/views/student/session-plan.js");
   const w = (/** @type {any} */ r) => halfWords(r).replace(/\u00a0/g, " ");
   assert.equal(w(null), "Une mauvaise nuit, une douleur ? Note-le ici.");
   assert.equal(w({ at: 1, sleep: 1 }), "Mal dormi : c'est noté. Et ton énergie ?");
   assert.equal(w({ at: 1, energy: 1 }), "Énergie basse : c'est noté. Et ta nuit ?");
   assert.equal(w({ at: 1, sleep: 2, pain: { zone: "genou", score: 6 } }), "Nuit moyenne, douleur au genou 6/10 : c'est noté. Et ton énergie ?");
   assert.equal(w({ at: 1, pain: { zone: "genou", score: 6 } }), "Douleur au genou 6/10 : c'est noté. Et ta nuit ?");
+  // Et ce qu'il reste à toucher, compté juste.
+  assert.deepEqual(formLeft(null), { what: "sommeil, énergie, douleur", touches: "trois touches" });
+  assert.deepEqual(formLeft(/** @type {any} */ ({ at: 1, sleep: 1 })), { what: "énergie, douleur", touches: "deux touches" });
+  assert.deepEqual(formLeft(/** @type {any} */ ({ at: 1, sleep: 1, pain: null })), { what: "énergie", touches: "une touche" });
 });

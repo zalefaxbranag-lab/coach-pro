@@ -10,7 +10,7 @@ import { store, useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { setBusy } from "../../lib/busy.js";
 import { haptic } from "../../lib/haptics.js";
-import { plural } from "../../lib/format.js";
+import { cap, plural } from "../../lib/format.js";
 import { fmtDayRel } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { describeBlock, findItem, videoUrlOf } from "../../domain/program.js";
@@ -19,7 +19,7 @@ import { plainOf } from "../../domain/beginner.js";
 import { Button, Card, Badge, Notice, Empty, TopBar, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
-import { targetText, prescText, kitWords, focusOf, noSessionYet, sessionEyebrow, exerciseCount, lightWords, sparedWords } from "./session-plan.js";
+import { targetText, prescText, kitWords, focusOf, noSessionYet, sessionEyebrow, exerciseCount, lightWords, sparedWords, formLeft } from "./session-plan.js";
 import { Sheet } from "../../ui/sheet.js";
 import { StrongAsk, askPending } from "./today-follow.js";
 import { Running } from "./session-run.js";
@@ -247,7 +247,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
           ${override && plan.mode === "normale" && html`<${Notice} tone="info" title="Séance normale, comme tu l'as choisi">Écoute tes sensations : tu peux alléger à tout moment.<//>`}
           ${!readinessDone && !plan.sick && html`<${Notice} tone="info" icon="activity" title="Ta forme du jour adapte la séance"
               action=${html`<${Button} kind="soft" size="s" icon="activity" onClick=${() => nav.go(`${base}/forme`)}>Remplir ma forme (20 s)<//>`}>
-            Sommeil, énergie, douleur : trois touches.<//>`}
+            ${`${cap(formLeft(plan.readiness).what)} : ${formLeft(plan.readiness).touches}.`}<//>`}
           ${plan.discovery && !chosen && plan.sessionId && html`<${Notice} tone="info" icon="sparkles" title="Version découverte : 20 min"
               action=${html`<${Button} kind="soft" size="s" icon="play" onClick=${() => nav.go(`${base}/seance/${encodeURIComponent(/** @type {string} */ (plan.sessionId))}`, { replace: true })}>Faire la séance entière<//>`}>
             L'échauffement, puis ${plural(plan.items.filter(it => it.blockType !== "mobilite").length, "exercice")} de deux séries : de quoi apprendre les mouvements sans te presser. La séance entière viendra la fois suivante.<//>`}
