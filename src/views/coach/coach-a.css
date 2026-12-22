@@ -695,4 +695,4 @@
 
 /* lot v7-mots */
 /* « Julie parle de sa santé : à lire d'abord », sous « 6 bilans à valider » (ELV-03). */
-.ca-bilans-care { display: block; overflow: hidden; text-overflow: ellipsis; font-size: 13.5px; font-weight: 600; color: var(--danger); }
+.ca-bilans-care { display: block; white-space: normal; font-size: 13.5px; font-weight: 600; color: var(--danger); }

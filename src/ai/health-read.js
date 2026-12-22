@@ -112,22 +112,20 @@ export function painIn(n) {
  */
 export function healthRead(text) {
   if (typeof text !== "string" || !text.trim()) return null;
-  const seen = READ.get(text);
-  if (seen !== undefined) return seen;
-  const read = readHealth(text);
-  if (READ.size >= READ_MAX) READ.clear();
-  READ.set(text, read && Object.freeze(read));
-  return read;
+  if (text.length > 1000) return readNow(text);
+  const known = RECENT.get(text);
+  if (known !== undefined) return known;
+  const r = readNow(text);
+  if (RECENT.size >= 300) RECENT.delete(/** @type {string} */ (RECENT.keys().next().value));
+  RECENT.set(text, r && Object.freeze(r));
+  return r;
 }
-/**
- * Lectures déjà faites, en mémoire seulement : la file, la fiche et le bilan relisent les mêmes phrases à chaque rendu, et des
- * centaines de motifs passent sur chacune. Même texte, même lecture.
- * @type {Map<string, HealthRead|null>}
- */
-const READ = new Map(), READ_MAX = 600;
+/** Les derniers textes lus, avec leur lecture : la file du coach relit les mêmes réponses de bilan à chaque carte. En mémoire
+ * seulement, jamais enregistrés. @type {Map<string, HealthRead|null>} */
+const RECENT = new Map();
 
-/** @param {string} text @returns {HealthRead|null} */
-function readHealth(text) {
+/** La lecture elle-même. @param {string} text @returns {HealthRead|null} */
+function readNow(text) {
   const s = readSigns(text);
   if (s && s.about === "moi") {
     const when = { ...(s.past ? { past: /** @type {const} */ (true) } : {}), ...(s.before ? { before: /** @type {const} */ (true) } : {}) };
