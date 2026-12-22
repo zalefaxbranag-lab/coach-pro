@@ -14,7 +14,8 @@ import { joinFr, num } from "../lib/format.js";
 import { isNum, daysOf, todayOf, rulesOf, dayWord } from "./util.js";
 import { painListOf, painOf, painAnswered, strongPending, HEAD_SOFT } from "./readiness.js";
 import { isSignal } from "./hurt.js";
-import { breakSaid } from "./reprise.js";
+import { breakSaid, breakWords } from "./reprise.js";
+import { sessionsUnseen } from "./reach.js";
 import { coachDays, coachSees, formSeen } from "./shared.js";
 
 /** @typedef {import("../lib/types.js").World} World */
@@ -77,7 +78,8 @@ export function modeSaid(w, c, plan) {
       : head && head.score >= HEAD_SOFT ? why("mal de tête") : "version légère";
   }
   if (mode !== "prudente") return "";
-  if (plan.modeBy === "reprise" && plan.reprise) return `séance de reprise (après ${breakSaid(plan.reprise)})`;
+  // App sur un autre téléphone, séances sans le coach : on sait ce qui est noté ici, pas ce qui a été fait (RC-06).
+  if (plan.modeBy === "reprise" && plan.reprise) return sessionsUnseen(w, c) ? `séance de reprise (rien de noté ici depuis ${breakWords(plan.reprise.days)})` : `séance de reprise (après ${breakSaid(plan.reprise)})`;
   // Questionnaire santé, que le coach lit toujours : « os ou articulation », sans savoir où.
   if (plan.modeWhy === jointWhy() || plan.modeWhy === jointWhy(true)) return "mode prudent (os ou articulation, sans savoir où)";
   if (!seen) return "version adaptée aujourd'hui";

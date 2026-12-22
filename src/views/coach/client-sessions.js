@@ -152,6 +152,12 @@ function MineSheet({ w, client, date, log, now, onClose, finish, done }) {
   const args = { ...a, ...(sets.length ? { sets } : {}), ...(rpe !== log.rpe && (typeof log.rpe === "number" || rpe !== 7) ? { rpe } : {}) };
   const changed = !done && !none && fixSession(w, args, now) !== w;
   const name = laSeance(log.name || "Séance");
+  /** Croix, fond, retour : une correction pas enregistrée ne se perd pas d'un geste de travers (RC-05, comme la feuille où elle se note). */
+  const leave = async () => {
+    if (done) return;
+    if (changed && !(await confirm({ title: "Fermer sans enregistrer ?", text: "Tes corrections seront perdues.", confirmLabel: "Fermer", cancelLabel: "Continuer" }))) return;
+    onClose();
+  };
 
   const save = async () => {
     /** @type {Set<string>} */
@@ -184,7 +190,7 @@ function MineSheet({ w, client, date, log, now, onClose, finish, done }) {
     finish(() => toast(`${cap(name.slice(3))} ${deNom(first)} retirée. ${money}`.trim(), { tone: "ok", undo: () => store.revert(token) }));
   };
 
-  return html`<${Sheet} open=${true} onClose=${onClose} title=${cap(name.slice(3))}
+  return html`<${Sheet} open=${true} onClose=${leave} title=${cap(name.slice(3))}
       footer=${html`<${Button} kind="danger-soft" icon="trash-2" disabled=${done} onClick=${remove}>Retirer la séance<//>
         <${Button} kind="primary" icon="check" disabled=${done || !changed} onClick=${save}>Enregistrer<//>`}>
     <div class="stack ca-scope ca-log" style="--gap:14px">

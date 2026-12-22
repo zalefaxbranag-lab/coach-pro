@@ -34,6 +34,7 @@ import { gestureWords, hiddenAs } from "./follow.js";
 import { silenceOf, silenceTitle, silenceWhy } from "./silence.js";
 import { painsOf, painTitle, painOver } from "./pains.js";
 import { swapSpares } from "./shared.js";
+import { studentAway } from "./reach.js";
 import { alertsToSee, alertCardId, alertCovers, alertUnseen, healthOf, clearanceOf, lossOf, latePaymentsOf, owedTogether, spentForfaitOf } from "./subjects.js";
 import { unnotedOf, coachNotedSince } from "./presence.js";
 import { todayFor, careZonesOf } from "./session.js";
@@ -205,7 +206,7 @@ function cardsFor(world, c, now, msgsBy) {
   const jAt = c.invite && isNum(c.invite.joinedAt) ? c.invite.joinedAt : null;
   if (jAt !== null && jAt <= now && now - jAt < 3 * 86400000 && world.coach) {
     out.push(card(c, "activite", `c-act-joined-${c.id}-${jAt}`, `${first} a rejoint ton suivi`,
-      `Invitation ouverte ${momentTxt(jAt, now, tz)}.${program ? ` Programme : ${program.name}.` : " Pas encore de programme : prépare le sien."}`,
+      `${studentAway(world, c) ? "Suivi démarré" : "Invitation ouverte"} ${momentTxt(jAt, now, tz)}.${program ? ` Programme : ${program.name}.` : " Pas encore de programme : prépare le sien."}`,
       cap(jAt), program ? [{ id: "repondre", label: "Lui écrire", primary: true }, { id: "vu", label: "Vu" }] : [{ id: "ouvrir", label: "Préparer son programme", primary: true }, { id: "vu", label: "Vu" }],
       { kind: "arrivee", joinedAt: jAt }));
   }

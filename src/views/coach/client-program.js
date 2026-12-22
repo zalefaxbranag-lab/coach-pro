@@ -7,7 +7,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, dayKey, fmtDuration } from "../../lib/dates.js";
 import { programFor, templateOf, propagateTemplate, propagationPreview, tzOf, todayOf, daysOf, rulesOf, programProgress, showLoads, sessionCounts, exercisesWords,
-  repriseOf, repriseCut, breakSaid, resumePlanned } from "../../engine/index.js";
+  repriseOf, repriseCut, breakSaid, resumePlanned, sessionsUnseen } from "../../engine/index.js";
 import { describeItem, describeBlock, programSummary, sessionMinutes } from "../../domain/program.js";
 import { Button, Notice, Empty, ProgressBar, Badge } from "../../ui/components.js";
 import { progressText, cycleEnding, deNom } from "./queue-logic.js";
@@ -70,11 +70,11 @@ export function programEnd(w, client, now) {
 /**
  * Reprise après une coupure, dite au coach à côté de ses charges (engine/reprise.js) : les premières séances sont
  * allégées, il peut choisir d'autres charges. Suivi en pause avec un jour de reprise : la coupure se compte jusque-là.
- * "" : pas de coupure, ou règle « même charge ».
+ * "" : pas de coupure, règle « même charge », ou séances faites sur un autre téléphone (l'app ne sait pas s'il y a eu coupure).
  * @param {World} w @param {Client} client @param {number} now
  */
 export function comebackNote(w, client, now) {
-  if (client.status === "termine" || rulesOf(w, client.id).reprise === "meme") return "";
+  if (client.status === "termine" || rulesOf(w, client.id).reprise === "meme" || sessionsUnseen(w, client)) return "";
   const today = todayOf(client, now);
   const on = resumePlanned(client, today);
   const r = repriseOf(daysOf(w, client.id), on || today);

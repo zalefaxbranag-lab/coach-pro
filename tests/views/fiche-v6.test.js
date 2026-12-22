@@ -19,6 +19,7 @@ import { TrendsSection } from "../../src/views/coach/client-trends.js";
 import { EditSheet, fichePatch, ficheForm, ficheErrors, startKg } from "../../src/views/coach/client-edit.js";
 import { clientRuleTexts } from "../../src/views/coach/client-rules.js";
 import { AssignView } from "../../src/views/coach/assign.js";
+import { comebackNote } from "../../src/views/coach/client-program.js";
 import { ClientsView } from "../../src/views/coach/clients.js";
 import { startFollow } from "../../src/views/coach/invite-data.js";
 import { draftOf } from "../../src/views/coach/sets-rows.js";
@@ -112,6 +113,21 @@ test("fermer d'un geste de travers avec des réglages pas notés : l'app demande
   await s.check(row);
   await s.v.tap("Annuler");
   assert.equal(s.closed(), 3);
+});
+
+test("séance déjà notée, corrigée puis fermée d'un geste de travers : l'app demande aussi", async () => {
+  const w = E.logSessionForClient(START, { clientId: "gerard", rpe: 6 }, NOW), log = E.daysOf(w, "gerard")[DAY].sessions[0];
+  let closed = 0;
+  const v = rendu(() => html`<${Screen}><${SessionSheet} w=${w} clientId="gerard" date=${DAY} logId=${log.id} now=${NOW} onClose=${() => { closed++; }} /><//>`);
+  const x = () => v.act(() => { v.nodes(n => n.type === "button" && n.props["aria-label"] === "Fermer")[0].props.onClick({}); });
+  await v.tap("Effort ressenti sur 10 : plus");
+  await x();
+  assert.match(v.text(), /Fermer sans enregistrer \? .*Tes corrections seront perdues\./);
+  await v.tap("Continuer");
+  assert.equal(closed, 0);
+  await v.tap("Effort ressenti sur 10 : moins");
+  await x();
+  assert.equal(closed, 1, "revenue à ce qui est noté : fermée tout de suite");
 });
 
 test("séance réglée, et un jour où une autre était prévue : la séance reste, et la feuille le dit", () => {
@@ -235,6 +251,23 @@ test("aujourd'hui, nutrition, tendances et règles : rien de ce que l'app ne peu
   const R = E.rulesOf(START);
   assert.match(clientRuleTexts(R, R, "Nadia").pain, /tu reçois une carte Sécurité/);
   assert.doesNotMatch(clientRuleTexts(R, R, "Nadia", true).pain, /tu reçois/);
+});
+
+test("« Nadia a commencé », dit par le coach : la carte ne dit pas « invitation ouverte », l'app n'en sait rien", () => {
+  const card = E.queue(nadia(), NOW).find(c => c.clientId === "nadia" && /a rejoint ton suivi/.test(c.title));
+  assert.match(card?.why || "", /^Suivi démarré ce matin, 8.h.10\./);
+});
+
+test("hybride, plus rien de noté ici depuis un mois : l'app ne parle pas de « semaines sans séance », elle n'en sait rien", () => {
+  const D = (/** @type {number} */ h, /** @type {string} */ d) => T(h, 0, d);
+  let w = E.addClient(START, { firstName: "Nadia", level: "complet", format: "hybride", coachDays: [1], timezone: TZ, id: "nadia", templateId: "tpl-fullbody-debutant" }, D(8, "2026-11-16"));
+  // Le même suivi, ici puis sur un autre téléphone : une séance avec le coach le 23 novembre, rien d'autre.
+  const go = (/** @type {boolean} */ away) => { const n = E.acceptInvite(w, { code: /** @type {any} */ (C(w, "nadia").invite).code }, D(9, "2026-11-16")), x = E.logSessionForClient(n, { clientId: "nadia", rpe: 6 }, D(19, "2026-11-23")); return !away ? x : { ...x, clients: x.clients.map(c => (c.id === "nadia" ? { ...c, invite: /** @type {any} */ ({ ...c.invite, away: true }) } : c)) }; };
+  const here = go(false), far = go(true);
+  assert.match(comebackNote(here, C(here, "nadia"), NOW), /4 semaines sans séance/);
+  assert.equal(comebackNote(far, C(far, "nadia"), NOW), "");
+  const mode = (/** @type {World} */ x) => { const p = E.todayFor(x, "nadia", NOW); assert.ok(p); return E.modeSaid(x, C(x, "nadia"), p); };
+  assert.deepEqual([mode(here), mode(far)], ["séance de reprise (après 4 semaines sans séance)", "séance de reprise (rien de noté ici depuis 4 semaines)"]);
 });
 
 test("assigner : l'aperçu ne promet ni message ni écran à une élève sur un autre téléphone, et le dit avant de valider", async () => {
