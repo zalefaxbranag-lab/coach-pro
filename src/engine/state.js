@@ -125,8 +125,6 @@ export function clientState(world, clientId, now) {
   if (c.status === "en_pause") return out("info", "En pause", "moon", pauseSentence(c, first, today));
   if (c.status === "termine") return out("info", "Terminé", "moon", c.endedBy === "eleve" ? `${first} a arrêté son suivi.` : `Suivi terminé avec ${endDot(first)}`);
   if (awaitingInvite(c, days)) return out("info", "Invitation envoyée", "clock", "Invitation envoyée, en attente de son arrivée.");
-  const live = sessionInProgress(world, c.id, now);
-  if (live) return out("info", "En séance", "dumbbell", `${first} est en séance : ${liveWords(live).text}.`);
   // Sécurité
   const asked = healthOf(world, c, now), said = asked ? `${first} a répondu « ${flaggedAnswers(c.health).word} » au questionnaire santé.` : "";
   if (asked && asked.shown) return out("danger", "Sécurité", "shield-alert", said);
@@ -135,6 +133,9 @@ export function clientState(world, clientId, now) {
   // après ce qui attend encore le coach (`waiting`, plus bas), jamais dans « Tout roule ».
   const sharp = pains.find(p => p.shown && p.note.signal);
   if (sharp) return out("danger", "Sécurité", "shield-alert", painSentence(sharp, first, today));
+  // Après la sécurité : une douleur signalée en pleine séance passe avant « 2 séries sur 9 » (la séance en direct se lit dessous).
+  const live = sessionInProgress(world, c.id, now);
+  if (live) return out("info", "En séance", "dumbbell", `${first} est en séance : ${liveWords(live).text}.`);
   const loss = lossOf(world, c, now), clearance = clearanceOf(world, c, now);
   const losing = `${first} perd plus de 1 % de son poids par semaine.`;
   if (loss && loss.shown) return out("danger", "Sécurité", "shield-alert", losing);

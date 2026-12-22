@@ -8323,6 +8323,173 @@ J("E85", "élève", "Séance d'hier faite « en direct » ce matin par erreur : 
   });
 });
 
+J("C74", "coach", "Julie ne partage pas sa forme : gêne au genou 2/10, séance adaptée. Léa lit l'échange d'exercice, jamais la douleur ni « forme basse » ; à 6/10, elle est prévenue (RE-02)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-21T11:00:00+01:00", "#/coach/eleve/julie", ({ E, T, demo }) => {
+    let w = E.setConsent(demo(), { clientId: "julie", scope: "forme", value: false }, T("2026-12-21", 9, 35));
+    w = E.saveReadiness(w, { clientId: "julie", sleep: 1, energy: 1, pain: { zone: "genou", score: 2 } }, T("2026-12-21", 10));
+    w = E.startSession(w, { clientId: "julie" }, T("2026-12-21", 10, 30));
+    const it = E.todayFor(w, "julie", T("2026-12-21", 10, 31)).items[0];
+    return E.logSet(w, { clientId: "julie", itemId: it.itemId, ...(it.unit === "sec" ? { sec: 30 } : { reps: 10 }) }, T("2026-12-21", 10, 40));
+  });
+  const PRIVATE = /.{0,60}(?:douleur au genou|zone douloureuse|sollicite (?:le|ton|son) genou|forme basse|\b2\/10).{0,60}/i; // la règle de Léa (« dès 4/10… ») n'en est pas une
+  const private_ = async (/** @type {string} */ where) => { await t.page.waitForTimeout(150); const m = PRIVATE.exec(await t.text()); ok(!m, `${where} : une gêne que Julie garde pour elle se lit chez Léa : « ${m && m[0]} »`); };
+  await t.step("la fiche et la séance en direct : « exercice adapté aujourd'hui », sans la raison", async () => {
+    await t.see(/Julie ne partage pas sa forme du jour/);
+    await t.see(/exercice adapté aujourd'hui\./);
+    await private_("fiche");
+    await t.shot("exercice-adapte");
+  });
+  await t.step("le fil, Autopilote et la file n'en disent pas plus", async () => {
+    await t.go("#/coach/eleve/julie?tab=fil");
+    await t.page.waitForTimeout(400);
+    await private_("fil");
+    await t.go("#/coach/autopilote");
+    await t.page.waitForTimeout(400);
+    await private_("Autopilote");
+    await t.go("#/coach");
+    await unfold(t);
+    await private_("file");
+  });
+  await t.step("6/10 en pleine séance : au-dessus du seuil de Léa, elle est prévenue tout de suite", async () => {
+    await t.world(async () => { const E = await import(new URL("src/engine/index.js", document.baseURI).href), { store } = window.__elanJ; store.update("Douleur", (/** @type {any} */ w) => E.reportPain(w, { clientId: "julie", zone: "genou", score: 6 }, Date.now())); });
+    await t.see(/Julie a mal au genou \(6\/10\)/);
+  });
+});
+
+J("C75", "coach", "Hier, dos à 9 et nuque à 8 ; ce matin, « plus mal » pour le dos seulement : la fiche dit d'abord « Nuque : pas de nouvelles », jamais « Aucune douleur » (RE-03)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-22T09:00:00+01:00", "#/coach/eleve/julie", ({ E, T, demo }) => {
+    let w = E.reportPain(demo(), { clientId: "julie", zone: "bas_dos", score: 9 }, T("2026-12-21", 19));
+    w = E.syncWorld(E.reportPain(w, { clientId: "julie", zone: "nuque", score: 8 }, T("2026-12-21", 19, 1)), T("2026-12-22", 7));
+    return E.reportPain(w, { clientId: "julie", zone: "bas_dos", score: 0 }, T("2026-12-22", 8));
+  });
+  await t.step("la tuile et le bandeau : la nuque attend toujours des nouvelles", async () => {
+    await t.see(/Nuque : pas de nouvelles depuis hier \(8\/10\)/);
+    await t.see(/Bas du dos : plus de douleur/);
+    await t.see(/Julie a mal à la nuque \(8\/10\) depuis hier\./);
+    await t.notSee(/Aucune douleur/, "« Aucune douleur » alors que la nuque est à 8/10 sans nouvelles");
+    await t.shot("nuque-sans-nouvelles");
+  });
+});
+
+J("C76", "coach", "« J'ai mal dormi », dicté sept matins, l'énergie jamais dite : la fiche le dit, et le bilan aussi, avec ce qui manque (RC-04)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-28T09:30:00+01:00", "#/coach/eleve/julie", ({ E, T, demo, live }) => {
+    const w = live(E.saveReadiness(demo(), { clientId: "julie", sleep: 1 }, T("2026-12-21", 8)), "2026-12-28", (/** @type {any} */ x, /** @type {string} */ k) => E.saveReadiness(x, { clientId: "julie", sleep: 1 }, T(k, 8)));
+    return E.submitCheckin(w, { clientId: "julie", answers: { energy: 2, hunger: 3, stress: 3, sleep: 1, win: "" } }, T("2026-12-28", 9));
+  });
+  await t.step("la fiche : « Mauvaise nuit », puis ce qui n'est pas dit ; la forme n'est pas « pas notée »", async () => {
+    await t.see(/Mauvaise nuit/);
+    await t.see(/Pas dit : énergie et douleur/);
+    await t.see(/Rien noté aujourd'hui : poids, repas et habitudes\./);
+    await t.notSee(/Aucune douleur/, "« Aucune douleur » à la place de Julie");
+  });
+  await t.step("le bilan : sept nuits mauvaises, énergie pas dite", async () => {
+    await t.go("#/coach/bilans");
+    for (let i = 0; i < 20 && !(await t.page.locator(".ca-ck-name").filter({ hasText: /Julie/ }).count()); i++) { await t.tap(/^Passer$/); await t.page.waitForTimeout(250); }
+    await t.see(/Nuits de la semaine/i);
+    await t.see(/7 notées, énergie pas dite/);
+    await t.see(/Nuits plutôt mauvaises \(7 notées\), énergie pas dite\./);
+    await t.shot("nuits-de-la-semaine");
+  });
+});
+
+J("C77", "coach", "En séance, genou à 5 puis bas du dos à 4 : une ligne par douleur, chaque carte ne compte que ses exercices, et chaque série garde le nom de l'exercice fait (RE-11, RE-15)", { key: true }, async t => {
+  await liveWorld(t, "2026-12-21T11:00:00+01:00", "#/coach/eleve/julie", ({ E, T, demo }) => {
+    let w = E.startSession(demo(), { clientId: "julie" }, T("2026-12-21", 10, 30));
+    const it = E.todayFor(w, "julie", T("2026-12-21", 10, 31)).items.find((/** @type {any} */ i) => i.blockType !== "mobilite");
+    w = E.logSet(w, { clientId: "julie", itemId: it.itemId, reps: 10, kg: 40 }, T("2026-12-21", 10, 40));
+    w = E.reportPain(w, { clientId: "julie", zone: "genou", score: 5 }, T("2026-12-21", 10, 42));
+    w = E.reportPain(w, { clientId: "julie", zone: "bas_dos", score: 4 }, T("2026-12-21", 10, 45));
+    const now = E.todayFor(w, "julie", T("2026-12-21", 10, 46)).items.find((/** @type {any} */ i) => i.itemId === it.itemId);
+    return E.logSet(w, { clientId: "julie", itemId: it.itemId, ...(now.unit === "sec" ? { sec: 30 } : { reps: 12 }) }, T("2026-12-21", 10, 50));
+  });
+  await t.step("la fiche : deux douleurs, deux lignes ; la presse d'avant et son remplaçant, deux lignes", async () => {
+    await t.see(/Douleur : genou, 5\/10/);
+    await t.see(/Douleur : bas du dos, 4\/10/);
+    await t.see(/Julie a mal au genou \(5\/10\)/, { msg: "l'état de Julie dit « 2 séries sur 9 » au lieu de sa douleur" });
+    await t.shot("deux-douleurs-deux-lignes");
+    const rows = await t.page.locator(".ca-sets li").evaluateAll((/** @type {any[]} */ l) => l.map(e => e.innerText.replace(/[\s\u00a0\u202f]+/g, " ").trim()));
+    ok(rows.some((/** @type {string} */ r) => /^Presse à cuisses/.test(r) && /10 × 40 kg/.test(r)), `la série de presse n'a plus son nom : ${JSON.stringify(rows)}`);
+    ok(rows.length >= 2 && rows.some((/** @type {string} */ r) => !/^Presse à cuisses/.test(r)), `le remplaçant n'a pas sa ligne : ${JSON.stringify(rows)}`);
+  });
+  await t.step("la file : chaque carte dit ses exercices à elle", async () => {
+    await t.go("#/coach");
+    await unfold(t);
+    const knee = (await cardsOf(t, /Julie a mal au genou/))[0] || "", back = (await cardsOf(t, /Julie a mal au bas du dos/))[0] || "";
+    ok(/2 exercices remplacés|Exercice remplacé/.test(knee), `carte du genou : « ${knee} »`);
+    ok(/Exercice remplacé|exercices remplacés/.test(back), `carte du dos : « ${back} »`);
+    ok(!/3 exercices/.test(knee + back), `une carte compte les exercices de l'autre : « ${knee} » / « ${back} »`);
+  });
+});
+
+J("C78", "coach", "« Séance faite avec moi » : une charge réglée, un exercice décoché, puis un autre jour et retour : rien ne se perd ; fermer demande d'abord (RC-05)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  await t.openClient("Mehdi");
+  /** Ce que disent les lignes de la feuille. */
+  const rows = async () => (await t.sheet().locator(".ca-log li").evaluateAll((/** @type {any[]} */ l) => l.map(e => e.innerText.replace(/[\s\u00a0\u202f]+/g, " ").trim()))).filter(Boolean);
+  let before = "", first = "";
+  await t.step("un exercice décoché, un autre réglé", async () => {
+    await t.tap(/^Séance faite avec moi$/);
+    const s = await t.sheetOpen(/Séance faite avec moi/);
+    const boxes = s.getByRole("checkbox", { name: / : fait$/ });
+    first = (await boxes.first().getAttribute("aria-label") || "").replace(/ : fait$/, "");
+    await boxes.first().click();
+    await t.page.waitForTimeout(700);
+    const r = await rows();
+    before = r.join(" | ");
+    ok(r.some((/** @type {string} */ x) => x.includes(first) && /Pas fait/.test(x)), `« ${first} » décoché : ${before}`);
+  });
+  await t.step("« Hier », puis « Aujourd'hui » : les réglages sont là", async () => {
+    await t.chip("Hier", t.sheet());
+    await t.page.waitForTimeout(900);
+    await t.chip("Aujourd'hui", t.sheet());
+    await t.page.waitForTimeout(700);
+    ok((await rows()).join(" | ") === before, `au retour : ${(await rows()).join(" | ")} ; avant : ${before}`);
+  });
+  await t.step("la croix demande d'abord ; « Continuer » garde tout", async () => {
+    await t.tap(/^Fermer$/, t.sheet());
+    await t.see(/Fermer sans noter la séance \?/);
+    await t.shot("fermer-sans-noter");
+    await t.tap(/^Continuer$/, t.sheet());
+    await t.page.waitForTimeout(700);
+    ok((await rows()).join(" | ") === before, "la question a effacé les réglages");
+  });
+  await t.step("notée : l'exercice décoché n'y est pas", async () => {
+    await t.tap(/^Noter la séance$/, t.sheet());
+    await t.sheetClosed();
+    const n = await t.saved("demo", (/** @type {any} */ w) => { const l = (w.days.mehdi["2026-12-21"].sessions || [])[0]; return l ? new Set(l.sets.map((/** @type {any} */ x) => x.itemId)).size : 0; });
+    ok(n === before.split(" | ").filter(x => !/Pas fait/.test(x)).length, `${n} exercices notés ; à l'écran : ${before}`);
+  });
+});
+
+J("C79", "coach", "Nadia suit sur un autre téléphone : la fiche dit où sont ses réponses, n'affirme rien, et prévient avant de valider qu'un changement ne part pas d'ici (RC-06)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  await t.world(async () => {
+    const E = await import(new URL("src/engine/index.js", document.baseURI).href), D = await import(new URL("src/views/coach/invite-data.js", document.baseURI).href), { store } = window.__elanJ;
+    store.update("Nadia", (/** @type {any} */ w) => D.startFollow(E.addClient(w, { firstName: "Nadia", level: "complet", format: "distance", timezone: "Europe/Paris", id: "nadia", templateId: "tpl-fullbody-debutant", sex: "F" }, Date.now() - 60000), "nadia", Date.now()));
+  });
+  await t.step("dossier : ses douleurs restent sur son téléphone, rien n'est « pas encore rempli »", async () => {
+    await t.go("#/coach/eleve/nadia?tab=dossier");
+    await t.see(/ses douleurs restent sur son téléphone/);
+    await t.notSee(/pas encore rempli|Aucune douleur signalée|Aucune zone à ménager/i, "la fiche affirme ce qu'elle ne peut pas savoir");
+    await t.shot("sur-son-telephone");
+  });
+  await t.step("la liste : « saisies sur son téléphone », jamais « aucune saisie »", async () => {
+    await t.go("#/coach/eleves");
+    await t.see(/Nadia[\s\S]{0,160}sur son téléphone/i);
+    await t.notSee(/aucune saisie/i, "la liste dit « aucune saisie » pour Nadia, dont l'app est ailleurs");
+  });
+  await t.step("assigner un programme : l'aperçu prévient avant de valider", async () => {
+    await t.go("#/coach/assigner/tpl-haut-bas?eleve=nadia");
+    await t.see(/Aperçu pour Nadia/);
+    await t.see(/rien ne part vers le téléphone de Nadia/);
+    await t.notSee(/Un message dans l'app lui annonce|Nadia verra/, "l'aperçu promet un message qui ne part pas");
+    await t.page.locator(".cb-as-sum").first().scrollIntoViewIfNeeded();
+    await t.shot("assigner-loin");
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };
