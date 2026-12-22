@@ -7,10 +7,10 @@ import { readFileSync } from "node:fs";
 import { checkVocabulary } from "../../src/ai/safety.js";
 import { tsAt, dayKey } from "../../src/lib/dates.js";
 import { simulate } from "../../src/demo/simulate.js";
-import { queue, pendingCheckins, autopilot, clientOf, coachTzOf } from "../../src/engine/index.js";
+import { queue, pendingCheckins, autopilot, clientOf, coachTzOf, speaksToStudent } from "../../src/engine/index.js";
 import {
   effortOf, effortLabel, aboutMinutes, visibleActions, actionToast, foldText, matchesQuery, searchFields, monthYear,
-  answerWord, withoutLabel, speaksToStudent, asSeenBy, roundMin, splitCount, checkinOrder, savedMinutes, fmtElapsed,
+  answerWord, withoutLabel, asSeenBy, roundMin, splitCount, checkinOrder, savedMinutes, fmtElapsed,
   fmtChrono, nextCheckinDay, groupBy, cut, trimFacts, safe,
 } from "../../src/views/coach/queue-logic.js";
 import { shareableMetrics, checkinKpis, prTxt } from "../../src/views/coach/checkin-step.js";
@@ -154,7 +154,7 @@ test("bilans du monde de démo : chiffres lisibles, consentement respecté", () 
   assert.equal(m.readinessAvg, undefined);
   assert.equal(m.mealsDays, undefined);
   assert.ok(!checkinKpis(m, c).some(k => k.key === "poids" || k.key === "forme"));
-  assert.equal(prTxt(/** @type {any} */ ({ kg: 80, reps: 5 })), "80 kg × 5");
+  assert.equal(prTxt(/** @type {any} */ ({ kg: 80, reps: 5 })), "5 × 80 kg");
   assert.equal(prTxt(/** @type {any} */ ({})), "nouveau record");
 });
 

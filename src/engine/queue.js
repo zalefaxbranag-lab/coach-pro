@@ -7,27 +7,33 @@
  * - Une carte traitée dont la cause dure revient au rappel et dit ce qui a déjà été fait (`follow`, follow.js) ; d'ici
  *   là, le sujet est dans « À suivre » (`board`), jamais dans « Tout roule ».
  * - Un signe grave ou une douleur forte reste en tête tant que le coach ne l'a pas vu, sans limite de temps (VE-01).
+ * - Un message, un mot de séance ou un bilan qui parle d'un signe (« la tête qui tourne ») : sa carte le dit, la réponse toute prête
+ *   prend des nouvelles, aucun bravo à côté (ELV-02, ELV-03, said.js).
  * - Les règles vivent dans leurs modules, lus aussi par la liste et la fiche : silence.js, pains.js, subjects.js, presence.js.
  */
 import { fmtDM } from "../lib/dates.js";
 import { eur, plural, joinFr, cap as capFirst } from "../lib/format.js";
+import { motOf, mots } from "../lib/elision.js";
+import { polite } from "../lib/greet.js";
 import { fmtKg, num } from "./util.js";
 import { hash } from "../lib/rng.js";
 import { scheduleOf, progressOf } from "./agenda.js";
-import { zoneAu, zoneLe, painAdvice } from "./readiness.js";
+import { zoneAu, zoneLe, limitOf, painAdvice } from "./readiness.js";
 import { openLog } from "./util.js";
 import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, kn, logsOf, setsOf, countsForAgenda, isNum, isKey, variant, dayKeyOf, endDot, replyHoursOf, awaitingInvite, dayWord } from "./util.js";
 import { getExercise } from "../domain/exercises.js";
-import { regularWeeks, clientState, openMessages, openProposals } from "./state.js";
-import { deNom, deJour, lateTxt, latesTxt, momentTxt, whenTxt, setTxt, low, exName, doneOf } from "./words.js";
+import { regularWeeks, clientState, openMessages, openProposals, isAck } from "./state.js";
+import { deNom, deJour, lateTxt, latesTxt, momentTxt, whenTxt, setTxt, low, exName } from "./words.js";
 import { arr } from "./ops.js";
 import { freshCheckin, sessionsSaid, decisionTitle, deloadWeek } from "./checkin.js";
 import { bilansReviewMinutes } from "./autopilot.js";
 import { recordsOfDay, recordsWord, recordsSentence, recordsList } from "./records.js";
-import { alertTitle, alertWhat, alertWhy, clearanceWait, stillTitle, betterTitle } from "./alerts.js";
-import { HEALTH_SHORT, flaggedAnswers, needsClearance } from "../domain/health.js";
+import { alertTitle, alertWhat, alertWhy, clearanceWait, stillTitle, betterTitle, unnamed, fromCare } from "./alerts.js";
+import { HEALTH_SHORT, flaggedAnswers, needsClearance, talkPending } from "../domain/health.js";
+import { careSessions } from "./care-plan.js";
+import { toldMother } from "./care.js";
 import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
-import { absenceCharge, receivedOn } from "./charges.js";
+import { absenceCharge, receivedOn, sessionCharge } from "./charges.js";
 import { fmtShort } from "../lib/dates.js";
 import { shownName } from "./names.js";
 import { gestureWords, hiddenAs } from "./follow.js";
@@ -37,9 +43,19 @@ import { swapSpares } from "./shared.js";
 import { studentAway } from "./reach.js";
 import { alertsToSee, alertCardId, alertCovers, alertUnseen, healthOf, clearanceOf, lossOf, latePaymentsOf, owedTogether, spentForfaitOf } from "./subjects.js";
 import { unnotedOf, coachNotedSince } from "./presence.js";
+import { rdvSaid } from "./rdv.js"; // un planning changé depuis : la question dit par quoi la séance était prévue (V5C-01)
+import { LEFT_ACTS, leftCard } from "./left-open.js";
 import { prepaidOf, prepaidText } from "./solde.js";
+import { askedEarly, askedEarlyText } from "./solde.js";
+import { beforeSession } from "./payments.js";
 import { todayFor, careZonesOf } from "./session.js";
-import { careWords, checkinCare } from "./health-week.js";
+import { careWords } from "./health-week.js";
+import { careNow, checkinCareNow } from "./care-now.js";
+import { newsFirst, saidAlarm, saidDark, newsReplies, darkNews, motherNews, fearNews, noCheer } from "./said.js";
+import { healthRead, worstOf, mustCare, stopFor } from "../ai/health-read.js";
+import { asksAside, birthNews, birthReplies, toldNews } from "./birth-news.js";
+import { moveAsk, moveReplies, dayHint, citedDay, isSick, sickReplies, gymShut } from "./move-ask.js";
+import { bilanOpen, bilanPains, leftLine, painAsk, weekFact, weekOver, SAME_PLAN, FRESH_START, PAIN_NEXT, sameHurt } from "./week-said.js";
 
 export { proposalExpired } from "./state.js";
 
@@ -91,7 +107,7 @@ function sessionSays(world, c, now) {
   const plan = todayFor(world, c.id, now);
   if (!plan || !plan.sessionId || plan.kind !== "seance" || plan.optional) return "";
   if (plan.mode === "prudente") return "Sa séance du jour passe en mode prudent.";
-  if (plan.mode === "legere") return "Sa séance du jour est légère : marche et mobilité.";
+  if (plan.mode === "legere") return `Sa séance du jour est légère : ${(plan.light || "marche, mobilité").replace(", ", " et ")}.`;
   return plan.mode === "repos" ? "Pas de séance aujourd'hui : repos." : "Sa séance du jour reste normale.";
 }
 
@@ -115,9 +131,11 @@ function painCard(world, c, now, p) {
   } else if (severe) {
     said.push(`Douleur forte signalée ${(p.note.during || stopped) && isToday ? "pendant la séance" : `${whenTxt(p.note.at, now, tz)}${p.note.during || stopped ? ", pendant la séance" : ""}`} : ${stopped ? "séance arrêtée, aucun exercice remplacé" : `pas ${logs.some(countsForAgenda) ? "d'autre séance" : "de séance"} ${isToday ? "aujourd'hui" : "ce jour-là"}`}. L'app lui a dit : ${painAdvice(zone).told(isToday ? "aujourd'hui" : "le jour même")}.`);
   } else if (p.note.signal) {
-    // Seuil de douleur propre à cet élève (CP-31) : la carte le dit, pour que le coach sache quelle règle a joué.
-    const own = R.painThreshold !== rulesOf(world).painThreshold, over = score > R.painThreshold;
-    said.push(`Douleur ${after ? "notée après coup," : "signalée"} ${p.note.during && isToday ? "pendant la séance" : `${whenTxt(p.note.at, now, tz)}${p.note.during ? ", pendant la séance" : ""}`}, ${own ? `${over ? "au-dessus du" : "au"} seuil fixé pour ${first} (${R.painThreshold}/10)` : `${over ? "au-dessus de" : "à"} ton seuil (${R.painThreshold}/10)`}.`);
+    // Seuil de douleur propre à cet élève (CP-31), ou changé depuis que la douleur est notée (VC-08) : la carte le dit, pour que
+    // le coach sache quelle règle a joué.
+    const limit = limitOf(p.note, R.painThreshold), then = limit !== R.painThreshold;
+    const own = R.painThreshold !== rulesOf(world).painThreshold, over = score > limit;
+    said.push(`Douleur ${after ? "notée après coup," : "signalée"} ${p.note.during && isToday ? "pendant la séance" : `${whenTxt(p.note.at, now, tz)}${p.note.during ? ", pendant la séance" : ""}`}, ${then ? `${over ? "au-dessus du" : "au"} seuil d'alors (${limit}/10)` : own ? `${over ? "au-dessus du" : "au"} seuil fixé pour ${first} (${R.painThreshold}/10)` : `${over ? "au-dessus de" : "à"} ton seuil (${R.painThreshold}/10)`}.`);
     const swaps = subs.filter(s => s.to);
     if (swaps.length) {
       // L'exercice en cours d'abord, sinon le premier hors échauffement.
@@ -130,7 +148,8 @@ function painCard(world, c, now, p) {
   }
   if (p.long && !p.past) said.push(`${p.note.signal ? "Cette douleur dure" : "Signalée"} depuis ${p.note.signal ? `${p.days} jours (${fmtDM(p.since)})` : `le ${fmtDM(p.since)}`}, jusqu'à ${p.max}/10. Au-delà de 7 jours, conseille d'en parler à un professionnel de santé.`);
   if (p.latest) said.push(p.latest.score ? endDot(`Depuis : ${p.latest.score}/10 ${dayWord(p.latest.date, today)}`) : endDot(`Depuis, plus de douleur : « aucune » notée ${dayWord(p.latest.date, today)}`));
-  if (note) { const t = cut(note.replace(/\s+/g, " "), 120); said.push(`${first} précise : « ${t} »${/[.!?…]$/.test(t) ? "" : "."}`); }
+  const unwell = note ? newsFirst([note], toldMother(c)) : null; // « ça me lance, et j'ai la tête qui tourne » : ses mots d'abord (ELV-02)
+  if (note) { const t = cut(note.replace(/\s+/g, " "), 120); said[unwell ? "unshift" : "push"](`${first} précise : « ${t} »${/[.!?…]$/.test(t) ? "" : "."}`); }
   const done = gestureWords(world, p.follow, now, "relance", `Vu avec ${first}`);
   if (done && p.follow.news) said.push(endDot(done)); else if (done) said.unshift(painOver(p) ? endDot(done) : `${done}, toujours là.`);
   const live = isToday ? openLog(day) : null;
@@ -138,7 +157,7 @@ function painCard(world, c, now, p) {
   return card(c, "securite", p.id, painTitle(p, first, today), said.filter(Boolean).join(" "), Math.min(now, p.note.at),
     live && !severe && p.note.signal ? [reply, { id: "remplacer", label: "Changer l'exercice" }, seen] : [reply, seen, { id: "ouvrir", label: "Ouvrir la fiche" }],
     { kind: p.note.signal ? "douleur" : "douleur_longue", date, zone, score, severe, since: p.since, days: p.days, max: p.max, long: p.long, over: painOver(p),
-      logId: live ? live.id : subs.length ? subs[0].logId : undefined, subs: subs.map(s => ({ itemId: s.itemId, from: s.from, to: s.to })), alertId: `pain_${date}_${zone}`, ...(note ? { note } : {}) }, p.follow);
+      logId: live ? live.id : subs.length ? subs[0].logId : undefined, subs: subs.map(s => ({ itemId: s.itemId, from: s.from, to: s.to })), alertId: `pain_${date}_${zone}`, ...(note ? { note } : {}), ...(unwell ? { care: true } : {}) }, p.follow);
 }
 
 /**
@@ -181,10 +200,10 @@ function cardsFor(world, c, now, msgsBy) {
   }
   // ---------- 7. Activité : l'élève a arrêté son suivi (K2), pendant 14 jours
   if (c.status === "termine" && c.endedBy === "eleve" && isNum(c.endedAt) && c.endedAt <= now && now - c.endedAt < 14 * 86400000) {
-    const pays = b ? arr(b.payments).filter(p => p && p.status !== "paye").length : 0;
+    const pays = b ? arr(b.payments).filter(p => p && p.status !== "paye" && !beforeSession(p)).length : 0, early = askedEarlyText({ months: 0, sessions: askedEarly(c, now).sessions });
     const more = (forfaitUsage(b) || { over: 0 }).over; // séances au-delà du forfait : dues, même après son départ
     out.push(card(c, "activite", `c-act-left-${c.id}-${c.endedAt}`, `${first} a arrêté son suivi`,
-      `Arrêté ${whenTxt(c.endedAt, now, tz)}, depuis son app. Son historique reste dans sa fiche.${b && b.formula === "mensuel" && b.price > 0 ? " Pense à arrêter son abonnement." : ""}${pays ? ` ${pays > 1 ? `${pays} paiements` : "Un paiement"} encore en attente.` : ""}${more ? ` ${plural(more, "séance")} au-delà du forfait, encore ${more > 1 ? "dues" : "due"}.` : ""} ${prepaidText(prepaidOf(c, now))}`.trim(),
+      `Arrêté ${whenTxt(c.endedAt, now, tz)}, depuis son app. Son historique reste dans sa fiche.${b && b.formula === "mensuel" && b.price > 0 ? " Pense à arrêter son abonnement." : ""}${pays ? ` ${pays > 1 ? `${pays} paiements` : "Un paiement"} encore en attente.` : ""}${early && ` ${early}`}${more ? ` ${plural(more, "séance")} au-delà du forfait, encore ${more > 1 ? "dues" : "due"}.` : ""} ${prepaidText(prepaidOf(c, now))}`.trim(),
       cap(c.endedAt), [{ id: "vu", label: "Vu", primary: true }, { id: "ouvrir", label: "Ouvrir la fiche" }], { kind: "depart", endedAt: c.endedAt }));
   }
   // ---------- 1. Sécurité : alerte signalée par l'élève (K1), quel que soit le consentement « forme », en tête de file,
@@ -199,9 +218,9 @@ function cardsFor(world, c, now, msgsBy) {
     const x = card(c, "securite", alertCardId(al), still ? (well ? betterTitle : stillTitle)(al.kind, first, date, today) : again ? `${first} : reprendre des nouvelles` : dated,
       still ? (well ? `${endDot(`« Pas encore bien » ${whenTxt(still, now, tz)}, puis « Je vais mieux » ${since}`)} Prends des nouvelles : l'avis d'un médecin reste attendu avant les séances normales.`
         : `Réponse à « Comment ça va depuis ? », ${whenTxt(still, now, tz)} : « Pas encore bien ». L'app lui a dit d'en parler à un médecin, et de se reposer.${better ? ` Depuis, ${since} : « Un peu mieux ».` : ""} Prends des nouvelles maintenant, par téléphone si tu peux.`)
-      : again ? `${endDot(dated)} ${gestureWords(world, follow, now, "relance", `Vu avec ${first}`)} : une semaine après, un mot ou un appel compte.` : alertWhy(al.kind, whenTxt(al.at, now, tz), stopped, first, al.note), cap(still || al.at),
+      : again ? `${endDot(dated)} ${gestureWords(world, follow, now, "relance", `Vu avec ${first}`)} : une semaine après, un mot ou un appel compte.` : alertWhy(al.kind, whenTxt(al.at, now, tz), stopped, first, al.note, { unsure: isNum(al.namedAt), care: fromCare(al), mother: stopFor(al.kind, al.note, toldMother(c)) === "maternite" }), cap(still || al.at),
       [{ id: "repondre", label: "Écrire", primary: true }, { id: "vu", label: coachWord }, { id: "ouvrir", label: "Ouvrir la fiche" }],
-      { kind: "alerte", alertId: al.id, alertKind: al.kind, date, ...(still ? { still, ...(well ? { better: true } : {}) } : {}), ...(again ? { again: true } : {}), ...(al.logId ? { logId: al.logId } : {}), ...(al.note ? { note: al.note } : {}) }, follow);
+      { kind: "alerte", alertId: al.id, alertKind: al.kind, date, ...(still ? { still, ...(well ? { better: true } : {}) } : {}), ...(again ? { again: true } : {}), ...(unnamed(al) ? { ask: true } : {}), ...(al.logId ? { logId: al.logId } : {}), ...(al.note ? { note: al.note } : {}) }, follow);
     x.top = true;
     out.push(x);
   }
@@ -226,7 +245,7 @@ function cardsFor(world, c, now, msgsBy) {
     const since = gap(pp.endsOn, today);
     const prog = `Programme ${deNom(first)}`;
     const title = pp.over ? (since === 1 ? `${prog} terminé hier` : `${prog} terminé depuis ${since} jours`)
-      : pp.daysLeft === 0 ? `${prog} se termine aujourd'hui` : pp.daysLeft === 1 ? `${prog} terminé demain` : `${prog} terminé dans ${pp.daysLeft} jours`;
+      : pp.daysLeft === 0 ? `${prog} se termine aujourd'hui` : pp.daysLeft === 1 ? `${prog} : fin demain` : `${prog} : fin dans ${pp.daysLeft} jours`;
     const src = program.templateId || program.id;
     out.push(card(c, "activite", `c-act-fin-${program.id}-${pp.endsOn}`, title,
       `${endDot(`${program.name} : semaine ${pp.week} sur ${pp.weeks}, ${pp.over ? "terminé le" : "fin le"} ${fmtDM(pp.endsOn)}`)} Prépare la suite : un nouveau cycle, ou 4 semaines de plus.`,
@@ -242,7 +261,8 @@ function cardsFor(world, c, now, msgsBy) {
     // Déjà comptée (paiement encaissé, puis carte remise dans la file) : on le dit, et rien ne se compte deux fois (C01).
     // Payée en partie : ce qui manque se facture encore (RC-03). Payée d'avance, ou ce jour-là : la compter ne demande que ce qui
     // manque (RC-10).
-    const ch = absenceCharge(c, u.date), paid = ch ? null : receivedOn(c, u.date);
+    const own = u.left ? sessionCharge(c, u.left, u.date) : null;
+    const ch = u.left ? own && { ...own, left: Math.round((own.amount - own.cashed) * 100) / 100 } : absenceCharge(c, u.date), paid = ch ? null : receivedOn(c, u.date);
     const miss = ch ? (ch.payments.some(p => p.kept) ? ch.left : 0) : paid ? paid.left : 0;
     const already = paid ? `${eur(paid.sum)} ${paid.how}${miss ? `, il en manque ${eur(miss)}` : ""}. ` : !ch ? "" : ch.by !== "paiement" ? "Déjà décomptée du forfait. "
       : ch.paid && ch.left > 0 ? `${eur(ch.cashed)} déjà payés, il en manque ${eur(ch.left)}. ` : `Déjà ${ch.paid ? "payée" : "facturée"} (${eur(ch.amount)}). `;
@@ -252,11 +272,19 @@ function cardsFor(world, c, now, msgsBy) {
     const rest = fu ? fu.total - fu.used : null;
     const left = rest === null ? "" : rest < 0 ? ` Déjà ${plural(-rest, "séance")} au-delà du forfait de ${b && b.sessionsTotal}.`
       : ` Forfait : ${plural(rest, "séance restante", "séances restantes")} sur ${b && b.sessionsTotal}.`;
+    // Commencée par l'élève et pas terminée (V5C-05) : la noter faite ensemble, la compter telle quelle, ou dire que c'était sans lui.
+    if (u.left) {
+      const t = leftCard(world, /** @type {any} */ (u), first, today, `${already || (!charge ? "" : fu ? "Rien n'est encore décompté." : "Rien n'est encore facturé.")}${left}`.replace(/ {2,}/g, " ").trim());
+      out.push(card(c, "activite", u.id, t.title, t.why, cap(at(shift(u.date, 1), 8, 0, tz)),
+        [{ id: "noter", label: LEFT_ACTS.noter, primary: true }, ...(charge ? [{ id: "decompter", label: charge }] : []), { id: "pas_la", label: LEFT_ACTS.pas_la }],
+        { kind: "absence", date: u.date, sessionId: u.sessionId, sessionName: u.name, left: u.left.id }));
+      continue;
+    }
     out.push(card(c, "activite", u.id, `${first} : séance ${deJour(u.date, today)} pas notée`,
-      `${already}Séance en présentiel prévue : ${u.name}. Rien n'est noté, et rien n'est décalé : tu choisis la suite.${left}`,
+      `${u.sick ? `${first} a noté « malade » ce jour-là. ` : ""}${already}${rdvSaid(world, c.id, u.date)} : ${u.name}. Rien n'est noté, et rien n'est décalé : tu choisis la suite.${left}`,
       cap(at(shift(u.date, 1), 8, 0, tz)),
       [{ id: "noter", label: UNNOTED.noter, primary: true }, ...(charge ? [{ id: "decompter", label: charge }] : []), { id: "pas_la", label: UNNOTED.pas_la }, ...(charge ? [] : [{ id: "vu", label: "Vu" }])],
-      { kind: "absence", date: u.date, sessionId: u.sessionId, sessionName: u.name }));
+      { kind: "absence", date: u.date, sessionId: u.sessionId, sessionName: u.name, ...(u.sick ? { sick: true } : {}) }));
   } }
   unnoted();
   // ---------- 1. Sécurité
@@ -270,6 +298,7 @@ function cardsFor(world, c, now, msgsBy) {
     // Feu vert attendu : la règle unique du moteur (questionnaire et signe grave signalé, NE-01).
     const wait = clearanceWait(c, days)
       ? "En attendant le feu vert d'un médecin, ses séances restent douces (marche et mobilité, sans charge) ; note-le dans sa fiche quand il arrive."
+      : careSessions(c) ? `${careSessions(c)}.${talkPending(c.health).length ? " Quand c'est fait, note-le dans sa fiche." : ""}`
       : `Ses séances ne sont pas bloquées : son app lui a donné un conseil pour ${said.unsure.length ? "chaque réponse" : "chaque « oui »"}.`;
     const done = gestureWords(world, asked.follow, now, "relance");
     out.push(card(c, "securite", asked.id, `${first} a répondu « ${said.word} » au questionnaire santé`,
@@ -281,10 +310,10 @@ function cardsFor(world, c, now, msgsBy) {
   const go = clearanceOf(world, c, now);
   if (go) {
     const done = gestureWords(world, go.follow, now, "relance", `Vu avec ${first}`);
-    out.push(card(c, "securite", go.id, `${first} attend toujours le feu vert d'un médecin`,
-      `${done ? `${endDot(done)} ` : ""}${endDot(`Ses séances restent douces (marche et mobilité, sans charge) depuis le ${fmtDM(go.since)}`)} Quand le feu vert arrive, note-le dans sa fiche.`,
+    out.push(card(c, "securite", go.id, go.talk ? `${first} : avis d'un professionnel de santé attendu` : `${first} attend toujours le feu vert d'un médecin`,
+      `${done ? `${endDot(done)} ` : ""}${go.told ? `${first} t'a parlé d'une grossesse ou d'un accouchement récent. ` : ""}${endDot(`Ses séances restent douces (marche et mobilité, sans charge) depuis le ${fmtDM(go.since)}`)} ${go.talk ? `Quand ${first} en a parlé, note-le dans sa fiche.` : "Quand le feu vert arrive, note-le dans sa fiche."}`,
       cap(at(go.since, 9, 0, tz)), [{ id: "repondre", label: "Écrire", primary: true }, { id: "vu", label: coachWord }, { id: "ouvrir", label: "Ouvrir la fiche" }],
-      { kind: "feu_vert", since: go.since }, go.follow));
+      { kind: "feu_vert", since: go.since, ...(go.talk ? { talk: true } : {}), ...(go.told && !go.follow.gestures.length ? { news: true } : {}) }, go.follow));
   }
   const lose = lossOf(world, c, now);
   if (lose) {
@@ -298,21 +327,22 @@ function cardsFor(world, c, now, msgsBy) {
   // alerte encore active est porté par la carte Sécurité (rang 1, sans « Plus tard » ni « Pas besoin de réponse ») : il ne
   // fait pas, en plus, une question ; retirée par l'élève, l'alerte rend le message à la file.
   const pending = openMessages(msgsBy.get(c.id) || [], now, alertCovers(world, c));
+  const said = newsFirst(pending.map(m => m.text), toldMother(c)), alarm = saidAlarm(said); // ce qu'ils disent de sa santé (ELV-02)
   if (pending.length) {
     const f = pending[0], l = pending[pending.length - 1];
     const kind = pending.some(m => m.kind === "texte") ? "texte" : f.kind;
     const title = f.toCoach ? `${first} : question transmise par l'assistant` : kind === "vocal" ? `${first} t'a envoyé une note vocale` : kind === "photo" ? `${first} t'a envoyé une photo` : `${first} t'a écrit`;
-    // Extrait : le dernier message, de préférence une question.
+    // Extrait : le dernier message, de préférence une question ; un message qui parle d'un signe passe avant (ELV-02).
     const texts = pending.filter(m => m.text).reverse();
-    const txt = (texts.find(m => /\?/.test(m.text || "")) || texts[0] || {}).text || "";
+    const txt = said && alarm ? said.text : (texts.find(m => /\?/.test(m.text || "")) || texts[0] || {}).text || "";
     const excerpt = txt ? `« ${cut(txt.replace(/\s+/g, " "), 90)} » ` : kind === "vocal" && isNum(f.sec) ? `Note vocale de ${Math.floor(f.sec / 60)}:${String(f.sec % 60).padStart(2, "0")}. ` : "";
     out.push(card(c, "question", `c-q-${l.id}`, pending.length > 1 ? `${title} (${pending.length} messages)` : title,
-      `${excerpt}Sans réponse depuis ${momentTxt(f.at, now, tz)}.`, f.at,
+      `${excerpt}${alarm ? "Prends d'abord de ses nouvelles. " : ""}Sans réponse depuis ${momentTxt(f.at, now, tz)}.`, f.at,
       // « Pas besoin de réponse » (un « Merci ! », une info) : la carte s'en va, et c'est dit tel quel. Pour répondre plus
       // tard, « Plus tard » la fait revenir avant l'échéance promise.
       [{ id: "repondre", label: "Répondre", primary: true }, { id: "vu", label: "Pas besoin de réponse" }, { id: "plus_tard", label: "Plus tard" }],
       { messageIds: pending.map(m => m.id), excerpt: txt ? cut(txt, 200) : "", allText: cut(texts.slice().reverse().map(m => String(m.text).replace(/\s+/g, " ")).join(" / "), 1500),
-        firstAt: f.at, kind, ...replyRef(world, f.at) }));
+        firstAt: f.at, kind, ...(said ? { care: true } : birthNews(pending.map(m => String(m.text || "")), c, today) ? { news: true } : {}), ...replyRef(world, f.at) }));
   }
   // ---------- 3. Bilans à valider (`props` : `openProposals`, ni périmées, ni fondées sur un poids que l'élève ne partage pas)
   const props = openProposals(world, c, today);
@@ -325,11 +355,12 @@ function cardsFor(world, c, now, msgsBy) {
     if (Array.isArray(m.prs) && m.prs.length) bits.push(plural(m.prs.length, "record"));
     const nProp = arr(chk.proposals).filter(id => props.some(d => d.id === id)).length;
     const sub = /** @type {any} */ (chk).submittedAt;
-    const ans = chk.answers ? "Réponses reçues." : "Pas encore de réponses.";
+    const sick = !!chk.answers && saidAlarm(newsFirst([chk.answers.win, chk.answers.hard], toldMother(c)));
+    const ans = !chk.answers ? "Pas encore de réponses." : sick ? "Ses réponses parlent de sa santé : à lire d'abord." : "Réponses reçues.";
     out.push(card(c, "bilan", `c-bilan-${chk.id}`, `Bilan ${deNom(first)} à valider`,
       `Semaine du ${fmtDM(chk.week)} : ${bits.join(", ") || "rien de noté"}.${nProp ? ` ${nProp > 1 ? `${nProp} propositions` : "Une proposition"} à valider.` : ""} ${ans}`,
       cap(isNum(sub) ? sub : at(dueFor(c, chk.week), 8, 0, tz)), [{ id: "ouvrir", label: "Ouvrir le bilan", primary: true }, { id: "plus_tard", label: "Plus tard" }],
-      { checkinId: chk.id, week: chk.week, due: dueFor(c, chk.week) }));
+      { checkinId: chk.id, week: chk.week, due: dueFor(c, chk.week), ...(sick ? { care: true } : {}) }));
   }
   // ---------- 4. Décrochage : la règle de la liste et de la fiche (silence.js). Déjà relancé et toujours silencieux : la
   // carte revient et dit ce qui a été fait ; jamais pendant qu'un signe grave ou une douleur forte attend le coach.
@@ -355,10 +386,16 @@ function cardsFor(world, c, now, msgsBy) {
       `${joinFr(prog.slice(0, 3).map(d => d.title))}${prog.length > 3 ? "…" : ""}. Selon ta règle de progression.`, cap(Math.max(...prog.map(d => d.at))),
       [{ id: "approuver", label: "Tout approuver", primary: true }, { id: "refuser", label: "Tout refuser" }, { id: "ouvrir", label: "Voir le détail" }], { decisionIds: ids, kind: "hausse_charge" }));
   }
-  // ---------- 6. Bravo : les records du jour (ou d'hier), chacun cité, comptés comme la fiche et le fil (records.js, NC-09)
+  // ---------- 6. Bravo : les records du jour (ou d'hier), chacun cité, comptés comme la fiche et le fil (records.js, NC-09).
+  // Jamais tant qu'un signe grave ou une douleur forte passe avant (VC-05 : « Ça mérite d'être fêté » après un malaise), ni quand un signe
+  // est écrit (« la tête qui tourne à la fin ») : des nouvelles, pas un bravo à côté (ELV-03).
+  /** @type {boolean|undefined} */
+  let held = alarmed || alarm ? true : undefined;
+  const calm = () => !(held ??= !!careNow(world, c, now, pains));
   for (const date of [today, shift(today, -1)]) {
     const recs = recordsOfDay(days[date]);
-    if (!recs.length) continue;
+    if (!recs.length || noCheer(world, c, date)) continue;
+    if (!calm()) break;
     const r0 = recs[0];
     const recAt = recs.reduce((x, r) => Math.max(x, isNum(r.at) ? r.at : 0), 0) || at(date, 18, 0, tz);
     out.push(card(c, "bravo", `c-bravo-pr-${c.id}-${date}`, `${first} a battu ${recordsWord(recs.length)}`,
@@ -371,9 +408,9 @@ function cardsFor(world, c, now, msgsBy) {
   // Régularité : une félicitation par palier, une seule fois (C07 : le vrai compte ne plafonne plus).
   if (program && scheduleOf(program).mode === "fixe") {
     const { weeks: st, last, broken } = regularWeeks(world, c.id, now);
-    if (last && !broken && streakStep(st)) {
-      out.push(card(c, "bravo", `c-bravo-streak-${c.id}-${st}w-${last}`, `${first} : ${st} semaines sans manquer`,
-        `${st} semaines d'affilée avec toutes les séances prévues.`, cap(at(shift(last, 7), 6, 0, tz)),
+    if (last && !broken && streakStep(st) && calm()) {
+      out.push(card(c, "bravo", `c-bravo-streak-${c.id}-${st}w-${last}`, `${first} : ${st} semaines complètes d'affilée`,
+        "Toutes ses séances prévues ont été faites.", cap(at(shift(last, 7), 6, 0, tz)),
         [{ id: "feliciter", label: "Féliciter", primary: true }, { id: "vu", label: "Vu" }], { kind: "regularite", weeks: st }));
     }
   }
@@ -407,7 +444,7 @@ function cardsFor(world, c, now, msgsBy) {
 
 /**
  * Délai de réponse annoncé par le coach (K5) : `replyDelay` (son texte) et `replyBy` (instant limite, si le texte donne
- * une durée), pour « tu réponds sous 24 h · reste 4 h ».
+ * une durée), pour « tu réponds sous 24 h · il te reste 4 h ».
  * @param {World} world @param {number} firstAt
  */
 function replyRef(world, firstAt) {
@@ -499,18 +536,18 @@ function byClient(list) {
 function awayCard(world, list, now) {
   const clients = [...new Set(list.map(c => c.clientId))];
   if (clients.length < 2 && list.length < 3) return null;
-  const items = list.map(c => ({ id: c.id, clientId: c.clientId, date: /** @type {string} */ (c.ref.date) })).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1));
+  const items = list.map(c => ({ id: c.id, clientId: c.clientId, date: /** @type {string} */ (c.ref.date), ...(c.ref.left ? { left: true } : {}) })).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : 1));
   const from = items[0].date, to = items[items.length - 1].date;
   const today = dayKeyOf(now, coachTzOf(world));
   const away = !coachNotedSince(world, from);
   const when = from === to ? capFirst(dayWord(from, today)) : `Du ${fmtShort(from)} au ${fmtShort(to)}`;
-  const n = plural(items.length, "séance");
+  const n = plural(items.length, "séance"), what = items.some(x => x.left) ? "à noter" : "pas notées"; // l'une d'elles est commencée : « à noter » vaut pour toutes
   /** @type {Card["actions"]} */
   const acts = [{ id: "pas_la", label: "Je n'étais pas là" }, { id: "une_par_une", label: "Une par une" }];
   return {
     id: `c-act-abs-groupe-${hash(items.map(x => x.id).join("|")).toString(36)}`, clientId: items[items.length - 1].clientId, type: "activite", rank: RANK.activite,
-    title: clients.length > 1 ? `${n} en présentiel pas notées` : `${n} avec ${shownName(world, clients[0])} pas notées`,
-    why: `${endDot(clients.length > 1 ? `${when} : ${whoIn(world, list)}` : when)} Si tu n'étais pas là, dis-le d'un geste : rien n'est décompté, et rien ne compte comme manqué pour ${clients.length > 1 ? "tes élèves" : shownName(world, clients[0])}. Sinon, vois-les une par une.`,
+    title: clients.length > 1 ? `${n} en présentiel ${what}` : `${n} avec ${shownName(world, clients[0])} ${what}`,
+    why: `${endDot(clients.length > 1 ? `${when} : ${whoIn(world, list)}` : when)} Si tu n'étais pas là, dis-le d'un geste : rien n'est décompté, et rien ne compte comme manqué pour ${clients.length > 1 ? `tes ${mots(motOf(world))}` : shownName(world, clients[0])}. Sinon, vois-les une par une.`,
     at: Math.max(...list.map(c => c.at)), actions: [...(away ? acts : [acts[1], acts[0]]).map((a, i) => (i ? a : { ...a, primary: true })), { id: "plus_tard", label: "Plus tard" }],
     ref: { kind: "absences", cardIds: items.map(x => x.id), clientIds: clients, items, from, to },
   };
@@ -519,12 +556,12 @@ function awayCard(world, list, now) {
 /** Trois bilans ou plus : une seule carte. @param {World} world @param {Card[]} bilans @returns {Card} */
 function bilansCard(world, bilans) {
   const ids = bilans.map(c => c.ref.checkinId).sort();
-  const oldest = bilans.reduce((a, c) => (c.at < a.at ? c : a), bilans[0]);
+  const oldest = bilans.reduce((a, c) => (c.at < a.at ? c : a), bilans[0]), sick = bilans.filter(c => c.ref.care);
   return {
     id: `c-bilans-${hash(ids.join("|")).toString(36)}`, clientId: oldest.clientId, type: "bilan", rank: RANK.bilan, title: `${bilans.length} bilans à valider`,
-    why: `${whoIn(world, bilans)} : environ ${bilansReviewMinutes(bilans.length)} min avec le parcours des bilans.`,
+    why: `${sick.length ? `Ce qu'${sick.length > 1 ? "ont" : "a"} écrit ${joinFr(sick.map(c => shownName(world, c.clientId) || "ton élève"))} parle de santé : à lire d'abord. ` : ""}${whoIn(world, bilans)} : environ ${bilansReviewMinutes(bilans.length)} min avec le parcours des bilans.`,
     at: Math.max(...bilans.map(c => c.at)), actions: [{ id: "ouvrir", label: "Ouvrir les bilans", primary: true }, { id: "plus_tard", label: "Plus tard" }],
-    ref: { checkinIds: ids, clientIds: bilans.map(c => c.clientId) },
+    ref: { checkinIds: ids, clientIds: bilans.map(c => c.clientId), ...(sick.length ? { careIds: sick.map(c => c.ref.checkinId) } : {}) },
   };
 }
 
@@ -682,12 +719,24 @@ const HARD_REPLIES = /** @type {[RegExp, string[], string[]?][]} */ ([
   [/poids|balance|stagne|plateau|bouge plus/, ["c'est fréquent à ce stade, et on ne change pas tout pour autant", "la balance bouge par paliers, c'est la tendance sur le mois qui compte"], ["c'est fréquent à ce stade, {adj}", "la balance bouge par paliers, et {adj}"]],
   [/temps|charge|boulot|travail|deplacement/, ["la version express de 20 minutes suffit les jours chargés", "les jours chargés, la séance express de 20 minutes fait très bien l'affaire"]],
   [/repas|week|grignot|faim|sucre/, ["garde un repas plaisir et des protéines aux autres repas, sans culpabiliser", "un repas plus copieux ne fait pas la semaine, vise des protéines aux autres repas"]],
-  [/reveil|sommeil|nuit|dors|fatigue/, ["évite la séance tardive et les écrans le soir, et on en reparle si ça dure", "les soirs de mauvaise nuit, la séance légère suffit, et on en reparle si ça continue"]],
-  [/motivation|envie|moral/, ["vise juste la séance du jour, pas la semaine entière", "pense seulement à la prochaine séance, le reste suivra"]],
+  [/reveil|sommeil|nuit|dors|dormi|fatigue|creve/, ["évite la séance tardive et les écrans le soir, et on en reparle si ça dure", "les soirs de mauvaise nuit, la séance légère suffit, et on en reparle si ça continue"]],
+  [/motiv|envie|moral/, ["vise juste la séance du jour, pas la semaine entière", "pense seulement à la prochaine séance, le reste suivra"]],
   [/courbature/, ["marche un peu le lendemain, ça passe plus vite", "c'est normal en début de cycle, et ça diminue vite avec la régularité"]],
 ]);
 /** Une gêne citée sans qu'aucun exercice n'ait changé pour elle (`sparedIn`) : ne pas dire qu'ils la ménagent (VE-14). */
 const HARD_PAIN = ["garde les mouvements sans douleur, et dis-moi tout de suite si la gêne revient", "on ne force pas dessus, préviens-moi si ça tire encore"];
+/** Une crainte (« j'ai eu peur de faire un malaise ») : rien n'est arrivé, mais elle s'écoute, et on dit quoi faire (ELV-03). */
+const HARD_IF = ["dis-moi si ça t'est déjà arrivé. Si ça t'arrive pendant une séance : arrête-toi, assieds-toi, et appelle le 15 si ça ne passe pas en quelques minutes", "on en parle avant ta prochaine séance. Et si ça t'arrive : arrête l'effort, assieds-toi, et appelle le 15 si ça ne passe pas en quelques minutes"];
+/** Une question sur ce que fait l'effort (« c'est normal d'être essoufflée au cardio ? »). */
+const HARD_EFFORT = ["à l'effort, le souffle est plus court et le cœur bat plus vite, puis ça redescend quand tu te poses. Si un jour ça ne redescend pas en quelques minutes, appelle le 15. On en parle avant ta prochaine séance"];
+/** Une peur sans aucun signe (« peur de mal faire les squats ») : jamais « on ne force pas dessus ». */
+const HARD_FEAR = ["on avance à ton rythme, et on regarde ça ensemble avant ta prochaine séance", "dis-moi ce qui t'inquiète le plus, on adapte la séance avec ça en tête"];
+/** Une vraie peur, pas le stress du travail. */
+const FEARS = /\b(?:peur|trouille|flipp\w*|angoiss\w*|honte|decevoir|pas a la hauteur|pas capable)\b/;
+/** Une gêne écrite dans un message. */
+const ACHE = /(?<!pas )\bmal\b|douleur|genou|\bdos\b|epaule|cheville|bless/;
+/** « J'ai eu du mal à me motiver », « mal dormi » : pas une douleur. */
+const NOT_PAIN = /\b(?:du mal a|pas mal|mal (?:faire|dormi\w*|mange\w*|organise\w*|gere\w*|recupere\w*|compris|a l'aise))\b/g;
 /** Difficulté sans mot-clé connu. */
 const HARD_OTHER = ["dis-m'en un peu plus, on trouvera une solution ensemble", "raconte-moi ce qui coince, on cherchera une solution ensemble"];
 /** Sans accents, en minuscules (pour les mots-clés). @param {string} s */
@@ -751,8 +800,8 @@ function sparedIn(world, c, week, zone) {
 }
 
 /**
- * Réponse au bilan en trois phrases : le fait marquant chiffré (avec la victoire citée), la réponse à la difficulté
- * citée, la décision. Deux semaines de suite, jamais la même tournure. Pas de mot sur le poids si l'objectif n'est
+ * Réponse au bilan en trois temps : le fait marquant chiffré (avec la victoire citée), la réponse à la difficulté
+ * citée, la décision. Deux semaines de suite, jamais la même tournure. La semaine, son compte et ses douleurs : week-said.js. Pas de mot sur le poids si l'objectif n'est
  * pas le poids ou si le corps n'est pas partagé ; même arrondi que l'écran (jamais « remonte » face à « stable »).
  * Un signe grave ou une douleur forte dans la semaine passe avant : des nouvelles d'abord, jamais « rien à redire, continue »
  * (RE-07, RE-13). @param {World} world @param {Client} c @param {Checkin} chk @param {number} now
@@ -764,12 +813,14 @@ function bilanDraft(world, c, chk, now) {
   const wk = Math.round(dn(chk.week) / 7) + (hash(c.id) % 7);
   /** @template T @param {T[]} list @returns {T} */
   const pickW = list => list[((wk % list.length) + list.length) % list.length];
-  const good = isNum(m.planned) && m.planned > 0 ? m.done >= m.planned : m.done > 0;
+  // Bilan lu avant la fin de sa semaine : ce qui reste à faire n'est pas manqué (V5C-07). Finie, elle s'appelle par sa date (V5C-08).
+  const today = todayOf(c, now), ahead = m.ahead || 0, lost = (m.planned || 0) - ahead - (m.done || 0) > 0, name = weekOver(chk.week, today) ? deloadWeek(chk.week) : "";
+  const good = m.done > 0 && !lost;
   // 1. Le fait marquant, chiffré
-  const facts = [];
-  if (isNum(m.planned) && m.planned > 0) facts.push(doneOf(m.done, m.planned));
-  else if (isNum(m.done) && m.done > 0) facts.push(plural(m.done, "séance"));
-  const prs = Array.isArray(m.prs) ? m.prs : [];
+  const facts = [], care = checkinCareNow(world, chk, now), week = weekFact(m);
+  if (week) facts.push(week);
+  // Un signe grave ou une douleur forte attend : on ne fête pas les records de quelqu'un qui n'allait pas bien (VC-05).
+  const prs = Array.isArray(m.prs) && !care ? m.prs : [];
   // Chaque record cité jusqu'à 3, jamais un nombre avec un seul exemple (NC-09, même règle que `recordsLine`).
   if (prs.length) facts.push(prs.length > 3 ? `${prs.length} records (dont ${recordsList(prs.slice(0, 2))})` : `${recordsWord(prs.length)} (${recordsList(prs)})`);
   const goal = c.goal && c.goal.type;
@@ -778,9 +829,10 @@ function bilanDraft(world, c, chk, now) {
     const d = Math.round((m.weightAvg - m.weightPrevAvg) * 10) / 10;
     facts.push(d === 0 ? "poids stable" : `poids ${d > 0 ? "+" : "−"}${num(Math.abs(d), 1)} kg`);
   }
-  const open = !an ? pickW([`${first}, je n'ai pas eu tes réponses cette semaine`, `Pas de réponses cette semaine, ${first}`])
-    : good ? pickW([`Belle semaine, ${first}`, `Bravo ${first}`, `Rien à redire, ${first}`, `Super semaine, ${first}`])
-      : pickW([`Merci pour ton bilan, ${first}`, `Bien reçu, ${first}`, `Merci ${first}`]);
+  const fear = an && an.hard ? newsFirst([an.hard]) : null, scared = !!fear && fear.read.kind === "si";
+  // Une douleur que le coach a reçue, dans la semaine ou depuis : ni fête, ni « rien ne change » (V5C-09).
+  const sore = care ? [] : bilanPains(world, c, chk.week, now), hurts = sore.some(p => !p.gone);
+  const open = pickW(bilanOpen(!an ? (facts.length ? "chiffres" : "rien") : good && !scared && !hurts ? "belle" : "merci", first, name));
   const win = an && an.win ? an.win : "";
   const qw = win ? quote(win) : "";
   const winTxt = win ? pickW([`, avec en prime ${qw}`, `, et bravo pour ${qw}`, `, et ${qw} : ça fait plaisir`]) : "";
@@ -789,48 +841,63 @@ function bilanDraft(world, c, chk, now) {
   // Ajustements validés par le coach (dits en 3e phrase) : la 2e phrase ne doit pas annoncer qu'on ne change rien.
   const adjusts = decisionParts(world, chk);
   const adj = adjusts.length > 1 ? "on ajuste deux choses" : "on ajuste une seule chose";
+  // Une proposition de l'app attend encore la décision du coach : jamais « rien ne change » à côté d'elle.
+  const waits = !adjusts.length && openProposals(world, c, today).length > 0;
   // 2. La réponse à la difficulté citée (ou ce que montrent les chiffres)
   let s2 = "";
   const hard = an && an.hard ? an.hard : "";
-  const care = checkinCare(chk);
   if (care) {
-    const out = [careWords(care, c, daysOf(world, c.id), todayOf(c, now), Math.abs(wk) % 2 === 1)];
+    const days = daysOf(world, c.id), out = [careWords(care, c, days, today, Math.abs(wk) % 2 === 1)];
     // La santé mentale : rien d'autre dans ce message. Sinon la semaine, en une phrase, puis ce que le coach a validé.
     if (care.kind !== "alerte" || care.alert.kind !== "idees_noires") {
-      // Aucune séance faite : on n'en parle pas à quelqu'un qui n'allait pas bien.
+      // Aucune séance faite : on n'en parle pas à quelqu'un qui n'allait pas bien. Un signe dit dans ses réponses : ni chiffres, ni
+      // bravo, et jamais « bravo pour « j'ai fini malgré la tête qui tourne » » (ELV-03).
       const said = m.done > 0 ? facts : facts.filter(x => !/séance/.test(x));
-      if (said.length || win) out.push(`Pour ta semaine : ${said.length ? joinFr(said) : "bravo"}${win ? `${said.length ? ", et bravo" : ""} pour ${qw}` : ""}.`);
-      if (hard && !HARD_REPLIES[0][0].test(plain(hard))) out.push(`J'ai bien lu ${quote(hard)}, on en parle ensemble.`);
-      out.push(sentenceOf(adjusts));
+      if (care.kind !== "dit") {
+        if (said.length) out.push(`Pour ${name || "ta semaine"} : ${joinFr(said)}.`);
+        const talk = hard && !HARD_REPLIES[0][0].test(plain(hard).replace(NOT_PAIN, " ")) ? quote(hard) : "", read = [qw, talk].filter(Boolean);
+        if (read.length) out.push(`J'ai bien lu ${joinFr(read)}${talk || (win && mustCare(healthRead(win))) ? ", on en parle ensemble" : ""}.`);
+      } else if (saidDark(care.said) || !saidAlarm(care.said)) return out[0]; // idées noires, un proche qui va mal, un deuil : rien d'autre
+      // L'avis d'un médecin est attendu : ses séances restent douces, une charge qui change n'a pas encore de sens.
+      if (care.kind !== "alerte" || !clearanceWait(c, days)) out.push(sentenceOf(adjusts));
+      if (care.kind === "dit") out.push("Le reste de ton bilan, on le regarde ensemble juste après.");
     }
     return out.filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
   }
-  if (hard) {
-    const ph = plain(hard);
-    const hit = HARD_REPLIES.find(([re]) => re.test(ph));
-    // Gêne notée dans la semaine : la zone par son nom (« qui ménagent le genou »).
-    const pz = Array.isArray(m.pains) && m.pains.length ? m.pains.reduce((/** @type {any} */ a, /** @type {any} */ b) => (b.score > a.score ? b : a)) : null;
-    const spared = pz ? sparedIn(world, c, chk.week, pz.zone) : careZonesOf(c).length > 0;
-    const said = hit ? (adjusts.length && hit[2] ? pickW(hit[2]).replace("{adj}", adj) : pickW(hit === HARD_REPLIES[0] && !spared ? HARD_PAIN : hit[1])) : pickW(HARD_OTHER);
+  // Une douleur que le coach a reçue passe avant le reste, avec les mots de l'élève s'il en parle ; finie, elle ne se dit que s'il n'y a
+  // rien d'autre à répondre (V5C-09).
+  const ask = sore.length ? painAsk(sore, sore.every(p => p.gone || sparedIn(world, c, chk.week, p.zone)), Math.abs(wk) % 2 === 1) : "";
+  if (fear && scared) s2 = `Tu m'as écrit ${quote(hard)} : ${pickW(fear.read.kind === "si" && fear.read.effort ? HARD_EFFORT : HARD_IF)}.${hurts ? ` ${ask}` : ""}`;
+  else if (hard) {
+    const ph = plain(hard), read = healthRead(hard), afraid = !!read && read.kind === "peur" && FEARS.test(ph);
+    const hit = afraid ? undefined : HARD_REPLIES.find(([re], i) => re.test(i ? ph : ph.replace(NOT_PAIN, " "))); // 0 : une gêne
+    // Gêne notée dans la semaine : la zone par son nom (« qui ménagent le genou »), si c'est bien d'elle que l'élève parle.
+    const pz = (Array.isArray(m.pains) ? m.pains : []).filter((/** @type {any} */ p) => sameHurt(ph, [p])).reduce((/** @type {any} */ a, /** @type {any} */ b) => (a && a.score >= b.score ? a : b), null);
+    const spared = pz ? sparedIn(world, c, chk.week, pz.zone) : careZonesOf(c).some(z => sameHurt(ph, [{ zone: z }]));
+    const said = hit ? (adjusts.length && hit[2] ? pickW(hit[2]).replace("{adj}", adj) : pickW(hit === HARD_REPLIES[0] && !spared ? HARD_PAIN : hit[1])) : pickW(afraid ? HARD_FEAR : HARD_OTHER);
     const reply = said.replace("la zone", pz ? zoneLe(pz.zone) : "la zone");
     // La citation introduite par l'élève lui-même : correct quel que soit le texte cité.
-    s2 = `Tu m'as écrit ${quote(hard)} : ${reply}.`;
-  } else if (Array.isArray(m.pains) && m.pains.length) {
+    s2 = ask && hit === HARD_REPLIES[0] && sameHurt(ph, sore) ? `Tu m'as écrit ${quote(hard)}. ${ask}` : `${hurts ? `${ask} ` : ""}Tu m'as écrit ${quote(hard)} : ${reply}.`;
+  } else if (ask) s2 = ask;
+  else if (Array.isArray(m.pains) && m.pains.length) {
     const p = m.pains.reduce((/** @type {any} */ a, /** @type {any} */ b) => (b.score > a.score ? b : a));
     const au = zoneAu(p.zone), le = zoneLe(p.zone);
     // « Ménagent » seulement si des exercices ont vraiment changé pour cette zone (VE-14) ; sous le seuil, rien n'est remplacé.
     s2 = sparedIn(world, c, chk.week, p.zone) ? pickW([`Ta gêne ${au} (${p.score}/10) : on garde des exercices qui ménagent ${le}, dis-moi si elle revient.`, `J'ai vu ta gêne ${au} (${p.score}/10) : tes exercices ménagent ${le}, préviens-moi si elle revient.`])
       : pickW([`Ta gêne ${au} (${p.score}/10) : garde les mouvements sans douleur, et dis-moi si elle revient.`, `J'ai vu ta gêne ${au} (${p.score}/10) : on ne force pas dessus, préviens-moi si elle revient.`]);
-  } else if (!an) s2 = pickW(["Dis-moi en deux mots comment ça va : ça m'aide à adapter la suite.", "Un petit mot sur ta semaine quand tu peux : je m'adapte à toi."]);
+  } else if (!an) s2 = pickW(["Dis-moi en deux mots comment ça va : ça m'aide à adapter tes séances.", "Un petit mot sur ta semaine quand tu peux : je m'adapte à toi."]);
   // Présentiel que personne n'a noté : on ne reproche rien, on ne sait pas (le coach n'était peut-être pas là).
   else if (!good && (m.unnoted || []).length && !(m.missed || []).length) s2 = pickW(["On se retrouve à notre prochaine séance.", "On reprend ensemble à la prochaine séance."]);
   // Programme pas commencé : rien de « manqué », la première séance attend (comme la fiche et la carte de la file).
   else if (!good && m.waiting && !(m.missed || []).length) s2 = pickW(["Ta première séance t'attend : dis-moi si un autre jour te va mieux.", "On démarre à ton rythme : dis-moi ce qui t'aiderait à lancer ta première séance."]);
+  else if (!good && !lost) s2 = ahead ? "" : pickW(["Rien n'était prévu, tu n'as rien manqué.", "Pas de séance prévue : rien à rattraper."]); // rien de fait, rien de manqué
   else if (!good) s2 = pickW(["La séance manquée, on l'oublie : c'est la régularité sur le mois qui compte.", "Une séance de moins, ce n'est pas grave : on reprend au prochain créneau."]);
   else if (adjusts.length) s2 = pickW([`Tu es exactement sur le bon rythme : ${adj}.`, `C'est la régularité qui paie, et ${adj}.`]);
-  else s2 = pickW(["Rien à corriger de mon côté.", "Tu es exactement sur le bon rythme.", "C'est la régularité qui paie, continue."]);
+  else s2 = pickW([waits ? "Garde ce rythme." : "Rien à corriger de mon côté.", "Tu es exactement sur le bon rythme.", "C'est la régularité qui paie, continue."]);
+  // Ce qui reste d'ici dimanche, sauf à quelqu'un qui a mal ou qui a peur.
+  if (ahead && !scared && !hurts && !(m.waiting && !m.done)) s2 = [s2, leftLine(ahead, today, !m.done)].filter(Boolean).join(" ");
   // 3. La décision : ce que le coach a validé (approuvé ou appliqué), les deux s'il y en a deux ; sinon le cap.
-  const s3 = sentenceOf(adjusts) || pickW(["Je garde le cap pour la semaine prochaine.", "On garde le même plan la semaine prochaine.", "Rien ne change pour la semaine prochaine : on continue."]);
+  const s3 = sentenceOf(adjusts) || (waits && pickW(["Je te dis vite si on change quelque chose.", "Pour la suite, je regarde et je te dis vite.", "Si on ajuste quelque chose, je te le dis vite."])) || pickW(hurts ? PAIN_NEXT : m.done > 0 || !lost ? SAME_PLAN : FRESH_START);
   // Espaces normalisées (citations de l'élève, espace fine des milliers) ; sans rien à changer, pas de remplacement.
   const out = `${s1} ${s2} ${s3}`;
   return (/[^\S ]| {2}/.test(out) ? out.replace(/\s+/g, " ") : out).trim();
@@ -841,7 +908,10 @@ function bilanDraft(world, c, chk, now) {
  * Bilan : `draftFor(world, {type:'bilan', clientId, ref:{checkinId}}, now)`.
  * @param {World} world @param {{type:string, clientId:string, id?:string, ref?:any}} cardLike @param {number} now @returns {string}
  */
-export function draftFor(world, cardLike, now) {
+export const draftFor = (world, cardLike, now) => polite(draftText(world, cardLike, now));
+
+/** @param {World} world @param {{type:string, clientId:string, id?:string, ref?:any}} cardLike @param {number} now @returns {string} */
+function draftText(world, cardLike, now) {
   const c = cardLike && clientOf(world, cardLike.clientId);
   if (!c) return "";
   const first = c.firstName || "";
@@ -851,6 +921,10 @@ export function draftFor(world, cardLike, now) {
   switch (cardLike.type) {
     case "securite": {
       // Feu vert à demander, ou simple précision : le message suit ce que l'app fait vraiment de ses séances.
+      if (ref.kind === "sante" && !needsClearance(c.health) && careSessions(c) && talkPending(c.health).length) return pick([
+        `Bonjour ${first}, j'ai bien vu tes réponses au questionnaire santé. Parles-en à un professionnel de santé, et dis-moi quand c'est fait : d'ici là, tes séances restent douces, et on construira la suite ensemble.`,
+        `Merci pour tes réponses au questionnaire santé, ${first}. Prends l'avis d'un professionnel de santé avant les vraies séances, et tiens-moi au courant. D'ici là, on reste sur la marche et la mobilité.`,
+      ]);
       if (ref.kind === "sante") return needsClearance(c.health) ? pick([
         `Bonjour ${first}, j'ai bien vu tes réponses au questionnaire santé. Avant les séances normales, parles-en à ton médecin et dis-moi son avis : j'adapterai le programme en conséquence.`,
         `Merci pour tes réponses au questionnaire santé, ${first}. Prends l'avis d'un médecin avant les séances normales, et tiens-moi au courant. On construira la suite ensemble.`,
@@ -867,10 +941,7 @@ export function draftFor(world, cardLike, now) {
         if (ref.alertKind === "idees_noires") return ref.again ? pick([
           `${first}, je pense à toi. Comment ça va depuis notre dernier échange ? Je peux t'appeler quand tu veux. Et le 3114 répond à toute heure, gratuitement.`,
           `Salut ${first}, je prends de tes nouvelles. Comment tu te sens ces jours-ci ? Dis-moi quand t'appeler. Le 3114 reste là aussi, jour et nuit.`,
-        ]) : pick([
-          `${first}, merci de me l'avoir dit. Je suis là. Est-ce que je peux t'appeler maintenant ? Et à tout moment, le 3114 répond, jour et nuit, gratuitement.`,
-          `${first}, j'ai bien lu ce que tu m'as écrit, et ça compte pour moi. Dis-moi quand je peux t'appeler. Si c'est trop dur en attendant, appelle le 3114 : il répond jour et nuit, gratuitement.`,
-        ]);
+        ]) : pick(darkNews(first));
         const day = todayOf(c, now), when = isKey(ref.date) && ref.date !== day ? ` ${dayWord(ref.date, day)}` : "";
         if (ref.still && ref.better) return pick([
           `Bonne nouvelle, ${first} : je lis que ça va mieux. As-tu pu parler à un médecin ? On attend son avis avant les séances normales. Si ça revient, appelle le 15 tout de suite.`,
@@ -880,16 +951,29 @@ export function draftFor(world, cardLike, now) {
           `${first}, j'ai vu que tu ne vas pas encore bien. As-tu pu parler à un médecin ? Si ça empire, appelle le 15 tout de suite. Quand est-ce que je peux t'appeler ?`,
           `Bonjour ${first}, tu me dis que ça ne va pas encore. Repose-toi, et vois un médecin aujourd'hui si tu peux. Si ça empire, c'est le 15, sans attendre. Je peux t'appeler quand ?`,
         ]);
+        // Ses mots parlent d'une grossesse, ou le coach la sait enceinte (E5-05) : la maternité, comme sur l'écran de l'élève.
+        if (stopFor(ref.alertKind, ref.note, toldMother(c)) === "maternite") return pick(motherNews(first));
+        // Le bouton rouge a trois signes (ELV-10) : tant que personne n'a dit lequel, on le demande.
+        const which = ref.alertKind !== "signe" ? "" : ref.ask ? " C'était lequel des trois ?" : " Raconte-moi ce que tu as ressenti.";
         return pick([
-          `${endDot(`${first}, j'ai bien vu que tu as signalé ${alertWhat(ref.alertKind)}${when}`)} Comment tu te sens maintenant ? Si ça revient, appelle le 15 tout de suite. Avant de reprendre, demande l'avis d'un médecin. Quand est-ce que je peux t'appeler ?`,
-          `${endDot(`Bonjour ${first}, je prends de tes nouvelles : tu as signalé ${alertWhat(ref.alertKind)}${when}`)} Ça va mieux ? Si ça recommence, c'est le 15, sans attendre. Vois un médecin avant ta prochaine séance, et dis-moi quand t'appeler.`,
+          `${endDot(`${first}, j'ai bien vu que tu as signalé ${alertWhat(ref.alertKind)}${when}`)} Comment tu te sens maintenant ?${which} Si ça revient, appelle le 15 tout de suite. Avant de reprendre, demande l'avis d'un médecin. Quand est-ce que je peux t'appeler ?`,
+          `${endDot(`Bonjour ${first}, je prends de tes nouvelles : tu as signalé ${alertWhat(ref.alertKind)}${when}`)} Ça va mieux ?${which} Si ça recommence, c'est le 15, sans attendre. Vois un médecin avant ta prochaine séance, et dis-moi quand t'appeler.`,
         ]);
       }
+      // Écrit dans le fil, et le coach n'a encore rien répondu (E5-05) : d'abord accueillir la nouvelle, pas « je fais le point ».
+      if (ref.kind === "feu_vert" && ref.news) return pick(birthReplies(toldNews(world, c, now), c, first, false));
+      if (ref.kind === "feu_vert" && ref.talk) return pick([
+        `Bonjour ${first}, as-tu pu en parler à un professionnel de santé ? D'ici là, on garde des séances douces. Dis-moi où tu en es.`,
+        `Salut ${first}, je fais le point : as-tu pu en parler à un professionnel de santé ? Dès que c'est fait, dis-le-moi, et on reprend ensemble.`,
+      ]);
       if (ref.kind === "feu_vert") return pick([
         `Bonjour ${first}, as-tu pu voir un médecin ? D'ici son feu vert, on garde des séances douces. Dis-moi où tu en es.`,
         `Salut ${first}, je fais le point : as-tu l'avis de ton médecin ? Dès que tu l'as, dis-le-moi, et on reprend les séances normales.`,
       ]);
       const z = ref.zone ? zoneLe(ref.zone) : "la zone";
+      // Sa note parle aussi d'un signe : des nouvelles d'abord, le genou ensuite (ELV-02).
+      const unwell = ref.care ? newsFirst([ref.note], toldMother(c)) : null;
+      if (unwell) return `${pick(newsReplies(unwell.read, first))}${saidDark(unwell) || !ref.zone || ref.zone === "tete" ? "" : ` Et pour ${z}, rien qui fait mal d'ici là.`}`;
       const sub = Array.isArray(ref.subs) && ref.subs.find((/** @type {any} */ s) => s.to);
       const subTxt = sub ? ` L'exercice de remplacement (${low(exName(sub.to))}) ménage ${z}.` : "";
       if (ref.kind === "douleur_longue" || (ref.long && !ref.severe && !ref.over)) {
@@ -915,21 +999,36 @@ export function draftFor(world, cardLike, now) {
       // Tous les messages en attente (pas seulement l'extrait) : une douleur écrite au 3e message sur 10 compte.
       const t = plain(String(ref.allText || ref.excerpt || ""));
       const many = Array.isArray(ref.messageIds) && ref.messageIds.length > 1;
+      // Un signe, une crainte pour sa santé, quelqu'un qui va mal : des nouvelles d'abord, et rien d'autre (ELV-02). Lus en
+      // entier dans le fil, message par message, avec la même lecture que chez l'élève.
+      const ids = new Set(arr(ref.messageIds)), sent = arr(world.messages).filter(m => m && ids.has(m.id) && typeof m.text === "string").map(m => String(m.text));
+      const words = sent.length ? sent : String(ref.allText || ref.excerpt || "").split(" / "), mum = toldMother(c), said = newsFirst(words, mum), worst = said || worstOf(words, mum);
+      if (said) {
+        const rest = !saidDark(said) && words.some(x => x.trim() && x !== said.text && !isAck(x) && !mustCare(healthRead(x, mum)));
+        return `${pick(newsReplies(said.read, first))}${rest ? " J'ai bien lu le reste, on en parle juste après." : ""}`;
+      }
+      // Une grossesse, un accouchement récent (E5-05) : ni « Bonne question », ni félicitations d'office.
+      const news = birthNews(words, c, todayOf(c, now));
+      if (news) return pick(birthReplies(news, c, first, asksAside(words) || words.some(x => x.trim() && !isAck(x) && !birthNews([x], c, todayOf(c, now)) && !healthRead(x))));
       const waits = /attend\w* (?:ta|votre) reponse|avant de commencer/.test(t);
       const food = /manger|repas|calorie|prot|faim|regime/.test(t);
-      // Séance décalée à un jour précis (testé avant les repas : « je décale à dimanche, et pour les repas ? ») :
-      // le brouillon confirme le nouveau jour, puis répond au reste.
-      const move = /decal|deplac|repouss|report/.test(t) ? t.match(/\b(?:a|au|a la|pour)\s+(lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|demain)\b/) : null;
-      if (move) {
-        const to = move[1] === "demain" ? "demain" : `à ${move[1]}`;
-        const eat = food ? " Pour les repas ce jour-là, profite : garde des protéines aux autres repas, et on reprend normalement le lendemain." : "";
-        return pick([
-          `Bonjour ${first} ! Pas de souci pour décaler ta séance ${to}, c'est noté.${eat} Bonne fête !`,
-          `Salut ${first}, oui, décale ta séance ${to} sans problème.${eat} Dis-moi si ça te va.`,
-        ]).replace(" Bonne fête !", /mariage|anniv|fete|soiree/.test(t) ? " Bonne fête !" : "");
+      // Séance à changer de jour (avant les repas : « je décale à dimanche, et pour les repas ? ») : la réponse dit ce que l'agenda
+      // montre à cet instant, jamais « c'est noté » avant que la séance ait bougé (V5C-11). Puis le reste du message.
+      const day = moveAsk(world, { clientId: c.id, ref }, now);
+      // « Je suis malade » : le repos d'abord. Un jour plus tard déjà demandé garde sa réponse, avec un mot de plus.
+      const sick = isSick(words), later = !!day && !!day.to && day.to > day.today && !["there", "past", "clear", "hour"].includes(day.state);
+      if (sick && !later && !(day && day.state === "made")) return pick(sickReplies(first));
+      if (day) {
+        const eat = !food ? "" : day.cited ? ` Pour les repas de ${citedDay(day.cited)}, profite : garde des protéines aux autres repas, et on reprend normalement le lendemain.`
+          : " Côté repas, garde une source de protéines à chaque repas, c'est le plus important.";
+        const sore = ACHE.test(t.replace(NOT_PAIN, " ")) || (!!worst && worst.read.kind === "gene") ? " Pour ta gêne : rien qui fait mal d'ici là, et dis-moi comment ça évolue." : "";
+        const wish = !day.cited ? "" : /mariage|anniv|fete|soiree/.test(t) ? " Bonne fête !" : /\bnoel\b|reveillon|jour de l'an|nouvel an/.test(t) ? " Bonnes fêtes !" : "";
+        const rest = sick ? " Repose-toi bien d'ici là : si ça ne va pas mieux, on attend encore." : "";
+        return `${pick(moveReplies(day, first))}${sore}${rest}${eat}${wish}`;
       }
       let hint = "";
-      const hurt = /(?<!pas )\bmal\b|douleur|genou|\bdos\b|epaule|cheville|bless/.test(t);
+      const afraid = !!worst && worst.read.kind === "peur" && FEARS.test(t);
+      const hurt = (!!worst && worst.read.kind === "gene") || (!afraid && ACHE.test(t.replace(NOT_PAIN, " ")));
       if (hurt) {
         // Une gêne : jamais « on en reparle à ta prochaine séance » ; une réponse claire, tout de suite.
         const go = waits ? " Pour ta séance, fais seulement les mouvements sans douleur, et arrête si ça tire." : "";
@@ -938,17 +1037,23 @@ export function draftFor(world, cardLike, now) {
           `Merci de me l'avoir dit, ${first}. Pour la gêne : rien qui fait mal, on adapte.${go} Dis-moi comment ça évolue.`,
         ]);
       }
-      if (/rempla|machine|exercice|materiel|salle/.test(t)) hint = " Tu peux prendre l'alternative prévue dans ta séance, elle travaille les mêmes muscles.";
-      else if (/seance|decal|deplac|demain|semaine/.test(t)) hint = " Pour l'organisation, fais au mieux avec ta semaine : l'app décale la séance si besoin.";
+      // Une peur sans aucun signe (« j'ai peur de mal faire ») : l'écouter, pas « Bonne question ». Le stress du travail et les
+      // questions de jours ont leurs réponses plus bas.
+      if (afraid && !/decal|deplac|repouss|report|horaire/.test(t)) return pick(fearNews(first));
+      if (/rempla|machine|exercice|materiel|salle/.test(t) && !gymShut(words)) hint = " Tu peux prendre l'alternative prévue dans ta séance, elle travaille les mêmes muscles.";
+      // Une question de jours : ce que cet élève peut vraiment faire (son app, ses jours libres, ou son coach).
+      else if (/mes seances|decal|deplac|demain|semaine|planning|horaire/.test(t)) hint = dayHint(world, c);
       else if (food) hint = " Côté repas, garde une source de protéines à chaque repas, c'est le plus important.";
       else if (/fatigu|creve|sommeil|dormi/.test(t)) hint = " Si la fatigue est là, fais ta séance en mode léger : c'est mieux que rien.";
+      // Rien à lui proposer : « Dis-moi si ça te va » ne parlerait de rien. Et « Bonne question » ne répond qu'à une question.
+      const end = hint ? " Dis-moi si ça te va." : " Je regarde, et je te réponds vite.", asks = /\?/.test(words.join(" "));
       if (many || waits) return pick([
-        `Salut ${first}, j'ai bien lu tes messages.${hint} Dis-moi si ça te va.`,
+        `Salut ${first}, j'ai bien lu tes messages.${hint}${end}`,
         `Merci pour tes messages, ${first}.${hint} Je reprends tes questions une par une juste après.`,
       ]);
       return pick([
         `Salut ${first}, merci pour ton message.${hint} Je te réponds plus en détail ce soir.`,
-        `Bonne question, ${first} !${hint} Dis-moi si ça te va.`,
+        `${asks ? `Bonne question, ${first} !` : `Bien reçu, ${first}.`}${hint}${end}`,
         `Merci ${first}.${hint} On en reparle à ta prochaine séance si tu veux.`,
       ]);
     }
@@ -1009,7 +1114,7 @@ export function draftFor(world, cardLike, now) {
       }
       // Reste d'un paiement incomplet : on remercie pour ce qui est reçu, on dit ce qui manque, jamais le montant entier.
       if (ref.kind === "paiement" && ref.rest) return pick([
-        `Bonjour ${first}, merci pour ton paiement. Il reste ${eur(ref.amount)} à régler sur celui du ${fmtDM(ref.date)}. Dis-moi si tu as besoin d'un autre moyen de paiement.`,
+        `${endDot(`Bonjour ${first}, merci pour ton paiement. Il reste ${eur(ref.amount)} à régler sur celui du ${fmtDM(ref.date)}`)} Dis-moi si tu as besoin d'un autre moyen de paiement.`,
         `Salut ${first}, j'ai bien reçu une partie du règlement du ${fmtDM(ref.date)}, merci. Il manque ${eur(ref.amount)} : tu peux regarder quand tu as un moment ?`,
       ]);
       if (ref.kind === "paiement") return isNum(ref.again) && ref.again > 0 ? pick([

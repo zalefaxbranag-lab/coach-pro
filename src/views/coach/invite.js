@@ -9,21 +9,29 @@ import { html, useState, useMemo } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
-import { clean, eur, plural } from "../../lib/format.js";
+import { cap, clean, eur, plural } from "../../lib/format.js";
+import { polite } from "../../lib/greet.js";
+import { ownPhone, phoneOk } from "../../lib/phone.js";
 import { APP_NAME } from "../../config.js";
 import { haptic } from "../../lib/haptics.js";
 import { GOALS, programSummary } from "../../domain/program.js";
 import { TopBar, Card, Button, Field, Input, Segmented, Select, Stepper, Chip, TextArea } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
+import { useReveal } from "../../ui/reveal.js";
 import { useToast } from "../../ui/screen.js";
 import {
   LEVEL_INFO, NUTRITION_INFO, PLACE_INFO, initialForm, suggestTemplate, suggestionHint, placeNote, defaultNutrition, newClientId, createInvite,
-  goalLabel, usualPrice, welcomeText, parsePrice, priceText, startName, discoveryForForm, discoveryText,
+  goalLabel, usualPrice, welcomeText, parsePrice, priceText, priceLine, startName, discoveryForForm, discoveryText,
 } from "./invite-data.js";
 import { WELCOME_MAX, defaultWelcome } from "../shared/invite-link.js";
 import { InviteShare } from "./invite-share.js";
+import { InviteMany } from "./invite-many.js";
+import { InviteSend } from "./invite-send.js";
 import { nb } from "./activity-data.js";
 import { countRule } from "./money-words.js";
+import { mots } from "../../lib/elision.js";
+import { PhoneField } from "../shared/phone-field.js";
+import { HabitsSheet } from "../shared/habits-edit.js";
 
 /** @typedef {import("./invite-data.js").InviteForm} InviteForm */
 /** @typedef {import("../../lib/types.js").Coach} Coach */
@@ -34,16 +42,9 @@ const FORMAT_LABEL = { distance: "À distance", presentiel: "Présentiel", hybri
 
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
 export function InviteView({ base }) {
-  const nav = useNav();
-  const id = nav.params.eleve;
-  return id ? html`<${InviteShare} base=${base} id=${id} />` : html`<${InviteForm} base=${base} />`;
-}
-
-/** « 100 €/mois », « Forfait 10 séances · 450 € », « 50 € la séance ». @param {InviteForm} f */
-function priceLine(f) {
-  if (f.formula === "mensuel") return `${eur(f.price)}/mois`;
-  if (f.formula === "forfait") return `Forfait ${plural(f.sessions, "séance")} · ${eur(f.price)}`;
-  return `${eur(f.price)} la séance`;
+  const { eleve: id, liste, envoyer } = useNav().params;
+  return id ? html`<${InviteShare} base=${base} id=${id} />` : envoyer ? html`<${InviteSend} base=${base} />`
+    : liste ? html`<${InviteMany} base=${base} />` : html`<${InviteForm} base=${base} />`;
 }
 
 /** @param {{ base: string }} props */
@@ -54,7 +55,7 @@ function InviteForm({ base }) {
   const [f, setF] = useState(() => initialForm(store.get()));
   const [tplTouched, setTplTouched] = useState(false);
   const [foodTouched, setFoodTouched] = useState(false);
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState(false), moreBox = useReveal(more);
   // Prix tel que tapé (« 59,90 ») : jamais arrondi à l'euro ; le formulaire garde le montant lu, au centime.
   const [priceRaw, setPriceRaw] = useState(() => priceText(f.price));
   const word = w.coach?.word || "élève";
@@ -74,6 +75,7 @@ function InviteForm({ base }) {
   /** Texte affiché dans le champ, tel que tapé (jamais rogné pendant la saisie). */
   const welcomeRaw = f.welcome === null ? defaultWelcome(first, !!f.templateId) : f.welcome;
   const priceOk = parsePrice(priceRaw) !== null;
+  const [tried, setTried] = useState(false), [habitsOpen, setHabitsOpen] = useState(false);
   /** @param {string} v */
   const onPrice = v => { setPriceRaw(v); const n = parsePrice(v); if (n !== null) set({ price: n }); };
   const tplHint = tpl
@@ -85,10 +87,11 @@ function InviteForm({ base }) {
 
   const create = () => {
     if (!priceOk) { setMore(true); toast("Indique un prix, par exemple 120 ou 59,90.", { tone: "danger" }); return; }
+    if (!phoneOk(f.phone)) { setTried(true); toast("Vérifie son numéro de téléphone, ou efface-le.", { tone: "danger" }); return; }
     const now = Date.now();
     const id = newClientId(first, now);
     const form = { ...f };
-    const token = store.update(first ? `Invitation de ${first}` : "Invitation créée", x => createInvite(x, form, id, now));
+    const token = store.update(first ? `Invitation ${E.deNom(first)}` : "Invitation créée", x => createInvite(x, form, id, now));
     if (!token) { toast("L'invitation n'a pas pu être créée. Réessaie.", { tone: "danger" }); return; }
     const created = token.clients.find(c => c.id === id) || token.clients[token.clients.length - 1];
     haptic("success");
@@ -99,20 +102,27 @@ function InviteForm({ base }) {
   const priceLabel = f.formula === "mensuel" ? "Prix par mois" : f.formula === "forfait" ? "Prix du forfait" : "Prix par séance";
   const level = LEVEL_INFO.find(l => l.value === f.level);
   const nutrition = NUTRITION_INFO.find(n => n.value === f.nutrition);
-  const summary = [level ? `Niveau ${level.label}` : "", FORMAT_LABEL[f.format], priceLine(f), nutrition ? `Repas : ${nutrition.label}` : "", welcome ? "mot de bienvenue" : ""].filter(Boolean).join(" · ");
+  const habits = f.habits || [];
+  const summary = [level ? `Niveau ${level.label}` : "", FORMAT_LABEL[f.format], priceLine(f), nutrition ? (nutrition.value === "aucune" ? "sans suivi des repas" : `Repas : ${nutrition.label.toLowerCase()}`) : "", habits.length ? plural(habits.length, "habitude") : "", welcome ? "mot de bienvenue" : ""].filter(Boolean).join(" · ");
   return html`<div class="scroll cc-inv-scroll">
     <${TopBar} title=${`Inviter un ${word}`} fallback=${`${base}/eleves`} />
     <div class="page wide cc-inv">
       <div class="cc-inv-grid">
         <div class="stack cc-inv-form" style="--gap:14px">
           <p class="sub cc-lead">${nb(`Ton ${word} reçoit un lien et retrouve son programme, à tes couleurs, en 2 minutes. Tout se modifie ensuite.`)}</p>
+          <button type="button" class="card cc-many-door" onClick=${() => { haptic("tap"); nav.go(`${base}/inviter?liste=1`); }}>
+            <span class="tile" aria-hidden="true"><${Icon} name="clipboard-list" /></span>
+            <span class="grow stack" style="--gap:2px"><span class="strong">Plusieurs ${mots(word)} d'un coup</span><span class="small muted">${nb("Colle ta liste : noms, numéros, prix. L'app prépare tout.")}</span></span>
+            <${Icon} name="chevron-right" class="chev" />
+          </button>
 
           <${Card}>
             <div class="stack" style="--gap:16px">
               <${Field} label="Prénom" hint=${`Sinon, ton ${word} le donnera à son arrivée.`}>
                 <${Input} id="cc-inv-first" value=${f.firstName} onInput=${v => set({ firstName: v })} maxLength=${40}
-                  placeholder=${`Prénom de ton ${word} (facultatif)`} autoComplete="off" enterKeyHint="done" />
+                  placeholder="Facultatif" autoComplete="off" enterKeyHint="done" />
               <//>
+              <${PhoneField} value=${f.phone} onInput=${v => set({ phone: v })} strict=${tried} hint="L'invitation s'ouvre dans la bonne conversation. Son numéro n'est pas dans le lien." />
               <div class="field">
                 <span class="label" id="cc-inv-goal">Objectif</span>
                 <div class="cc-wrap-chips" role="group" aria-labelledby="cc-inv-goal">
@@ -134,7 +144,7 @@ function InviteForm({ base }) {
             </div>
           <//>
 
-          <div class=${`card cc-more${more ? " is-open" : ""}`}>
+          <div class=${`card cc-more${more ? " is-open" : ""}`} ref=${moreBox}>
             <button type="button" class="cc-more-head" aria-expanded=${String(more)} aria-controls="cc-inv-more" onClick=${() => { haptic("tick"); setMore(!more); }}>
               <span class="grow stack" style="--gap:2px">
                 <span class="strong">Plus d'options</span>
@@ -193,6 +203,12 @@ function InviteForm({ base }) {
                 </div>
               </div>
               <div class="field">
+                <span class="label" id="cc-inv-habits">Habitudes à cocher (facultatif)</span>
+                ${habits.length ? html`<ul class="cc-inv-habits" aria-labelledby="cc-inv-habits">${habits.map(h => html`<li key=${h}><${Icon} name="circle-check" size=${16} /><span class="wrap-any">${h}</span></li>`)}</ul>`
+                  : html`<span class="small muted">${nb("Boire, marcher, dormir : des gestes simples, à cocher chaque jour.")}</span>`}
+                <div><${Button} kind="secondary" icon=${habits.length ? "pencil" : "plus"} onClick=${() => { haptic("tap"); setHabitsOpen(true); }}>${habits.length ? "Changer ses habitudes" : "Choisir ses habitudes"}<//></div>
+              </div>
+              <div class="field">
                 <div class="between">
                   <span class="label" id="cc-inv-welcome">Mot de bienvenue</span>
                   <span class="xs muted tnum">${welcomeRaw.length} / ${WELCOME_MAX}</span>
@@ -211,6 +227,8 @@ function InviteForm({ base }) {
         <${Button} kind="primary" size="l" block icon="user-plus" disabled=${!priceOk} onClick=${create}>Créer l'invitation<//>
       </div>
     </div>
+    ${habitsOpen && html`<${HabitsSheet} title=${`Habitudes ${E.deNom(who)}`} lead=${`${cap(who)} les coche d'un toucher, chaque jour, sur son accueil. Deux ou trois suffisent pour commencer.`} saveLabel="Valider"
+      value=${habits} mine=${E.habitsUsed(w)} mineTitle="Celles que tu donnes déjà" onSave=${(/** @type {string[]} */ list) => { set({ habits: list }); setHabitsOpen(false); }} onClose=${() => setHabitsOpen(false)} />`}
   </div>`;
 }
 
@@ -222,13 +240,13 @@ function InvitePreview({ coach, first, f, tplName, welcome, word }) {
   const coachName = coach ? `${coach.firstName} ${coach.lastName}`.trim() : "Ton coach";
   const level = LEVEL_INFO.find(l => l.value === f.level);
   return html`<div class="cc-inv-preview">
-    <div class="xs muted cc-inv-preview-k"><${Icon} name="eye" size=${14} />Ce que ${first || `ton ${word}`} va recevoir</div>
+    <div class="xs muted cc-inv-preview-k"><${Icon} name="eye" size=${14} />Ce ${E.queNom(first || `ton ${word}`)} va recevoir</div>
     <div class="card hero pad-l cc-inv-card" aria-hidden="true">
       <div class="hstack" style="--gap:10px">
         <span class="cc-inv-logo">${coach ? (coach.firstName || "?").trim()[0] || "?" : "?"}</span>
-        <div class="stack" style="--gap:0"><span class="strong clamp1">${coachName}</span><span class="xs muted">t'invite sur ${APP_NAME}</span></div>
+        <div class="stack" style="--gap:0"><span class="strong wrap-any">${coachName}</span><span class="xs muted">t'invite sur ${APP_NAME}</span></div>
       </div>
-      <div class="h2 mt16 clamp2">Salut${first ? ` ${first}` : ""} !</div>
+      <div class="h2 mt16 wrap-any">${polite(`Salut${first ? ` ${first}` : ""} !`)}</div>
       <p class="sub cc-inv-card-text">${tplName ? html`Ton programme t'attend${"\u00a0"}: <b>${tplName}</b>.` : `${coach ? coach.firstName : "Ton coach"} prépare ton programme.`}</p>
       <div class="cc-inv-tags">
         <span class="cc-inv-tag">${goalLabel(f.goal)}</span>
@@ -241,6 +259,6 @@ function InvitePreview({ coach, first, f, tplName, welcome, word }) {
       <span class="xs muted">Son premier message${coach ? `, ${E.deNom(coach.firstName)}` : ""}</span>
       <p class="cc-inv-bubble small">${welcome}</p>
     </div>`}
-    <p class="xs muted cc-inv-preview-note">Le lien contient seulement son prénom, son niveau, son objectif, son programme de départ, son lieu d'entraînement, le suivi des repas, ton mot de bienvenue, ton nom et tes couleurs. Pas de prix, rien de santé.</p>
+    <p class="xs muted cc-inv-preview-note">Le lien contient seulement son prénom, son niveau, son objectif, son programme de départ, son lieu d'entraînement, le suivi des repas${f.habits && f.habits.length ? ", ses habitudes" : ""}, ton mot de bienvenue, ton nom${ownPhone(coach) ? ", ton numéro" : ""} et tes couleurs. Pas de prix, rien de santé.</p>
   </div>`;
 }

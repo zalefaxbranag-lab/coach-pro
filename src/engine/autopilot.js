@@ -101,7 +101,8 @@ export function autopilot(world, from, to) {
   const minutes = breakdown.reduce((s, k) => s + k.minutes, 0);
   const count = breakdown.reduce((s, k) => s + k.count, 0);
   const byKind = breakdown.map(k => ({ kind: k.kind, label: `${k.count} ${k.label}`, n: k.count })).sort((x, y) => y.n - x.n || (x.kind < y.kind ? -1 : 1));
-  const text = count ? `${joinFr(byKind.slice(0, 3).map(k => k.label))}.` : "Rien à gérer pour l'instant.";
+  // Plus de trois sortes : « Surtout … », pour que la phrase ne contredise pas le total affiché juste au-dessus.
+  const text = count ? `${byKind.length > 3 ? "Surtout " : ""}${joinFr(byKind.slice(0, 3).map(k => k.label))}.` : "Rien à gérer pour l'instant.";
   return {
     count, minutes, breakdown, byKind, minutesSaved: minutes,
     minutesLabel: minutes ? `≈ ${fmtDuration(minutes)} gagnées (estimation)` : "", text, label: "estimation",

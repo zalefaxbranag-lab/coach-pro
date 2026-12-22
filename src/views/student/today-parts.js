@@ -1,5 +1,5 @@
 // @ts-check
-/* Aujourd'hui : les cartes secondaires. Forme du jour en trois touches, reçus (décisions du moteur, annulables),
+/* Aujourd'hui : les cartes secondaires. Forme du jour en trois questions, reçus (décisions du moteur, annulables),
    pesée, repas, habitudes. Chaque geste écrit tout de suite dans le monde, avec « Annuler ». Pesée et repas disent
    toujours si le coach les voit (partage choisi par l'élève). */
 import { html, useState } from "../../lib/html.js";
@@ -7,7 +7,7 @@ import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { cap, kg as fmtKg, num, plural } from "../../lib/format.js";
-import { addDays, diffDays, fmtAgo, fmtTime, isKey } from "../../lib/dates.js";
+import { addDays, diffDays, fmtAgo, fmtDuration, fmtTime, isKey } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { parseMeal } from "../../domain/nutrition.js";
@@ -22,6 +22,8 @@ import { dayRef } from "./today-follow.js";
 import { useShare } from "./share-ask.js";
 import { coachUnreached } from "./coach-reach.js";
 import { didIt, pastWord } from "./past-words.js";
+import { useFieldSaid } from "./health-said.js";
+import { MyHabits, canPickHabits } from "./my-habits.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
@@ -48,8 +50,8 @@ export const ENERGY = [
   { value: 2, label: "Moyenne", icon: "activity" },
   { value: 3, label: "Haute", icon: "zap" },
 ];
-/** « 7,5 h de sommeil », ou "". @param {import("../../lib/types.js").Readiness|null|undefined} r */
-const hoursWords = r => (r && typeof r.sleepH === "number" ? `${num(r.sleepH, 2)}\u00a0h de sommeil` : "");
+/** « 7 h 30 de sommeil », ou "". @param {import("../../lib/types.js").Readiness|null|undefined} r */
+const hoursWords = r => (r && typeof r.sleepH === "number" ? `${fmtDuration(r.sleepH * 60).replace(/ /g, "\u00a0")} de sommeil` : "");
 /**
  * Résumé d'une forme en mots : « Bien dormi · énergie haute · pas de douleur » ; « Moyen » se lit « Sommeil moyen »
  * (seul, « Moyen » ne dit pas de quoi il s'agit, NE-10). @param {import("../../lib/types.js").Readiness} r
@@ -73,7 +75,7 @@ export function halfWords(r) {
   return `${cap(said.join(", "))} : c'est noté. ${s ? (e ? "Et une douleur ?" : "Et ton énergie ?") : h ? "Bien ou mal dormi ?" : "Et ta nuit ?"}`;
 }
 
-/* ================= Forme du jour, en trois touches ================= */
+/* ================= Forme du jour, en trois questions ================= */
 
 /**
  * Trois rangées (sommeil, énergie, douleur). Chaque réponse est gardée dès qu'elle est touchée : « Commencer » juste après
@@ -148,7 +150,7 @@ export function ReadinessQuick({ base, me, plan, compact = false }) {
   return html`<${Card}>
     <div class="sa-quick">
       <div class="between"><div class="strong">Ta forme du jour</div><button type="button" class="sa-link" onClick=${() => nav.go(`${base}/forme`)}>Détails<${Icon} name="chevron-right" size=${16} /></button></div>
-      <p class="small sub" style="margin:2px 0 0">${`${cap(formLeft(part).touches)}${plan.kind === "seance" ? " : ta séance s'adapte." : ", pour suivre ta récupération."}`}</p>
+      <p class="small sub" style="margin:2px 0 0">${`${cap(formLeft(part).asks)}${plan.kind === "seance" ? " : ta séance s'adapte." : ", pour suivre ta récupération."}`}</p>
       ${row({ label: "Sommeil", opts: SLEEP, value: sleep, onPick: v => { setSleep(v); maybeSave(v, energy, noPain); } })}
       ${row({ label: "Énergie", opts: ENERGY, value: energy, onPick: v => { setEnergy(v); maybeSave(sleep, v, noPain); } })}
       <div class="sa-qrow">
@@ -183,7 +185,7 @@ export function Receipts({ me, w, now, agenda, onLate }) {
   const today = E.todayOf(me, now);
   const list = receiptsShown(E.receiptsFor(w, me.id, now).filter(r => r.decision.kind !== "journee_recalculee"), today, me, { blocked: blockedToday(agenda) });
   if (!list.length) return null;
-  const shown = all ? list : list.slice(0, 3);
+  const long = list.length > 4, shown = all || !long ? list : list.slice(0, 3); // jamais « Tout voir » pour une seule ligne cachée
   // Le jour d'une séance dite « pas faite », tant qu'on peut encore la noter à ce jour-là.
   const back = onLate ? E.backDays(w, me.id, now) : [];
   /** @param {import("../../lib/types.js").Decision} d @returns {string|null} */
@@ -201,7 +203,7 @@ export function Receipts({ me, w, now, agenda, onLate }) {
     toast(u.done, { icon: "undo-2", undo: () => store.revert(token) });
   };
   return html`<section class="section" aria-labelledby="sa-rec-h">
-    <div class="section-head"><h2 class="h3" id="sa-rec-h">Ce qui a bougé</h2>${list.length > 3 && html`<button type="button" class="sa-link" onClick=${() => setAll(!all)}>${all ? "Moins" : `Tout (${list.length})`}</button>`}</div>
+    <div class="section-head"><h2 class="h3" id="sa-rec-h">Ce qui a bougé</h2>${long && html`<button type="button" class="sa-link" onClick=${() => setAll(!all)}>${all ? "Moins" : `Tout (${list.length})`}</button>`}</div>
     <div class="list">
       ${shown.map(r => { const v = receiptView(r.decision, r.text, today, me), late = lateOf(r.decision); return html`<div class="row sa-receipt" key=${r.decision.id}>
         <span class="tile neutral" aria-hidden="true"><${Icon} name=${r.decision.family === "progression" ? "trending-up" : r.decision.kind === "exercice_remplace" || r.decision.kind === "exercice_retire" ? "repeat" : "calendar-clock"} /></span>
@@ -525,6 +527,7 @@ export function MealsCard({ me, w, plan, coach = null, onPast = null }) {
   const [text, setText] = useState("");
   const [check, setCheck] = useState(/** @type {MealDoubt|null} */ (null));
   const again = useShare({ w, me, coach: coach || "", unreached: coachUnreached(store.get()) });
+  const said = useFieldSaid(me); // « rien, j'ai vomi » : la conduite, comme partout où l'élève écrit (ELV-02)
   const n = plan.nutrition;
   const day = E.daysOf(w, me.id)[plan.date];
   const meals = day && Array.isArray(day.meals) ? day.meals : [];
@@ -534,6 +537,7 @@ export function MealsCard({ me, w, plan, coach = null, onPast = null }) {
   const add = (anyway = false) => {
     const t = text.trim();
     if (!t) return;
+    if (!anyway) said.check(t);
     const q = mealQuestion(t, !!sum && sum.perMeal !== "rien", anyway);
     if (q) { haptic("warn"); setCheck(q); return; }
     const feeling = E.mealCheck(t).feeling, at = Date.now();
@@ -584,6 +588,7 @@ export function MealsCard({ me, w, plan, coach = null, onPast = null }) {
           <${Button} icon="plus" onClick=${() => add(false)} disabled=${!text.trim()}>Noter<//>
         </div>
         <${MealAsk} q=${pending} onYes=${() => add(true)} />
+        ${said.card}
         ${onPast && html`<div><button type="button" class="sa-link sh-quiet" onClick=${onPast}><${Icon} name="pencil" size=${16} />Un repas d'hier à noter ou à corriger</button></div>`}
       </div>
     <//>
@@ -596,8 +601,12 @@ export function MealsCard({ me, w, plan, coach = null, onPast = null }) {
 /** @param {{ me: Client, w: World, today: string }} p */
 export function HabitsCard({ me, w, today }) {
   const toast = useToast();
-  const habits = Array.isArray(me.habits) ? me.habits : [];
+  const [edit, setEdit] = useState(false);
+  const habits = Array.isArray(me.habits) ? me.habits : [], coach = w.coach ? w.coach.firstName : "";
+  // Ce qui est coché suit le partage des repas : non partagé, ou resté sur ce téléphone, c'est dit ici.
+  const again = useShare({ w, me, coach, unreached: coachUnreached(w) });
   if (!habits.length) return null;
+  const unseen = !!coach && (coachUnreached(w) ? "ici" : me.consent && me.consent.nutrition === true ? "" : "privé");
   const day = E.daysOf(w, me.id)[today];
   const done = (day && day.habits) || {};
   const count = habits.filter(h => done[h]).length;
@@ -608,7 +617,8 @@ export function HabitsCard({ me, w, today }) {
     if (!token) toast("Impossible d'enregistrer.", { tone: "danger" });
   };
   return html`<section class="section" aria-labelledby="sa-hab-h">
-    <div class="section-head"><h2 class="h3" id="sa-hab-h">Habitudes</h2><span class="small muted tnum">${count} sur ${habits.length}</span></div>
+    <div class="section-head"><h2 class="h3" id="sa-hab-h">Habitudes</h2><span class="hstack" style="--gap:12px"><span class="small muted tnum">${count} sur ${habits.length}</span>
+      ${canPickHabits(w) && html`<button type="button" class="sa-link" aria-label="Changer mes habitudes" onClick=${() => { haptic("tap"); setEdit(true); }}>Modifier</button>`}</span></div>
     <div class="list">
       ${habits.map(h => html`<button type="button" role="checkbox" aria-checked=${String(!!done[h])} class=${cx("row sa-habit", done[h] && "on")} key=${h}
           onClick=${() => { haptic(done[h] ? "tick" : "success"); set(h, !done[h]); }}>
@@ -616,5 +626,10 @@ export function HabitsCard({ me, w, today }) {
         <span class="grow title wrap-any">${h}</span>
       </button>`)}
     </div>
+    ${unseen === "ici" && html`<p class="xs muted sa-hab-foot">Ce que tu coches reste sur ce téléphone (démo).</p>`}
+    ${unseen === "privé" && html`<div class="sa-hab-foot"><span class="xs muted">${coach} ne voit pas ce que tu coches.</span>
+      <button type="button" class="sa-link" onClick=${() => again.share("nutrition")}><${Icon} name="eye" size=${16} />Partager mes habitudes et mes repas</button></div>`}
+    ${edit && html`<${MyHabits} me=${me} onClose=${() => setEdit(false)} />`}
+    ${again.sheet}
   </section>`;
 }

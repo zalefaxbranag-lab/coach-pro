@@ -7,19 +7,25 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, fmtDM, fmtLong, dayKey, diffDays, fmtAgo, isKey } from "../../lib/dates.js";
 import { eur, parseEuros, num, joinFr, plural } from "../../lib/format.js";
-import { editPayment, removePayment, addPayment, takePayment, billOver, setBilling, renewForfait, syncBilling, awaitingInvite, daysOf, addNote, removeNote, editNote, todayOf, tzOf, coachTzOf, updateClient, nutritionModeOf, coachTargetsOf, nutritionFor, PAY_METHODS, forfaitUsedText, dueItems, payPlan, duePaid, dueOnArrival, lastDue, renewPlan, forfaitUnit, forfaitBought, moisOf, shownName, correctionOf, onHold, prepaidOf, strandedOf, prepaidText, uncountedSessions, agendaFor, countsAlone } from "../../engine/index.js";
+import { cap } from "../../lib/format.js";
+import { editPayment, removePayment, addPayment, takePayment, billOver, renewForfait, syncBilling, awaitingInvite, formulaSince, daysOf, addNote, removeNote, editNote, todayOf, tzOf, coachTzOf, updateClient, nutritionModeOf, coachTargetsOf, nutritionFor, PAY_METHODS, forfaitUsedText, dueItems, payPlan, dueOnArrival, renewPlan, forfaitUnit, forfaitBought, shownName, prepaidOf, strandedOf, prepaidText, agendaFor, countsAlone } from "../../engine/index.js";
 import { Button, IconButton, Status, ProgressBar, Field, Input, TextArea, Segmented, Choices, Stepper, Notice, List, ToggleRow, Chip, Chips } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import { FORMULA_LABEL, PAY_STATUS, deNom, queNom } from "./queue-logic.js";
 import { forfaitCount, FORFAIT_SOON_LEFT, statusOf, isLate, payStatusText, PAY_METHOD_LABEL, methodPhrase, amountDoubt, cents, pauseMoneyText, pastPauseDues } from "./activity-data.js";
-import { countRule, invitedHere, everyMonth, nextDueText, dueSub, takenText, movedText, correctionText, deleteText, deletedText, keepDebtText, aheadText, times, overOptions, renewText, unnotedNote, uncountedNote } from "./money-words.js";
+import { heldRest, asksWords } from "./activity-data.js";
+import { aboveText, aheadName, aheadWhen, unpaidText } from "./money-words.js";
+import { freshText, moneyMoves, packText, resumeText, unsaidNote, uncountedAlone, uncountedLost } from "./money-words.js";
+import { countRule, invitedHere, nextDueText, dueHint, dueSaid, dueSub, takenText, movedText, correctionText, deleteText, deletedText, keepDebtText, aheadText, times, overOptions, renewText, unnotedNote, uncountedNote } from "./money-words.js";
 import { UnnotedFirst, DropSheet } from "./money-parts.js";
 import { usualPrice } from "./invite-data.js";
 import { useHold } from "./queue-data.js";
 import { useSheetEnd, MoneyOptions, MoneyRow, KeepRow, PlanRows, spillOn, Uncounted } from "./money-parts.js";
-import { studentAway } from "../../engine/index.js";
+import { studentAway, moneyAsks } from "../../engine/index.js";
+import { askedEarly, askedEarlyText, beforeSession, dueSuspended } from "../../engine/index.js";
+import { changeFormula, clientOf, closePack, dueBack, freshFormula, packBilling, packOf, packRest, resumePlan } from "../../engine/index.js";
 import { willRead } from "./away.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -29,9 +35,9 @@ import { willRead } from "./away.js";
 /** Modes de suivi nutrition (K6), du plus léger au plus précis. */
 export const NUTRITION_CHOICES = /** @type {const} */ ([
   { value: "aucune", label: "Pas de suivi", sub: "Rien sur les repas", icon: "circle-x" },
-  { value: "habitudes", label: "Habitudes", sub: "Repas et habitudes, sans chiffres", icon: "circle-check" },
+  { value: "habitudes", label: "En mots", sub: "Repas notés en mots, sans chiffres", icon: "pencil" },
   { value: "calories", label: "Calories", sub: "Total du jour, moyenne de la semaine", icon: "flame" },
-  { value: "macros", label: "Macros", sub: "Calories, protéines, reste du jour", icon: "utensils" },
+  { value: "macros", label: "Macros", sub: "Calories et protéines restantes", icon: "utensils" },
 ]);
 
 /** Ce qui manque pour calculer une cible, côté coach. @type {Record<string, string>} */
@@ -58,7 +64,7 @@ export function targetLine(nut, mode) {
 }
 
 /**
- * Section « Nutrition » : le mode de suivi (ce que son appli montre) et la cible, fixée par le coach ou calculée.
+ * Section « Nutrition » : le mode de suivi (ce que son app montre) et la cible, fixée par le coach ou calculée.
  * @param {{ w: World, client: Client, now: number }} props
  */
 export function NutritionSection({ w, client, now }) {
@@ -80,7 +86,7 @@ export function NutritionSection({ w, client, now }) {
     const token = store.update(`Nutrition ${deNom(first)}`, x => updateClient(x, { clientId: client.id, nutrition: m }, t));
     if (!token) { toast("Rien n'a changé.", { tone: "danger" }); return; }
     haptic("success");
-    toast(`Nutrition ${deNom(first)} : ${label(m)}. ${willRead(w, client, "Son appli s'adapte tout de suite.", first)}`, { tone: "ok", undo: () => store.revert(token) });
+    toast(`Nutrition ${deNom(first)} : ${label(m)}. ${willRead(w, client, "Son app s'adapte tout de suite.", first)}`, { tone: "ok", undo: () => store.revert(token) });
   };
   /** @param {{kcal:number, protein:number}|null} targets */
   const saveTargets = targets => {
@@ -95,7 +101,7 @@ export function NutritionSection({ w, client, now }) {
   const line = targetLine(nut, mode);
   const shared = !client.consent || client.consent.nutrition !== false, away = studentAway(w, client);
   return html`<div class="card pad flat stack" style="--gap:12px">
-    <p class="small sub" style="margin:0">${away ? `En démo, ton choix reste ici : il ne change rien sur son téléphone, et les repas ${deNom(first)} n'arrivent pas ici.` : `Ce ${queNom(first)} voit de ses repas dans son appli. Tu peux changer quand tu veux.`}</p>
+    <p class="small sub" style="margin:0">${away ? `En démo, ton choix reste ici : il ne change rien sur son téléphone, et les repas ${deNom(first)} n'arrivent pas ici.` : `Ce ${queNom(first)} voit de ses repas dans son app. Tu peux changer quand tu veux.`}</p>
     <${Choices} label="Suivi nutrition" value=${mode} onChange=${setMode} cols=${2}
       options=${NUTRITION_CHOICES.map(c => ({ value: c.value, label: c.label, sub: c.sub, icon: c.icon }))} />
     ${numbers && !edit && html`<div class="ca-nut-target">
@@ -113,7 +119,7 @@ export function NutritionSection({ w, client, now }) {
         <button type="button" class="btn ghost ca-tap" onClick=${() => setEdit(false)}>Annuler</button>
       </div>
     </div>`}
-    ${!shared && !away && mode !== "aucune" && html`<${Notice} icon="lock">${first} ne partage pas ses repas avec toi : son appli les suit, tu ne vois pas ses saisies.<//>`}
+    ${!shared && !away && mode !== "aucune" && html`<${Notice} icon="lock">${first} ne partage pas ses repas avec toi : son app les suit, tu ne vois pas ses saisies.<//>`}
   </div>`;
 }
 
@@ -154,11 +160,13 @@ const MAX_PAYS = 12;
 /**
  * Section « Activité » : formule et tarif, prochaine échéance, séances du forfait (celles faites au-delà, dites telles
  * quelles), séances que rien n'a comptées (C04), paiements (échéance, et jour de l'encaissement), et les gestes « Renouveler
- * le forfait », « Formule et tarif », « Ajouter un paiement », « Marquer payé ». Tout est annulable.
- * @param {{ w: World, client: Client, now: number }} props
+ * le forfait », « Formule et tarif », « Ajouter un paiement », « Marquer payé ». Tout est annulable. `onLog(jour)` : ouvrir « Séance
+ * faite avec moi » sur une séance que l'argent attend (V5C-01, V5C-05).
+ * @param {{ w: World, client: Client, now: number, onLog?: (date: string) => void }} props
  */
-export function ActivitySection({ w, client, now }) {
-  const [sheet, setSheet] = useState(/** @type {''|'paiement'|'formule'|'forfait'} */ (""));
+export function ActivitySection({ w, client, now, onLog }) {
+  const toast = useToast();
+  const [sheet, setSheet] = useState(/** @type {''|'paiement'|'formule'|'reprendre'|'forfait'} */ (""));
   const [edit, setEdit] = useState(/** @type {{p: Payment, mode: 'encaisser'|'modifier'}|null} */ (null));
   const b = client.billing || /** @type {any} */ ({ formula: "mensuel", price: 0, start: "", payments: [] });
   const first = shownName(w, client) || "ton élève"; // deux élèves au même prénom : l'initiale du nom (RC-12)
@@ -167,13 +175,16 @@ export function ActivitySection({ w, client, now }) {
   const f = forfaitCount(b);
   const ctoday = todayOf(client, now);
   // Même règle que la file et l'écran Activité : en attente depuis plus de 7 jours, c'est en retard.
-  const due = pays.filter(p => p.status !== "paye").reduce((s, p) => s + cents(p.amount), 0) / 100;
+  const off = heldRest(client); // ce qui manque à un mois suspendu par la pause : demandé après elle (VC-10)
+  const due = pays.filter(p => p.status !== "paye" && !off(p)).reduce((s, p) => s + cents(p.amount), 0) / 100;
   const late = pays.filter(p => isLate(p, ctoday)).reduce((s, p) => s + cents(p.amount), 0) / 100;
-  const closed = client.status === "termine";
+  const closed = client.status === "termine", asks = asksWords(moneyAsks(w, client, now)), unsaid = unsaidNote(w, client, now);
   // Payé et pas fait, que plus rien ne fera (suivi terminé, autre formule) : écrit tant que le coach ne l'a pas réglé (RC-09).
   const owes = prepaidText(strandedOf(client, now));
+  // Forfait quitté pour une autre formule : gardé tel quel, à reprendre ou à régler (VC-09). Pas encore payé : il se règle par son paiement.
+  const kept = packRest(client), hold = useHold(kept ? "forfait" : "", { atMount: false });
   const next = !closed && b.price > 0 && isKey(b.nextDue) ? /** @type {string} */ (b.nextDue) : "";
-  const waiting = !!next && awaitingInvite(client, daysOf(w, client.id));
+  const waiting = !!next && awaitingInvite(client, daysOf(w, client.id)), since = formulaSince(client, daysOf(w, client.id));
   // En pause : les mêmes mots que la feuille de pause et qu'Activité (échéances suspendues, la suivante demandée).
   const nextLine = !next ? "" : client.status === "en_pause" && !waiting && b.formula !== "seance" ? pauseMoneyText(client, ctoday, { pending: false })
     : nextDueText(client, ctoday, waiting);
@@ -183,8 +194,14 @@ export function ActivitySection({ w, client, now }) {
     : f.over > 0 ? `${plural(f.over, "séance")} au-delà du forfait, encore ${f.over > 1 ? "dues" : "due"}. Renouvelle-le, ou ajoute un paiement.`
     : "Forfait terminé : pense au renouvellement.";
   const close = () => setSheet("");
-  /** @param {''|'paiement'|'formule'|'forfait'} s */
+  /** @param {''|'paiement'|'formule'|'reprendre'|'forfait'} s */
   const open = s => { haptic("tap"); setSheet(s); };
+  const settled = () => {
+    const token = store.update(`Forfait ${deNom(first)} réglé`, x => closePack(x, { clientId: client.id }, Date.now()));
+    if (!token || !kept) return;
+    haptic("success");
+    toast(`C'est noté : ${kept.n > 1 ? `les ${kept.n} séances qui restaient` : "la séance qui restait"} de son forfait ${kept.n > 1 ? "sont réglées" : "est réglée"}.`, { tone: "ok", undo: () => store.revert(token) });
+  };
   /** @param {import("../../lib/types.js").Payment} p @param {'encaisser'|'modifier'} mode */
   const openPay = (p, mode) => { haptic("tap"); setEdit({ p, mode }); };
   // Supprimé : la feuille finit de se fermer avec ce qu'elle montrait.
@@ -193,26 +210,31 @@ export function ActivitySection({ w, client, now }) {
   const payLine = p => {
     // Une date ne se coupe jamais entre deux lignes (« 9 » / « déc. », iPhone SE).
     const one = (/** @type {string} */ s) => s.replace(/ /g, "\u00a0");
-    if (p.status !== "paye") return `${eur(p.amount)} · ${waiting && dueOnArrival(client, p) ? "à son arrivée" : `échéance ${one(fmtShort(p.date))}`}`;
+    if (p.status !== "paye") return `${eur(p.amount)} · ${beforeSession(p) ? aheadWhen(client, p) : waiting && dueOnArrival(client, p) ? "à son arrivée" : waiting && p.restOf ? "après son arrivée" : off(p) ? "après la pause" : `échéance ${one(fmtShort(p.date))}`}`;
     const how = PAY_METHOD_LABEL[String(p.method)] || "";
     const on = isKey(p.paidOn) && p.paidOn !== p.date ? `échéance ${one(fmtDM(p.date))} · encaissé le ${one(fmtDM(/** @type {string} */ (p.paidOn)))}` : one(fmtShort(p.date));
     return `${eur(p.amount)} · ${on}${how ? ` · ${how.toLowerCase()}` : ""}`;
   };
   return html`<div class="stack" style="--gap:14px">
     ${client.format === "hybride" && html`<${CoachDays} client=${client} />`}
-    <div class="card pad flat stack" style="--gap:10px">
+    <div class=${`card pad flat stack${hold.held ? " ca-uncounted held" : ""}`} style="--gap:10px" onClickCapture=${hold.swallow}>
       <div class="between" style="align-items:flex-start">
         <div class="stack" style="--gap:2px"><span class="strong">${f ? `Forfait de ${plural(f.total, "séance")}` : FORMULA_LABEL[b.formula] || "Formule"}</span>
-          <span class="small sub tnum">${b.price > 0 ? `${eur(b.price)}${per}` : "Tarif non renseigné"}${b.start ? ` · depuis le ${fmtShort(b.start)}` : ""}</span></div>
+          <span class="small sub tnum">${b.price > 0 ? `${eur(b.price)}${per}` : "Tarif non renseigné"}${since ? ` · depuis le ${fmtShort(since)}` : ""}</span></div>
         ${late > 0 ? html`<${Status} tone="danger" icon="triangle-alert" label=${`${eur(late)} en retard`} />`
           : due > 0 ? html`<${Status} tone="warn" icon="clock" label=${`${eur(due)} à recevoir`} />`
           : f && f.over > 0 ? html`<${Status} tone="warn" icon="triangle-alert" label="Forfait dépassé" />`
           : owes && closed ? html`<${Status} tone="warn" icon="wallet" label="Payé d'avance" />`
+          : asks ? html`<${Status} tone="warn" icon="circle-help" label=${asks} />`
           : html`<${Status} tone="ok" icon="circle-check" label="À jour" />`}
       </div>
       ${nextLine && html`<span class="xs muted">${nextLine}</span>`}
       ${b.formula === "seance" && !closed && aheadText(client, now) && html`<span class="xs muted">${aheadText(client, now)}</span>`}
       ${owes && html`<span class="small">${owes} ${closed ? "L'app ne rembourse rien" : "Sa formule n'en tient pas compte"} : c'est à voir avec ${dot(first)}</span>`}
+      ${kept && html`<div class="ca-row-acts">
+        ${!closed && html`<${Button} kind="secondary" icon="repeat" onClick=${() => open("reprendre")}>Reprendre son forfait<//>`}
+        ${!kept.owed && html`<${Button} kind="ghost" icon="check" onClick=${settled}>C'est réglé<//>`}
+      </div>`}
       ${rule && html`<span class="xs muted">${rule}</span>`}
       ${f && html`<div class="stack" style="--gap:6px">
         <div class="between xs"><span>Séances décomptées</span><span class="tnum strong">${f.used} sur ${f.total}</span></div>
@@ -225,7 +247,8 @@ export function ActivitySection({ w, client, now }) {
         <${Button} kind="secondary" icon="pencil" onClick=${() => open("formule")}>Formule et tarif<//>
       </div>
     </div>
-    <${Uncounted} w=${w} client=${client} today=${ctoday} />
+    ${unsaid && html`<${Notice} icon="circle-help" title=${unsaid.title} action=${onLog && html`<${Button} kind="secondary" size="s" icon="check" onClick=${() => { haptic("tap"); onLog(unsaid.date); }}>${unsaid.n > 1 ? "Les noter" : "La noter"}<//>`}>${unsaid.text}<//>`}
+    <${Uncounted} w=${w} client=${client} today=${ctoday} onLog=${onLog} />
     <div class="between"><h3 class="ca-h4">Paiements</h3>
       <button type="button" class="btn ghost ca-tap" onClick=${() => open("paiement")}><${Icon} name="plus" />Ajouter un paiement</button></div>
     ${pays.length ? html`<ul class="list plain ca-pays">
@@ -238,7 +261,7 @@ export function ActivitySection({ w, client, now }) {
         return html`<li key=${p.id} class="row ca-pay">
           <button type="button" class="ca-pay-main" onClick=${() => openPay(p, "modifier")}
               aria-label=${`${label}, ${eur(p.amount)}, ${status.toLowerCase()} : corriger ou supprimer`}>
-            <span class="grow stack" style="--gap:2px"><span class="title clamp2">${label}</span>
+            <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${label}</span>
               <span class="subline tnum">${payLine(p)}</span></span>
             ${p.status === "paye" && badge}
             <${Icon} name="chevron-right" class="chev" />
@@ -252,7 +275,7 @@ export function ActivitySection({ w, client, now }) {
     ${pastPauseDues(client, ctoday).map(t => html`<p key=${t} class="xs muted">${t}</p>`)}
     ${editing && edit && html`<${PaySheet} key=${editing.id} w=${w} client=${client} payment=${editing} mode=${edit.mode} now=${now} onClose=${() => setEdit(null)} />`}
     ${sheet === "paiement" && html`<${PaymentSheet} w=${w} client=${client} now=${now} onClose=${close} />`}
-    ${sheet === "formule" && html`<${BillingSheet} w=${w} client=${client} now=${now} onClose=${close} />`}
+    ${(sheet === "formule" || sheet === "reprendre") && html`<${BillingSheet} w=${w} client=${client} now=${now} to=${sheet === "reprendre" ? "forfait" : undefined} onClose=${close} />`}
     ${sheet === "forfait" && html`<${RenewSheet} w=${w} client=${client} now=${now} onClose=${close} />`}
   </div>`;
 }
@@ -358,8 +381,9 @@ export function PaySheet({ w, client: client0, payment: p0, mode = "modifier", n
   const fix = !plan0 && paid && n !== null && n > 0 ? correctionText(client, p, cents(n)) : null;
   const left = plan0 ? plan0.short : fix ? fix.left : 0, keep = pick === null ? !fix || fix.usual : pick;
   // Remis « pas encore payé » : ce qui en restait dû le rejoint (un seul paiement, comme avant), sauf autre montant écrit.
-  const back = wasPaid && !paid ? correctionOf(client, p, cents(n)) : null, rest = back ? back.was / 100 : 0;
-  const whole = back && rest && n !== null && (cents(n) === cents(p.amount) || cents(n) === back.whole) ? back.whole / 100 : 0;
+  const back = wasPaid && !paid && n !== null && n > 0 ? unpaidText(client, p, cents(n), isKey(due) ? due : p.date) : null;
+  // Encore à recevoir, corrigé au-delà du tarif : dit, pas refusé (VC-03).
+  const above = !cash && !paid && n !== null ? aboveText(client, p, cents(n)) : "";
   const save = async () => {
     if (!ok || n === null || busy || done) return;
     setBusy(true);
@@ -381,7 +405,8 @@ export function PaySheet({ w, client: client0, payment: p0, mode = "modifier", n
       const remains = left > 0 && keep ? ` ${eur(left / 100)} ${left < 200 ? "reste" : "restent"} à payer.` : fix && fix.note ? ` ${fix.note}` : "";
       const said = plan ? takenText({ who: deNom(first), amount: n, when, how, plan, keep: left > 0 ? keep : true })
         : cash || (paid && !wasPaid) ? `${dot(`${eur(n)} ${deNom(first)} : payé ${when}${how ? ` ${how}` : ""}`)}${remains}`
-        : `${dot(`Paiement modifié : ${eur(whole || n)}, ${paid ? `payé ${when}${how ? ` ${how}` : ""}` : `pas encore payé${due !== p.date ? `, échéance le ${fmtDM(due)}` : ""}`}`)}${remains}`;
+        : back && !back.whole ? "Paiement retiré : tout est déjà payé sans lui."
+        : `${dot(`Paiement modifié : ${eur(back ? back.whole / 100 : n)}, ${paid ? `payé ${when}${how ? ` ${how}` : ""}` : `pas encore payé${due !== p.date ? `, échéance le ${fmtDM(due)}` : ""}`}`)}${remains}`;
       finish(() => { toast(said, { tone: "ok", undo: () => store.revert(token) }); if (onDone) onDone(); });
     } finally { setBusy(false); }
   };
@@ -400,7 +425,7 @@ export function PaySheet({ w, client: client0, payment: p0, mode = "modifier", n
     setDropping(false);
     if (!token) { onClose(); return; }
     haptic("success");
-    finish(() => toast(`Pas encore payé : ${eur(correctionOf(client, p, 0).whole / 100)} à recevoir ${dot(deNom(first))}`, { tone: "ok", undo: () => store.revert(token) }));
+    finish(() => toast(`Pas encore payé : ${eur(unpaidText(client, p, cents(p.amount)).whole / 100)} à recevoir ${dot(deNom(first))}`, { tone: "ok", undo: () => store.revert(token) }));
   };
   const del = async () => {
     if (done) return;
@@ -408,12 +433,12 @@ export function PaySheet({ w, client: client0, payment: p0, mode = "modifier", n
     if (await confirm({ title: dropTitle, text: deleteText(client, p), confirmLabel: "Supprimer", danger: true })) drop();
   };
   const title = cash ? `Marquer payé : ${eur(p.amount)}` : `Paiement du ${fmtDM(p.date)}`;
-  // Séance payée d'avance, pas encore faite : aucune échéance à dire (RC-10).
-  const early = p.ahead === true && !p.logId && !isKey(p.of);
+  // Séance d'avance, ou ce qui en manque, pas encore faite : aucune échéance à dire (RC-10, VC-02).
+  const early = beforeSession(p);
   return html`<${Sheet} open=${true} onClose=${onClose} title=${title}
       footer=${html`<${Button} kind="secondary" disabled=${done} onClick=${onClose}>Annuler<//><${Button} kind="primary" icon="check" disabled=${!ok || done} loading=${busy} onClick=${save}>${cash ? "Marquer payé" : "Enregistrer"}<//>`}>
     <div class="stack ca-scope ca-money" style="--gap:14px">
-      <p class="small sub" style="margin:0">${p.label || "Paiement"} ${deNom(first)}${early && wasPaid ? "" : ` · échéance ${fmtShort(p.date)}`} · ${payStatusText(p, ctoday).toLowerCase()}.${p.kept ? ` Aucune séance n'est comptée ce jour-là${client.billing.formula === "seance" ? " : il réglera la prochaine" : ""}. Si tu rends cet argent, supprime ce paiement.` : ""}</p>
+      <p class="small sub" style="margin:0">${p.label || "Paiement"} ${deNom(first)}${early ? (wasPaid ? "" : ` · ${aheadWhen(client, p)}`) : ` · échéance ${fmtShort(p.date)}`} · ${payStatusText(p, ctoday).toLowerCase()}.${p.kept ? ` Aucune séance n'est comptée ce jour-là${client.billing.formula === "seance" ? " : il réglera la prochaine" : ""}. Si tu rends cet argent, supprime ce paiement.` : ""}</p>
       <${Field} label="Montant (€)" error=${help.error} hint=${help.hint}>
         <${Input} value=${amount} onInput=${setAmount} inputMode="decimal" placeholder="60" label="Montant en euros" onEnter=${save} />
       <//>
@@ -424,11 +449,11 @@ export function PaySheet({ w, client: client0, payment: p0, mode = "modifier", n
       ${plan0 ? html`<${PlanRows} plan=${plan0} keep=${keep} onKeep=${setKeep} spill=${more} onSpill=${setSpill} />`
         : fix && html`${left > 0 && html`<${KeepRow} short=${left} keep=${keep} onKeep=${setKeep} sub=${keep ? fix.keep : fix.drop} />`}
           ${fix.note && html`<p class="small" style="margin:0"><${Icon} name="info" class="ca-inline" />${fix.note}</p>`}`}
-      ${rest > 0 && html`<p class="small sub" style="margin:0">${whole ? `Les ${eur(rest)} encore à payer le rejoignent : un seul paiement de ${eur(whole)}, comme avant.` : `Les ${eur(rest)} encore à payer restent à part.`}</p>`}
-      ${back && onHold(p) && html`<p class="small sub" style="margin:0">${p.ahead ? "Sa prochaine séance prendra ce paiement, en attente." : "Rien n'est dû pour l'instant. S'il n'a pas été reçu, supprime-le plutôt : remis en attente, il serait demandé quand même."}</p>`}
+      ${back && back.text && html`<p class="small sub" style="margin:0">${back.text}</p>`}
+      ${above && html`<p class="small" style="margin:0"><${Icon} name="info" class="ca-inline" />${above}</p>`}
       ${paid && html`<${PaidFields} paidOn=${paidOn} onPaidOn=${setPaidOn} method=${method} onMethod=${setMethod} today=${today} />`}
       ${!cash && html`
-        ${!(early && paid) && html`<${Field} label="Échéance" hint=${isKey(due) ? `${dot(`Le ${fmtLong(due)}`)}${due !== p.date ? movedText(client, p) : ""}` : null} error=${isKey(due) ? null : "Choisis une date."}>
+        ${!early && html`<${Field} label="Échéance" hint=${isKey(due) ? `${dot(`Le ${fmtLong(due)}`)}${due !== p.date ? movedText(client, p) : ""}` : null} error=${isKey(due) ? null : "Choisis une date."}>
           <${DateInput} value=${due} onInput=${setDue} label="Échéance" />
         <//>`}
         <${Field} label="Libellé">
@@ -443,11 +468,13 @@ export function PaySheet({ w, client: client0, payment: p0, mode = "modifier", n
 const SOON_DUE_DAYS = 15;
 /** Paiements en attente listés d'emblée dans « Ajouter un paiement » ; au-delà, un bouton montre les autres. */
 const MAX_OWED = 5;
+/** Séances payées en partie d'avance qu'elle propose (les autres se paient depuis leur ligne), puis une de plus. */
+const MAX_AHEAD = 3;
 
 /**
  * Feuille « Ajouter un paiement » (C05) : d'abord « C'est pour quoi ? », ce que l'élève a à payer (en attente, le plus
- * ancien proposé d'office ; séances au-delà du forfait ; prochaine échéance, ou prochaine séance, payée d'avance), puis « Autre
- * chose » : un paiement à part. Payer une échéance ou une séance la règle : elle n'est jamais demandée une deuxième fois
+ * ancien proposé d'office ; séances au-delà du forfait ; prochaine échéance, ou prochaine séance, payée d'avance : ce qui manque à
+ * celle déjà payée en partie d'abord, « Le reste de sa prochaine séance », VC-02), puis « Autre chose » : un paiement à part. Payer une échéance ou une séance la règle : elle n'est jamais demandée une deuxième fois
  * (RC-10). Ce qui manque reste dû, ce qui dépasse peut compter pour la suite. Rien à payer : la feuille d'un paiement à part,
  * directement. Montant au-delà de 3 fois le tarif (et de ce qui est dû) : une question avant d'ajouter.
  * @param {{ w: World, client: Client, now: number, onClose: () => void }} props
@@ -462,7 +489,8 @@ function PaymentSheet({ w, client: client0, now, onClose }) {
   const cday = coachDayOf(w, now);
   const waiting = awaitingInvite(client, daysOf(w, client.id));
   const items = dueItems(client, today);
-  const owed = items.filter(x => !x.ahead), next = items.find(x => x.ahead) || null;
+  // Ce qui vient : une échéance ; à la séance, ce qui manque à celles déjà payées en partie, puis la suivante (VC-02).
+  const owed = items.filter(x => !x.ahead), ahead = items.filter(x => x.ahead), next = ahead[0] || null;
   const sum = owed.reduce((s, x) => s + x.cents, 0);
   const [key, setKey] = useState(() => (owed.length ? owed[0].key : next && (waiting || diffDays(today, next.date) <= SOON_DUE_DAYS) ? next.key : items.length ? "" : "autre"));
   const [typed, setTyped] = useState(/** @type {string|null} */ (null));
@@ -514,14 +542,15 @@ function PaymentSheet({ w, client: client0, now, onClose }) {
   // À la séance : celle du jour, prévue et pas encore faite, sinon la prochaine qui se paie. Quel que soit son jour, elle prend
   // ce paiement.
   const plan1 = next && next.kind === "seance" ? agendaFor(w, client.id, now) : null, here = !!plan1 && plan1.today.kind === "seance" && !plan1.today.optional && countsAlone(w, client, today);
-  const withMe = client.format === "presentiel" || client.format === "hybride" ? " avec toi" : "";
-  const nextName = !next ? "" : next.kind === "seance" ? (here ? "La séance d'aujourd'hui" : `Sa ${waiting ? "première" : "prochaine"} séance${withMe}`)
-    : waiting && b.formula === "mensuel" ? (next.of === b.nextDue ? "Sa première échéance" : "Le mois suivant") : next.label;
+  const withMe = client.format === "presentiel" || client.format === "hybride";
+  const nextName = (/** @type {typeof items[number]} */ x) => (x.kind === "seance" ? aheadName(x, { here, waiting, withMe }) : waiting && b.formula === "mensuel" ? (x.of === b.nextDue ? "Sa première échéance" : "Le mois suivant") : x.label);
+  // Une de plus, quand celles d'avant sont déjà payées : c'est dit.
+  const nextSub = (/** @type {typeof items[number]} */ x) => (x.kind === "seance" && x.nth && ahead.length === 1 ? (x.nth > 1 ? `Ses ${x.nth} prochaines séances sont déjà payées` : here ? "Celle d'aujourd'hui est déjà payée" : "Sa prochaine séance est déjà payée") : dueSub(x, today, { waiting }));
   const seeAll = others > 0 && html`<button type="button" class="btn ghost ca-tap" key="plus" onClick=${() => { haptic("tick"); setEverything(true); }}>Voir les ${others} autres en attente</button>`;
   const options = !items.length ? [] : [
     ...listed.map((x, i) => ({ value: x.key, label: x.label, sub: dueSub(x, today, { unit, waiting }), right: eur(x.cents / 100), tone: x.payment && isLate(x.payment, today) ? "danger" : "", then: i === listed.length - 1 ? seeAll : null })),
     ...(owed.length > 1 ? [{ value: "tout", label: "Tout ce qui est dû", sub: `${owed.length} paiements, du plus ancien au plus récent`, right: eur(sum / 100) }] : []),
-    ...(next ? [{ value: next.key, label: nextName, sub: dueSub(next, today, { waiting }), right: eur(next.cents / 100) }] : []),
+    ...ahead.filter((x, i) => i < MAX_AHEAD || i === ahead.length - 1).map(x => ({ value: x.key, label: nextName(x), sub: nextSub(x), right: eur(x.cents / 100) })),
     { value: "autre", label: "Autre chose", sub: "À part : ce qui est dû ne change pas" },
   ];
   return html`<${Sheet} open=${true} onClose=${onClose} title="Ajouter un paiement"
@@ -552,27 +581,38 @@ function PaymentSheet({ w, client: client0, now, onClose }) {
  * début ; mensuel : prochaine échéance (puis le même jour chaque mois, le paiement s'ajoutant « en attente »). Forfait et
  * séance : la règle dit ce qui se compte tout seul (`countRule`). Passer au forfait peut enregistrer son paiement (coché) ;
  * quitter un forfait dépassé facture ses séances en plus (coché : elles ne disparaissent pas). Changer de formule dit ce qui
- * est déjà payé et pas encore fait : mois d'avance, séances restantes (`prepaidOf`, RC-09). Les paiements déjà notés ne
- * changent pas. Annulable.
- * @param {{ w: World, client: Client, now: number, onClose: () => void }} props
+ * est déjà payé et pas encore fait : mois d'avance, séances restantes (`strandedOf`, RC-09). Les paiements déjà notés ne
+ * changent pas. Revenir au forfait quitté le reprend là où il en est, sans rien redemander ; revenir d'une formule prise par erreur
+ * ne demande plus ce qu'elle demandait (engine/formule.js, VC-09). Ce que la feuille en dit vient du même geste, essayé d'avance
+ * (`apply`). `to` : la formule choisie d'abord. Annulable.
+ * @param {{ w: World, client: Client, now: number, onClose: () => void, to?: Formula }} props
  */
-export function BillingSheet({ w, client: client0, now, onClose }) {
+export function BillingSheet({ w: w0, client: client0, now, onClose, to }) {
   const toast = useToast();
-  const { shown: client, done, finish } = useSheetEnd(client0, onClose);
+  const { shown: { w, client }, done, finish } = useSheetEnd({ w: w0, client: client0 }, onClose);
   const b = client.billing || /** @type {any} */ ({});
   const first = shownName(w, client) || "ton élève";
   const today = todayOf(client, now);
   const cur = /** @type {Formula} */ (b.formula === "forfait" || b.formula === "seance" ? b.formula : "mensuel");
   const f0 = forfaitNums(b);
-  const [formula, setFormula] = useState(cur);
-  // Autre formule : le prix habituel du coach pour elle, jamais celui de l'ancienne (480 € le forfait n'est pas 480 € la séance).
+  const [formula, setFormula] = useState(to || cur);
+  // Forfait quitté, gardé tel quel : le reprendre (d'abord, s'il en reste quelque chose ou s'il vient d'être quitté), ou un nouveau.
+  const pack = packOf(client), rest = packRest(client);
+  const [again, setAgain] = useState(!!pack && (!!rest || diffDays(today, pack.on) <= 7));
+  const [carry, setCarry] = useState(true);
+  const toForfait = formula === "forfait" && cur !== "forfait", resume = toForfait && !!pack && again;
+  // Autre formule : celui que l'élève avait déjà, sinon le prix habituel du coach pour elle ; jamais celui de l'ancienne (480 € le
+  // forfait n'est pas 480 € la séance).
   const [typed, setTyped] = useState(/** @type {string|null} */ (null));
-  const price = typed === null ? priceField(formula === cur ? b.price : usualPrice(w, formula)) : typed;
-  const [total, setTotal] = useState(f0.total || 10);
+  const was = formula === cur ? null : formula === "forfait" && pack ? pack : (b.was || {})[formula] || null;
+  const price = typed === null ? priceField(formula === cur ? b.price : was && was.price > 0 ? was.price : usualPrice(w, formula)) : typed;
+  const [total, setTotal] = useState(f0.total || (pack ? forfaitBought(packBilling(pack)) : 0) || 10);
   const [used, setUsed] = useState(f0.used);
-  const [start, setStart] = useState(cur === "forfait" && isKey(b.start) ? /** @type {string} */ (b.start) : today);
+  // Forfait d'un invité : montré depuis son arrivée ; pas touché, son vrai début (ce qu'il a déjà payé en dépend) reste le même.
+  const began = cur === "forfait" ? formulaSince(client, daysOf(w, client.id)) || (isKey(b.start) ? /** @type {string} */ (b.start) : "") : "";
+  const [start, setStart] = useState(began || today);
   // De retour au mensuel : le mois déjà demandé (ou payé) ne l'est pas une deuxième fois, l'échéance proposée est la suivante.
-  const noted = cur === "mensuel" ? null : lastDue(client, today);
+  const noted = cur === "mensuel" ? null : dueBack(client, today);
   const [due, setDue] = useState(cur === "mensuel" && isKey(b.nextDue) ? /** @type {string} */ (b.nextDue) : noted ? noted.next : today);
   const [record, setRecord] = useState(true);
   const [status, setStatus] = useState(/** @type {'en_attente'|'paye'} */ ("en_attente"));
@@ -580,46 +620,65 @@ export function BillingSheet({ w, client: client0, now, onClose }) {
   const n = euros(price);
   const startOk = isKey(start) && start <= today;
   const dueOk = isKey(due) && (due >= today || due === b.nextDue);
-  const ok = n !== null && (formula !== "forfait" || startOk) && (formula !== "mensuel" || dueOk);
-  const over = Math.max(0, used - total);
-  const toForfait = formula === "forfait" && cur !== "forfait";
-  const pays = toForfait && record && n !== null && n > 0;
-  // Forfait quitté : ses séances au-delà (facturées à part, au prix de sa séance). Toute formule quittée : ce qui est déjà payé
-  // et pas encore fait, que la nouvelle ne déduira pas (RC-09).
-  const leaving = cur === "forfait" && formula !== "forfait", unit = forfaitUnit(b), other = formula !== cur, owes = other ? prepaidText(prepaidOf(client, now)) : "";
+  const ok = resume || (n !== null && (formula !== "forfait" || startOk) && (formula !== "mensuel" || dueOk));
+  const more = toForfait && !resume && rest && carry ? Math.min(500 - total, rest.n) : 0, over = Math.max(0, used - total - more);
+  const pays = toForfait && !resume && record && n !== null && n > 0;
+  const leaving = cur === "forfait" && formula !== "forfait", unit = forfaitUnit(b), other = formula !== cur;
+  // Formule prise par erreur : ce qu'elle demande peut ne plus l'être. Coché d'office en revenant à une formule d'avant, ou si rien
+  // n'a été fait depuis ; sinon, c'est peut-être un vrai changement : au coach de le dire.
+  const fresh = other ? freshFormula(w, client, now, formula) : null, [pick, setPick] = useState(/** @type {boolean|null} */ (null));
+  const undoable = fresh && (fresh.cents > 0 ? !(resume && cur === "seance") : formula === "seance" && fresh.visits.length > 0 && !!n) ? fresh : null;
+  const back = resume || !!was, undo = undoable ? (pick === null ? back || !undoable.visits.length : pick) : !!fresh && back;
   // Séances pas encore notées, ou que rien n'a comptées : la nouvelle formule ne les compterait pas comme l'ancienne (RC-08).
-  const first1 = other ? unnotedNote(w, client, now, true) : null, free = other ? uncountedNote(uncountedSessions(w, client, today).length) : "";
-  const owed = leaving && f0.over > 0 ? Math.round(unit * f0.over * 100) / 100 : 0;
+  // Celle d'avant, reprise après une erreur : elles y sont déjà, il n'y a rien à voir d'abord (V5C-03).
+  const first1 = other && !resume && !(undo && was) ? unnotedNote(w, client, now, true) : null;
+  // Forfait quitté : ses séances au-delà (facturées à part, au prix de sa séance).
+  const owed = leaving && !undo && f0.over > 0 ? Math.round(unit * f0.over * 100) / 100 : 0;
   const rule = countRule(formula, client.format, { who: first, days: client.coachDays, demo: invitedHere(w, client) ? "fiche" : false });
-  const ahead = cur === "mensuel" && isKey(b.nextDue) && duePaid(client, b.nextDue);
+  // Suivi en pause : une échéance d'avant la reprise prévue n'est pas demandée, même posée maintenant (VC-10).
+  const held = client.status === "en_pause" && isKey(due) && dueSuspended(client, due), waiting = awaitingInvite(client, daysOf(w, client.id));
+  /** @type {any} */
+  const args = { clientId: client.id, undo, ...(resume ? { resume } : { formula, price: n }) };
+  if (resume) delete args.nextDue;
+  else if (formula === "forfait") {
+    Object.assign(args, { sessionsTotal: total, sessionsUsed: used, start: began && start === began ? b.start : start });
+    if (toForfait) Object.assign(args, { nextDue: null, carry: more });
+  } else {
+    if (formula !== cur) args.start = today;
+    if (formula === "seance") args.nextDue = null;
+    else if (cur !== "mensuel" || due !== b.nextDue) args.nextDue = due;
+  }
+  const pay = { clientId: client.id, amount: n, date: start, status, label: `Forfait ${plural(total, "séance")}`, id: `pay_${client.id}_forfait_${start}`, kind: "forfait", of: start };
+  /** Le geste entier, sur ce monde-là : essayé pour écrire d'avance ce qu'il donnera, puis fait. @param {World} x @param {number} t */
+  const apply = (x, t) => {
+    let y = changeFormula(owed > 0 && charge ? billOver(x, { clientId: client.id }, t) : x, args, t);
+    if (y === x) return x;
+    if (pays) { const z = addPayment(y, pay, t); if (z === y) return x; y = z; }
+    return syncBilling(y, client.id, t); // échéance d'aujourd'hui : son paiement « en attente » tout de suite
+  };
+  const next = other && ok ? apply(w, now) : null, after = next && clientOf(next, client.id);
+  const free = !other || resume ? "" : uncountedNote(undo ? uncountedLost(w, client, now, next) : uncountedAlone(w, client, now));
+  // Ce que sera l'échéance une fois enregistrée, mois déjà payés compris (V5C-03) ; prix pas encore lisible : la date seule.
+  const dated = formula !== "mensuel" || !dueOk ? null : after || (ok && clientOf(apply(w, now), client.id)) || { ...client, billing: { ...b, formula, price: n || 1, nextDue: due, dueDay: domOf(due) } };
+  const plan = resume ? resumePlan(w, client, now, { undo }) : null, moves = moneyMoves(client, after);
+  // Toute formule quittée : ce qui est déjà payé et pas encore fait, que la nouvelle ne déduira pas (RC-09) ; ce qui est demandé trop tôt.
+  const owes = !other ? "" : prepaidText(after ? strandedOf(after, now) : prepaidOf(client, now)), soon = askedEarly(after || client, now);
+  const early = other ? askedEarlyText({ months: formula === "mensuel" ? 0 : soon.months, sessions: formula === "seance" ? 0 : soon.sessions }) : "";
   const save = () => {
-    if (!ok || n === null || done) return;
-    /** @type {any} */
-    const args = { clientId: client.id, formula, price: n };
-    if (formula === "forfait") {
-      Object.assign(args, { sessionsTotal: total, sessionsUsed: used, start });
-      if (toForfait) args.nextDue = null;
-    } else {
-      if (formula !== cur) args.start = today;
-      if (formula === "seance") args.nextDue = null;
-      else if (cur !== "mensuel" || due !== b.nextDue) args.nextDue = due;
-    }
-    const t = Date.now();
-    const pay = { clientId: client.id, amount: n, date: start, status, label: `Forfait ${plural(total, "séance")}`, id: `pay_${client.id}_forfait_${start}`, kind: "forfait", of: start };
-    const token = store.update(`Formule ${deNom(first)}`, x => {
-      let y = setBilling(owed > 0 && charge ? billOver(x, { clientId: client.id }, t) : x, args, t);
-      if (y === x) return x;
-      if (pays) { const z = addPayment(y, pay, t); if (z === y) return x; y = z; }
-      return syncBilling(y, client.id, t); // échéance d'aujourd'hui : son paiement « en attente » tout de suite
-    });
+    if (!ok || done) return;
+    const t = Date.now(), token = store.update(`Formule ${deNom(first)}`, x => apply(x, t));
     if (!token) { toast("Rien n'a changé.", { tone: "danger" }); return; }
     haptic("success");
+    const gone = moves.gone ? ` ${eur(moves.gone / 100)} ne sont plus demandés.` : "", asks = moves.asked ? ` ${eur(moves.asked / 100)} en attente pour ce qui a été fait depuis.` : "", u = plan && forfaitCount(plan.after.billing);
+    if (u) { finish(() => toast(`Formule ${deNom(first)} : forfait repris, ${forfaitUsedText(u)}.${gone}`, { tone: "ok", undo: () => store.revert(token) })); return; }
+    if (n === null) return;
     const what = formula === "mensuel" ? `${eur(n)} par mois` : formula === "forfait" ? `forfait de ${plural(total, "séance")} à ${eur(n)}` : `${eur(n)} la séance`;
     const then = pays ? (status === "paye" ? ", encaissé aujourd'hui" : ", paiement en attente")
-      : args.nextDue ? `, échéance ${due === today ? "aujourd'hui" : `le ${fmtDM(due)}`}` : "";
-    const more = owed > 0 && charge ? ` ${eur(owed)} en attente pour ${f0.over > 1 ? `les ${f0.over} séances` : "la séance"} au-delà du forfait.` : "";
-    finish(() => toast(`${dot(`Formule ${deNom(first)} : ${what}${then}`)}${more}`, { tone: "ok", undo: () => store.revert(token) }));
+      : args.nextDue ? `, ${held ? `échéance le ${fmtDM(due)}, pas demandée tant que le suivi est en pause` : dueSaid(clientOf(store.get(), client.id) || client, due, today, waiting)}` : "";
+    const extra = owed > 0 && charge ? ` ${eur(owed)} en attente pour ${f0.over > 1 ? `les ${f0.over} séances` : "la séance"} au-delà du forfait.` : "";
+    finish(() => toast(`${dot(`Formule ${deNom(first)} : ${what}${more ? ` + ${plural(more, "reportée", "reportées")}` : ""}${then}`)}${extra}${gone}${asks}`, { tone: "ok", undo: () => store.revert(token) }));
   };
+  const said = undoable ? freshText(undoable, { to: formula, resume, asked: undo ? moves.asked : 0 }) : null;
   const priceLabel = formula === "mensuel" ? "Prix par mois (€)" : formula === "forfait" ? "Prix du forfait (€)" : "Prix par séance (€)";
   return html`<${Sheet} open=${true} onClose=${onClose} title=${`Formule et tarif ${deNom(first)}`}
       footer=${html`<${Button} kind="secondary" disabled=${done} onClick=${onClose}>Annuler<//><${Button} kind="primary" icon="check" disabled=${!ok || done} onClick=${save}>Enregistrer<//>`}>
@@ -628,11 +687,16 @@ export function BillingSheet({ w, client: client0, now, onClose }) {
         <${Segmented} label="Formule" value=${formula} onChange=${(/** @type {Formula} */ v) => setFormula(v)}
           options=${[{ value: "mensuel", label: "Mensuel" }, { value: "forfait", label: "Forfait" }, { value: "seance", label: "À la séance" }]} />
       </div>
-      <${Field} label=${priceLabel} error=${amountHelp(price).error} hint=${typed === null && formula !== cur && n ? `Prix proposé : ${eur(n)}. Change-le si besoin.` : amountHelp(price).hint}>
+      ${toForfait && pack && html`<div class="field"><span class="label">Son forfait depuis le ${fmtShort(formulaSince(client, daysOf(w, client.id), pack.start) || pack.start)}</span>
+        <${MoneyOptions} label="Reprendre son forfait, ou un nouveau" value=${again ? "reprendre" : "nouveau"} onChange=${(/** @type {string} */ v) => setAgain(v === "reprendre")}
+          options=${[{ value: "reprendre", label: "Reprendre son forfait", sub: dot(cap(packText(client))) }, { value: "nouveau", label: "Nouveau forfait", sub: "Il remplace l'autre, avec un nouveau paiement." }]} />
+      </div>`}
+      ${!resume && html`<${Field} label=${priceLabel} error=${amountHelp(price).error} hint=${typed === null && formula !== cur && n ? (was && was.price > 0 ? `Son prix d'avant : ${eur(n)}. Change-le si besoin.` : `Prix proposé : ${eur(n)}. Change-le si besoin.`) : amountHelp(price).hint}>
         <${Input} value=${price} onInput=${setTyped} inputMode="decimal" placeholder="120" label=${priceLabel.replace(" (€)", " en euros")} onEnter=${save} />
-      <//>
+      <//>`}
       ${rule && html`<p class="small sub" style="margin:0">${rule}</p>`}
-      ${formula === "forfait" && html`
+      ${plan && html`<${Notice} icon="wallet">${resumeText(plan)}<//>`}
+      ${formula === "forfait" && !resume && html`
         <div class="ca-log-f"><span class="small">Séances dans le forfait</span>
           <${Stepper} value=${total} onChange=${(/** @type {number|null} */ v) => setTotal(Math.max(1, Math.round(v || 1)))} min=${1} max=${100} step=${1} decimals=${0} label="Séances dans le forfait" /></div>
         <div class="ca-log-f"><span class="small">Séances déjà décomptées</span>
@@ -642,22 +706,25 @@ export function BillingSheet({ w, client: client0, now, onClose }) {
           <${DateInput} value=${start} onInput=${setStart} max=${today} label="Début du forfait" />
         <//>
         ${toForfait && html`<${List}>
+          ${rest && html`<${ToggleRow} icon="repeat" tone="ok" title=${rest.n > 1 ? `Reporter les ${rest.n} séances` : "Reporter 1 séance"} checked=${carry} onChange=${setCarry}
+            sub=${carry ? `Le nouveau forfait compte ${total + more} séances : ${total} + ${more}.` : `Sinon, ${rest.n > 1 ? "elles ne comptent plus" : "elle ne compte plus"}${rest.owed || !rest.cents ? "" : ` : ${eur(rest.cents / 100)} déjà payés, à voir avec ${first}`}.`} />`}
           <${ToggleRow} icon="euro" tone="neutral" title="Noter le paiement" checked=${record && n !== null && n > 0} onChange=${setRecord}
             disabled=${n === null || n <= 0} sub=${n !== null && n > 0 ? `Forfait de ${eur(n)}, daté de son début.` : "Indique d'abord son prix."} />
         <//>`}
         ${pays && html`<${Segmented} label="Paiement du forfait" value=${status} onChange=${(/** @type {'en_attente'|'paye'} */ v) => setStatus(v)}
           options=${[{ value: "en_attente", label: "En attente", icon: "clock" }, { value: "paye", label: "Déjà payé", icon: "circle-check" }]} />`}`}
       ${formula === "mensuel" && html`<${Field} label="Prochaine échéance" error=${dueOk ? null : "Choisis aujourd'hui ou un jour à venir."}
-          hint=${ahead && due === b.nextDue ? `Le ${fmtLong(due)}, déjà payé d'avance, puis ${everyMonth(domOf(due))} : le paiement s'ajoute alors « en attente ».`
-            : `${due === today ? "Aujourd'hui" : `Le ${fmtLong(due)}`}, puis ${everyMonth(domOf(due))} : à chaque échéance, le paiement s'ajoute « en attente ».${noted ? ` L'abonnement de ${moisOf(noted.last)} est déjà noté.` : ""}`}>
+          hint=${dated && dueHint(dated, due, today, { held, waiting, last: noted && due === noted.next ? noted.last : null })}>
         <${DateInput} value=${due} onInput=${setDue} min=${today} label="Prochaine échéance" />
       <//>`}
       ${leaving && f0.over > 0 && (owed > 0 ? html`<${MoneyRow} icon="clock" tone="warn" title=${`Facturer ${eur(owed)}`} checked=${charge} onChange=${setCharge}
           sub=${charge ? (f0.over > 1 ? `Les séances au-delà du forfait : ${times(f0.over, unit)}.` : "La séance au-delà du forfait.") : f0.over > 1 ? `Les ${f0.over} séances au-delà ne seront plus demandées.` : "La séance au-delà ne sera plus demandée."} />`
         : html`<${Notice}>${plural(f0.over, "séance")} au-delà du forfait, sans prix : ${f0.over > 1 ? "elles ne seront plus comptées" : "elle ne sera plus comptée"}.<//>`)}
+      ${undoable && said && html`<${MoneyRow} icon=${undoable.cents ? "undo-2" : "clock"} title=${said.title} checked=${undo} onChange=${setPick} sub=${undo ? said.on : said.off} />`}
       <${UnnotedFirst} note=${first1} />
       ${free && html`<${Notice} tone="warn" icon="clock">${free}<//>`}
-      ${other && html`<${Notice} tone=${owes ? "warn" : "neutral"} icon=${owes ? "wallet" : "info"}>${owes ? `${owes} La nouvelle formule n'en tient pas compte, et l'app ne rembourse rien : c'est à voir avec ${dot(first)}` : "Les paiements déjà enregistrés ne changent pas."}<//>`}
+      ${other && (owes || early || (!moves.gone && !resume)) && html`<${Notice} tone=${owes ? "warn" : "neutral"} icon=${owes ? "wallet" : "info"}>${[owes ? `${owes} La nouvelle formule n'en tient pas compte, et l'app ne rembourse rien : c'est à voir avec ${dot(first)}` : "",
+        leaving && after && packRest(after) ? "Son forfait reste gardé sur sa fiche : tu pourras le reprendre là où il en est." : "", early].filter(Boolean).join(" ") || "Les paiements déjà enregistrés ne changent pas."}<//>`}
     </div>
   <//>`;
 }
@@ -678,7 +745,7 @@ export function RenewSheet({ w, client: client0, now, onClose }) {
   const today = todayOf(client, now);
   const f0 = forfaitNums(b);
   // Déjà commencé ou renouvelé aujourd'hui : le moteur refuse un deuxième renouvellement (il doublerait les séances).
-  const renewedToday = b.formula === "forfait" && b.start === today;
+  const renewedToday = b.formula === "forfait" && b.start === today, since = formulaSince(client, daysOf(w, client.id));
   // Forfait acheté, sans les séances reportées au renouvellement précédent (12 = 10 + 2 reportées → 10).
   const [total, setTotal] = useState(forfaitBought(b) || 10);
   const [price, setPrice] = useState(priceField(b.price));
@@ -695,7 +762,7 @@ export function RenewSheet({ w, client: client0, now, onClose }) {
   const planOf = choice => renewPlan(b, { total, carry: left, over: choice });
   const plan = planOf(over);
   // Le nouveau forfait commence aujourd'hui : les séances que rien n'a comptées avant ne seront plus proposées.
-  const free = uncountedNote(uncountedSessions(w, client, today).length);
+  const free = uncountedNote(uncountedAlone(w, client, now));
   const extraName = f0.over > 1 ? `Les ${f0.over} séances au-delà du forfait` : "La séance au-delà du forfait";
   const save = () => {
     if (!ok || n === null || renewedToday || done) return;
@@ -716,7 +783,7 @@ export function RenewSheet({ w, client: client0, now, onClose }) {
       <p style="margin:0"><strong>Forfait déjà pris aujourd'hui.</strong> ${dot(`Le forfait ${deNom(first)} (${plural(f0.total, "séance")}${b.price > 0 ? `, ${eur(b.price)}` : ""}) a commencé aujourd'hui`)}</p>
       <p class="small sub" style="margin:0">Le renouveler une deuxième fois aujourd'hui doublerait les séances. Pour corriger un chiffre, passe par « Formule et tarif » ; pour un paiement, par « Paiements ».</p>
     </div>` : html`<div class="stack ca-scope ca-money" style="--gap:14px">
-      <p class="small sub" style="margin:0">${f0.total > 0 ? `${dot(`Forfait actuel : ${forfaitUsedText(f0)}${f0.over ? `, soit ${f0.over} au-delà` : ""}${isKey(b.start) ? `, depuis le ${fmtShort(b.start)}` : ""}`)} ` : ""}Le nouveau commence aujourd'hui, ${fmtLong(today)}.</p>
+      <p class="small sub" style="margin:0">${f0.total > 0 ? `${dot(`Forfait actuel : ${forfaitUsedText(f0)}${f0.over ? `, soit ${f0.over} au-delà` : ""}${since ? `, depuis le ${fmtShort(since)}` : ""}`)} ` : ""}Le nouveau commence aujourd'hui, ${fmtLong(today)}.</p>
       <div class="ca-log-f"><span class="small">Séances dans le nouveau forfait</span>
         <${Stepper} value=${total} onChange=${(/** @type {number|null} */ v) => setTotal(Math.max(1, Math.round(v || 1)))} min=${1} max=${100} step=${1} decimals=${0} label="Séances dans le nouveau forfait" /></div>
       <${Field} label="Prix du forfait (€)" error=${amountHelp(price).error} hint=${amountHelp(price).hint}>

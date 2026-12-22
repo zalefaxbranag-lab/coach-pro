@@ -141,6 +141,12 @@ test("logFreeSet : jour passé, identifiants uniques, retrait", () => {
   assert.equal(old.at, tsAt(past, 12, 0, "Europe/Paris"), "jour passé : midi");
   assert.deepEqual(old.sets, [{ sec: 45 }, { sec: 1500 }]);
   assert.ok(w.messages.some(m => m.text === "Hors programme (17 déc.) : Gainage, 2 séries."), "jour passé nommé");
+  // Une seule série chronométrée ou mesurée : sa durée, sa distance, jamais « 1 série » de yoga.
+  for (const [name, set, want] of /** @type {[string, any, string][]} */ ([["Yoga", { sec: 3600 }, "Yoga, 1 h."], ["Course à pied", { m: 10000, sec: 3300 }, "Course à pied, 10 km en 55 min."],
+    ["Randonnée", { m: 12000 }, "Randonnée, 12 km."], ["Pompes", { reps: 20 }, "Pompes, 1 série."]])) {
+    const n = E.logFreeSet(w, { clientId: "julie", name, sets: [set] }, NOW);
+    assert.equal(n.messages[n.messages.length - 1].text, `Hors programme : ${want}`);
+  }
   assert.deepEqual(E.freeList(E.daysOf(w, id)).map(x => `${x.date} ${x.name}`), [`${today} Vélo`, `${today} Vélo`, `${past} Gainage`]);
 
   const freeId = old.id;
@@ -202,11 +208,11 @@ test("bilan, carte et fiche : 2 séances faites pour 1 prévue", () => {
   w = E.syncWorld(w, now);
   const ck = w.checkins.find(x => x.clientId === "alex" && x.week === "2026-12-07");
   assert.ok(ck && ck.summary);
-  assert.equal(ck.summary.text, "Alex : 2 séances faites (1 prévue) cette semaine.");
+  assert.equal(ck.summary.text, "Alex : 2 séances faites (1 prévue).");
   const card = E.queue(w, now, { all: true }).find(x => x.clientId === "alex" && x.type === "bilan");
   assert.ok(card);
   assert.match(card.why, /Semaine du 7 déc\. : 2 séances faites \(1 prévue\)\./);
-  assert.match(E.draftFor(w, card, now), /^Alex, je n'ai pas eu tes réponses cette semaine : 2 séances faites \(1 prévue\)\./);
+  assert.match(E.draftFor(w, card, now), /^Alex, je n'ai que tes chiffres pour la semaine du 7 décembre : 2 séances faites \(1 prévue\)\./); // finie : nommée (V5C-08)
   // Aucun texte « N séances sur M » avec N > M, nulle part.
   const texts = [ck.summary.text, card.why, card.title, E.draftFor(w, card, now), E.clientState(w, "alex", now).sentence, E.clientState(w, "alex", now).detail,
     E.clientState(w, "alex", tsAt("2026-12-10", 20, 0, "Europe/Paris")).detail];

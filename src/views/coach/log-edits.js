@@ -4,6 +4,7 @@
    coach n'a pas touché suit le jour choisi (ce qui était prévu ce jour-là). Fonctions pures. */
 import { joinFr } from "../../lib/format.js";
 
+/** @typedef {import("../../engine/noted-plan.js").NotedLine} NotedLine */
 /** @typedef {import("./sets-rows.js").RowDraft} RowDraft */
 /** @typedef {import("./sets-rows.js").RowItem} RowItem */
 /** Par séance, puis par ligne et exercice : la ligne telle que le coach l'a réglée. @typedef {Record<string, Record<string, { name: string, row: RowDraft }>>} LogEdits */
@@ -11,6 +12,49 @@ import { joinFr } from "../../lib/format.js";
 
 /** Une ligne remplacée ce jour-là (douleur, zone à ménager) est un autre exercice : ses chiffres ne vont pas à l'autre. @param {RowItem} it */
 const keyOf = it => `${it.itemId}|${it.exerciseId || ""}`;
+/**
+ * Les lignes à montrer (`notedLines`, engine/noted-plan.js). Un exercice remplacé ce jour-là montre son remplaçant, et dit de qui il
+ * prend la place ; `real` : les lignes où le coach a dit que c'est celui du programme qui a été fait (VC-04).
+ * @param {readonly (NotedLine & { more?: boolean })[]} lines @param {readonly string[]} [real]
+ */
+export const itemsOf = (lines, real = []) => lines.map(l => {
+  const own = !!l.was && real.includes(l.itemId), a = own && l.was ? l.was : l, b = own ? l : l.was;
+  return { itemId: l.itemId, name: a.name, exerciseId: a.exerciseId, ref: a.sets[0], sets: a.sets, planned: l.planned, ...(l.more ? { more: true } : {}), ...(b ? { other: b.name, instead: own ? "" : b.name } : {}) };
+});
+
+/**
+ * Commencée par l'élève dans son app (V5C-05, log-left.js) : ce qui reste à noter, les séries prévues sans celles qui y sont déjà. Un
+ * exercice fini n'y est plus ; entamé, c'est « la suite » (`more`), avec le même exercice.
+ * @param {readonly NotedLine[]} lines @param {import("../../lib/types.js").SessionLog|null|undefined} log @returns {(NotedLine & { more?: boolean })[]}
+ */
+export function restOf(lines, log) {
+  /** @type {Map<string, number>} */
+  const n = new Map();
+  for (const s of (log && log.sets) || []) n.set(s.itemId, (n.get(s.itemId) || 0) + 1);
+  /** @type {(NotedLine & { more?: boolean })[]} */
+  const out = [];
+  for (const l of lines) {
+    const done = n.get(l.itemId) || 0, { was, ...own } = l;
+    if (!done) out.push(l); else if (done < l.sets.length) out.push({ ...own, sets: l.sets.slice(done), more: true });
+  }
+  return out;
+}
+/** Arrêtée pour sa santé (douleur, signe grave) : la suite n'est pas cochée d'avance. @param {import("../../lib/types.js").SessionLog|null|undefined} log */
+export const hurtIn = log => !!log && (!!log.stopReason || log.endReason === "douleur");
+
+/**
+ * Ce qui s'est passé ce jour-là, dit au coach avant les exercices : pourquoi ils sont tous là, ou pourquoi seule la mobilité est
+ * cochée. « » : un jour ordinaire. @param {import("../../engine/noted-plan.js").NotedSession} s @param {string} first @param {boolean} today
+ */
+export function stopWords(s, first, today) {
+  const when = today ? "aujourd'hui" : "ce jour-là", soft = (s.wait || s.talk) && s.lines.some(l => !l.planned);
+  const until = s.wait ? "En attendant le feu vert d'un médecin, seule" : s.talk === "dit" ? "En attendant l'avis d'un professionnel de santé, seule" : "Seule";
+  const head = s.stop === "malade" ? `${first} a noté « malade » ${when}.` : s.stop ? `${s.stop === "douleur" ? "Douleur forte signalée" : "Signe grave signalé"} ${when}.` : "";
+  const list = soft ? `${until} la mobilité était prévue : elle est cochée. Coche ce que vous avez fait d'autre.`
+    : !s.stop ? "" : `${s.stop === "malade" ? "Si la séance a eu lieu, la voici" : "Voici la séance"} telle qu'elle était prévue avant : décoche ce qui n'a pas été fait.`;
+  return [head, list].filter(Boolean).join(" ");
+}
+
 /** @param {RowDraft} a @param {RowDraft} b */
 const sameRow = (a, b) => a.on === b.on && a.sets.length === b.sets.length
   && a.sets.every((s, i) => { const t = b.sets[i]; return s.reps === t.reps && (s.kg || 0) === (t.kg || 0) && s.sec === t.sec && s.m === t.m; });

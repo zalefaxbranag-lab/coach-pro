@@ -15,12 +15,16 @@
  * - Une gêne sous le seuil d'une forme pas partagée ne se devine pas non plus par ce qu'elle a changé (RE-02) : les
  *   séances sont toujours partagées, donc l'échange d'exercices se lit, jamais la douleur, sa zone ni la raison
  *   (`coachSwap`, `coachDecision`), et le fil dit « en baisse », sans la note (`coachEvent`).
+ * - Une grossesse dite dans un échange privé (assistant, dictée) non plus : même règle, `pregnancyHushed` (domain/pregnancy.js).
  * Pur.
  */
 import { isNum, isKey, at, tzOf, num, daysOf, clientOf, dayKeyOf, rulesOf } from "./util.js";
-import { painListOf, isSeverePain, strongPending, zoneAu, zoneLe } from "./readiness.js";
+import { painListOf, isSeverePain, limitOf, strongPending, zoneAu, zoneLe } from "./readiness.js";
+import { examPending } from "./exam.js";
 import { zoneLabel } from "../domain/zones.js";
-import { exName } from "./words.js";
+import { pregnancyHushed } from "../domain/pregnancy.js";
+import { exName, queNom, speaksToStudent } from "./words.js";
+import { motOf, leMot, duMot } from "../lib/elision.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Consent} Consent */
@@ -116,7 +120,7 @@ const PAINS = new WeakMap();
 /**
  * Les journées d'un élève pour ses douleurs, telles que le coach peut les lire : tout ce qui est partagé (`coachDays`), et,
  * d'une forme du jour qui ne l'est pas (ou restée privée), seulement ce qui est transmis pour sa sécurité : une douleur à
- * partir du seuil, ou forte. Ni le reste de la forme, ni « aucune douleur ». Rien à cacher : le même objet.
+ * partir du seuil (celui de cette douleur, `limitOf`), ou forte. Ni le reste de la forme, ni « aucune douleur ». Rien à cacher : le même objet.
  * @param {Client|null|undefined} client @param {Record<string, Day>} days @param {number} threshold @returns {Record<string, Day>}
  */
 export function coachPainDays(client, days, threshold) {
@@ -130,7 +134,7 @@ export function coachPainDays(client, days, threshold) {
   for (const key in days) {
     const r = days[key] && days[key].readiness;
     if (!r || (seen[key] && seen[key].readiness)) continue;
-    const told = painListOf(r).filter(p => p.score >= threshold || isSeverePain(p.score, p.note));
+    const told = painListOf(r).filter(p => p.score >= limitOf(p, threshold) || isSeverePain(p.score, p.note));
     if (told.length) out[key] = { ...seen[key], readiness: /** @type {any} */ ({ at: r.at, pain: told[0], ...(told.length > 1 ? { pains: told } : {}) }) };
   }
   memo.set(String(threshold), out);
@@ -157,13 +161,20 @@ function countIn(d, scope) {
   return Array.isArray(l) ? l.length : 0;
 }
 
-/** Saisies que le coach ne voit pas aujourd'hui dans ce domaine. @param {Client|null|undefined} client @param {Record<string, Day>} days @param {ShareScope} scope */
-export function hiddenCount(client, days, scope) {
+/** Des habitudes cochées ce jour-là ? @param {Day|undefined} d */
+const ticked = d => (d && d.habits && Object.values(d.habits).some(v => v === true) ? 1 : 0);
+
+/** @param {Client|null|undefined} client @param {Record<string, Day>} days @param {(d: Day|undefined) => number} count */
+function hiddenBy(client, days, count) {
   const seen = coachDays(client, days);
   let n = 0;
-  if (seen !== days) for (const key in days) if (seen[key] !== days[key]) n += countIn(days[key], scope) - countIn(seen[key], scope);
+  if (seen !== days) for (const key in days) if (seen[key] !== days[key]) n += count(days[key]) - count(seen[key]);
   return n;
 }
+/** Saisies que le coach ne voit pas aujourd'hui dans ce domaine. @param {Client|null|undefined} client @param {Record<string, Day>} days @param {ShareScope} scope */
+export const hiddenCount = (client, days, scope) => hiddenBy(client, days, d => countIn(d, scope));
+/** Jours dont le coach ne voit pas les habitudes cochées : elles suivent le partage des repas. @param {Client|null|undefined} client @param {Record<string, Day>} days */
+export const hiddenHabits = (client, days) => hiddenBy(client, days, ticked);
 
 /**
  * Consentement après un changement de partage. Couper : l'instant est gardé. Redonner : `past: "tout"` montre aussi ce
@@ -203,10 +214,11 @@ export function shareScope(consent, scope, value, now, o = {}) {
  * suite » garde privées. Ce qui était partagé avant de couper n'en fait pas partie : le coach l'avait déjà vu, et le
  * revoit. @param {Client|null|undefined} client @param {Record<string, Day>} days @param {ShareScope} scope @param {number} now
  */
-export function privateCount(client, days, scope, now) {
-  if (!client || !client.consent) return 0;
-  return hiddenCount({ ...client, consent: coachSees(client, scope) ? client.consent : shareScope(client.consent, scope, true, now, { hidden: 1 }) }, days, scope);
-}
+export const privateCount = (client, days, scope, now) => (client && client.consent ? hiddenCount(asShared(client, scope, now), days, scope) : 0);
+/** La même chose pour les habitudes : jours cochés sans partage. @param {Client|null|undefined} client @param {Record<string, Day>} days @param {number} now */
+export const privateHabits = (client, days, now) => (client && client.consent ? hiddenHabits(asShared(client, "nutrition", now), days) : 0);
+/** L'élève, comme si ce domaine redevenait partagé maintenant, « seulement la suite ». @param {Client} client @param {ShareScope} scope @param {number} now @returns {Client} */
+const asShared = (client, scope, now) => ({ ...client, consent: coachSees(client, scope) ? client.consent : shareScope(client.consent, scope, true, now, { hidden: 1 }) });
 
 /* ================= Phrases qui citent une donnée ================= */
 
@@ -229,6 +241,15 @@ export function citesOf(d) {
   return [];
 }
 
+/** « l'alternative prévue par Léa », lue par Léa : « ton alternative ». Écrite une fois pour l'élève (session.js, commands.js). */
+const COACH_ALT = /(?:l'|une )?alternative prévue par .+?(?=\.(?:\s|$)|\s:|,|$)/gi;
+/** @param {string} t */
+const yourAlt = t => t.replace(COACH_ALT, x => (x[0] === "A" ? "Ton alternative" : "ton alternative"));
+/** Une raison, telle que le coach la lit. Si elle tutoie l'élève (« en attendant de tes nouvelles »), elle lui est montrée citée (« Expliqué à Julie : « … » ») : les mots de l'élève, sans y toucher. @param {string} t */
+const toCoach = t => (speaksToStudent(t) ? t : yourAlt(t));
+/** Une règle, que seul le coach lit, avec son mot pour la personne : « Choix du client. » @param {World} w @param {string} t */
+const inHisWords = (w, t) => yourAlt(t).replace(/\bpar l'élève\b/, `par ${leMot(motOf(w))}`).replace(/\bde l'élève\b/, duMot(motOf(w)));
+
 /** Le coach peut-il lire ce que cite cette décision ? @param {Client|null|undefined} client @param {Decision|null|undefined} d */
 export const whyShared = (client, d) => citesOf(d).every(s => coachSees(client, s)) && !offThatDay(client, d);
 /**
@@ -248,12 +269,13 @@ function offThatDay(client, d) {
  */
 export function coachWhy(client, d) {
   if (!d) return "";
-  if (whyShared(client, d)) return d.why;
+  if (isSwap(d) && pregnancyHushed(client, String(d.why || ""), d.rule)) return swapAlone(d);
+  if (whyShared(client, d)) return isSwap(d) ? toCoach(String(d.why || "")) : d.why;
   if (isSwap(d)) return swapAlone(d);
   const data = d.data || {};
   const first = (client && client.firstName) || "ton élève";
-  if (d.kind === "calories" && isNum(data.from) && isNum(data.to)) return `${num(data.from, 0)} → ${num(data.to, 0)} kcal par jour, avec ton accord. La raison reposait sur des données que ${first} ne partage plus.`;
-  return `La raison repose sur des données que ${first} ne partage plus.`;
+  if (d.kind === "calories" && isNum(data.from) && isNum(data.to)) return `${num(data.from, 0)} → ${num(data.to, 0)} kcal par jour, avec ton accord. La raison reposait sur des données ${queNom(first)} ne partage plus.`;
+  return `La raison repose sur des données ${queNom(first)} ne partage plus.`;
 }
 
 /* ================= Exercice changé pour une douleur (RE-02) ================= */
@@ -265,7 +287,7 @@ const swapAlone = d => `Exercice ${d.data && d.data.to ? "adapté" : "retiré"} 
 /** Règle d'un changement fait pour une gêne sous le seuil du coach (`LIGHT_RULE`, session.js), et celle d'une douleur transmise (`painRule`, commands.js). */
 const MILD = /^Séance légère\b/, TOLD = /^Douleur au-dessus\b/;
 /** Raisons qui parlent d'une douleur : « Douleur au genou (5/10) : … », « Retiré aujourd'hui : … », « Genou à ménager en attendant de tes nouvelles : … » (session.js, commands.js) ; « Gêne ou douleur : … » (anciens mondes). */
-const PAIN_WHY = /^Douleur |^Gêne ou douleur\b|^Retiré aujourd'hui : | à ménager en attendant de tes nouvelles\b/;
+const PAIN_WHY = /^Douleur |^Gêne ou douleur\b|^Retiré aujourd'hui : | à ménager en attendant (?:de tes nouvelles|un avis médical)\b/;
 /** Cette raison peut-elle parler d'une gêne que le coach n'a pas reçue ? @param {string} why @param {string} rule */
 const mayHide = (why, rule) => MILD.test(rule) || (PAIN_WHY.test(why) && !TOLD.test(rule));
 
@@ -288,13 +310,15 @@ export function swapSpares(s, zone) {
  */
 function privateSwap(w, c, date, s) {
   const why = String(s.why || ""), rule = s.rule || "";
+  if (pregnancyHushed(c, why, rule)) return true; // grossesse dite dans un échange privé
   if (!mayHide(why, rule)) return false;
   const days = daysOf(w, c.id);
   if (formSeen(c, days, date)) return false;
   if (MILD.test(rule)) return true;
   const threshold = rulesOf(w, c.id).painThreshold, said = /\((\d+)\/10\)/.exec(why);
-  if (said && Number(said[1]) >= threshold) return false;
-  const told = [...painListOf((coachPainDays(c, days, threshold)[date] || {}).readiness), ...strongPending(days, date)];
+  const cited = painListOf((days[date] || {}).readiness).find(p => swapSpares(s, p.zone));
+  if (said && Number(said[1]) >= limitOf(cited || {}, threshold)) return false;
+  const told = [...painListOf((coachPainDays(c, days, threshold)[date] || {}).readiness), ...strongPending(days, date), ...examPending(days, date)];
   return !told.some(p => swapSpares(s, p.zone));
 }
 
@@ -305,7 +329,7 @@ function privateSwap(w, c, date, s) {
  * @param {{ from?:string, to?:string|null, why?:string, rule?:string }} s @returns {string}
  */
 export function coachSwap(w, c, date, s) {
-  if (!privateSwap(w, c, date, s)) return String(s.why || "");
+  if (!privateSwap(w, c, date, s)) return toCoach(String(s.why || ""));
   return s.to ? `${exName(s.from)} → ${exName(s.to)} : exercice adapté aujourd'hui.` : `${exName(s.from)} : exercice retiré aujourd'hui.`;
 }
 
@@ -319,7 +343,9 @@ export function coachDecision(w, d) {
   if (!c) return d;
   if (!isSwap(d)) { const why = coachWhy(c, d); return why === d.why ? d : { ...d, why }; }
   const data = d.data || {};
-  return privateSwap(w, c, isKey(data.date) ? data.date : "", d) ? { ...d, why: swapAlone(d), rule: "", data: { ...data, zone: null } } : d;
+  if (privateSwap(w, c, isKey(data.date) ? data.date : "", d)) return { ...d, why: swapAlone(d), rule: "", data: { ...data, zone: null } };
+  const why = toCoach(String(d.why || "")), rule = inHisWords(w, String(d.rule || ""));
+  return why === (d.why || "") && rule === (d.rule || "") ? d : { ...d, why, rule };
 }
 
 /** Baisse d'une douleur signalée plus tôt le même jour (`hurt`, commands.js) : « Douleur au genou : 2/10 maintenant (6/10 plus tôt aujourd'hui). », « Ana n'a plus mal au genou (…) ». */

@@ -12,6 +12,7 @@ import { haptic } from "../../lib/haptics.js";
 import { scrollInto } from "../../lib/scroll.js";
 import { plural } from "../../lib/format.js";
 import { getExercise } from "../../domain/exercises.js";
+import { dosePatch } from "../../engine/dose.js";
 import { itemsOf } from "../../domain/program.js";
 import * as M from "./editor-model.js";
 import { NodePanel, panelTitle } from "./editor-panels.js";
@@ -287,7 +288,7 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
     const it = path.item;
     const ex = getExercise(what.exerciseId);
     if (pk.mode === "replace") {
-      if (ex) act.patchItem(it.id, { exerciseId: ex.id, name: ex.name, alternatives: ex.alternatives.length ? ex.alternatives.slice(0, 3) : undefined });
+      if (ex) act.patchItem(it.id, { exerciseId: ex.id, name: ex.name, alternatives: ex.alternatives.length ? ex.alternatives.slice(0, 3) : undefined, ...dosePatch(it, ex, path.block ? path.block.type : undefined) });
       else if (what.name) act.patchItem(it.id, { exerciseId: undefined, name: what.name.slice(0, 120), alternatives: undefined });
     } else if (pk.mode === "link" && ex) {
       act.patchItem(it.id, { exerciseId: ex.id });

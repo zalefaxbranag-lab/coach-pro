@@ -14,10 +14,11 @@ import { plainOf, drawingOf } from "../../domain/beginner.js";
 import { findItem, fmtSec, videoUrlOf } from "../../domain/program.js";
 import { Button, Chip, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
+import { useReveal } from "../../ui/reveal.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import {
   buildSteps, firstOpenStep, isStepDone, stepCounts, stepTitle, groupPosition, restAfter, restLeft, lastSet,
-  targetText, prescText, nextValues, plannedValues, setText, clock, lastText, isRecord, countRecords,
+  targetText, prescText, isCareful, nextValues, plannedValues, setText, clock, lastText, isRecord, countRecords,
   itemSets, setRank, beforeText, planChanges, followSet, feelLabel, blockName, blockDoneTitle, finishGate,
   oddValues, setWords, kgText, kgPicks, modeWords, progressWords, prudentWords, avoidZones, KNEE_PAD,
 } from "./session-plan.js";
@@ -225,7 +226,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     if (E.isSeverePain(pain.score, note)) return;
     const prudent = plan.mode === "prudente" && before.mode !== "prudente";
     setSheet({ kind: "painres", note: typeof note === "string" ? note : "", result: {
-      above: pain.score >= R.painThreshold, changes: planChanges(before, plan), prudent, prudentText: prudent ? prudentWords(before, plan) : undefined,
+      above: E.isSignal(pain, R.painThreshold), changes: planChanges(before, plan), prudent, prudentText: prudent ? prudentWords(before, plan) : undefined,
       consult: plan.consult, zone: pain.zone, score: pain.score,
     } });
   }, [plan]);
@@ -304,7 +305,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   const keep = () => {
     setSheet(null);
     nav.back(base);
-    toast("Séance gardée, reprends quand tu veux.", { icon: "circle-pause" });
+    toast("Séance gardée : tu peux la reprendre aujourd'hui.", { icon: "circle-pause" }); // demain, elle se range ou se complète (carte « Séance pas terminée »)
   };
   // Rien de noté (séance lancée par erreur, ED-20) : continuer, la garder pour plus tard, ou l'annuler.
   const quit = () => { if (noted) keep(); else setSheet({ kind: "leave" }); };
@@ -404,7 +405,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
       const { cur: logged, before, planned } = itemSets(log, it);
       // Essentiel : en mots (« 10 répétitions à 4 kg »), comme les séries notées.
       const said = level === "essentiel" ? setWords : setText;
-      if (logged.length < planned) return `Série ${logged.length + 1} : ${said(nextValues(it, logged, before.length), isPerHand(it.exerciseId || ""))}.`;
+      if (logged.length < planned) return `Série ${logged.length + 1} : ${said(nextValues(it, logged, before.length, plan.mode), isPerHand(it.exerciseId || ""))}.`;
       return nextIdx >= 0 ? `Ensuite : ${stepTitle(steps[nextIdx], level)}.` : "";
     }
     if (step.kind === "groupe") {
@@ -562,7 +563,7 @@ function RestCard({ rest, left, now, adj, level, last, lastItem, nextText, feelL
       </div>
     </div>
     ${counting && html`<div class="sa-rest-bar" aria-hidden="true"><i style=${`width:${ratio * 100}%`}></i></div>`}
-    ${nextText && html`<div class="sa-rest-next small clamp1">${nextText}</div>`}
+    ${nextText && html`<div class="sa-rest-next small clamp2">${nextText}</div>`}
     ${feelable && last && html`<div class="sa-rest-feel">
       <span class="sa-rest-fk">${feelLabel}</span>
       <${FeelPicker} level=${level} s=${last} onFeel=${onFeel} compact />
@@ -663,6 +664,10 @@ export function ExerciseHead({ item, level, eyebrow, onReplace, prog, today, let
 export function SetEntry({ item, values, level, title, onLog, compact, setDo }) {
   const confirm = useConfirm();
   const [v, setV] = useState(values);
+  // La cible change pendant la saisie (« J'ai mal », série d'avant corrigée) : les valeurs proposées suivent, sauf celles que
+  // l'élève a tapées. Le gros bouton valide toujours ce que la carte dit (ELV-04).
+  const typed = useRef(false), target = JSON.stringify(values);
+  useLayoutEffect(() => { if (!typed.current) setV(values); }, [target]);
   const ex = getExercise(item.exerciseId);
   const words = level === "essentiel";
   const loadable = !!ex && ex.load === "charge";
@@ -682,7 +687,7 @@ export function SetEntry({ item, values, level, title, onLog, compact, setDo }) 
   const label = picks ? (hasKg ? `Valider avec ${kgText(/** @type {number} */ (v.kg), hand)}` : "Valider sans poids")
     : changed || missingKg ? `Valider ${words ? setWords(v, hand) : setText(v, hand)}` : "Fait comme prévu";
   /** @param {any} patch */
-  const set = patch => setV(x => ({ ...x, ...patch }));
+  const set = patch => { typed.current = true; setV(x => ({ ...x, ...patch })); };
   const go = async () => {
     const odd = oddValues(v, values, hand);
     if (odd && !(await confirm({ title: odd.title, text: odd.text, confirmLabel: "Oui, c'est bien ça", cancelLabel: "Corriger" }))) { setOpen(true); return; }
@@ -731,10 +736,10 @@ export function SetEntry({ item, values, level, title, onLog, compact, setDo }) 
  * @param {{ item: PlanItem, before: SetLog[], log: SessionLog, level: string, fresh: string, onEdit: (s: SetLog, item: PlanItem) => void }} p
  */
 function BeforeSets({ item, before, log, level, fresh, onEdit }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false), box = useReveal(open);
   const text = `${item.sub ? "Avant le remplacement" : "Aussi noté"} : ${beforeText(before, id => exName(id, item))}`;
   const several = new Set(before.map(s => s.exerciseId || "")).size > 1;
-  return html`<div class="sa-before">
+  return html`<div class="sa-before" ref=${box}>
     <button type="button" class="sa-before-btn" aria-expanded=${String(open)} onClick=${() => setOpen(!open)}>
       <${Icon} name="repeat" size=${16} /><span class="grow">${text}</span><${Icon} name=${open ? "chevron-up" : "chevron-down"} size=${16} />
     </button>
@@ -755,7 +760,7 @@ function StepSeries(p) {
   const [extra, setExtra] = useState(false);
   const doneAll = logged.length >= planned;
   const entryIdx = logged.length;
-  const values = nextValues(item, logged, before.length);
+  const values = nextValues(item, logged, before.length, p.planMode);
   const pending = [];
   for (let i = entryIdx + 1; i < planned; i++) pending.push(i);
   /** Série à venir : la prescription du moteur, avec la charge réellement utilisée jusque-là. @param {number} i */
@@ -768,13 +773,13 @@ function StepSeries(p) {
     ${before.length > 0 && html`<${BeforeSets} item=${item} before=${before} log=${log} level=${level} fresh=${fresh} onEdit=${onEdit} />`}
     <div class="sa-sets" role="list" aria-label="Séries">
       ${logged.map((s, i) => html`<div role="listitem" key=${`${s.itemId}:${s.set}`}><${DoneRow} s=${s} n=${i + 1} level=${level} fresh=${fresh === `${s.itemId}:${s.set}`} onEdit=${() => onEdit(s, item)} /></div>`)}
-      ${(!doneAll || extra) && html`<div role="listitem"><${SetEntry} key=${`${item.itemId}:${item.exerciseId}:${entryIdx}`} item=${item} values=${values} level=${level}
+      ${(!doneAll || extra) && html`<div role="listitem"><${SetEntry} key=${`${item.itemId}:${item.exerciseId}:${entryIdx}:${p.planMode}`} item=${item} values=${values} level=${level}
         title=${entryIdx < planned ? `Série ${entryIdx + 1} sur ${planned}` : `Série ${entryIdx + 1} (en plus)`} setDo=${p.setDo}
         onLog=${(/** @type {any} */ v) => { if (logOne(item, v)) setExtra(false); }} /></div>`}
       ${pending.map(i => html`<div role="listitem" key=${i}><${TodoRow} n=${i + 1} text=${pendingText(i)} words=${level === "essentiel"} /></div>`)}
     </div>
     ${doneAll && !extra && html`<${StepDone} level=${level} next=${next} goNext=${goNext} text=${`${doneName} : fait.`} />`}
-    ${doneAll && !extra && p.planMode !== "prudente" && p.planMode !== "legere" && html`<button type="button" class="sa-add" onClick=${() => setExtra(true)}><${Icon} name="plus" />Ajouter une série</button>`}
+    ${doneAll && !extra && !isCareful(p.planMode) && html`<button type="button" class="sa-add" onClick=${() => setExtra(true)}><${Icon} name="plus" />Ajouter une série</button>`}
   </div>`;
 }
 
@@ -782,7 +787,7 @@ function StepSeries(p) {
 function StepGroup(p) {
   const { step, level, log, progItem, fresh, logOne, onEdit, onReplace, next, goNext, today } = p;
   const pos = groupPosition(step);
-  const [showDone, setShowDone] = useState(false);
+  const [showDone, setShowDone] = useState(false), doneBox = useReveal(showDone);
   // Nom du bloc selon le niveau : « Superset », « Circuit », « Chaque minute » (« EMOM » en Expert).
   const head = blockName(step.block, level);
   const restTxt = typeof step.block.restSec === "number" && step.block.restSec > 0 ? `repos ${fmtSec(step.block.restSec)} après chaque tour` : "pas de repos prévu entre les tours";
@@ -805,18 +810,18 @@ function StepGroup(p) {
           ${isCur
             ? html`<${ExerciseHead} item=${it} level=${level} eyebrow="" letter=${letter} onReplace=${() => onReplace(it)} prog=${progItem(it.itemId)} today=${today}
                   onHowTo=${it.exerciseId ? () => p.onHowTo(it) : undefined} onWords=${p.onWords} video=${p.video(it)} coach=${p.coach} knee=${p.knee} />
-                <${SetEntry} key=${`${it.itemId}:${it.exerciseId}:${logged.length}`} item=${it} values=${nextValues(it, logged, before.length)} level=${level} compact
+                <${SetEntry} key=${`${it.itemId}:${it.exerciseId}:${logged.length}:${p.planMode}`} item=${it} values=${nextValues(it, logged, before.length, p.planMode)} level=${level} compact
                   title=${`Tour ${pos.round + 1} sur ${pos.rounds}`} setDo=${p.setDo} onLog=${(/** @type {any} */ v) => logOne(it, v)} />`
             : html`<div class="sa-gline">
                 <span class="sa-letter" aria-hidden="true">${letter}</span>
-                <span class="grow stack" style="--gap:2px"><span class="strong clamp1">${it.name}</span>
+                <span class="grow stack" style="--gap:2px"><span class="strong wrap-any">${it.name}</span>
                   <span class="small muted tnum">${(doneThisRound || done) && logged.length ? `Fait : ${level === "essentiel" ? setWords(logged[logged.length - 1]) : setText(logged[logged.length - 1])}` : doneThisRound || done ? "Fait" : prescText(it, progItem(it.itemId))}</span></span>
                 ${doneThisRound || done ? html`<span class="sa-okmark" aria-label="Fait"><${Icon} name="check" stroke=${3} /></span>` : html`<span class="xs muted">Ensuite</span>`}
               </div>`}
         </div>`;
       })}
     </div>
-    ${doneSets.length > 0 && html`<div class="mt16">
+    ${doneSets.length > 0 && html`<div class="mt16" ref=${doneBox}>
       <button type="button" class="sa-link" aria-expanded=${String(showDone)} onClick=${() => setShowDone(!showDone)}>
         <${Icon} name=${showDone ? "chevron-up" : "chevron-down"} size=${16} />${showDone ? "Masquer" : "Voir"} les séries notées (${doneSets.length})</button>
       ${showDone && html`<div class="sa-sets mt8">${doneSets.map(({ s, it }) => html`<${DoneRow} key=${`${s.itemId}:${s.set}`} s=${s} n=${s.set} level=${level}

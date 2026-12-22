@@ -10,7 +10,7 @@ import { localDictee } from "../../src/ai/fallback.js";
 import { validateActions } from "../../src/ai/actions.js";
 import { ctxOn, dated, dayGroups, joinReads, ratesOf, splitDays } from "../../src/views/student/dictation-days.js";
 import { doubtOf } from "../../src/views/student/dictation-doubt.js";
-import { dayChoice, dayTitle } from "../../src/views/student/dictation-day-ui.js";
+import { dayChoice, dayTitle, lateNote } from "../../src/views/student/dictation-day-ui.js";
 import { dicteeCtx } from "../../src/views/student/dictation-ctx.js";
 import { applyActionsReport } from "../../src/views/student/dictation-apply.js";
 import { didIt, editedRow, lateOdd, lateRows, lateSets, ofPast, pastTitle, pastWord, rowText, weighNear } from "../../src/views/student/past-words.js";
@@ -38,6 +38,10 @@ test("un jour passé se dit sans doute possible", () => {
   assert.equal(didIt("2026-12-17", JEUDI), "Je l'ai faite jeudi dernier");
   assert.equal(dayTitle(JEUDI, JEUDI), "Aujourd'hui, jeudi 24 décembre");
   assert.deepEqual([JEUDI, MERCREDI, MARDI].map(k => dayChoice(k, JEUDI, "nuit")), ["La nuit dernière", "La nuit d'avant", "De lundi à mardi"]);
+  // Entre minuit et 4 h (E5-10) : « hier » est jeudi pour l'app, et peut-être vendredi pour l'élève. La date en plus.
+  assert.deepEqual([JEUDI, MERCREDI, MARDI].map(k => dayChoice(k, JEUDI, "jour", true)), ["Aujourd'hui, jeu. 24 déc.", "Hier, mer. 23 déc.", "Mardi"]);
+  assert.deepEqual([JEUDI, MERCREDI].map(k => dayChoice(k, JEUDI, "nuit", true)), ["De mercredi à jeudi", "De mardi à mercredi"]);
+  assert.equal(lateNote(JEUDI), "Jusqu'à 4 h du matin, « aujourd'hui » reste jeudi.");
 });
 
 test("le repère d'une pesée corrigée n'est jamais la pesée elle-même", () => {

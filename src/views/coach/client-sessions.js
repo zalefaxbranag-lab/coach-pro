@@ -8,22 +8,24 @@ import { html, useMemo, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { cap, eur, plural } from "../../lib/format.js";
-import { fmtDayRel, fmtDuration, fmtLong, fmtShort, tsAt, diffDays } from "../../lib/dates.js";
+import { fmtDayRel, fmtDuration, fmtLong, fmtShort, diffDays } from "../../lib/dates.js";
 import {
-  activeMinutes, clientOf, coachSession, countsForAgenda, daysOf, effortWordLow, fixSession, forfaitUsage, programFor, programOn, removeSession, rulesOf,
-  sessionCharge, sessionList, sessionOfLog, shownName, todayOf, todayPlan, tzOf, laSeance, BACK_DAYS,
+  activeMinutes, clientOf, coachSession, countsForAgenda, daysOf, effortWordLow, fixSession, forfaitUsage, notedLines, notedPlan, programFor, removeSession,
+  sessionCharge, sessionList, sessionOfLog, shownName, todayOf, laSeance, BACK_DAYS, sessionInProgress, metLeft, theirSets,
 } from "../../engine/index.js";
+import { forfaitOf } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
-import { Badge, Button, Collapsible, Notice, Stepper } from "../../ui/components.js";
+import { Badge, Button, Collapsible, Notice } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
-import { deNom, groupBy } from "./queue-logic.js";
+import { deNom, groupBy, queNom } from "./queue-logic.js";
 import { TAP_GUARD_MS } from "./client-status.js";
 import { SessionMoney } from "./money-parts.js";
 import { keptText } from "./money-words.js";
 import { willRead } from "./away.js";
-import { SetRows, draftOf, oddRow, setsDone, setsSummary } from "./sets-rows.js";
+import { EffortField, SetRows, draftOf, oddRow, setsDone, setsSummary } from "./sets-rows.js";
+import { itemsOf, restOf } from "./log-edits.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -40,17 +42,8 @@ export function notedOn(w, clientId, day) {
   return (d && Array.isArray(d.sessions) ? d.sessions : []).filter(l => l && (l.status === "en_cours" || countsForAgenda(l)));
 }
 
-/**
- * La séance d'un jour, chiffrée comme elle était à faire ce jour-là, avec le programme d'alors (`programOn` : une séance
- * oubliée d'avant le cycle en cours garde ses exercices). @param {World} w @param {string} clientId @param {string} day
- * @param {number} now @param {string} [sessionId] une autre séance de ce programme
- */
-export function planOn(w, clientId, day, now, sessionId) {
-  const c = clientOf(w, clientId);
-  if (!c) return null;
-  const at = day === todayOf(c, now) ? now : tsAt(day, 12, 0, tzOf(c));
-  return todayPlan(c, programOn(w, clientId, day), daysOf(w, clientId), rulesOf(w, clientId), at, { sessionId, decisions: w.decisions, coachName: w.coach ? w.coach.firstName : undefined, solo: !w.coach });
-}
+/** La séance d'un jour, chiffrée comme elle était à faire ce jour-là, avant ce qui l'a arrêté (VC-04 : `notedPlan`, noted-plan.js). */
+export const planOn = notedPlan;
 
 /* ---------------- L'argent, d'après le moteur ---------------- */
 
@@ -68,10 +61,10 @@ export function refundLine(w, clientId, date, log, now, short = false) {
     const left = Math.round((ch.amount - ch.cashed) * 100) / 100;
     if (!ch.cashed) return `Son paiement de ${eur(ch.amount)} en attente est retiré.`;
     // Payée d'avance : cet argent redevient une séance d'avance (RC-10).
-    if (ch.payments.some(p => p.ahead)) return `Les ${eur(ch.cashed)} payés d'avance comptent de nouveau pour sa prochaine séance.${left > 0 && !short ? ` Les ${eur(left)} encore en attente ne sont plus demandés d'ici là.` : ""}`;
+    if (ch.payments.some(p => p.ahead)) return `Les ${eur(ch.cashed)} payés d'avance comptent de nouveau pour sa prochaine séance.${left > 0 && !short ? ` Les ${eur(left)} encore à payer seront demandés avec elle.` : ""}`;
     return short ? `Les ${eur(ch.cashed)} déjà encaissés ${a.billing.formula === "seance" ? "régleront sa prochaine séance" : "restent notés"}.` : keptText(a, ch.cashed, left, "dans « Activité et paiements »");
   }
-  const u = forfaitUsage(a.billing), v = forfaitUsage(b.billing);
+  const u = forfaitUsage(forfaitOf(a)), v = forfaitUsage(forfaitOf(b)); // forfait quitté, mais gardé : il la récupère (VC-09)
   if (!u || !v) return "";
   return v.used < u.used ? `Elle est rendue au forfait : ${plural(v.used, "séance décomptée", "séances décomptées")} sur ${v.total}.`
     : v.total > u.total ? `Elle était sur le forfait d'avant : celui en cours passe à ${plural(v.total, "séance")}.` : "";
@@ -81,15 +74,17 @@ export function refundLine(w, clientId, date, log, now, short = false) {
 
 /** Lignes d'une séance notée : les exercices de la séance, dans l'ordre ; les notés cochés, les autres prêts à l'être.
  * @param {World} w @param {string} clientId @param {string} date @param {SessionLog} log @param {number} now
+ * @param {readonly string[]} [real] exercices oubliés, remplacés ce jour-là, dont le coach dit que c'est celui du programme (VC-04)
+ * Commencée par l'élève dans son app (V5C-05) : seulement ce que le coach y a ajouté, et ce qu'il peut encore y ajouter.
  * @returns {{ items: RowItem[], rows: Record<string, RowDraft> }} */
-export function linesOf(w, clientId, date, log, now) {
-  // Ce qui était prévu, comme si la séance n'était pas encore notée : repère pour un chiffre étonnant, et valeurs d'un
-  // exercice oublié.
-  const bare = removeSession(w, { clientId, date, logId: log.id }, now);
-  const plan = planOn(bare, clientId, date, now, log.sessionId);
-  const planned = new Map((plan && plan.sessionId === log.sessionId ? plan.items : []).filter(it => it.sets.length > 0).map(it => [it.itemId, it]));
-  const session = sessionOfLog(w, clientId, log), sets = log.sets || [];
+export function linesOf(w, clientId, date, log, now, real = []) {
+  const theirs = theirSets(log), session = sessionOfLog(w, clientId, log), sets = (log.sets || []).filter(s => !theirs.includes(s));
   const names = new Map((session ? session.blocks || [] : []).flatMap(b => b.items || []).map(it => [it.id, it]));
+  // Ce qui était prévu, comme si la séance n'était pas encore notée : repère pour un chiffre étonnant, et valeurs d'un
+  // exercice oublié. Remplacé ce jour-là mais noté tel qu'il est écrit : ses chiffres à lui.
+  const bare = removeSession(w, { clientId, date, logId: log.id }, now), said = notedLines(bare, clientId, date, now, log.sessionId);
+  const asWritten = sets.filter(s => s.exerciseId && s.exerciseId === (names.get(s.itemId) || {}).exerciseId).map(s => s.itemId);
+  const planned = new Map(itemsOf(restOf(said.plan && said.plan.sessionId === log.sessionId ? said.lines : [], theirs.length ? log.was : null), [...real, ...asWritten]).map(it => [it.itemId, it]));
   /** @type {RowItem[]} */
   const items = [];
   /** @type {Record<string, RowDraft>} */
@@ -99,7 +94,8 @@ export function linesOf(w, clientId, date, log, now) {
     if (!mine.length && !p) continue;
     const exerciseId = (mine[0] && mine[0].exerciseId) || (p && p.exerciseId) || (line && line.exerciseId) || null;
     // Oublié ce jour-là : l'exercice qui l'attendait (remplacé pour une douleur, le remplaçant), celui dont on montre les chiffres.
-    items.push({ itemId: id, exerciseId, name: mine.length ? setName(mine[0], line) : (p && p.name) || (line && line.name) || "Exercice", ref: p ? /** @type {any} */ (p.sets[0]) : null });
+    items.push({ itemId: id, exerciseId, name: mine.length ? setName(mine[0], line) : (p && p.name) || (line && line.name) || "Exercice", ref: p ? /** @type {any} */ (p.sets[0]) : null,
+      ...(!mine.length && p && p.other ? { other: p.other, instead: p.instead } : {}), ...(theirs.some(s => s.itemId === id) ? { more: true } : {}) });
     rows[id] = { on: mine.length > 0, sets: mine.length ? mine.map(s => draftOf(s, true)) : (p ? p.sets : []).map(s => draftOf(s)) };
   }
   return { items, rows };
@@ -120,10 +116,11 @@ function renumber(list, log) {
 }
 
 /**
- * Une séance de l'élève, ouverte depuis sa fiche. `onWrite` : ouvrir le fil (absent : le bouton n'est pas montré).
- * @param {{ w: World, clientId: string, date: string, logId: string, now: number, onClose: () => void, onWrite?: () => void }} props
+ * Une séance de l'élève, ouverte depuis sa fiche. `onWrite` : ouvrir le fil (absent : le bouton n'est pas montré). `onLog` : la noter
+ * faite avec le coach, quand l'élève l'a commencée sans la terminer (V5C-05).
+ * @param {{ w: World, clientId: string, date: string, logId: string, now: number, onClose: () => void, onWrite?: () => void, onLog?: (date: string) => void }} props
  */
-export function SessionSheet({ w: live, clientId, date, logId, now, onClose, onWrite }) {
+export function SessionSheet({ w: live, clientId, date, logId, now, onClose, onWrite, onLog }) {
   // Une fois le geste fait, la feuille garde ce qu'elle montrait le temps d'absorber un second toucher.
   const [kept, setKept] = useState(/** @type {World|null} */ (null));
   const w = kept || live;
@@ -134,7 +131,7 @@ export function SessionSheet({ w: live, clientId, date, logId, now, onClose, onW
   /** @param {() => void} say */
   const finish = say => { setKept(live); setTimeout(() => { onClose(); say(); }, TAP_GUARD_MS); };
   const p = { w, client, date, log, now, onClose, finish, done };
-  return mine ? html`<${MineSheet} key=${logId} ...${p} />` : html`<${TheirsSheet} key=${logId} ...${p} onWrite=${onWrite} />`;
+  return mine ? html`<${MineSheet} key=${logId} ...${p} />` : html`<${TheirsSheet} key=${logId} ...${p} onWrite=${onWrite} onLog=${onLog} />`;
 }
 
 /** Jour, durée et effort d'une séance. @param {{ client: Client, date: string, log: SessionLog, now: number }} p */
@@ -150,12 +147,22 @@ function MineSheet({ w, client, date, log, now, onClose, finish, done }) {
   const toast = useToast(), confirm = useConfirm();
   // « Séance de Julie Mo. retirée. Son paiement de 55 € … » : deux élèves au même prénom, l'initiale du nom (RC-12).
   const first = shownName(w, client) || "ton élève", today = todayOf(client, now), a = { clientId: client.id, date, logId: log.id };
-  const start = useMemo(() => linesOf(w, client.id, date, log, now), [log.id]);
+  const [real, setReal] = useState(/** @type {string[]} */ ([]));
+  const start = useMemo(() => linesOf(w, client.id, date, log, now, real), [log.id, real]);
   const [rows, setRows] = useState(start.rows);
   const [open, setOpen] = useState(/** @type {string|null} */ (null));
-  const [rpe, setRpe] = useState(typeof log.rpe === "number" ? log.rpe : 7);
-  const sets = renumber(setsDone(start.items, rows), log), had = (log.sets || []).length > 0, none = had && !sets.length;
-  const args = { ...a, ...(sets.length ? { sets } : {}), ...(rpe !== log.rpe && (typeof log.rpe === "number" || rpe !== 7) ? { rpe } : {}) };
+  const was = typeof log.rpe === "number" ? log.rpe : null, [rpe, setRpe] = useState(/** @type {number|null} */ (was));
+  // Commencée par l'élève dans son app : ses séries à lui se lisent, elles ne se corrigent pas d'ici (V5C-05).
+  const theirs = theirSets(log), kept = theirs.map(s => ({ itemId: s.itemId, set: s.set, reps: s.reps, kg: s.kg, sec: s.sec, m: s.m }));
+  const sets = [...kept, ...renumber(setsDone(start.items, rows), log)], had = (log.sets || []).length > 0, none = had && !sets.length;
+  const args = { ...a, ...(sets.length ? { sets } : {}), ...(rpe !== was ? { rpe } : {}) };
+  /** Un exercice oublié, remplacé ce jour-là : le coach dit lequel des deux a été fait. @param {string} id */
+  const swap = id => {
+    if (done) return;
+    const next = real.includes(id) ? real.filter(x => x !== id) : [...real, id];
+    setReal(next);
+    setRows(x => ({ ...x, [id]: { ...linesOf(w, client.id, date, log, now, next).rows[id], on: true } }));
+  };
   const changed = !done && !none && fixSession(w, args, now) !== w;
   const name = laSeance(log.name || "Séance");
   /** Croix, fond, retour : une correction pas enregistrée ne se perd pas d'un geste de travers (RC-05, comme la feuille où elle se note). */
@@ -185,7 +192,7 @@ function MineSheet({ w, client, date, log, now, onClose, finish, done }) {
     const after = removeSession(w, a, now).messages, told = after.length > 0 && after[after.length - 1].at === now && after[after.length - 1].clientId === client.id;
     const ok = await confirm({
       title: `Retirer ${name} ${date === today ? "d'aujourd'hui" : `du ${fmtLong(date)}`} ?`,
-      text: [`Elle disparaît du journal ${deNom(first)}, de ses records et de ses prochaines charges.`, money, told ? willRead(w, client, `${cap(first)} le lira dans votre fil.`, first) : ""].filter(Boolean).join(" "),
+      text: [theirs.length ? `Ce que tu y as ajouté s'en va. Ce ${queNom(first)} avait noté dans son app revient, pas terminé.` : `Elle disparaît du journal ${deNom(first)}, de ses records et de ses prochaines charges.`, money, told ? willRead(w, client, `${cap(first)} le lira dans votre fil.`, first) : ""].filter(Boolean).join(" "),
       confirmLabel: "Retirer la séance", cancelLabel: "La garder", danger: true,
     });
     if (!ok) return;
@@ -201,17 +208,15 @@ function MineSheet({ w, client, date, log, now, onClose, finish, done }) {
         <${Button} kind="primary" icon="check" disabled=${done || !changed} onClick=${save}>Enregistrer<//>`}>
     <div class="stack ca-scope ca-log" style="--gap:14px">
       <div class="stack" style="--gap:4px"><${Facts} client=${client} date=${date} log=${log} now=${now} />
-        <p class="small" style="margin:0">Notée par toi. Corrige un chiffre, ou retire la séance si elle est notée pour la mauvaise personne ou le mauvais jour.</p></div>
-      ${start.items.length ? html`<${SetRows} items=${start.items} rows=${rows} disabled=${done} open=${open} onOpen=${setOpen}
+        <p class="small" style="margin:0">Notée par toi. Corrige un chiffre, ou retire la séance si elle est notée pour la mauvaise personne ou le mauvais jour.${theirs.length ? ` Ce ${queNom(first)} avait noté dans son app reste tel quel.` : ""}</p></div>
+      ${theirs.length > 0 && html`<${LeftDone} w=${w} clientId=${client.id} log=${log} first=${first} sets=${theirs} />`}
+      ${start.items.length ? html`<${SetRows} items=${start.items} rows=${rows} disabled=${done} open=${open} onOpen=${setOpen} onSwap=${swap}
           onRow=${(/** @type {string} */ id, /** @type {RowDraft} */ r) => setRows(x => ({ ...x, [id]: r }))} />`
-        : html`<${Notice} icon="dumbbell">Aucune série notée pour cette séance.<//>`}
+        : !theirs.length && html`<${Notice} icon="dumbbell">Aucune série notée pour cette séance.<//>`}
       ${none && html`<${Notice} tone="warn" icon="info">Plus aucun exercice coché : si la séance n'a pas eu lieu, retire-la.<//>`}
-      <div class="ca-log-effort">
-        <span class="stack" style="--gap:1px"><span class="small strong">Effort ressenti</span><span class="xs muted">${rpe}/10 : ${effortWordLow(rpe)}</span></span>
-        <${Stepper} value=${rpe} min=${1} max=${10} step=${1} decimals=${0} label="Effort ressenti sur 10" onChange=${(/** @type {number} */ v) => setRpe(Math.round(v))} />
-      </div>
+      <${EffortField} value=${rpe} onChange=${setRpe} disabled=${done} />
       ${log.note && html`<blockquote class="ca-quote"><p class="pre wrap-any">${log.note}</p></blockquote>`}
-      <${SessionMoney} client=${client} date=${date} log=${log} done=${done} finish=${finish} />
+      <${SessionMoney} client=${client} date=${date} log=${log} now=${now} done=${done} finish=${finish} />
     </div>
   <//>`;
 }
@@ -225,30 +230,45 @@ export function setName(s, line) {
   return (ex && line && line.exerciseId !== ex.id ? ex.name : "") || (line && line.name) || (ex && ex.name) || "Exercice";
 }
 
-/** Séance faite par l'élève dans son app : elle se lit. @param {SheetProps & { onWrite?: () => void }} props */
-function TheirsSheet({ w, client, date, log, now, onClose, finish, done, onWrite }) {
-  const first = client.firstName || "ton élève";
-  const session = useMemo(() => sessionOfLog(w, client.id, log), [log.id]);
+/**
+ * Des séries à lire, une ligne par exercice fait : remplacé en route, celles d'avant et d'après ne se mêlent pas.
+ * @param {{ w: World, clientId: string, log: SessionLog, sets?: import("../../lib/types.js").SetLog[] }} p `sets` : une partie seulement
+ */
+export function SetsRead({ w, clientId, log, sets = log.sets || [] }) {
+  const session = useMemo(() => sessionOfLog(w, clientId, log), [log.id]);
   const names = new Map((session ? session.blocks || [] : []).flatMap(b => b.items || []).map(it => [it.id, it]));
-  const sets = log.sets || [], live = log.status === "en_cours";
-  // Une ligne par exercice fait : remplacé en route, ses séries d'avant et d'après ne se mêlent pas.
-  const keyOf = (/** @type {import("../../lib/types.js").SetLog} */ s) => `${s.itemId}|${s.exerciseId || ""}`, lines = groupBy(sets, keyOf);
+  const keyOf = (/** @type {import("../../lib/types.js").SetLog} */ s) => `${s.itemId}|${s.exerciseId || ""}`;
+  return html`<ul class="ca-log-list">
+    ${groupBy(sets, keyOf).map(l => html`<li key=${l.key} class="ca-log-item"><div class="ca-log-row">
+      <span class="grow stack" style="--gap:1px;min-width:0"><span class="small strong wrap-any">${setName(l.items[0], names.get(l.items[0].itemId))}</span>
+        <span class="xs sub tnum">${setsSummary(l.items.map(s => draftOf(s)))}</span></span>
+      ${l.items.some(s => s.pr) && html`<${Badge} tone="ok" icon="trophy">Record<//>`}
+    </div></li>`)}
+  </ul>`;
+}
+/** Ce que l'élève a noté dans son app d'une séance faite avec le coach, à lire (V5C-05). @param {{ w: World, clientId: string, log: SessionLog, first: string, sets?: import("../../lib/types.js").SetLog[] }} p */
+export const LeftDone = ({ w, clientId, log, first, sets }) => html`<section class="stack ca-left" style="--gap:6px" aria-label=${`Déjà noté par ${first}`}>
+  <span class="small strong wrap-any">Déjà noté par ${first}</span>
+  <${SetsRead} w=${w} clientId=${clientId} log=${log} sets=${sets} />
+</section>`;
+
+/** Séance faite par l'élève dans son app : elle se lit. @param {SheetProps & { onWrite?: () => void, onLog?: (date: string) => void }} props */
+function TheirsSheet({ w, client, date, log, now, onClose, finish, done, onWrite, onLog }) {
+  const first = client.firstName || "ton élève";
+  const going = sessionInProgress(w, client.id, now), live = !!going && going.log.id === log.id, left = log.status === "en_cours" && !live;
+  // Commencée et pas terminée : si elle a été finie avec le coach, c'est ici aussi que ça se note.
+  const join = !!onLog && metLeft(w, client, date, log);
   const canFix = diffDays(date, todayOf(client, now)) <= BACK_DAYS; // l'élève peut encore corriger ce jour-là (hier.js)
   return html`<${Sheet} open=${true} onClose=${onClose} title=${log.name || "Séance"}
       footer=${html`<${Button} kind="secondary" onClick=${onClose}>Fermer<//>${onWrite && html`<${Button} kind="primary" icon="message-circle" onClick=${() => { onClose(); onWrite(); }}>Écrire à ${first}<//>`}`}>
     <div class="stack ca-scope ca-log" style="--gap:14px">
       <div class="stack" style="--gap:4px"><${Facts} client=${client} date=${date} log=${log} now=${now} />
-        <p class="small" style="margin:0">${live ? `${cap(first)} est en séance en ce moment.` : `Notée par ${first} dans son app : c'est son journal, cette séance ne se corrige pas d'ici. Un chiffre te paraît faux ? ${canFix ? `Écris-lui : ${first} peut le corriger dans son app.` : "Parlez-en dans votre fil."}`}</p></div>
-      ${lines.length ? html`<ul class="ca-log-list">
-        ${lines.map(l => html`<li key=${l.key} class="ca-log-item"><div class="ca-log-row">
-          <span class="grow stack" style="--gap:1px;min-width:0"><span class="small strong clamp2">${setName(l.items[0], names.get(l.items[0].itemId))}</span>
-            <span class="xs sub tnum">${setsSummary(l.items.map(s => draftOf(s)))}</span></span>
-          ${l.items.some(s => s.pr) && html`<${Badge} tone="ok" icon="trophy">Record<//>`}
-        </div></li>`)}
-      </ul>` : html`<${Notice} icon="dumbbell">Aucune série notée pour cette séance.<//>`}
+        <p class="small" style="margin:0">${live ? `${cap(first)} est en séance en ce moment.` : left ? `Quittée avant la fin, jamais terminée. ${first} peut encore garder ce qui est fait, ou la compléter, dans son app.` : `Notée par ${first} dans son app : c'est son journal, cette séance ne se corrige pas d'ici. Un chiffre te paraît faux ? ${canFix ? `Écris-lui : ${first} peut le corriger dans son app.` : "Parlez-en dans votre fil."}`}</p></div>
+      ${join && html`<${Notice} icon="users" action=${html`<${Button} kind="secondary" size="s" icon="check" disabled=${done} onClick=${() => { haptic("tap"); /** @type {(d: string) => void} */ (onLog)(date); }}>La noter faite avec moi<//>`}>${live ? "Vous la faites ensemble ?" : "Vous l'avez finie ensemble ?"} Ce qui est déjà noté reste, tu ajoutes la suite.<//>`}
+      ${(log.sets || []).length ? html`<${SetsRead} w=${w} clientId=${client.id} log=${log} />` : html`<${Notice} icon="dumbbell">Aucune série notée pour cette séance.<//>`}
       ${typeof log.rpe === "number" && html`<p class="small" style="margin:0">Effort ressenti : ${log.rpe}/10, ${effortWordLow(log.rpe)}.</p>`}
       ${log.note && html`<blockquote class="ca-quote"><p class="pre wrap-any">${log.note}</p></blockquote>`}
-      <${SessionMoney} client=${client} date=${date} log=${log} done=${done} finish=${finish} />
+      <${SessionMoney} client=${client} date=${date} log=${log} now=${now} done=${done} finish=${finish} />
     </div>
   <//>`;
 }
@@ -264,16 +284,18 @@ const PAGE = 10;
 export function PastSessions({ w, client, now, onOpen }) {
   const [show, setShow] = useState(PAGE);
   const days = daysOf(w, client.id), program = programFor(w, client.id), today = todayOf(client, now);
-  const list = useMemo(() => sessionList(days, 500, program).filter(s => s.log.status !== "en_cours"), [days, program]);
+  // Quittée sans être terminée (ELV-09) : elle est là, et dite pour ce qu'elle est ; seule celle d'en ce moment attend.
+  const going = sessionInProgress(w, client.id, now), liveId = going ? going.log.id : "";
+  const list = useMemo(() => sessionList(days, 500, program).filter(s => s.log.id !== liveId), [days, program, liveId]);
   if (!list.length) return null;
   return html`<${Collapsible} title="Séances passées" count=${list.length}>
     <ul class="list plain ca-past">
       ${list.slice(0, show).map(s => {
-        const mine = s.log.by === "coach", what = [s.sets ? plural(s.sets, "série") : "", typeof s.log.rpe === "number" ? `effort ${s.log.rpe}/10` : "", mine ? "avec toi" : ""].filter(Boolean).join(" · ");
+        const mine = s.log.by === "coach", what = [s.log.status === "en_cours" ? "pas finie" : s.log.status === "abandonnee" ? "arrêtée en route" : "", s.sets ? plural(s.sets, "série") : "", typeof s.log.rpe === "number" ? `effort ${s.log.rpe}/10` : "", mine ? "avec toi" : ""].filter(Boolean).join(" · ");
         return html`<li key=${s.log.id}><button type="button" class="row" onClick=${() => { haptic("tap"); onOpen(s.date, s.log.id); }}
             aria-label=${`${s.name || "Séance"}, ${dayWords(s.date, today)}${mine ? ", avec toi" : ""} : ouvrir`}>
           <span class=${`tile${mine ? "" : " neutral"}`} aria-hidden="true"><${Icon} name=${mine ? "users" : "dumbbell"} /></span>
-          <span class="grow stack" style="--gap:2px"><span class="title clamp1">${s.name || "Séance"}</span><span class="subline">${cap(fmtShort(s.date))}${what ? ` · ${what}` : ""}</span></span>
+          <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${s.name || "Séance"}</span><span class="subline">${cap(fmtShort(s.date))}${what ? ` · ${what}` : ""}</span></span>
           <${Icon} name="chevron-right" class="chev" />
         </button></li>`;
       })}

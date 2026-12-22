@@ -19,11 +19,11 @@
 .cc-who:hover .strong { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-2); }
 .cc-todo-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .cc-amount { font-family: var(--font-display); font-weight: 730; font-size: 18px; letter-spacing: -.015em; flex: none; padding-top: 1px; }
-.cc-todo-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cc-todo-actions { display: grid; grid-template-columns: repeat(2, minmax(max-content, 1fr)); gap: 8px; } /* moitié-moitié, sauf si un libellé demande plus (320 px) */
 .cc-todo-actions.one { grid-template-columns: minmax(0, 1fr); }
 /* Libellés longs (« Renouveler le forfait ») : côte à côte s'il y a la place, l'un sous l'autre sur téléphone. */
 .cc-todo-actions.fit { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
-.cc-todo-actions .btn { min-width: 0; padding: 0 12px; }
+.cc-todo-actions .btn { min-width: 0; padding: 0 clamp(7px, 2.6vw, 12px); gap: clamp(5px, 1.6vw, 8px); }
 .cc-remind-who { padding: 12px 14px; border-radius: 16px; background: var(--surface-2); align-items: center; }
 
 /* Revenus et seuils */
@@ -72,6 +72,10 @@
 .cc-table tbody tr:hover { background: var(--surface-2); }
 .cc-table tbody tr:last-child td { border-bottom: 0; }
 .cc-table tr.late td:first-child { box-shadow: inset 3px 0 0 var(--danger); }
+/* Une case ne déborde jamais sur sa voisine, et ne coupe rien : « 100 € à payer dim. 28 févr. · puis dim. 28 mars », « 2 séances à noter »
+   passent à la ligne (V5C-02, V5C-05). */
+.cc-table td .clamp1 { white-space: normal; overflow-wrap: break-word; }
+.cc-table .badge { height: auto; min-height: 24px; padding-block: 3px; border-radius: 13px; white-space: normal; line-height: 1.25; }
 .cc-cell-who { position: relative; display: flex; align-items: center; gap: 10px; min-height: 40px; max-width: 100%; min-width: 0; border: 0; background: none; padding: 0; margin: 0; color: var(--text); font: inherit; font-weight: 620; text-align: left; cursor: pointer; border-radius: 10px; }
 .cc-cell-who::after { content: ""; position: absolute; inset: -4px 0; } /* 40 → 48 px de zone de tap, dans le retrait de la cellule (9 px) */
 .cc-ses { display: inline-flex; align-items: center; gap: 4px; color: var(--text); }
@@ -301,3 +305,47 @@
 .cc-care { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 10px 12px; border: 0; border-radius: 14px; background: var(--danger-bg); color: var(--danger); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
 .cc-care svg { flex: none; }
 .cc-care .grow { min-width: 0; }
+
+/* ---------- Inviter toute sa liste : coller, vérifier, envoyer une par une ---------- */
+.cc-many-door { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 12px 14px; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.cc-many-door .chev { flex: none; width: 18px; height: 18px; color: var(--text-3); }
+@media (hover: hover) { .cc-many-door:hover { border-color: var(--accent); } }
+.cc-list { margin: 0; padding: 0; list-style: none; }
+.cc-list > li + li { border-top: 1px solid var(--line); }
+.cc-many-grid { display: grid; gap: 16px; }
+.cc-many-text .textarea { font-size: 16px; line-height: 1.5; max-height: 148px; } /* la place va à ce que l'app a compris */
+.cc-many-read { scroll-margin-top: calc(var(--safe-t) + 68px); }
+.cc-many-hint { margin: 0; }
+.cc-many-acts { gap: 8px; flex-wrap: wrap; }
+.cc-many-head { gap: 4px 12px; flex-wrap: wrap; padding: 0 4px; }
+.cc-many-head p { margin: 0; }
+.cc-many-doubt, .cc-many-issue { color: var(--warn); font-weight: 620; }
+.cc-many-row { display: flex; align-items: center; gap: 4px; padding: 4px 10px 4px 8px; }
+.cc-many-row > .check { flex: none; }
+.cc-many-row.off .cc-many-who .strong { color: var(--text-2); font-weight: 560; }
+.cc-many-who { display: flex; align-items: center; gap: 10px; flex: 1 1 auto; min-width: 0; min-height: 48px; padding: 6px 4px; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.cc-many-who .chev { flex: none; width: 17px; height: 17px; color: var(--text-3); }
+.cc-many-none .empty { padding-block: 12px; }
+.cc-many-none.still { display: none; } /* rien de collé : sur téléphone, la place va à la zone de texte */
+.cc-many-note { margin: 8px 0 0; text-align: center; }
+.cc-many-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.cc-first-acts { gap: 8px; flex-wrap: wrap; justify-content: center; }
+.cc-send-count { display: flex; flex-direction: column; gap: 8px; margin: 4px 4px 14px; }
+.cc-send-count p { margin: 0; }
+.cc-send-grid { display: grid; gap: 20px; }
+.cc-send-card { display: flex; flex-direction: column; gap: 18px; animation: cc-next 220ms var(--ease); }
+.cc-send-card h2, .cc-send-card p { margin: 0; }
+.cc-send-card.done { opacity: .72; }
+.cc-send-hint { text-align: center; }
+.cc-send-more { display: flex; flex-wrap: wrap; justify-content: space-evenly; gap: 0 4px; margin: -6px -8px -8px; }
+.cc-send-h { margin: 0 4px; font-size: 15px; }
+.cc-send-preview { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); white-space: pre-line; }
+.cc-send-sent { cursor: default; }
+.cc-send-ok { flex: none; width: 18px; height: 18px; color: var(--ok); }
+@keyframes cc-next { from { opacity: 0; transform: translateX(14px); } }
+@media (prefers-reduced-motion: reduce) { .cc-send-card { animation: none; } }
+@container ccinv (min-width: 860px) {
+  .cc-many-grid, .cc-send-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+  .cc-many .cc-inv-cta { max-width: none; }
+  .cc-many-none.still { display: block; }
+}

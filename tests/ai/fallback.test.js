@@ -102,10 +102,11 @@ test("dictée : un morceau sans exercice ne complète une série que s'il n'y a 
     assert.deepEqual(r.actions, [SQUAT], t);
     assert.match(r.reply, partial, t);
   }
-  // Un exercice dit seul, suivi d'autre chose : pas de série, et on le dit.
+  // Un exercice dit seul, suivi d'autre chose : pas de série, et on demande combien.
   const alone = localDictee("Squat, mal dormi", CTX);
   assert.deepEqual(alone.actions, [{ type: "forme", sleep: 1 }]);
-  assert.match(alone.reply, partial);
+  assert.match(alone.reply, / ; il me manque un détail\./);
+  assert.deepEqual(alone.rejected.map(x => x.why), ["Squat barre : aucune répétition, durée ou distance"]);
   assert.deepEqual(acts("Squat, 9000 pas"), [{ type: "habitude", id: "8 000 pas", done: true }]);
   assert.deepEqual(acts("3 séries de 8, à 80 kilos"), [], "des chiffres sans aucun exercice : rien d'inventé");
 });
@@ -114,11 +115,11 @@ test("dictée : une charge sans répétitions n'est jamais proposée ; on dit ce
   const r = localDictee("squat 80 kilos", CTX);
   assert.deepEqual(r.actions, []);
   assert.deepEqual(r.rejected.map(x => x.why), ["Squat barre : aucune répétition, durée ou distance"]);
-  assert.equal(r.reply, "Il manque les répétitions ou la durée. Redis-le en entier, par exemple : « squat barre 3 séries de 8 à 80 kg ».");
-  assert.match(localDictee("gainage 3 séries", CTX).reply, /« gainage planche 3 fois 30 secondes »/);
+  assert.equal(r.reply, "Compris, mais il me manque un détail.", "l'écran demande combien, au lieu de tout faire redire");
+  assert.deepEqual(localDictee("gainage 3 séries", CTX).rejected.map(x => x.why), ["Gainage planche : aucune répétition, durée ou distance"]);
   const mixed = localDictee("squat 80 kilos, bien dormi", CTX);
   assert.deepEqual(mixed.actions, [{ type: "forme", sleep: 3 }]);
-  assert.match(mixed.reply, /^J'ai reconnu 1 saisie ; une partie n'a pas été comprise\./);
+  assert.match(mixed.reply, /^J'ai reconnu 1 saisie ; il me manque un détail\./);
   assert.equal(mixed.rejected.length, 1);
   for (const t of ["squat 80 kilos, 3 séries de 8", "squat 80 kilos", "Squat, 80 kilos", "squat 4 séries à 60 kg, pompes 3x12"]) {
     for (const a of localDictee(t, CTX).actions) if (a.type === "serie") assert.ok("reps" in a || "sec" in a || "m" in a, `${t} : ${JSON.stringify(a)}`);
@@ -128,11 +129,14 @@ test("dictée : une charge sans répétitions n'est jamais proposée ; on dit ce
 test("dictée : prudence (rien d'inventé, négations, douleur sans note → message au coach)", () => {
   assert.deepEqual(acts("mal au genou"), [{ type: "note_coach", text: "Mal au genou." }], "sans note sur 10 : pas de douleur enregistrée");
   assert.deepEqual(acts("mal à la tête"), [{ type: "note_coach", text: "Mal à la tête." }]);
-  for (const t of ["aucune douleur au genou", "pas mal dormi", "rien", "j'ai eu du mal à finir", "pas d'alcool", "squat 4 séries", ""]) {
+  // « Pas d'alcool » est une de ses habitudes : elle est tenue. Un verre bu ne la coche pas, et ne la raye pas non plus.
+  assert.deepEqual(acts("pas d'alcool"), [{ type: "habitude", id: "Pas d'alcool", done: true }]);
+  for (const t of ["pas mal dormi", "rien", "j'ai eu du mal à finir", "bu un peu d'alcool", "squat 4 séries", ""]) {
     assert.deepEqual(acts(t), [], t);
   }
   assert.deepEqual(acts("mal au genou 6/10", { ...CTX, zones: ["epaule"] }), [{ type: "note_coach", text: "Mal au genou 6/10." }], "zone hors contexte");
-  assert.equal(localDictee("rien", CTX).reply, "Je n'ai rien reconnu. Tu peux le saisir à la main.");
+  assert.equal(localDictee("blabla", CTX).reply, "Je n'ai pas compris.");
+  assert.equal(localDictee("rien", CTX).reply, "Compris. Ça ne se note pas ici : voici quoi faire.");
   assert.match(localDictee("squat 4x8 à 60 et le reste je sais plus", CTX).reply, /une partie n'a pas été comprise/);
 });
 
@@ -183,7 +187,7 @@ test("résumé automatique : 3 phrases, chiffres seulement", () => {
   const r = autoSummary(m, { energy: 4, sleep: 3, stress: 2, hunger: 3, win: "J'ai couru 5 km sans m'arrêter ! Trop fière.", hard: "Le travail" }, "Julie");
   assert.equal(r.label, "résumé automatique");
   assert.equal(sentences(r.text).length, 3, r.text);
-  assert.match(r.text, /^Julie a fait 2 séances sur 3 prévues, avec 1 séance manquée\./);
+  assert.match(r.text, /^Julie a fait 2 séances sur 3 prévues, avec 1 séance pas faite\./);
   assert.match(r.text, /Volume soulevé 12,5\u00a0t \(\+13\u00a0% sur une semaine\), un record \(squat barre à 100\u00a0kg × 5\) et poids moyen 72,4\u00a0kg \(−0,5\u00a0kg\)\./);
   assert.match(r.text, /Forme du jour correcte en moyenne ; une douleur au genou \(4\/10\) ; énergie 4\/5, sommeil 3\/5, stress 2\/5, faim 3\/5 ; victoire : « J'ai couru 5 km sans m'arrêter » ; difficulté : « Le travail »\.$/);
   assert.ok(checkVocabulary(r.text).ok);
@@ -345,7 +349,7 @@ test("K16 remplacer : alternatives prévues par le coach dans le plan, sinon exe
   assert.equal(withPlan.toCoach, false);
   const lib = localAnswer("Je peux remplacer le squat ?", QCTX);
   assert.match(lib.reply, /^Oui\. Exercices proches de « Squat barre » : presse à cuisses, squat goblet ou hip thrust\./);
-  assert.match(localAnswer("Je peux remplacer le squat ?", { ...QCTX, equipment: ["halteres"] }).reply, /« Squat barre » : squat goblet, /, "faisable avec le matériel d'abord");
+  assert.match(localAnswer("Je peux remplacer le squat ?", { ...QCTX, equipment: ["halteres"] }).reply, /« Squat barre » : squat goblet\. /, "seulement ce qui se fait avec le matériel noté");
   assert.match(localAnswer("Je peux remplacer le squat ?", { ...QCTX, equipment: [] }).reply, /« Squat barre » : squat poids du corps\./);
   assert.match(localAnswer("Je peux remplacer le rameur par du vélo ?", QCTX).reply, /^Oui : « Vélo » fait partie des remplacements proposés pour « Rameur »\./);
   const far = localAnswer("Je peux remplacer le squat par des pompes ?", QCTX);
@@ -441,8 +445,11 @@ test("dictée : la course, dite de toutes les façons ; distance et durée ensem
   assert.deepEqual(localDictee("j'ai couru 5 km", ctx).actions, [{ ...run({ m: 5000 }), itemId: "it-run" }]);
   assert.deepEqual(acts("j'ai couru 5 km et fait 3 séries de 12 pompes").map(a => a.exerciseId), ["course", "pompes"]);
   // Ce qui manque, dit pour un effort continu.
-  assert.equal(localDictee("j'ai fait un tour de vélo", {}).reply, "Il manque la durée ou la distance. Redis-le en entier, par exemple : « vélo 30 minutes ».");
-  assert.equal(localDictee("course 80 kilos", {}).reply, "Il manque la durée ou la distance. Redis-le en entier, par exemple : « course à pied 30 minutes ».");
+  for (const [t, name] of [["j'ai fait un tour de vélo", "Vélo"], ["course 80 kilos", "Course à pied"], ["je suis allée courir", "Course à pied"], ["vélo", "Vélo"]]) {
+    const r = localDictee(t, {});
+    assert.equal(r.reply, "Compris, mais il me manque un détail.", t);
+    assert.deepEqual((r.rejected || []).map(x => x.why), [`${name} : aucune répétition, durée ou distance`], t);
+  }
 });
 
 test("dictée : « Sortie vélo de 2h30 » est compris ; ce qui n'est pas compris est toujours montré, tel que dit", () => {
@@ -469,7 +476,7 @@ test("dictée : « Sortie vélo de 2h30 » est compris ; ce qui n'est pas compri
   assert.deepEqual(lost("sortie squat 3x8 à 60"), ["sortie"], "« sortie » ne va qu'avec un effort continu");
   assert.deepEqual(lost("squat 3x8 à 80, RPE 4"), ["RPE 4"], "hors de l'échelle des répétitions en réserve");
   assert.deepEqual(lost("squat 3x8 à 80 kg, à 18 h"), ["à 18 h"], "une heure de la journée, pas une durée");
-  assert.deepEqual(lost("Squat, mal dormi"), ["Squat"]);
+  assert.deepEqual(lost("Squat, mal dormi"), [], "un exercice dit seul : l'écran demande combien");
   assert.deepEqual(lost("j'ai fait une sortie"), ["j'ai fait une sortie"]);
   assert.deepEqual(lost("squat 3x8 à 60, voilà, merci"), [], "mots de remplissage");
   const corpus = [
@@ -518,7 +525,8 @@ test("dictée : « mal au genou droit en descendant les escaliers 6/10 » est un
   // Ce qui suit sans être une circonstance garde sa place : la série est notée.
   assert.deepEqual(acts("mal au genou 6/10 au squat 3x8 à 60").map(a => a.exerciseId ?? a.type), ["forme", "squat"]);
   assert.deepEqual(acts("mal au genou 6/10 et mal au dos 4/10").map(a => a.type === "forme" && a.pain ? a.pain.zone : a.type), ["genou", "bas_dos"]);
-  assert.deepEqual(acts("aucune douleur au genou"), [], "négation");
+  // Dit parti : la note 0 de cette zone, jamais une douleur.
+  assert.deepEqual(acts("aucune douleur au genou"), [{ type: "forme", pain: { zone: "genou", score: 0, note: "aucune douleur au genou" } }], "négation");
 });
 
 test("dictée : nom français et ancien nom anglais reconnus, noms longs dits en entier", () => {
@@ -547,8 +555,8 @@ test("dictée : nom français et ancien nom anglais reconnus, noms longs dits en
 
 test("réponse automatique : malaise à l'effort → consigne fixe d'arrêt, `alert` proposé ; jamais pour « ça tourne bien » ni une gêne", () => {
   const STOP = "Arrête l'effort maintenant. Assieds-toi, ou allonge-toi les jambes un peu surélevées, et bois quelques gorgées d'eau. Si ça ne passe pas en quelques minutes, ou s'il y a une douleur dans la poitrine, le cœur qui s'emballe ou du mal à respirer, appelle le 15.";
-  assert.deepEqual(localAnswer("J'ai la tête qui tourne", QCTX), { reply: `${STOP} Quand ça va mieux, préviens Léa.`, toCoach: true, label: "réponse automatique", known: true, alert: "malaise" });
-  assert.deepEqual(localAnswer("J'ai la tête qui tourne", { ...QCTX, coachFirstName: "" }), { reply: STOP, toCoach: false, label: "réponse automatique", known: true, alert: "malaise" });
+  assert.deepEqual(localAnswer("J'ai la tête qui tourne", QCTX), { reply: `${STOP} Quand ça va mieux, préviens Léa.`, toCoach: true, label: "réponse automatique", known: true, care: true, alert: "malaise" });
+  assert.deepEqual(localAnswer("J'ai la tête qui tourne", { ...QCTX, coachFirstName: "" }), { reply: STOP, toCoach: false, label: "réponse automatique", known: true, care: true, alert: "malaise" });
   for (const q of ["la tête me tourne", "j'ai des vertiges", "vertige après le squat", "je suis étourdie", "un étourdissement après les burpees",
     "j'ai la nausée", "des nausées pendant le cardio", "j'ai envie de vomir", "j'ai vomi après la séance", "je me sens pas bien",
     "je ne me sens pas bien après la séance", "Je me sens mal pendant la séance", "je me suis sentie mal après le footing", "j'me sens pas très bien",

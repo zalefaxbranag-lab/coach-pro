@@ -410,7 +410,14 @@ test("assigner (K7) : commencer à la fin du programme actuel (l'élève garde l
   const m = assignFrom(n, t, [a.id], "inutile", now + 60_000, []);
   assert.notEqual(/** @type {any} */ (E.programFor(m, a.id)).id, before.id);
   assert.equal(/** @type {any} */ (E.clientOf(m, a.id)).nextProgram, undefined);
-  assert.ok(!m.programs.some(p => p.id === ca.nextProgram.programId), "la copie qui attendait est retirée");
+  assert.equal(/** @type {any} */ (E.programProgress(m, a.id, now + 60_000)).next ?? null, null, "plus aucun cycle prévu");
+  // Sa copie reste de côté avec le programme d'avant, tant que le coach peut y revenir (VC-07) : elle reviendrait avec lui.
+  assert.equal(/** @type {any} */ (E.clientOf(m, a.id)).pastPrograms.slice(-1)[0].next.programId, ca.nextProgram.programId);
+  assert.equal(E.programsBefore(m, a.id, now + 60_000)[0].next?.startsOn, ca.nextProgram.startsOn);
+  // Un programme jamais commencé n'a rien à retrouver : la copie qui attendait est retirée.
+  const fresh = assignFrom(assignFrom(w, t, [a.id], "inutile", now, []), t, [a.id], "inutile", now + 30_000, [a.id]), over = assignFrom(fresh, t, [a.id], "inutile", now + 60_000, []);
+  const gone = /** @type {any} */ (E.clientOf(fresh, a.id)).nextProgram;
+  assert.ok(gone && !over.programs.some(p => p.id === gone.programId), "la copie qui attendait est retirée");
   // Plusieurs élèves : chacun selon son cas.
   const mix = assignFrom(w, t, [a.id, b.id], "inutile", now, [a.id]);
   assert.ok(/** @type {any} */ (E.clientOf(mix, a.id)).nextProgram);
@@ -673,8 +680,8 @@ test("qui suit un modèle (K7) : « suivi » (programme en cours) ou « à venir
   w = E.assignProgram(w, { templateId: "prg-karim", clientIds: ["hugo"] }, now);
   f = followersOf(w, "prg-karim");
   assert.deepEqual([ids(f.following), f.upcoming.length], [["hugo"], 2]);
-  assert.equal(followText(f), "Suivi par 1 élève · 2\u00a0à\u00a0venir");
-  assert.equal(nb(followText(f, "client")), "Suivi par 1 client · 2 à venir");
+  assert.equal(followText(f), "Utilisé par 1 élève · 2\u00a0à\u00a0venir");
+  assert.equal(nb(followText(f, "client")), "Utilisé par 1 client · 2 à venir");
   assert.equal(removeCopiesText(f), "1 élève le suit, 2 vont le commencer : leurs copies restent, rien ne change de leur côté.");
   assert.equal(removeRowSub(f), "Les 3 élèves qui le suivent ou vont le commencer gardent leur copie.");
   // En cours et en attente du même modèle : compté une seule fois, en suivi.
@@ -682,7 +689,7 @@ test("qui suit un modèle (K7) : « suivi » (programme en cours) ou « à venir
   assert.ok(/** @type {any} */ (E.clientOf(w, "hugo")).nextProgram, "Hugo a aussi son cycle suivant prévu");
   f = followersOf(w, "prg-karim");
   assert.deepEqual([ids(f.following), f.upcoming.length], [["hugo"], 2]);
-  assert.equal(nb(followText(f)), "Suivi par 1 élève · 2 à venir");
+  assert.equal(nb(followText(f)), "Utilisé par 1 élève · 2 à venir");
   // Même liste que la propagation (`E.assignedTo`), sans les suivis terminés.
   assert.deepEqual([...ids(f.following), ...ids(f.upcoming)].sort(), ids(E.assignedTo(w, "prg-karim").filter(c => c.status !== "termine")).sort());
   const ended = { ...w, clients: w.clients.map(c => (c.id === "julie" ? { ...c, status: /** @type {const} */ ("termine") } : c)) };
@@ -691,7 +698,7 @@ test("qui suit un modèle (K7) : « suivi » (programme en cours) ou « à venir
   w = E.updateProgram(w, { program: { ...karimProgram(), id: "prg-deux", name: "Deux", updatedAt: now } }, now);
   w = E.assignProgram(w, { templateId: "prg-deux", clientIds: ["lucas", "paul"] }, now);
   f = followersOf(w, "prg-deux");
-  assert.equal(followText(f), "Suivi par 2 élèves");
+  assert.equal(followText(f), "Utilisé par 2 élèves");
   assert.equal(removeCopiesText(f), "2 élèves le suivent : leurs copies restent, rien ne change de leur côté.");
   assert.equal(removeRowSub(f), "Les 2 élèves qui le suivent gardent leur copie.");
   const one = { following: [f.following[0]], upcoming: [], startsOn: "" };
@@ -709,6 +716,6 @@ test("qui suit un modèle (K7) : « suivi » (programme en cours) ou « à venir
   assert.ok(/** @type {any} */ (E.clientOf(k7, "emilie")).nextProgram, "cycle suivant prévu");
   const after = followersOf(k7, tid);
   assert.deepEqual([ids(after.following), after.upcoming.length], [ids(before.following), 0]);
-  assert.equal(followText(after), `Suivi par ${before.following.length} élèves`);
+  assert.equal(followText(after), `Utilisé par ${before.following.length} élèves`);
   assert.deepEqual(followersByTemplate(k7).get(tid), after, "même calcul pour la liste des programmes");
 });

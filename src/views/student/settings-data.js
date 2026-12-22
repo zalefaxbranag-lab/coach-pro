@@ -9,13 +9,13 @@ import { kg as fmtKg, eur, plural } from "../../lib/format.js";
 import { GOALS, itemsOf, programSummary } from "../../domain/program.js";
 import { HEALTH_QUESTIONS } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
-import { nutritionModeOf, countsForAgenda, painListOf, deNom } from "../../engine/index.js";
+import { nutritionModeOf, countsForAgenda, painListOf, deNom, queNom } from "../../engine/index.js";
 import { mealNums } from "../../domain/plausible.js";
 import { SCOPES } from "./privacy-scopes.js";
 import { equipLabel } from "./onboarding-solo.js";
 import { LEVEL_NAME, LEVEL_TEXT } from "./settings-words.js";
 import { coachOnDevice } from "../../engine/reach.js";
-import { tzOf } from "../../engine/index.js";
+import { beforeSession, tzOf } from "../../engine/index.js";
 import { MARK, buildDocument, buildFile, mediaOf, mediaText } from "../shared/backup-file.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -183,7 +183,7 @@ export function myDataHtml(w, clientId, now, tz, load = null) {
     : "";
   const shareHtml = coach ? shareHead + table(["Ce que tu partages", unreached ? "Tu acceptes de le partager ?" : `${coachName} le voit ?`], SCOPES.map(sc => [
     esc(sc.title),
-    esc(sc.id === "seances" ? "Oui, toujours" : sc.id === "cycle" ? (consent.cycle === "phase" ? "Oui, la phase seulement" : "Non") : consent[sc.id] ? "Oui" : "Non"),
+    esc(sc.locked ? "Oui, toujours" : sc.id === "cycle" ? (consent.cycle === "phase" ? "Oui, la phase seulement" : "Non") : consent[sc.id] ? "Oui" : "Non"),
   ])) : "";
 
   // Santé
@@ -264,7 +264,7 @@ export function myDataHtml(w, clientId, now, tz, load = null) {
   });
   const asked = ((w.assistant && w.assistant[clientId]) || []).map((/** @type {any} */ t) => [dayText(dayKey(t.at, tz)), esc(t.q || ""), esc(t.a || "")]);
   const pays = ((c.billing && Array.isArray(c.billing.payments)) ? c.billing.payments : []).slice().sort((/** @type {any} */ a, /** @type {any} */ b) => (a.date < b.date ? 1 : -1))
-    .map((/** @type {any} */ p) => [dayText(p.date), esc(p.label || ""), esc(eur(p.amount)), esc(PAYMENT_WORDS[p.status] || "")]);
+    .map((/** @type {any} */ p) => [p.status !== "paye" && beforeSession(p) ? "Avec la séance" : dayText(p.date), esc(p.label || ""), esc(eur(p.amount)), esc(PAYMENT_WORDS[p.status] || "")]);
 
   const today = dayKey(now, tz);
   const files = load && load.kept.photos + load.kept.vocaux > 0 ? load.kept : null;
@@ -276,7 +276,7 @@ export function myDataHtml(w, clientId, now, tz, load = null) {
   ].filter(Boolean).join(" ");
   const body = [
     section("Profil", profileHtml),
-    section(unreached ? `Ce que tu acceptes de partager avec ${coachName}` : `Ce que ${coachName} voit`, shareHtml),
+    section(unreached ? `Ce que tu acceptes de partager avec ${coachName}` : `Ce ${queNom(coachName)} voit`, shareHtml),
     section("Santé", healthHtml),
     section("Programme en cours", programHtml),
     section("Séances", sessions.length ? table(["Jour", "Séance", "État", "Détail"], sessions) : ""),

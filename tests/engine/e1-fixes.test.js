@@ -282,7 +282,7 @@ test("mobilité : consigne de mobilité, sans conseil de force ni progression", 
   assert.equal(stretch.why, "Étire en douceur, sans douleur.");
   // La force garde son conseil.
   const sq = E.nextTarget(/** @type {any} */ (top(12)), { id: "i", name: "Squat poids du corps", exerciseId: "squat-pdc", sets: 1, reps: [10, 12] }, null);
-  assert.match(sq.why, /Ralentis la descente pour corser/);
+  assert.match(sq.why, /Pour plus de difficulté, descends plus lentement/);
   // Aucune consigne de mobilité de la démo ne parle de descente.
   const now = Date.parse("2026-12-20T09:30:00Z");
   const w = simulate({ now });

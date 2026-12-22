@@ -6,14 +6,15 @@ import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtTime, fmtDM, dayKey } from "../../lib/dates.js";
-import { clientOf, resolveCard, draftFor, todayFor, programFor, coachTzOf, cardDone, tomorrow4h, absenceCharge } from "../../engine/index.js";
+import { clientOf, resolveCard, draftFor, todayFor, guardFor, programFor, coachTzOf, cardDone, tomorrow4h, absenceCharge, sessionCharge, leftLog, daysOf } from "../../engine/index.js";
 import { alternativesFor } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Avatar, Badge, Status, Notice, Empty } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { cardMeta, visibleActions, isWriting, actionToast, cut, questionDue, questionDeadline, laterChoices, ageText, keepUnits, deNom, sessionsIn } from "./queue-logic.js";
+import { CallButton } from "../shared/call.js";
+import { cardMeta, visibleActions, isWriting, actionToast, cut, questionDue, questionDeadline, laterChoices, ageText, keepUnits, deNom, sessionsIn, endDot } from "./queue-logic.js";
 import { firstNameOf } from "./queue-data.js";
 import { reducedMotion } from "../../lib/scroll.js";
 import { ReplySheet } from "./queue-reply.js";
@@ -21,13 +22,14 @@ import { LogSessionSheet } from "./client-today.js";
 import { RenewSheet, PaySheet } from "./client-admin.js";
 import { RemindSheet, targetOfCard } from "./activity-remind.js";
 import { keptText } from "./money-words.js";
+import { leMot, motOf } from "../../lib/elision.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
 /** @typedef {Card["actions"][number]} CardAction */
 
 /**
- * « tu réponds sous 24 h en semaine, reste 27 h » : une virgule plutôt qu'un point médian (sur iPhone la ligne se
+ * « tu réponds sous 24 h en semaine, il te reste 27 h » : une virgule plutôt qu'un point médian (sur iPhone la ligne se
  * coupe, et « · reste 27 h » commençait la deuxième ligne) ; le reste ne se coupe jamais. @param {string} t
  */
 function dueText(t) {
@@ -125,8 +127,9 @@ export function useCardActions({ w, now, base, onSplit }) {
     if (a.id === "paye" && card.ref && card.ref.paymentId) { setPaying(card); return; }
     if (a.id === "plus_tard") { setLater(card); return; }
     // « Pas eu lieu », séance déjà payée : l'argent reste noté, et c'est dit (RC-02).
-    const got = a.id === "pas_la" && card.ref && card.ref.kind === "absence" ? absenceCharge(clientOf(w, card.clientId), card.ref.date) : null;
-    leaveThen(card, () => { resolveNow(card, a.id, undefined, got && got.cashed > 0 ? `Noté : pas de séance ce jour-là. ${keptText(/** @type {any} */ (clientOf(w, card.clientId)), got.cashed, 0, "depuis sa fiche")}` : undefined); });
+    const who = clientOf(w, card.clientId), left = card.ref && typeof card.ref.left === "string" ? leftLog(daysOf(w, card.clientId)[card.ref.date]) : null;
+    const got = a.id !== "pas_la" || !card.ref || card.ref.kind !== "absence" ? null : left ? sessionCharge(who, left, card.ref.date) : absenceCharge(who, card.ref.date);
+    leaveThen(card, () => { resolveNow(card, a.id, undefined, got && got.cashed > 0 ? `Noté : ${left ? "c'était sans toi" : "pas de séance ce jour-là"}. ${keptText(/** @type {any} */ (who), got.cashed, 0, "depuis sa fiche")}` : undefined); });
   };
   /** @param {Card} card @param {number} until */
   const snooze = (card, until) => {
@@ -191,20 +194,20 @@ function SwapSheet({ w, card, now, onClose, onPick }) {
   const plan = todayFor(w, card.clientId, now);
   const items = plan ? plan.items.filter(it => it.exerciseId && it.done < it.sets.length) : [];
   const hit = zone ? items.filter(it => Array.isArray(it.zones) && it.zones.includes(zone)) : [];
-  const list = (hit.length ? hit : items).slice(0, 4);
+  const list = (hit.length ? hit : items).slice(0, 4), { ban } = guardFor(clientOf(w, card.clientId), plan); // grossesse, séance douce (ELV-06)
   return html`<${Sheet} open=${true} onClose=${onClose} title=${`Changer l'exercice ${deNom(first)}`}>
     <div class="stack ca-scope" style="--gap:14px">
       ${zone && html`<p class="small sub" style="margin:0">Alternatives qui ménagent ${zoneLabel(zone).toLowerCase()}. ${first} voit le changement tout de suite dans sa séance.</p>`}
       ${!list.length && html`<${Empty} icon="dumbbell" title="Plus d'exercice à changer" text="La séance est presque finie : écris-lui plutôt un mot." />`}
       ${list.map(it => {
-        const alts = alternativesFor(it.exerciseId, zone ? [zone] : [], 4);
+        const alts = alternativesFor(it.exerciseId, zone ? [zone] : [], ban ? 400 : 4).filter(e => !ban || !ban(e)).slice(0, 4);
         return html`<section key=${it.itemId} class="stack" style="--gap:8px">
-          <div class="between"><span class="strong clamp1">${it.sub ? it.sub.toName : it.name}</span><span class="xs muted">${it.done} ${it.done > 1 ? "séries faites" : "série faite"} sur ${it.sets.length}</span></div>
+          <div class="between"><span class="strong wrap-any">${it.sub ? it.sub.toName : it.name}</span><span class="xs muted">${it.done} ${it.done > 1 ? "séries faites" : "série faite"} sur ${it.sets.length}</span></div>
           ${alts.length ? html`<div class="list">
             ${alts.map(e => html`<button type="button" key=${e.id} class="row ca-swap" onClick=${() => { haptic("tap"); onPick({ itemId: it.itemId, toExerciseId: e.id }); }}>
               <span class="tile ok" aria-hidden="true"><${Icon} name="repeat" /></span>
-              <span class="grow stack" style="--gap:2px"><span class="title clamp1">${e.name}</span>
-                <span class="subline clamp1">${(e.zones || []).length ? `Sollicite : ${e.zones.map(z => zoneLabel(z).toLowerCase()).join(", ")}` : "Sans zone sensible"}</span></span>
+              <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${e.name}</span>
+                <span class="subline wrap-any">${(e.zones || []).length ? `Sollicite : ${e.zones.map(z => zoneLabel(z).toLowerCase()).join(", ")}` : "Sans zone sensible"}</span></span>
               <${Icon} name="chevron-right" class="chev" />
             </button>`)}
           </div>` : html`<${Notice}>Aucune alternative connue pour cet exercice.<//>`}
@@ -213,6 +216,9 @@ function SwapSheet({ w, card, now, onClose, onPick }) {
     </div>
   <//>`;
 }
+
+/** Cartes où le plus simple est d'appeler : une alerte de santé, un élève qui décroche. @param {{ type: string }} card */
+export const toCall = card => card.type === "securite" || card.type === "decrochage";
 
 /**
  * Carte de la file. Toucher la carte (hors boutons) ouvre la fiche, ou la sélectionne sur grand écran.
@@ -237,9 +243,11 @@ export function QueueCard({ w, card, now, live, selected, fresh, leaving, enter,
   const due = card.type === "question" ? questionDue(card, w.coach && /** @type {any} */ (w.coach).replyDelay, now, coachTzOf(w)) : null;
   const titleId = `ca-q-${card.id}`;
   const cls = ["ca-qwrap", enter && "ca-enter", leaving && "ca-leave"].filter(Boolean).join(" ");
-  const subject = c ? firstNameOf(w, c.id) : "l'élève";
+  const subject = c ? firstNameOf(w, c.id) : leMot(motOf(w));
   // Plusieurs élèves dans une carte (séances en présentiel pas notées) : pas l'avatar d'un seul, et toucher la déplie.
   const group = sessionsIn(card).length > 0;
+  const button = (/** @type {typeof acts[0]} */ a) => html`<button type="button" key=${a.id} disabled=${leaving}
+    class=${`btn ${a.primary ? "primary" : "secondary"} ca-act`} onClick=${() => onAction(card, a)}>${a.label}</button>`;
   return html`<div class=${cls} data-card=${card.id}>
     <div class="ca-qclip">
       <article class=${`card ca-qcard t-${card.type}${selected ? " selected" : ""}${compact ? " compact" : ""}`} aria-labelledby=${titleId}>
@@ -256,7 +264,7 @@ export function QueueCard({ w, card, now, live, selected, fresh, leaving, enter,
             </div>
             <h2 class="ca-qtitle" id=${titleId}>
               <button type="button" class="ca-hit" onClick=${() => onOpen(card)} aria-current=${selected ? "true" : undefined}
-                aria-label=${`${card.title}. ${compact ? "Afficher le détail" : group ? "Les voir une par une" : `Ouvrir la fiche ${deNom(subject)}`}`}>${card.title}</button>
+                aria-label=${`${endDot(card.title)} ${compact ? "Afficher le détail" : group ? "Les voir une par une" : `Ouvrir la fiche ${deNom(subject)}`}`}>${card.title}</button>
             </h2>
             <p ref=${whyRef} class=${`ca-qwhy wrap-any${more ? "" : " clamp2"}`}>${card.why}</p>
             ${(clipped || more) && html`<button type="button" class="ca-link ca-more" aria-expanded=${String(more)}
@@ -266,9 +274,7 @@ export function QueueCard({ w, card, now, live, selected, fresh, leaving, enter,
           </div>
         </div>
         ${acts.length > 0 && !compact && html`<div class="ca-acts" role="group" aria-label=${`Actions pour ${cut(card.title, 60)}`}>
-          ${acts.map(a => html`<button type="button" key=${a.id} disabled=${leaving}
-              class=${`btn ${a.primary ? "primary" : "secondary"} ca-act`}
-              onClick=${() => onAction(card, a)}>${a.label}</button>`)}
+          ${acts.slice(0, 1).map(button)}${toCall(card) && html`<${CallButton} person=${c} name=${subject} class="ca-act" />`}${acts.slice(1).map(button)}
         </div>`}
       </article>
     </div>

@@ -7,13 +7,15 @@
 import { ZONE_IDS, zoneLabel } from "../domain/zones.js";
 import { exerciseByName, getExercise } from "../domain/exercises.js";
 import { num, joinFr, clean, cleanText, parseNum } from "../lib/format.js";
+import { effortWordLow } from "../engine/words.js";
 
 /** @typedef {'essentiel'|'complet'|'expert'} Level */
 /** @typedef {{ id:string, name:string, exerciseId?:string, sets?:number, reps?:[number,number], kg?:number }} SessionItemCtx */
 /**
  * Contexte de la dictée (le même que celui envoyé au relais).
  * @typedef {{ firstName?:string, coachFirstName?:string, level?:Level, date?:string,
- *   session?:{ name:string, items:SessionItemCtx[] }, habits?:{ id:string, label:string }[], zones?:string[] }} DicteeCtx
+ *   session?:{ name:string, items:SessionItemCtx[] }, habits?:{ id:string, label:string }[], zones?:string[], dated?:boolean }} DicteeCtx
+ * `dated` (téléphone seulement) : le jour de ce morceau a été dit (« hier ») ; ses mots n'y sont plus (views/student/dictation-days.js).
  */
 /** @typedef {'facile'|'correct'|'dur'} Feel */
 /** @typedef {{ type:'serie', itemId?:string, exerciseId?:string, exercise:string, sets?:number, reps?:number, kg?:number, sec?:number, m?:number, feel?:Feel, rir?:number }} SerieAction */
@@ -21,14 +23,15 @@ import { num, joinFr, clean, cleanText, parseNum } from "../lib/format.js";
 /**
  * `pain.note` : les mots de l'élève sur cette douleur (« mal au genou droit en descendant les escaliers 6/10 »),
  * gardés avec elle ; l'analyse locale les donne, sinon l'application les reprend du texte dicté.
- * @typedef {{ type:'forme', sleep?:1|2|3, energy?:1|2|3, sleepH?:number, pain?:{ zone:string, score:number, note?:string } }} FormeAction
+ * Note 0 : cette zone ne fait plus mal ; `noPain` : aucune douleur, nulle part.
+ * @typedef {{ type:'forme', sleep?:1|2|3, energy?:1|2|3, sleepH?:number, pain?:{ zone:string, score:number, note?:string }, noPain?:true }} FormeAction
  */
 /** @typedef {{ type:'repas', label:string, kcal?:number, protein?:number }} RepasAction */
 /** @typedef {{ type:'poids', kg:number }} PoidsAction */
 /** @typedef {{ type:'habitude', id:string, done:boolean }} HabitudeAction */
 /** @typedef {{ type:'note_coach', text:string }} NoteCoachAction */
 /** @typedef {SerieAction|SeanceFaiteAction|FormeAction|RepasAction|PoidsAction|HabitudeAction|NoteCoachAction} Action */
-/** @typedef {{ raw:unknown, why:string }} Rejected */
+/** `hint` : compris, mais ça ne se note pas ici (ai/hints.js) : l'écran dit quoi faire. @typedef {{ raw:unknown, why:string, hint?:import("./hints.js").HintSaid }} Rejected */
 
 /** Bornes acceptées (au-delà : action ou champ refusé, jamais ramené dans les bornes). */
 export const ACTION_BOUNDS = Object.freeze({
@@ -175,7 +178,9 @@ function validateOne(a, ctx) {
           f.pain = note ? { zone: p.zone, score, note } : { zone: p.zone, score };
         }
       }
-      const any = f.sleep !== undefined || f.energy !== undefined || f.sleepH !== undefined || f.pain !== undefined;
+      // « Aucune douleur » : jamais à côté d'une douleur.
+      if (a.noPain === true && !f.pain && !has(a, "pain")) f.noPain = true;
+      const any = f.sleep !== undefined || f.energy !== undefined || f.sleepH !== undefined || f.pain !== undefined || f.noPain === true;
       return { action: any ? f : null, why: any || why.length ? why : ["forme : rien à enregistrer"] };
     }
     case "repas": {
@@ -287,7 +292,8 @@ export function describeAction(action, ctx = {}) {
       }
       case "seance_faite": {
         let t = "Séance terminée";
-        if (Number.isFinite(a.rpe)) t += ` · effort ${a.rpe}/10`;
+        // Le mot en Essentiel, le chiffre ailleurs : la même règle que la fin de séance (EN-05).
+        if (Number.isFinite(a.rpe)) t += c.level === "essentiel" ? ` · effort : ${effortWordLow(a.rpe)}` : ` · effort ${a.rpe}/10`;
         if (a.note) t += ` · « ${clean(a.note, 120)} »`;
         return t;
       }
@@ -296,7 +302,8 @@ export function describeAction(action, ctx = {}) {
         if (a.sleep in SLEEP_WORDS) parts.push(SLEEP_WORDS[/** @type {1|2|3} */ (a.sleep)] + (Number.isFinite(a.sleepH) ? ` (${hoursText(a.sleepH)})` : ""));
         else if (Number.isFinite(a.sleepH)) parts.push(`${hoursText(a.sleepH)} de sommeil`);
         if (a.energy in ENERGY_WORDS) parts.push(ENERGY_WORDS[/** @type {1|2|3} */ (a.energy)]);
-        if (isObj(a.pain)) parts.push(`douleur ${zoneAu(a.pain.zone)} : ${a.pain.score}/10`);
+        if (isObj(a.pain)) parts.push(a.pain.score === 0 ? `plus mal ${zoneAu(a.pain.zone)}` : `douleur ${zoneAu(a.pain.zone)} : ${a.pain.score}/10`);
+        else if (a.noPain === true) parts.push("aucune douleur");
         return `Forme : ${parts.join(", ") || "non précisée"}`;
       }
       case "repas": {

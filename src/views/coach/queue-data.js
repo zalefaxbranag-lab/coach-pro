@@ -66,6 +66,8 @@ export function stateOf(w, id, now) {
 /** Prénom d'un élève pour le coach, avec l'initiale du nom si un autre élève a le même (`shownName` ; repli « Ton élève »). @param {World} w @param {string} id */
 export const firstNameOf = (w, id) => shownName(w, id) || "Ton élève";
 
+/** Nom long, ou dont un mot remplit la ligne d'un petit iPhone (« Vandenbroucke ») : écrit plus petit en titre. @param {string} n */
+export const longName = n => n.length > 22 || n.split(/[\s-]+/).some(x => x.length > 11);
 /** Prénom puis nom. @param {Client|null|undefined} c */
 export const fullName = c => (c ? `${c.firstName || ""} ${c.lastName || ""}`.trim() || "Élève" : "Élève");
 

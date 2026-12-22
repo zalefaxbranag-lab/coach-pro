@@ -3,12 +3,15 @@
    d'invitation et création en un seul changement du monde ; sa première séance (version découverte, chiffres du
    moteur) ; « {Prénom} a commencé : démarrer le suivi ». Fonctions pures (l'heure arrive en argument). */
 import * as E from "../../engine/index.js";
-import { clean, parseNum, plural } from "../../lib/format.js";
+import { clean, eur, parseNum, plural } from "../../lib/format.js";
+import { polite } from "../../lib/greet.js";
+import { cleanPhone, ownPhone, worldPhone } from "../../lib/phone.js";
 import { dayKey, tsAt } from "../../lib/dates.js";
 import { GOALS } from "../../domain/program.js";
 import { APP_NAME } from "../../config.js";
-import { defaultWelcome, cleanWelcome, withWelcome, postWelcome } from "../shared/invite-link.js";
-import { adaptToEquipment, equipmentOf, withEquipment, homeName, NEAR_GOALS } from "../student/onboarding-solo.js";
+import { defaultWelcome, cleanWelcome, withWelcome, postWelcome, inviteLink, storedWelcome, NO_TEMPLATE } from "../shared/invite-link.js";
+import { homeOf } from "../shared/outside-links.js";
+import { adaptToEquipment, equipmentOf, withEquipment, homeName, presetOf, NEAR_GOALS } from "../student/onboarding-solo.js";
 import { consentPreset, TOGGLE_SCOPES } from "../student/privacy-scopes.js";
 import { deNom } from "./queue-logic.js";
 
@@ -23,9 +26,11 @@ import { deNom } from "./queue-logic.js";
 /** @typedef {import("../../lib/types.js").Program} Program */
 /**
  * `welcome` : null tant que le coach n'a pas retouché le mot de bienvenue (il suit alors le prénom et le programme).
- * `place` : où l'élève s'entraîne (le programme de départ est adapté au matériel de la maison).
- * @typedef {{ firstName: string, lastName: string, goal: GoalType, level: Level, format: Format, formula: Formula,
- *   price: number, sessions: number, templateId: string, nutrition: NutritionMode, welcome: string|null, place: EquipPreset }} InviteForm
+ * `place` : où l'élève s'entraîne (le programme de départ est adapté au matériel de la maison). `phone` : son numéro, tel
+ * que tapé (« » : pas noté) ; il va sur la fiche, jamais dans le lien.
+ * @typedef {{ firstName: string, lastName: string, phone: string, goal: GoalType, level: Level, format: Format, formula: Formula,
+ *   price: number, sessions: number, templateId: string, nutrition: NutritionMode, welcome: string|null, place: EquipPreset, habits?: string[], note?: string }} InviteForm
+ * `habits` : ce que l'élève cochera chaque jour. `note` : à ranger dans les notes privées du coach (ce que la liste collée disait d'autre).
  */
 
 /**
@@ -36,7 +41,7 @@ import { deNom } from "./queue-logic.js";
  */
 export const LEVEL_INFO = /** @type {{ value: Level, label: string, sub: string }[]} */ ([
   { value: "essentiel", label: "Essentiel", sub: "Le plus simple, peu de chiffres : séance guidée, ressenti en mots, forme du jour, progrès et votre fil." },
-  { value: "complet", label: "Complet", sub: "En plus : la raison de chaque charge, la dernière fois, les repos, l'effort sur 10 et le poids." },
+  { value: "complet", label: "Complet", sub: "En plus : la raison de chaque charge, les dernières séries, les repos, l'effort sur 10 et le poids." },
   { value: "expert", label: "Expert", sub: "En plus : répétitions en réserve (RIR) à chaque série et tonnage de chaque séance." },
 ]);
 
@@ -104,13 +109,13 @@ export const goalLabel = goal => (GOALS.find(g => g.id === goal) || GOALS[0]).la
 const LEVEL_WORD = { essentiel: "Essentiel", complet: "Complet", expert: "Expert", tous: "tous niveaux" };
 /**
  * Pourquoi ce programme, dit au coach sous « Programme de départ » : « Suggéré pour Santé et bien-être · niveau
- * Essentiel » quand il est fait pour cet objectif ; sinon « Proche de cet objectif (Force) · niveau Expert ».
+ * Essentiel » quand il est fait pour cet objectif ; sinon « Le plus proche : Force · niveau Expert ».
  * @param {Program|null|undefined} t @param {GoalType} goal
  */
 export function suggestionHint(t, goal) {
   if (!t) return "";
   const level = `niveau ${LEVEL_WORD[/** @type {string} */ (t.level)] || "Complet"}`;
-  return t.goal === goal ? `Suggéré pour ${goalLabel(goal)} · ${level}` : `Proche de cet objectif (${goalLabel(t.goal)}) · ${level}`;
+  return t.goal === goal ? `Suggéré pour ${goalLabel(goal)} · ${level}` : `Le plus proche : ${goalLabel(t.goal)} · ${level}`;
 }
 
 /**
@@ -139,7 +144,7 @@ export const defaultNutrition = level => E.nutritionModeOf(/** @type {any} */ ({
 /** Formulaire de départ : niveau Essentiel (le coach monte d'un cran en un geste), repas selon le niveau, salle. @param {World} w @returns {InviteForm} */
 export function initialForm(w) {
   return {
-    firstName: "", lastName: "", goal: "remise_en_forme", level: "essentiel", format: "distance",
+    firstName: "", lastName: "", phone: "", goal: "remise_en_forme", level: "essentiel", format: "distance",
     formula: "mensuel", price: usualPrice(w, "mensuel"), sessions: usualSessions(w), templateId: suggestTemplate(w, "essentiel", "remise_en_forme"),
     nutrition: defaultNutrition("essentiel"), welcome: null, place: "salle",
   };
@@ -156,7 +161,7 @@ export const priceText = n => (Number.isFinite(n) && n > 0 ? String(Math.round(n
 /** Suivi des repas proposé à l'invitation (une phrase chacun) ; par défaut, celui du niveau (`defaultNutrition`). */
 export const NUTRITION_INFO = /** @type {{ value: NutritionMode, label: string, sub: string }[]} */ ([
   { value: "aucune", label: "Aucun", sub: "Pas de suivi des repas." },
-  { value: "habitudes", label: "Habitudes", sub: "Repas notés et habitudes, sans aucun chiffre." },
+  { value: "habitudes", label: "En mots", sub: "Repas notés en mots, sans aucun chiffre." },
   { value: "calories", label: "Calories", sub: "Total du jour et moyenne de la semaine, face à la cible." },
   { value: "macros", label: "Macros", sub: "Calories et protéines restantes dans la journée." },
 ]);
@@ -173,8 +178,12 @@ export function newClientId(first, now) {
   return `cli_${s}_${now.toString(36)}`;
 }
 
+/** Change l'invitation d'un élève, et rien d'autre. @param {World} w @param {string} id @param {Partial<NonNullable<Client["invite"]>>} patch @returns {World} */
+const setInvite = (w, id, patch) => ({ ...w, clients: w.clients.map(c => (c && c.id === id && c.invite ? { ...c, invite: { ...c.invite, ...patch } } : c)) });
+
 /**
  * Crée l'élève invité et sa formule en un seul changement (rejouable : tout vient des arguments).
+ * Créée n'est pas envoyée : l'app ne dit « envoyée » qu'une fois le lien donné (`invite.toSend`, retiré par `markSent`).
  * Échéance posée à aujourd'hui (mensuel, forfait), mais rien n'est dû avant l'arrivée : le moteur la reporte au jour
  * où l'élève commence (`syncBilling`, K11). À la séance, chaque séance faite est due.
  * @param {World} w @param {InviteForm} f @param {string} id @param {number} now @returns {World}
@@ -183,20 +192,102 @@ export function createInvite(w, f, id, now) {
   const first = clean(f.firstName, 40);
   const added = E.addClient(w, {
     id, firstName: first, lastName: clean(f.lastName, 60), level: f.level, goal: { type: f.goal, label: goalLabel(f.goal) },
-    format: f.format, templateId: f.templateId || undefined, nutrition: f.nutrition,
+    format: f.format, templateId: f.templateId || undefined, nutrition: f.nutrition, phone: cleanPhone(f.phone) || undefined, habits: f.habits,
   }, now);
   if (added === w) return w;
   const c = added.clients.find(x => x.id === id) || added.clients[added.clients.length - 1];
   // Maison : programme de départ adapté au matériel, matériel rangé dans son profil (comme sur le téléphone de l'élève).
   const placed = f.place && f.place !== "salle" ? withEquipment(added, c.id, equipmentOf(f.place)) : added;
-  const n = withWelcome(placed, c.id, welcomeText(f));
+  const n = setInvite(withWelcome(placed, c.id, welcomeText(f)), c.id, { toSend: true });
   const today = dayKey(now, c.timezone || E.coachTzOf(n));
   const price = Number.isFinite(f.price) ? Math.min(100000, Math.max(0, Math.round(f.price * 100) / 100)) : 0;
   /** @type {any} */
   const billing = { clientId: c.id, formula: f.formula, price, start: today, nextDue: f.formula === "seance" ? null : today };
   if (f.formula === "forfait") { billing.sessionsTotal = Math.min(500, Math.max(1, Math.round(f.sessions || DEFAULT_SESSIONS))); billing.sessionsUsed = 0; }
-  return E.setBilling(n, billing, now);
+  const billed = E.setBilling(n, billing, now);
+  return f.note ? E.addNote(billed, { clientId: c.id, text: f.note }, now) : billed;
 }
+
+/**
+ * Ce qui vaut pour toute une liste, là où une ligne ne dit rien. `program` : « auto » (suggéré selon l'objectif de chacun),
+ * « » (choisi plus tard) ou un modèle.
+ * @typedef {{ level: Level, format: Format, formula: Formula, price: number, sessions: number, goal: GoalType, program: string }} ForAll
+ */
+/** « 100 €/mois », « Forfait 10 séances · 450 € », « 50 € la séance ». @param {{ formula: Formula, price: number, sessions: number }} f */
+export function priceLine(f) {
+  if (f.formula === "mensuel") return `${eur(f.price)}/mois`;
+  if (f.formula === "forfait") return `Forfait ${plural(f.sessions, "séance")} · ${eur(f.price)}`;
+  return `${eur(f.price)} la séance`;
+}
+/** @param {World} w @returns {ForAll} */
+export function initialForAll(w) {
+  const { level, format, formula, price, sessions, goal } = initialForm(w);
+  return { level, format, formula, price, sessions, goal, program: "auto" };
+}
+/**
+ * L'invitation d'une personne lue dans la liste collée : ce que dit sa ligne, sinon ce qui vaut pour tous. Une formule sans
+ * prix (« forfait 10 séances ») prend le prix habituel de cette formule.
+ * @param {World} w @param {import("./invite-list.js").Person} p @param {ForAll} all @returns {InviteForm}
+ */
+export function formOf(w, p, all) {
+  const formula = p.formula || all.formula, goal = p.goal || all.goal;
+  return {
+    firstName: p.firstName, lastName: p.lastName, phone: p.phone, goal, level: all.level, format: p.format || all.format, formula,
+    price: p.price ?? (formula === all.formula ? all.price : usualPrice(w, formula)), sessions: p.sessions || all.sessions,
+    templateId: all.program === "auto" ? suggestTemplate(w, all.level, goal) : all.program, nutrition: defaultNutrition(all.level), welcome: null, place: "salle",
+    ...(p.left ? { note: `De ta liste : ${p.left}` } : {}),
+  };
+}
+/** Toute une liste d'un coup, en un seul changement (une seule annulation). @param {World} w @param {InviteForm[]} forms @param {number} now @returns {World} */
+export const createInvites = (w, forms, now) => forms.reduce((n, f, i) => createInvite(n, f, newClientId(f.firstName, now + i), now), w);
+
+/** Invitations créées et pas encore envoyées, dans l'ordre où elles ont été créées. @param {World} w @returns {Client[]} */
+export const toSendOf = w => (Array.isArray(w.clients) ? w.clients : []).filter(c => c && c.status !== "termine" && E.inviteToSend(c, E.daysOf(w, c.id)));
+/** Le lien d'invitation d'un élève, « » sans coach. Jamais le numéro de l'élève. @param {World} w @param {Client} c */
+export function linkOf(w, c) {
+  const coach = w.coach;
+  if (!coach) return "";
+  const program = E.programFor(w, c.id), place = presetOf(/** @type {any} */ (c).equipment), mine = ownPhone(coach);
+  return inviteLink({
+    coach: { firstName: coach.firstName, lastName: coach.lastName, color: coach.brand?.color || "", word: coach.word || "élève", ...(mine ? { phone: worldPhone(mine, homeOf(w)) } : {}) },
+    // Sans programme (« Choisir plus tard ») : le lien le dit, l'élève n'en reçoit pas un par défaut.
+    student: { firstName: knownFirst(c), level: c.level, goal: c.goal?.type || "remise_en_forme", templateId: program ? program.templateId || "" : NO_TEMPLATE,
+      nutrition: nutritionOf(c), ...(place && place !== "salle" ? { place } : {}), habits: E.habitsOf(c) },
+    code: c.invite?.code, welcome: storedWelcome(c),
+  });
+}
+/** @typedef {'whatsapp'|'sms'|'copie'|'main'} SentBy */
+/**
+ * L'invitation est partie : par WhatsApp, par SMS, copiée pour l'envoyer ailleurs, ou donnée en main propre (le code scanné).
+ * Datée de ce moment. `by` null : finalement non, elle reste à envoyer.
+ * @param {World} w @param {string} id @param {SentBy|null} by @param {number} now @returns {World}
+ */
+export function markSent(w, id, by, now) {
+  const c = w.clients.find(x => x && x.id === id);
+  if (!c || !c.invite || Number.isFinite(c.invite.joinedAt) || (by ? !c.invite.toSend && c.invite.by === by : c.invite.toSend === true)) return w;
+  const { toSend, by: was, ...rest } = c.invite;
+  const invite = by ? { ...rest, sentAt: now, by } : { ...rest, toSend: true };
+  return { ...w, clients: w.clients.map(x => (x && x.id === id ? { ...x, invite } : x)) };
+}
+/** Cette personne a déjà payé : retirer son invitation garde sa fiche et l'argent encaissé. @param {Client} c */
+export const alreadyPaid = c => E.paymentsOf(c).some(p => p.status === "paye");
+/**
+ * Retire une invitation jamais envoyée : personne n'a son lien, il n'en reste rien (ni fiche, ni « suivi terminé »), sauf si
+ * de l'argent est déjà encaissé : la fiche passe alors en « suivi terminé », et Activité garde le compte. Déjà envoyée : même
+ * monde (le suivi se termine depuis la fiche). @param {World} w @param {string} id @param {number} now @returns {World}
+ */
+export function dropInvite(w, id, now) {
+  const c = w.clients.find(x => x && x.id === id);
+  if (!c || !E.inviteToSend(c, E.daysOf(w, id))) return w;
+  if (alreadyPaid(c)) return E.setClientStatus(w, { clientId: id, status: "termine" }, now);
+  /** @type {any} */
+  const n = { ...w, clients: w.clients.filter(x => x !== c) };
+  for (const k of Object.keys(n)) if (Array.isArray(n[k]) && n[k].some((/** @type {any} */ x) => x && x.clientId === id)) n[k] = n[k].filter((/** @type {any} */ x) => !x || x.clientId !== id);
+  if (n.days && n.days[id]) { const { [id]: _, ...days } = n.days; n.days = days; }
+  return n;
+}
+/** Par où elle est partie, en mots. @param {NonNullable<Client["invite"]>} invite */
+export const sentWords = invite => ({ whatsapp: "Envoyée par WhatsApp", sms: "Envoyée par SMS", copie: "Copiée", main: "Donnée en main propre" })[/** @type {SentBy} */ (invite.by)] || "Envoyée";
 
 /**
  * Message d'invitation prérempli (modifiable). Une seule promesse de durée, la même que l'accueil de l'élève
@@ -204,13 +295,25 @@ export function createInvite(w, f, id, now) {
  * @param {string} first prénom, ou « » @param {string} link @param {boolean} [hasProgram] programme de départ choisi
  */
 export const inviteMessage = (first, link, hasProgram = true) =>
-  `Salut${first ? ` ${first}` : ""} ! ${hasProgram ? `Je t'ai préparé ton programme sur ${APP_NAME}.` : `Je t'invite sur ${APP_NAME} : je prépare ton programme.`} `
-  + `Ouvre ce lien, ça prend 2 minutes, pas plus : ${link}\nEnsuite, ajoute l'app à ton écran d'accueil pour la retrouver en un geste.`;
+  polite(`Salut${first ? ` ${first}` : ""} ! ${hasProgram ? `Je t'ai préparé ton programme sur ${APP_NAME}.` : `Je t'invite sur ${APP_NAME} : je prépare ton programme.`} `
+  + `Ouvre ce lien, ça prend 2 minutes, pas plus : ${link}\nEnsuite, ajoute l'app à ton écran d'accueil pour la retrouver en un geste.`);
 
 /** Le message envoyé contient toujours le lien, même si le coach l'a effacé en le retouchant. @param {string} text @param {string} link */
 export const withLink = (text, link) => {
   const t = text.trim();
   return !t ? link : t.includes(link) ? t : `${t}\n${link}`;
+};
+
+/** Ce qui se remplit tout seul dans un message écrit pour tout le monde. */
+export const NAME_SLOT = "[prénom]", LINK_SLOT = "[lien]";
+/**
+ * Le message de tout le monde, pour une personne : son prénom et son lien. Le « Salut [prénom] ! » de l'app suit la civilité (« Bonjour
+ * Mme Leroy ! ») ; une autre façon de saluer, écrite par le coach, reste la sienne.
+ * @param {string} text @param {string} first @param {string} link
+ */
+export const fillMessage = (text, first, link) => {
+  const named = text.replace(/( ?)\[pr[ée]nom\]/gi, (_, gap) => (first ? `${gap}${first}` : ""));
+  return withLink((text.startsWith(`Salut ${NAME_SLOT} !`) ? polite(named) : named).split(LINK_SLOT).join(link), link);
 };
 
 /** Code d'invitation lisible (6 caractères sans ambiguïté). @param {unknown} code */
@@ -296,7 +399,7 @@ export function discoveryText(d, who) {
 }
 
 /** Son app est sur un autre téléphone (`studentAway`, engine/reach.js). @param {World} w @param {string} id @returns {World} */
-const markAway = (w, id) => ({ ...w, clients: w.clients.map(c => (c && c.id === id && c.invite ? { ...c, invite: { ...c.invite, away: true } } : c)) });
+const markAway = (w, id) => setInvite(w, id, { away: true });
 
 /**
  * « {Prénom} a commencé : démarrer le suivi » (invité qui a ouvert son lien sur son téléphone : sans serveur, rien ne

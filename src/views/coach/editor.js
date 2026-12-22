@@ -16,6 +16,7 @@ import { store, useWorld, removeProgram } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { uid } from "../../lib/ids.js";
 import { plural } from "../../lib/format.js";
+import { tonMot } from "../../lib/elision.js";
 import { fmtAgo } from "../../lib/dates.js";
 import { APP_NAME } from "../../config.js";
 import { Button, IconButton, Empty, Notice, TopBar, Row, List } from "../../ui/components.js";
@@ -32,12 +33,14 @@ import { useWidth } from "./editor-fields.js";
 import { Plan, ProgramHead, IssuesBox } from "./editor-plan.js";
 import { NodePanel } from "./editor-panels.js";
 import { PropagateSheet } from "./editor-sheets.js";
+import { keptText } from "./kept-days.js";
 import { useWorkspace, useLocal } from "./editor-workspace.js";
-import { goalLabel, levelFact, audienceLabel, programFacts, AvatarStack, quote, approxMin, NextCycle, nextCycleOf, useNextCycle, dayLabel, deNom, dot,
+import { goalLabel, levelFact, audienceLabel, programFacts, AvatarStack, quote, approxMin, NextCycle, nextCycleOf, useNextCycle, dayLabel, deNom, queNom, dot,
   propagationGroups, propagationNote, ChangeList, appliedText, followersOf, followText, removeCopiesText, removeRowSub, NO_FOLLOW,
   ConflictChoices, withTake, leMot } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
 import { HowToPreview } from "./editor-fiche.js";
+import { CareCard } from "./client-care.js";
 
 /** Demi-seconde pendant laquelle la barre d'enregistrement qui vient d'apparaître ne prend aucun tap (CP-24). */
 export const BAR_CALM_MS = 500;
@@ -84,7 +87,7 @@ function LibraryView({ base, t }) {
   const word = w.coach?.word;
   const words = wordPlural(word);
   const rootRef = useRef(/** @type {HTMLElement|null} */ (null));
-  // Suivi (programme en cours) ou à venir (cycle suivant prévu, K7) : « Suivi par 2 élèves · 1 à venir ».
+  // Suivi (programme en cours) ou à venir (cycle suivant prévu, K7) : « Utilisé par 2 élèves · 1 à venir ».
   const follow = useMemo(() => followersOf(w, t.id), [w, t.id]);
   const followed = followText(follow, word);
   const [collapsed, setCollapsed] = useState(/** @type {Set<string>} */ (new Set()));
@@ -125,7 +128,7 @@ function LibraryView({ base, t }) {
             : html`<span class="muted">Aucun ${word || "élève"} ne le suit pour l'instant.</span>`}
         </div>
       </div>
-      <${Notice} tone="info" icon="lock">Les modèles de la bibliothèque ne se modifient pas. Duplique-le pour l'adapter : ta copie rejoint ${quote("Mes programmes")}. Touche un exercice pour voir la fiche que lit ${leMot(word || "élève")}.<//>
+      <${Notice} tone="info" icon="lock">Ce modèle ne se modifie pas : duplique-le pour l'adapter, ta copie rejoint ${quote("Mes programmes")}. Touche un exercice pour voir la fiche que lit ${leMot(word || "élève")}.<//>
       <div class="cb-ro-plan">
         <${Plan} program=${t} act=${act} selId="" selSession="" open=${(/** @type {string} */ id) => !collapsed.has(id)} extKeys=${NO_KEYS} readOnly=${true} />
       </div>
@@ -307,7 +310,7 @@ function EditView({ base, saved }) {
 
   // Feuille « Appliquer à… ? » : ouverte après l'enregistrement d'un modèle suivi. Son aperçu est recalculé à chaque
   // changement du monde et des choix (`take`) : annuler l'enregistrement depuis le toast le vide (CP-30).
-  const [prop, setProp] = useState(/** @type {{ then?: (() => void)|null }|null} */ (null));
+  const [prop, setProp] = useState(/** @type {{ then?: (() => void)|null, days?: string }|null} */ (null));
   const [take, setTake] = useState(/** @type {Take} */ ({}));
   const livePreview = useMemo(() => (prop && isTemplate ? E.propagationPreview(w, id, take, Date.now()).map(e => ({ ...e, groups: propagationGroups(w, e) })) : []),
     [prop, w, take, id, isTemplate]);
@@ -338,14 +341,16 @@ function EditView({ base, saved }) {
     const msg = client && isNext && pending ? dot(`Enregistré. ${who} commencera cette version ${pending.startsOn ? `le ${dayLabel(pending.startsOn)}` : pending.when}`)
       : client && (isOld || !seen) ? "Enregistré."
       // Invitation pas encore ouverte : personne ne « voit » encore rien.
-      : client && E.awaitingInvite(client, E.daysOf(token, client.id)) ? dot(`Enregistré dans le programme ${client.provisionalName ? "de ton élève" : deNom(who)}`)
+      : client && E.awaitingInvite(client, E.daysOf(token, client.id)) ? dot(`Enregistré dans le programme ${deNom(client.provisionalName ? tonMot(token) : who)}`)
       : client ? `Enregistré. ${willRead(token, client, `${who} voit ces changements à sa prochaine séance.`, who)}`
       : nIssues ? `Programme enregistré. ${nIssues > 1 ? `${nIssues} points` : "1 point"} à vérifier.` : "Programme enregistré.";
-    toast(msg, { tone: "ok", undo: () => store.revert(token) });
-    if (isTemplate && E.propagationPreview(token, id, undefined, at).length) {
+    // Les jours changés d'un modèle ne changent pas ceux des élèves qui le suivent : c'est dit, une fois (V5C-04).
+    const days = isTemplate ? keptText(token, was, word) : "", apply = isTemplate && E.propagationPreview(token, id, undefined, at).length > 0;
+    toast(apply || !days ? msg : `${msg} ${days}`, { tone: "ok", undo: () => store.revert(token) });
+    if (apply) {
       // Changements par copie touchée ; copie en attente (cycle suivant, K7) : « Prochain programme, dès le … ».
       setTake({});
-      setProp({ then: o.then || null });
+      setProp({ then: o.then || null, days });
       return;
     }
     o.then?.();
@@ -477,7 +482,7 @@ function EditView({ base, saved }) {
         <span class="tile" aria-hidden="true"><${Icon} name="calendar-clock" /></span>
         <div class="grow stack cb-next-text" style="--gap:2px">
           <span class="strong wrap-any">Prochain cycle ${deNom(who)}, ${pending.when}</span>
-          <span class="small sub wrap-any">${pending.current ? `Il prend la suite de ${quote(pending.current.name)}. ` : ""}${dot(`Tes changements ne touchent que ${who}`)}</span>
+          <span class="small sub wrap-any">${pending.current ? `Il prend la suite de ${quote(pending.current.name)}. ` : ""}${dot(`Tes changements ne touchent ${queNom(who)}`)}</span>
         </div>
         <${Button} kind="ghost" size="s" onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`)}>Fiche<//>
       </div>
@@ -489,14 +494,15 @@ function EditView({ base, saved }) {
     ${client && !isNext && html`<div class="card cb-copy">
       <span class="tile" aria-hidden="true"><${Icon} name=${isOld ? "rotate-ccw" : "user"} /></span>
       <div class="grow stack" style="--gap:2px">
-        <div class="strong clamp1">${isOld ? "Ancien programme" : "Programme"} ${deNom(who)}</div>
+        <div class="strong wrap-any">${isOld ? "Ancien programme" : "Programme"} ${deNom(who)}</div>
         <div class="small sub wrap-any">${isOld
           ? (active ? `${who} suit maintenant ${quote(active.name)}. Celui-ci reste dans son historique.` : `${who} n'a plus de programme en cours. Celui-ci reste dans son historique.`)
-          : tpl ? dot(`Copie de ${quote(tpl.name)}. Tes changements ne touchent que ${who}`) : dot(`Copie d'un modèle qui n'existe plus. Tes changements ne touchent que ${who}`)}</div>
+          : tpl ? dot(`Copie de ${quote(tpl.name)}. Tes changements ne touchent ${queNom(who)}`) : dot(`Copie d'un modèle qui n'existe plus. Tes changements ne touchent ${queNom(who)}`)}</div>
       </div>
       <${Button} kind="ghost" size="s" onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`)}>Fiche<//>
     </div>`}
     ${client && !isNext && !isOld && html`<${NextCycle} clientId=${client.id} base=${base} />`}
+    ${client && !isOld && html`<${CareCard} w=${w} client=${client} program=${current} />`}
     ${client && (tplChanges.length > 0 || tplInfo.conflicts.length > 0) && html`<${Notice} tone="info" icon="sparkles" title="Le modèle a changé depuis cette copie"
       action=${html`<${Button} kind="soft" size="s" onClick=${() => setShowChanges(true)}>${tplChanges.length > 1 ? `Voir les ${tplChanges.length} changements` : tplChanges.length ? "Voir le changement" : "Voir"}<//>`}>
       ${tplChanges.length ? `Tu peux reprendre ses changements : ce que tu as changé pour ${who} reste.`
@@ -543,7 +549,7 @@ function EditView({ base, saved }) {
       ${saveBar}
     </div>
     ${ws.sheets}
-    <${PropagateSheet} open=${!!prop} onClose=${closeProp} preview=${livePreview} word=${word} onApply=${apply}
+    <${PropagateSheet} open=${!!prop} onClose=${closeProp} preview=${livePreview} word=${word} days=${prop ? prop.days : ""} onApply=${apply}
       take=${take} onTake=${(/** @type {any} */ c, /** @type {boolean} */ on) => setTake(t => withTake(t, c, on))} />
     <${Sheet} open=${menu} onClose=${() => setMenu(false)} title=${current.name || "Programme"}>
       <${List} plain=${true}>

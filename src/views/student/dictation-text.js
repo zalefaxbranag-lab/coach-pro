@@ -6,7 +6,7 @@
  * Pur, sans navigateur.
  */
 import { cleanText, num } from "../../lib/format.js";
-import { nutritionModeOf } from "../../engine/index.js";
+import { nutritionModeOf, daysOf, painListOf, strongPending, dayWord } from "../../engine/index.js";
 import { durationText } from "../../ai/actions.js";
 import { NB } from "./settings-words.js";
 
@@ -26,6 +26,44 @@ export function painsLeft(pains, actions) {
     .map(a => a.pain.zone));
   return (Array.isArray(pains) ? pains : []).filter(p => p && !noted.has(p.zone));
 }
+/** Cette ligne de forme parle-t-elle d'aujourd'hui ? @param {any} a @param {string} today */
+const ofToday = (a, today) => !!a && a.type === "forme" && (!a.day || (a.day.sure && a.day.date === today));
+/**
+ * Les douleurs qu'« aucune douleur » concerne : celles notées aujourd'hui, et une douleur forte d'avant qui attend des nouvelles.
+ * @param {import("../../lib/types.js").World} w @param {string} clientId @param {string} today @returns {{ zone: string, score: number, date: string }[]}
+ */
+function painsHere(w, clientId, today) {
+  const days = daysOf(w, clientId), out = painListOf(days[today] && days[today].readiness).map(p => ({ zone: p.zone, score: p.score, date: today }));
+  for (const p of strongPending(days, today)) if (!out.some(x => x.zone === p.zone)) out.push({ zone: p.zone, score: p.score, date: p.date });
+  return out;
+}
+/**
+ * « Aucune douleur » alors qu'une douleur est notée aujourd'hui, ou qu'une douleur forte d'avant attend des nouvelles : une ligne par
+ * zone (« plus mal au genou »), que l'élève valide en la voyant. Un mot général n'efface jamais une douleur (VE-01, VE-04). « Plus mal
+ * au dos » : celui des deux qui est noté.
+ * @param {import("../../lib/types.js").World} w @param {string} clientId @param {any} a une ligne @param {readonly any[]} actions toutes les lignes
+ * @param {string} today @returns {any[]} cette ligne, ou celles qui la remplacent
+ */
+export function spellNone(w, clientId, a, actions, today) {
+  if (!ofToday(a, today)) return [a];
+  const here = painsHere(w, clientId, today).map(p => p.zone);
+  if (a.pain && a.pain.score === 0 && a.pain.zone === "bas_dos" && here.includes("haut_dos") && !here.includes("bas_dos") && !/bas du dos|lombaire|reins/i.test(a.pain.note || "")) return [{ ...a, pain: { ...a.pain, zone: "haut_dos" } }];
+  if (a.noPain !== true) return [a];
+  const zones = here.filter(z => !actions.some(x => x !== a && ofToday(x, today) && x.pain && x.pain.zone === z));
+  if (!zones.length) return [a];
+  const { noPain, ...rest } = a;
+  return [...(rest.sleep !== undefined || rest.energy !== undefined || rest.sleepH !== undefined ? [rest] : []),
+    ...zones.map(zone => ({ type: "forme", pain: { zone, score: 0 }, ...(a.day ? { day: a.day } : {}) }))];
+}
+/**
+ * « Plus mal au genou » : ce qui était noté, dit sous la ligne (« Notée 4/10 aujourd'hui »), pour valider en connaissance de cause. "" : rien.
+ * @param {import("../../lib/types.js").World} w @param {string} clientId @param {any} a @param {string} today @returns {string}
+ */
+export function wasPain(w, clientId, a, today) {
+  const p = ofToday(a, today) && a.pain && a.pain.score === 0 ? painsHere(w, clientId, today).find(x => x.zone === a.pain.zone) : null;
+  return p ? `Notée ${p.score}/10 ${dayWord(p.date, today)}` : "";
+}
+
 /** Sous-ligne d'une douleur dite sans note, dans l'aperçu (EQ-11). */
 export const PAIN_TO_RATE = `Sans note de 1 à 10, elle ne sera pas notée. Touche pour la noter.`;
 /** Sous-ligne d'une douleur laissée sans note, dans le reçu (EQ-11). */
@@ -45,11 +83,18 @@ export function byKind(actions) {
 }
 
 /**
- * Ce qui n'a pas été compris, dit simplement ; se lit après « Pas compris : ». Chaîne vide : rien à montrer.
- * Le texte venu de l'IA (nom d'exercice, mot dicté) reste du texte, coupé à 60 caractères.
+ * Un exercice compris, sans son chiffre (« j'ai fait du vélo », « squat 80 kilos ») : il manque ses répétitions, sa durée ou sa distance.
+ * @param {any} r @returns {boolean}
+ */
+export const lacksCount = r => !!r && !r.hint && !!r.raw && typeof r.raw === "object" && r.raw.type === "serie" && / : aucune répétition/.test(String(r.why || ""));
+
+/**
+ * Ce qui n'a pas été compris, dit simplement ; se lit après « Pas compris : ». Chaîne vide : rien à montrer (ce qui a été compris sans se
+ * noter ici a sa carte, dictation-hints.js). Le texte venu de l'IA (nom d'exercice, mot dicté) reste du texte, coupé à 60 caractères.
  * @param {{ raw?: unknown, why?: unknown }} r @returns {string}
  */
 export function unclear(r) {
+  if (r && /** @type {any} */ (r).hint) return "";
   const why = typeof (r && r.why) === "string" ? String(r.why).trim() : "";
   const raw = r && r.raw && typeof r.raw === "object" ? /** @type {Record<string, unknown>} */ (r.raw) : {};
   const said = [raw.text, raw.label, raw.exercise, raw.name].find(v => typeof v === "string" && v.trim());

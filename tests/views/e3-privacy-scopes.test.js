@@ -3,15 +3,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { tsAt } from "../../src/lib/dates.js";
 import {
-  SCOPES, TOGGLE_SCOPES, scopeOf, isShared, sharedSummary, privateSummary, consentPreset, consentReceipt, seenText, laterAsk,
+  SCOPES, TOGGLE_SCOPES, scopeOf, isShared, sharedSummary, privateSummary, consentPreset, consentReceipt, seenText, laterAsk, restPrivate, healthSeen,
 } from "../../src/views/student/privacy-scopes.js";
 
 const TZ = "Europe/Paris";
 const NOW = tsAt("2026-12-20", 10, 30, TZ); // dimanche 20 décembre, 10 h 30
 
-test("six périmètres, séances verrouillées et toujours partagées", () => {
-  assert.deepEqual(SCOPES.map(s => s.id), ["seances", "forme", "corps", "nutrition", "photos", "cycle"]);
-  assert.equal(scopeOf("seances").locked, true);
+test("sept périmètres ; séances et questionnaire santé verrouillés, toujours partagés (E5-06)", () => {
+  assert.deepEqual(SCOPES.map(s => s.id), ["seances", "sante", "forme", "corps", "nutrition", "photos", "cycle"]);
+  assert.deepEqual(SCOPES.filter(s => s.locked).map(s => s.id), ["seances", "sante"]);
+  assert.equal(isShared({}, "sante"), true);
   assert.deepEqual(TOGGLE_SCOPES, ["forme", "corps", "nutrition", "photos"]);
   assert.equal(isShared({}, "seances"), true);
   assert.equal(isShared(null, "seances"), true);
@@ -26,10 +27,10 @@ test("cycle partagé seulement en « phase » ET si le suivi est activé", () =>
 
 test("résumés : partagé et privé", () => {
   const c = { forme: true, corps: true, nutrition: false, photos: false, cycle: /** @type {const} */ ("rien") };
-  assert.equal(sharedSummary(c), "Séances, forme et poids");
+  assert.equal(sharedSummary(c), "Séances, questionnaire santé, forme et poids");
   assert.equal(privateSummary(c, true), "repas, photos et cycle");
-  assert.equal(sharedSummary({ forme: false, corps: false, nutrition: false, photos: false }), "Séances");
-  assert.equal(sharedSummary({ forme: true, corps: true, nutrition: true, photos: true, cycle: "phase" }, true), "Séances, forme, poids, repas, photos et phase du cycle");
+  assert.equal(sharedSummary({ forme: false, corps: false, nutrition: false, photos: false }), "Séances et questionnaire santé");
+  assert.equal(sharedSummary({ forme: true, corps: true, nutrition: true, photos: true, cycle: "phase" }, true), "Séances, questionnaire santé, forme, poids, repas, photos et phase du cycle");
   assert.equal(privateSummary({ forme: true, corps: true, nutrition: true, photos: true, cycle: "phase" }, true), "");
 });
 
@@ -78,4 +79,17 @@ test("dernier accès du coach, en mots", () => {
   assert.equal(seenText(tsAt("2026-12-03", 12, 0, TZ), NOW, TZ, "Léa"), "Vu par Léa le 3 déc.");
   // Horodatage dans le futur (horloges décalées) : jamais « dans 3 h ».
   assert.equal(seenText(NOW + 3 * 3600000, NOW, TZ, "Léa"), "Vu par Léa à l'instant");
+});
+
+test("« Le reste est privé » : vrai, ou dit avec son exception (E5-06)", () => {
+  assert.equal(restPrivate({ forme: true }), "Le reste est privé.");
+  assert.equal(restPrivate({ forme: false }), "Le reste est privé, sauf une alerte de santé.");
+  assert.equal(restPrivate(null), "Le reste est privé, sauf une alerte de santé.");
+});
+
+test("questionnaire : l'app dit ce qu'elle sait, jamais « pas encore vues » (E5-12)", () => {
+  assert.equal(healthSeen(null, "Léa", TZ), "");
+  assert.equal(healthSeen({ date: "2026-12-19", flagged: false }, "Léa", TZ), "", "tout est « Non » : rien à relire");
+  assert.equal(healthSeen({ date: "2026-12-19", flagged: true }, "Léa", TZ), "Léa n'a pas encore confirmé les avoir lues");
+  assert.equal(healthSeen({ date: "2026-12-19", flagged: true, coachAck: NOW }, "Léa", TZ), "Tes réponses, vues par Léa le 20 déc.");
 });

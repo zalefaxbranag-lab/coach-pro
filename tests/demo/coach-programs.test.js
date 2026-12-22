@@ -98,15 +98,15 @@ test("démo : la moitié des élèves suit une copie d'un programme du coach ; J
   // Les autres restent sur des copies de la bibliothèque.
   const lib = W.clients.filter(c => !Object.values(FOLLOW).flat().includes(c.id));
   for (const c of lib) assert.ok(getTemplate(/** @type {string} */ (E.programFor(W, c.id)?.templateId)), c.id);
-  // « Suivi par N élèves » : même compte dans Mes programmes et dans la bibliothèque, chaque élève une fois.
+  // « Utilisé par N élèves » : même compte dans Mes programmes et dans la bibliothèque, chaque élève une fois.
   const F = followersByTemplate(W);
   for (const t of [...mine(W), ...E.templatesOf(W).filter(x => getTemplate(x.id))]) {
     const f = F.get(t.id) || { following: [], upcoming: [] };
     assert.deepEqual(f.following.map(c => c.id), byTpl.get(t.id) || [], t.id);
     assert.deepEqual(E.assignedTo(W, t.id).map(c => c.id), byTpl.get(t.id) || [], `${t.id} : même liste que la propagation`);
   }
-  assert.equal(nb(followText(/** @type {any} */ (F.get("prg_coach_fullbody")))), "Suivi par 3 élèves");
-  assert.equal(nb(followText(/** @type {any} */ (F.get("tpl-fullbody-debutant")))), "Suivi par 1 élève");
+  assert.equal(nb(followText(/** @type {any} */ (F.get("prg_coach_fullbody")))), "Utilisé par 3 élèves");
+  assert.equal(nb(followText(/** @type {any} */ (F.get("tpl-fullbody-debutant")))), "Utilisé par 1 élève");
   assert.equal(F.get("tpl-haut-bas"), undefined, "« Haut / Bas » de la bibliothèque : personne");
   assert.equal([...F.values()].reduce((n, f) => n + f.following.length, 0), W.clients.length);
   // Copies à jour : rien à propager au départ.
@@ -120,7 +120,7 @@ test("démo : modifier « Full body progressif » propose de mettre à jour ses 
   const next = /** @type {any} */ (E.clientOf(w, "emilie")).nextProgram;
   assert.equal(next.startsOn, "2026-12-27");
   const F = followersByTemplate(w).get("prg_coach_fullbody");
-  assert.equal(nb(followText(/** @type {any} */ (F))), "Suivi par 3 élèves", "Émilie comptée une fois, en suivi");
+  assert.equal(nb(followText(/** @type {any} */ (F))), "Utilisé par 3 élèves", "Émilie comptée une fois, en suivi");
   // Le coach passe le squat goblet de la séance A à 4 séries.
   const t = /** @type {any} */ (structuredClone(E.templateOf(w, "prg_coach_fullbody")));
   t.sessions[0].blocks[1].items[0].sets = 4;

@@ -3,7 +3,7 @@
    Rien n'est facturé. La ligne d'accès peut être masquée pour une démo sans parler de prix (réglage local). */
 import { html } from "../../lib/html.js";
 import { LS_PREFIX } from "../../config.js";
-import { eur, cap } from "../../lib/format.js";
+import { eur } from "../../lib/format.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Badge, Button, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -27,8 +27,8 @@ export const planFor = n => PLANS.find(p => n <= p.max) || PLANS[PLANS.length - 
 const ttc = ht => `${new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.round(ht * 120) / 100)}\u00a0€`;
 /** « 29 € HT/mois », « 0 € ». @param {number} price */
 export const priceText = price => (price ? `${eur(price)} HT/mois` : "0 €");
-/** Résumé d'une ligne : « Découverte 0 € · Pro 29 € HT · Pro+ 49 € HT ». */
-export const plansLine = () => PLANS.map(p => `${p.name} ${p.price ? `${eur(p.price)} HT` : "0 €"}`.replace(/ /g, "\u00a0")).join(" · ");
+/** Résumé d'une ligne : « Découverte 0 € · Pro 29 € · Pro+ 49 € HT/mois ». */
+export const plansLine = () => PLANS.map((p, i) => `${p.name} ${p.price ? eur(p.price) : "0 €"}${i === PLANS.length - 1 ? " HT/mois" : ""}`.replace(/ /g, "\u00a0")).join(" · ");
 
 /** @param {{ open: boolean, onClose: () => void, word: string, active: number }} props */
 export function PricingSheet({ open, onClose, word, active }) {
@@ -50,7 +50,7 @@ export function PricingSheet({ open, onClose, word, active }) {
         </div>`)}
       </div>
       <ul class="cc-checks">
-        ${["Tout compris : copilote IA, nutrition, couleurs, export.", `${cap(words)} gratuits : ils ne paient rien.`, "Sans engagement."].map(t => html`<li key=${t}><${Icon} name="check" size=${18} />${nb(t)}</li>`)}
+        ${["Tout compris : copilote IA, nutrition, couleurs, export.", `Gratuit pour tes ${words}.`, "Sans engagement."].map(t => html`<li key=${t}><${Icon} name="check" size=${18} />${nb(t)}</li>`)}
       </ul>
       <p class="small muted" style="margin:0">${nb(`${active === 0 ? `Aucun ${word} actif pour l'instant` : active === 1 ? `Avec ton ${word} actif` : `Avec tes ${active} ${words} actifs`} : formule ${mine.name}, ${priceText(mine.price)}.`)}</p>
     </div>

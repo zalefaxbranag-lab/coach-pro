@@ -5,13 +5,14 @@
  * et le cycle suivant déjà prévu pour un élève (K7 : `NextCycle`, aussi pour la fiche élève).
  */
 import { html, h, useRef, useEffect, useState } from "../../lib/html.js";
+import { deNom, queNom, leMot, duMot, auMot, motOf } from "../../lib/elision.js";
 import { useNav } from "../../lib/nav.js";
 import { Avatar, Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import { GOALS, LEVELS, AUDIENCES, sessionMinutes, itemsOf } from "../../domain/program.js";
 import { getTemplate } from "../../domain/templates.js";
-import { plural, cap } from "../../lib/format.js";
+import { plural, cap, oneDot } from "../../lib/format.js";
 import { dayName, fmtDM, fmtShort, isKey, weekday } from "../../lib/dates.js";
 import { haptic } from "../../lib/haptics.js";
 import { scrollInto } from "../../lib/scroll.js";
@@ -72,23 +73,15 @@ export const studentsLabel = (n, word) => plural(n, word || "élève", wordPlura
 /** Le mot du coach pour ses élèves (« élève », « client », « athlète ») et son pluriel. */
 export function useWord() {
   const w = useWorld();
-  const word = (w.coach && w.coach.word) || "élève";
+  const word = motOf(w);
   return { word, words: wordPlural(word) };
 }
-const VOWEL = /^[aeiouyhàâäéèêëîïôöûùü]/i;
-/** « l'élève », « le client ». @param {string} word */
-export const leMot = word => (VOWEL.test(word) ? `l'${word}` : `le ${word}`);
 /** « ≈ 45 min » insécable : la durée ne se coupe jamais en fin de ligne. @param {number} m */
 export const approxMin = m => `\u2248\u00a0${m}\u00a0min`;
 /** Guillemets français avec espaces insécables : « Mes programmes » ne se coupe jamais avant le ». @param {string} s */
 export const quote = s => `\u00ab\u00a0${s}\u00a0\u00bb`;
-/** « à l'élève », « au client ». @param {string} word */
-export const auMot = word => (VOWEL.test(word) ? `à l'${word}` : `au ${word}`);
-/** « de Julie », « d'Émilie » : élision devant une voyelle ou un h, comme le moteur. @param {string} first */
-export function deNom(first) {
-  const f = (first || "").trim();
-  return /^[aeiouyhàâäéèêëîïôöùûüœæ]/i.test(f) ? `d'${f}` : `de ${f}`;
-}
+/** « de Julie », « d'Émilie » ; « que Julie », « qu'Émilie » : la règle de toute l'app. */
+export { deNom, queNom, leMot, duMot, auMot };
 
 /** Prénom d'un élève tel que le coach le lit : « Julie Mo. » s'il y a deux Julie. @param {Client} c */
 export const nameOf = c => (store.has() && E.shownName(store.get(), c)) || c.firstName;
@@ -231,7 +224,7 @@ export function withTake(take, c, on) {
 function conflictWhy(c, first) {
   if (c.kind === "swap") return `Ce n'est plus le même exercice pour ${first} et dans le modèle : l'un ou l'autre, en entier.`;
   if (c.kind === "order") return `Ordre changé pour ${first}, et aussi dans le modèle.`;
-  if (c.kind.endsWith("-gone")) return `Retiré du modèle, mais tu l'avais adapté pour ${first}.`;
+  if (c.kind.endsWith("-gone")) return oneDot(`Retiré du modèle, mais tu l'avais adapté pour ${first}.`);
   return `Changé pour ${first}, et aussi dans le modèle.`;
 }
 
@@ -361,17 +354,22 @@ export function followersByTemplate(w) {
 export const followersOf = (w, templateId) => followersByTemplate(w).get(templateId) || NO_FOLLOW;
 
 /**
- * Le compteur d'un modèle : « Suivi par 2 élèves · 1 à venir », « Suivi par 2 élèves », « À venir pour 1 élève, dès le
+ * Le compteur d'un modèle : « Utilisé par 2 élèves · 1 à venir », « Utilisé par 2 élèves », « À venir pour 1 élève, dès le
  * dim. 27 déc. » (date d'un seul tenant), « À venir pour 2 élèves » ; "" quand personne (chaque écran garde son texte).
  * @param {Follow} f @param {string} [word]
  */
 export function followText(f, word) {
   const n = f.following.length, m = f.upcoming.length;
-  if (n) return `Suivi par ${studentsLabel(n, word)}${m ? ` · ${m}\u00a0à\u00a0venir` : ""}`;
+  if (n) return `Utilisé par ${studentsLabel(n, word)}${m ? ` · ${m}\u00a0à\u00a0venir` : ""}`;
   if (!m) return "";
   const when = m === 1 && isKey(f.startsOn) ? `, ${`dès le ${fmtShort(f.startsOn)}`.replace(/ /g, "\u00a0")}` : "";
   return `À venir pour ${studentsLabel(m, word)}${when}`;
 }
+
+/**
+ * Le même compteur sous le titre « Élèves » d'un tableau : « 2 élèves · 1 à venir ». @param {Follow} f @param {string} [word]
+ */
+export const followShort = (f, word) => followText(f, word).replace(/^Utilisé par /, "");
 
 /**
  * Supprimer un modèle : ce que deviennent les copies des élèves (elles restent). "" quand personne n'en a.

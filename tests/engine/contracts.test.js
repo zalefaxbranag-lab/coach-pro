@@ -300,7 +300,7 @@ test("K6 modes nutrition : défaut, aucune cible inventée, calories (semaine), 
   const c0 = E.nutritionFor(cal, "julie", now);
   assert.equal(c0?.target, null);
   assert.deepEqual(c0?.missing, ["poids", "taille", "âge"]);
-  assert.equal(c0?.why, "Pas encore de cible chiffrée : il manque une pesée récente, ta taille et ton année de naissance. Léa peut aussi la fixer.");
+  assert.equal(c0?.why, "Pas encore de cible chiffrée : Léa peut la fixer. En attendant, note tes repas : tu vois tes totaux.");
   // Cible fixée par le coach : total du jour et moyenne des 7 jours, jamais de « reste ».
   const fixed = E.updateClient(cal, { clientId: "julie", targets: { kcal: 1800, protein: 110 } }, now);
   const c1 = E.nutritionFor(fixed, "julie", now);
@@ -352,6 +352,14 @@ test("K6 bilans : proposition de calories seulement en mode chiffré ; repas bie
   assert.deepEqual(/** @type {any} */ (E.clientOf(approved, "julie")).targets, { kcal: 1850, protein: 110 });
   const undone = E.undoDecision(approved, { decisionId: cal[0].id, by: "coach" }, T(addDays(MON, 21), 11));
   assert.deepEqual(/** @type {any} */ (E.clientOf(undone, "julie")).targets, { kcal: 2000, protein: 110 });
+  // La cible n'est pas tenue tout à fait : on part de ce qui est mangé (−150 sur 2 000 donnerait 1 850, presque comme maintenant).
+  const less = run("calories", 1880).decisions.filter(d => d.kind === "calories");
+  assert.deepEqual(less.map(d => [d.title, d.data.to]), [["−270 kcal par jour", 1730]]);
+  assert.match(less[0].why.replace(/[\u202f\u00a0]/g, " "), /1 880 kcal en moyenne\)\. Proposition : à partir de cette moyenne, 2 000 → 1 730 kcal par jour/);
+  // Bien au-dessus de la cible : baisser un chiffre qui n'est pas suivi ne sert à rien.
+  const over = run("calories", 2300);
+  assert.equal(over.decisions.filter(d => d.kind === "calories").length, 0, "au-dessus de la cible : pas de baisse");
+  assert.match(JSON.stringify(over.checkins.filter(c => c.status === "a_valider").map(c => c.summary)).replace(/[\u202f\u00a0]/g, " "), /apport noté au-dessus de la cible \(2 300 \/ 2 000 kcal\) : d'abord retrouver la cible avec Julie, avant de la baisser\./);
   const under = run("calories", 1300);
   assert.equal(under.decisions.filter(d => d.kind === "calories").length, 0, "65 % de la cible : pas de baisse");
   const chk = under.checkins.find(c => c.clientId === "julie" && c.status === "a_valider");
@@ -373,7 +381,7 @@ test("K7 programProgress et carte de fin de programme : 7 jours avant, prolonger
   assert.equal(E.programProgress(E.updateProgram(w, { program: { ...p, weeks: undefined } }, T(MON, 10)), "julie", T(MON, 10)), null, "sans durée");
   const fin = (/** @type {World} */ x, /** @type {number} */ t) => E.queue(x, t, { all: true }).find(c => c.ref && c.ref.kind === "fin_programme");
   assert.equal(fin(w, T(addDays(MON, 47), 10)), undefined, "8 jours avant : rien");
-  const titles = [[48, "Programme de Julie terminé dans 7 jours"], [54, "Programme de Julie terminé demain"], [55, "Programme de Julie se termine aujourd'hui"],
+  const titles = [[48, "Programme de Julie : fin dans 7 jours"], [54, "Programme de Julie : fin demain"], [55, "Programme de Julie se termine aujourd'hui"],
     [56, "Programme de Julie terminé hier"], [60, "Programme de Julie terminé depuis 5 jours"]];
   for (const [d, title] of titles) assert.equal(fin(w, T(addDays(MON, /** @type {number} */ (d)), 10))?.title, title, String(d));
   const t = T(addDays(MON, 50), 10);
@@ -498,11 +506,12 @@ test("K7 programmes d'avant : les semaines d'avant le nouveau programme se jugen
   assert.deepEqual(c.pastPrograms, [{ programId: cur.id, from: MON, to: addDays(MON, 13), schedule: { mode: "fixe", days: [1, 3, 5] } }]);
   const days = E.daysOf(n, "julie");
   const adh = E.weeklyAdherence(c, E.programFor(n, "julie"), days, 3, mon3);
-  assert.deepEqual(adh, [{ week: MON, planned: 3, done: 2 }, { week: addDays(MON, 7), planned: 3, done: 1 }, { week: mon3, planned: 0, done: 0 }]);
+  assert.deepEqual(adh, [{ week: MON, planned: 3, done: 2, missed: [addDays(MON, 4)] }, { week: addDays(MON, 7), planned: 3, done: 1, missed: [addDays(MON, 9), addDays(MON, 11)] },
+    { week: mon3, planned: 4, done: 0, missed: [], ahead: 4 }]); // la semaine en cours : son total entier, celui de la fiche (V5C-07)
   assert.deepEqual(E.plannedIn(c, E.programFor(n, "julie"), days, MON, addDays(MON, 13), mon3).missed, [addDays(MON, 4), addDays(MON, 9), addDays(MON, 11)]);
   // Sans cette mémoire (monde d'avant), les jours d'avant restent neutres : une séance faite compte comme prévue.
   const { pastPrograms, ...bare } = c;
-  assert.deepEqual(E.weeklyAdherence(bare, E.programFor(n, "julie"), days, 3, mon3).map(x => x.planned), [2, 1, 0]);
+  assert.deepEqual(E.weeklyAdherence(bare, E.programFor(n, "julie"), days, 3, mon3).map(x => x.planned - (x.ahead || 0)), [2, 1, 0]);
   // Réassigné le même jour : le programme d'une journée n'a été suivi aucun jour, rien de plus.
   const again = E.assignProgram(n, { templateId: "tpl-fullbody-debutant", clientIds: ["julie"] }, t + 60000);
   assert.deepEqual(/** @type {any} */ (E.clientOf(again, "julie")).pastPrograms, c.pastPrograms);
@@ -518,7 +527,8 @@ test("K7 programmes d'avant : les semaines d'avant le nouveau programme se jugen
   const synced = E.syncWorld(q, T(addDays(MON, 22), 9));
   assert.deepEqual(/** @type {any} */ (E.clientOf(synced, "julie")).pastPrograms, [{ programId: cur.id, from: MON, to: addDays(MON, 20), schedule: { mode: "fixe", days: [1, 3, 5] } }]);
   const now = E.startNextProgramNow(q, { clientId: "julie" }, T(addDays(MON, 16), 9));
-  assert.deepEqual(/** @type {any} */ (E.clientOf(now, "julie")).pastPrograms, [{ programId: cur.id, from: MON, to: addDays(MON, 15), schedule: { mode: "fixe", days: [1, 3, 5] } }]);
+  // `next` (VC-07) : le cycle démarré avant l'heure garde son jour, pour revenir au programme d'avant comme si de rien n'était.
+  assert.deepEqual(/** @type {any} */ (E.clientOf(now, "julie")).pastPrograms, [{ programId: cur.id, from: MON, to: addDays(MON, 15), schedule: { mode: "fixe", days: [1, 3, 5] }, next: { programId: "prg_q", startsOn: addDays(MON, 21) } }]);
 });
 
 test("rythme souple : une séance faite compte comme prévue (jamais « 1 faite sur 0 prévue » le jour d'arrivée)", () => {
@@ -529,11 +539,11 @@ test("rythme souple : une séance faite compte comme prévue (jamais « 1 faite 
   w = E.updateProgram(w, { program: { ...p, schedule: { mode: "souple", perWeek: 2 } } }, T(SUN, 9));
   w = train(w, SUN);
   const c = /** @type {any} */ (E.clientOf(w, "julie"));
-  assert.deepEqual(E.weeklyAdherence(c, E.programFor(w, "julie"), E.daysOf(w, "julie"), 1, SUN), [{ week: MON, planned: 1, done: 1 }]);
+  assert.deepEqual(E.weeklyAdherence(c, E.programFor(w, "julie"), E.daysOf(w, "julie"), 1, SUN), [{ week: MON, planned: 1, done: 1, missed: [] }]);
   // Semaine pleine : toujours « 2 prévues », même avec trois séances faites.
   for (const d of [addDays(SUN, 1), addDays(SUN, 3), addDays(SUN, 5)]) w = train(w, d);
   const wk = E.weeklyAdherence(c, E.programFor(w, "julie"), E.daysOf(w, "julie"), 1, addDays(SUN, 7));
-  assert.deepEqual(wk, [{ week: addDays(SUN, 1), planned: 2, done: 3 }]);
+  assert.deepEqual(wk, [{ week: addDays(SUN, 1), planned: 2, done: 3, missed: [] }]);
 });
 
 /* ================= K8 ================= */

@@ -3,8 +3,10 @@
    Pur : aucun DOM, aucune horloge. */
 
 import { TEXT_SCALE, textZoom } from "../../ui/theme.js";
+import { fmtLong } from "../../lib/dates.js";
 
 /** @typedef {import("../../lib/types.js").Level} Level */
+/** @typedef {import("../../engine/program-back.js").ProgramBefore} ProgramBefore */
 
 /**
  * Accord selon le sexe déclaré : F → féminin, M → masculin, sinon forme inclusive courte (« Prêt·e »).
@@ -53,12 +55,27 @@ export const LEVEL_NAME = { essentiel: "Essentiel", complet: "Complet", expert: 
  */
 export const LEVEL_TEXT = {
   essentiel: "Le plus simple : ta séance guidée, ton ressenti en mots, ta forme du jour et tes progrès.",
-  complet: "En plus de l'essentiel : la raison de chaque charge, la dernière fois, les repos, l'effort sur 10 et ton poids.",
+  complet: "En plus de l'essentiel : la raison de chaque charge, tes dernières séries, les repos, l'effort sur 10 et ton poids.",
   expert: "Tout le détail : en plus du niveau Complet, les répétitions en réserve (RIR) à chaque série et le tonnage de chaque séance.",
 };
 
 /** Espace insécable, pour qu'un « ? » ou un « : » ne parte jamais seul à la ligne. */
 export const NB = "\u00A0";
+
+/** Sous « Revenir à « … » » (sans coach) : là où il reprend. @param {ProgramBefore} x */
+export const beforeSub = x => (x.over ? "Terminé. Il revient tel quel, avec tes réglages."
+  : x.week ? `Tu le reprends à la semaine ${x.week} sur ${x.weeks}, là où tu en étais.` : "Tu le reprends là où tu en étais.");
+
+/**
+ * Ce que fait le retour au programme d'avant (sans coach), dit avant de le faire : où il reprend, ce que devient celui
+ * d'aujourd'hui, et la suite prévue s'il y en avait une. @param {ProgramBefore} x
+ */
+export function beforeText(x) {
+  const r = x.replaces, nx = x.next;
+  return [beforeSub(x),
+    r && (r.kept ? `« ${r.name} » s'arrête, et tout ton historique est gardé.` : `« ${r.name} » s'en va${NB}: tu n'as commencé aucune séance avec.`),
+    nx && nx.startsOn && `Ensuite${NB}: « ${nx.name} », dès le ${fmtLong(nx.startsOn)}.`].filter(Boolean).join(" ");
+}
 
 /**
  * Effacer ses données sur le téléphone d'un élève invité (EN-12) : le coach n'a rien reçu d'ici, rien n'existe ailleurs.

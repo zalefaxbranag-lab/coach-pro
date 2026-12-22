@@ -1,15 +1,22 @@
 // Robot de parcours : ouvre chaque écran de la démo (accueil, coach, élève, solo, présentation, invitation), en
 // iPhone (393×852) et en grand écran (1440×900), clair et sombre. Relève les erreurs JavaScript, les débordements
-// horizontaux, les textes suspects (undefined, NaN…), les cibles trop petites, les textes tronqués dans les boutons,
+// horizontaux (aussi sur le plus petit iPhone, et avec la plus grande taille de texte), les textes suspects (undefined, NaN…), les cibles trop petites, les textes tronqués dans les boutons,
 // les zones de tap agrandies qui prendraient le tap d'un autre contrôle,
 // puis (iPhone clair) clique chaque bouton sûr de chaque écran en repartant de la démo de départ.
 // L'IA est coupée (le relais est bloqué) : ce sont les replis locaux qui tournent.
 // Usage : NODE_PATH=/usr/local/lib/node_modules_global node tools/crawl.mjs [--quick] [--no-click] [--out dossier] [--only coach|eleve|...]
-//   [--at 2027-01-03T22:00:00+01:00] : l'app comme si on l'ouvrait à cet instant (la démo se cale sur le jour).
+//   [--textes] : toutes les phrases lues à l'écran, dans <out>/textes.tsv (écran, phrase) ;
+//   [--clicks se-clair] : clique les boutons dans ce contexte-là (défaut : iphone-clair) ; [--ctx se-clair] : ce contexte seulement.
+//   [--at 2027-01-03T22:00:00+01:00] : l'app comme si on l'ouvrait à cet instant (la démo se cale sur le jour) ;
+//   [--monde extreme] : noms, textes et sommes démesurés, et chaque état d'un suivi (tools/extreme.mjs) ; toutes les fiches, tous les onglets ;
+//   [--fiches] : la même visite de toutes les fiches, dans la démo telle quelle ;
+//   [--mot client] : le coach dit « client » (ou « athlète ») dans Réglages : « élève » ne doit plus paraître chez lui.
 import { createRequire } from "node:module";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "./serve.mjs";
+import { toExtreme } from "./extreme.mjs";
+import { audit } from "./audit.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -21,7 +28,12 @@ const OUT = opt("--out", "/tmp/elan-crawl");
 const ONLY = opt("--only", "");
 const QUICK = flag("--quick");
 const CLICK = !flag("--no-click");
+const CLICKS_IN = opt("--clicks", "iphone-clair");
+const TEXTS = flag("--textes");
 const AT = opt("--at", "");
+const MOT = opt("--mot", "");
+const EXTREME = opt("--monde", "") === "extreme";
+const FICHES = EXTREME || flag("--fiches");
 if (AT && !Number.isFinite(Date.parse(AT))) { console.error(`--at : date illisible (${AT})`); process.exit(2); }
 mkdirSync(join(OUT, "shots"), { recursive: true });
 
@@ -37,9 +49,20 @@ const CONTEXTS = QUICK
     { name: "iphone-sombre", ...IPHONE, colorScheme: "dark" },
     { name: "ecran-clair", ...DESKTOP, colorScheme: "light" },
     { name: "ecran-sombre", ...DESKTOP, colorScheme: "dark" },
+    // Le plus petit téléphone, et l'élève qui a choisi « Très grande » dans Moi → Affichage : les écrans, sans les clics.
+    { name: "se-clair", ...IPHONE, viewport: { width: 320, height: 568 }, colorScheme: "light" },
+    { name: "iphone-tres-grand-texte", ...IPHONE, colorScheme: "light", textSize: "tres-grande" },
+    // Le pire des deux : petit téléphone et très grand texte.
+    { name: "se-tres-grand-texte", ...IPHONE, viewport: { width: 320, height: 568 }, colorScheme: "light", textSize: "tres-grande" },
+    // Le coach en salle avec sa tablette, et un téléphone tourné pendant la séance.
+    { name: "ipad", ...IPHONE, viewport: { width: 820, height: 1180 }, colorScheme: "light" },
+    { name: "ipad-paysage", ...IPHONE, viewport: { width: 1180, height: 820 }, colorScheme: "light" },
+    { name: "iphone-paysage", ...IPHONE, viewport: { width: 844, height: 390 }, colorScheme: "light" },
+    // Pages entières, pour les regarder d'un coup (seulement si on les demande : --ctx se-long).
+    { name: "se-long", ...IPHONE, viewport: { width: 320, height: 2600 }, colorScheme: "light", asked: true },
+    { name: "iphone-long", ...IPHONE, viewport: { width: 393, height: 2600 }, colorScheme: "light", asked: true },
   ];
 const SKIP_LABEL = /quitter la démo|repartir de zéro|supprimer|effacer|réinitialiser|se déconnecter|tout oublier|retirer l'accès|mettre fin/i;
-const SUSPICIOUS = /\bundefined\b|\bNaN\b|\[object Object\]|\bInfinity\b|\bnull\b|PROVISOIRE|\bTODO\b|lorem ipsum|\{\{|\$\{/;
 
 const report = { started: new Date().toISOString(), contexts: {}, totals: { screens: 0, clicks: 0, errors: 0, issues: 0 } };
 
@@ -52,83 +75,14 @@ async function settle(page, ms = 350) {
   await page.waitForTimeout(ms);
 }
 
-/** Contrôles d'un écran, dans la page. */
-async function audit(page) {
-  return page.evaluate(SUSPICIOUS_SRC => {
-    const SUSP = new RegExp(SUSPICIOUS_SRC);
-    const vw = innerWidth, vh = innerHeight;
-    const out = { overflow: [], suspicious: [], small: [], clipped: [], brokenImg: [], stolen: [] };
-    const vis = el => (el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : true);
-    const desc = el => {
-      const t = (el.getAttribute("aria-label") || el.innerText || el.getAttribute("title") || "").trim().replace(/\s+/g, " ").slice(0, 60);
-      return `${el.tagName.toLowerCase()}${el.className && typeof el.className === "string" ? "." + el.className.trim().split(/\s+/).slice(0, 2).join(".") : ""}${t ? ` « ${t} »` : ""}`;
-    };
-    const clippedBy = el => {
-      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
-        const s = getComputedStyle(p);
-        if (["auto", "scroll", "hidden", "clip"].includes(s.overflowX)) return true;
-        if (s.transform !== "none") return true; // téléphone mis à l'échelle, feuilles qui glissent
-      }
-      return false;
-    };
-    const se = document.scrollingElement;
-    if (se && se.scrollWidth > vw + 1) out.overflow.push(`la page dépasse l'écran : ${se.scrollWidth}px pour ${vw}px`);
-    const root = document.querySelector("#app") || document.body;
-    for (const el of root.querySelectorAll("*")) {
-      if (!vis(el)) continue;
-      const b = el.getBoundingClientRect();
-      if (!b.width || !b.height) continue;
-      if ((b.right > vw + 1 || b.left < -1) && !clippedBy(el)) out.overflow.push(`${desc(el)} sort de l'écran (${Math.round(b.left)}→${Math.round(b.right)})`);
-    }
-    const text = root.innerText || "";
-    for (const line of text.split("\n")) if (SUSP.test(line)) out.suspicious.push(line.trim().slice(0, 120));
-    const CTRL = "button, a[href], [role=button], [role=tab], [role=switch], [role=checkbox], input:not([type=hidden]), select, textarea";
-    for (const el of root.querySelectorAll(CTRL)) {
-      if (!vis(el) || el.closest(".sr-only")) continue;
-      // Un tap sur la partie visible d'un contrôle doit lui revenir, jamais à la zone agrandie (pseudo-élément) d'un voisin.
-      const rr = el.getBoundingClientRect();
-      // parties du contrôle réellement visibles : hors des conteneurs qui le coupent (défilement), rien à vérifier
-      const clips = [];
-      for (let p = el.parentElement; p && p !== document.documentElement; p = p.parentElement) {
-        const s = getComputedStyle(p);
-        if (s.overflowX !== "visible" || s.overflowY !== "visible") clips.push(p.getBoundingClientRect());
-      }
-      const inBox = (r, x, y, m = 0) => x >= r.left - m && x <= r.right + m && y >= r.top - m && y <= r.bottom + m;
-      for (const [fx, fy] of [[.5, .5], [.15, .5], [.85, .5], [.5, .15], [.5, .85]]) {
-        const x = rr.left + rr.width * fx, y = rr.top + rr.height * fy;
-        if (!rr.width || !rr.height || x < 0 || y < 0 || x >= vw || y >= vh) continue;
-        if (clips.some(c => !inBox(c, x, y, -1))) continue;
-        const hit = document.elementFromPoint(x, y);
-        if (!hit || el.contains(hit)) continue;
-        const other = hit.closest(CTRL);
-        if (!other || other === el || other.contains(el)) continue;
-        if (inBox(other.getBoundingClientRect(), x, y, 1)) continue; // recouvrement réel (feuille, barre collante)
-        out.stolen.push(`${desc(other)} prend le tap de ${desc(el)}`);
-        break;
-      }
-      const r0 = el.getBoundingClientRect();
-      const b = { width: r0.width, height: r0.height, top: r0.top, bottom: r0.bottom };
-      if (!b.width || !b.height || b.bottom < 0 || b.top > vh) continue;
-      const inline = el.tagName === "A" && getComputedStyle(el).display === "inline";
-      // zone de tap agrandie par un pseudo-élément absolu à marges négatives (::before ou ::after)
-      let gw = 0, gh = 0;
-      for (const ps of ["::before", "::after"]) {
-        const cs = getComputedStyle(el, ps);
-        if (cs.content === "none" || cs.position !== "absolute") continue;
-        const ext = v => Math.max(0, -(parseFloat(v) || 0));
-        gw = Math.max(gw, ext(cs.left) + ext(cs.right)); gh = Math.max(gh, ext(cs.top) + ext(cs.bottom));
-      }
-      b.width += gw; b.height += gh;
-      if (!inline && Math.min(b.width, b.height) < 32 && !el.closest(".livebar")) out.small.push(`${desc(el)} ${Math.round(b.width)}×${Math.round(b.height)}`);
-      for (const t of [el, ...el.querySelectorAll("*")]) {
-        const s = getComputedStyle(t);
-        if ((s.textOverflow === "ellipsis" || s.webkitLineClamp !== "none") && (t.scrollWidth > t.clientWidth + 1 || t.scrollHeight > t.clientHeight + 1)) { out.clipped.push(desc(el)); break; }
-      }
-    }
-    for (const img of root.querySelectorAll("img")) if (img.complete && img.naturalWidth === 0 && vis(img)) out.brokenImg.push(img.getAttribute("src") || "");
-    for (const k of Object.keys(out)) out[k] = [...new Set(out[k])].slice(0, 25);
-    return out;
-  }, SUSPICIOUS.source);
+/** Phrases lues à l'écran (--textes), une seule fois chacune, avec le premier écran où elles paraissent. @type {Map<string, string>} */
+const phrases = new Map();
+/** Retire les textes du contrôle et les garde pour la relecture. @param {any} a @param {string} where */
+function keepText(a, where) {
+  if (!a) return a;
+  if (TEXTS) for (const t of a.text || []) for (const l of String(t).split("\n")) { const x = l.trim(); if (x.length > 3 && !phrases.has(x)) phrases.set(x, where); }
+  delete a.text;
+  return a;
 }
 
 /** Identifiants utiles pour construire les routes (lus dans le monde chargé). */
@@ -154,6 +108,13 @@ async function snapshot(page) {
     window.__elan0 = structuredClone(store.get());
   }, BASE);
 }
+/** Le mot du coach pour ses élèves, comme dans Réglages (--mot). @param {any} page @param {string} word */
+async function sayWord(page, word) {
+  await page.evaluate(async ([base, v]) => {
+    const { store } = await import(`${base}src/lib/store.js`);
+    store.update("Mot", w => ({ ...w, coach: { ...w.coach, word: v } }));
+  }, [BASE, word]);
+}
 async function restore(page) {
   await page.evaluate(async base => {
     const { store } = await import(`${base}src/lib/store.js`);
@@ -166,7 +127,7 @@ function routesFor(space, id) {
   if (space === "coach") {
     const r = ["", "eleves"];
     if (id.clientId) r.push(`eleve/${id.clientId}`);
-    r.push("inviter", "bilans", "gere", "programmes");
+    r.push("inviter", "inviter?liste=1", "inviter?envoyer=1", "bilans", "gere", "programmes");
     if (id.templateId) r.push(`programme/${id.templateId}`);
     if (id.programId) r.push(`programme/${id.programId}`);
     r.push("importer");
@@ -201,7 +162,7 @@ async function clickAll(page, route, rec) {
     try { await el.click({ timeout: 2500 }); } catch { continue; }
     await page.waitForTimeout(300);
     rec.clicks++;
-    const a = await audit(page).catch(() => null);
+    const a = keepText(await audit(page).catch(() => null), `${route} → « ${label || `#${i}`} »`);
     const after = rec.errors.slice(before);
     if (after.length || a?.suspicious.length || a?.overflow.length) {
       rec.clickIssues.push({ route, label: label || `#${i}`, errors: after, suspicious: a?.suspicious || [], overflow: a?.overflow || [] });
@@ -210,16 +171,19 @@ async function clickAll(page, route, rec) {
   }
 }
 
-for (const ctxDef of CONTEXTS) {
-  const { name, ...ctxOpts } = ctxDef;
+const CTX = opt("--ctx", "");
+for (const ctxDef of CONTEXTS.filter(c => (CTX ? c.name === CTX : !(/** @type {any} */ (c).asked)))) {
+  const { name, textSize = "", asked, ...ctxOpts } = /** @type {any} */ (ctxDef);
   const ctx = await browser.newContext({ ...ctxOpts, locale: "fr-FR", timezoneId: "Europe/Paris", permissions: ["microphone"] });
   await ctx.route(/supabase\.co|anthropic\.com/, r => r.abort());
   if (AT) await ctx.clock.install({ time: new Date(AT) });
+  if (textSize) await ctx.addInitScript(v => { try { localStorage.setItem("elan1.text-size", v); } catch { /* rien */ } }, textSize);
   const page = await ctx.newPage();
   const rec = { screens: [], errors: [], clickIssues: [], clicks: 0 };
   let current = "";
   page.on("pageerror", e => rec.errors.push({ where: current, text: String(e.stack || e).slice(0, 600) }));
-  page.on("console", m => { if (m.type() === "error") rec.errors.push({ where: current, text: m.text().slice(0, 400) }); });
+  // L'IA est coupée exprès pendant la visite (route bloquée plus haut) : son échec n'est pas une erreur de l'app, sa réponse de secours se lit à l'écran.
+  page.on("console", m => { if (m.type() === "error" && !/supabase\.co|anthropic\.com/.test(m.location()?.url || "")) rec.errors.push({ where: current, text: m.text().slice(0, 400) }); });
   const shoot = async (tag) => {
     const file = `${name}__${tag.replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "") || "accueil"}.png`;
     await page.screenshot({ path: join(OUT, "shots", file) }).catch(() => {});
@@ -229,7 +193,7 @@ for (const ctxDef of CONTEXTS) {
     current = route;
     await page.evaluate(r => { location.hash = `#${r}`; }, route);
     await settle(page);
-    const a = await audit(page);
+    const a = keepText(await audit(page), route);
     const shot = await shoot(route);
     rec.screens.push({ route, shot, ...a });
   };
@@ -238,7 +202,7 @@ for (const ctxDef of CONTEXTS) {
   current = "/";
   await page.goto(BASE + "index.html#/");
   await settle(page, 600);
-  rec.screens.push({ route: "/", shot: await shoot("accueil"), ...(await audit(page)) });
+  rec.screens.push({ route: "/", shot: await shoot("accueil"), ...keepText(await audit(page), current) });
 
   // Démo : coach puis élève
   await page.evaluate(() => { location.hash = "#/coach"; });
@@ -246,10 +210,24 @@ for (const ctxDef of CONTEXTS) {
   const id = await ids(page);
   if (!id) rec.errors.push({ where: "/coach", text: "la démo ne s'est pas chargée" });
   else {
+    /** Fiches à visiter : celles du monde extrême, sinon toutes. @type {string[]} */
+    let people = id.clients;
+    if (EXTREME) {
+      people = await page.evaluate(toExtreme, BASE).catch(e => { rec.errors.push({ where: "monde extrême", text: String(e).slice(0, 600) }); return []; });
+      await settle(page, 500);
+    }
+    if (MOT) await sayWord(page, MOT);
     await snapshot(page);
     for (const space of ["coach", "eleve"]) {
       if (ONLY && ONLY !== space) continue;
       for (const r of routesFor(space, id)) await visit(r);
+      if (space !== "coach" || !FICHES) continue;
+      // Téléphone : les quatre onglets ; grand écran : tout est sur la même page.
+      const tabs = ctxOpts.viewport.width >= 900 ? [""] : ["", "?tab=programme", "?tab=fil", "?tab=dossier"];
+      for (const c of people) for (const t of tabs) {
+        await visit("/coach/eleves"); rec.screens.pop(); // l'onglet demandé par le lien n'est lu qu'à l'ouverture de la fiche
+        await visit(`/coach/eleve/${c}${t}`);
+      }
     }
     if (!ONLY || ONLY === "presentation") if (ctxOpts.viewport.width >= 1100) await visit("/presentation");
     if (!ONLY || ONLY === "invitation") {
@@ -261,12 +239,13 @@ for (const ctxDef of CONTEXTS) {
       if (link) {
         await page.goto(link);
         await settle(page, 900);
-        rec.screens.push({ route: "/rejoindre → /eleve", shot: await shoot("invitation"), ...(await audit(page)) });
+        rec.screens.push({ route: "/rejoindre → /eleve", shot: await shoot("invitation"), ...keepText(await audit(page), current) });
       }
     }
-    if (CLICK && name === "iphone-clair") {
+    if (CLICK && name === CLICKS_IN) {
       await page.goto(BASE + "index.html#/coach");
       await settle(page, 800);
+      if (MOT) await sayWord(page, MOT);
       await snapshot(page);
       const id2 = await ids(page);
       for (const space of ["coach", "eleve"]) {
@@ -280,7 +259,7 @@ for (const ctxDef of CONTEXTS) {
     current = "/solo";
     await page.evaluate(() => { location.hash = "#/solo"; });
     await settle(page, 600);
-    rec.screens.push({ route: "/solo", shot: await shoot("solo"), ...(await audit(page)) });
+    rec.screens.push({ route: "/solo", shot: await shoot("solo"), ...keepText(await audit(page), current) });
   }
   report.contexts[name] = rec;
   report.totals.screens += rec.screens.length;
@@ -294,6 +273,7 @@ await browser.close();
 server.close();
 report.finished = new Date().toISOString();
 writeFileSync(join(OUT, "report.json"), JSON.stringify(report, null, 2));
+if (TEXTS) writeFileSync(join(OUT, "textes.tsv"), [...phrases].map(([t, w]) => `${w}\t${t}`).join("\n"));
 
 // Résumé lisible
 const lines = [`# Parcours du robot — ${report.finished}`, "", `Écrans : ${report.totals.screens} · clics : ${report.totals.clicks} · erreurs JS : ${report.totals.errors} · problèmes : ${report.totals.issues}`, ""];

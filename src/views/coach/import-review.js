@@ -19,7 +19,7 @@ import { sourceIndex, countItems } from "./editor-model.js";
 import { useWidth, TextField } from "./editor-fields.js";
 import { Plan, ProgramHead, IssuesBox } from "./editor-plan.js";
 import { useWorkspace, useLocal } from "./editor-workspace.js";
-import { useWord, quote, leMot, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp } from "./programs-bits.js";
+import { useWord, quote, deNom, leMot, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp } from "./programs-bits.js";
 import { splitByWeek, splitWeeks, withLibraryNames, libraryRenames } from "./import-model.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -204,7 +204,7 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
 
   const c = countItems(draft);
   const nKept = review.kept.reduce((n, k) => n + k.lines.length, 0);
-  const stats = [plural(draft.sessions.length, "séance"), `${plural(c.items, "exercice")}${c.items ? `, dont ${c.linked} ${c.linked > 1 ? "reliés" : "relié"} à la bibliothèque` : ""}`,
+  const stats = [plural(draft.sessions.length, "séance"), `${plural(c.items, "exercice")}${!c.items ? "" : c.items > 1 && c.linked === c.items ? ", tous reliés à la bibliothèque" : `, dont ${c.linked} ${c.linked > 1 ? "reliés" : "relié"} à la bibliothèque`}`,
     doubts.size ? `${doubts.size} à vérifier` : "",
     nKept ? `${plural(nKept, "ligne")} ${nKept > 1 ? "gardées" : "gardée"} en texte` : ""].filter(Boolean).join(" · ");
 
@@ -383,7 +383,7 @@ function SaveSheet({ open, onClose, draft, onSave, firstNames, libNames, onLibNa
     <div class="stack cb-sv" style="--gap:16px">
       <p class="sub small" style="margin:0">Il rejoint ${quote("Mes programmes")}. Tu pourras l'assigner à tes ${words} juste après.</p>
       <${Field} label="Nom du programme" hint=${`Tes ${words} voient ce nom.`}
-        error=${named.length ? `Ce nom contient le prénom ${named.length > 1 ? `de ${joinFr(named)}` : `de ${named[0]}`} : tes autres ${words} le verraient.` : null}>
+        error=${named.length ? `Ce nom contient le prénom ${deNom(joinFr(named))} : tes autres ${words} le verraient.` : null}>
         <${TextField} value=${name} label="Nom du programme" maxLength=${120} onChange=${setName} onEnter=${submit} />
       <//>
       <${Field} label="Objectif">

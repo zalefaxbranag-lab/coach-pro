@@ -5,7 +5,7 @@
  * fonction (annulation d'un changement plus ancien) : même entrée → même sortie.
  *
  * Correspondance (src/ai/README.md §4, src/engine/README.md §3) :
- * - `forme` → `saveReadiness` (fusion avec la saisie du jour, sinon 2) ; une douleur → `reportPain` (adaptation de la
+ * - `forme` → `saveReadiness` (fusion avec la saisie du jour), « aucune douleur » comprise ; une douleur → `reportPain` (adaptation de la
  *   séance, alerte au coach au-delà de son seuil), avec les mots de l'élève sur cette zone (`note`) ;
  * - `poids` → `logWeight` ; `habitude` → `setHabit` ; `repas` → `logMeal {label, kcal, protein, by:'ia'}` ;
  * - `serie` → séance du jour commencée si besoin (`startSession`), puis `logSets` (`sets` fois la même série) sur
@@ -126,7 +126,7 @@ export function applyActionsReport(world, ctx, actions, now) {
     switch (a.type) {
       case "forme": {
         const r = applyForme(w, client.id, a, now, said);
-        if (r === w) skip(index, a, "Rien à noter pour ta forme.");
+        if (r === w) skip(index, a, a.noPain && E.painListOf((E.daysOf(w, client.id)[today] || {}).readiness).length ? "Une douleur est notée aujourd'hui : redis-la avec son endroit, par exemple « plus mal au genou »." : "Déjà noté aujourd'hui.");
         else { w = r; ok(index, a, "forme"); }
         break;
       }
@@ -201,7 +201,8 @@ export function applyActions(world, ctx, actions, now) {
 /* ---------------- Forme ---------------- */
 
 /**
- * Forme du jour : sommeil, énergie et heures fusionnés avec la saisie du jour ; une douleur passe par `reportPain`
+ * Forme du jour : sommeil, énergie et heures fusionnés avec la saisie du jour ; « aucune douleur » n'efface jamais une douleur déjà notée
+ * (elle se retire en la nommant, VE-04 : l'aperçu le fait zone par zone, `spellNone`) ; une douleur passe par `reportPain`
  * (même chemin que « J'ai mal » : séance adaptée, coach prévenu au-delà de son seuil), avec la note de l'action ou,
  * à défaut, les mots du texte dicté qui parlent de cette zone.
  * @param {World} w @param {string} clientId @param {any} a @param {number} now @param {string} said
@@ -213,7 +214,8 @@ function applyForme(w, clientId, a, now, said) {
   const cur = /** @type {any} */ ((E.daysOf(w, clientId)[today] || {}).readiness || null);
   let n = w;
   const hasCore = a.sleep !== undefined || a.energy !== undefined || a.sleepH !== undefined;
-  if (hasCore) {
+  const none = a.noPain === true && !E.painListOf(cur).length && !(cur && cur.pain === null);
+  if (hasCore || none) {
     // Seulement ce qui est dit : « j'ai mal dormi » ne dit rien de l'énergie (l'app la demande encore), ni d'une douleur (plus bas).
     const pick = (/** @type {unknown} */ v, /** @type {unknown} */ old) => (intIn(v, 1, 3) ? v : intIn(old, 1, 3) ? old : undefined);
     const sleep = pick(a.sleep, cur && cur.sleep), energy = pick(a.energy, cur && cur.energy);
@@ -221,6 +223,7 @@ function applyForme(w, clientId, a, now, said) {
     const args = { clientId, ...(sleep !== undefined ? { sleep } : {}), ...(energy !== undefined ? { energy } : {}) };
     const h = isNum(a.sleepH) ? a.sleepH : cur && isNum(cur.sleepH) ? cur.sleepH : undefined;
     if (h !== undefined) args.sleepH = h;
+    if (none) args.pain = null;
     n = E.saveReadiness(n, args, now);
   }
   const p = a.pain;
@@ -361,12 +364,15 @@ function applyPastOther(w, clientId, date, a, now, said) {
     const core = {};
     for (const k of ["sleep", "energy", "sleepH"]) if (a[k] !== undefined) core[k] = a[k];
     let n = Object.keys(core).length ? E.setPastForm(w, { clientId, date, ...core }, now) : w;
-    const p = a.pain;
-    if (p && isZone(p.zone) && isNum(p.score)) {
+    const p = a.pain, gone = !!p && isZone(p.zone) && p.score === 0;
+    // Une douleur passée ne baisse pas après coup : c'est aujourd'hui qu'on dit comment ça va.
+    const now0 = gone || (a.noPain && E.painListOf((E.daysOf(w, clientId)[date] || {}).readiness).length > 0);
+    if (a.noPain && !now0) n = E.reportPastPain(n, { clientId, date, score: 0 }, now);
+    if (p && !gone && isZone(p.zone) && isNum(p.score)) {
       const note = typeof p.note === "string" && p.note.trim() ? p.note : painNote(said, p.zone);
       n = E.reportPastPain(n, { clientId, date, zone: p.zone, score: Math.round(p.score), ...(note ? { note } : {}) }, now);
     }
-    return out(n, "Déjà noté pour ce jour-là.", "jour");
+    return out(n, now0 ? `Dis plutôt comment ça va aujourd'hui${gone ? ` (« plus mal ${E.zoneAu(p.zone)} »)` : " : une douleur est notée ce jour-là"}.` : "Déjà noté pour ce jour-là.", "jour");
   }
   if (a.type === "note_coach") {
     if (!w.coach) return { world: w, why: "Pas de coach : message non envoyé." };

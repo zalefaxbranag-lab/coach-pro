@@ -2,10 +2,12 @@
 /* « À traiter » sur grand écran : aperçu de l'élève de la carte choisie (état, séance en direct, semaine, deux
    tendances) et contexte de la carte (fil + réponse, détail d'une décision, d'un bilan ou d'un paiement). */
 import { html, useMemo } from "../../lib/html.js";
+import { motOf, leMot } from "../../lib/elision.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtDM, fmtShort } from "../../lib/dates.js";
 import { signed, eur } from "../../lib/format.js";
+import { useWorld } from "../../lib/store.js";
 import { clientOf, agendaFor, draftFor, todayFor, doneOf, programProgress, todayOf, decisionTitle, todayTitle, planWords, shownName, absenceKnown, freshCheckin, sessionsSaid, coachDecision } from "../../engine/index.js";
 import { Avatar, Button, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -14,9 +16,12 @@ import { LiveSession, WeekStrip, decIcon } from "./client-today.js";
 import { MiniTrends } from "./client-trends.js";
 import { ThreadList } from "./client-thread.js";
 import { useReply, sendForCard, CardContext, undoSend, aiForCard, sentToast } from "./queue-reply.js";
+import { useAskedDay } from "./reply-move.js";
 import { stateOf, fullName, firstNameOf } from "./queue-data.js";
 import { cardMeta, visibleActions, isWriting, intentOf, LEVEL_LABEL, withoutLabel, asSeenBy, detailWithout, progressText, withProgress, sameText, keepUnits, deNom, sessionsIn } from "./queue-logic.js";
-import { decisionsOfCard, openPath } from "./queue-card.js";
+import { decisionsOfCard, openPath, toCall } from "./queue-card.js";
+import { CallButton } from "../shared/call.js";
+import { phoneOf } from "../../lib/phone.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -32,7 +37,7 @@ export function QueuePreview({ w, card, now, base }) {
   const ag = useMemo(() => (c ? agendaFor(w, c.id, now) : null), [w, card.clientId, Math.floor(now / 60000)]);
   const plan = useMemo(() => (c ? todayFor(w, c.id, now) : null), [w, card.clientId, Math.floor(now / 60000)]);
   if (!c) return null;
-  if (sessionsIn(card).length) return html`<div class="ca-nosel"><${Icon} name="calendar-x" /><span class="small sub">${card.title}. Règle-les d'un geste à droite, ou vois-les une par une pour ouvrir chaque élève.</span></div>`;
+  if (sessionsIn(card).length) return html`<div class="ca-nosel"><${Icon} name="calendar-x" /><span class="small sub">${card.title}. Règle-les d'un geste à droite, ou vois-les une par une pour ouvrir chaque ${motOf(w)}.</span></div>`;
   const st = stateOf(w, c.id, now);
   const live = st.label === "En séance";
   // Avancement du programme (« Semaine 1 sur 6 ») à la place du compteur du moteur, comme dans la fiche.
@@ -46,8 +51,8 @@ export function QueuePreview({ w, card, now, base }) {
     <div class="ca-prev-head">
       <${Avatar} person=${c} size="l" presence=${live ? "live" : null} />
       <div class="grow stack" style="--gap:2px">
-        <span class="h3 clamp1">${fullName(c)}</span>
-        <span class="small sub clamp1">${[c.goal && c.goal.label, LEVEL_LABEL[c.level]].filter(Boolean).join(" · ")}</span>
+        <span class="h3 wrap-any">${fullName(c)}</span>
+        <span class="small sub wrap-any">${[c.goal && c.goal.label, LEVEL_LABEL[c.level]].filter(Boolean).join(" · ")}</span>
       </div>
       <${Button} kind="secondary" iconRight="chevron-right" onClick=${() => { haptic("tap"); nav.go(`${base}/eleve/${encodeURIComponent(c.id)}`); }}>Ouvrir la fiche<//>
     </div>
@@ -62,7 +67,7 @@ export function QueuePreview({ w, card, now, base }) {
       : plan && html`<div class="ca-plan">
           <span class=${`tile ${planTone}`} aria-hidden="true"><${Icon} name=${planIcon} /></span>
           <div class="grow stack" style="--gap:2px">
-            <span class="strong clamp2">${plan.kind === "faite" ? `Séance faite aujourd'hui : ${plan.name || "séance"}` : plan.kind === "seance" ? (plan.agenda.today.kind === "seance" ? todayTitle(plan.agenda.today, plan.date, plan.agenda.next) : `Prévu aujourd'hui : ${plan.name || "séance"}`) : plan.agenda.today.paused ? todayTitle(plan.agenda.today, plan.date, plan.agenda.next) : plan.sick ? "Malade : repos aujourd'hui" : "Repos aujourd'hui"}</span>
+            <span class="strong wrap-any">${plan.kind === "faite" ? `Séance faite aujourd'hui : ${plan.name || "séance"}` : plan.kind === "seance" ? (plan.agenda.today.kind === "seance" ? todayTitle(plan.agenda.today, plan.date, plan.agenda.next) : `Prévu aujourd'hui : ${plan.name || "séance"}`) : plan.agenda.today.paused ? todayTitle(plan.agenda.today, plan.date, plan.agenda.next) : plan.sick ? "Malade : repos aujourd'hui" : "Repos aujourd'hui"}</span>
             ${plan.kind === "seance" && html`<span class="small sub">${plan.setsDone ? doneOf(plan.setsDone, plan.setsPlanned, "série") : planWords(plan) || `${plan.setsPlanned} ${plan.setsPlanned > 1 ? "séries prévues" : "série prévue"}`}</span>`}
           </div>
         </div>`}
@@ -107,8 +112,8 @@ function BilanDetail({ w, card, now }) {
       if (Array.isArray(m.prs) && m.prs.length) bits.push(`${m.prs.length} record${m.prs.length > 1 ? "s" : ""}`);
       return html`<li key=${chk.id} class="row">
         <${Avatar} person=${c} size="s" />
-        <span class="grow stack" style="--gap:2px"><span class="title clamp1">${firstNameOf(w, chk.clientId)} · semaine du ${fmtDM(chk.week)}</span>
-          <span class="subline clamp2">${bits.join(" · ")}${chk.answers ? " · réponses reçues" : ""}</span></span>
+        <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${firstNameOf(w, chk.clientId)} · semaine du ${fmtDM(chk.week)}</span>
+          <span class="subline wrap-any">${bits.join(" · ")}${chk.answers ? " · réponses reçues" : ""}</span></span>
       </li>`;
     })}
   </ul>`;
@@ -140,7 +145,7 @@ export function QueueContext({ w, card, now, base, onAction }) {
     ${held.length > 0 && html`<ul class="list plain">
       ${held.map(x => html`<li key=${x.id} class="row">
         <${Avatar} person=${clientOf(w, x.clientId)} size="s" />
-        <span class="grow stack" style="--gap:2px"><span class="title clamp1">${firstNameOf(w, x.clientId)}</span><span class="subline">${fmtShort(x.date)}</span></span>
+        <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${firstNameOf(w, x.clientId)}</span><span class="subline">${fmtShort(x.date)}</span></span>
       </li>`)}
     </ul>`}
     ${(card.type === "securite" || card.type === "decrochage" || card.type === "bravo") && c && html`<div class="stack" style="--gap:8px">
@@ -148,7 +153,8 @@ export function QueueContext({ w, card, now, base, onAction }) {
       <div class="ca-thread-mini"><${ThreadList} w=${w} client=${c} now=${now} limit=${5} /></div>
     </div>`}
     ${writer && html`<${InlineReply} key=${`${card.id}:${writer.id}`} w=${w} card=${card} actionId=${writer.id} now=${now} first=${first} />`}
-    ${others.length > 0 && html`<div class="ca-acts">
+    ${(others.length > 0 || (toCall(card) && !!phoneOf(c))) && html`<div class="ca-acts">
+      ${toCall(card) && html`<${CallButton} person=${c} name=${first} class="ca-act" />`}
       ${others.map(a => html`<button type="button" key=${a.id} class=${`btn ${a.primary ? "primary" : a.id === "plus_tard" ? "ghost" : "secondary"} ca-act`}
         onClick=${() => onAction(card, a)}>${a.label}</button>`)}
     </div>`}
@@ -164,10 +170,10 @@ export function QueueContext({ w, card, now, base, onAction }) {
  */
 function InlineReply({ w, card, actionId, now, first }) {
   const toast = useToast();
-  const draft = useMemo(() => draftFor(w, card, now), [card.id]);
-  const aiAllowed = aiForCard(card);
+  const given = useMemo(() => draftFor(w, card, now), [card.id]);
+  const aiAllowed = aiForCard(card), day = useAskedDay({ w, card, now, draft: given });
   const r = useReply({
-    w, clientId: card.clientId, now, intent: intentOf(actionId), draft, card, aiAllowed, rows: 4,
+    w, clientId: card.clientId, now, intent: intentOf(actionId), draft: day.draft, card, aiAllowed, follow: !!day.key, ctxKey: day.key, rows: 4,
     sendLabel: actionId === "feliciter" ? "Envoyer le bravo" : actionId === "relancer" ? "Envoyer la relance" : "Envoyer", label: `Message à ${first}`,
     onSend: p => {
       const token = sendForCard(card, actionId, p, first);
@@ -178,9 +184,10 @@ function InlineReply({ w, card, actionId, now, first }) {
     },
   });
   return html`<div class="card pad ca-composer stack" style="--gap:10px">
+    ${!r.recording && day.body}
     ${r.body}
     ${r.footer}
-  </div>`;
+  </div>${day.sheet}`;
 }
 
 /**
@@ -188,7 +195,8 @@ function InlineReply({ w, card, actionId, now, first }) {
  * @param {{ empty?: boolean, bilans?: number }} props
  */
 export function NothingSelected({ empty = false, bilans = 0 }) {
-  if (!empty) return html`<div class="ca-nosel"><${Icon} name="inbox" /><span class="small sub">Choisis un sujet à gauche pour voir l'élève et répondre sans quitter la file.</span></div>`;
+  const w = useWorld();
+  if (!empty) return html`<div class="ca-nosel"><${Icon} name="inbox" /><span class="small sub">${`Choisis un sujet à gauche pour voir ${leMot(motOf(w))} et répondre sans quitter la file.`}</span></div>`;
   return html`<div class="ca-nosel"><${Icon} name="circle-check" />
     <span class="strong">${bilans ? "Plus aucun sujet en attente." : "Rien à ouvrir pour l'instant."}</span>
     <span class="small sub">${bilans ? `Il reste ${bilans > 1 ? `${bilans} bilans` : "un bilan"} à valider : ouvre le bandeau des bilans, à gauche.` : "Les nouveaux sujets arriveront ici, au fil de la journée."}</span></div>`;

@@ -4,7 +4,8 @@
 
 import { fmtDuration, fmtDM, fmtShort, addDays, dayKey, diffDays, tsAt, fmtTime } from "../../lib/dates.js";
 import { num, joinFr, kg as fmtKg } from "../../lib/format.js";
-import { replyHours, replyDeadline, sameDayReply as sameDay, clientOf, dueOf, todayOf, queue, unansweredOf, BILAN_REVIEW_MINUTES, bilansReviewMinutes, validateCheckin, resolveCard, sendMessage, decisionTitle } from "../../engine/index.js";
+import { deNom, queNom } from "../../lib/elision.js";
+import { replyHours, replyDeadline, sameDayReply as sameDay, clientOf, dueOf, todayOf, queue, unansweredOf, BILAN_REVIEW_MINUTES, bilansReviewMinutes, validateCheckin, resolveCard, sendMessage, decisionTitle, speaksToStudent } from "../../engine/index.js";
 import { GOALS } from "../../domain/program.js";
 
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -164,7 +165,11 @@ export function actionToast(card, actionId, first, decs) {
     case "relancer": return endDot(card.type === "activite" ? `Rappel envoyé à ${first}` : `Relance envoyée à ${first}`);
     case "feliciter": return endDot(`Bravo envoyé à ${first}`);
     case "vu": return card.type === "question" ? "Noté : pas besoin de réponse." : endDot(card.type === "securite" ? `Noté : vu avec ${first}` : `Noté pour ${first}`);
-    case "pas_la": { const n = sessionsIn(card).length; return n > 1 ? `Noté : ${n} séances n'ont pas eu lieu, rien n'est décompté.` : endDot(`Noté : pas de séance ce jour-là, rien n'est décompté pour ${first}`); }
+    case "pas_la": { const n = sessionsIn(card).length;
+      // Commencée par l'élève et pas terminée (V5C-05) : elle a eu lieu, sans le coach.
+      if (n < 2 && card.ref && card.ref.left) return `Noté : c'était sans toi. Rien n'est compté, et ce ${queNom(first)} a noté reste dans son app.`;
+      if (sessionsIn(card).some(x => /** @type {any} */ (x).left)) return `Noté : ${n} séances sans toi, rien n'est compté.`;
+      return n > 1 ? `Noté : ${n} séances n'ont pas eu lieu, rien n'est décompté.` : endDot(`Noté : pas de séance ce jour-là, rien n'est décompté pour ${first}`); }
     case "approuver": return approvedToast(Array.isArray(decs) ? decs : [], first, !!(card.ref && Array.isArray(card.ref.decisionIds)));
     case "refuser": return endDot(card.ref && Array.isArray(card.ref.decisionIds) ? `Hausses refusées : rien ne change pour ${first}` : `Refusé : rien ne change pour ${first}`);
     case "paye": return "Paiement marqué payé, encaissé aujourd'hui.";
@@ -190,7 +195,7 @@ const DID = { relancer: "relance envoyée", rappel: "rappel envoyé", repondre: 
 /**
  * « Déjà vus aujourd'hui » : ce qui a été fait de la carte et à quelle heure (« relance envoyée à 9 h 12 », « pas eu lieu,
  * noté à 9 h 12 »), ou quand elle revient (« revient à 14 h 00 »).
- * @param {Card} card @param {import("../../lib/types.js").CardState|undefined} state @param {string} tz @param {number} now @param {boolean} [held] séance dite « pas eu lieu »
+ * @param {Card} card @param {import("../../lib/types.js").CardState|undefined} state @param {string} tz @param {number} now @param {boolean|string} [held] séance dite « pas eu lieu », ou ce que le coach en a dit
  */
 export function seenWords(card, state, tz, now, held = false) {
   const s = state || {};
@@ -200,7 +205,7 @@ export function seenWords(card, state, tz, now, held = false) {
   }
   if (typeof s.done !== "number") return "";
   const at = `à ${fmtTime(s.done, tz)}`;
-  if (held) return `pas eu lieu, noté ${at}`;
+  if (held) return `${typeof held === "string" ? held : "pas eu lieu"}, noté ${at}`;
   const how = Array.isArray(s.log) && s.log.length ? s.log[s.log.length - 1].how : "vu";
   return `${how === "relancer" && card.type === "activite" ? DID.rappel : DID[how] || DID.vu} ${at}`;
 }
@@ -235,7 +240,7 @@ export function approvedToast(decs, first, group = false) {
     return `Une série de plus pour ${first}${names.length ? ` : ${joinFr(names)}` : ""}, dès sa prochaine séance.`;
   }
   if (d.kind === "semaine_allegee" && typeof data.week === "string" && /^\d{4}-\d{2}-\d{2}$/.test(data.week)) {
-    return `Semaine allégée pour ${first} à partir du lundi ${fmtDM(data.week)}.`;
+    return endDot(`Semaine allégée pour ${first} à partir du lundi ${fmtDM(data.week)}`);
   }
   if ((d.kind === "hausse_charge" || d.kind === "baisse_charge") && isN(data.toKg)) {
     return `Validé pour ${first} : ${flatTitle(decisionTitle(d))}, dès sa prochaine séance.`;
@@ -345,7 +350,7 @@ export function laterChoices(now, tz, deadline, tomorrowAt) {
 }
 
 /**
- * Rappel du délai promis sur une question : « tu réponds sous 24 h · reste 4 h », « … · en retard de 2 h ».
+ * Rappel du délai promis sur une question : « tu réponds sous 24 h · il te reste 4 h », « … · en retard de 2 h ».
  * Texte libre du coach sans heures : « tu réponds dans la journée ». Rien sans délai réglé. « en semaine » : samedi
  * et dimanche ne comptent pas.
  * @param {number} at arrivée de la question @param {unknown} delay `coach.replyDelay` @param {number} now @param {string} tz
@@ -365,7 +370,7 @@ export function replyDue(at, delay, now, tz) {
   const base = `tu réponds ${promise}${sd}`;
   if (due === null) return { text: base, tone: "neutral" };
   if (diff < 0) return { text: `${base} · en retard de ${span(-diff)}`, tone: "danger" };
-  return { text: `${base} · reste ${span(diff)}`, tone: diff < 2 * 3600000 ? "warn" : "neutral" };
+  return { text: `${base} · il te reste ${span(diff)}`, tone: diff < 2 * 3600000 ? "warn" : "neutral" };
 }
 
 /* ---------------- Fiche élève ---------------- */
@@ -378,7 +383,7 @@ export const FICHE_TABS = [
   { id: "dossier", label: "Dossier" },
 ];
 /** Anciennes sections (liens « ?tab=sante »…) → onglet qui les contient. @type {Record<string, string>} */
-const TAB_OF = { semaine: "aujourdhui", tendances: "programme", sante: "dossier", activite: "dossier", notes: "dossier", reglages: "dossier" };
+const TAB_OF = { semaine: "aujourdhui", tendances: "programme", sante: "dossier", nutrition: "dossier", habitudes: "dossier", activite: "dossier", notes: "dossier", reglages: "dossier" };
 
 /**
  * Onglet à ouvrir pour un paramètre `?tab=` (nouveaux et anciens noms), et la section à montrer dedans.
@@ -391,10 +396,10 @@ export function ficheTab(param) {
   return { tab: "aujourdhui", section: null };
 }
 
-/** « Rien noté aujourd'hui : forme, poids et repas » (vide si tout est noté). @param {string[]} parts */
+/** « Pas encore noté aujourd'hui : forme, poids et repas » (vide si tout est noté). @param {string[]} parts */
 export function nothingLine(parts) {
   const p = (Array.isArray(parts) ? parts : []).filter(x => typeof x === "string" && x);
-  return p.length ? `Rien noté aujourd'hui : ${joinFr(p)}.` : "";
+  return p.length ? `Pas encore noté aujourd'hui : ${joinFr(p)}.` : "";
 }
 
 /**
@@ -488,17 +493,8 @@ export function keepUnits(s) {
   return String(s ?? "").replace(/(\d) (kg|g|h|min|s|kcal|t|km|m|%)(?=$|[\s/.,;:)·])/g, "$1\u00a0$2");
 }
 
-const ELIDE = /^[aeiouyhàâäéèêëîïôöùûüœæ]/i;
-/** Élision devant un prénom : « d'Antoine », « d'Inès », « de Thomas ». @param {unknown} first */
-export function deNom(first) {
-  const f = String(first ?? "").trim();
-  return ELIDE.test(f) ? `d'${f}` : `de ${f}`;
-}
-/** « qu'Émilie », « que Julie ». @param {unknown} first */
-export function queNom(first) {
-  const f = String(first ?? "").trim();
-  return ELIDE.test(f) ? `qu'${f}` : `que ${f}`;
-}
+/** Élision devant un prénom : « d'Antoine », « de Thomas », « de Yanis » ; « qu'Émilie », « que Julie ». */
+export { deNom, queNom };
 
 /**
  * Valide un bilan (réponse écrite ou vocale, ou rien) et, si le coach l'a demandé, répond dans le même envoi à la
@@ -555,7 +551,7 @@ function topicMeta(card) {
 
 /**
  * Statut affiché d'un élève dans la liste : un sujet ouvert dans la file prime sur un état positif (« Tout roule »,
- * « Régulier », « Record »…) ; l'alerte, la question, la relance ou la séance en direct du moteur restent.
+ * « Régularité », « Record »…) ; l'alerte, la question, la relance ou la séance en direct du moteur restent.
  * @template {{ tone: string, label: string, icon: string, sentence: string }} S
  * @param {S} st @param {Card[]} cards cartes de l'élève, dans l'ordre de la file
  * @returns {S}
@@ -678,9 +674,6 @@ export function withoutLabel(sentence, label) {
   return rest ? rest.charAt(0).toUpperCase() + rest.slice(1) : s;
 }
 
-/** Le texte s'adresse-t-il à l'élève (« tu », « ta séance », « t'as »…) ? @param {string} text */
-export const speaksToStudent = text => /(^|[^\p{L}])(?:(?:tu|te|toi|ton|ta|tes)(?![\p{L}])|t['’](?=\p{L}))/iu.test(String(text || ""));
-
 /**
  * Explication écrite pour l'élève, montrée au coach comme telle (sinon « tu » semble parler au coach) :
  * « Tu as raté samedi… » → « Expliqué à Thomas : « Tu as raté samedi… » ».
@@ -688,7 +681,8 @@ export const speaksToStudent = text => /(^|[^\p{L}])(?:(?:tu|te|toi|ton|ta|tes)(
  */
 export function asSeenBy(text, first) {
   const t = String(text || "").trim();
-  if (!t || !speaksToStudent(t)) return t;
+  // « ton alternative » s'adresse au coach (`coachSwap`, engine/shared.js) : la phrase est déjà pour lui.
+  if (!t || !speaksToStudent(t.replace(/\bton alternative\b/gi, ""))) return t;
   return `Expliqué à ${first || "ton élève"} : «\u00a0${t}\u00a0»`;
 }
 
@@ -725,14 +719,14 @@ export function shareableMetrics(m, c) {
   const out = { ...src, missed: Array.isArray(src.missed) ? src.missed : [], prs: Array.isArray(src.prs) ? src.prs : [], pains: Array.isArray(src.pains) ? src.pains : [] };
   if (consent.corps === false) { delete out.weightAvg; delete out.weightPrevAvg; delete out.weightSlope; }
   if (consent.forme === false) { delete out.readinessAvg; delete out.formHalf; out.pains = []; }
-  if (consent.nutrition === false) { delete out.mealsDays; delete out.kcalAvg; delete out.proteinAvg; }
+  if (consent.nutrition === false) { delete out.mealsDays; delete out.kcalAvg; delete out.proteinAvg; delete out.habits; }
   return out;
 }
 
-/** « 80 kg × 5 », « 12 répétitions », « 60 kg ». @param {{kg?:number, reps?:number}} p */
+/** « 5 × 80 kg », « 12 répétitions », « 60 kg ». @param {{kg?:number, reps?:number}} p */
 export function prTxt(p) {
   const isN = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v);
-  if (isN(p.kg) && /** @type {number} */ (p.kg) > 0 && isN(p.reps)) return `${fmtKg(/** @type {number} */ (p.kg))} × ${p.reps}`;
+  if (isN(p.kg) && /** @type {number} */ (p.kg) > 0 && isN(p.reps)) return `${p.reps} × ${fmtKg(/** @type {number} */ (p.kg))}`;
   if (isN(p.kg) && /** @type {number} */ (p.kg) > 0) return fmtKg(/** @type {number} */ (p.kg));
   if (isN(p.reps)) return `${p.reps} ${/** @type {number} */ (p.reps) > 1 ? "répétitions" : "répétition"}`;
   return "nouveau record";
@@ -751,18 +745,25 @@ export function bilanLateDays(w, chk, now) {
 /** @param {import("../../lib/types.js").World} w @param {Checkin} chk @param {number} now */
 export const isOldBilan = (w, chk, now) => bilanLateDays(w, chk, now) > 7;
 
+/** Les bilans dont une réponse parle de santé (ELV-03), d'après leurs cartes, seules ou groupées. @param {Card[]} cards @returns {Set<string>} */
+export const careBilans = cards => new Set((Array.isArray(cards) ? cards : []).flatMap(c => (c.type === "bilan" && c.ref ? c.ref.careIds || (c.ref.care ? [c.ref.checkinId] : []) : [])));
+/** Sous « 6 bilans à valider » : qui parle de santé, à lire d'abord. @param {string[]} names */
+export const careLine = names => (names.length ? `${names.length > 1 ? `${names.length} parlent de leur santé` : `${names[0]} parle de sa santé`} : à lire d'abord` : "");
+
 /**
- * Ordre du parcours des bilans : d'abord les élèves avec une carte de sécurité, puis en décrochage, puis l'ordre du
- * moteur. `firstId` (lien direct) passe devant.
+ * Ordre du parcours des bilans : d'abord les élèves avec une carte de sécurité, puis les bilans dont une réponse parle de santé
+ * (`ref.care`, ELV-03), puis en décrochage, puis l'ordre du moteur. `firstId` (lien direct) passe devant.
  * @param {Checkin[]} pending @param {Card[]} cards @param {string|null} [firstId] @returns {string[]}
  */
 export function checkinOrder(pending, cards, firstId) {
   const list = Array.isArray(pending) ? pending : [];
-  const rank = (/** @type {string} */ clientId) => {
-    const types = (Array.isArray(cards) ? cards : []).filter(c => c.clientId === clientId).map(c => c.type);
-    return types.includes("securite") ? 0 : types.includes("decrochage") ? 1 : 2;
+  const all = Array.isArray(cards) ? cards : [];
+  const care = careBilans(all);
+  const rank = (/** @type {Checkin} */ chk) => {
+    const types = all.filter(c => c.clientId === chk.clientId).map(c => c.type);
+    return types.includes("securite") ? 0 : care.has(chk.id) ? 1 : types.includes("decrochage") ? 2 : 3;
   };
-  const ids = list.map((c, i) => ({ id: c.id, r: c.id === firstId ? -1 : rank(c.clientId), i }))
+  const ids = list.map((c, i) => ({ id: c.id, r: c.id === firstId ? -1 : rank(c), i }))
     .sort((a, b) => a.r - b.r || a.i - b.i)
     .map(x => x.id);
   return ids;
@@ -844,7 +845,7 @@ export function summaryMetrics(m, light = {}) {
   const out = { ...(m || {}) };
   if (light.week) out.deload = true;
   if (light.prev) out.prevDeload = true;
-  if (out.deload === true || out.prevDeload === true) delete out.tonnagePrev;
+  if (out.deload === true || out.prevDeload === true || out.ahead) delete out.tonnagePrev; // `ahead` : semaine pas finie (V5C-07)
   return /** @type {CheckinMetrics} */ (out);
 }
 

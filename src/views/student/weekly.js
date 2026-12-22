@@ -3,6 +3,8 @@
  * Bilan de la semaine (2 min) : rappel de la semaine (séances, records), 4 réglages de 1 à 5 avec un mot à chaque
  * cran (grandes touches), victoire et difficulté (facultatives), envoi au coach. Déjà envoyé : récapitulatif et
  * réponse du coach quand le bilan est validé (texte ou note vocale). Solo : le bilan reste privé.
+ * Les deux textes sont lus comme le fil et la dictée (`healthRead`, ELV-03) : « la tête qui tourne deux fois » passe avant
+ * « Envoyé », avec quoi faire et « Prévenir {coach} » (health-said.js).
  */
 import { html, useState, useMemo, useRef, useEffect } from "../../lib/html.js";
 import * as E from "../../engine/index.js";
@@ -11,14 +13,16 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { plural, cleanText } from "../../lib/format.js";
 import { addDays, dayKey, diffDays, fmtDM, fmtDayRel, fmtLong, fmtTime } from "../../lib/dates.js";
-import { detectDangerIn } from "../../ai/safety.js";
 import { TopBar, Button, TextArea, Field, Empty, Status, Avatar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { VoicePlayer } from "./thread-voice.js";
 import { frSpace } from "./thread-model.js";
-import { coachReceives, notReceivedLine } from "./coach-reach.js";
+import { coachReceives, notReceivedLine, bilanReachText } from "./coach-reach.js";
+import { TellCoach } from "./reach-sheet.js";
 import { sessionsDoneText } from "./session-plan.js";
+import { HealthSaid } from "./health-said.js";
+import { worstOf, mustCare, stopFor } from "../../ai/health-read.js";
 
 /** @typedef {import("../../lib/types.js").Checkin} Checkin */
 /** @typedef {'energy'|'hunger'|'stress'|'sleep'} ScaleKey */
@@ -33,6 +37,9 @@ export const SCALES = /** @type {{ key: ScaleKey, label: string, icon: string, w
 ]);
 /** Le moteur garde 300 caractères pour la victoire et la difficulté. */
 const MAX_TXT = 300;
+
+/** « Énergie : haute (4/5) », pour le message à envoyer soi-même ; "" sans réponse. @param {typeof SCALES[number]} s @param {unknown} v */
+const scaleLine = (s, v) => (typeof v === "number" && s.words[v - 1] ? `${s.label} : ${s.words[v - 1].toLowerCase()} (${v}/5)` : "");
 
 /** « du 14 au 20 déc. », « du 28 déc. au 3 janv. » @param {string} week */
 export function weekRange(week) {
@@ -86,7 +93,9 @@ export function WeeklyView({ base, mode = "demo" }) {
     const records = m ? new Set(m.prs.map(p => p.exerciseId)).size : 0;
     // Séances qui comptent : la règle de Séances et de Progrès (arrêtée ou laissée ouverte : comptée dès sa première
     // série), P2-4.
-    const done = E.sessionsCounted(days, cur.week, to, today);
+    // Le prévu est celui de la semaine entière, comme dans Séances et sur la fiche du coach ; ce qui reste se dit (V5C-07).
+    const tally = program ? E.withoutUnsaid(w, c, E.weekTally(c, program, days, cur.week, today)) : null;
+    const done = tally ? tally.done : E.sessionsCounted(days, cur.week, to, today), planned = tally ? tally.planned : 0, ahead = tally ? tally.ahead || 0 : 0;
     // Règle du moteur : pas de bilan pour une semaine d'avant l'arrivée, et le premier bilan vient après au moins
     // 6 jours de suivi.
     const ready = (/** @type {string} */ wk) => E.checkinOpen(c, wk);
@@ -94,12 +103,12 @@ export function WeeklyView({ base, mode = "demo" }) {
     let first = addDays(cur.week, 7);
     for (let i = 0; i < 4 && !ready(first); i++) first = addDays(first, 7);
     const nextDue = E.dueOf(c, tooNew ? first : addDays(cur.week, 7));
-    return { c, program, today, cur, chk, m, records, tooNew, nextDue, done };
+    return { c, program, today, cur, chk, m, records, tooNew, nextDue, done, planned, ahead };
   }, [w, me, minute]);
 
   const top = html`<${TopBar} title="Bilan de la semaine" fallback=${base} />`;
   if (!info) return html`<div class="scroll">${top}<div class="page"><${Empty} icon="user" title="Profil introuvable" /></div></div>`;
-  const { c, program, today, cur, chk, m, records, tooNew, nextDue, done } = info;
+  const { c, program, today, cur, chk, m, records, tooNew, nextDue, done, planned, ahead } = info;
   const coachName = coach ? coach.firstName : "";
 
   if (!program || (c.status && c.status !== "actif")) {
@@ -116,15 +125,15 @@ export function WeeklyView({ base, mode = "demo" }) {
   }
   return html`<div class="scroll">${top}<div class="page sb-weekly">
     <${Weekly} key=${cur.week} base=${base} coach=${coach} c=${c} today=${today} now=${now} week=${cur.week} chk=${chk} m=${m}
-      records=${records} nextDue=${nextDue} done=${done} />
+      records=${records} nextDue=${nextDue} done=${done} planned=${planned} ahead=${ahead} />
   </div></div>`;
 }
 
 /**
  * @param {{ base: string, coach: import("../../lib/types.js").Coach|null, c: import("../../lib/types.js").Client,
- *   today: string, now: number, week: string, chk: Checkin|null, m: any, records: number, nextDue: string, done: number }} p
+ *   today: string, now: number, week: string, chk: Checkin|null, m: any, records: number, nextDue: string, done: number, planned: number, ahead: number }} p
  */
-function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, done }) {
+function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, done, planned, ahead }) {
   const nav = useNav();
   const toast = useToast();
   const stop = useStopScreen();
@@ -156,7 +165,7 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
     <div class="eyebrow">Semaine ${weekRange(week)}</div>
     <h2 class="h2">Ton bilan de la semaine${toFill ? html` <span class="muted sb-wk-min">· 2 min</span>` : null}</h2>
     ${m && html`<div class="sb-wk-facts">
-      <span class="sb-fact"><${Icon} name="dumbbell" /><span class="tnum">${sessionsDoneText(done, m.planned)}</span></span>
+      <span class="sb-fact"><${Icon} name="dumbbell" /><span class="tnum">${sessionsDoneText(done, planned, ahead)}</span></span>
       ${records > 0 && html`<span class="sb-fact"><${Icon} name="trophy" /><span class="tnum">${plural(records, "record")}</span></span>`}
     </div>`}
   </div>`;
@@ -165,9 +174,10 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
     if (missing) return;
     const win = cleanText(d.win, MAX_TXT), hard = cleanText(d.hard, MAX_TXT);
     // Signe grave écrit dans le bilan : le bilan part ET le coach reçoit une alerte (K1), dès le premier envoi ; puis
-    // l'écran d'arrêt « hors séance ». Le texte qui l'a levée est celui qui l'a décrit.
-    const danger = detectDangerIn([win, hard].filter(Boolean));
-    const said = danger ? ([win, hard].find(x => x && detectDangerIn([x])) || win || hard) : "";
+    // l'écran d'arrêt « hors séance ». Le texte qui l'a levée est celui qui l'a décrit. Un mot d'alerte (tête qui tourne,
+    // nausée) : sa carte, au-dessus de « Envoyé ».
+    const mother = E.isMother(c), heard = worstOf([win, hard], mother);
+    const danger = heard && heard.read.kind === "danger" ? heard.read.danger : null, said = heard ? heard.text : "";
     /** @type {any} */
     const answers = { energy: d.energy, hunger: d.hunger, stress: d.stress, sleep: d.sleep };
     if (win) answers.win = win;
@@ -175,12 +185,12 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
     const t = Date.now();
     const token = store.update(reach ? (danger ? "Bilan envoyé · alerte transmise" : "Bilan envoyé") : "Bilan gardé", x => {
       const n = E.submitCheckin(x, { clientId: c.id, answers, week }, t);
-      return danger && n !== x ? E.reportAlert(n, { clientId: c.id, kind: danger.kind, note: said, source: "texte" }, t) : n;
+      return danger && n !== x ? E.reportAlert(n, { clientId: c.id, kind: danger, note: said, source: "texte" }, t) : n;
     }, danger ? { undoable: false } : undefined);
     if (!token) { toast("Bilan impossible à envoyer : il a peut-être déjà été validé.", { tone: "danger" }); return; }
     setEditing(false);
-    if (danger) { haptic("warn"); stop(danger.kind, "repos"); return; }
-    haptic("success");
+    if (danger) { haptic("warn"); stop(stopFor(danger, said, mother), "repos"); return; }
+    haptic(heard && mustCare(heard.read) ? "warn" : "success");
     toast(sent ? (reach ? `Bilan mis à jour pour ${coachName}.` : "Bilan mis à jour.") : reach ? `Bilan envoyé à ${coachName}.` : coach ? "Bilan gardé sur ce téléphone." : "Bilan gardé.",
       { tone: "ok", undo: () => store.revert(token) });
   };
@@ -191,7 +201,10 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
   }
   if (sent && !editing) {
     const line = reach && coach && chk ? sentLine(coach, chk, now, E.tzOf(c), today) : null;
+    // Un signe raconté dans le bilan parle de la semaine passée : la conduite « après coup ».
+    const heard = worstOf([a.win, a.hard], E.isMother(c));
     return html`${recap}
+      ${heard && mustCare(heard.read) && html`<div class="sb-wk-care" role="status"><${HealthSaid} key=${heard.text} me=${c} text=${heard.text} read=${heard.read} past=${true} once=${`bilan-${week}`} /></div>`}
       <div class="sb-sent card pad-l">
         <span class="sb-sent-ico" aria-hidden="true"><${Icon} name="circle-check" /></span>
         <div class="grow stack" style="--gap:4px">
@@ -202,6 +215,8 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
           ${line && line.write && html`<div class="mt8"><${Button} kind="secondary" icon="message-circle" onClick=${() => nav.go(`${base}/fil`)}>Écrire à ${coachName}<//></div>`}
         </div>
       </div>
+      ${coach && html`<${TellCoach} kind="primary" class="sb-wk-tell" coach=${coachName} label=${`Envoyer mon bilan à ${coachName}`} text=${bilanReachText(coachName, c.firstName,
+        { range: weekRange(week), lines: [...(m && planned > 0 ? [`Séances : ${sessionsDoneText(done, planned, ahead)}`] : []), ...SCALES.map(s => scaleLine(s, a[s.key])).filter(Boolean)], win: a.win, hard: a.hard })} />`}
       <${Answers} a=${a} />
       <div class="sb-wk-actions">
         <${Button} kind="secondary" icon="pencil" onClick=${() => setEditing(true)}>${chk && chk.status === "archive" ? "Compléter et renvoyer" : "Modifier mes réponses"}<//>
@@ -298,6 +313,6 @@ function Done({ coach, chk, c, today, nextDue, onThread }) {
       ${reply && reply.kind === "vocal" && html`<div class="mt12"><${VoicePlayer} blobId=${reply.blobId} sec=${reply.sec} who=${coachName} /></div>`}
       ${coach && html`<div class="mt12"><${Button} kind="secondary" icon="message-circle" onClick=${onThread}>Répondre à ${coachName}<//></div>`}
     </div>
-    ${chk.answers ? html`<${Answers} a=${chk.answers} />` : html`<p class="small muted mt12">${coachName} a fait le point sans attendre tes réponses cette semaine.</p>`}
+    ${chk.answers ? html`<${Answers} a=${chk.answers} />` : html`<p class="small muted mt12">${coachName} a fait le point sans attendre tes réponses.</p>`}
     <p class="xs muted sb-wk-next">Prochain bilan : ${fmtLong(nextDue)}.</p>`;
 }

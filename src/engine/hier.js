@@ -16,17 +16,18 @@ import { isZone } from "../domain/zones.js";
 import { setClient, setDay } from "../lib/store.js";
 import { cleanText } from "../lib/format.js";
 import { fmtLong } from "../lib/dates.js";
-import { startSession, logSet, logSets, updateSet, removeSet, finishSession, logWeight, logMeal, removeMeal, setHabit } from "./commands.js";
+import { startSession, logSet, logSets, updateSet, removeSet, finishSession, logWeight, logMeal, removeMeal, setHabit, heard, heardPain } from "./commands.js";
 import { todayFor, lastActivity, logSetCounts, setsWords, warmWord } from "./session.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
 import { effortWordLow, deNom } from "./words.js";
-import { painListOf, isSeverePain, zoneAu } from "./readiness.js";
+import { painListOf, isSeverePain, limitOf, zoneAu } from "./readiness.js";
 import { withPains } from "./hurt.js";
 import { rapidLoss } from "./metrics.js";
 import { MEAL_MOMENTS } from "./nutrition.js";
 import { coachDays } from "./shared.js";
 import { patchLog, settle } from "./settle.js";
 import { countSession, releaseSession } from "./charges.js";
+import { moveCharge, sessionCharge } from "./charges.js";
 import { excusedBy } from "./excused.js";
 import { addMessage, arr, newId } from "./ops.js";
 import { at, clientOf, countsForAgenda, daysOf, dayKeyOf, isKey, isNum, logDays, logsOf, LIVE_MS, programFor, programOn, programStart, rulesOf, setsOf, shift, todayOf, tzAt, tzOf } from "./util.js";
@@ -273,6 +274,7 @@ export const logPastSession = safe((w, a, now) => {
     g = addMessage(g, { ...rest, at: now, text: own ? lateText(g, c, a.date, log, now) : m.text }, now);
   }
   g = settle(w, g, c.id, a.date, now, { by: "eleve" });
+  g = heard(g, c, cleanText(a.note, 1000), now);
   return said ? tellFixed(g, c, a.date, log, now) : g;
 });
 
@@ -373,7 +375,9 @@ export function moveLogDays(w, clientId, date, logId, now) {
 export const movePastSession = safe((w, a, now) => {
   const c = clientOf(w, a.clientId), log = c && fixableLog(w, c.id, a.date, a.logId, now);
   if (!c || !log || !moveLogDays(w, c.id, a.date, log.id, now).includes(a.to)) return w;
-  const free = releaseSession(w, c.id, log.id), billed = free !== w;
+  // Déjà payée, même en partie : son paiement la suit tel quel (`moveCharge`). Sinon elle est rendue, puis comptée à son vrai jour.
+  const cost = sessionCharge(c, log, a.date), follows = !!cost && (cost.paid || cost.by === "avant");
+  const free = follows ? w : releaseSession(w, c.id, log.id), billed = free !== w;
   const shiftMs = at(a.to, 12, 0, zoneOn(c, a.to)) - at(a.date, 12, 0, zoneOn(c, a.date));
   const then = daysOf(w, c.id)[a.to], stopped = excusedBy(then);
   /** @type {SessionLog} */
@@ -387,6 +391,7 @@ export const movePastSession = safe((w, a, now) => {
   const gone = settle(w, setDay(free, c.id, a.date, d => ({ ...d, sessions: logsOf(d).filter(l => l.id !== log.id) })), c.id, a.date, now, { by: "eleve" });
   let n = settle(gone, setDay(gone, c.id, a.to, d => ({ ...d, sessions: [...logsOf(d), moved] })), c.id, a.to, now, { by: "eleve" });
   if (billed) n = countSession(n, c.id, a.to, log.id, now, { force: true });
+  if (follows) n = moveCharge(n, c.id, log.id, a.date, a.to);
   const text = lateText(n, c, a.to, logsOf(daysOf(n, c.id)[a.to]).find(l => l.id === log.id) || moved, now);
   n = { ...n, messages: arr(n.messages).map(m => (aboutLog(m, c.id, log.id) && m.from === "app" && m.kind === "evenement" && /^Séance faite/.test(String(m.text)) ? { ...m, text } : m)) };
   return tell(n, c, a.date, `${c.firstName || "Ton élève"} a remis sa séance du ${fmtLong(a.date)} à son vrai jour : ${fmtLong(a.to)}.`, now, { type: "seance", id: log.id, label: log.name });
@@ -477,21 +482,21 @@ export const setPastForm = safe((w, a, now) => {
 export const reportPastPain = safe((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c || !inWeek(c, a.date, now) || !isNum(a.score) || a.score < 0 || a.score > 10) return w;
-  const score = Math.round(a.score), day = daysOf(w, c.id)[a.date] || /** @type {any} */ ({}), r = /** @type {any} */ (day.readiness);
+  const score = Math.round(a.score), day = daysOf(w, c.id)[a.date] || /** @type {any} */ ({}), r = /** @type {any} */ (day.readiness), threshold = rulesOf(w, c.id).painThreshold;
   const stamp = { at: r && isNum(r.at) ? r.at : at(a.date, 12, 0, zoneOn(c, a.date)) };
   if (score === 0) return r && r.pain !== undefined ? w : back(w, setDay(w, c.id, a.date, d => ({ ...d, readiness: { late: now, ...stamp, ...(r || {}), pain: null } })), c, a.date, now);
   if (!isZone(a.zone)) return w;
   const note = cleanText(a.note, 500), cur = painListOf(r).find(p => p.zone === a.zone) || null;
   if (cur && cur.score >= score && (!note || cur.note === note)) return w;
-  const one = { zone: a.zone, score: Math.max(score, cur ? cur.score : 0), ...(note ? { note } : {}) };
-  const next = withPains(/** @type {any} */ ({ ...(r ? {} : { late: now }), ...stamp, ...(r || {}) }), [one], daysOf(w, c.id), a.date);
+  const one = /** @type {import("./readiness.js").Pain} */ ({ zone: a.zone, score: Math.max(score, cur ? cur.score : 0), ...(note ? { note } : {}) });
+  const next = withPains(/** @type {any} */ ({ ...(r ? {} : { late: now }), ...stamp, ...(r || {}) }), [one], daysOf(w, c.id), a.date, threshold);
   let n = setDay(w, c.id, a.date, d => ({ ...d, readiness: next }));
   const severe = isSeverePain(one.score, note || (cur && cur.note));
-  if (score >= rulesOf(w, c.id).painThreshold || severe) {
+  if (score >= limitOf(painListOf(next).find(p => p.zone === a.zone) || one, threshold) || severe) {
     const text = `${severe ? "Douleur forte" : "Douleur"} ${zoneAu(a.zone)} (${one.score}/10) signalée pour ${fmtLong(a.date)}.${note ? ` Note ${deNom(c.firstName)} : « ${note} »` : ""}`;
     n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "alerte", id: `pain_${a.date}_${a.zone}`, label: `Douleur ${zoneAu(a.zone)}` } }, now);
   }
-  return back(w, n, c, a.date, now);
+  return back(w, heardPain(n, c, [{ note }], now), c, a.date, now);
 });
 
 /** Séances prévues et pas faites, qu'on peut encore dire « faites » : d'hier au plus ancien (en présentiel, c'est le coach qui note). @param {World} w @param {string} clientId @param {number} now @param {{ days: any[] }} ag agenda de l'élève */

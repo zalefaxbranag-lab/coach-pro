@@ -220,7 +220,7 @@ export function CheckinFlow({ base }) {
         <ul class="ca-ck-people" aria-label="Bilans validés">
           ${done.map(d => { const c = clientOf(w, d.clientId); return html`<li key=${d.id}>
             <${Avatar} person=${c} size="s" />
-            <span class="grow clamp1">${firstNameOf(w, d.clientId)}</span>
+            <span class="grow wrap-any">${firstNameOf(w, d.clientId)}</span>
             <span class="xs muted">${d.reply === "vocal" ? "note vocale" : d.reply === "texte" ? "réponse écrite" : d.answered ? "" : "sans réponse"}${d.answered ? `${d.reply ? " + " : ""}réponse à sa question` : ""}</span>
           </li>`; })}
         </ul>

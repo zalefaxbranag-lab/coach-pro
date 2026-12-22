@@ -15,8 +15,9 @@
 import { joinFr } from "../lib/format.js";
 import { dayName } from "../lib/dates.js";
 import { clientOf, shift, isKey, isNum, dayKeyOf, tzOf } from "./util.js";
-import { deNom } from "./words.js";
+import { deNom, queNom } from "./words.js";
 import { arr, addMessage } from "./ops.js";
+import { habitChanges, habitsOf } from "./habits.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -94,8 +95,6 @@ export const tagsAfterFormat = tags => arr(tags).filter(t => !FORMAT_TAGS.has(St
 const W = "\\p{L}\\p{N}_-";
 /** @param {string} s */
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** « que Julie », « qu'Inès ». @param {string} name */
-const queNom = name => (/^d'/.test(deNom(name)) ? `qu'${name}` : `que ${name}`);
 /**
  * Phrases du moteur où ce prénom est celui de l'élève à coup sûr : quand le coach porte le même (« Léa a rejoint le suivi de
  * Léa. »), ou quand le prénom est aussi un mot de l'app (« Max de tours »), seules celles-là changent.
@@ -175,9 +174,9 @@ export function dropGoalProposals(w, clientId) {
 
 /* ---------------- Dire à l'élève ce qui change ---------------- */
 
-/** Ce que l'élève voit de sa fiche. @typedef {{ format?:Client["format"], coachDays?:number[], level?:Client["level"], goal?:string }} SeenFiche */
+/** Ce que l'élève voit de sa fiche. @typedef {{ format?:Client["format"], coachDays?:number[], level?:Client["level"], goal?:string, habits?:string[] }} SeenFiche */
 /** @param {Client} c @returns {SeenFiche} */
-const seenOf = c => ({ format: formatOf(c), ...(daysWith(c).length ? { coachDays: daysWith(c) } : {}), level: c.level, goal: (c.goal && c.goal.label) || "" });
+const seenOf = c => ({ format: formatOf(c), ...(daysWith(c).length ? { coachDays: daysWith(c) } : {}), level: c.level, goal: (c.goal && c.goal.label) || "", habits: habitsOf(c) });
 const LEVELS = { essentiel: "Essentiel", complet: "Complet", expert: "Expert" }, RANK = { essentiel: 0, complet: 1, expert: 2 };
 
 /**
@@ -195,6 +194,8 @@ export function ficheText(was, next, coach) {
   }
   if (was.level !== next.level && next.level) parts.push(`ton app passe au niveau ${LEVELS[next.level]} (${RANK[next.level] > RANK[was.level || "essentiel"] ? "plus de détails" : "plus simple"})`);
   if ((was.goal || "") !== (next.goal || "") && next.goal) parts.push(`ton objectif est maintenant « ${next.goal} »`);
+  // Un mot posé avant que les habitudes y soient ne dit rien d'elles.
+  if (was.habits && next.habits) parts.push(...habitChanges(was.habits, next.habits));
   return parts.length ? `${coach} a mis à jour ton suivi : ${parts.join(" ; ")}.` : "";
 }
 

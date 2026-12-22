@@ -280,7 +280,7 @@ export function PainScale({ score, onPick, label = "Intensité de 1 à 10", none
 export function StepDone({ next, goNext, text, level }) {
   return html`<div class="sa-stepdone">
     <div class="hstack"><span class="sa-stepdone-ico"><${Icon} name="circle-check" /></span><span class="strong grow wrap-any">${text}</span></div>
-    ${next && html`<${Button} size="l" block iconRight="arrow-right" class="mt12 sa-next" onClick=${goNext}><span class="clamp1">Suivant : ${stepTitle(next, level)}</span><//>`}
+    ${next && html`<${Button} size="l" block iconRight="arrow-right" class="mt12 sa-next" onClick=${goNext}><span class="wrap-any">Suivant : ${stepTitle(next, level)}</span><//>`}
   </div>`;
 }
 

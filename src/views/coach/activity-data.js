@@ -16,8 +16,9 @@
    propose (`dueItems` du moteur), et dites sur la ligne de l'élève, comme sur sa fiche. Le mois dernier se compare au
    vrai nombre d'élèves actifs ce jour-là (arrivés, pas encore partis, pas en pause : historique des pauses). */
 import { dayKey, addDays, diffDays, isKey, fmtDM, fmtShort, fmtDayRel, tsAt } from "../../lib/dates.js";
-import { eur, plural, joinFr } from "../../lib/format.js";
-import { beforeSession, coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS, forfaitUsage, forfaitEndFor, awaitingInvite, daysOf, countsForAgenda, suspendedDues, nextAskedDue, paidWhileOff, paidAhead, dueLeft, dueCovered, dueOnArrival, pausesOf, offIn, endDot, breaksOf, cents, paymentsOf, dueItems, strandedOf } from "../../engine/index.js";
+import { eur, plural, joinFr, oneDot } from "../../lib/format.js";
+import { deNom } from "../../lib/elision.js";
+import { beforeSession, coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS, forfaitUsage, forfaitEndFor, awaitingInvite, inviteToSend, daysOf, countsForAgenda, suspendedDues, nextAskedDue, paidWhileOff, paidAhead, duePaid, dueLeft, dueCovered, dueOnArrival, pausesOf, offIn, endDot, breaksOf, cents, paymentsOf, dueItems, strandedOf, payFor, moneyAsks, deMoisOf, withRests, monthsAhead, monthsText } from "../../engine/index.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -34,14 +35,16 @@ import { beforeSession, coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SO
 /** Échéance mensuelle suspendue par une pause du suivi (pas demandée), en centimes. @typedef {{ client: Client, date: string, amount: number }} HeldItem */
 /** Invitation pas encore ouverte : sa formule et son prix, comptés à l'arrivée. @typedef {{ client: Client, formula: 'mensuel'|'forfait'|'seance'|null, price: number|null }} InviteItem */
 /**
- * `owed` : prochain paiement à recevoir qui n'est pas en retard (son échéance) ; `owedNow` : ceux dont l'échéance est
+ * `owed` : prochain paiement à recevoir qui n'est pas en retard (son échéance) ; `early` : demandé pour une séance d'avance, pas
+ * encore faite ; `soon` : demandés d'avance, à payer plus tard (ce qui manque à un mois payé en partie) ; `owedNow` : ceux dont l'échéance est
  * arrivée, sans être en retard (nombre, centimes) ; `lateSum` : centimes en retard ;
- * `waiting` : invitation pas encore ouverte (rien n'est dû avant l'arrivée) ; `held` : échéance du mois suspendue par
+ * `waiting` : invitation pas encore ouverte (rien n'est dû avant l'arrivée), `toSend` : ni même envoyée ; `held` : échéance du mois suspendue par
  * une pause (la dernière) ; `asked` : suivi en pause, prochaine échéance vraiment demandée (après la reprise prévue) ;
- * `prepaid` : suivi terminé, l'élève avait payé d'avance ce qui n'a pas été fait (RC-09).
+ * `prepaid` : suivi terminé, l'élève avait payé d'avance ce qui n'a pas été fait (RC-09) ; `asks` : séances dont l'argent attend une
+ * réponse (V5C-01, V5C-05).
  * @typedef {{ client: Client, formula: 'mensuel'|'forfait'|'seance'|null, price: number|null, nextDue: string|null,
  *   forfait: ForfaitInfo|null, monthSessions: number, late: LateItem[], status: PayStatus|null, statusPayment: Payment|null,
- *   forfaitSoon: boolean, owed: Payment|null, owedNow: { n: number, sum: number }, lateSum: number, waiting: boolean, held: string|null, asked: string|null, prepaid?: boolean }} ClientRow
+ *   forfaitSoon: boolean, owed: Payment|null, owedNow: { n: number, sum: number }, early: { n: number, sum: number }, soon?: { n: number, sum: number, date: string }, lateSum: number, waiting: boolean, toSend?: boolean, held: string|null, asked: string|null, prepaid?: boolean, asks?: { noted: number, counted: number } }} ClientRow
  */
 /** @typedef {{ ym: string, paid: number, expected: number }} MonthBar */
 /** @typedef {{ id: string, amount: number, label: string, short: string, ratio: number, near: boolean, passed: boolean }} ThresholdState */
@@ -135,6 +138,12 @@ export function followWords(c, today) {
   return "";
 }
 
+/**
+ * Séances dont l'argent attend une réponse du coach (`moneyAsks`), à la place d'« À jour » (V5C-01, V5C-05) : « 1 séance à noter », « 2 séances
+ * pas comptées », « 3 séances à voir » (les deux à la fois) ; "" : aucune. @param {{ noted: number, counted: number }} a
+ */
+export const asksWords = ({ noted, counted }) => (noted && counted ? `${plural(noted + counted, "séance")} à voir` : noted ? `${plural(noted, "séance")} à noter` : counted ? plural(counted, "séance pas comptée", "séances pas comptées") : "");
+
 /** « lun. 28 déc. » sans coupure au milieu. @param {string} key */
 const dayTxt = key => fmtShort(key).replace(/ /g, "\u00a0");
 
@@ -152,7 +161,7 @@ export function heldText(list, today, name = c => c.firstName || "") {
   const total = eur(items.reduce((n, h) => n + h.amount, 0) / 100);
   if (items.length > 1) {
     const ym = ymOf(items[0].date);
-    const month = items.every(h => ymOf(h.date) === ym) ? ` de ${monthName(ym)}` : "";
+    const month = items.every(h => ymOf(h.date) === ym) ? ` ${deMoisOf(items[0].date)}` : "";
     return `Suivis en pause : ${items.length} échéances${month} (${total}) ne sont pas demandées et ne comptent pas dans l'attendu : ${joinFr(items.map(h => `${name(h.client) || "un élève"} (${dayTxt(h.date)})`))}.`;
   }
   const h = items[0], c = h.client, who = name(c) || "Un élève";
@@ -164,6 +173,28 @@ export function heldText(list, today, name = c => c.firstName || "") {
   return `${state} : ${what} n'${h.date < today ? "a pas été" : "est pas"} demandée, elle ne compte pas dans l'attendu.`;
 }
 
+/**
+ * Suivi en pause : ce paiement est-il ce qui manque à un mois payé en partie d'avance, que la pause suspend ? Il attend avec lui la
+ * première échéance d'après : rien n'en est dû d'ici là. @param {Client} c @returns {(p: Payment) => boolean}
+ */
+export function heldRest(c) {
+  const off = c.status === "en_pause" ? paidWhileOff(c) : [];
+  return p => off.length > 0 && p.status !== "paye" && off.includes(payFor(c, p).of || "");
+}
+/** Ce que valent des paiements qui attendent la fin de la pause, réglés en plusieurs fois ou non (€). @param {Client} c @param {Payment[]} parked */
+const parkedSum = (c, parked) => parked.reduce((n, p) => n + withRests(paymentsOf(c), p.id).reduce((s, q) => s + (q.status === "paye" ? cents(q.amount) : 0), 0), 0) / 100;
+/**
+ * Plusieurs mois payés d'avance que la pause suspend : « Son paiement d'avance (200 €), les échéances du jeu. 28 janv. et du dim. 28 févr.,
+ * déjà payées, et celle du dim. 28 mars, payée en partie » : jamais « déjà payée » s'il en reste quelque chose (V5C-02).
+ * @param {Client} c @param {string[]} keys échéances encore à venir @param {Payment[]} parked paiements qui attendent la fin de la pause
+ */
+function aheadDues(c, keys, parked) {
+  const days = (/** @type {string[]} */ l) => joinFr(l.map(k => `du ${dayTxt(k)}`)), part = keys.filter(k => dueLeft(c, k) > 0), full = keys.filter(k => !part.includes(k));
+  const some = part.length > 1 ? `${full.length ? "celles" : "les échéances"} ${days(part)}, payées en partie` : part.length ? `${full.length ? "celle" : "l'échéance"} ${days(part)}, payée en partie` : "";
+  const text = joinFr([parked.length ? `${parked.length > 1 ? "ses paiements" : "son paiement"} d'avance (${eur(parkedSum(c, parked))})` : "",
+    full.length ? `${full.length > 1 ? "les échéances" : "l'échéance"} ${days(full)}, déjà payée${full.length > 1 ? "s" : ""}${part.length ? "," : ""}` : "", some].filter(Boolean));
+  return `${text[0].toUpperCase()}${text.slice(1)}`;
+}
 /**
  * L'argent pendant une pause du suivi, en mots : les mêmes dans la feuille de pause (avant de la poser : `c` porte déjà
  * la pause voulue, `future`) et sur la fiche pendant la pause (NC-08), d'après la règle du moteur (src/engine/pause.js).
@@ -187,9 +218,11 @@ export function pauseMoneyText(c, today, o = {}) {
     // Payées d'avance et suspendues par la pause : leur paiement n'est pas perdu, il vaut pour les suivantes.
     const ahead = until ? paidWhileOff(c, addDays(until, -1)) : paidWhileOff(c), parked = paidAhead(c);
     const left = (ahead.reduce((n, k) => n + dueLeft(c, k), 0) + parked.reduce((n, p) => n + cents(p.owing), 0)) / 100;
-    const kept = `${!ahead.length ? (parked.length ? `Son paiement d'avance (${eur(parked.reduce((n, p) => n + cents(p.amount), 0) / 100)}) comptera pour la première échéance après la pause.` : "")
-      : ahead.length === 1 ? `L'échéance du ${dayTxt(ahead[0])}, ${left ? "payée en partie" : "déjà payée"}, comptera pour la première après la pause.`
-      : `Les échéances ${joinFr(ahead.map(k => `du ${dayTxt(k)}`))}, déjà payées, compteront pour les premières après la pause.`}${left ? ` ${eur(left)} seront alors demandés.` : ""}`;
+    // D'autres mois payés d'avance, après la pause : ceux-là gardent leur date, et se disent mois par mois, comme hors pause (V5C-02).
+    const months = monthsAhead(c), after = months.some(m => dueCovered(c, m.key)) ? monthsText(months) : "", free = after ? " pas encore payée" : "", s = free ? "s" : "";
+    const kept = `${ahead.length + parked.length > 1 ? `${aheadDues(c, ahead, parked)}${ahead.length ? "," : ""} compteront pour les premières échéances${free}${s} après la pause.`
+      : !ahead.length ? (parked.length ? `Son paiement d'avance (${eur(parkedSum(c, parked))}) comptera pour la première échéance${free} après la pause.` : "")
+      : `L'échéance du ${dayTxt(ahead[0])}, ${left ? "payée en partie" : "déjà payée"}, comptera pour la première${free} après la pause.`}${left && !after ? ` ${eur(left)} seront alors demandés.` : ""}`;
     if (!until) {
       const next = isKey(b.nextDue) && /** @type {string} */ (b.nextDue) >= today && !dueCovered(c, /** @type {string} */ (b.nextDue)) ? /** @type {string} */ (b.nextDue) : "";
       parts.push(next ? endDot(`Son abonnement est suspendu : aucune échéance n'est demandée tant que le suivi est en pause, à commencer par celle du ${dayTxt(next)}`)
@@ -202,14 +235,17 @@ export function pauseMoneyText(c, today, o = {}) {
       parts.push(held.length === 1 ? `Son abonnement est suspendu : l'échéance du ${dayTxt(held[0])} (${eur(price)}) ${verb}.`
         : held.length > 1 ? `Son abonnement est suspendu : ${held.length} échéances (${joinFr(held.map(dayTxt))}) ${verb}.`
         : kept ? "Son abonnement est suspendu pendant la pause." : "Aucune échéance ne tombe pendant la pause.");
-      if (kept) parts.push(kept);
+      parts.push(...[kept, after].filter(Boolean));
       if (asked) parts.push(`${held.length || kept ? "Prochaine échéance demandée" : "Prochaine échéance"} : ${dayTxt(asked)} (${eur(price)}).`);
     }
   } else if (b.formula === "forfait") {
     parts.push(`Son forfait ne bouge pas : rien n'est prévu, donc aucune séance n'est décomptée.${isKey(b.nextDue) ? " Son paiement attend la reprise." : ""}`);
   }
-  const pending = paymentsOf(c).filter(p => p.status !== "paye").reduce((n, p) => n + cents(p.amount), 0);
+  const open = paymentsOf(c).filter(p => p.status !== "paye"), sum = (/** @type {Payment[]} */ l) => l.reduce((n, p) => n + cents(p.amount), 0);
+  const off = heldRest(c), early = sum(open.filter(beforeSession)), pending = sum(open.filter(p => !beforeSession(p) && !off(p)));
   if (pending > 0 && o.pending !== false) parts.push(`Ses paiements déjà en attente (${eur(pending / 100)}) restent dus, dans Activité.`);
+  // Pour une séance pas encore faite : rien n'est dû d'ici là.
+  if (early > 0 && o.pending !== false) parts.push(`${eur(early / 100)} attendent sa prochaine séance, à la reprise.`);
   return parts.join(" ");
 }
 
@@ -237,11 +273,13 @@ export function pastPauseDues(c, today) {
 /**
  * Paiement dont l'échéance est arrivée sans être encore en retard (7 jours de grâce) : « 130 € attendus depuis hier
  * (5 janv.) », « 130 € attendus aujourd'hui », « 130 € attendus depuis le 2 janv. » ; plusieurs : leur total, comme la
- * fiche (« 190 € attendus (2 paiements, depuis hier) ») ; "" sinon (rien d'attendu, ou échéance encore à venir).
- * @param {{ owed: Payment|null, owedNow?: { n: number, sum: number } }} r @param {string} today
+ * fiche (« 190 € attendus (2 paiements, depuis hier) ») ; seulement ce qui manque à une séance d'avance, pas encore faite : « 25 €
+ * attendus avec sa prochaine séance » (VC-02) ; "" sinon (rien d'attendu, ou échéance encore à venir).
+ * @param {{ owed: Payment|null, owedNow?: { n: number, sum: number }, early?: { n: number, sum: number }, formula?: string|null }} r @param {string} today
  */
 export function awaitedWords(r, today) {
   const p = r.owed;
+  if (p && beforeSession(p)) return `${eur((r.early ? r.early.sum : cents(p.amount)) / 100)} attendus ${r.formula && r.formula !== "seance" ? "pour une séance pas encore faite" : r.early && r.early.n > 1 ? "avec ses prochaines séances" : "avec sa prochaine séance"}`;
   if (!p || !isKey(p.date) || p.date > today) return "";
   const d = diffDays(p.date, today);
   if (r.owedNow && r.owedNow.n > 1) return `${eur(r.owedNow.sum / 100)} attendus (${r.owedNow.n} paiements, ${d === 0 ? "aujourd'hui" : d === 1 ? "depuis hier" : `depuis le ${fmtDM(p.date)}`})`;
@@ -250,12 +288,30 @@ export function awaitedWords(r, today) {
 }
 
 /**
- * Échéance suivante, après un paiement attendu : « ven. 5 févr. », « demain » (rien si elle n'est pas après lui).
- * @param {{ owed: Payment|null, nextDue: string|null }} r @param {string} today
+ * Invitation pas encore ouverte : ce que l'élève a déjà payé de ce qui est dû à son arrivée, comme sur sa fiche (V5C-02) : `paid` en
+ * partie au moins, `left` ce qu'il en reste (« 30 € à payer à son arrivée » ; « » : rien). @param {Client} c
+ */
+export function arrivalOf(c) {
+  const b = c.billing, due = b && isKey(b.nextDue) ? /** @type {string} */ (b.nextDue) : "", paid = !!due && duePaid(c, due), left = paid ? dueLeft(c, due) : 0;
+  return { paid, left: left ? `${eur(left / 100)} à payer à son arrivée` : "" };
+}
+/**
+ * Un paiement à venir, avant la prochaine échéance entière : ce qui manque à un mois payé en partie (V5C-02) : « 100 € à payer dim.
+ * 28 févr. » ; plusieurs : « 150 € à payer (2 paiements, dès jeu. 28 janv.) ». "" sinon.
+ * @param {{ soon?: { n: number, sum: number, date: string }, nextDue: string|null }} r @param {string} today
+ */
+export function soonWords(r, today) {
+  const s = r.soon;
+  if (!s || !s.n || !r.nextDue || s.date >= r.nextDue) return "";
+  return `${eur(s.sum / 100)} à payer ${s.n > 1 ? `(${s.n} paiements, dès ${fmtDayRel(s.date, today)})` : fmtDayRel(s.date, today)}`;
+}
+/**
+ * Échéance suivante, après un paiement attendu : « ven. 5 févr. », « demain » (rien si elle n'est pas après lui), ce qui manque à un
+ * mois d'ici là compris. @param {{ owed: Payment|null, nextDue: string|null, soon?: { date: string } }} r @param {string} today
  */
 export function nextAfterOwed(r, today) {
-  if (!r.nextDue || !r.owed || r.nextDue <= r.owed.date) return "";
-  return fmtDayRel(r.nextDue, today);
+  const from = r.owed ? r.owed.date : "", next = from ? [from <= today && r.soon ? r.soon.date : "", r.nextDue || ""].filter(k => k > from).sort()[0] : "";
+  return next ? fmtDayRel(next, today) : "";
 }
 
 /* ---------------- Encaissement : mode de règlement, garde-fou ---------------- */
@@ -343,7 +399,7 @@ export function invitesText(invites, name = c => c.firstName || "") {
   if (seance.length) parts.push(seance.length === 1 ? `${eur(/** @type {number} */ (seance[0].price))}/séance` : "à la séance");
   const names = list.map(i => name(i.client)).filter(Boolean);
   // Deux invités du même prénom sans nom de famille : « à l'arrivée de Lucas et Lucas » ne dit rien.
-  const who = names.length === list.length && names.length <= 3 && new Set(names).size === names.length ? ` à l'arrivée de ${joinFr(names)}` : list.length > 1 ? " à chaque arrivée" : " à l'arrivée";
+  const who = names.length === list.length && names.length <= 3 && new Set(names).size === names.length ? ` à l'arrivée ${deNom(joinFr(names))}` : list.length > 1 ? " à chaque arrivée" : " à l'arrivée";
   return `${plural(list.length, "invitation en attente", "invitations en attente")}${parts.length ? ` · ${joinFr(parts)}` : ""}, ${list.length > 1 ? "comptées" : "comptée"}${who}`;
 }
 
@@ -419,7 +475,7 @@ export function activityOf(w, now) {
     const waiting = invitePending(w, c);
     const active = activeNowOf(w, c);
     /** @type {LateItem[]} */
-    const myLate = [];
+    const myLate = [], off = heldRest(c);
     for (const p of pays) {
       const amount = cents(p.amount);
       if (p.status === "paye") {
@@ -436,7 +492,7 @@ export function activityOf(w, now) {
       // Invitation pas encore ouverte : le reste d'un acompte n'est dû qu'à l'arrivée, comme l'échéance elle-même.
       if (waiting && dueOnArrival(c, p)) continue;
       // Reste à encaisser d'ici la fin du mois : échéances du mois et retards des mois passés.
-      if (p.date <= to) dueMonth += amount;
+      if (p.date <= to && !off(p)) dueMonth += amount;
       if (isLate(p, ctoday)) {
         const item = { client: c, payment: p, daysLate: daysLate(p, ctoday) };
         myLate.push(item);
@@ -466,8 +522,9 @@ export function activityOf(w, now) {
     const sorted = pays.slice().sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : x.id < y.id ? -1 : 1));
     const past = sorted.filter(p => p.date <= ctoday);
     const statusPayment = myLate.length ? myLate[0].payment : past.length ? past[past.length - 1] : sorted[0] || null;
-    const awaited = sorted.filter(p => p.status !== "paye" && !isLate(p, ctoday)), owed = awaited[0] || null;
-    const owedNow = awaited.filter(p => p.date <= ctoday);
+    // Ce qui est dû d'abord ; ce qui manque à une séance d'avance attend qu'elle soit faite, il ne passe devant rien.
+    const open = sorted.filter(p => p.status !== "paye" && !isLate(p, ctoday) && !off(p)), early = open.filter(beforeSession), awaited = open.filter(p => !beforeSession(p));
+    const owed = awaited[0] || early[0] || null, owedNow = awaited.filter(p => p.date <= ctoday), soon = awaited.filter(p => p.date > ctoday);
     const formula = b && ["mensuel", "forfait", "seance"].includes(b.formula) ? b.formula : null;
     const price = b && typeof b.price === "number" && Number.isFinite(b.price) && b.price > 0 ? b.price : null;
     if (waiting) invites.push({ client: c, formula, price });
@@ -477,9 +534,10 @@ export function activityOf(w, now) {
         // En pause ou terminé : rien n'est demandé, pas d'échéance affichée (la ligne dit la pause ou la fin).
         nextDue: active ? due : null,
         forfait, monthSessions: sessionsDone(w, from, today, c.id), late: myLate,
-        status: statusPayment ? statusOf(statusPayment, ctoday) : null, statusPayment, forfaitSoon,
-        owed, owedNow: { n: owedNow.length, sum: owedNow.reduce((n, p) => n + cents(p.amount), 0) }, lateSum: myLate.reduce((n, l) => n + cents(l.payment.amount), 0), waiting,
+        status: statusPayment ? statusOf(statusPayment, ctoday) : null, statusPayment, forfaitSoon, toSend: waiting && inviteToSend(c, daysOf(w, c.id)),
+        owed, owedNow: { n: owedNow.length, sum: owedNow.reduce((n, p) => n + cents(p.amount), 0) }, early: { n: early.length, sum: early.reduce((n, p) => n + cents(p.amount), 0) }, soon: { n: soon.length, sum: soon.reduce((n, p) => n + cents(p.amount), 0), date: soon.length ? soon[0].date : "" }, lateSum: myLate.reduce((n, l) => n + cents(l.payment.amount), 0), waiting,
         held: myHeld.length ? myHeld[myHeld.length - 1] : null, asked, prepaid: c.status === "termine" && !!strandedOf(c, now),
+        asks: moneyAsks(w, c, now),
       });
     }
   }
@@ -606,7 +664,8 @@ export function paymentYears(w, now) {
  * Livre des recettes (CSV) : échéance, jour de l'encaissement (vide tant que ce n'est pas payé), élève, libellé,
  * montant, statut réel, mode de règlement, reste dû. Un paiement encaissé entre dans l'année de son encaissement, un
  * paiement pas encore payé dans celle de son échéance ; tri par jour (encaissement, sinon échéance), puis échéance,
- * puis nom. `opts.year` : année voulue (« 2026 » ; « tout » : toutes ; par défaut l'année en cours) ;
+ * puis nom. Ce qui manque à une séance d'avance attend la séance : pas d'échéance (VC-02).
+ * `opts.year` : année voulue (« 2026 » ; « tout » : toutes ; par défaut l'année en cours) ;
  * `opts.unpaidBefore` : ajoute les impayés des années d'avant (ce qui reste dû ne disparaît jamais d'un export).
  * @param {World} w @param {number} now @param {string} word mot du coach pour ses élèves
  * @param {{ year?: string, unpaidBefore?: boolean }} [opts]
@@ -628,7 +687,7 @@ export function paymentRows(w, now, word = "élève", opts = {}) {
       if (!inYear && !owedBefore) continue;
       const amount = cents(p.amount) / 100;
       list.push({
-        day, due: p.date, paidOn, name: `${c.firstName || ""} ${c.lastName || ""}`.trim(), label: String(p.label || ""),
+        day, due: paidOn || !beforeSession(p) ? p.date : "", paidOn, name: `${c.firstName || ""} ${c.lastName || ""}`.trim(), label: String(p.label || ""),
         amount, status: STATUS_TXT[statusOf(p, ctoday)], method: paidOn ? PAY_METHOD_LABEL[String(p.method)] || "" : "", left: paidOn ? 0 : amount,
       });
     }
@@ -642,7 +701,7 @@ export function paymentRows(w, now, word = "élève", opts = {}) {
 export const slug = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "export";
 /**
  * Typographie française : espace insécable avant « : ; ? ! » et dans les guillemets, pour qu'une ligne ne commence
- * jamais par « : ». Pour les textes de l'interface seulement (pas les messages envoyés ni les liens).
- * @param {string} s
+ * jamais par « : » ; un seul point à la fin (« l'arrivée de Julie M. »). Pour les textes de l'interface seulement (pas les messages
+ * envoyés ni les liens). @param {string} s
  */
-export const nb = s => String(s).replace(/ ([:;?!»])/g, "\u00a0$1").replace(/« /g, "«\u00a0");
+export const nb = s => oneDot(String(s)).replace(/ ([:;?!»])/g, "\u00a0$1").replace(/« /g, "«\u00a0");

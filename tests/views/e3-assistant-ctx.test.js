@@ -52,12 +52,18 @@ test("réponse automatique : le plan du jour, la règle de séance ratée, le ry
   assert.ok(q && l);
   if (!q || !l) return;
   // Ce qui part à l'IA ne change pas : aucun des champs du téléphone.
-  for (const k of ["plan", "missed", "schedule", "equipment"]) assert.equal(k in q, false, k);
-  assert.deepEqual({ ...l, plan: undefined, missed: undefined, schedule: undefined, equipment: undefined }, { ...q, plan: undefined, missed: undefined, schedule: undefined, equipment: undefined });
+  for (const k of ["plan", "program", "missed", "schedule", "equipment", "sex", "today", "born"]) assert.equal(k in q, false, k);
+  const { plan: _p, program: _g, missed: _m, schedule: _s, equipment: _e, sex, today, ...rest } = /** @type {any} */ (l);
+  assert.deepEqual(rest, q);
+  // Pour lire « j'ai accouché en novembre », « on attend un bébé » : le jour et le sexe noté, sur ce téléphone seulement.
+  assert.deepEqual({ sex, today }, { sex: "F", today: "2026-12-21" });
+  const care = E.noteSaid(w, { clientId: id, text: "je suis enceinte", priv: true }, now);
+  assert.equal(/** @type {any} */ (localCtx(care, id, now)).born, "attend");
+  assert.equal("born" in /** @type {any} */ (questionCtx(care, id, now)), false, "une grossesse dite en privé ne part pas à l'IA");
   const plan = E.todayFor(w, id, now);
   assert.equal(l.plan?.name, plan.name);
   assert.equal(l.plan?.items.length, plan.items.length);
-  for (const it of l.plan?.items || []) {
+  for (const it of [...(l.plan?.items || []), ...(l.program || [])]) {
     assert.deepEqual(Object.keys(it).filter(k => !["name", "exerciseId", "restSec", "alternatives"].includes(k)), [], "rien d'autre que nom, exercice, repos, alternatives");
   }
   assert.equal(l.missed, E.rulesOf(w).missed);
@@ -72,11 +78,17 @@ test("réponse automatique : le plan du jour, la règle de séance ratée, le ry
 
 test("gestes sous la réponse : douleur à noter, malaise à signaler ; rien pour un message de sécurité", async () => {
   const { answerExtras } = await import("../../src/views/student/assistant-ctx.js");
+  // Une grossesse : la mettre dans Moi › Santé ; dite avec une douleur, les deux boutons.
+  assert.deepEqual(answerExtras(/** @type {any} */ ({ health: true })), { health: true });
+  assert.deepEqual(answerExtras(/** @type {any} */ (localAnswer("je suis enceinte et j'ai mal au dos", CTX))), { pain: { zone: "bas_dos" }, health: true });
+  assert.deepEqual(answerExtras(/** @type {any} */ ({ health: true, danger: true })), {});
   assert.deepEqual(answerExtras({ reply: "x", pain: { zone: "genou" } }), { pain: { zone: "genou" } });
   assert.deepEqual(answerExtras({ reply: "x", pain: { zone: null } }), { pain: { zone: null } });
   assert.deepEqual(answerExtras({ reply: "x", pain: { zone: "<b>" } }), { pain: { zone: null } });
   assert.deepEqual(answerExtras({ reply: "x", alert: "malaise" }), { alert: "malaise" });
   assert.deepEqual(answerExtras({ reply: "x", alert: "panique" }), {});
+  assert.deepEqual(answerExtras({ reply: "x", how: "hip-thrust" }), { how: "hip-thrust" });
+  assert.deepEqual(answerExtras({ reply: "x", how: "inconnu" }), {});
   assert.deepEqual(answerExtras({ reply: "", danger: true, kind: "coeur", pain: { zone: "genou" } }), {});
   assert.deepEqual(answerExtras(null), {});
   // Avec la vraie réponse automatique : une gêne au genou propose de la noter.

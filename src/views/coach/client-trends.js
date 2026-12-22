@@ -4,13 +4,13 @@
 import { html, useMemo, useState } from "../../lib/html.js";
 import { fmtDM, fmtShort, addDays, mondayOf } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed, pct } from "../../lib/format.js";
-import { daysOf, coachDaysOf, programFor, todayOf, exerciseSeries, weightSeries, weeklyAdherence, exercisesOf, recordsOf, metrics, studentAway, sessionsUnseen } from "../../engine/index.js";
+import { daysOf, coachDaysOf, programFor, todayOf, exerciseSeries, weightSeries, weeklyAdherence, withoutUnsaid, exercisesOf, recordsOf, metrics, studentAway, sessionsUnseen, stillAhead, unsaidSaid } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
+import { fmtSec } from "../../domain/program.js"; // une durée se lit comme chez l'élève : « 15 min 31 », jamais « 931 s »
 import { Select, Stat, Empty } from "../../ui/components.js";
 import { LineChart, BarChart, Sparkline } from "../../ui/charts.js";
 import { Icon } from "../../ui/icons.js";
 import { NotShared } from "./client-today.js";
-import { deNom } from "./queue-logic.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -25,7 +25,27 @@ export const stoppedWord = n => (n ? ` · ${n} ${n > 1 ? "arrêtées" : "arrêt�
 /** Unité d'une série (la plus parlante disponible). @param {{kg?:number, reps?:number, sec?:number}[]} s @returns {'kg'|'reps'|'sec'} */
 const unitOf = s => (s.some(p => Number.isFinite(p.kg) && /** @type {number} */ (p.kg) > 0) ? "kg" : s.some(p => Number.isFinite(p.reps)) ? "reps" : "sec");
 /** @param {number} v @param {'kg'|'reps'|'sec'} unit */
-const fmtUnit = (v, unit) => (unit === "kg" ? fmtKg(v) : unit === "reps" ? `${num(v, 0)} rép.` : `${num(v, 0)} s`);
+const fmtUnit = (v, unit) => (unit === "kg" ? fmtKg(v) : unit === "reps" ? `${num(v, 0)} rép.` : fmtSec(v));
+/** Écart sur la période : « +2,5 kg », « +3 rép. », « −1 min 20 ». @param {number} d @param {string} unit */
+const fmtDelta = (d, unit) => (unit === "sec" ? `${d > 0 ? "+" : "−"}${fmtSec(Math.abs(d))}` : `${signed(d, unit === "kg" ? 1 : 0)}${unit === "kg" ? " kg" : unit === "reps" ? " rép." : ""}`);
+
+/** « , 1 pas notée » : séances en présentiel dont on ne sait rien, à côté du compte. @param {number} n */
+const unsaidWord = n => (n ? `, ${unsaidSaid(n)}` : "");
+/** « , une encore prévue » : la semaine n'est pas finie, à côté du même total que la fiche et le bilan (V5C-07). @param {number|undefined} n */
+const aheadWord = n => (n ? `, ${stillAhead(n)}` : "");
+
+/**
+ * La période des chiffres du haut : les 4 dernières semaines finies, comme chez l'élève (Progrès) et l'assiduité de l'aperçu ; celle
+ * qui court, comptée pour une entière, faisait lire « 7 sur 9 en 4 semaines » à trois séances par semaine. Suivi trop récent
+ * pour ça : depuis sa première semaine, celle-ci comprise.
+ * @param {{ week: string, planned: number, done: number }[]} adh `weeklyAdherence`, la semaine en cours en dernier @param {string} today
+ * @returns {{ from: string, to: string, title: string }}
+ */
+export function trendsPeriod(adh, today) {
+  const monday = mondayOf(today), first = adh.findIndex(a => a.planned > 0 || a.done > 0);
+  return first >= 0 && adh.length - first <= 4 ? { from: adh[first].week, to: today, title: "Depuis son arrivée" }
+    : { from: addDays(monday, -28), to: addDays(monday, -1), title: "4 dernières semaines" };
+}
 
 /**
  * Section « Tendances ».
@@ -42,12 +62,23 @@ export function TrendsSection({ w, client, now }) {
   const cur = exId && exs.some(e => e.exerciseId === exId) ? exId : exs.length ? exs[0].exerciseId : null;
   const series = useMemo(() => (cur ? exerciseSeries(days, cur).slice(-24) : []), [days, cur]);
   const unit = unitOf(series);
+  // Une marche de 15 à 20 min se trace en minutes : l'axe dit « 15 min », « 20 min », pas « 1 000 s ».
+  const per = unit === "sec" && series.some(p => (p.sec || 0) >= 120) ? 60 : 1;
   // Les pesées que l'élève partage, sans celles d'une période restée privée (VE-10).
   const weights = useMemo(() => (consent.corps === false ? [] : weightSeries(coachDaysOf(w, client.id), addDays(today, -89), today)), [days, today, client.consent]);
   const weighed = weights.filter(p => Number.isFinite(p.kg));
-  const adh = useMemo(() => weeklyAdherence(client, programFor(w, client.id), days, 12, today), [w, client.id, k]);
+  // Séances en présentiel pas notées : ni faites ni manquées, dites à part, comme au bilan (VC-12).
+  const adh = useMemo(() => weeklyAdherence(client, programFor(w, client.id), days, 12, today).map(a => withoutUnsaid(w, client, a)), [w, client.id, k]);
   const recs = useMemo(() => recordsOf(days, names).slice(0, 6), [days]);
-  const m4 = useMemo(() => metrics(client, days, addDays(mondayOf(today), -21), today, { program: programFor(w, client.id), today, viewer: "coach", names, begun: true }), [w, client.id, k]);
+  const per4 = trendsPeriod(adh, today);
+  const m4 = useMemo(() => {
+    const m = withoutUnsaid(w, client, metrics(client, days, per4.from, per4.to, { program: programFor(w, client.id), today, viewer: "coach", names, begun: true }));
+    // Semaine en cours comprise : les totaux des barres, semaine entière, et ce qui reste à venir (V5C-07).
+    const since = per4.to === today ? adh.filter(a => a.week >= per4.from) : [], sum = (/** @type {'planned'|'done'|'unsaid'|'ahead'} */ f) => since.reduce((n, a) => n + (a[f] || 0), 0);
+    return since.length ? { ...m, planned: sum("planned"), done: sum("done"), unsaid: sum("unsaid"), ahead: sum("ahead") } : { ...m, ahead: 0 };
+  }, [w, client.id, k]);
+  // Un record battu ce matin compte tout de suite : la semaine en cours aussi, et c'est dit.
+  const prs = useMemo(() => (per4.to === today ? m4 : metrics(client, days, per4.from, today, { program: programFor(w, client.id), today, viewer: "coach", names, begun: true })).prs.length, [m4]);
   const last = series[series.length - 1], firstP = series[0];
   const delta = last && firstP && series.length > 1 ? (pick(last, unit) || 0) - (pick(firstP, unit) || 0) : null;
   const wFirst = weighed[0], wLast = weighed[weighed.length - 1];
@@ -56,24 +87,28 @@ export function TrendsSection({ w, client, now }) {
   const away = studentAway(w, client), unseen = sessionsUnseen(w, client);
 
   return html`<div class="stack" style="--gap:18px">
+    <section class="stack" style="--gap:10px" aria-label=${per4.title}>
+    <h3 class="ca-h4">${per4.title}</h3>
     <div class="kpis">
-      <${Stat} k="Séances (4 sem.)" v=${`${m4.done}`} sub=${`${unseen ? "notées ici" : m4.planned ? `sur ${m4.planned} prévues` : "faites"}${stoppedWord(m4.abandoned)}`} />
-      <${Stat} k="Assiduité" v=${m4.planned && !unseen ? pct(m4.adherence) : "—"} sub=${unseen ? "en partie sur son téléphone" : "4 dernières semaines"} />
-      <${Stat} k="Volume soulevé" v=${m4.tonnage ? `${num(Math.round(m4.tonnage / 100) / 10, 1)} t` : "—"} sub=${m4.tonnagePrev ? `${signed(Math.round(((m4.tonnage - m4.tonnagePrev) / m4.tonnagePrev) * 100), 0)} % vs avant` : "sur 4 semaines"} />
-      <${Stat} k="Records" v=${`${m4.prs.length}`} sub="sur 4 semaines" />
+      <${Stat} k="Séances" v=${`${m4.done}`} sub=${`${unseen ? "notées ici" : m4.planned ? `sur ${m4.planned} ${m4.planned > 1 ? "prévues" : "prévue"}` : "faites"}${unseen ? "" : `${aheadWord(m4.ahead)}${unsaidWord(m4.unsaid)}`}${stoppedWord(m4.abandoned)}`} />
+      <${Stat} k="Assiduité" v=${m4.planned - m4.ahead > 0 && !unseen ? pct(Math.min(1, m4.done / (m4.planned - m4.ahead))) : "—"} sub=${unseen ? "en partie sur son téléphone" : m4.ahead ? "des séances déjà passées" : "des séances prévues"} />
+      <${Stat} k="Volume soulevé" v=${m4.tonnage ? `${num(Math.round(m4.tonnage / 100) / 10, 1)} t` : "—"} sub=${m4.tonnagePrev ? `${signed(Math.round(((m4.tonnage - m4.tonnagePrev) / m4.tonnagePrev) * 100), 0)} % vs avant` : "au total"} />
+      <${Stat} k="Records" v=${`${prs}`} sub=${per4.to === today ? "au total" : "cette semaine comprise"} />
     </div>
+    </section>
 
     <section class="stack" style="--gap:10px" aria-label="Charges par exercice">
       <div class="between"><h3 class="ca-h4">Charges</h3>
         ${exs.length > 1 && html`<div class="ca-select"><${Select} label="Exercice" value=${cur} onChange=${(/** @type {string|null} */ v) => setExId(v)}
           options=${exs.map(e => ({ value: e.exerciseId, label: e.name }))} /></div>`}</div>
       ${series.length >= 2 ? html`<div class="card pad flat">
-          <div class="between ca-mb8"><span class="small strong clamp1">${cur ? names(cur) : ""}</span>
-            ${delta !== null && html`<span class=${`small tnum ${delta > 0 ? "ca-up" : delta < 0 ? "ca-down" : "muted"}`}>${delta === 0 ? "stable" : `${signed(delta, unit === "kg" ? 1 : 0)}${unit === "kg" ? " kg" : unit === "reps" ? " rép." : " s"}`} depuis le ${fmtDM(firstP.date)}</span>`}</div>
-          <${LineChart} points=${series.map(p => ({ x: p.date, y: pick(p, unit) }))} fmt=${(/** @type {number} */ v) => fmtUnit(v, unit)} fmtX=${fmtDM}
+          <div class="between ca-mb8"><span class="small strong wrap-any">${cur ? names(cur) : ""}</span>
+            ${delta !== null && html`<span class=${`small tnum ${delta > 0 ? "ca-up" : delta < 0 ? "ca-down" : "muted"}`}>${delta === 0 ? "stable" : fmtDelta(delta, unit)} depuis le ${fmtDM(firstP.date)}</span>`}</div>
+          <${LineChart} points=${series.map(p => ({ x: p.date, y: Number.isFinite(pick(p, unit)) ? /** @type {number} */ (pick(p, unit)) / per : null }))} fmt=${(/** @type {number} */ v) => fmtUnit(v * per, unit)} fmtX=${fmtDM}
+            fmtY=${unit === "sec" ? (/** @type {number} */ v) => `${num(v, 1)} ${per > 1 ? "min" : "s"}` : undefined}
             label=${`Meilleure série par séance : ${cur ? names(cur) : ""}`} seriesLabel="Meilleure série" height=${170} />
         </div>`
-        : html`<${Empty} icon="dumbbell" title="Pas encore assez de séances" text=${`Les courbes apparaissent après deux séances ${unseen ? "notées ici" : deNom(first)}.`} />`}
+        : html`<${Empty} icon="dumbbell" title="Pas encore assez de séances" text=${`Une courbe apparaît quand ${unseen ? "un même exercice est noté ici" : `${first} a fait le même exercice`} dans deux séances.`} />`}
     </section>
 
     <section class="stack" style="--gap:10px" aria-label="Poids">
@@ -97,8 +132,9 @@ export function TrendsSection({ w, client, now }) {
           bars=${adh.map(a => ({
             label: String(Number(a.week.slice(8, 10))), full: `Semaine du ${fmtShort(a.week)}`,
             value: a.planned ? Math.min(100, Math.round((a.done / a.planned) * 100)) : a.done ? 100 : 0,
-            sub: a.planned ? `${a.done} sur ${a.planned}` : `${a.done} faite${a.done > 1 ? "s" : ""}`,
-            tone: !a.planned && !a.done ? "muted" : a.done >= a.planned ? "ok" : a.done === 0 ? "danger" : "warn",
+            sub: `${a.planned ? `${a.done} sur ${a.planned}` : `${a.done} faite${a.done > 1 ? "s" : ""}`}${aheadWord(a.ahead)}${unsaidWord(a.unsaid)}`,
+            // Ce qui reste d'ici dimanche n'est pas manqué : la couleur se juge sur ce qui était dû.
+            tone: a.done ? (a.done >= a.planned - (a.ahead || 0) ? "ok" : "warn") : a.planned - (a.ahead || 0) > 0 ? "danger" : "muted",
           }))} />
       </div>`}
     </section>
@@ -108,13 +144,29 @@ export function TrendsSection({ w, client, now }) {
       ${recs.length ? html`<ul class="list plain">
         ${recs.map(r => html`<li key=${r.exerciseId} class="row">
           <span class="tile ok" aria-hidden="true"><${Icon} name="trophy" /></span>
-          <span class="grow stack" style="--gap:2px"><span class="title clamp1">${r.name}</span>
-            <span class="subline tnum">${[Number.isFinite(r.kg) && /** @type {number} */ (r.kg) > 0 ? fmtKg(/** @type {number} */ (r.kg)) : "", Number.isFinite(r.reps) ? `${r.reps} rép.` : "", Number.isFinite(r.sec) ? `${r.sec} s` : ""].filter(Boolean).join(" × ")}</span></span>
+          <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${r.name}</span>
+            <span class="subline tnum">${[Number.isFinite(r.kg) && /** @type {number} */ (r.kg) > 0 ? fmtKg(/** @type {number} */ (r.kg)) : "", Number.isFinite(r.reps) ? `${r.reps} rép.` : "", Number.isFinite(r.sec) ? fmtSec(/** @type {number} */ (r.sec)) : ""].filter(Boolean).join(" × ")}</span></span>
           <span class="meta">${fmtShort(r.date)}</span>
         </li>`)}
       </ul>` : html`<p class="small muted">${unseen ? "Pas de record dans les séances notées ici." : "Pas encore de record."}</p>`}
     </section>
   </div>`;
+}
+
+/**
+ * Mini-tendance d'assiduité : les semaines finies seulement, depuis la première qui prévoyait une séance. Celle qui court
+ * n'a encore rien de raté (sinon la courbe plonge chaque lundi : « 1 sur 1 », et un trait qui s'effondre). Le chiffre et la
+ * courbe disent les mêmes semaines ; une seule semaine : pas de courbe.
+ * @param {{ planned: number, done: number }[]} adh `weeklyAdherence`, la semaine en cours en dernier
+ */
+export function adherenceMini(adh) {
+  const past = adh.slice(0, -1), first = past.findIndex(a => a.planned > 0), seen = first < 0 ? [] : past.slice(first), full = seen.filter(a => a.planned > 0);
+  const done = full.reduce((a, x) => a + Math.min(x.done, x.planned), 0), planned = full.reduce((a, x) => a + x.planned, 0);
+  return {
+    label: seen.length > 1 ? `Assiduité (${seen.length} sem.)` : full.length ? "Assiduité, semaine passée" : "Assiduité",
+    values: full.length > 1 ? seen.map(x => (x.planned ? Math.min(1, x.done / x.planned) : null)) : [],
+    value: planned ? `${done} sur ${planned}` : "—",
+  };
 }
 
 /**
@@ -144,10 +196,8 @@ export function MiniTrends({ w, client, now }) {
       }
     }
     if (out.length < 2 && !sessionsUnseen(w, client)) {
-      const adh = weeklyAdherence(client, programFor(w, client.id), days, 8, today);
-      const vals = adh.map(x => (x.planned ? Math.min(1, x.done / x.planned) : null));
-      const lastFull = adh[adh.length - 2] || adh[adh.length - 1];
-      out.push({ key: "adh", label: "Assiduité (8 sem.)", values: vals, value: lastFull && lastFull.planned ? `${lastFull.done} sur ${lastFull.planned}` : "—", delta: null, unit: "", good: null });
+      const adh = weeklyAdherence(client, programFor(w, client.id), days, 9, today).map(a => withoutUnsaid(w, client, a));
+      out.push({ key: "adh", ...adherenceMini(adh), delta: null, unit: "", good: null });
     }
     return out.slice(0, 2);
   }, [w, client.id, Math.floor(now / 60000)]);
@@ -159,9 +209,9 @@ export function MiniTrends({ w, client, now }) {
         ? html`<span class="small sub">Pas encore de semaine complète.</span>`
         : html`<div class="between" style="align-items:flex-end">
           <span class="strong tnum">${d.value}</span>
-          <${Sparkline} values=${d.values} width=${96} height=${30} label=${`Tendance : ${d.label}`} />
+          ${d.values.length > 1 && html`<${Sparkline} values=${d.values} width=${96} height=${30} label=${`Tendance : ${d.label}`} />`}
         </div>`}
-      ${d.delta !== null && d.delta !== 0 && html`<span class="xs tnum muted">${signed(d.delta, d.unit === "kg" ? 1 : 0)}${d.unit === "kg" ? " kg" : d.unit === "reps" ? " rép." : d.unit === "sec" ? " s" : ""} sur la période</span>`}
+      ${d.delta !== null && d.delta !== 0 && html`<span class="xs tnum muted">${fmtDelta(d.delta, d.unit)} sur la période</span>`}
     </div>`)}
   </div>`;
 }

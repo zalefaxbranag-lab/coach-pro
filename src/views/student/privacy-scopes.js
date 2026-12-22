@@ -7,7 +7,7 @@ import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").Consent} Consent */
 /** @typedef {import("../../lib/types.js").Level} Level */
-/** @typedef {'seances'|'forme'|'corps'|'nutrition'|'photos'|'cycle'} ScopeId */
+/** @typedef {'seances'|'sante'|'forme'|'corps'|'nutrition'|'photos'|'cycle'} ScopeId */
 /** @typedef {'forme'|'corps'|'nutrition'|'photos'} ToggleScope */
 /**
  * @typedef {{ id: ScopeId, icon: string, title: string, what: string, why: string, noun: string, short: string,
@@ -19,6 +19,10 @@ export const SCOPES = [
   { id: "seances", icon: "dumbbell", title: "Séances", short: "séances", noun: "tes séances", locked: true,
     what: "Séances faites, séries, charges et ressenti.",
     why: "Toujours partagées : c'est nécessaire pour adapter ton programme." },
+  // Le dire là où l'élève croit que « le reste est privé » (E5-06) : une grossesse, un médicament pour le cœur.
+  { id: "sante", icon: "clipboard-list", title: "Questionnaire santé", short: "questionnaire santé", noun: "ton questionnaire santé", locked: true,
+    what: "Tes réponses et tes zones à ménager.",
+    why: "Toujours partagé : c'est ce qui évite un exercice risqué pour toi." },
   { id: "forme", icon: "battery-medium", title: "Forme du jour", short: "forme", noun: "ta forme du jour",
     what: "Sommeil, énergie et douleurs.",
     why: "Pour adapter ta séance les jours où ça ne va pas." },
@@ -36,39 +40,55 @@ export const SCOPES = [
     why: "Jamais les dates ni le détail de tes notes." },
 ];
 
-/** @param {ScopeId} id @returns {Scope} */
-export const scopeOf = id => /** @type {Scope} */ (SCOPES.find(s => s.id === id));
+/**
+ * Ce que le coach voit des repas, selon le suivi choisi : jamais « calories et protéines » quand l'app promet « sans
+ * chiffres ». @param {string} mode `E.nutritionModeOf(client)` @param {boolean} [habits] l'élève a des habitudes à cocher
+ */
+export const mealsWhat = (mode, habits = false) => (mode === "aucune" ? (habits ? "Les habitudes que tu coches, et tes repas si tu commences à en noter." : "Tes repas, si tu commences à en noter.")
+  : mode === "habitudes" ? `Tes repas, sans chiffres${habits ? ", et les habitudes que tu coches" : ""}.`
+  : mode === "calories" ? (habits ? "Tes repas, leurs calories, et les habitudes que tu coches." : "Tes repas et leurs calories.")
+  : habits ? "Tes repas, calories et protéines, et les habitudes que tu coches." : "Tes repas, calories et protéines.");
+
+/** Le partage des repas montre aussi les habitudes cochées (engine/shared.js) : dès que l'élève en a, c'est écrit. */
+const WITH_HABITS = { title: "Repas et habitudes", noun: "tes repas et tes habitudes" };
+/** @param {ScopeId} id @param {boolean} [habits] l'élève a des habitudes à cocher @returns {Scope} */
+export const scopeOf = (id, habits = false) => {
+  const s = /** @type {Scope} */ (SCOPES.find(x => x.id === id));
+  return habits && id === "nutrition" ? { ...s, ...WITH_HABITS } : s;
+};
+/** @param {Scope} s @param {boolean} habits @returns {string[]} */
+const shorts = (s, habits) => (habits && s.id === "nutrition" ? [s.short, "habitudes"] : [s.short]);
 
 /** Les quatre périmètres réglables par un interrupteur. @type {ToggleScope[]} */
 export const TOGGLE_SCOPES = ["forme", "corps", "nutrition", "photos"];
 
 /**
- * Le périmètre est-il partagé ? Séances : toujours. Cycle : seulement en « phase » ET si le suivi est activé.
+ * Le périmètre est-il partagé ? Séances et questionnaire santé : toujours. Cycle : seulement en « phase » ET si le suivi est activé.
  * @param {Partial<Consent>|null|undefined} consent @param {ScopeId} id @param {boolean} [cycleOn]
  */
 export function isShared(consent, id, cycleOn = true) {
-  if (id === "seances") return true;
+  if (scopeOf(id).locked) return true;
   const c = consent || {};
   if (id === "cycle") return cycleOn && c.cycle === "phase";
   return c[id] === true;
 }
 
 /**
- * Résumé court de ce qui est partagé : « Séances, forme et poids ».
- * @param {Partial<Consent>|null|undefined} consent @param {boolean} [cycleOn]
+ * Résumé court de ce qui est partagé : « Séances, questionnaire santé, forme et poids ».
+ * @param {Partial<Consent>|null|undefined} consent @param {boolean} [cycleOn] @param {boolean} [habits] l'élève a des habitudes à cocher
  */
-export function sharedSummary(consent, cycleOn = false) {
-  const parts = SCOPES.filter(s => isShared(consent, s.id, cycleOn)).map(s => s.short);
+export function sharedSummary(consent, cycleOn = false, habits = false) {
+  const parts = SCOPES.filter(s => isShared(consent, s.id, cycleOn)).flatMap(s => shorts(s, habits));
   const txt = joinFr(parts);
   return txt ? txt[0].toUpperCase() + txt.slice(1) : "Séances";
 }
 
 /**
  * Ce qui reste privé : « photos et cycle » (vide si tout est partagé).
- * @param {Partial<Consent>|null|undefined} consent @param {boolean} [cycleOn]
+ * @param {Partial<Consent>|null|undefined} consent @param {boolean} [cycleOn] @param {boolean} [habits] l'élève a des habitudes à cocher
  */
-export function privateSummary(consent, cycleOn = false) {
-  return joinFr(SCOPES.filter(s => !isShared(consent, s.id, cycleOn)).map(s => (s.id === "cycle" ? "cycle" : s.short)));
+export function privateSummary(consent, cycleOn = false, habits = false) {
+  return joinFr(SCOPES.filter(s => !isShared(consent, s.id, cycleOn)).flatMap(s => (s.id === "cycle" ? ["cycle"] : shorts(s, habits))));
 }
 
 /**
@@ -88,17 +108,17 @@ export const laterAsk = coach => `${coach} te proposera peut-être de partager t
 /**
  * Texte du reçu après un changement : « Léa ne voit plus ton poids. ». Sur le téléphone d'un élève invité (`unreached`,
  * EQ-15), rien ne part : le reçu dit le choix de l'élève, jamais « Léa voit maintenant ».
- * @param {ScopeId} id @param {boolean|'rien'|'phase'} value @param {string} coach @param {boolean} [unreached]
+ * @param {ScopeId} id @param {boolean|'rien'|'phase'} value @param {string} coach @param {boolean} [unreached] @param {boolean} [habits]
  */
-export function consentReceipt(id, value, coach, unreached = false) {
+export function consentReceipt(id, value, coach, unreached = false, habits = false) {
   const on = id === "cycle" ? value === "phase" : !!value;
   if (unreached) {
-    const what = id === "cycle" ? (on ? "la phase de ton cycle" : "ton cycle") : scopeOf(id).noun;
+    const what = id === "cycle" ? (on ? "la phase de ton cycle" : "ton cycle") : habits && id === "nutrition" ? "tes repas et de tes habitudes" : scopeOf(id).noun;
     return on ? `Partage de ${what} accepté. Démo${NB}: ${coach} ne reçoit rien de ce téléphone.` : `Partage de ${what} retiré.`;
   }
   if (id === "cycle") return on ? `${coach} voit la phase de ton cycle, jamais les dates.` : `${coach} ne voit plus rien de ton cycle.`;
-  const s = scopeOf(id);
-  return on ? `${coach} voit maintenant ${s.noun}.` : `${coach} ne voit plus ${s.noun}.`;
+  const s = scopeOf(id, habits);
+  return on ? `${coach} voit maintenant ${s.noun}.` : `${coach} ne voit plus ${habits && id === "nutrition" ? "tes repas ni tes habitudes" : s.noun}.`;
 }
 
 /**
@@ -110,6 +130,22 @@ export const formeSafety = (coach, threshold, unreached = false) => (unreached
   // Téléphone d'un élève invité (EQ-15) : aucune alerte ne part d'ici ; le dire là où l'élève croirait être protégée.
   ? `Une douleur à partir de ${threshold}/10 ou un malaise${NB}: préviens ${coach} toi-même (SMS ou appel). Démo${NB}: rien ne part de ce téléphone.`
   : `Même sans partage, une douleur à partir de ${threshold}/10 et les alertes (malaise…) sont transmises à ${coach}, pour ta sécurité.`);
+
+/**
+ * « Le reste est privé. », sous ce que le coach voit : sans le partage de la forme, une alerte part quand même (`formeSafety`).
+ * @param {Partial<Consent>|null|undefined} consent
+ */
+export const restPrivate = consent => (isShared(consent, "forme") ? "Le reste est privé." : "Le reste est privé, sauf une alerte de santé.");
+
+/**
+ * Le questionnaire, côté coach : « Réponses vues par Léa le 21 déc. » dès que son coach l'a dit. Sans ça, l'app ne sait pas : jamais
+ * « Léa ne les a pas encore vues » alors que sa fiche est peut-être déjà ouverte (E5-12). Vide : rien à relire (tout est « Non »).
+ * @param {{ date?: string, flagged?: boolean, coachAck?: number|null }|null|undefined} h @param {string} coach @param {string} tz
+ */
+export function healthSeen(h, coach, tz) {
+  if (!h || !h.date || !h.flagged) return "";
+  return h.coachAck ? `Tes réponses, vues par ${coach} le ${fmtDM(dayKey(h.coachAck, tz))}` : `${coach} n'a pas encore confirmé les avoir lues`;
+}
 
 /**
  * Dernier accès du coach à un périmètre : « Vu par Léa hier à 18 h 12 », « Vu par Léa le 3 déc. » ;

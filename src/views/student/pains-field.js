@@ -10,13 +10,16 @@ import { haptic } from "../../lib/haptics.js";
 import { scrollInto } from "../../lib/scroll.js";
 import * as E from "../../engine/index.js";
 import { ZONES } from "../../domain/zones.js";
+import { noteRead } from "../../ai/health-read.js";
 import { Button, Chip, TextArea } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
+import { skipSecondTap, useReveal } from "../../ui/reveal.js";
 import { PainScale, TWICE_MS } from "./session-ui.js";
 import { painWord, zoneWord } from "./session-plan.js";
 import { dayRef, yourZone } from "./today-follow.js";
 import { NB } from "./settings-words.js";
 import { CHEST } from "./session-sheets.js";
+import { HealthSaid } from "./health-said.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -54,6 +57,22 @@ export function rowsMissing(rows, pain) {
 }
 
 /**
+ * Ce qui bloque encore « Enregistrer » ; "" : on peut. Une douleur dite en entier s'enregistre seule, sans attendre le sommeil ni
+ * l'énergie (ELV-05) ; sans douleur, les trois réponses.
+ * @param {{ rows: readonly PainRow[], pain: boolean|null, sleep: number|null, energy: number|null }} f @returns {string}
+ */
+export function formMissing({ rows, pain, sleep, energy }) {
+  const ask = rowsMissing(rows, pain);
+  if (rows.some(r => r.from === "avant" && r.score === null)) return ask;
+  if (pain && !ask && saidOf(rows, pain).some(p => p.score > 0)) return "";
+  return !sleep ? "Dis-moi comment tu as dormi." : !energy ? "Dis-moi ton énergie." : ask;
+}
+/** Ce qu'on peut enregistrer sans l'avoir dit : « Sommeil et énergie : facultatifs. » @param {number|null} sleep @param {number|null} energy */
+export const optionalLeft = (sleep, energy) => (!sleep && !energy ? "Sommeil et énergie : facultatifs." : !sleep ? "Sommeil : facultatif." : !energy ? "Énergie : facultatif." : "");
+/** Une ligne choisie sans sa note : la zone, sinon null. @param {readonly PainRow[]} rows @param {boolean|null} pain */
+export const halfRow = (rows, pain) => (pain && (rows.find(r => r.from === "ici" && r.zone && r.zone !== CHEST && r.score === null) || {}).zone) || null;
+
+/**
  * Ce que l'élève dit, zone par zone, pour `saveReadiness` (`pains`). Une ligne d'aujourd'hui pas touchée se redit telle
  * quelle : rien ne change. « Aucune » (`pain` faux) écarte ce qui n'était qu'ébauché ici.
  * @param {readonly PainRow[]} rows @param {boolean|null} pain @returns {{ zone:string, score:number, note?:string }[]}
@@ -65,6 +84,20 @@ export function saidOf(rows, pain) {
 
 /** Les lignes une fois enregistrées : tout ce qui fait mal est « noté aujourd'hui », et se modifie sur sa ligne. @param {readonly PainRow[]} rows @param {boolean|null} pain @returns {PainRow[]} */
 export const savedRows = (rows, pain) => saidOf(rows, pain).filter(r => r.score > 0).map(r => ({ zone: r.zone, from: "jour", score: r.score, note: r.note || "", was: r.score, told: r.note || "" }));
+
+/**
+ * Un signe grave écrit dans un mot nouveau (« j'ai perdu connaissance hier soir »), même sans zone ni intensité : il passe avant
+ * tout ce qui manque, et part comme une alerte, pas comme une douleur (P1-1, ELV-02). null sinon.
+ * @param {readonly PainRow[]} rows @param {boolean|null} pain @param {import("../../ai/health-read.js").Mother} [mother] enceinte, ou après un accouchement (`E.isMother`)
+ * @returns {{ zone: string|null, score: number|null, note: string, kind: import("../../ai/safety.js").DangerKind, before: boolean }|null}
+ */
+export function graveOf(rows, pain, mother) {
+  for (const r of pain ? rows : []) {
+    const note = r.note.trim(), read = r.from !== "avant" && note && note !== r.told ? noteRead(r.zone, note, mother) : null;
+    if (read && read.kind === "danger") return { zone: r.zone, score: r.score, note, kind: read.danger, before: !!read.before };
+  }
+  return null;
+}
 
 /** Les douleurs du jour, en mots, pour une question : « genou 9/10, épaule 3/10 ». @param {readonly PainRow[]} rows */
 export const rowsWords = rows => rows.filter(r => r.zone && r.score).map(r => `${zoneWord(/** @type {string} */ (r.zone))}${NB}${r.score}/10`).join(", ");
@@ -85,10 +118,21 @@ export function AskRow({ row, onChange }) {
 }
 
 /**
- * Une douleur notée aujourd'hui : repliée, sa note et « Modifier » ; ouverte, l'échelle et le mot, pour CETTE zone.
- * @param {{ row: PainRow, open: boolean, onOpen: () => void, onChange: (patch: Partial<PainRow>) => void, noteLabel: () => any }} p
+ * Sous le mot d'une douleur : un signe a sa conduite tout de suite, avant d'enregistrer (ELV-03). `grave` : la phrase d'un signe
+ * grave, comme pour « Poitrine ». @param {{ me: Client, row: PainRow, grave: any }} p
  */
-function NotedRow({ row, open, onOpen, onChange, noteLabel }) {
+function NoteSaid({ me, row, grave }) {
+  const note = row.note.trim(), read = noteRead(row.zone, note, E.isMother(me));
+  if (!read) return null;
+  if (read.kind === "danger") return note !== row.told ? grave : null;
+  return html`<div class="sa-said" role="status"><${HealthSaid} key=${read.kind} me=${me} text=${note} read=${read} /></div>`;
+}
+
+/**
+ * Une douleur notée aujourd'hui : repliée, sa note et « Modifier » ; ouverte, l'échelle et le mot, pour CETTE zone.
+ * @param {{ me: Client, row: PainRow, open: boolean, onOpen: () => void, onChange: (patch: Partial<PainRow>) => void, noteLabel: () => any, graveHint: any }} p
+ */
+function NotedRow({ me, row, open, onOpen, onChange, noteLabel, graveHint }) {
   const zone = /** @type {string} */ (row.zone);
   const name = cap(zoneWord(zone));
   const changed = row.was !== undefined && row.score !== row.was;
@@ -103,7 +147,8 @@ function NotedRow({ row, open, onOpen, onChange, noteLabel }) {
     ${open && html`<div class="stack mt12" style="--gap:14px">
       <${PainScale} score=${row.score} onPick=${(/** @type {number} */ n) => onChange({ score: n })} none=${true} label=${`${name}, intensité de 1 à 10`} />
       ${!!row.score && html`<div>${noteLabel()}
-        <${TextArea} value=${row.note} onInput=${(/** @type {string} */ v) => onChange({ note: v })} rows=${2} maxLength=${500} label=${`Note sur la douleur : ${name}`} placeholder="Depuis quand, quel mouvement…" /></div>`}
+        <${TextArea} value=${row.note} onInput=${(/** @type {string} */ v) => onChange({ note: v })} rows=${2} maxLength=${500} label=${`Note sur la douleur : ${name}`} placeholder="Depuis quand, quel mouvement…" />
+        <${NoteSaid} me=${me} row=${row} grave=${graveHint} /></div>`}
     </div>`}
   </div>`;
 }
@@ -112,9 +157,9 @@ function NotedRow({ row, open, onOpen, onChange, noteLabel }) {
  * La question « Une douleur ? » : « Aucune » ou « Oui », puis une ligne par zone. « Aucune » avec des douleurs déjà notées
  * aujourd'hui demande confirmation en les nommant (`onNone`) : jamais effacées d'un toucher.
  * @param {{ rows: PainRow[], setRows: (rows: PainRow[]) => void, pain: boolean|null, onNone: () => void, onYes: () => void,
- *   me: Client, alertButton: any, chestHint: any, noteLabel: () => any, noteName: string, sectionRef: any }} p
+ *   me: Client, alertButton: any, chestHint: any, graveHint: any, noteLabel: () => any, noteName: string, sectionRef: any }} p
  */
-export function PainsField({ rows, setRows, pain, onNone, onYes, me, alertButton, chestHint, noteLabel, noteName, sectionRef }) {
+export function PainsField({ rows, setRows, pain, onNone, onYes, me, alertButton, chestHint, graveHint, noteLabel, noteName, sectionRef }) {
   const [open, setOpen] = useState(/** @type {string|null} */ (null));
   const health = (me.health && Array.isArray(me.health.zones) ? me.health.zones : []).map(z => z.zone);
   const zones = [...ZONES].sort((a, b) => (health.includes(b.id) ? 1 : 0) - (health.includes(a.id) ? 1 : 0));
@@ -129,9 +174,11 @@ export function PainsField({ rows, setRows, pain, onNone, onYes, me, alertButton
   const added = useRef(-Infinity);
   // La nouvelle question arrive à l'écran : sur un petit téléphone, elle serait au-dessus de ce qu'on voit.
   const fresh = useRef(/** @type {HTMLElement|null} */ (null));
-  useEffect(() => { if (performance.now() - added.current < TWICE_MS) scrollInto(fresh.current, "start", false); }, [rows.length]);
+  useEffect(() => { if (performance.now() - added.current < TWICE_MS) { scrollInto(fresh.current, "start", false); skipSecondTap(); } }, [rows.length]);
+  // « Oui » : « Où ? » vient à l'écran (petit iPhone : elle était sous le pli), et le second toucher d'un doigt pressé n'y choisit rien.
+  const where = useReveal(pain === true, { atMount: false });
   /** @param {string} id */
-  const pickZone = id => { if (performance.now() - added.current >= TWICE_MS) change(last, { zone: id }); };
+  const pickZone = id => change(last, { zone: id });
   const add = () => { haptic("tick"); added.current = performance.now(); setOpen(null); setRows([...rows, { zone: null, from: "ici", score: null, note: "" }]); };
   const title = others ? "Une autre douleur ?" : "Une douleur ?";
   return html`<section class="sa-rq" aria-labelledby="sa-rq-pain" ref=${sectionRef}>
@@ -142,10 +189,10 @@ export function PainsField({ rows, setRows, pain, onNone, onYes, me, alertButton
     </div>
     ${pain && html`<div class="sa-paindetail stack" style="--gap:16px">
       ${alertButton}
-      ${shown.filter(x => x.r !== cur).map(({ r, i }) => html`<${NotedRow} key=${r.zone} row=${r} open=${open === r.zone}
+      ${shown.filter(x => x.r !== cur).map(({ r, i }) => html`<${NotedRow} key=${r.zone} me=${me} row=${r} open=${open === r.zone} graveHint=${graveHint}
         onOpen=${() => setOpen(r.zone)} onChange=${(/** @type {any} */ p) => change(i, p)} noteLabel=${noteLabel} />`)}
       ${cur && html`<div class="stack sa-painnew" style="--gap:16px" key="ici" ref=${fresh}>
-        <div>
+        <div ref=${where}>
           <div class="sa-q">${shown.length > 1 ? "Où encore ?" : "Où ?"}</div>
           <div class="sa-zones" role="group" aria-label="Zone de la douleur">
             <${Chip} key=${CHEST} pressed=${cur.zone === CHEST} onClick=${() => pickZone(CHEST)}>Poitrine<//>
@@ -158,6 +205,7 @@ export function PainsField({ rows, setRows, pain, onNone, onYes, me, alertButton
         </div>`}
         <div>${noteLabel()}
           <${TextArea} value=${cur.note} onInput=${(/** @type {string} */ v) => change(last, { note: v })} rows=${2} maxLength=${500} label=${noteName} placeholder="Depuis quand, quel mouvement…" />
+          <${NoteSaid} me=${me} row=${cur} grave=${cur.zone === CHEST ? null : graveHint} />
         </div>
       </div>`}
       <div class="sa-painadd">

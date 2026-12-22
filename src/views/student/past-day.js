@@ -23,10 +23,14 @@ import { noSessionYet, painWord } from "./session-plan.js";
 import { CHEST } from "./session-sheets.js";
 import { HistorySheet } from "./sessions-sheets.js";
 import { ENERGY, MealAsk, NO_GUILT, SLEEP, mealQuestion, mealSubline, readinessWords, weighCheck, weighShown } from "./today-parts.js";
-import { LateSheet, useReveal } from "./past-session.js";
+import { LateSheet } from "./past-session.js";
+import { useReveal } from "../../ui/reveal.js";
 import { didIt, ofPast, pastTitle, pastWord, weighNear } from "./past-words.js";
-import { awareLine } from "./coach-reach.js";
-import { SevereAdvice, strongOf } from "./severe-steps.js";
+import { awareLine, coachUnreached, painDayText } from "./coach-reach.js";
+import { ReachButtons } from "./reach-sheet.js";
+import { SevereAdvice, painsToTell, strongOf } from "./severe-steps.js";
+import { useKeepSaid } from "./keep-said.js";
+import { useFieldSaid } from "./health-said.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -117,7 +121,8 @@ function DaySheet({ me, w, now, base, mode, days, date, topic, onDate, onLate, o
         ${[...days].reverse().map(d => html`<button type="button" key=${d} aria-pressed=${String(d === date)} aria-label=${cap(diffDays(d, today) === 1 ? `Hier, ${fmtLong(d)}` : fmtLong(d))} onClick=${() => d !== date && onDate(d)}>
           <span aria-hidden="true">${diffDays(d, today) === 1 ? "Hier" : dayShort(weekday(d)).slice(0, 3)}</span><b class="tnum" aria-hidden="true">${Number(d.slice(8))}</b></button>`)}
       </div>`}
-      ${strong.length > 0 && html`<${SevereAdvice} pains=${strong} when=${pastWord(date, today)} aware=${mode === "demo" && w.coach ? awareLine(w, w.coach.firstName) : ""} headRef=${advice} />`}
+      ${strong.length > 0 && html`<${SevereAdvice} pains=${strong} when=${pastWord(date, today)} aware=${mode === "demo" && w.coach ? awareLine(w, w.coach.firstName) : ""} headRef=${advice}>
+        ${mode === "demo" && w.coach && coachUnreached(w) && html`<${ReachButtons} coach=${w.coach.firstName} text=${painDayText(w.coach.firstName, me.firstName, { pains: painsToTell(strong), when: pastWord(date, today) })} />`}<//>`}
       <div class="list sh-topics">
         <${SessionLine} ...${p} base=${base} onLate=${onLate} onLog=${onLog} onClose=${onClose} />
         ${(weighShown(me, all, today, mode === "solo") || (day && day.weight)) && html`<${Topic} icon="scale" title="Pesée" sub=${day && day.weight ? fmtKg(day.weight.kg) : "Rien de noté"}
@@ -252,11 +257,13 @@ function MealsEdit({ me, date, today, meals }) {
   const [text, setText] = useState("");
   const [moment, setMoment] = useState(/** @type {string|null} */ (null));
   const [check, setCheck] = useState(/** @type {import("./today-parts.js").MealDoubt|null} */ (null));
+  const said = useFieldSaid(me); // comme aujourd'hui (ELV-02)
   const per = E.nutritionModeOf(me) === "macros" ? "macros" : E.nutritionModeOf(me) === "calories" ? "kcal" : "rien";
   /** @param {boolean} [anyway] */
   const add = (anyway = false) => {
     const t = text.trim();
     if (!t) return;
+    if (!anyway) said.check(t);
     const q = mealQuestion(t, per !== "rien", anyway); // les mêmes questions qu'aujourd'hui (EQ-24, VE-11)
     if (q) { haptic("warn"); setCheck(q); return; }
     const c = E.mealCheck(t), at = Date.now();
@@ -285,6 +292,7 @@ function MealsEdit({ me, date, today, meals }) {
       ${Object.entries(E.MEAL_MOMENTS).map(([k, v]) => html`<${Chip} key=${k} pressed=${moment === k} onClick=${() => { haptic("tick"); setMoment(moment === k ? null : k); }}>${v}<//>`)}
     </div>
     ${pending && html`<div ref=${ask}><${MealAsk} q=${pending} onYes=${() => add(true)} /></div>`}
+    ${said.card}
     <div><${Button} size="s" icon="plus" onClick=${() => add(false)} disabled=${!text.trim()}>Noter ce repas<//></div>
   </div>`;
 }
@@ -309,8 +317,17 @@ function FormEdit({ me, w, date, today, day, onDone, onClose }) {
   const newSleep = sleep && (!r || r.sleep !== sleep) ? sleep : null, newEnergy = energy && (!r || r.energy !== energy) ? energy : null;
   const painReady = pain === false || (pain === true && !!zone && score !== null);
   const ready = chest || (pain === true ? painReady : !!(newSleep || newEnergy || pain === false));
+  const kept = useRef(false);
+  const where = useReveal(pain === true); // petit iPhone : « Où ? » serait tout entière sous le bouton du bas
+  // Feuille fermée, autre jour ou autre ligne ouverte avant « Noter » : ce qui est dit se garde (ELV-05).
+  useKeepSaid(() => {
+    if (kept.current || !ready) return;
+    if (chest) { toast("Douleur dans la poitrine : rien n'est signalé.", { tone: "danger", duration: 12000, action: { label: "Signaler", onClick: () => save() } }); return; }
+    save();
+  });
   const save = () => {
     const at = Date.now();
+    kept.current = true;
     if (chest) {
       const running = E.sessionInProgress(store.get(), me.id, at);
       stop("coeur", running ? "seance" : "repos");
@@ -318,7 +335,7 @@ function FormEdit({ me, w, date, today, day, onDone, onClose }) {
       onClose();
       return;
     }
-    if (!ready) return;
+    if (!ready) { kept.current = false; return; }
     const z = zone, sc = score, none = pain === false, some = pain === true;
     const token = store.update("Forme notée", x => {
       let n = newSleep || newEnergy ? E.setPastForm(x, { clientId: me.id, date, ...(newSleep ? { sleep: newSleep } : {}), ...(newEnergy ? { energy: newEnergy } : {}) }, at) : x;
@@ -349,7 +366,7 @@ function FormEdit({ me, w, date, today, day, onDone, onClose }) {
         <button type="button" aria-pressed=${String(pain === true)} onClick=${() => { haptic("tick"); setPain(pain === true ? null : true); }}><${Icon} name="hand" /><span>${had ? "Une autre" : "Oui"}</span></button>
       </div></div>
     ${pain === true && html`<div class="stack" style="--gap:12px">
-      <div><div class="sa-q">Où ?</div>
+      <div ref=${where}><div class="sa-q">Où ?</div>
         <div class="sa-zones" role="group" aria-label="Zone de la douleur">
           <${Chip} pressed=${zone === CHEST} onClick=${() => setZone(CHEST)}>Poitrine<//>
           ${ZONES.map(z => html`<${Chip} key=${z.id} pressed=${zone === z.id} onClick=${() => setZone(z.id)}>${z.label}<//>`)}

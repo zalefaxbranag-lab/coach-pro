@@ -7,7 +7,7 @@ import { tsAt } from "../../src/lib/dates.js";
 import { decodeInvite, inviteWorld } from "../../src/views/shared/invite-link.js";
 import { simulate } from "../../src/demo/simulate.js";
 import { DEMO_SEED } from "../../src/config.js";
-import { coachReceives, coachUnreached, notReceivedLine, awareLine, alertLine, sentLabel, greet, reachText, alertReachText, painReachText } from "../../src/views/student/coach-reach.js";
+import { coachReceives, coachUnreached, notReceivedLine, awareLine, alertLine, sentLabel, greet, reachText, alertReachText, painReachText, painDayText, sessionReachText, bilanReachText } from "../../src/views/student/coach-reach.js";
 import { outsideLinks } from "../../src/views/shared/outside-links.js";
 
 const NOW = tsAt("2026-12-20", 10, 0, "Europe/Paris");
@@ -63,6 +63,8 @@ test("alerte : ce qui s'est passé et une demande d'appel ; idées noires : rien
   assert.equal(alertReachText("malaise", "Steeve", "Nadia"), "Bonjour Steeve, c'est Nadia. J'ai eu un malaise. Peux-tu m'appeler ?");
   assert.equal(alertReachText("respiration", "Steeve"), "Bonjour Steeve. J'ai eu du mal à respirer. Peux-tu m'appeler ?");
   assert.equal(alertReachText("autre", "Steeve", "Nadia"), "Bonjour Steeve, c'est Nadia. J'ai eu un signe qui m'inquiète. Peux-tu m'appeler ?");
+  // Bouton rouge pas encore précisé : un signe, jamais la phrase des idées noires.
+  assert.equal(alertReachText("signe", "Steeve", "Nadia"), alertReachText("autre", "Steeve", "Nadia"));
   for (const k of ["idees", "detresse", "", "inconnu"]) {
     assert.equal(alertReachText(k, "Steeve", "Nadia"), "Bonjour Steeve, c'est Nadia. J'ai besoin de te parler. Peux-tu m'appeler ?");
   }
@@ -73,6 +75,27 @@ test("douleur : zone, note sur 10, séance, arrêt et note de l'élève", () => 
     "Bonjour Steeve, c'est Nadia. Pendant ma séance (Séance B), j'ai eu mal au genou : 7/10.");
   assert.equal(painReachText("Steeve", undefined, { where: "aux épaules", score: 5, note: "  Depuis le développé.  ", stopped: true }),
     "Bonjour Steeve. Pendant ma séance, j'ai eu mal aux épaules : 5/10. J'ai arrêté la séance. Depuis le développé.");
+});
+
+test("douleur du jour, ou d'un jour passé : une ou plusieurs zones, la note de l'élève, et ce qui en est fait", () => {
+  assert.equal(painDayText("Steeve", "Nadia", { pains: [{ where: "au genou", score: 9, note: "ça a craqué" }], end: "J'ai arrêté ma séance." }),
+    "Bonjour Steeve, c'est Nadia. J'ai mal au genou : 9/10. Ça a craqué. J'ai arrêté ma séance.");
+  assert.equal(painDayText("Steeve", "Nadia", { pains: [{ where: "au genou", score: 9 }, { where: "à la nuque", score: 8 }], when: "hier" }),
+    "Bonjour Steeve, c'est Nadia. Hier, j'ai eu mal au genou (9/10) et à la nuque (8/10).");
+  assert.equal(painDayText("Steeve", undefined, { pains: [{ where: "à l'épaule", score: 6, note: " Depuis lundi ! " }] }), "Bonjour Steeve. J'ai mal à l'épaule : 6/10. Depuis lundi !");
+});
+
+test("résumé d'une séance : finie ou arrêtée en route, jamais un trou ni « undefined »", () => {
+  assert.equal(sessionReachText("Steeve", "Nadia", { name: "Séance A", finished: true, facts: ["42 min", "14 séries + échauffement"], effort: "dur", records: "Un record : squat barre 40 kg × 8.", note: "Bien aimé" }),
+    "Bonjour Steeve, c'est Nadia. J'ai fait ma séance (Séance A) : 42 min, 14 séries + échauffement. Effort ressenti : dur. Un record : squat barre 40 kg × 8. Bien aimé.");
+  assert.equal(sessionReachText("Steeve", "Nadia", { name: "Séance A", finished: false, facts: ["", "3 séries"], why: "trop dur" }),
+    "Bonjour Steeve, c'est Nadia. J'ai arrêté ma séance en route (Séance A) : 3 séries. Raison : trop dur.");
+  assert.equal(sessionReachText("Steeve", "", { name: "Séance A", finished: true, facts: [] }), "Bonjour Steeve. J'ai fait ma séance (Séance A).");
+});
+
+test("bilan de la semaine : une ligne par réponse, les mots de l'élève à la fin", () => {
+  assert.equal(bilanReachText("Steeve", "Nadia", { range: "du 14 au 20 déc.", lines: ["Énergie : haute (4/5)", "Sommeil : bon (4/5)"], win: "3 séances", hard: "" }),
+    "Bonjour Steeve, c'est Nadia. Mon bilan de la semaine (du 14 au 20 déc.) :\nÉnergie : haute (4/5)\nSommeil : bon (4/5)\nMa victoire : 3 séances");
 });
 
 test("liens SMS et WhatsApp : le texte encodé, aucun numéro (l'élève choisit le contact)", () => {

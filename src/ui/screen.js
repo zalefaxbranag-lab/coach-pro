@@ -6,12 +6,14 @@ import { html, createContext, useContext, useState, useMemo, useRef, useEffect }
 import { Icon } from "./icons.js";
 import { Sheet } from "./sheet.js";
 import { haptic } from "../lib/haptics.js";
+import { oneDot } from "../lib/format.js";
 import { stopScreenFor } from "../ai/safety.js";
 
 /** @typedef {{ tone?: 'ok'|'danger'|'info', icon?: string, duration?: number,
  *   action?: {label: string, onClick: () => any}, undo?: () => any }} ToastOpts */
 /** @typedef {{ title: string, text?: string, confirmLabel?: string, cancelLabel?: string, danger?: boolean }} ConfirmOpts */
-/** @typedef {'coeur'|'malaise'|'respiration'|'idees_noires'|'autre'} StopKind */
+/** « maternite » : enceinte, ou après un accouchement (`stopFor` de src/ai/health-read.js).
+ * @typedef {'coeur'|'malaise'|'respiration'|'idees_noires'|'autre'|'maternite'} StopKind */
 /** Où le signe est décrit : "seance" (pendant l'effort, par défaut) ou "repos" (fil, assistant, forme du jour).
  * @typedef {'seance'|'repos'} StopWhere */
 /** Bouton d'urgence touché par erreur (NE-02) : seulement pour l'écran ouvert par le bouton rouge. `onMistake` retire
@@ -19,7 +21,8 @@ import { stopScreenFor } from "../ai/safety.js";
  * `note` : ce qui se passe ensuite, en une phrase.
  * `me` : signe grave dicté, ou écrit à l'assistant (RE-05) : l'app ne sait pas de qui il s'agit, elle le demande avant de se
  * fermer. `onYes` enregistre l'alerte ; « non » ne change rien.
- * @typedef {{ onMistake?: () => boolean, note?: string, me?: { question: string, yes: string, no: string, note?: string, onYes: () => void } }} StopOpts */
+ * `onLeave` : l'écran vient de se fermer sans « oui » (« J'ai compris », « Non », « Pas maintenant »).
+ * @typedef {{ onMistake?: () => boolean, onLeave?: () => void, note?: string, me?: { question: string, yes: string, no: string, note?: string, onYes: () => void } }} StopOpts */
 /** @typedef {{ toast: (text: string, opts?: ToastOpts) => string, dismiss: (id: string) => void, leave: () => void,
  *   confirm: (opts: ConfirmOpts) => Promise<boolean>, stop: (kind?: StopKind, where?: StopWhere, opts?: StopOpts) => void }} ScreenApi */
 
@@ -282,7 +285,7 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
           // Un seul « Annuler » (ou action) à la fois : le plus récent. Au plus deux toasts à l'écran.
           const keep = (actionable(opts) ? list.filter(t => !actionable(t)) : list).slice(-1);
           for (const t of list) if (!keep.includes(t)) { clearTimeout(timers.current.get(t.id)); timers.current.delete(t.id); }
-          return [...keep, { id, text, ...opts, born: Date.now() }];
+          return [...keep, { id, text: oneDot(text), ...opts, born: Date.now() }];
         });
         const ms = opts.duration ?? (actionable(opts) ? 6500 : 3600);
         timers.current.set(id, setTimeout(() => a.dismiss(id), ms));
@@ -482,6 +485,7 @@ export function StopScreen({ kind, where = "seance", mistake, onClose }) {
     const a = armed.current;
     if (Date.now() - a.t < ECHO_MS && Math.hypot(e.clientX - a.x, e.clientY - a.y) < ECHO_PX) { e.preventDefault(); e.stopPropagation(); }
   };
+  const leave = () => { onClose(); if (mistake && mistake.onLeave) mistake.onLeave(); };
   const open = () => { armed.current = { x: lastDown.x, y: lastDown.y, t: Date.now() }; setStep("ask"); };
   // « J'ai un de ces signes » : retour en haut de l'écran, sur les numéros d'urgence.
   const no = () => { setStep("none"); const el = ref.current; if (el) { el.scrollTop = 0; el.focus(); } };
@@ -508,11 +512,11 @@ export function StopScreen({ kind, where = "seance", mistake, onClose }) {
           ${mistake.me.note && html`<p class="small">${mistake.me.note}</p>`}
           <div class="stop-mistake-row me">
             <button type="button" class="btn stop-yes" onClick=${() => { mistake.me?.onYes(); onClose(); }}>${mistake.me.yes}</button>
-            <button type="button" class="btn ghost" onClick=${onClose}>${mistake.me.no}</button>
+            <button type="button" class="btn ghost" onClick=${leave}>${mistake.me.no}</button>
           </div>
         </div>
         <p class="small" style="opacity:.85">${c.footer}</p>`
-      : html`<button type="button" class="btn ghost block" onClick=${onClose}>J'ai compris</button>`}
+      : html`<button type="button" class="btn ghost block" onClick=${leave}>J'ai compris</button>`}
     ${mistake && mistake.onMistake && (step === "none"
       ? html`<button type="button" class="stop-err" onClick=${open}>${MISTAKE_LINK}</button>`
       : html`<div class="stop-mistake" role="group" aria-labelledby="stop-mq">
@@ -530,6 +534,8 @@ export function StopScreen({ kind, where = "seance", mistake, onClose }) {
 
 /** Affiche un toast ; renvoie son identifiant. @returns {(text: string, opts?: ToastOpts) => string} */
 export function useToast() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.toast; }
+/** Ferme les toasts d'avant le dernier geste : leur « Annuler » porterait sur une action dépassée. @returns {() => void} */
+export function useCloseToasts() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.leave; }
 /**
  * À appeler par une coquille d'espace avec le chemin courant : en changeant d'écran, les toasts de l'écran d'avant se
  * ferment (sauf ceux lancés par le geste qui a changé d'écran, voir `leavingToasts`). @param {string} key

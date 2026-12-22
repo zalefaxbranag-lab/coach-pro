@@ -3,16 +3,16 @@
    montre les exercices et les chiffres prévus CE jour-là (moteur : `E.pastPlan`) ; on touche un exercice pour corriger ce
    qui a changé, ou dire « pas fait ». Les chiffres oubliés ne bloquent pas : la séance compte sans eux. Rien ne démarre,
    rien n'est noté aujourd'hui. Sert aussi à compléter une séance restée ouverte ou à laquelle il manque des exercices. */
-import { html, useEffect, useMemo, useRef, useState } from "../../lib/html.js";
+import { html, useMemo, useRef, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { scrollInto } from "../../lib/scroll.js";
 import * as E from "../../engine/index.js";
 import { findItem } from "../../domain/program.js";
 import { getExercise } from "../../domain/exercises.js";
 import { Button, Chip, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
+import { useReveal } from "../../ui/reveal.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { NumField } from "./session-ui.js";
 import { RPE_SIMPLE } from "./session-plan.js";
@@ -24,18 +24,6 @@ import { editedRow, lateOdd, lateRows, lateSets, nextLine, ofPast, pastWord, row
 /** @typedef {import("./past-words.js").LateEdit} LateEdit */
 
 const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
-
-/** Une ligne qui s'ouvre plus bas que la feuille : elle vient sous les yeux. Renvoie le `ref` à lui poser. @param {boolean} open */
-export function useReveal(open) {
-  const ref = useRef(/** @type {HTMLElement|null} */ (null));
-  useEffect(() => {
-    const el = ref.current, box = open && el ? el.closest(".sheet-body") : null;
-    if (!el || !box) return;
-    const a = el.getBoundingClientRect(), b = box.getBoundingClientRect();
-    if (a.bottom > b.bottom || a.top < b.top) scrollInto(el, a.height > b.height ? "start" : "nearest", false);
-  }, [open]);
-  return ref;
-}
 
 /**
  * @param {{ me: Client, w: World, now: number, date: string, logId?: string, sessionId?: string, onClose: () => void, onDone: () => void }} p
@@ -58,7 +46,7 @@ export function LateSheet({ me, w, now, date, logId, sessionId, onClose, onDone 
   const [rpe, setRpe] = useState(/** @type {number|null} */ (null));
   const asked = { clientId: me.id, date, ...(sid ? { sessionId: sid } : {}), ...(logId ? { logId } : {}) };
   const soft = useMemo(() => (can.ok ? E.pastPlan(w, asked, at0) : null), [w, sid, date, logId]);
-  const light = !!soft && soft.plan.mode === "legere" && !soft.plan.clearance && !soft.resumed;
+  const light = !!soft && soft.plan.mode === "legere" && !soft.plan.clearance && !soft.plan.talk && !soft.resumed;
   const pp = useMemo(() => (light && full ? E.pastPlan(w, { ...asked, mode: "normale" }, at0) : soft), [soft, full]);
   const title = `Séance ${ofPast(date, today)}`;
   if (!can.ok || !pp) {
@@ -151,7 +139,7 @@ function LateItem({ row, base, level, open, onOpen, onChange }) {
     <button type="button" class=${cx("row sh-late-row", off && !row.had && "off")} aria-expanded=${fixed ? undefined : String(open)} disabled=${fixed} onClick=${onOpen}
         aria-label=${`${row.name} : ${text}${fixed ? "" : ". Corriger"}`}>
       <span class="sh-late-ico" aria-hidden="true"><${Icon} name=${off && !row.had ? "minus" : "check"} stroke=${3} /></span>
-      <span class="grow stack" style="--gap:2px"><span class="title clamp2 wrap-any">${row.name}</span><span class="subline tnum">${text}${!fixed && row.had ? ` de plus` : ""}</span></span>
+      <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${row.name}</span><span class="subline tnum">${text}${!fixed && row.had ? ` de plus` : ""}</span></span>
       ${!fixed && html`<${Icon} name=${open ? "chevron-up" : "pencil"} class="chev" />`}
     </button>
     ${open && !fixed && html`<div class="sh-late-edit">

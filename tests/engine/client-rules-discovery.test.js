@@ -166,15 +166,15 @@ test("CP-31 séance manquée : sa règle propre (sauter) passe devant celle du c
   const coach = E.syncWorld(full(world()), fri);
   assert.ok(coach.decisions.some(d => d.kind === "seance_decalee"));
   const decal = coach.decisions.find(d => d.kind === "seance_decalee");
-  assert.equal(decal?.rule, "Séance ratée : décaler (ta règle).");
+  assert.equal(decal?.rule, "Séance manquée : décaler (ta règle).");
   const w = E.syncWorld(full(world({ rules: { missed: "sauter" } })), fri);
   assert.ok(!w.decisions.some(d => d.kind === "seance_decalee"), "pas décalée");
   const saut = w.decisions.find(d => d.kind === "seance_sautee");
   assert.ok(saut, "sautée");
-  assert.equal(saut.rule, "Séance ratée : passer à la suivante (règle fixée pour Nadia).");
+  assert.equal(saut.rule, "Séance manquée : passer à la suivante (règle fixée pour Nadia).");
   assert.equal(E.agendaFor(w, "nadia", fri)?.today.name, "Séance C", "on passe directement à la suivante");
   // Les textes sans prénom restent ceux du coach.
-  assert.equal(agendaTexts({ kind: "seance_sautee", date: DAY, sessionId: "s", name: "Séance B", nextId: "c", nextName: "Séance C" }).rule, "Séance ratée : passer à la suivante (ta règle).");
+  assert.equal(agendaTexts({ kind: "seance_sautee", date: DAY, sessionId: "s", name: "Séance B", nextId: "c", nextName: "Séance C" }).rule, "Séance manquée : passer à la suivante (ta règle).");
 });
 
 /* ---------------- CB-13 : première séance découverte d'un élève Essentiel ---------------- */

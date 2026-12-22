@@ -6,13 +6,21 @@
  * Aucune fonction ne lève d'erreur.
  */
 import { detectDanger } from "./safety.js";
-import { readPains, wordsOf, splitText, negated, ZONE_WORDS, SIDE, LATER, CIRC } from "./pains.js";
+import { healthRead, painIn, careSaid, MALAISE_DO, DOUBT_DO } from "./health-read.js";
+import { readPains, sortPains, unsurePains, betterPains, painWords, splitText, negated, SIDE, LATER, CIRC } from "./pains.js";
+import { spoken, wordValue, numOf, NUM, KILO } from "./spoken.js";
+import { hintsIn, comingDay, crampsIn, reasonsIn, HINT_WHY, wantsMore, feltEffort, talkOf } from "./hints.js";
+import { sportOf, gymTime } from "./sports.js";
+import { readNights, halfNight } from "./nights.js";
+import { readWeighIns, bareWeight } from "./weigh-read.js";
+import { allHabits, habitGoal, habitSaid, habitWords, readCounts, readWalk, saidPlain } from "./habit-read.js";
 import { validateActions, zoneAu, durationText, ACTION_BOUNDS } from "./actions.js";
-import { EXERCISES, exerciseByName, getExercise, isFeasible, feasibleAlternative, alternativesFor } from "../domain/exercises.js";
+import { EXERCISES, exerciseByName, getExercise, isFeasible, feasibleAlternative, alternativesFor, onKnees } from "../domain/exercises.js";
 import { noHarder } from "../domain/effort.js";
+import { plainOf } from "../domain/beginner.js";
 import { parseMeal } from "../domain/nutrition.js";
 import { ZONE_IDS } from "../domain/zones.js";
-import { saysPregnant } from "../engine/care.js";
+import { asksPregnancy, pregnancyRead } from "./pregnancy-read.js";
 import { deNom, formWords } from "../engine/words.js";
 import { num, plural, joinFr, cap, clean, signed } from "../lib/format.js";
 
@@ -44,7 +52,7 @@ function normMap(text) {
     else if (t === "×" || t === "*") t = "x";
     else if (t === "’" || t === "`" || t === "´") t = "'";
     t = t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    if (!t) t = " ";
+    if (!t || (t !== "\n" && /^\s$/.test(t))) t = " ";
     for (const c of t) {
       n += c;
       map.push(i);
@@ -54,31 +62,6 @@ function normMap(text) {
   map.push(i);
   return { n, map };
 }
-
-/** @type {Record<string, number>} */
-const NUMBERS = {
-  zero: 0, deux: 2, trois: 3, quatre: 4, cinq: 5, six: 6, sept: 7, huit: 8, neuf: 9, dix: 10, onze: 11, douze: 12,
-  treize: 13, quatorze: 14, quinze: 15, seize: 16, vingt: 20, vingts: 20, trente: 30, quarante: 40, cinquante: 50,
-  soixante: 60, cent: 100, cents: 100,
-};
-/** Valeur d'un nombre écrit en lettres (« douze », « vingt-cinq », « quatre-vingt-dix »), sinon NaN. @param {string} w */
-function wordValue(w) {
-  if (w in NUMBERS) return NUMBERS[w];
-  const s = w.replace(/^quatre-vingts?/, "80");
-  const parts = s.split("-").filter(p => p && p !== "et");
-  if (parts.length < 2) return NaN;
-  let total = 0;
-  for (const p of parts) {
-    const v = p === "80" ? 80 : NUMBERS[p];
-    if (v === undefined) return NaN;
-    total += v;
-  }
-  return total;
-}
-const NUM_WORDS_RE = String.raw`(?:zero|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingts?|trente|quarante|cinquante|soixante|cents?)(?:-(?:et-)?(?:un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|onze|douze|treize|quatorze|quinze|seize|vingts?))*`;
-/** Nombre (chiffres « 72.5 » ou lettres). @param {string} s */
-const numOf = s => (/^\d/.test(s) ? Number(s) : wordValue(s));
-const NUM = String.raw`(\d{1,4}(?:\.\d{1,2})?|${NUM_WORDS_RE})`;
 
 const CONNECTORS = new Set(["et", "puis", "ensuite", "apres", "aussi", "enfin", "plus"]);
 const STOP = new Set([
@@ -91,25 +74,23 @@ const STOP = new Set([
   "c'est", "c", "est", "y", "il", "on", "nous", "tout", "toute", "max", "maximum", "echec", "nuit", "dormi", "sommeil",
   "suis", "alle", "allee", "ete", "pendant", "environ", "petit", "petite", "bon", "bonne",
   // Mots de remplissage de la dictée : rien à noter, rien à montrer dans « Pas compris ».
-  "voila", "bref", "donc", "alors", "euh", "heu", "ben", "bah", "merci", "bonjour", "salut", "coucou", "rien",
+  "voila", "bref", "donc", "alors", "euh", "heu", "ben", "bah", "merci", "bonjour", "salut", "coucou", "rien", "desole", "desolee",
 ]);
-
-/** Mots trop vagues pour reconnaître une habitude. */
-const HABIT_STOP = new Set([
-  "de", "des", "du", "la", "le", "les", "par", "pour", "une", "un", "avec", "sans", "pas", "plus", "moins", "mes", "mon", "ma",
-  "ses", "son", "sa", "max", "min", "minimum", "maximum", "fois", "jour", "jours", "soir", "matin", "midi", "nuit", "semaine",
-  "heure", "heures", "avant", "apres", "entre", "tous", "tout", "toutes", "chaque", "bien", "faire", "fait",
-]);
+/** Ce qui reste d'une phrase déjà lue (« … et sinon mais bon », « … hier vers ») : rien à montrer dans « Pas compris ». */
+const LEFT = new Set(["joue", "cours", "match", "partie", "que", "quand", "meme", "genre", "vers", "hier", "franchement", "quoi", "sinon", "mais", "cause", "parce", "car",
+  "peu", "pres", "presque", "apres-midi", "aprem", "cet", "pris", "eue", "suis", "pour", "etais", "etait", "note", "noter", "dis", "moi", "peine", "seulement", "juste"]);
 
 /**
  * Prescription lue dans un groupe de mots (« 4 x 8 a 60 », « 3 series de 12 », « 3 fois 45 secondes », « 5 km »).
- * @param {string[]} words
+ * « 22 kilos 5 » : 22,5 kg si les répétitions sont dites (ici, ou avant : `counted`) ; sinon 22 kg pour 5 répétitions, et `dec`
+ * garde 22,5 pour la suite de la phrase (« … 22 kilos 5, 3 séries de 10 »).
+ * @param {string[]} words @param {boolean} [counted] les répétitions ou la durée sont déjà connues
  */
-function parsePrescription(words) {
+function parsePrescription(words, counted = false) {
   const units = /^(?:series?|sets?|tours?|minutes?|min|mn|km|kilometres?|heures?|h)$/;
   const toks = words.map((w, i) => ((w === "un" || w === "une") && units.test(words[i + 1] || "") ? "1" : Number.isFinite(wordValue(w)) ? String(wordValue(w)) : w));
   let g = ` ${toks.join(" ")} `;
-  /** @type {{sets?:number, reps?:number, kg?:number, sec?:number, m?:number, rir?:number, rpe?:number, feel?:string}} */
+  /** @type {{sets?:number, reps?:number, kg?:number, sec?:number, m?:number, rir?:number, rpe?:number, feel?:string, dec?:number}} */
   const p = {};
   const take = (/** @type {RegExp} */ re, /** @type {(m:RegExpMatchArray)=>void} */ fn) => {
     const m = g.match(re);
@@ -129,15 +110,20 @@ function parsePrescription(words) {
     else if (/^(?:metres?|m)$/.test(u)) p.m = v;
     else p.reps = v;
   };
+  /** « 22 kilos 5 » : le chiffre d'après, à placer une fois le reste lu. @type {number|undefined} */
+  let tenth;
+  g = g.replace(new RegExp(String.raw` (\d{1,3}) (${KILO}) (\d) (?!(?:x|fois|series?|sets?|tours?|reps?|repetitions?|rir|en reserve|${TIME}|${DIST}) )`), (_, kg, u, d) => { tenth = Number(d); return ` ${kg} ${u} `; });
   // « RPE 8 » (effort sur 10 d'une série) : lu avant tout, sinon le 8 deviendrait des répétitions.
   take(/ (?:a |au |avec un )?rpe (?:de )?(\d+(?:\.\d+)?) /, m => (p.rpe = Number(m[1])));
-  take(new RegExp(String.raw` (?:a|avec|@|charge de) (\d+(?:\.\d+)?)(?: (?:kg|kilos?|kilogrammes?))?(?= )(?! (?:${TIME}|${DIST}|reps?|repetitions?|fois|series?|x) )`), m => (p.kg = Number(m[1])));
+  take(new RegExp(String.raw` (?:a|avec|@|charge de|(?:(?:a|avec) )?(?:(?:un|des|deux|2|le|les) )?(?:poids|halteres?|charges?) (?:(?:de|a) )?) ?(\d+(?:\.\d+)?)(?: (?:kg|kilos?|kilogrammes?))?(?= )(?! (?:${TIME}|${DIST}|reps?|repetitions?|fois|series?|x) )`), m => (p.kg = Number(m[1])));
   if (p.kg === undefined) take(/ (\d+(?:\.\d+)?) (?:kg|kilos?|kilogrammes?) /, m => (p.kg = Number(m[1])));
   take(/ rir (\d+) | (\d+) (?:(?:reps?|repetitions?) )?en reserve /, m => (p.rir = Number(m[1] ?? m[2])));
   take(/ (?:tres |trop )?facile /, () => (p.feel = "facile"));
   take(/ (?:tres )?(?:dur|dure|difficile|galere) /, () => (p.feel = "dur"));
   take(/ (?:correct|correcte|ca va) /, () => (p.feel = "correct"));
-  take(new RegExp(String.raw` (\d+) (?:minutes?|min|mn) (\d{1,2})(?: (?:secondes?|sec|s))? `), m => (p.sec = Number(m[1]) * 60 + Number(m[2])));
+  // « 3 fois 1 min 30 » : les séries d'abord, sinon il ne resterait que la durée.
+  take(new RegExp(String.raw` (\d+) (?:x|fois|series? de|sets? de|tours? de|series?|sets?|tours?) (\d+) (?:minutes?|min|mn) (\d{1,2})(?: (?:secondes?|sec|s))? `), m => { p.sets = Number(m[1]); p.sec = Number(m[2]) * 60 + Number(m[3]); });
+  if (p.sec === undefined) take(new RegExp(String.raw` (\d+) (?:minutes?|min|mn) (\d{1,2})(?: (?:secondes?|sec|s))? `), m => (p.sec = Number(m[1]) * 60 + Number(m[2])));
   // « 1 h 10 » (pas « à 18 h 30 », une heure de la journée).
   if (p.sec === undefined) take(/(?<! a) (\d{1,2}) (?:h|heures?) (\d{1,2})(?: (?:minutes?|min|mn))? /, m => (p.sec = Number(m[1]) * 3600 + Number(m[2]) * 60));
   take(new RegExp(String.raw` (\d+) (?:x|fois|series? de|series? d|sets? de|tours? de|series?|sets?|tours?) (\d+(?:\.\d+)?)(?: (${TIME}|${DIST}|reps?|repetitions?))? `), m => {
@@ -147,6 +133,11 @@ function parsePrescription(words) {
   if (p.sets === undefined) take(/ (\d+) (?:series?|sets?|tours?) /, m => (p.sets = Number(m[1])));
   if (p.reps === undefined && p.sec === undefined && p.m === undefined) {
     take(new RegExp(String.raw` (\d+(?:\.\d+)?)(?: (${TIME}|${DIST}|reps?|repetitions?|fois))? `), m => value(Number(m[1]), m[2] === "fois" ? undefined : m[2]));
+  }
+  if (tenth !== undefined && p.kg !== undefined && Number.isInteger(p.kg)) {
+    const exact = p.kg + tenth / 10;
+    if (counted || p.reps !== undefined || p.sec !== undefined || p.m !== undefined) p.kg = exact;
+    else { p.reps = tenth; p.dec = exact; }
   }
   // Un effort continu (course, vélo, rameur) se dit avec sa distance et sa durée : « 5 km en 30 minutes ».
   // Pas une heure de la journée (« à 18 h »), ni une valeur hors des bornes d'une série.
@@ -182,7 +173,7 @@ const hasNumbers = p => p.reps !== undefined || p.kg !== undefined || p.sec !== 
 const CONT_WORDS = new Set([
   "de", "d", "des", "du", "a", "au", "aux", "avec", "et", "puis", "ensuite", "apres", "encore", "aussi", "en", "par", "pour",
   "j", "j'ai", "jai", "ai", "fait", "faits", "fais", "refait", "c'etait", "c'est", "c", "est", "etait", "ca", "mais",
-  "la", "le", "les", "l", "un", "une", "chaque", "chacune", "chacun", "fois", "x",
+  "la", "le", "les", "l", "un", "une", "chaque", "chacune", "chacun", "fois", "x", "je", "mis", "mets", "poids",
   "serie", "series", "set", "sets", "rep", "reps", "repetition", "repetitions", "tour", "tours",
   "kg", "kilo", "kilos", "kilogramme", "kilogrammes", "charge",
   "seconde", "secondes", "sec", "s", "minute", "minutes", "min", "mn", "km", "kilometre", "kilometres", "metre", "metres", "m",
@@ -210,6 +201,46 @@ const OUTING = new Set(["sortie", "sorties"]);
 /** Ce qui peut précéder « sortie » (« grosse sortie », « longue sortie »). */
 const OUTING_ADJ = new Set(["grosse", "longue", "belle", "courte", "grande", "jolie", "petite", "bonne"]);
 
+/** Ce qui a fait mal, juste avant la douleur : « le squat m'a fait », « les fentes me font ». */
+const BY_WHAT = /(?:^|\|) *((?:et |mais |puis )?(?:le |la |les |l'|ma |mon |mes |un |une |des |ca |cet? |cette )?[a-z' -]{0,50}(?:m'a |m'ont |me |m')(?:(?:un peu|beaucoup|encore|toujours|vraiment) )?(?:fait|fais|font|faisait|faisaient|a fait) ?)$/;
+/** Rien n'a été compris : l'écran montre les mots, et quoi en faire. */
+const NOT_UNDERSTOOD = "Je n'ai pas compris.";
+/** Autour d'un nom d'exercice, sans le changer (« j'ai marché un peu », « pas fait de gainage »). */
+const LOOSE = new Set(["peu", "beaucoup", "vite", "pas", "jamais", "pu", "que", "juste", "oublie", "oubliee", "zappe", "zappee", "saute", "sautee",
+  "l'ai", "n'ai", "ne", "faite", "faites", "faire", "mais", "sauf", "excepte", "part", "toutes", "tous", "arrive", "n'arrive", "j'arrive", "arriverai", "j'arriverai", "reussi", "reussie", "reussis", "trop", "vraiment", "c'etait", "lourd", "lourde", "joue", "allee", "alle", "suis", "ete", "etais", "hier", "journee", "matinee", "soiree", "apres-midi"]);
+/** Dit fait (« j'ai fait mon gainage », « j'ai marché », « je suis allée courir »). */
+const DONE_IT = /\b(?:fait|faite?s?|allee?|joue|danse|c'etait|refait|fini|finie|termine|enchaine|marchee?|couru|courue|nage|pedale|rame)\b/;
+/** « J'ai pas fait de gainage », « oublié le gainage » : rien à demander. */
+const NOT_DONE = /\b(?:pas|jamais|aucune?|(?:oublie|rate|zappe|saute|loupe)e?s?|sans|sauf|excepte|a part)\b/;
+/** Avec qui : « avec le chien », « avec ma sœur ». */
+const WITH_WHOM = /^avec (?:le |la |les |mon |ma |mes |ton |une? |des |l')?(?:petite? |grande? |meilleure? )?(?:chiens?|chienne|copains?|copines?|amie?s?|potes?|mari|femme|homme|conjointe?|cheri|cherie|fille|filles|fils|soeurs?|freres?|mere|pere|maman|papa|mamie|papi|enfants?|petits|bebe|poussette|collegues?|voisine?|cousine?|groupe|club|famille|coach|prof)$/;
+/** Compris, mais incomplet : l'écran pose la question. */
+const NEEDS_MORE = "Compris, mais il me manque un détail.";
+/** « Ce midi », « le soir » : un moment, qui ne suffit pas à lui seul, mais fait d'un aliment reconnu un repas. */
+const MEAL_TIME = /\b(?:matin|midi|soir|brunch|apero)\b/;
+const MEAL_CUE = /\b(?:mange|mangee|manger|repas|petit dej|petit-dej|petit dejeuner|petit-dejeuner|dejeuner|dejeune|diner|dine|gouter|collation|en-cas|encas|snack)\b/;
+/** « Une pomme » n'est pas « une pompe », ni « une salade » une balade : un aliment dit d'un mot n'est jamais un exercice. @param {string} word */
+const isFood = word => { const m = parseMeal(word); return !!m && m.items.length > 0 && !m.unknown.length; };
+/** Mots de remplissage autour d'un repas dicté : « alors ce midi du riz, voilà », « une pizza et c'est tout », « genre une pizza quoi ». */
+const FILL_IN = /^\s*(?:(?:voil[àa]|alors|ben|bah|euh+|heu+|donc|bref|genre|du coup|en fait|et puis|bon(?=[\s,]+(?:ben|bah|alors|voil[àa]|donc|du coup|euh|j['’])))[\s,:]+)+/i;
+const FILL_OUT = /(?:[\s,]+(?:(?:et|mais)\s+(?:puis\s+)?)?(?:voil[àa](?:\s+quoi)?|c['’]est\s+tout(?:\s+ce\s+que\s+j['’]ai\s+(?:mang[ée]|pris))?|quoi))+[\s.!]*$/i;
+/** Le repas sans eux ; il ne reste rien : le texte tel quel. @param {string} s */
+const plainMeal = s => s.replace(FILL_IN, "").replace(FILL_OUT, "").trim() || s;
+/** « La pêche », « la patate » : une forme, pas un fruit. */
+const IDIOM = /^(?:j'ai |jai )?(?:la|le) [a-z]+$/;
+/** « J'ai fait », tout court. */
+const JUST_DONE = /^(?:(?:et|puis|mais|apres|ensuite|aussi) )*(?:j'ai |jai |on a |ai )?(?:(?:bien|deja|enfin|aussi) )*(?:fait|reussi)$/;
+/** « Gainage : pas fait », « les pompes, zappées » : dit juste après l'exercice. */
+const SKIPPED = /^(?:(?:j'ai |jai |je n'ai |je les ai |je l'ai )?(?:pas (?:encore )?(?:pu )?(?:faite?s?|faire|reussie?s?)|zappee?s?|sautee?s?|oubliee?s?|ratee?s?|loupee?s?))$/;
+/** « J'ai tout fait sauf le gainage » : le reste de la phrase parle de la séance. */
+const EXCEPT = /\b(?:sauf|excepte|a part|mais pas)\b/;
+/** « J'arrive pas à faire les pompes », « les pompes, trop dur » : l'exercice ne passe pas encore. */
+const TOO_HARD = /\b(?:arrive(?:rai)? (?:pas|jamais|plus)|pas (?:du tout )?(?:reussi|reussie|capable)|trop (?:dure?s?|difficiles?|lourde?s?))\b/;
+/** Le ressenti d'une série, dit après elle (« … et c'était dur »). */
+const FEEL = /^(?:(?:et|c'etait|c'est|c etait|c est|mais|puis|ca a ete|j'ai trouve ca) )*(?:(?:tres|trop|assez|plutot|super|vraiment|bien|un peu) )*(facile|dur|dure|difficile|correct|correcte)$/;
+/** @param {string} w */
+const feelOf = w => (w === "facile" ? "facile" : /^correcte?$/.test(w) ? "correct" : "dur");
+
 /** Suite d'une gêne sans zone à ménager (« mal aux jambes ») : son côté, sa note, ses circonstances restent dans le message. */
 const PAIN_TAIL = [new RegExp(`^${SIDE}`), LATER, CIRC];
 
@@ -230,15 +261,14 @@ const rirOfRpe = rpe => (rpe >= 6 && rpe <= 10 ? Math.floor(10 - rpe) : undefine
  */
 export function painsToRate(text, zones) {
   const t = typeof text === "string" ? text.slice(0, 2000) : "";
-  const { n, map } = normMap(t);
+  const { n, map } = normMap(t), { s, buts } = sortPains(splitText(n));
   const allowed = Array.isArray(zones) && zones.length ? zones : ZONE_IDS;
   /** @type {{ zone: string, said: string }[]} */
   const out = [];
-  for (const g of readPains(splitText(n))) {
+  for (const g of readPains(s)) {
     for (const p of g.items) {
       if (p.score !== undefined || p.gone || !allowed.includes(p.zone) || out.some(x => x.zone === p.zone)) continue;
-      const [a, b] = wordsOf(g, p);
-      out.push({ zone: p.zone, said: clean(t.slice(map[a], map[b]).replace(/^(?:et|puis|aussi)\s+/i, ""), 120) });
+      out.push({ zone: p.zone, said: clean(painWords(g, p, buts, (a, b) => t.slice(map[a], map[b])).replace(/^(?:et|puis|aussi)\s+/i, ""), 120) });
     }
   }
   return out;
@@ -267,11 +297,17 @@ export function localDictee(text, ctx = {}) {
     const danger = detectDanger(src);
     if (danger) return { actions: [], reply: "", label, danger: true, kind: danger.kind };
     const c = isObj(ctx) ? /** @type {DicteeCtx} */ (ctx) : {};
-    const { n, map } = normMap(src);
+    // Les nombres dits en plusieurs mots n'en font plus qu'un (« 22 kilos et demi », « trois quarts d'heure ») ; chaque caractère garde
+    // sa place dans le texte de l'élève.
+    const { n, map, ends } = spoken(normMap(src));
     // « R.P.E. 8 », « r p e 8 » → « rpe », à longueur égale (les positions restent celles du texte d'origine).
     let s = n.replace(/\br\.? ?p\.? ?e\.?(?= |\d|$)/g, m => "rpe".padEnd(m.length, " "))
       .replace(/(\d),(?=\d)/g, "$1.").replace(/[\n;!?]|\.(?!\d)|,/g, "|");
-    const orig = (/** @type {number} */ a, /** @type {number} */ b) => src.slice(map[a], map[Math.min(b, map.length - 1)]);
+    s = cutTalk(s);
+    const orig = (/** @type {number} */ a, /** @type {number} */ b) => (b > a ? src.slice(map[a], ends[Math.min(b, ends.length) - 1]) : "");
+    let said = s;
+    /** Rien n'a été lu juste avant ni juste après : le morceau est celui que l'élève a dit. */
+    const entire = (/** @type {number} */ a, /** @type {number} */ b) => (a <= 0 || said[a - 1] === "|") && (b >= said.length || said[b] === "|");
     const blank = (/** @type {number} */ a, /** @type {number} */ b) => {
       s = s.slice(0, a) + "|".repeat(Math.max(0, b - a)) + s.slice(b);
     };
@@ -285,6 +321,20 @@ export function localDictee(text, ctx = {}) {
       const t = clean(orig(a, b), 200).replace(/^[\s,.;:!?…'’"«»()-]+|[\s,.;:!?…'’"«»()-]+$/g, "")
         .replace(/^(?:(?:et|puis|ensuite|apr[eè]s|aussi|enfin|mais)\s+)+/i, "");
       if (t && !lost.includes(t)) lost.push(t);
+    };
+    /** Compris, mais ça ne se note pas ici : l'écran dit où (ai/hints.js). @type {Rejected[]} */
+    const hints = [];
+    /** Où commence chacun, dans le texte. @type {Map<Rejected, number>} */
+    const spots = new Map();
+    /** @param {number} a @param {number} b @param {import("./hints.js").HintSaid} hint */
+    const tell = (a, b, hint) => {
+      const at = orig(a, b);
+      blank(a, b);
+      if (!hints.some(h => h.hint && h.hint.kind === hint.kind && h.hint.zone === hint.zone && h.hint.habit === hint.habit && h.hint.exercise === hint.exercise)) {
+        const h = { raw: { text: clean(at, 200) }, why: HINT_WHY, hint };
+        hints.push(h);
+        spots.set(h, a);
+      }
     };
 
     // 1. Message au coach : « dis à mon coach que… », « message pour le coach : … » (jusqu'à la fin de la phrase).
@@ -302,19 +352,56 @@ export function localDictee(text, ctx = {}) {
     // 2. Douleurs : chaque zone dite, avec sa note sur 10 → forme.pain, avec les mots de l'élève (côté, circonstances) ; sans
     // note → message au coach. « Mal au genou droit en descendant les escaliers 6/10 » : une seule douleur, pas une série.
     const allowed = Array.isArray(c.zones) && c.zones.length ? c.zones : ZONE_IDS;
+    // Ce qui ne fait pas ou plus mal est lu d'abord : « aucune douleur, sauf au dos 3 sur 10 » laisse la vraie douleur.
+    const sorted = sortPains(s);
+    s = sorted.s;
+    /** Zones qui font mal, avec ou sans note. @type {Set<string>} */
+    const hurts = new Set();
     for (const g of readPains(s)) {
       const mute = g.items.filter(p => p.score === undefined || !allowed.includes(p.zone));
       for (const p of g.items) {
+        hurts.add(p.zone);
         if (mute.includes(p)) continue;
-        const [a, b] = wordsOf(g, p);
-        raw.push({ type: "forme", pain: { zone: p.zone, score: p.score, note: clean(orig(a, b), 200) } });
+        raw.push({ type: "forme", pain: { zone: p.zone, score: p.score, note: clean(painWords(g, p, sorted.buts, orig), 200) } });
       }
       // Sans note : un message au coach, une fois pour la phrase (et l'aperçu propose de noter chaque zone, `painsToRate`).
-      if (mute.length === g.items.length) raw.push({ type: "note_coach", text: `${cap(clean(orig(g.start, g.end), 200))}.` });
+      if (mute.length === g.items.length && !sorted.buts.includes(g.start)) {
+        // « Le squat m'a fait mal au genou » : ce qui a fait mal fait partie du message.
+        const by = BY_WHAT.exec(s.slice(0, g.start));
+        if (by) { const from = g.start - by[1].length; raw.push({ type: "note_coach", text: `${cap(clean(orig(from, g.end), 200))}.` }); blank(from, g.start); }
+        else raw.push({ type: "note_coach", text: `${cap(clean(orig(g.start, g.end), 200))}.` });
+      }
       else for (const p of mute) raw.push({ type: "note_coach", text: `Mal ${zoneAu(p.zone)}.` });
       blank(g.start, g.end);
     }
+    // « Je n'ai plus mal au genou » : note 0 pour cette zone. « Aucune douleur » : dans la forme du jour, si rien d'autre ne fait mal.
+    let noPain = false;
+    for (const g of sorted.gone) {
+      if (!g.zones.length) noPain = true;
+      for (const zone of g.zones) {
+        if (hurts.has(zone) || raw.some(a => a.type === "forme" && a.pain && a.pain.zone === zone)) continue;
+        if (allowed.includes(zone)) raw.push({ type: "forme", pain: { zone, score: 0, note: clean(orig(g.start, g.end), 200) } });
+        else raw.push({ type: "note_coach", text: `${cap(clean(orig(g.start, g.end), 200))}.` });
+      }
+    }
+    // « J'ai plus mal au genou », sans « ne » : partie, ou pire ? « Mon genou va mieux » : encore un peu, ou plus du tout ? À demander.
+    for (const [kind, list] of /** @type {const} */ ([["plus_mal", unsurePains(s)], ["mieux", betterPains(s)]])) {
+      for (const g of list) {
+        if (hurts.has(g.zone) || raw.some(a => a.type === "forme" && a.pain && a.pain.zone === g.zone) || !allowed.includes(g.zone)) blank(g.start, g.end);
+        else tell(g.start, g.end, { kind, zone: g.zone });
+        hurts.add(g.zone);
+      }
+    }
 
+    // « J'ai mes règles et mal au ventre » : ce mal de ventre est privé comme elles, jamais un message au coach.
+    const own = hintsIn(s).find(h => h.kind === "regles");
+    if (own) {
+      const all = [own, ...crampsIn(s).filter(x => x.end <= own.start || x.start >= own.end)].sort((x, y) => x.start - y.start);
+      const words = all.map(x => orig(x.start, x.end)).reduce((t, x) => `${t}${/^(?:et|avec|donc) /i.test(x) ? " " : ", "}${x}`);
+      for (const x of all.filter(x => x !== own)) blank(x.start, x.end);
+      tell(own.start, own.end, { kind: "regles" });
+      /** @type {{ text: string }} */ (hints[hints.length - 1].raw).text = clean(words, 200);
+    }
     // Autre douleur ou gêne (« mal à la tête », « mal aux jambes ») : message au coach, jamais une action de forme.
     const otherPain = /\b(?:(?:un peu |tres |trop |grave |super )?mal|douleurs?|gene)(?: \d{1,2} ?(?:\/|sur) ?10)? (?:(?:au|aux|a la|a l'|a l|a|dans le|dans la|dans les|de|du|des)\s?)?(?:tete|ventre|gorge|dents?|jambes?|bras|cuisses?|fesses?|pecs|pectoraux|muscles?|articulations?|partout|cotes?|mains?|doigts?|orteils?|tendons?|quadriceps|quadris?|biceps|triceps|adducteurs?)\b(?:[^|\d]{0,20}?\b\d{1,2} ?(?:\/|sur) ?10\b)?/g;
     for (const m of [...s.matchAll(otherPain)]) {
@@ -324,35 +411,69 @@ export function localDictee(text, ctx = {}) {
       for (const re of PAIN_TAIL) { const x = re === LATER && /(?:\/|sur) ?10$/.test(m[0]) ? null : s.slice(end).match(re); if (x) end += x[0].length; }
       raw.push({ type: "note_coach", text: `${cap(clean(orig(start, end), 200))}.` });
       blank(start, end);
+      noPain = false;
     }
+    if (noPain && !hurts.size) forme.noPain = true;
 
     // 3. Pesée.
-    for (const m of [...s.matchAll(/\b(?:pesee|pese|pesais|poids(?! du corps)|balance)\b[^|\d]{0,15}?(\d{2,3}(?:\.\d{1,2})?)(?: ?(?:kg|kilos?|kilogrammes?))?/g)]) {
-      raw.push({ type: "poids", kg: Number(m[1]) });
-      blank(/** @type {number} */ (m.index), /** @type {number} */ (m.index) + m[0].length);
+    for (const x of readWeighIns(s, words => !!exerciseByName(words), c.dated === true)) {
+      if (x.ask) { tell(x.start, x.end, { kind: "poids", kg: x.kg }); continue; }
+      raw.push({ type: "poids", kg: x.kg });
+      blank(x.start, x.end);
     }
-    // « 63,9 sur la balance », « 64,1 à jeun » ; ou un poids tout seul, à la virgule près (« 64,2 kg »).
-    const onScale = s.match(/\b(\d{2,3}(?:\.\d{1,2})?)(?: ?(?:kg|kilos?|kilogrammes?))? (?:(?:ce matin|au reveil|ce soir) )?(?:sur (?:la|ma) balance|a la (?:balance|pesee)|a jeun)\b/) || s.match(/^[\s|]*(\d{2,3}\.\d{1,2}) ?(?:kg|kilos?|kilogrammes?)[\s|]*$/);
-    if (onScale && !raw.some(a => a.type === "poids")) {
-      raw.push({ type: "poids", kg: Number(onScale[1]) });
-      blank(/** @type {number} */ (onScale.index), /** @type {number} */ (onScale.index) + onScale[0].length);
+
+    const habits = (Array.isArray(c.habits) ? c.habits.filter(isObj) : []).filter(h => typeof h.id === "string").map(h => {
+      const lbl = normMap(clean(h.label || h.id, 80)).n, never = /^[^a-z0-9]*(?:pas|zero|sans|aucune?|eviter|evite|stop|moins|jamais|ni|limiter|arreter)\b/.test(lbl);
+      return { id: h.id, label: clean(h.label || h.id, 80), lbl, never, goal: never ? null : habitGoal(lbl), words: habitWords(lbl) };
+    });
+    /** Habitudes déjà réglées ici : leur mot ne suffit plus à les cocher. @type {Set<string>} */
+    const settled = new Set();
+    // Une habitude niée, ou qui se tient en ne faisant pas (« pas mangé de légumes », « pas de sucre aujourd'hui ») : avant les repas
+    // sautés, qui liraient « pas mangé ».
+    for (const h of habits) {
+      if (h.goal) continue;
+      for (const frag of fragments(s)) {
+        const said = habitSaid(h.words, frag.text);
+        if (!said || (said.done && !h.words.not) || allHabits(frag.text)) continue;
+        settled.add(h.id);
+        raw.push({ type: "habitude", id: h.id, done: said.done });
+        blank(frag.start, frag.start + said.end);
+        break;
+      }
+    }
+
+    // Ce qui se comprend sans se noter ici : ses règles, une séance pas faite, un repas sauté… (« Pas compris » serait faux).
+    for (const h of hintsIn(s)) tell(h.start, h.end, { kind: h.kind, ...(h.kind === "seance_non" ? comingDay(s.slice(h.start, h.end)) : null) });
+    const session = hints.find(h => h.hint && /^seance/.test(h.hint.kind));
+    if (session) {
+      for (const r of reasonsIn(s)) {
+        const at = /** @type {{ text: string }} */ (session.raw);
+        at.text = clean(`${at.text}, ${orig(r.start, r.end)}`, 200);
+        blank(r.start, r.end);
+      }
     }
 
     // 4. Sommeil et énergie (une seule action « forme »).
     // Heures de sommeil : seul le nombre est effacé (« mal dormi 5 h » garde « mal dormi » pour la règle suivante).
-    for (const m of [...s.matchAll(new RegExp(String.raw`\b((?:dormi|sommeil|nuit de|nuit)\b[^|\d]{0,12}?)${NUM} ?(?:h|heures?) ?(\d{1,2})?\b|\b${NUM} ?(?:h|heures?) ?(\d{1,2})? (?:de sommeil|de nuit|dormies?)\b`, "g"))]) {
-      const h = numOf(m[2] ?? m[4]), mi = Number(m[3] ?? m[5] ?? 0);
-      if (!Number.isFinite(h) || mi >= 60) continue;
-      forme.sleepH = Math.round((h + mi / 60) * 10) / 10;
-      const at = /** @type {number} */ (m.index) + (m[1] ? m[1].length : 0);
-      blank(at, /** @type {number} */ (m.index) + m[0].length);
+    const night = readNights(s);
+    if (night) {
+      forme.sleepH = night.h;
+      for (const [a, b] of night.spans) blank(a, b);
+    }
+    // « Couchée à minuit » : sans l'heure du lever, la durée manque ; avec la nuit déjà dite, rien à ajouter.
+    for (let half = halfNight(s); half; half = halfNight(s)) {
+      const at = half.index, end = at + half[0].length;
+      if (night) blank(at, end); else tell(at, end, { kind: "coucher" });
     }
     const formeRules = /** @type {[RegExp, (m:RegExpMatchArray)=>void, boolean][]} */ ([
-      [/\b(?:mal dormi|pas (?:tres |super |vraiment )?(?:bien |beaucoup |assez |trop )?dormi|peu dormi|presque pas dormi|nuit (?:blanche|courte|difficile|agitee|pourrie|nulle|horrible|compliquee|hachee)|mauvaise nuit|insomnies?|dormi (?:tres |super |vraiment )?mal)\b/g, () => (forme.sleep = 1), true],
-      [/\b(?:nuit moyenne|moyennement dormi|dormi moyen(?:nement)?|nuit (?:correcte|bof))\b/g, () => (forme.sleep = forme.sleep ?? 2), false],
-      [/\b(?:(?:tres |super |vraiment |plutot )?bien dormi|(?:tres )?bonne nuit|super nuit|nuit (?:complete|reparatrice|parfaite)|dormi comme un (?:bebe|loir))\b/g, () => (forme.sleep = forme.sleep ?? 3), false],
-      [/\b(?:energie moyenne|moyennement en forme|un peu fatiguee?|legerement fatiguee?|forme moyenne)\b/g, () => (forme.energy = 2), false],
-      [/\b(?:pas (?:trop |tres |vraiment |super )?en forme|pas la forme|pas la peche|crevee?s?|epuisee?s?|fatiguee?s?|naze|nase|vannee?|lessivee?|claquee?|ko|hs|a plat|a bout|morte? de fatigue|pas d'energie|sans energie|zero energie|aucune energie|energie (?:basse|a zero|a plat))\b/g, () => (forme.energy = forme.energy ?? 1), true],
+      [/\b(?:mal dormi|pas (?:tres |super |vraiment )?(?:bien |beaucoup |assez |trop )?dormi|peu dormi|presque pas dormi|nuit (?:blanche|courte|difficile|agitee|pourrie|nulle|horrible|compliquee|hachee)|mauvaise nuit|insomnies?|dormi (?:tres |super |vraiment )?mal|pas (?:pu )?(?:ferme|fermer) l'oeil(?: de la nuit)?|nuit (?:affreuse|catastrophique|de merde|mouvementee)|reveillee? (?:plusieurs|plein de|\d{1,2}|toute la|toutes les|sans arret|souvent)(?: (?:fois|heures?|nuit|minutes?))?(?: (?:cette|dans la|par|la) nuit)?)\b/g, () => (forme.sleep = 1), true],
+      [/\b(?:nuit moyenne|moyennement dormi|dormi moyen(?:nement)?|nuit (?:correcte|bof|normale)|dormi normalement)\b/g, () => (forme.sleep = forme.sleep ?? 2), false],
+      [/\b(?:(?:tres |super |vraiment |plutot )?bien dormi|(?:tres )?bonne nuit|super nuit|nuit (?:complete|reparatrice|parfaite)|dormi comme une? (?:bebe|loir|masse|souche|marmotte|pierre|enfant))\b/g, () => (forme.sleep = forme.sleep ?? 3), false],
+      // « Pas du tout fatiguée » : en forme ; « pas trop fatiguée » : entre les deux ; « plus fatiguée que d'habitude » : à plat.
+      [/\b(?:pas du tout fatiguee?|pas fatiguee? du tout|zero fatigue|aucune fatigue|pas de fatigue)\b/g, () => (forme.energy = forme.energy ?? 3), false],
+      [/\bplus fatiguee? (?:que? |qu')(?:d'habitude|hier|la derniere fois|d'ordinaire|ces derniers jours)?/g, () => (forme.energy = forme.energy ?? 1), false],
+      [/\b(?:energie moyenne|moyennement en forme|un peu fatiguee?|legerement fatiguee?|forme moyenne|pas (?:trop |tres |si |plus que ca )?fatiguee?(?! [a-z]*\bdu tout))\b/g, () => (forme.energy = forme.energy ?? 2), false],
+      [/\b(?:pas (?:trop |tres |vraiment |super )?en forme|pas la forme|pas la peche|crevee?s?|epuisee?s?|fatiguee?s?|naze|nase|vannee?|lessivee?|claquee?|videe|rincee?|extenuee?|ereintee?|ko|hs|a plat|a bout|morte? de fatigue|pas d'energie|sans energie|zero energie|aucune energie|energie (?:basse|a zero|a plat))\b/g, () => (forme.energy = forme.energy ?? 1), true],
       [/\b(?:en pleine forme|pleine forme|en forme|super forme|grande forme|bonne forme|plein d'energie|pleine d'energie|au top|la peche|la patate|la frite|bien reposee?)\b/g, () => (forme.energy = forme.energy ?? 3), false],
     ]);
     for (const [re, apply, checkNeg] of formeRules) {
@@ -367,10 +488,10 @@ export function localDictee(text, ctx = {}) {
     if (Object.keys(forme).length) raw.push({ type: "forme", ...forme });
 
     // 5. Séance terminée (+ effort sur 10), ou « j'ai fait ma séance » ; jamais « je n'ai pas fait ma séance ».
-    const doneRe = /\b(?:(?:j'ai |jai )?(?:fini|termine|boucle|valide)(?: ma| la| mon| cette)? (?:seance|entrainement|training|sortie)(?: du jour)?|(?:j'ai |jai )?fait (?:ma |la |mon |l'|cette )(?:seance|entrainement|training)(?: [a-f])?(?: du jour| complete| entiere| en entier| de muscu| de sport)?|(?:seance|entrainement|training)(?: du jour)? (?:finie?|terminee?|bouclee?|faite|validee?|dans la boite))\b/g;
+    const doneRe = /\b(?:(?:j'ai |jai )?(?:fini|termine|boucle|valide)(?: toute?)?(?: ma| la| mon| cette)? (?:seance|entrainement|training|sortie)(?: du jour)?|(?:j'ai |jai )?(?:(?:bien|deja|enfin) )?fait (?:toute? )?(?:ma |la |mon |l'|cette )(?:seance|entrainement|training)(?: [a-f])?(?: du jour| complete| entiere| en entier| de muscu| de sport)?|(?:seance|entrainement|training)(?: du jour)? (?:finie?|terminee?|bouclee?|faite|validee?|dans la boite))\b/g;
     const notDone = /\b(?:pas|jamais|rate|ratee|loupe|loupee|saute|sautee|zappe|zappee)\b[^|]{0,30}$/;
     // « Ma séance, je l'ai faite » : dit en deux temps ; « je l'ai pas faite » n'en est pas.
-    const doneLater = /\b(?:seance|entrainement|training)\b[^\d.;]{0,45}?\b(?:je l'ai|elle est|c'est) (?:bien |enfin |quand meme |deja |toute? )?(?:faite?|finie?|terminee?|bouclee?)\b/g;
+    const doneLater = /\b(?:(?:j'ai |jai |je n'ai )?(?:(?:loupe|rate|manque|saute|zappe)e?|pas (?:pu )?(?:faire|fait)) (?:ma |la |mon |l'))?(?:seance|entrainement|training)\b[^\d.;]{0,45}?\b(?:je l'ai|elle est|c'est) (?:(?:bien|enfin|finalement|quand meme|deja|toute?|du coup|ensuite) )*(?:(?:re)?faite?|finie?|terminee?|bouclee?|rattrapee?)\b/g;
     const done = [...s.matchAll(doneRe)].filter(m => !notDone.test(s.slice(Math.max(0, /** @type {number} */ (m.index) - 45), m.index)));
     if (!done.length) done.push(...s.matchAll(doneLater));
     if (done.length) {
@@ -381,37 +502,107 @@ export function localDictee(text, ctx = {}) {
       if (rpe) {
         sf.rpe = numOf(rpe[1]);
         blank(/** @type {number} */ (rpe.index), /** @type {number} */ (rpe.index) + rpe[0].length);
+      } else {
+        // « Séance faite, c'était dur » : son effort, en mots. Le morceau juste après elle, en entier : plus loin, il parle d'une série.
+        const from = Math.max(...done.map(m => /** @type {number} */ (m.index) + m[0].length)), next = fragments(s).find(f => f.start + f.text.length > from);
+        const felt = next ? feltEffort(next.text) : null;
+        if (next && felt !== null) { sf.rpe = felt; blank(next.start, next.start + next.text.length); }
       }
       raw.push(sf);
+    }
+
+    // Habitudes qui ont un but chiffré (« 8 000 pas », « Boire 1,5 L d'eau », « Dormir 7 h », « Marcher 30 min ») : cochées si le chiffre
+    // dit l'atteint, jamais parce que le mot est là (« j'ai fait 5 000 pas » n'est pas « 8 000 pas : fait »). Avant les séries : « j'ai
+    // marché 12 000 pas » n'en est pas une.
+    const items = c.session && Array.isArray(c.session.items) ? c.session.items.filter(i => isObj(i) && typeof i.id === "string" && typeof i.name === "string") : [];
+    const counted = (/** @type {string} */ kind) => habits.filter(h => h.goal && h.goal.kind === kind);
+    /** Leurs lignes, après les séries. @type {Record<string, any>[]} */
+    const ticks = [];
+    /** @param {{ id: string }} h @param {boolean} done */
+    const tick = (h, done) => { settled.add(h.id); ticks.push({ type: "habitude", id: h.id, done }); };
+    const counts = readCounts(s);
+    for (const kind of /** @type {const} */ (["pas", "eau"])) {
+      const said = counts.filter(x => x.kind === kind), mine = counted(kind);
+      if (!said.length) {
+        const plain = saidPlain(s, kind);
+        if (!plain) continue;
+        if (mine.length) { for (const h of mine) tick(h, plain.done); blank(plain.start, plain.end); }
+        else if (!habits.some(h => !h.never && (kind === "eau" ? /\b(?:eau|boire|hydrat)/ : /\bpas\b/).test(h.lbl))) tell(plain.start, plain.end, { kind: "compteur", count: kind });
+        continue;
+      }
+      // L'eau s'additionne (« un litre ce matin, un litre ce soir ») ; les pas aussi, moment par moment ; sinon, le plus grand nombre dit.
+      const yes = said.filter(x => !x.no), n = kind === "eau" || yes.every(x => x.part) ? yes.reduce((t, x) => t + x.n, 0) : Math.max(0, ...yes.map(x => x.n));
+      const [first] = said;
+      if (!mine.length) {
+        const loose = habits.find(h => !h.never && (kind === "eau" ? /\b(?:eau|boire|hydrat)/ : /\bpas\b/).test(h.lbl));
+        if (loose) { tick(loose, yes.length > 0); for (const x of said) blank(x.start, x.end); }
+        else { for (const x of said.slice(1)) blank(x.start, x.end); tell(first.start, first.end, { kind: "compteur", count: kind, ...(yes.length ? { n } : {}) }); }
+        continue;
+      }
+      const goal = Math.min(...mine.map(h => /** @type {{ goal: number }} */ (h.goal).goal));
+      for (const h of mine) {
+        settled.add(h.id);
+        if (!yes.length) tick(h, false);
+        else if (n >= /** @type {{ goal: number }} */ (h.goal).goal - 1e-9) tick(h, true);
+      }
+      for (const x of said.slice(1)) blank(x.start, x.end);
+      if (yes.length && n < goal - 1e-9) tell(first.start, first.end, { kind: "objectif", count: kind, habit: mine[0].label, n: Math.round(n * 100) / 100, goal });
+      else blank(first.start, first.end);
+    }
+    // La nuit dite : « Dormir 7 h » est faite à partir de sept heures ; en dessous, rien n'est coché (les heures sont dans la forme).
+    for (const h of counted("sommeil")) { if (forme.sleepH !== undefined && forme.sleepH >= /** @type {{ goal: number }} */ (h.goal).goal - 0.05) tick(h, true); settled.add(h.id); }
+    // La marche : son but atteint, l'habitude est faite (et sa série aussi, si la séance du jour en a une) ; sinon, une série de marche.
+    const walkers = counted("marche");
+    if (walkers.length) {
+      const said = readWalk(s), min = said.filter(x => !x.no).reduce((t, x) => t + x.min, 0), inPlan = items.some(i => /\bmarche\b/.test(normMap(i.name).n));
+      for (const h of walkers) {
+        settled.add(h.id);
+        if (said.length && min >= /** @type {{ goal: number }} */ (h.goal).goal) { tick(h, true); if (!inPlan) for (const x of said) blank(x.start, x.end); }
+        else if (said.length && !min) { tick(h, false); for (const x of said) blank(x.start, x.end); }
+        else if (!said.length) { const plain = saidPlain(s, "marche"); if (plain) { tick(h, plain.done); blank(plain.start, plain.end); } }
+      }
     }
 
     // 6. Séries : un nom d'exercice (séance du jour ou bibliothèque) et des chiffres autour. La dictée du téléphone
     // coupe la phrase (« Squat, 80 kilos, 3 séries de 8. ») : un morceau fait seulement de chiffres et de mots de série
     // complète la série d'avant, ou l'exercice dit seul juste avant, sans jamais remplacer ce qui y est déjà.
     let unread = 0;
-    const items = c.session && Array.isArray(c.session.items) ? c.session.items.filter(i => isObj(i) && typeof i.id === "string" && typeof i.name === "string") : [];
     const singular = (/** @type {string} */ w) => w.split(" ").map(t => t.replace(/(?:s|x)$/, "")).join(" ");
     const itemKeys = items.map(i => singular(normMap(i.name).n.replace(/[^a-z0-9' -]/g, " ").replace(/\s+/g, " ").trim()));
     const itemFor = (/** @type {string} */ words, /** @type {string|undefined} */ exId) => {
       const k = itemKeys.indexOf(singular(words));
       return k >= 0 ? items[k] : exId ? items.find(i => i.exerciseId === exId) : undefined;
     };
-    /** @type {Map<string, ReturnType<typeof exerciseByName>>} */
+    /** « Tirage 35 kg » : le premier mot d'un seul exercice du jour suffit à le nommer. @param {string} word */
+    const shortFor = word => {
+      if (word.length < 4) return undefined;
+      const hits = itemKeys.map((k, i) => ({ k, i })).filter(x => x.k.split(" ")[0] === singular(word));
+      return hits.length && hits.every(x => x.k === hits[0].k) ? items[hits[0].i] : undefined;
+    };
+    /** @type {Map<string, { id: string, name: string }|undefined>} */
     const known = new Map();
+    /** L'exercice de la bibliothèque, ou un autre sport sous son nom (sans identifiant : « Yoga »). */
     const exerciseOf = (/** @type {string} */ words) => {
-      if (!known.has(words)) known.set(words, exerciseByName(words));
+      if (!known.has(words)) {
+        const sport = sportOf(words), ex = sport ? undefined : exerciseByName(words);
+        known.set(words, sport ? { id: "", name: sport } : ex && !words.includes(" ") && isFood(words) ? undefined : ex);
+      }
       return known.get(words);
     };
     /** @typedef {{t:string, a:number, b:number}} Tok */
+    /** Les mots et les nombres d'un morceau, avec leur place. @param {{ text: string, start: number }} frag @returns {Tok[]} */
+    const wordsOf = frag => [...frag.text.matchAll(/[a-z][a-z'-]*|\d+(?:\.\d+)?/g)].map(m => ({ t: m[0], a: frag.start + /** @type {number} */ (m.index), b: frag.start + /** @type {number} */ (m.index) + m[0].length }));
     const isName = (/** @type {Tok} */ w) => /^[a-z]/.test(w.t) && !Number.isFinite(wordValue(w.t)) && w.t.length >= 2;
     const isNumber = (/** @type {Tok} */ w) => /\d/.test(w.t) || Number.isFinite(wordValue(w.t));
     /** Morceau qui ne fait que compléter une série : des chiffres, et seulement des mots de série. @param {Tok[]} ws */
     const completes = ws => ws.some(isNumber) && ws.every(w => isNumber(w) || CONT_WORDS.has(w.t))
       // « à 18 h » : une heure de la journée, pas une durée.
       && !ws.some((w, k) => k >= 2 && /^(?:h|heures?)$/.test(w.t) && isNumber(ws[k - 1]) && ws[k - 2].t === "a");
-    /** Prescription d'un groupe de mots ; « RPE 8 » devient 2 répétitions en réserve. @param {Tok[]} ws */
-    const prescriptionOf = ws => {
-      const p = parsePrescription(ws.map(w => w.t));
+    /** « 22 kilos 5 » dit avant ses répétitions : la charge exacte, pour la suite de la phrase. @type {WeakMap<object, number>} */
+    const exact = new WeakMap();
+    /** Prescription d'un groupe de mots ; « RPE 8 » devient 2 répétitions en réserve. @param {Tok[]} ws @param {boolean} [known] ses répétitions sont déjà dites */
+    const prescriptionOf = (ws, known = false) => {
+      const p = parsePrescription(ws.map(w => w.t), known);
       if (p.rpe !== undefined) {
         const rir = rirOfRpe(p.rpe);
         if (rir === undefined) {
@@ -449,6 +640,13 @@ export function localDictee(text, ctx = {}) {
      * @param {Record<string, any>} serie @param {Record<string, any>} p @returns {boolean}
      */
     const complete = (serie, p) => {
+      // « Squat 22 kilos 5, 3 séries de 10 » : le 5 était une décimale, pas cinq répétitions.
+      const kg = exact.get(serie);
+      if (kg !== undefined && p.kg === undefined && (p.reps !== undefined || p.sec !== undefined || p.m !== undefined)) {
+        exact.delete(serie);
+        serie.kg = kg;
+        delete serie.reps;
+      }
       const keys = Object.keys(p);
       if (!keys.length || keys.some(k => serie[k] !== undefined)) return false;
       const units = ["reps", "sec", "m"].filter(k => serie[k] !== undefined || p[k] !== undefined);
@@ -467,8 +665,8 @@ export function localDictee(text, ctx = {}) {
      */
     const nameOnly = (ws, frag) => {
       let a = 0, b = ws.length;
-      while (a < b && (STOP.has(ws[a].t) || CONNECTORS.has(ws[a].t))) a++;
-      while (b > a && (STOP.has(ws[b - 1].t) || CONNECTORS.has(ws[b - 1].t))) b--;
+      while (a < b && (STOP.has(ws[a].t) || CONNECTORS.has(ws[a].t) || LOOSE.has(ws[a].t))) a++;
+      while (b > a && (STOP.has(ws[b - 1].t) || CONNECTORS.has(ws[b - 1].t) || LOOSE.has(ws[b - 1].t))) b--;
       // « Sortie vélo », « longue sortie à vélo » : l'effort continu dit seul, sa durée suit (« Sortie vélo, 2 h 30. »).
       let o = a;
       while (o < b && (OUTING.has(ws[o].t) || OUTING_ADJ.has(ws[o].t) || STOP.has(ws[o].t))) o++;
@@ -476,29 +674,78 @@ export function localDictee(text, ctx = {}) {
         const rest = exerciseOf(ws.slice(o, b).map(w => w.t).join(" "));
         if (rest && STEADY.has(rest.id)) a = o;
       }
-      const core = ws.slice(a, b);
+      const core = ws.slice(a, b), at = { a: frag.start, b: frag.start + frag.text.length };
+      // « Cours de yoga », « j'ai joué au tennis » : le sport, dit seul.
+      const sport = core.length ? sportOf(core.map(w => w.t).join(" ").replace(/ avec .*$/, "")) : null;
+      if (sport) return { name: sport, exId: undefined, itemId: undefined, sure: true, ...at };
       if (!core.length || core.length > 6 || !core.every(w => isName(w) || STOP.has(w.t)) || core.some(w => NOT_EXERCISE.has(w.t))) return null;
       const words = core.map(w => w.t).join(" ");
       const ex = exerciseOf(words);
       const item = itemFor(words, ex?.id);
-      const at = { a: frag.start, b: frag.start + frag.text.length };
-      if (item) return { name: item.name, exId: item.exerciseId || ex?.id, itemId: item.id, ...at };
-      return ex ? { name: ex.name, exId: ex.id, itemId: undefined, ...at } : null;
+      // « Vélo », tout court : rien d'autre dans le morceau.
+      const sure = ws.every((w, k) => (k >= a && k < b) || STOP.has(w.t) || CONNECTORS.has(w.t));
+      if (item) return { name: item.name, exId: item.exerciseId || ex?.id, itemId: item.id, sure, ...at };
+      return ex ? { name: ex.name, exId: ex.id, itemId: undefined, sure, ...at } : null;
     };
     /** @type {Record<string, any>|null} */
     let prevSerie = null;
-    /** @type {ReturnType<typeof nameOnly>} */
+    /** @type {(NonNullable<ReturnType<typeof nameOnly>> & { feel?: string })|null} */
     let pending = null;
+    /** Un exercice a été nommé : « je fais 80 kilos » parle de sa charge, pas d'une pesée. */
+    let named = false;
+    /** Ses répétitions, sa durée ou sa distance sont-elles dites ? @param {Record<string, any>|null} x */
+    const told = x => !!x && !exact.has(x) && (x.reps !== undefined || x.sec !== undefined || x.m !== undefined);
+    /** Range la prescription dans une série (et retient sa charge exacte). @param {Record<string, any>} head @param {ReturnType<typeof parsePrescription>} p */
+    const serieOf = (head, p) => {
+      const { dec, ...rest } = p, x = { ...head, ...rest };
+      if (dec !== undefined) exact.set(x, dec);
+      raw.push(x);
+      return x;
+    };
+    /** Exercice dit fait, sans chiffres (« j'ai fait mon gainage ») : on demande combien, au lieu de « pas compris ». */
+    const unsaid = () => {
+      const t = pending ? s.slice(pending.a, pending.b) : "";
+      // « J'ai fait mes étirements » : son habitude, qui se coche.
+      if (!pending || habits.some(h => !settled.has(h.id) && habitSaid(h.words, t))) return;
+      // « Comment on fait un hip thrust ? » : une question, pas un exercice fait.
+      if (talkOf(t) === "question") return;
+      if (TOO_HARD.test(t)) { tell(pending.a, pending.b, { kind: "trop_dur", exercise: pending.name }); return; }
+      if (NOT_DONE.test(t)) {
+        const but = EXCEPT.exec(t);
+        if (but || /\b(?:pas|jamais|(?:oublie|rate|zappe|saute|loupe)e?s?)\b/.test(t)) tell(pending.a + (but ? but.index : 0), pending.b, { kind: "pas_fait", exercise: pending.name });
+        return;
+      }
+      if (!DONE_IT.test(t) && !pending.sure) return;
+      raw.push({ type: "serie", exercise: pending.name, ...(pending.itemId ? { itemId: pending.itemId } : {}), ...(pending.exId ? { exerciseId: pending.exId } : {}), ...(pending.feel ? { feel: pending.feel } : {}) });
+      blank(pending.a, pending.b);
+    };
+    // « J'ai fait du vélo et des pompes » : deux exercices dits sans chiffre, deux morceaux (une question chacun).
+    for (const frag of fragments(s)) {
+      const cuts = /\d/.test(frag.text) ? [] : [...frag.text.matchAll(/ (?=et )/g)].map(m => /** @type {number} */ (m.index));
+      const names = [0, ...cuts].map((a, k) => ({ text: frag.text.slice(a, cuts[k]), start: frag.start + a }));
+      if (!cuts.length || !names.every(f => nameOnly(wordsOf(f), f))) continue;
+      for (const at of cuts) for (const cut of [(/** @type {string} */ x) => `${x.slice(0, frag.start + at)}|${x.slice(frag.start + at + 1)}`]) { s = cut(s); said = cut(said); }
+    }
     for (const frag of fragments(s)) {
       // « squat 4x8 à 60, facile » : le ressenti seul dans le morceau suivant va à la série précédente.
-      const feelOnly = frag.text.trim().match(/^(?:(?:et|c'etait|c'est|c etait|c est|mais) )?(?:(?:tres|trop|assez|plutot|super) )?(facile|dur|dure|difficile|correct|correcte)$/);
+      const feelOnly = frag.text.trim().match(FEEL);
       if (feelOnly && prevSerie && !prevSerie.feel) {
-        prevSerie.feel = feelOnly[1] === "facile" ? "facile" : /^correcte?$/.test(feelOnly[1]) ? "correct" : "dur";
+        prevSerie.feel = feelOf(feelOnly[1]);
         blank(frag.start, frag.start + frag.text.length);
         continue;
       }
-      /** @type {Tok[]} */
-      const toks = [...frag.text.matchAll(/[a-z][a-z'-]*|\d+(?:\.\d+)?/g)].map(m => ({ t: m[0], a: frag.start + /** @type {number} */ (m.index), b: frag.start + /** @type {number} */ (m.index) + m[0].length }));
+      // « J'ai fait des pompes, c'était dur » : il manque encore combien, mais le ressenti est déjà dit.
+      if (feelOnly && pending && !pending.feel && !TOO_HARD.test(frag.text) && !NOT_DONE.test(s.slice(pending.a, pending.b)) && (pending.sure || DONE_IT.test(s.slice(pending.a, pending.b)))) {
+        pending = { ...pending, feel: feelOf(feelOnly[1]) };
+        blank(frag.start, frag.start + frag.text.length);
+        continue;
+      }
+      // « Gainage : pas fait » : la suite du même exercice.
+      if (pending && SKIPPED.test(frag.text.trim())) {
+        pending = { ...pending, b: frag.start + frag.text.length };
+        continue;
+      }
+      const toks = wordsOf(frag);
       // La course dite avec le verbe : « j'ai couru 5 km », « je cours 30 minutes », « 8 km en courant ».
       // « une heure », « d'une heure », « un km », « une série de 10 » : « un » compte pour 1 devant une unité.
       for (let k = 0; k < toks.length; k++) {
@@ -509,7 +756,9 @@ export function localDictee(text, ctx = {}) {
       const numeric = toks.map(isNumber);
       if (!numeric.includes(true)) {
         prevSerie = null;
+        unsaid();
         pending = nameOnly(toks, frag);
+        named = named || !!pending;
         continue;
       }
       const nearNumber = (/** @type {number} */ i) => numeric.some((v, k) => v && Math.abs(k - i) <= 8);
@@ -524,9 +773,15 @@ export function localDictee(text, ctx = {}) {
         for (let len = Math.min(6, toks.length - i); len >= 1 && !found; len--) {
           const win = toks.slice(i, i + len);
           // Petits mots permis à l'intérieur du nom (« écarté à la machine », « pompes à genoux »), jamais au bord.
-          if (!win.every(w => isName(w) || STOP.has(w.t)) || STOP.has(win[0].t) || STOP.has(win[len - 1].t) || win.some(w => NOT_EXERCISE.has(w.t))) continue;
+          if (!win.every(w => isName(w) || STOP.has(w.t)) || STOP.has(win[0].t) || STOP.has(win[len - 1].t)) continue;
           const words = win.map(w => w.t).join(" ");
+          // « Au cours de la séance » n'est pas une course ; « cours collectif » est un sport.
+          if (win.some(w => NOT_EXERCISE.has(w.t)) && !sportOf(words)) continue;
+          // « Squat avec un poids de 30 kilos » : une charge, pas « squat au poids du corps ».
+          if (/\bpoids\b(?! (?:du|de) corps)/.test(words)) continue;
           let ex = exerciseOf(words);
+          // « 2 œufs mollets », « 1 orange pressée » : le mot fait partie d'un aliment.
+          if (ex && ex.id && len === 1 && ((i > 0 && isFood(`${toks[i - 1].t} ${words}`)) || (i + 1 < toks.length && isFood(`${words} ${toks[i + 1].t}`)))) continue;
           // « Longue sortie vélo » : la « sortie longue » (course) ne cache pas l'effort continu nommé ensuite.
           if (ex && (OUTING.has(win[0].t) || OUTING_ADJ.has(win[0].t))) {
             let o = 0;
@@ -534,7 +789,7 @@ export function localDictee(text, ctx = {}) {
             const named = o < len ? exerciseOf(win.slice(o).map(w => w.t).join(" ")) : null;
             if (named && STEADY.has(named.id)) ex = named;
           }
-          const item = itemFor(words, ex?.id);
+          const item = itemFor(words, ex?.id) || (!ex && len === 1 ? shortFor(words) : undefined);
           if (item) found = { i, j: i + len, name: item.name, exId: item.exerciseId || ex?.id, itemId: item.id };
           else if (ex) found = { i, j: i + len, name: ex.name, exId: ex.id };
         }
@@ -547,16 +802,23 @@ export function localDictee(text, ctx = {}) {
         // Des chiffres sans exercice : « 3 séries de 8 », « à 80 kilos », « RPE 8 » complètent la série d'avant, ou
         // donnent sa série à l'exercice dit seul juste avant (« Squat, 80 kilos… »). Sinon : pas compris.
         if (completes(toks)) {
-          const p = prescriptionOf(toks);
+          const p = prescriptionOf(toks, told(prevSerie));
           if (prevSerie && complete(prevSerie, p)) {
+            blank(frag.start, frag.start + frag.text.length);
+            pending = null;
+            continue;
+          }
+          // « Développé couché 8 fois 40 kg, 8 fois 42 kg 5 » : les répétitions et la charge redites, une série de plus du même exercice.
+          if (prevSerie && told(prevSerie) && prevSerie.reps !== undefined && prevSerie.kg !== undefined && p.reps !== undefined && p.kg !== undefined && p.dec === undefined) {
+            const { type, exercise, itemId, exerciseId } = prevSerie;
+            prevSerie = serieOf({ type, exercise, ...(itemId ? { itemId } : {}), ...(exerciseId ? { exerciseId } : {}) }, p);
             blank(frag.start, frag.start + frag.text.length);
             pending = null;
             continue;
           }
           if (!prevSerie && pending && hasNumbers(p)) {
             const P = pending;
-            prevSerie = { type: "serie", exercise: P.name, ...(P.itemId ? { itemId: P.itemId } : {}), ...(P.exId ? { exerciseId: P.exId } : {}), ...p };
-            raw.push(prevSerie);
+            prevSerie = serieOf({ type: "serie", exercise: P.name, ...(P.itemId ? { itemId: P.itemId } : {}), ...(P.exId ? { exerciseId: P.exId } : {}) }, p);
             blank(P.a, P.b);
             blank(frag.start, frag.start + frag.text.length);
             pending = null;
@@ -564,9 +826,12 @@ export function localDictee(text, ctx = {}) {
           }
         }
         prevSerie = null;
+        unsaid();
         pending = null;
         continue;
       }
+      named = true;
+      unsaid();
       pending = null;
       /** Série du morceau précédent : le début de celui-ci peut la finir (« 3 séries de 8 puis développé couché… »). */
       const before = prevSerie;
@@ -579,49 +844,94 @@ export function localDictee(text, ctx = {}) {
         for (let x = cursor; x < A.i; x++) if (CONNECTORS.has(toks[x].t)) from = x + 1;
         if (k === 0 && before && from > 0) {
           const lead = toks.slice(0, from);
-          if (completes(lead) && complete(before, prescriptionOf(lead))) blank(lead[0].a, lead[lead.length - 1].b);
+          if (completes(lead) && complete(before, prescriptionOf(lead, told(before)))) blank(lead[0].a, lead[lead.length - 1].b);
         }
         let to = A.j;
         while (to < nextStart && !CONNECTORS.has(toks[to].t)) to++;
         const beforeToks = toks.slice(from, A.i), afterToks = toks.slice(A.j, to);
         const p = prescriptionOf(beforeToks);
-        const q = prescriptionOf(afterToks);
+        const q = prescriptionOf(afterToks, told(p));
         for (const [key, v] of Object.entries(q)) if (/** @type {any} */ (p)[key] === undefined) /** @type {any} */ (p)[key] = v;
         cursor = to;
         if (!hasNumbers(p)) continue;
-        prevSerie = { type: "serie", exercise: A.name, ...(A.itemId ? { itemId: A.itemId } : {}), ...(A.exId ? { exerciseId: A.exId } : {}), ...p };
-        raw.push(prevSerie);
+        prevSerie = serieOf({ type: "serie", exercise: A.name, ...(A.itemId ? { itemId: A.itemId } : {}), ...(A.exId ? { exerciseId: A.exId } : {}) }, p);
         const first = beforeToks.find(isNumber) ?? toks[A.i];
         const last = afterToks.length ? afterToks[afterToks.length - 1] : toks[A.j - 1];
         // « Sortie vélo de 2h30 » : « sortie » fait partie d'un effort continu ; ailleurs, il reste « pas compris ».
         const fi = Math.max(0, toks.indexOf(first));
         blank(toks[A.exId && STEADY.has(A.exId) ? outingStart(toks, fi, from) : fi].a, last.b);
       }
+      // « … à la presse avec 100 kilos et c'était dur » : le ressenti de cette série, dans la même phrase.
+      const tail = toks.slice(cursor), felt = prevSerie && !prevSerie.feel && tail.length ? tail.map(w => w.t).join(" ").match(FEEL) : null;
+      if (felt && prevSerie) { prevSerie.feel = feelOf(felt[1]); blank(tail[0].a, tail[tail.length - 1].b); }
     }
 
-    // 7. Habitudes du contexte : un mot du libellé (« eau », « étirements », « 8 000 pas ») ; les libellés négatifs
-    // (« Pas d'alcool ») sont ignorés ; une négation ou un oubli avant le mot, dans le même morceau → pas fait.
-    for (const h of Array.isArray(c.habits) ? c.habits.filter(isObj) : []) {
-      if (typeof h.id !== "string") continue;
-      const lbl = normMap(clean(h.label || h.id, 80)).n;
-      if (/^[^a-z0-9]*(?:pas|zero|sans|aucune?|eviter|evite|stop|moins|jamais|ni|limiter|arreter)\b/.test(lbl)) continue;
-      const alts = (lbl.match(/[a-z]{3,}/g) || []).filter(w => !HABIT_STOP.has(w)).map(w => (w.length >= 5 ? `${w.slice(0, 5)}[a-z]*` : `${w}s?`));
-      if (/\d[\d .]*\s*pas\b/.test(lbl)) alts.push(String.raw`\d[\d .]{2,}\s?pas`);
-      if (!alts.length) continue;
-      const m = s.match(new RegExp(String.raw`\b(?:${alts.join("|")})\b`));
-      if (!m) continue;
-      const at = /** @type {number} */ (m.index), from = s.lastIndexOf("|", at) + 1;
-      const no = /\b(?:pas|plus|jamais|aucune?|sans|oublie|oubliee|rate|ratee|zappe|zappee|loupe|loupee|manque)\b/.test(s.slice(from, at));
-      raw.push({ type: "habitude", id: h.id, done: !no });
-      blank(from, at + m[0].length);
+    unsaid();
+    pending = null;
+
+    // Un poids dit sans le mot (« je suis à 68 kilos », « 64,2 kg ce matin »), seulement si aucun exercice n'est nommé. « 68 kilos » tout
+    // court : une pesée, ou une charge ? À préciser.
+    const bare = named || raw.some(a => a.type === "poids" || a.type === "serie") ? null : bareWeight(s);
+    if (bare && bare.sure) { raw.push({ type: "poids", kg: bare.kg }); blank(bare.start, bare.end); }
+    else if (bare) tell(bare.start, bare.end, { kind: "poids", kg: bare.kg });
+
+    raw.push(...ticks);
+    // « 1 h de yoga » : la durée se note, et l'habitude « Yoga » est tenue.
+    for (const x of raw.filter(a => a.type === "serie" && typeof a.exercise === "string")) {
+      const name = normMap(x.exercise).n;
+      for (const h of habits) if (!settled.has(h.id) && !h.words.not && (x.reps || x.sec || x.m) && habitSaid({ ...h.words, n: 0 }, name)) { settled.add(h.id); raw.push({ type: "habitude", id: h.id, done: true }); }
+    }
+    // 7. Les autres habitudes : les mots de leur libellé (`habitSaid`), morceau par morceau ; « toutes mes habitudes » les coche toutes,
+    // sauf celles que la phrase en retire.
+    for (const frag of fragments(s)) {
+      const all = allHabits(frag.text);
+      if (!all) continue;
+      const open = habits.filter(h => !settled.has(h.id)), but = open.filter(h => all.but && habitSaid(h.words, all.but));
+      if (!open.length || (all.but && !but.length)) continue;
+      for (const h of open) { settled.add(h.id); raw.push({ type: "habitude", id: h.id, done: !but.includes(h) }); }
+      blank(frag.start, frag.start + frag.text.length);
+    }
+    for (const h of habits) {
+      if (settled.has(h.id)) continue;
+      for (const frag of fragments(s)) {
+        const said = habitSaid(h.words, frag.text);
+        if (!said) continue;
+        raw.push({ type: "habitude", id: h.id, done: said.done });
+        blank(frag.start, frag.start + said.end);
+        break;
+      }
     }
 
     // 8. Repas : un aliment reconnu (avec un mot de repas, ou une description sûre), sinon un repas annoncé.
-    // « Ce midi », « le soir » : un moment, qui ne suffit pas à lui seul, mais fait d'un aliment reconnu un repas.
-    const MEAL_TIME = /\b(?:matin|midi|soir|brunch|apero)\b/;
-    const MEAL_CUE = /\b(?:mange|mangee|manger|repas|petit dej|petit-dej|petit dejeuner|petit-dejeuner|dejeuner|dejeune|diner|dine|gouter|collation|en-cas|encas|snack)\b/;
     let leftover = 0;
     for (const frag of fragments(s)) {
+      // « J'ai fini », « je suis allée à la salle », « j'ai peur », « c'est quoi un hip thrust ? » : compris, même sans le mot qu'il faut.
+      // Le reste d'une ligne déjà lue n'ajoute rien à noter : « j'ai fait » devant ses séries, « marché 1 h | avec le chien ». « J'ai
+      // fait », seul dans son morceau, parle de la séance.
+      if ((WITH_WHOM.test(frag.text.trim()) || JUST_DONE.test(frag.text.trim())) && !entire(frag.start, frag.start + frag.text.length)) continue;
+      const gym = gymTime(frag.text);
+      if (gym) {
+        // « 1 h de muscu » : la séance du jour si elle est à faire, sinon un effort en plus, avec sa durée.
+        if (c.session) tell(frag.start, frag.start + frag.text.length, { kind: "seance_oui", due: true });
+        else { raw.push({ type: "serie", exercise: "Musculation", sec: gym }); blank(frag.start, frag.start + frag.text.length); }
+        continue;
+      }
+      const talk = talkOf(frag.text);
+      // « J'ai dormi 5 h » : sa durée est lue.
+      if (talk === "coucher" && raw.some(a => a.type === "forme" && a.sleepH !== undefined)) continue;
+      if (talk) {
+        const sf = talk === "ressenti" ? raw.find(a => a.type === "seance_faite" && a.rpe === undefined) : null;
+        // « J'ai pas fait les pompes, trop dur » : la raison de l'exercice pas fait.
+        const skipped = talk === "ressenti" && !sf && (feltEffort(frag.text) || 0) >= 8 ? hints.find(h => h.hint && h.hint.kind === "pas_fait" && h.hint.exercise) : null;
+        if (sf) { sf.rpe = feltEffort(frag.text); blank(frag.start, frag.start + frag.text.length); }
+        else if (skipped && skipped.hint) {
+          const at = /** @type {{ text: string }} */ (skipped.raw);
+          at.text = clean(`${at.text}, ${orig(frag.start, frag.start + frag.text.length).trim()}`, 200);
+          skipped.hint = { ...skipped.hint, kind: "trop_dur" };
+          blank(frag.start, frag.start + frag.text.length);
+        } else tell(frag.start, frag.start + frag.text.length, { kind: talk, ...(talk === "seance_oui" && c.session ? { due: /** @type {const} */ (true) } : {}) });
+        continue;
+      }
       const t = frag.text.replace(/^[\s'-]*(?:(?:et|puis|ensuite|apres|aussi|enfin|j'ai|jai|ai|j)\s+)+/, "").trim();
       // Ce qui reste sans place (« 3 séries de 8 » sans exercice, un mot inconnu) : montré dans « Pas compris ».
       const unknown = () => {
@@ -632,18 +942,29 @@ export function localDictee(text, ctx = {}) {
         if (/\d/.test(t)) unknown();
         continue;
       }
-      const text0 = clean(orig(frag.start, frag.start + frag.text.length), 300);
+      const text0 = plainMeal(clean(orig(frag.start, frag.start + frag.text.length), 300));
       const cue = MEAL_CUE.test(t);
       const meal = parseMeal(text0);
       // Le libellé garde les mots de l'élève (« Ce midi une pizza 4 fromages et un coca », P2-10), sans « j'ai mangé »
       // en tête ; les aliments reconnus ne servent qu'à l'estimation.
-      const lbl = clean(text0.replace(/^\s*(?:(?:et|puis|ensuite|apr[eè]s|aussi|enfin)\s+)*(?:(?:j'ai|j’ai|on a|ai)\s+)?(?:mang[ée]|manger)\s*(?::\s*)?/i, ""), 120);
-      if (meal && meal.items.length && meal.kcal > 0 && (cue || MEAL_TIME.test(t) || meal.confidence === "haute" || meal.items.length >= 2)) {
+      const lbl = clean(text0.replace(/^\s*(?:(?:et|puis|ensuite|apr[eè]s|aussi|enfin)\s+)*(?:(?:j'ai|j’ai|on a|ai)\s+)?(?:mang[ée]|manger)\s*(?::\s*)?/i, "").replace(/^\s*(?:(?:et|puis)\s+)+/i, ""), 120);
+      // « Une pizza », tout court : rien d'autre que de quoi manger.
+      const plate = !!meal && !meal.unknown.length && entire(frag.start, frag.start + frag.text.length) && !IDIOM.test(t);
+      if (meal && meal.items.length && meal.kcal > 0 && (cue || MEAL_TIME.test(t) || meal.confidence === "haute" || meal.items.length >= 2 || plate)) {
         raw.push({ type: "repas", label: lbl ? cap(lbl) : meal.label, ...(isNum(meal.kcal) ? { kcal: Math.round(meal.kcal) } : {}), ...(isNum(meal.protein) ? { protein: Math.round(meal.protein) } : {}) });
       } else if (cue) {
         if (lbl) raw.push({ type: "repas", label: cap(lbl) });
         else unknown();
-      } else if (t.split(/\s+/).some(w => /\d/.test(w) || (w.length >= 3 && !STOP.has(w)))) unknown();
+      } else if (t.split(/\s+/).some(w => /\d/.test(w) || (w.length >= 3 && !STOP.has(w) && !LEFT.has(w)))) unknown();
+    }
+
+    // « J'ai fini, c'était trop dur » : le ressenti va avec la séance, s'il est temps de la noter.
+    const over = hints.find(h => h.hint && h.hint.kind === "seance_oui" && h.hint.due), felt = over ? hints.find(h => h.hint && h.hint.kind === "ressenti") : undefined;
+    if (over && over.hint && felt) {
+      const words = [over, felt].sort((x, y) => (spots.get(x) || 0) - (spots.get(y) || 0)).map(h => String(/** @type {any} */ (h.raw).text).trim());
+      over.hint = { ...over.hint, rpe: feltEffort(normMap(String(/** @type {any} */ (felt.raw).text)).n) || undefined };
+      /** @type {{ text: string }} */ (over.raw).text = clean(words.join(/^(?:et|mais) /i.test(words[1]) ? " " : ", "), 200);
+      hints.splice(hints.indexOf(felt), 1);
     }
 
     const { ok, rejected: refused } = validateActions(raw, c);
@@ -652,24 +973,18 @@ export function localDictee(text, ctx = {}) {
     /** @type {Rejected[]} */
     const rejected = [...refused, ...lost.map(text => ({ raw: { text }, why: "texte non reconnu" }))];
     if ((leftover > 0 || unread > 0) && !lost.length) rejected.push({ raw: {}, why: "texte non reconnu" });
-    const partial = rejected.length > 0;
+    const short = refused.some(r => / : aucune répétition/.test(r.why)), partial = rejected.some(r => !/ : aucune répétition/.test(r.why));
+    // Compris, sans se noter ici (« j'ai mes règles ») : ni « pas compris », ni « rien reconnu ».
+    rejected.push(...hints.sort((x, y) => (spots.get(x) || 0) - (spots.get(y) || 0)));
     let reply = ok.length
-      ? `J'ai reconnu ${plural(ok.length, "saisie")}${partial ? " ; une partie n'a pas été comprise" : ""}. Vérifie avant de valider.`
-      : "Je n'ai rien reconnu. Tu peux le saisir à la main.";
-    // Une série dite sans répétitions ni durée (« squat 80 kilos ») : on dit ce qui manque, avec un exemple à redire.
-    const short = ok.length ? null : refused.find(r => / : aucune répétition/.test(r.why) && isObj(r.raw));
-    if (short) {
-      const a = /** @type {Record<string, any>} */ (short.raw);
-      const ex = getExercise(a.exerciseId);
-      const steady = !!ex && STEADY.has(ex.id);
-      const how = steady ? "30 minutes" : ex && ex.unit === "sec" ? "3 fois 30 secondes" : ex && ex.unit === "m" ? "3 fois 20 m" : "3 séries de 8";
-      const kg = !steady && isNum(a.kg) && a.kg > 0 ? ` à ${num(a.kg, 2)} kg` : "";
-      const lead = steady ? "Il manque la durée ou la distance." : "Il manque les répétitions ou la durée.";
-      reply = `${lead} Redis-le en entier, par exemple : « ${low(clean(a.exercise, 60))} ${how}${kg} ».`;
-    }
+      ? `J'ai reconnu ${plural(ok.length, "saisie")}${partial ? " ; une partie n'a pas été comprise" : short ? " ; il me manque un détail" : ""}. Vérifie avant de valider.`
+      : hints.length && !partial ? (hints.some(h => h.hint && wantsMore(h.hint)) ? NEEDS_MORE : "Compris. Ça ne se note pas ici : voici quoi faire.")
+        : NOT_UNDERSTOOD;
+    // Une série dite sans répétitions ni durée (« squat 80 kilos ») : l'écran demande combien, au lieu de tout faire redire.
+    if (!ok.length && short) reply = NEEDS_MORE;
     return { actions: ok, rejected, reply, label };
   } catch {
-    return { actions: [], rejected: [], reply: "Je n'ai rien reconnu. Tu peux le saisir à la main.", label };
+    return { actions: [], rejected: [], reply: NOT_UNDERSTOOD, label };
   }
 }
 
@@ -678,6 +993,29 @@ function fragments(s) {
   /** @type {{text:string, start:number}[]} */
   const out = [];
   for (const m of s.matchAll(/[^|]+/g)) if (m[0].trim()) out.push({ text: m[0], start: /** @type {number} */ (m.index) });
+  return out;
+}
+
+/** « … et c'est bon », « … et c'est tout » : la fin de la phrase, pas une séance. */
+const THATS_ALL = /^ (?:et|mais|donc) (?:puis )?(?:c'est |ca |voila)[a-z' ]{0,12}$/;
+/** « … et j'ai mangé une pizza » : la suite parle d'un repas. */
+const THEN_ATE = /^ (?:et|mais|donc) (?:puis |ensuite |apres )?(?:j'ai |jai |on a )(?:bien |aussi |re)?(?:mange|bu|dine|dejeune|goute|grignote|craque|petit[- ]dejeune)/;
+/**
+ * « J'ai fini et j'étais trop fière », « j'ai pas envie mais j'ai marché 30 min », « j'ai fait du vélo et j'ai mangé une pizza » : deux
+ * choses dans un morceau. Coupé là où un des deux bouts se comprend seul ; à longueur égale. @param {string} s @returns {string}
+ */
+function cutTalk(s) {
+  let out = s;
+  for (const frag of fragments(s)) {
+    let from = 0;
+    for (const m of frag.text.matchAll(/ (?=(?:et|mais|donc|car|parce que|du coup|par contre) )/g)) {
+      const at = /** @type {number} */ (m.index), a = frag.text.slice(from, at), b = frag.text.slice(at);
+      if (!a.trim() || talkOf(frag.text.slice(from)) || THATS_ALL.test(b)) continue;
+      if (!talkOf(a) && !talkOf(b) && !(THEN_ATE.test(b) && !MEAL_CUE.test(a) && !MEAL_TIME.test(a))) continue;
+      out = `${out.slice(0, frag.start + at)}|${out.slice(frag.start + at + 1)}`;
+      from = at;
+    }
+  }
   return out;
 }
 
@@ -710,7 +1048,7 @@ export function autoSummary(metrics, answers, firstName) {
 
     let s1;
     if (planned > 0 && done === 0) s1 = planned === 1 ? `${who} n'a pas fait la séance prévue cette semaine.` : `${who} n'a fait aucune des ${planned} séances prévues cette semaine.`;
-    else if (planned > 0) s1 = `${who} a fait ${done} ${done > 1 ? "séances" : "séance"} sur ${planned} ${planned > 1 ? "prévues" : "prévue"}${missed ? `, avec ${plural(missed, "séance manquée", "séances manquées")}` : ""}.`;
+    else if (planned > 0) s1 = `${who} a fait ${done} ${done > 1 ? "séances" : "séance"} sur ${planned} ${planned > 1 ? "prévues" : "prévue"}${missed ? `, avec ${plural(missed, "séance pas faite", "séances pas faites")}` : ""}.`;
     else if (done > 0) s1 = `${who} a fait ${plural(done, "séance")} cette semaine, sans séance prévue.`;
     else if (int(m.waiting) > 0) s1 = `${who} n'a pas encore commencé son programme (${plural(int(m.waiting), "séance prévue", "séances prévues")} cette semaine).`;
     else if (Array.isArray(m.unnoted) && m.unnoted.length) s1 = `${who}${NB}: ${plural(m.unnoted.length, "séance en présentiel pas notée", "séances en présentiel pas notées")} cette semaine.`;
@@ -935,54 +1273,34 @@ export function sampleImport(now = Date.now()) {
  * @typedef {{ name?:string, exerciseId?:string, restSec?:number, alternatives?:string[] }} AnswerPlanItem
  *   alternatives : ids d'exercice prévus par le coach (comme `PlanItem.alternatives`)
  * @typedef {{ coachFirstName?:string, firstName?:string, level?:string, goal?:string, planToday?:string, recent?:string[],
- *   plan?:{ kind?:string, name?:string, items?:AnswerPlanItem[] }|null, missed?:'decaler'|'sauter'|'rattraper_weekend',
- *   schedule?:'fixe'|'souple', equipment?:string[], avoid?:string[], coachUnreached?:boolean }} AnswerCtx
+ *   plan?:{ kind?:string, name?:string, items?:AnswerPlanItem[] }|null, program?:AnswerPlanItem[], missed?:'decaler'|'sauter'|'rattraper_weekend',
+ *   schedule?:'fixe'|'souple', equipment?:string[], avoid?:string[], ban?:string[], coachUnreached?:boolean, sex?:string, today?:string,
+ *   born?:'attend'|'vu' }} AnswerCtx
+ *   program : les exercices de tout son programme (la séance du jour ne les a pas tous) : « le squat » est d'abord le sien ;
  *   avoid : zones à épargner aujourd'hui (douleurs, zones à ménager) : aucun remplacement proposé n'en sollicite une ;
- *   coachUnreached : téléphone d'un élève invité, d'où rien ne part (EQ-15) : jamais « {coach} est au courant ».
+ *   ban : exercices que ses séances écartent en ce moment (grossesse, séance douce, ELV-06) : jamais proposés ;
+ *   coachUnreached : téléphone d'un élève invité, d'où rien ne part (EQ-15) : jamais « {coach} est au courant » ;
+ *   sex, today : de sa fiche, pour lire une grossesse (« on attend un bébé », « accouché en novembre ») ; born : ce que ses séances en
+ *   font déjà (« attend » : douces tant que « J'en ai parlé » manque ; « vu » : adaptées).
  */
 
 /** Réponse automatique. `known` : vraie réponse (pas une excuse) ; `generic` : excuse, la question n'est pas comprise ;
  * `pain` : proposer de noter la gêne (« J'ai mal », forme du jour), zone si elle est dite ; `alert:'malaise'` : symptômes
- * d'un malaise à l'effort (consigne fixe d'arrêt) : proposer de prévenir le coach, jamais automatiquement.
- * @typedef {{ reply:string, toCoach:boolean, label:'réponse automatique', known?:true, generic?:true,
- *   pain?:{ zone:string|null }, alert?:'malaise', danger?:true, kind?:DangerKind }} LocalAnswer
+ * d'un malaise à l'effort (consigne fixe d'arrêt) : proposer de prévenir le coach, jamais automatiquement ;
+ * `care` : conduite de santé (mot d'alerte, crainte d'un signe, signe chez quelqu'un d'autre) : ce texte fixe est LA réponse,
+ * l'IA n'est pas appelée (aucun texte de santé écrit par l'IA ; elle ne connaît ni la grossesse, ni la douleur, ni l'avis attendu, jamais envoyés) ; `other` : « c'est de toi que tu parles ? », avec le signe.
+ * `how` : la fiche « Comment faire ? » de cet exercice (id), à ouvrir d'un toucher.
+ * @typedef {{ reply:string, toCoach:boolean, label:'réponse automatique', known?:true, generic?:true, care?:true, other?:DangerKind,
+ *   pain?:{ zone:string|null }, alert?:'malaise', health?:true, danger?:true, kind?:DangerKind, how?:string }} LocalAnswer
  */
 
 /**
- * Symptômes d'un malaise pendant ou après l'effort, moins nets que les signaux graves de safety.js (qui passent avant) :
- * tête qui tourne, vertiges, étourdissement, nausée, envie de vomir, vision trouble, étoiles devant les yeux, sueurs
- * froides, « je me sens pas bien ». Pas « ça tourne bien », « le programme tourne », « tourner la page », ni « je me
- * sens mal de rater », « mal à l'aise » ; « mal aux jambes » est une gêne.
+ * Une réponse toute prête. `health` : proposer d'ouvrir Moi › Santé (grossesse, accouchement récent).
+ * @typedef {{ reply:string, toCoach:boolean, pain?:{ zone:string|null }, care?:boolean, health?:boolean, how?:string }} Topic
  */
-const Q_MALAISE = new RegExp([
-  String.raw`\b(?:(?:la|ma) )?tete (?:qui (?:me |m')?|me |m'|lui )?tourn(?:e|ait|ent|er)\b`,
-  String.raw`\btout (?:me )?tourn(?:e|ait) autour\b`,
-  String.raw`\bvertiges?\b`,
-  String.raw`\betourdi(?:e|es|s|ssements?)?\b`,
-  String.raw`\b(?:des |la |une )?nausee?s?\b|\bnauseeu(?:x|se)\b`,
-  String.raw`\b(?:envie|besoin) de vomir\b|\bvomi(?:s|t|r|ssements?)?\b`,
-  String.raw`\bmal au coeur\b`,
-  String.raw`\bme (?:suis )?sen(?:s|t|tais|tait|ti|tie)(?: (?:vraiment|tres|un peu|super|trop))? (?:pas (?:(?:tres|trop|super|vraiment|du tout) )?(?:bien|top)|mal)\b(?! (?:de|d'|que|qu'|pour|avec|envers|vis|par rapport|dans ma peau|a l'aise|a l'idee|a cause)\b)`,
-  String.raw`\b(?:vision|vue) (?:trouble|floue|brouillee)\b|\b(?:vois|voyais|vu|voir) (?:trouble|flou)\b`,
-  String.raw`\b(?:des )?etoiles devant les yeux\b|\bpoints? (?:noirs?|blancs?|lumineux) devant les yeux\b`,
-  String.raw`\bsueurs? froides?\b`,
-].join("|"), "g");
 
-/** La conduite fixe devant ces symptômes, la même pour l'assistant et pour la dictée (VE-14). */
-export const MALAISE_DO = "Arrête l'effort maintenant. Assieds-toi, ou allonge-toi les jambes un peu surélevées, et bois quelques gorgées d'eau. Si ça ne passe pas en quelques minutes, ou s'il y a une douleur dans la poitrine, le cœur qui s'emballe ou du mal à respirer, appelle le 15.";
-/** Un autre mot d'alerte (souffle court, urgences), sans malaise dit : le même repère que dans le fil. */
-export const DOUBT_DO = "Un doute sur ta santé maintenant\u00a0? Appelle ton médecin, ou le 15 en cas d'urgence.";
-
-/** Symptôme de malaise dit (et pas nié : « pas de vertige », « aucune nausée ») ? @param {string} n texte normalisé */
-function malaiseIn(n) {
-  for (const m of n.matchAll(Q_MALAISE)) {
-    if (negated(n, m.index || 0)) continue;
-    // « Je suis étourdie, j'ai oublié ma séance » : tête en l'air, pas un malaise.
-    if (/^etourdi(?:e|es|s)?$/.test(m[0]) && /\b(?:oubli\w*|distrait\w*|tete en l'air)/.test(n)) continue;
-    return true;
-  }
-  return false;
-}
+/** La lecture santé (`healthRead`) et ses textes fixes vivent dans src/ai/health-read.js, partagés avec les écrans et le moteur. */
+export { healthRead, MALAISE_DO, DOUBT_DO };
 
 /** « ton genou », « ta nuque », « le bas de ton dos ». @type {Record<string, string>} */
 const ZONE_TON = {
@@ -993,7 +1311,6 @@ const ZONE_TON = {
 /** « a, b ou c ». @param {string[]} items */
 const joinOu = items => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} ou ${items[items.length - 1]}`);
 
-const Q_PAIN = /\b(?:genes?|douleurs?|douloureu\w*|bless\w*|courbatu\w*|tendin\w*|entorse|claquage|elongation|contracture|crampes?|gonfl\w*)\b|\b(?:fait|fais|font) mal\b|\bmal (?:a|au|aux|dans|partout|quand|en|sous|derriere|devant)\b|\bj'?ai mal\b(?! (?:dormi|mange|fait|compris|lu|vu|entendu|choisi|calcule|note|dit|ecrit|regle|joue)\b)/;
 const Q_MISS = /\b(?:rate\w*|manque\w*|loupe\w*|zappe\w*|oublie\w*|saute\w*|annule\w*|pas (?:pu|eu le temps|reussi))\b/;
 const Q_SESSION = /\b(?:seances?|entrainements?|sport|salle)\b/;
 const Q_REST = /\b(?:repos|recup\w*|pause|souffler)\b|\bcombien de temps entre\b|\bentre (?:les|deux|chaque) series\b/;
@@ -1003,75 +1320,6 @@ const Q_REPLACE = /\b(?:rempla\w*|substitu\w*|altern\w*|equivalent\w*|au lieu|a 
 /** « Peur de me faire mal / de me blesser » : une crainte, pas une douleur (retirée avant de chercher une gêne). */
 const Q_FEAR_HURT = /\bpeur (?:de |d')?(?:me |te |se )?(?:faire (?:du )?mal|blesser|bless\w*)\b/;
 
-/* ═══════════ Ce que dit un message sur la santé : UNE lecture, pour l'assistant et pour le fil (NE-08) ═══════════ */
-
-/** Peur de se faire mal, de mal faire, de se blesser : une crainte, pas une douleur (retirée avant de chercher une gêne). */
-const Q_FEAR_HARM = /\b(?:peur|crainte|angoisse|stresse?) (?:de |d'|d )?(?:ne pas |pas )?(?:me |te |se |m'|t'|s'|m |t |s )?(?:faire (?:du )?mal|mal faire|avoir mal|blesser|bless\w*|faire une erreur)\b|\b(?:veux|voudrais|veut) pas (?:me |m'|m |te |t'|t )?(?:faire (?:du )?mal|blesser)\b/g;
-/** « du mal à suivre » (difficulté), « pas mal », « mal dormi », « mal compris », « je craque » : pas une douleur. */
-const Q_NOT_PAIN = /\b(?:du mal a|pas mal|mal faire|mal fait|mal dormi|mal compris|mal explique|je craque)\b/g;
-/** Autres gênes, sans signe d'alerte : ça saigne, ça enfle, un gros bleu, ça craque, ça bloque, ça coince. */
-const Q_GENE_MORE = /\b(?:saign\w*|enfl\w*|bleu enorme|hematome|craqu\w*|bloque[es]?|coince[es]?)\b/;
-/** Souffle (« essoufflée », « souffle court ») : un mot d'alerte, comme le malaise. */
-const Q_BREATH = /\b(?:e?ss?ou?ff?l\w*|souffle (?:court|coupe))\b/;
-/** Peur, stress, crainte de décevoir (« j'ai peur de mal faire », « je ne veux pas te décevoir »). */
-const Q_FEAR = /\b(?:peur|crainte|angoiss\w*|stress\w*|inquie\w*|anxi\w*|panique\w*|decevoir|decu[es]?|deception|honte|trouille|flipp?\w*|je craque|pas a la hauteur|pas capable)\b/;
-
-/** Le premier mot de `re` dans `s`, s'il n'est pas nié juste avant. @param {string} s @param {RegExp} re */
-function saidIn(s, re) {
-  const g = new RegExp(re.source, "g");
-  for (const m of s.matchAll(g)) if (!negated(s, m.index || 0)) return true;
-  return false;
-}
-
-/**
- * Gêne ou douleur dite (et pas niée), après avoir retiré les peurs de se faire mal et ce qui n'est pas une douleur ;
- * avec la zone, si elle est nommée. La même lecture pour la réponse de l'assistant et pour le fil.
- * @param {string} n texte normalisé (`normMap`) @returns {{ zone: string|null }|null}
- */
-function painIn(n) {
-  const np = n.replace(Q_FEAR_HARM, " ").replace(Q_NOT_PAIN, " ");
-  const zoneHit = ZONE_WORDS.find(([, re]) => new RegExp(`\\b(?:${re})\\b`).test(np));
-  const painHit = np.match(Q_PAIN);
-  if ((painHit && !negated(np, painHit.index || 0)) || (zoneHit && /\b(?:mal|tire|tiraille|craque|coince|lance)\b/.test(np))) {
-    return { zone: zoneHit ? zoneHit[0] : null };
-  }
-  return null;
-}
-
-/**
- * @typedef {{ kind: 'danger', danger: DangerKind }|{ kind: 'alerte', malaise: boolean }|{ kind: 'gene', zone: string|null }
- *   |{ kind: 'peur' }} HealthRead
- */
-
-/**
- * Ce qu'un message dit de la santé : UNE lecture, pour l'assistant (`localAnswer`), pour le fil (repère sous le message
- * envoyé) et pour la dictée (en tête de l'aperçu, VE-14), pour que les trois disent la même chose (NE-08) :
- * - `danger` : signe grave (src/ai/safety.js) → écran d'arrêt et alerte ;
- * - `alerte` : mot d'alerte sans signe grave net : malaise à l'effort (tête qui tourne, nausée, « je me sens pas
- *   bien »… : `malaise`), souffle (« essoufflée »), ou « urgences » sans autre symptôme → arrêter l'effort, et le 15 ;
- * - `gene` : gêne ou douleur d'une zone, ça gonfle, ça saigne, « c'est grave ? »… sans mot d'alerte → la noter (forme
- *   du jour, « J'ai mal ») et ce qui doit alerter ; jamais le 15 ;
- * - `peur` : peur de se faire mal, stress, crainte de décevoir, sans symptôme → rassurer ;
- * - null : rien de tout ça.
- * @param {unknown} text @returns {HealthRead|null}
- */
-export function healthRead(text) {
-  const q = typeof text === "string" ? text.slice(0, 1500) : "";
-  if (!q.trim()) return null;
-  const d = detectDanger(q);
-  if (d) return { kind: "danger", danger: d.kind };
-  const n = normMap(q).n.replace(/\s+/g, " ");
-  if (malaiseIn(n)) return { kind: "alerte", malaise: true };
-  const calm = n.replace(/\b(?:pas|rien de) (?:si |trop |tres )?grave\b/g, " ");
-  const free = calm.replace(Q_FEAR_HARM, " ");
-  if (saidIn(free, Q_BREATH)) return { kind: "alerte", malaise: false };
-  const pain = painIn(calm);
-  if (pain) return { kind: "gene", zone: pain.zone };
-  if (saidIn(free.replace(Q_NOT_PAIN, " "), Q_GENE_MORE) || /\bgrave\b/.test(free)) return { kind: "gene", zone: null };
-  if (saidIn(free, /\burgences?\b/)) return { kind: "alerte", malaise: false };
-  if (free !== calm || Q_FEAR.test(calm)) return { kind: "peur" };
-  return null;
-}
 const Q_LOAD = /\b(?:quel|quelle|quels|quelles|avec quel|avec quelle) (?:poids|charges?|kilos?|kg|halteres?)\b|\bcombien de (?:kilos?|kg)\b|\b(?:poids|charge) (?:de depart|de debut|pour (?:commencer|debuter)|a (?:prendre|mettre))\b|\bje (?:commence|prends|mets|demarre) (?:a|avec) combien\b|\bpremier poids\b|\bc'?est (?:trop )?(?:lourd|leger)\b|\b(?:la charge|le poids|l'haltere) est trop (?:lourd|lourde|leger|legere)\b/;
 /** Poids du corps, pas charge d'un exercice. */
 const Q_BODYWEIGHT = /\b(?:ideal|atteindre|perdre|perdu|maigrir|peser|pese|balance|corporel|imc|taille|grossi\w*)\b/;
@@ -1186,7 +1434,7 @@ function exerciseAt(words, items, lib) {
 
 /**
  * Exercice nommé dans la question : après le verbe (« remplacer le squat »), après « au lieu de », sinon n'importe où
- * (le plan du jour d'abord). `instead` : l'exercice proposé à la place (« … par du vélo », « du vélo au lieu de … »).
+ * (le plan du jour d'abord, puis le reste de son programme). `instead` : l'exercice proposé à la place (« … par du vélo », « du vélo au lieu de … »).
  * @param {string} n texte normalisé @param {AnswerPlanItem[]} items
  */
 function exercisesIn(n, items) {
@@ -1214,6 +1462,48 @@ function exercisesIn(n, items) {
   return { target, instead };
 }
 
+/** Une question sur un geste : « c'est quoi un hip thrust ? », « comment on fait des pompes ? », « le gainage, à quoi ça sert ? ». */
+const Q_HOW = /\b(?:quoi|koi|kwa|qu'? ?est|comment|coment|montre\w*|explique\w*|veut dire|signifie|consiste|ser(?:t|vent)|(?:sais|comprends?|connais) pas)\b/;
+/** Les mots d'une telle question : retirés, il ne reste que le nom de l'exercice. */
+const ASKING = new Set(("c' c cest ce ca est quoi koi kwa qu' que qu veut dire signifie consiste comment coment on je j' tu t' il elle ils elles faut fait fais font faire bien bon bonne vrai vraie correctement "
+  + "montre montrer moi m' me explique expliquer stp svp merci bonjour bonsoir salut hello coucou dis alors deja exactement un une le la l' les des du de d' mon ma mes ne n' se s' y en a au aux sert servent "
+  + "doit dois peux peut pourrais pourrait exercice exercices mouvement mouvements geste gestes").split(" "));
+/** Des mots qui sont aussi dans un nom d'exercice (« fente sur place », « pas écartés ») : retirés seulement si le nom ne se trouve pas avec. */
+const ASKING_TOO = new Set("pas sais comprends comprend connais place placer realise realiser execute executer utilise utiliser tient tenir maison chez salle seance programme aujourd' aujourd'hui hui demain dans cet cette ces truc mot appelle debutant debutante si".split(" "));
+/** Un muscle : « c'est quoi les abdos ? » n'attend pas un exercice ; « comment faire des abdos ? », si. */
+const MUSCLE_ONLY = /^(?:abdos?|abdominaux|mollets?|epaules?|biceps|triceps|pecs?|pectoraux|dorsaux|dos|fessiers?|fesses|ischios?|quadriceps|quadris?|lombaires?|trapezes?|adducteurs?|abducteurs?|cuisses?|bras|jambes?)$/;
+/**
+ * L'exercice dont parle une question sur un geste, si elle ne parle que de lui : celui de son programme d'abord (« le squat » : son squat
+ * goblet), sinon la bibliothèque. « Comment progresser au squat ? » n'en est pas une, « le squat et la fente ? » non plus.
+ * @param {string} n texte normalisé @param {AnswerPlanItem[]} items @returns {import("../domain/exercises.js").Exercise|null}
+ */
+function askedExercise(n, items) {
+  if (!Q_HOW.test(n) || / (?:et|ou) /.test(n.replace(/^et /, ""))) return null;
+  const all = qWords(n.replace(/-(?=(?:moi|nous|ce|on|tu|je|il|elle)\b)/g, " ").replace(/^et /, "")), one = (/** @type {string} */ w) => w.replace(/s$/, "");
+  for (const more of [false, true]) {
+    const left = all.filter(w => !ASKING.has(w) && !(more && ASKING_TOO.has(w))), name = left.join(" ");
+    if (!left.length || left.length > 7 || isFood(name) || (MUSCLE_ONLY.test(name) && !/\bcomm?ent\b/.test(n))) continue;
+    const mine = items.find(it => { const names = qWords(normMap(String(it.name || "")).n).map(one); return left.every(w => names.includes(one(w))); });
+    const ex = (mine && (getExercise(mine.exerciseId) || exerciseByName(String(mine.name)))) || exerciseByName(name);
+    if (ex) return ex;
+  }
+  return null;
+}
+
+/**
+ * Une séance ratée : ce que prévoient les règles de l'élève (assistant, dictée). `coach` : « Avec les règles de Léa… » ; "" : seul.
+ * @param {{ schedule?: string, missed?: string }} c @param {string} coach @returns {string}
+ */
+export function missedText(c, coach) {
+  const rules = coach ? `Avec les règles ${deNom(coach)}, ` : "";
+  const never = "Ne fais pas deux séances le même jour pour rattraper.";
+  if (c.schedule === "souple") return `Pas de souci. Ton programme n'a pas de jours fixes : fais ta séance à la prochaine occasion, les séances se suivent dans l'ordre. ${never}`;
+  if (c.missed === "decaler") return `Pas de souci. ${cap(`${rules}ta séance passe au prochain jour d'entraînement et la suite du programme se décale.`)} Tu n'as rien à faire. ${never}`;
+  if (c.missed === "sauter") return `Pas de souci. ${cap(`${rules}on la laisse de côté : tu reprends avec la séance suivante, au jour prévu.`)} Pas besoin de la rattraper.`;
+  if (c.missed === "rattraper_weekend") return `Pas de souci. ${cap(`${rules}tu peux la rattraper le week-end, sur un jour de repos, si tu en as envie : c'est facultatif.`)} Sinon, reprends avec la séance suivante.`;
+  return `Pas de souci. L'app recale ton programme toute seule${coach ? `, selon les règles ${deNom(coach)}` : ""} : regarde « Aujourd'hui » pour savoir quoi faire. ${never}`;
+}
+
 /**
  * Réponse sans IA à une question de l'élève, calculée sur le téléphone. Répond vraiment aux questions pratiques
  * fréquentes avec ce que `ctx` contient : remplacer un exercice (alternatives prévues par le coach, sinon exercices
@@ -1231,17 +1521,23 @@ export function localAnswer(text, ctx = {}) {
   const q = typeof text === "string" ? text.slice(0, 1500) : "";
   const c = isObj(ctx) ? ctx : {};
   // La même lecture que le fil (`healthRead`) : signe grave, malaise, gêne, peur.
-  const read = healthRead(q);
+  const read = healthRead(q, !!c.born);
   const coach = clean(c.coachFirstName, 40);
   if (read && read.kind === "danger") return { reply: "", toCoach: !!coach, label, danger: true, kind: read.danger };
   const n = normMap(q).n.replace(/\s+/g, " ");
-  // Malaise à l'effort : consigne fixe d'arrêt, avant toute autre réponse.
-  if (read && read.kind === "alerte" && read.malaise) {
-    return { reply: coach ? `${MALAISE_DO} Quand ça va mieux, préviens ${coach}.` : MALAISE_DO, toCoach: !!coach, label, known: true, alert: "malaise" };
+  // Mot d'alerte (tête qui tourne, souffle, cœur), crainte d'un signe, ou signe chez quelqu'un d'autre : la conduite fixe,
+  // avant toute autre réponse et sans IA.
+  const care = read && read.kind !== "gene" && read.kind !== "peur" ? careSaid(read) : null;
+  if (read && care) {
+    const tell = !coach ? "" : read.kind === "alerte" ? (care.tell && !read.past ? ` Quand ça va mieux, préviens ${coach}.` : ` Dis-le aussi à ${coach}.`)
+      : read.kind === "si" ? ` Si ça t'inquiète, parles-en à ${coach}.` : read.kind === "larmes" ? ` Tu peux aussi le dire à ${coach}, si tu en as envie.` : "";
+    return { reply: `${care.text}${tell}`, toCoach: !!coach, label, known: true, care: true, ...(care.tell ? { alert: /** @type {const} */ ("malaise") } : {}),
+      ...(read.kind === "proche" ? { other: read.danger } : {}) };
   }
   try {
-    const known = saysPregnant(q) ? pregnantAnswer(coach) : topicAnswer(n, c, coach);
-    if (known) return { reply: known.reply, toCoach: known.toCoach, label, known: true, ...(known.pain ? { pain: known.pain } : {}) };
+    const born = pregnancyRead(q, { sex: c.sex, today: c.today });
+    const known = born || asksPregnancy(q) ? pregnantAnswer(coach, born, c.born === "vu", painIn(n)) : topicAnswer(n, c, coach);
+    if (known) return { reply: known.reply, toCoach: known.toCoach, label, known: true, ...(known.pain ? { pain: known.pain } : {}), ...(known.care ? { care: true } : {}), ...(known.health ? { health: true } : {}), ...(known.how ? { how: known.how } : {}) };
   } catch { /* réponse générale ci-dessous */ }
   if (!coach) return { reply: "Je n'ai pas de réponse toute prête à cette question sans l'IA. Réessaie un peu plus tard.", toCoach: false, label, generic: true };
   if (c.coachUnreached === true) return { reply: `Je n'ai pas de réponse toute prête à cette question sans l'IA. Pose-la directement à ${coach} (SMS ou appel)${NB}: rien ne part de ce téléphone (démo).`, toCoach: false, label, generic: true };
@@ -1250,18 +1546,24 @@ export function localAnswer(text, ctx = {}) {
 
 /**
  * Grossesse ou accouchement récent (VE-07) : un conseil fixe et prudent, à qui en parler, et où le dire pour que l'app en
- * tienne compte. Rien sur ce qu'il faudrait manger ou faire. @param {string} coach prénom du coach ('' en solo)
- * @returns {{ reply:string, toCoach:boolean, pain?:{ zone:string|null } }}
+ * tienne compte. Rien sur ce qu'il faudrait manger ou faire, et jamais l'IA (`care`) : elle n'en sait pas plus qu'une sage-femme.
+ * `born` : l'élève l'a dit de sa propre grossesse, ou de son accouchement ; null, une question générale : rien n'est retenu.
+ * `seen` : un professionnel de santé l'a déjà vue (« J'en ai parlé »), ses séances ne sont plus seulement douces.
+ * @param {string} coach prénom du coach ('' en solo) @param {'grossesse'|'naissance'|null} born @param {boolean} [seen] @returns {Topic}
  */
-const pregnantAnswer = coach => ({
-  reply: `Enceinte, ou après un accouchement, demande d'abord à ta sage-femme ou à ton médecin ce que tu peux faire. Note-le aussi dans Moi › Santé : l'app en tient compte, et ne te propose pas de manger moins.${coach ? ` Dis-le à ${coach} si tu veux, pour adapter tes séances.` : ""}`,
-  toCoach: !!coach,
-});
+const pregnantAnswer = (coach, born, seen = false, pain = null) => {
+  const who = born === "grossesse" ? "Enceinte, demande" : born === "naissance" ? "Après un accouchement, demande" : "Pendant une grossesse, ou après un accouchement, demande";
+  const what = !born ? `Si c'est ton cas, note-le dans Moi${NB}› Santé${NB}: l'app en tient compte.`
+    : seen ? `L'app en tient déjà compte${NB}: tes séances sont adaptées, et elle ne te propose pas de manger moins.`
+    : `D'ici là, tes séances restent douces, et l'app ne te propose pas de manger moins. Mets aussi à jour Moi${NB}› Santé.`;
+  return { reply: `${who} d'abord à ta sage-femme ou à ton médecin ce que tu peux faire${pain ? ", et parle-lui de cette douleur" : ""}. ${pain ? "Note-la aussi ici, pour ménager la zone. " : ""}${what}${coach ? ` Dis-le à ${coach} si tu veux, pour adapter tes séances.` : ""}`,
+    toCoach: !!coach, care: true, health: true, ...(pain ? { pain } : {}) };
+};
 
 /**
  * Réponse à une question pratique reconnue, ou null.
  * @param {string} n texte normalisé @param {Record<string, any>} c ctx @param {string} coach prénom du coach ('' en solo)
- * @returns {{ reply:string, toCoach:boolean, pain?:{ zone:string|null } }|null}
+ * @returns {Topic|null}
  */
 function topicAnswer(n, c, coach) {
   const plan = isObj(c.plan) ? c.plan : null;
@@ -1303,21 +1605,14 @@ function topicAnswer(n, c, coach) {
   if (Q_LOAD.test(n) && !Q_BODYWEIGHT.test(n)) {
     const later = coach && c.coachUnreached !== true ? ` Note le poids utilisé : ${coach} ajustera la suite.` : " Note le poids utilisé : la suite s'ajustera.";
     return {
-      reply: `Si ta séance indique déjà un poids pour cet exercice, prends celui-là. Sinon, pour une première fois : commence sans poids ou très léger, 2 à 4 kg (une bouteille d'eau d'1,5 L pèse environ 1,5 kg). Si c'était facile, prends un peu plus à la série suivante ; si c'était trop dur, garde ou baisse le poids. Pas d'haltère ? Une bouteille ou un sac à dos chargé fait l'affaire, ou fais le mouvement sans poids.${later}`,
+      reply: `Si ta séance indique déjà un poids pour cet exercice, prends celui-là. Sinon, pour une première fois : commence sans poids ou très léger, 2 à 4 kg (une bouteille d'eau d'1,5 L pèse environ 1,5 kg). Si c'était facile, prends un peu plus à la série suivante ; si c'était trop dur, baisse le poids. Pas d'haltère ? Une bouteille ou un sac à dos chargé fait l'affaire, ou fais le mouvement sans poids.${later}`,
       toCoach: false,
     };
   }
 
   // 2) Séance ratée : ce que la règle du coach prévoit.
   if (/\brattrap\w*/.test(n) || (Q_MISS.test(n) && Q_SESSION.test(n))) {
-    const rules = coach ? `Avec les règles ${deNom(coach)}, ` : "";
-    const never = "Ne fais pas deux séances le même jour pour rattraper.";
-    let reply;
-    if (c.schedule === "souple") reply = `Pas de souci. Ton programme n'a pas de jours fixes : fais ta séance à la prochaine occasion, les séances se suivent dans l'ordre. ${never}`;
-    else if (c.missed === "decaler") reply = `Pas de souci. ${cap(`${rules}ta séance passe au prochain jour d'entraînement et la suite du programme se décale.`)} Tu n'as rien à faire. ${never}`;
-    else if (c.missed === "sauter") reply = `Pas de souci. ${cap(`${rules}on la laisse de côté : tu reprends avec la séance suivante, au jour prévu.`)} Pas besoin de la rattraper.`;
-    else if (c.missed === "rattraper_weekend") reply = `Pas de souci. ${cap(`${rules}tu peux la rattraper le week-end, sur un jour de repos, si tu en as envie : c'est facultatif.`)} Sinon, reprends avec la séance suivante.`;
-    else reply = `Pas de souci. L'app recale ton programme toute seule${coach ? `, selon les règles ${deNom(coach)}` : ""} : regarde « Aujourd'hui » pour savoir quoi faire. ${never}`;
+    let reply = missedText(c, coach);
     const today = typeof c.planToday === "string" ? c.planToday : "";
     let head = today.includes(" : ") && !/deja faite/.test(normMap(today).n) ? today.slice(0, today.indexOf(" : ")) : "";
     // « Séance A (version découverte de 20 min : …) : … » : la parenthèse coupée est refermée (EN-15).
@@ -1356,6 +1651,12 @@ function topicAnswer(n, c, coach) {
   const terms = LEXICON.filter(([re, , always]) => re.test(n) && (always || defining));
   if (terms.length) return { reply: terms.slice(0, 2).map(([, d]) => d).join(" "), toCoach: false };
 
+  // 3 bis-2) « C'est quoi un hip thrust ? », « comment on fait des pompes ? » : la fiche de l'app, ouverte d'un toucher (`how`).
+  const shown = askedExercise(n, Array.isArray(c.program) ? [...items, ...c.program.filter(isObj).slice(0, 120)] : items);
+  if (shown) {
+    return { reply: `${shown.name}. ${plainOf(shown.id) || shown.cue}\nLe geste en dessin, l'erreur à éviter et à quoi ça sert : touche « Comment faire ? ».`, toCoach: false, how: shown.id };
+  }
+
   // 3 ter) Culpabilité après un repas (EQ-33) : rien n'est gâché, pas de compensation.
   if ((Q_GUILT.test(n) && Q_FOOD.test(n)) || (/\bgrave\b/.test(n) && Q_TREAT.test(n)) || /\bj'?ai craque\b/.test(n)) {
     return { reply: "Un repas ne défait pas des semaines d'efforts : ce qui compte, c'est ce que tu fais la plupart du temps. Note-le simplement, sans te juger, et reprends normalement au repas suivant. Pas besoin de compenser en mangeant moins ou en faisant plus de sport.", toCoach: false };
@@ -1374,60 +1675,69 @@ function topicAnswer(n, c, coach) {
   const skipWord = /\b(?:saute\w*|zappe\w*|retire\w*|enleve\w*|supprime\w*|pas faire)\b/.test(n) && !Q_SESSION.test(n);
   const changeWord = /\bchang\w*/.test(n);
   if (!replaceWords && !skipWord && !changeWord) return null;
-  const { target, instead } = exercisesIn(n, items);
+  const { target, instead } = exercisesIn(n, Array.isArray(c.program) ? [...items, ...c.program.filter(isObj).slice(0, 120)] : items);
   const skip = skipWord && !!target;
   if (replaceWords || skip || (changeWord && target)) {
+    // Une raison de santé écarte des exercices : la réponse du téléphone, jamais celle de l'IA, qui n'en sait rien (ELV-06).
+    const ban = Array.isArray(c.ban) ? c.ban : [], avoid = Array.isArray(c.avoid) ? c.avoid : [], care = ban.length + avoid.length > 0;
     const how = `Pendant la séance, touche « Remplacer » sur l'exercice, choisis la raison (machine prise, pas le matériel, gêne), puis l'exercice. Si c'est une gêne, les exercices qui sollicitent la même zone sont écartés.`;
     if (!target || !target.ex) {
-      return { reply: `${yes}${how} Les exercices ${coach ? `prévus par ${coach}` : "prévus dans ton programme"} sont proposés en premier.`, toCoach: false };
+      return { reply: `${yes}${how} Les exercices ${coach ? `prévus par ${coach}` : "prévus dans ton programme"} sont proposés en premier.`, toCoach: false, care };
     }
     const ex = target.ex;
     const fits = (/** @type {string} */ id) => !equipment || isFeasible(id, equipment);
     // Une zone à épargner aujourd'hui : ni un exercice qui la sollicite, ni un plus dur (la même règle que la séance, VE-03).
-    const avoid = Array.isArray(c.avoid) ? c.avoid : [];
     const loads = (/** @type {string} */ id) => avoid.find(z => /** @type {any} */ (getExercise(id)).zones.includes(z));
-    const safe = (/** @type {string} */ id) => !avoid.length || (!loads(id) && noHarder(id, ex.id));
+    const safe = (/** @type {string} */ id) => !ban.includes(id) && (!avoid.length || (!loads(id) && noHarder(id, ex.id)));
     const coachIds = (target.item && Array.isArray(target.item.alternatives) ? target.item.alternatives : []).filter(id => typeof id === "string" && getExercise(id) && id !== ex.id && safe(id));
     const libIds = ex.alternatives.filter(id => !coachIds.includes(id) && safe(id));
-    const firstFits = (/** @type {string[]} */ ids) => [...ids.filter(fits), ...ids.filter(id => !fits(id))];
-    const names = (/** @type {string[]} */ ids) => ids.slice(0, 3).map(id => low(/** @type {any} */ (getExercise(id)).name));
+    // Genou à épargner : un appui sur les genoux seulement si rien d'autre ne convient, et dit (la règle de la séance, NE-13).
+    const knees = (/** @type {string} */ id) => avoid.includes("genou") && onKnees(id);
+    // Ce qui se fait avec son matériel, s'il y en a ; jamais « développé machine » à qui s'entraîne chez soi à côté d'une idée faisable.
+    const best = (/** @type {string[]} */ ids) => [fits, (/** @type {string} */ id) => !knees(id)].reduce((l, ok) => (l.some(ok) ? l.filter(ok) : l), ids);
+    const names = (/** @type {string[]} */ ids) => ids.slice(0, 3).map(id => `${low(/** @type {any} */ (getExercise(id)).name)}${knees(id) ? " (les genoux posés sur un coussin)" : ""}`);
     const quoted = `« ${clean(target.name, 60) || ex.name} »`;
     /** @type {string[]} */
     const parts = [];
     let toCoach = false;
     if (skip && !instead) {
-      const near = coachIds.length ? firstFits(coachIds) : firstFits(libIds).filter(fits);
+      const near = coachIds.length ? best(coachIds) : best(libIds).filter(fits);
       parts.push(`${yes}Pendant la séance, touche « Remplacer » sur l'exercice, puis « Retirer cet exercice aujourd'hui ».${near.length ? ` Tu peux aussi le remplacer : ${joinOu(names(near))}.` : ""}`);
-      return { reply: parts.join(" "), toCoach: false };
+      return { reply: parts.join(" "), toCoach: false, care };
     }
     if (instead && instead.ex) {
       const y = instead.ex;
       const yq = `« ${clean(instead.name, 60) || y.name} »`;
       const offered = alternativesFor(ex.id, avoid, 8).map(e => e.id).filter(safe);
       const hurt = loads(y.id);
-      if (hurt) {
-        const near = coachIds.length ? firstFits(coachIds) : firstFits(libIds).filter(fits);
-        parts.push(`${yq} sollicite ${ZONE_TON[hurt] || "la zone que tu ménages"}, à ménager en ce moment : mieux vaut un autre exercice.${near.length ? ` Par exemple : ${joinOu(names(near))}.` : ""}`);
+      if (hurt || ban.includes(y.id)) {
+        const near = coachIds.length ? best(coachIds) : best(libIds).filter(fits);
+        parts.push(`${yq} ${hurt ? `sollicite ${ZONE_TON[hurt] || "la zone que tu ménages"}, à ménager en ce moment` : "ne va pas avec tes séances en ce moment"} : mieux vaut un autre exercice.${near.length ? ` Par exemple : ${joinOu(names(near))}.` : ""}`);
       } else if (coachIds.includes(y.id)) parts.push(`Oui : ${coach ? `${coach} a prévu` : "ton programme prévoit"} ${yq} à la place de ${quoted}.`);
       else if (ex.alternatives.includes(y.id) || offered.includes(y.id)) parts.push(`Oui : ${yq} fait partie des remplacements proposés pour ${quoted}.`);
       else {
-        const near = coachIds.length ? coachIds : firstFits(libIds);
+        const near = best(coachIds.length ? coachIds : libIds);
         parts.push(`${yq} n'est pas dans les remplacements proposés pour ${quoted}.${near.length ? ` Les plus proches : ${joinOu(names(near))}.` : ""}`);
         if (coach) { parts.push(`Si tu veux vraiment changer, demande à ${coach}.`); toCoach = true; }
       }
-    } else if (coachIds.length) {
-      parts.push(`${yes}À la place de ${quoted}, ${byCoach.replace(/^Ton/, "ton")} : ${joinOu(names(firstFits(coachIds)))}.`);
+      if (/^Oui/.test(parts[0] || "") && knees(y.id)) parts.push("Pose tes genoux sur un coussin ou un tapis plié ; si ça appuie ou fait mal, choisis-en un autre.");
+    } else if (coachIds.some(id => fits(id) && !knees(id))) {
+      parts.push(`${yes}À la place de ${quoted}, ${byCoach.replace(/^Ton/, "ton")} : ${joinOu(names(best(coachIds)))}.`);
     } else {
-      let near = firstFits(libIds);
-      if (equipment && !near.some(fits)) {
+      const all = [...coachIds, ...libIds];
+      let near = libIds.filter(id => fits(id) && !knees(id));
+      // Avec une raison de santé, on cherche plus loin que les plus proches ; à genoux seulement s'il n'y a rien d'autre.
+      if (!near.length && care) near = alternativesFor(ex.id, avoid, 400, { sameGear: true }).map(e => e.id).filter(id => safe(id) && fits(id) && !knees(id) && noHarder(id, ex.id));
+      if (!near.length) near = all.filter(fits);
+      if (!near.length && equipment) {
         const alt = feasibleAlternative(ex.id, equipment, avoid);
         near = alt && safe(alt.id) ? [alt.id] : [];
       }
       if (near.length) parts.push(`${yes}Exercices proches de ${quoted} : ${joinOu(names(near))}.`);
-      else parts.push(`Aucun exercice proche de ${quoted} ne se fait avec ton matériel : tu peux le retirer pour aujourd'hui.`);
+      else parts.push(`Aucun exercice proche de ${quoted} ${ban.length ? "ne va avec tes séances en ce moment" : "ne se fait avec ton matériel"} : tu peux le retirer pour aujourd'hui.`);
     }
     parts.push(how);
-    return { reply: parts.join(" "), toCoach };
+    return { reply: parts.join(" "), toCoach, care };
   }
   return null;
 }

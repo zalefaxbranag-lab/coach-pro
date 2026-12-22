@@ -3,12 +3,13 @@
    « Trop difficile »), arrêter là (pourquoi), quitter sans rien noter, « J'ai mal » (zone, intensité, note), « Comment
    faire ? » (dessin et consignes), les mots du sport, corriger une série. */
 import { html, useEffect, useState } from "../../lib/html.js";
+import { cap } from "../../lib/format.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import * as E from "../../engine/index.js";
 import { getExercise, isPerHand, EQUIPMENT } from "../../domain/exercises.js";
 import { ZONES, zoneLabel } from "../../domain/zones.js";
-import { detectDanger } from "../../ai/safety.js";
+import { healthRead, noteRead, isAlarm, stopFor } from "../../ai/health-read.js";
 import { Button, Chip, LinkButton, Notice, TextArea } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
@@ -22,6 +23,7 @@ import { NumField, FeelPicker, PainScale } from "./session-ui.js";
 import { coachReceives, notReceivedLine, painReachText } from "./coach-reach.js";
 import { ReachButtons } from "./reach-sheet.js";
 import { undoPress, MISTAKE_NOTE } from "./emergency-mistake.js";
+import { HealthSaid } from "./health-said.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../engine/session.js").PlanItem} PlanItem */
@@ -54,7 +56,7 @@ export function PlanList({ steps, cur, closed, onGo, level }) {
       const num = warm(s) ? 0 : ++n;
       return html`<div role="listitem" key=${s.key}><button type="button" class=${cx("sa-plan-row", i === cur && "cur", st, passed && "passee")} onClick=${() => onGo(i)} aria-current=${i === cur ? "step" : undefined}>
         <span class="sa-plan-ico" aria-hidden="true">${st === "fait" ? html`<${Icon} name=${passed ? "minus" : "check"} stroke=${3} />` : num ? num : html`<${Icon} name="flame" />`}</span>
-        <span class="grow stack" style="--gap:1px"><span class="clamp1 strong">${stepTitle(s, level)}</span><span class="xs muted tnum">${sub}</span></span>
+        <span class="grow stack" style="--gap:1px"><span class="strong wrap-any">${stepTitle(s, level)}</span><span class="xs muted tnum">${sub}</span></span>
         <span class="sa-plan-st xs">${passed ? (i === cur ? "Ici" : "") : st === "fait" ? "Fait" : st === "en_cours" ? "En cours" : i === cur ? "Ici" : ""}</span>
       </button></div>`;
     })}
@@ -115,7 +117,7 @@ export function ReplaceSheet({ onClose, onPain, item, me, w, plan, logId }) {
   /** @param {import("../../domain/exercises.js").Exercise} e @param {boolean} byCoach */
   const row = (e, byCoach) => html`<button type="button" class="row" key=${e.id} onClick=${() => choose(e)}>
     <span class=${cx("tile", byCoach ? "" : "neutral")} aria-hidden="true"><${Icon} name=${byCoach ? "badge-check" : "dumbbell"} /></span>
-    <span class="grow stack" style="--gap:2px"><span class="title clamp1">${e.name}</span><span class="subline clamp1">${gear(e)}</span></span>
+    <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${e.name}</span><span class="subline wrap-any">${gear(e)}</span></span>
     <${Icon} name="chevron-right" class="chev" />
   </button>`;
   const asking = why === "materiel" && (kit === null || askKit);
@@ -217,7 +219,8 @@ export function keptWords(sets, warm) {
 /**
  * « Arrêter là » avec des séries notées (EQ-13) : pourquoi, en un geste (facultatif), et un mot pour le coach. La
  * raison et le mot partent dans son suivi ; « J'avais mal » ouvre « J'ai mal » (le même chemin que pendant la
- * séance). Un mot qui décrit un signe grave suit le chemin de l'alerte (écran d'arrêt). Téléphone d'un élève invité
+ * séance). Un mot qui décrit un signe grave suit le chemin de l'alerte (écran d'arrêt) ; un mot d'alerte (« la tête qui
+ * tourne ») a sa conduite sous le champ, tout de suite (health-said.js, ELV-03). Téléphone d'un élève invité
  * (rien ne part chez le coach, EQ-15) : la raison et le mot sont gardés ici, et l'écran le dit une fois.
  * @param {{ onClose: () => void, onPain: () => void, onStopped: (token: World, why: string|null, told: boolean) => void,
  *   me: Client, w: World, logId: string, setsDone: number, warm?: string|null, mode: 'demo'|'solo' }} p
@@ -231,12 +234,12 @@ export function StopSheet({ onClose, onPain, onStopped, me, w, logId, setsDone, 
   const [why, setWhy] = useState(/** @type {string|null} */ (null));
   const [note, setNote] = useState("");
   const typed = coach ? note.trim() : "";
-  const danger = typed ? detectDanger(typed) : null;
+  const mother = E.isMother(me), read = healthRead(typed, mother), danger = read && read.kind === "danger" ? read : null;
   const go = () => {
     const at = Date.now();
     if (danger) {
-      stop(danger.kind);
-      store.update("Alerte signalée", x => alertWorld(x, { clientId: me.id, kind: danger.kind, note: typed, logId }, at), { undoable: false });
+      stop(stopFor(danger.danger, typed, mother), danger.before ? "repos" : "seance");
+      store.update("Alerte signalée", x => alertWorld(x, { clientId: me.id, kind: danger.danger, note: typed, logId, source: "texte" }, at), { undoable: false });
       onClose();
       return;
     }
@@ -262,6 +265,7 @@ export function StopSheet({ onClose, onPain, onStopped, me, w, logId, setsDone, 
         <${TextArea} value=${note} onInput=${setNote} rows=${2} maxLength=${500} label=${reach ? `Un mot pour ${coach.firstName}` : "Un mot sur ta séance"} placeholder="Ce qui s'est passé…" />
         ${danger && html`<p class="small sa-danger-hint" role="status"><${Icon} name="triangle-alert" size=${16} />
           <span>Ce que tu décris peut être sérieux : « Arrêter et signaler » arrête la séance${reach ? ` et prévient ${coach.firstName}` : ""}.</span></p>`}
+        ${read && !danger && html`<div class="sa-said" role="status"><${HealthSaid} key=${read.kind} me=${me} text=${typed} read=${read} link=${{ logId }} /></div>`}
       </div>`}
       ${coach && !reach && html`<p class="small muted">${notReceivedLine(w, coach.firstName)}</p>`}
     </div>
@@ -304,7 +308,7 @@ export const ALERT_BUTTON = "Urgence\u00a0: malaise, douleur dans la poitrine, s
 /**
  * Signe grave pendant la séance (bouton rouge, ou note qui en décrit un) : l'alerte au coach (K1) et la séance arrêtée,
  * jamais une douleur de zone ni un remplacement d'exercice. Pure : renvoie le monde suivant (le même si rien ne change).
- * @param {World} w @param {{ clientId: string, kind: import("../../ui/screen.js").StopKind, note?: string, logId?: string, id?: string, source?: 'bouton' }} a @param {number} now
+ * @param {World} w @param {{ clientId: string, kind: import("../../engine/alerts.js").AlertKind, note?: string, logId?: string, id?: string, source?: 'texte'|'bouton' }} a @param {number} now
  */
 export function alertWorld(w, a, now) {
   return E.reportAlert(w, { clientId: a.clientId, kind: a.kind, note: a.note || undefined, logId: a.logId, id: a.id, source: a.source }, now);
@@ -317,8 +321,10 @@ export const CHEST = "poitrine";
  * Douleur pendant la séance : zone, intensité, note facultative. Aucune zone n'est cochée d'office : les zones
  * probables (exercice en cours, profil santé) passent en premier. En tête, le bouton rouge « Urgence : malaise, douleur
  * dans la poitrine, souffle anormal » : écran d'arrêt tout de suite, alerte au coach, séance arrêtée (« J'ai appuyé par
- * erreur », en bas de l'écran d'arrêt, la retire après une question : NE-02) ; la puce « Poitrine » et
- * une note qui décrit un signe grave suivent le même chemin. Douleur forte (`E.isSeverePain` : 8/10 ou plus, ou signe
+ * erreur », en bas de l'écran d'arrêt, la retire après une question : NE-02) ; il vaut pour trois signes, l'alerte ne dit donc
+ * que ce qu'on sait (`signe`), et lequel se demande après l'écran d'arrêt (which-sign.js, ELV-10). La puce « Poitrine » et
+ * une note qui décrit un signe grave suivent le même chemin ; un mot d'alerte (« la tête qui tourne ») a sa conduite sous le
+ * champ, même sans zone ni intensité (health-said.js, ELV-03). Douleur forte (`E.isSeverePain` : 8/10 ou plus, ou signe
  * de blessure dans la note) : « Arrêter la séance », sans exercice de remplacement ; l'écran de séance passe seul à
  * « Séance arrêtée ».
  * `onStop` : venu de « Arrêter là › J'avais mal » (EQ-13) ; une fois la douleur notée, le résultat propose d'arrêter la
@@ -328,7 +334,7 @@ export const CHEST = "poitrine";
  * @param {{ onClose: () => void, item: PlanItem|null, me: Client, w: World, plan: TodayPlan, mode: 'demo'|'solo', onStop?: () => void, onEnd?: () => void, withdrawn?: string }} p
  */
 export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, withdrawn }) {
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   const stop = useStopScreen();
   const coach = mode === "demo" ? w.coach : null;
   // Le coach reçoit-il ce qui est noté ici ? Sinon (élève invité, EQ-15), rien ne dit qu'il est prévenu.
@@ -347,24 +353,27 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, wit
   const known = E.painListOf(plan.readiness);
   const same = zone ? known.find(p => p.zone === zone) || null : null;
   const chest = zone === CHEST;
-  const danger = chest ? { kind: /** @type {import("../../ui/screen.js").StopKind} */ ("coeur") } : typed ? detectDanger(typed) : null;
+  const mother = E.isMother(me), read = noteRead(zone, typed, mother), said = read && read.kind === "danger" ? read : null;
+  const danger = chest ? { kind: /** @type {import("../../ai/safety.js").DangerKind} */ ("coeur"), before: false } : said ? { kind: said.danger, before: !!said.before } : null;
   const severe = !danger && !!zone && score !== null && E.isSeverePain(score, typed || (same ? same.note : ""));
   /**
    * Écran d'arrêt d'abord, puis l'alerte (séance arrêtée). La feuille se ferme : l'écran de séance montre ensuite
-   * « Séance arrêtée ». @param {import("../../ui/screen.js").StopKind} kind @param {import("../../ui/screen.js").StopKind} screen @param {string} [text]
-   * @param {boolean} [button] le bouton rouge (« J'ai appuyé par erreur » possible sur l'écran d'urgence)
+   * « Séance arrêtée ». @param {import("../../engine/alerts.js").AlertKind} kind @param {import("../../ui/screen.js").StopKind} screen @param {string} [text]
+   * @param {'texte'|'bouton'} [source] "bouton" : le bouton rouge (« J'ai appuyé par erreur » possible sur l'écran d'urgence) ;
+   *   "texte" : la note l'a dit (« Ce n'était pas un signe chez moi » possible ensuite) @param {boolean} [before] raconté après coup
    */
-  const raise = (kind, screen, text, button = false) => {
+  const raise = (kind, screen, text, source, before = false) => {
+    const button = source === "bouton";
     const at = Date.now();
     const logId = plan.log ? plan.log.id : undefined;
     const id = `alert_${me.id}_${at.toString(36)}`;
     // Bouton rouge : « J'ai appuyé par erreur » en bas de l'écran d'urgence (NE-02).
-    stop(screen, "seance", button ? { onMistake: undoPress({ me, id, logId, coach: coach ? coach.firstName : null, reach, toast }), note: MISTAKE_NOTE } : undefined);
-    store.update("Alerte signalée", x => alertWorld(x, { clientId: me.id, kind, note: text, logId, id, source: button ? "bouton" : undefined }, at), { undoable: false });
+    stop(screen, before ? "repos" : "seance", button ? { onMistake: undoPress({ me, id, logId, coach: coach ? coach.firstName : null, reach, toast }), note: MISTAKE_NOTE } : undefined);
+    store.update("Alerte signalée", x => alertWorld(x, { clientId: me.id, kind, note: text, logId, id, source }, at), { undoable: false });
     onClose();
   };
   const send = () => {
-    if (danger) { raise(danger.kind, danger.kind, chest ? ["Douleur dans la poitrine pendant la séance.", typed].filter(Boolean).join(" ") : typed); return; }
+    if (danger) { raise(danger.kind, stopFor(danger.kind, typed, mother), chest ? ["Douleur dans la poitrine pendant la séance.", typed].filter(Boolean).join(" ") : painAlertNote(zone, score, typed), chest ? undefined : "texte", danger.before); return; }
     if (!zone || score === null) return;
     const at = Date.now();
     const before = plan;
@@ -387,15 +396,24 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, wit
     haptic("ok");
     const prudent = !!after && after.mode === "prudente" && before.mode !== "prudente";
     if (sc === 0) { onClose(); toast("Tant mieux ! C'est noté.", { icon: "activity", undo: () => store.revert(token) }); return; }
-    setResult({ above: sc >= R.painThreshold, changes, prudent, prudentText: prudent ? prudentWords(before, after) : undefined, consult: after ? after.consult : undefined, zone: z, score: sc });
+    setResult({ above: !!after && E.painListOf(after.readiness).some(p => p.zone === z && E.isSignal(p, R.painThreshold)), changes, prudent, prudentText: prudent ? prudentWords(before, after) : undefined, consult: after ? after.consult : undefined, zone: z, score: sc });
+  };
+  /**
+   * Fermer (croix, fond, « Annuler ») avec une douleur déjà posée : l'app demande, elle ne la perd pas sans un mot (ELV-05).
+   */
+  const leave = async () => {
+    if (!danger && !(zone && score)) { onClose(); return; }
+    const ok = await confirm({ title: danger ? "Rien n'est encore signalé" : "Noter cette douleur ?", confirmLabel: danger ? "Arrêter et signaler" : "La noter", cancelLabel: "Ne rien noter",
+      text: danger ? "Ce que tu décris peut être sérieux : « Arrêter et signaler » affiche les numéros d'urgence." : `${cap(E.zoneTon(/** @type {string} */ (zone)))}, ${score}/10 : rien n'est encore noté.` });
+    if (ok) send(); else onClose();
   };
   if (result) return html`<${PainResultSheet} onClose=${onClose} result=${result} coach=${coach} w=${w} note=${note} onStop=${onStop} onEnd=${onEnd} setsDone=${plan.log && Array.isArray(plan.log.sets) ? plan.log.sets.length : 0} session=${plan.name} />`;
   const stopBtn = !!danger || severe;
-  return html`<${Sheet} open=${true} onClose=${onClose} title="J'ai mal"
-    footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} icon=${stopBtn ? "shield-alert" : "check"} kind=${stopBtn ? "danger" : "primary"} class=${stopBtn ? "sa-alert-go" : undefined} disabled=${!stopBtn && (!zone || score === null)} onClick=${send}>${danger ? "Arrêter et signaler" : severe ? "Arrêter la séance" : "Signaler"}<//>`}>
+  return html`<${Sheet} open=${true} onClose=${leave} title="J'ai mal"
+    footer=${html`<${Button} kind="secondary" onClick=${leave}>Annuler<//><${Button} icon=${stopBtn ? "shield-alert" : "check"} kind=${stopBtn ? "danger" : "primary"} class=${stopBtn ? "sa-alert-go" : undefined} disabled=${!stopBtn && (!zone || score === null)} onClick=${send}>${danger ? "Arrêter et signaler" : severe ? "Arrêter la séance" : "Signaler"}<//>`}>
     <div class="stack" style="--gap:16px">
       ${withdrawn && html`<${Notice} tone="info" icon="undo-2">${withdrawn} Si tu as mal quelque part, dis-le ici.<//>`}
-      <button type="button" class="btn danger block sa-alert-btn" onClick=${() => raise("malaise", "autre", undefined, true)}>
+      <button type="button" class="btn danger block sa-alert-btn" onClick=${() => raise("signe", "autre", undefined, "bouton")}>
         <${Icon} name="shield-alert" /><span>${ALERT_BUTTON}</span>
       </button>
       ${known.length > 0 && html`<p class="small sub sa-p">Déjà noté aujourd'hui : ${known.map(p => `${zoneWord(p.zone)}\u00a0${p.score}/10`).join(", ")}. Tu as mal ailleurs ? Choisis l'endroit : ce qui est noté reste noté.</p>`}
@@ -415,6 +433,7 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, wit
         <${TextArea} value=${note} onInput=${setNote} rows=${2} maxLength=${500} label="Note sur la douleur" placeholder="Depuis quand, quel mouvement…" />
         ${danger && html`<p class="small sa-danger-hint" role="status"><${Icon} name="triangle-alert" size=${16} />
           <span>${chest ? "Une douleur dans la poitrine pendant l'effort doit être prise au sérieux" : "Ce que tu décris peut être sérieux"} : « Arrêter et signaler » arrête la séance${reach && coach ? ` et prévient ${coach.firstName}` : ""}.</span></p>`}
+        ${read && !danger && html`<div class="sa-said" role="status"><${HealthSaid} key=${read.kind} me=${me} text=${typed} read=${read} link=${{ logId: plan.log ? plan.log.id : undefined }} /></div>`}
         ${severe && html`<p class="small sa-danger-hint" role="status"><${Icon} name="triangle-alert" size=${16} />
           <span>Une douleur aussi forte est un signal d'arrêt : « Arrêter la séance » l'arrête, sans exercice de remplacement${reach && coach ? `, et prévient ${coach.firstName}` : ""}.</span></p>`}
       </div>
@@ -437,6 +456,8 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, wit
  * arrêter la séance (NE-03). Ce que le coach sait n'est dit que s'il reçoit vraiment ce
  * qui est noté ici ; sinon (élève invité, EQ-15, P2-8), une ligne le dit et le message est déjà écrit : un toucher
  * l'envoie par SMS ou WhatsApp (l'élève choisit le contact).
+ * Une note qui parle d'un signe (« et la tête qui tourne », ELV-03) : sa conduite d'abord ; arrêter devient le geste principal,
+ * et rien n'invite à continuer.
  * @param {{ onClose: () => void, result: PainResult, coach: import("../../lib/types.js").Coach|null|undefined, w: World, note: string, onStop?: () => void,
  *   onEnd?: () => void, setsDone?: number, session?: string }} p
  */
@@ -444,24 +465,26 @@ export function PainResultSheet({ onClose, result, coach, w, note, onStop, onEnd
   const reach = !!coach && coachReceives(w);
   // Là où l'écran dirait que le coach est prévenu (douleur au-dessus du seuil, note, arrêt) : la vérité, une fois.
   const unreached = !!coach && !reach && (result.above || !!note.trim() || !!onStop) ? notReceivedLine(w, coach.firstName) : "";
-  const me = unreached && w.me ? w.clients.find(c => c.id === w.me.clientId) : null;
+  const me = w.me ? w.clients.find(c => c.id === w.me.clientId) : null;
+  const read = noteRead(result.zone, note, E.isMother(me)), alarm = isAlarm(read), halt = onStop || (alarm ? onEnd : undefined);
   const toSend = unreached && coach ? painReachText(coach.firstName, me ? me.firstName : undefined,
     { where: E.zoneAu(result.zone), score: result.score, session, note }) : "";
   // « Ce qui doit t'alerter » (« Arrête… ») : arrêter la séance se fait aussi d'ici.
   const warn = result.above || result.score >= 3;
-  const end = !onStop && warn && onEnd ? onEnd : null;
+  const end = !halt && warn && onEnd ? onEnd : null;
   return html`<${Sheet} open=${true} onClose=${onClose} title="C'est noté"
-    footer=${onStop
-      ? html`<${Button} kind="secondary" class="sa-safe" onClick=${onClose}>Continuer la séance<//><${Button} icon="circle-pause" onClick=${onStop}>Arrêter la séance<//>`
+    footer=${halt
+      ? html`<${Button} kind="secondary" class="sa-safe" onClick=${onClose}>${alarm ? "Ça va mieux, je continue" : "Continuer la séance"}<//><${Button} icon="circle-pause" onClick=${halt}>Arrêter la séance<//>`
       : end
         ? html`<${Button} icon="arrow-right" class="sa-safe" onClick=${onClose}>Continuer la séance<//><${Button} kind="secondary" icon="circle-pause" onClick=${end}>Arrêter la séance<//>`
         : html`<${Button} icon="arrow-right" onClick=${onClose}>Continuer la séance<//>`}>
     <div class="stack" style="--gap:12px">
+      ${me && read && html`<div class="sa-said" role="status"><${HealthSaid} me=${me} text=${note} read=${read} /></div>`}
       <div class="sa-painres">
         <span class=${cx("sa-painres-ico", result.above ? "warn" : "ok")} aria-hidden="true"><${Icon} name=${result.above ? "shield-alert" : "circle-check"} /></span>
         <div class="grow"><div class="strong">${painWord(result.score)} ${E.zoneAu(result.zone)} · ${result.score}/10</div>
           <div class="small sub">${onStop ? "T'arrêter quand ça fait mal, c'est le bon réflexe. Ce que tu as fait compte."
-            : result.above ? "Ta séance s'adapte tout de suite." : "Continue en écoutant tes sensations. Si ça augmente, arrête l'exercice et dis-le ici."}</div></div>
+            : result.above ? "Ta séance s'adapte tout de suite." : alarm ? "Ta douleur est notée avec ta séance." : "Continue en écoutant tes sensations. Si ça augmente, arrête l'exercice et dis-le ici."}</div></div>
       </div>
       ${result.above && (result.changes.length
         ? html`<div><div class="eyebrow sa-sheet-eyebrow">${onStop ? "Si tu continues" : "Ce qui change"}</div><ul class="sa-list">${result.changes.map(c => html`<li key=${c}>${c}</li>`)}</ul></div>`
@@ -479,6 +502,13 @@ export function PainResultSheet({ onClose, result, coach, w, note, onStop, onEnd
     </div>
   <//>`;
 }
+
+/**
+ * Les mots d'une alerte partie d'une douleur : l'endroit et la note, puis ceux de l'élève (« Douleur au bas du dos, 6/10. Et j'ai
+ * plus de force dans la jambe »). Sans l'endroit, le coach lirait la moitié du signe.
+ * @param {string|null} zone @param {number|null} score @param {string} text
+ */
+export const painAlertNote = (zone, score, text) => (zone && zone !== CHEST ? `Douleur ${E.zoneAu(zone)}${score ? `, ${score}/10` : ""}. ${cap(text)}` : text);
 
 /* ================= Comment faire ? ================= */
 

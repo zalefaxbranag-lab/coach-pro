@@ -158,6 +158,19 @@
 .sa-box svg { width: 18px; height: 18px; }
 .sa-habit.on .sa-box { background: var(--ok); border-color: var(--ok); color: var(--ok-ink); transform: scale(1.04); }
 .sa-habit.on .title { color: var(--text-2); }
+.sa-hab-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; padding: 2px 4px 0; }
+.sa-hab-foot .sa-link { margin: 0 -6px; }
+/* Choisir ses habitudes (shared/habits-edit.js) : la case comme sur l'accueil, à l'accent, et le texte jamais grisé. */
+.hb-row { cursor: pointer; min-height: 52px; }
+.hb-row .title { font-weight: 560; }
+.hb-row.on .title { font-weight: 660; }
+.hb-row.on .sa-box { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.list > .hb-row + .hb-row::before { left: 56px; }
+.hb-h { margin: 0; font-size: 13.5px; font-weight: 620; color: var(--text-2); }
+.hb-own { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+@media (max-width: 359px) { .hb-own { grid-template-columns: minmax(0, 1fr); } }
+.hb-says { display: flex; gap: 8px; color: var(--text-2); }
+.hb-says svg { flex: none; margin-top: 2px; }
 
 /* ================= Forme du jour ================= */
 .sa-ready-intro { margin: 0 4px 6px; }
@@ -597,7 +610,8 @@
 .sa-figbtn-t { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--accent-text); font-weight: 650; font-size: 14.5px; }
 .sa-figbtn-t svg { flex: none; }
 @container screen (max-width: 340px) { .sa-fig.small .sa-fig-one { width: 52px; } .sa-figbtn { gap: 10px; } }
-.sa-howto-tip { margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); color: var(--text); font-weight: 600; line-height: 1.45; }
+.sa-howto-tip { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); color: var(--text); font-weight: 600; line-height: 1.45; }
+.sa-howto-tip > svg { flex: none; margin-top: 2px; }
 /* « ? » collé au dernier mot de la cible : les mots du sport (48 px sous le doigt, sans grandir la ligne). */
 .sa-wordsbtn { width: 48px; height: 48px; margin: -12px -10px -12px -4px; border: 0; border-radius: 14px; background: none; color: var(--accent-text); display: inline-grid; place-items: center; vertical-align: middle; }
 .sa-wordsbtn:hover { background: var(--surface-2); }
@@ -796,3 +810,20 @@
 .sc-follow-opts.four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @container screen (min-width: 640px) { .sc-follow-opts.four { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .sb-dict-alert { margin-bottom: 14px; }
+/* lot v7-mots */
+/* Conduite après un texte qui parle de santé (health-said.js, ELV-02, ELV-03) : sous le champ, ou en tête d'un écran de fin. */
+.sa-said { width: 100%; margin-top: 12px; text-align: left; }
+.sa-said:empty { display: none; }
+.stack > .sa-said { margin-top: 0; }
+.sa-congrats .sa-said { margin-top: 18px; }
+/* Ses gestes : « Prévenir Léa » sur un fond déjà rouge reste un vrai bouton ; SMS et WhatsApp (téléphone d'un élève invité), chacun
+   sa largeur : « WhatsApp » entier à 320 px. */
+.notice.danger .sh-said-acts .btn.danger-soft { background: var(--surface); }
+.sh-said-acts .sb-reach-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+/* « C'était quoi ? » après l'écran du 15 (which-sign.js, ELV-10) : une carte sur « Séance arrêtée », une partie de la carte d'alerte sur
+   Aujourd'hui (jamais une carte dans une carte). */
+.sh-which { display: grid; gap: 8px; }
+.sh-which .sa-reasons { margin-top: 4px; }
+.sa-hero-soft .sh-which { margin-top: 4px; padding: 14px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; }
+.sh-which-said { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin: 0; }
+.sh-which-said .sa-link { margin: 0 -6px; }

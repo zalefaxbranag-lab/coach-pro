@@ -7,7 +7,7 @@
 .sb-chat-in { display: flex; align-items: center; gap: 12px; max-width: 760px; margin: 0 auto; min-height: var(--top-h); padding: 6px 10px 6px 16px; }
 .sb-chat-id { display: flex; flex-direction: column; gap: 1px; }
 .sb-chat-name { margin: 0; font-family: var(--font-display); font-size: 17px; font-weight: 700; letter-spacing: -.012em; line-height: 1.2; }
-.sb-chat-sub { font-size: 12.5px; color: var(--text-3); line-height: 1.3; }
+.sb-chat-sub { font-size: 12.5px; color: var(--text-3); line-height: 1.3; text-wrap: balance; } /* deux lignes sur un petit écran : jamais « Répond sous 24 h… » */
 .sb-chat-sub svg { display: inline-block; width: 12px; height: 12px; vertical-align: -1px; margin-right: 4px; }
 
 .sb-msgs-wrap { flex: 1 1 auto; min-height: 0; position: relative; display: flex; flex-direction: column; }
@@ -25,6 +25,7 @@
 .sb-chev { width: 18px; height: 18px; color: var(--text-3); flex: none; }
 .sb-older { display: flex; justify-content: center; margin-top: 8px; }
 .sb-reach { margin-top: 10px; }
+.sb-reach-call { grid-column: 1 / -1; }
 
 /* Séparateurs */
 .sb-day { display: flex; justify-content: center; margin: 16px 0 6px; }
@@ -170,7 +171,7 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-forward { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 10px 10px 12px; border-radius: 14px; background: var(--accent-soft); }
 .sb-suggest-box { display: flex; flex-direction: column; gap: 10px; margin: 16px 0 4px; }
 .sb-suggest-box .chips { flex-wrap: wrap; overflow: visible; }
-.sb-suggest-box .chip { white-space: normal; height: auto; min-height: 36px; padding: 8px 14px; text-align: left; line-height: 1.3; }
+.sb-suggest-box .chip { flex: 0 1 auto; max-width: 100%; white-space: normal; height: auto; min-height: 36px; padding: 8px 14px; text-align: left; line-height: 1.3; }
 
 /* ---------- Bilan de la semaine ---------- */
 .sb-wk-head { display: flex; flex-direction: column; gap: 6px; margin: 10px 4px 2px; }
@@ -204,6 +205,7 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-sent-ico svg { width: 24px; height: 24px; }
 .sb-reply { margin-top: 18px; }
 .sb-reply-t { margin-top: 14px; font-size: 15.5px; line-height: 1.5; padding: 12px 14px; border-radius: 16px; border-top-left-radius: 6px; background: var(--surface-2); overflow-wrap: anywhere; }
+.sb-wk-tell { margin-top: 12px; }
 .sb-wk-actions { margin-top: 16px; display: flex; gap: 8px; flex-wrap: wrap; }
 .sb-wk-next { margin: 20px 4px 0; }
 .sb-ans { color: var(--text); font-weight: 650; font-size: 14px; }
@@ -239,19 +241,24 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-dict .row .title.clamp1 { white-space: normal; overflow-wrap: anywhere; }
 .sb-dict .row:has(> .check[aria-checked="false"]) > :not(.check) { opacity: .45; transition: opacity var(--dur); }
 .sb-dict-actions { margin-top: 22px; display: flex; flex-direction: column; gap: 10px; }
-.sb-dict-note { margin: 14px 8px 0; display: flex; align-items: center; justify-content: center; gap: 6px; }
-.sb-dict-note svg { width: 13px; height: 13px; flex: none; }
+.sb-dict-note { margin: 14px 8px 0; text-wrap: balance; }
+.sb-dict-note svg { width: 13px; height: 13px; display: inline-block; vertical-align: -2px; margin-right: 6px; }
 .sb-ai-reply { display: flex; gap: 12px; align-items: flex-start; padding: 16px; border-radius: var(--r-l); background: var(--accent-soft); margin-top: 8px; }
 .sb-ai-text { margin: 0; font-size: 15.5px; line-height: 1.45; color: var(--text); overflow-wrap: anywhere; }
 /* « Rien n'est encore noté » : sous la réponse, tant que l'élève n'a pas validé (EQ-10). */
 .sb-dict-pending { margin: 2px 0 0; display: flex; align-items: center; gap: 6px; color: var(--text-2); font-weight: 600; }
 .sb-dict-pending svg { width: 14px; height: 14px; flex: none; }
 .sb-said { margin: 14px 4px 0; padding: 2px 0 2px 12px; border-left: 3px solid var(--line-2); color: var(--text-3); font-size: 14px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.sb-said.all { display: block; -webkit-line-clamp: unset; overflow: visible; }
 .sb-rejected-box { margin-top: 18px; }
 .sb-rejected-hint { margin: 10px 4px 0; }
 .sb-rejected { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .sb-rejected li { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: var(--text-2); padding: 11px 13px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); overflow-wrap: anywhere; }
 .sb-rejected svg { width: 17px; height: 17px; flex: none; margin-top: 1px; color: var(--text-3); }
+/* Dictée : compris, mais ça ne se note pas ici (dictation-hints.js). */
+.sb-hint-said { color: var(--text-2); font-style: italic; }
+.sb-fill-miss { display: flex; align-items: center; gap: 8px; color: var(--text); }
+.sb-fill-miss svg { width: 18px; height: 18px; flex: none; color: var(--warn); }
 .sb-done { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 20px 8px 4px; }
 .sb-done .sub { margin: 0; }
 .sb-done-ico { width: 68px; height: 68px; border-radius: 50%; display: grid; place-items: center; background: var(--ok-bg); color: var(--ok); margin-bottom: 4px; animation: sb-pop 280ms var(--ease); }
@@ -284,3 +291,14 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-demo-age-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .sb-demo-age + .space-body { --safe-t: 0px; }
 @container screen (min-width: 900px) { .sb-demo-age { align-self: center; width: min(760px, calc(100% - 24px)); margin: 0 0 8px; } }
+/* lot v7-mots */
+/* Bilan envoyé qui parle d'un signe : la conduite avant « Envoyé » (health-said.js, ELV-03). */
+.sb-wk-care { margin: 16px 0 12px; }
+.sb-wk-care:empty { display: none; }
+/* Conduite sous le fil : jamais plus haute que la place qui reste, elle défile dans sa carte ; à 320 px, « Compris », le champ et
+   « Envoyer » restent atteignables. Le fil cède sa place d'abord. */
+.sb-thread > .sb-msgs-wrap { flex-shrink: 1000; }
+.sb-composer.noted { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.sb-composer.noted > .sb-composer-in { width: 100%; min-height: 0; }
+.sb-composer.noted > .sb-composer-in > * { flex: none; }
+.sb-composer.noted > .sb-composer-in > .sb-composer-note { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-radius: 16px; }

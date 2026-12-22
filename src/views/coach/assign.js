@@ -16,6 +16,7 @@ import { html, useMemo, useRef, useState, useSeeded } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
+import { scrollInto } from "../../lib/scroll.js";
 import { addDays, fmtDM, tsAt } from "../../lib/dates.js";
 import { joinFr } from "../../lib/format.js";
 import { APP_NAME } from "../../config.js";
@@ -26,6 +27,7 @@ import { normText } from "../../domain/exercises.js";
 import { isFlagged } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { TEMPLATES } from "../../domain/templates.js";
+import { careCheck } from "./client-care.js";
 import { Avatar, Button, Empty, Notice, SearchInput, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -40,7 +42,7 @@ import { duplicateProgram } from "./editor-model.js";
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {{ date: string, name: string, today: boolean }} Upcoming */
-/** @typedef {{ upcoming: Upcoming[], souple: boolean, startsOn: string|null }} Preview */
+/** `back` : « Tu pourras y revenir… », "" sinon. @typedef {{ upcoming: Upcoming[], souple: boolean, startsOn: string|null, back: string }} Preview */
 /** Quand commence le programme assigné (K7) : à la fin du programme actuel, ou tout de suite. @typedef {'apres'|'maintenant'} StartPick */
 /** Élève dont le programme actuel a une fin à venir : il peut commencer le lendemain (`startsOn` ; vide : suivi en pause sans date
  * de reprise, le jour n'est pas connu). @typedef {{ id: string, startsOn: string, endsOn: string, week: number, weeks: number }} Later */
@@ -137,13 +139,14 @@ export const someNames = (list, w) => {
 };
 
 /**
- * Ce qui mérite un regard avant d'assigner `t` à ces élèves (CP-15), par groupes : questionnaire santé « oui » pas
- * encore vu avec le coach ; zones à ménager ; élèves en reprise ou en suivi Essentiel face à un programme exigeant
+ * Ce qui mérite un regard avant d'assigner `t` à ces élèves (CP-15), par groupes. D'abord ce qui passe avant tout
+ * programme (VC-06) : un signe grave signalé, le feu vert d'un médecin attendu, une douleur forte. Puis questionnaire santé
+ * « oui » pas encore vu avec le coach ; zones à ménager ; élèves en reprise ou en suivi Essentiel face à un programme exigeant
  * (suivi Expert ou public confirmé) ; programme déjà suivi (une copie neuve remplace la leur, réglages propres compris).
  * Un élève n'apparaît que dans le premier groupe qui le concerne.
- * @param {World} w @param {Program} t @param {Client[]} chosen @returns {Check[]}
+ * @param {World} w @param {Program} t @param {Client[]} chosen @param {number} [now] @returns {Check[]}
  */
-export function assignChecks(w, t, chosen) {
+export function assignChecks(w, t, chosen, now = Date.now()) {
   /** @type {Check[]} */
   const out = [];
   /** @type {Set<string>} */
@@ -158,9 +161,20 @@ export function assignChecks(w, t, chosen) {
     for (const c of fresh) seen.add(c.id);
     out.push({ id, icon, title: title(fresh), sub: typeof sub === "function" ? sub(fresh.length > 1) : sub, ids: fresh.map(c => c.id) });
   };
+  // Un élève par ligne : ce qui est arrivé, quand, et ce que l'app fait déjà de ses séances.
+  for (const c of chosen) {
+    const care = E.careNow(w, c, now), wait = E.clearanceWait(c, E.daysOf(w, c.id)), today = E.todayOf(c, now), dark = !!care && care.kind === "alerte" && care.alert.kind === "idees_noires";
+    if (!care && !wait) continue;
+    const gentleNow = "L'avis d'un médecin est attendu : quel que soit le programme, ses séances restent douces (marche et mobilité, sans charge).";
+    add(`soin-${c.id}`, "shield-alert", [c], l => (!care ? `${someNames(l, w)} attend le feu vert d'un médecin`
+      : care.kind === "alerte" ? `${someNames(l, w)} a signalé ${E.alertWhat(/** @type {any} */ (care.alert.kind))} ${E.dayWord(care.alert.date, today)}` : `${someNames(l, w)} : ${care.pain.score}/10 ${E.zoneAu(care.pain.zone)} ${E.dayWord(care.pain.date, today)}`),
+      !care ? gentleNow : `Prends d'abord de ses nouvelles.${wait && !dark ? ` ${gentleNow}` : care.kind === "douleur" ? " Une douleur aussi forte passe avant un nouveau programme." : ""}`);
+  }
   const flagged = chosen.filter(c => !!c.health && (c.health.flagged || isFlagged(c.health.answers)) && !c.health.coachAck);
   add("sante", "shield-alert", flagged, l => `${someNames(l, w)} : questionnaire santé « oui »`,
     many => `Tu n'as pas encore confirmé avoir vu ${many ? "leurs" : "ses"} réponses (dans « À traiter »).`);
+  // Grossesse, avis attendu (ELV-06) : ce que l'app fera de ce programme.
+  for (const c of chosen) { const x = careCheck(w, c, t); if (x) add(`avis-${c.id}`, "heart", [c], () => x.title, x.sub); }
   const zoned = chosen.filter(c => !!c.health && Array.isArray(c.health.zones) && c.health.zones.length > 0);
   add("zones", "triangle-alert", zoned, l => `Zones à ménager : ${joinFr(l.slice(0, 3).map(c => `${E.shownName(w, c) || c.firstName} (${joinFr(c.health.zones.slice(0, 2).map(z => zoneLabel(z.zone).toLowerCase()))})`))}${l.length > 3 ? ` et ${l.length - 3} autres` : ""}`,
     "Vérifie les exercices qui les sollicitent.");
@@ -195,6 +209,25 @@ export function afterAssign(base, isCycle, ids, targetId, planned = false) {
 }
 
 /**
+ * Ceux à qui leur programme d'aujourd'hui pourra être rendu (« Revenir à… » sur leur fiche, VC-07) s'il est remplacé tout de suite.
+ * @param {World} w @param {Program} t @param {Client[]} list @param {number} now @returns {Client[]}
+ */
+export function returnable(w, t, list, now) {
+  const sim = list.length ? assignFrom(w, t, list.map(c => c.id), "prg_apercu", now, []) : w;
+  return sim === w ? [] : list.filter(c => !!c.programId && E.canComeBack(sim, c.id, c.programId, now));
+}
+
+/**
+ * « Tu pourras y revenir pendant 4 semaines, depuis sa fiche. » : `backs` parmi les `n` programmes remplacés ; "" : aucun.
+ * @param {Client[]} backs @param {number} n @param {World|null} [w]
+ */
+export function returnText(backs, n, w = null) {
+  if (!backs.length) return "";
+  const where = backs.length > 1 ? "leur" : "sa", who = backs.length < n ? `Pour ${someNames(backs, w)}, tu` : "Tu";
+  return `${who} pourras y revenir pendant ${E.RETURN_DAYS / 7} semaines, depuis ${where} fiche.`;
+}
+
+/**
  * Séances que verrait cet élève avec une copie neuve du modèle : on assigne sur une copie du monde (fonction pure,
  * rien n'est enregistré) puis on lit son agenda ; début différé (`late`) : l'agenda du jour où il commence.
  * @param {World} w @param {Program} t @param {Client} c @param {number} now @param {boolean} late
@@ -203,10 +236,11 @@ export function afterAssign(base, isCycle, ids, targetId, planned = false) {
 function previewFor(w, t, c, now, late) {
   let sim = assignFrom(w, t, [c.id], "prg_apercu", now, late ? [c.id] : []);
   if (sim === w) return null;
+  const back = !late && !!c.programId && E.canComeBack(sim, c.id, c.programId, now) ? returnText([c], 1) : "";
   // Suivi en pause : l'agenda d'après la reprise prévue ; sans date, aucun jour à montrer.
   if (c.status === "en_pause") {
     const on = E.resumePlanned(c, E.todayOf(c, now));
-    if (!on) return { upcoming: [], souple: false, startsOn: late ? "" : null };
+    if (!on) return { upcoming: [], souple: false, startsOn: late ? "" : null, back };
     now = tsAt(on, 12, 0, E.tzOf(c));
     sim = E.setClientStatus(sim, { clientId: c.id, status: "actif" }, now);
   }
@@ -220,7 +254,7 @@ function previewFor(w, t, c, now, late) {
     .filter(d => d.date >= ag.date && d.kind === "seance" && !d.optional && (d.status === "prevue" || d.status === "aujourdhui"))
     .slice(0, 4)
     .map(d => ({ date: d.date, name: d.name || "Séance", today: d.date === today }));
-  return { upcoming, souple: !!ag.schedule && ag.schedule.mode === "souple", startsOn: nx ? nx.startsOn : null };
+  return { upcoming, souple: !!ag.schedule && ag.schedule.mode === "souple", startsOn: nx ? nx.startsOn : null, back };
 }
 
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
@@ -311,8 +345,9 @@ function Assign({ base, t, eleve, cycle }) {
   };
 
   // Ce qui mérite un regard (CP-15), et les programmes en cours arrêtés tout de suite.
-  const checks = useMemo(() => assignChecks(w, t, chosen), [w, t, sel.join("|")]);
+  const checks = useMemo(() => assignChecks(w, t, chosen, Date.now()), [w, t, sel.join("|"), tick]);
   const replacing = late ? [] : chosen.filter(c => !!current.get(c.id) && ends.has(c.id));
+  const backs = useMemo(() => (ask ? returnable(w, t, replacing, Date.now()) : []), [ask, w, t, sel.join("|"), late, tick]);
   // Prénom d'un autre élève dans le nom vu par les élèves (CP-17) : le sien seul ne compte pas.
   const leak = firstNamesIn(shownName, firstNames).filter(f => !(chosen.length === 1 && normText(f) === normText(chosen[0].firstName)));
 
@@ -363,7 +398,7 @@ function Assign({ base, t, eleve, cycle }) {
     <span class="tile cb-as-ico" aria-hidden="true"><${Icon} name=${goalIcon(t.goal)} /></span>
     <div class="grow stack cb-as-tpl-text" style="--gap:4px">
       <span class="eyebrow">${lib ? `Modèle ${APP_NAME}` : t.clientId ? `Programme ${owner ? deNom(nameOf(owner)) : `de ton ${word}`}` : "Mon programme"}</span>
-      <h2 class="h3 clamp2 wrap-any" id="cb-as-name">${t.name}</h2>
+      <h2 class="h3 wrap-any" id="cb-as-name">${t.name}</h2>
       <span class="subline">${[programSummary(t), facts.minutes ? approxMin(facts.minutes) : "", goalLabel(t.goal), audienceLabel(t.audience), t.level === "tous" ? "" : levelFact(t.level)].filter(Boolean).join(" · ")}</span>
       ${target && html`<div class="cb-as-change">
         <${Button} kind="secondary" size="s" icon="repeat" onClick=${() => setPicker(true)}>Changer de programme<//>
@@ -408,10 +443,24 @@ function Assign({ base, t, eleve, cycle }) {
   const nameCard = html`<${ShownName} value=${typed ?? proposed} source=${t.name} leak=${leak} word=${word}
     onChange=${(/** @type {string} */ v) => setTyped(v)} />`;
 
+  // Téléphone : « Quand ? » apparaît sous la liste, hors de l'écran. La barre dit ce que fera le bouton, et mène au choix.
+  const one = n === 1;
+  const soon = !later.length ? "" : !late ? `${one ? "Remplace son programme" : "Remplace leurs programmes"} dès ${one ? "sa" : "leur"} prochaine séance.`
+    : one ? dot(`Commence ${startWords(later[0].startsOn)}${later[0].startsOn ? ", à la fin de son programme" : ""}`)
+    : later.length === n ? "Chacun commence à la fin de son programme."
+    : `${later.length > 1 ? `${later.length} commencent à la fin de leur` : "1 commence à la fin de son"} programme, ${n - later.length > 1 ? "les autres" : "l'autre"} tout de suite.`;
+  const toWhen = () => {
+    const el = rootRef.current && /** @type {HTMLElement|null} */ (rootRef.current.querySelector(".cb-as-when"));
+    if (!el) return;
+    haptic("tick");
+    scrollInto(el);
+    const on = /** @type {HTMLElement|null} */ (el.querySelector('[role="radio"][aria-checked="true"]'));
+    if (on) on.focus({ preventScroll: true });
+  };
   const button = html`<${Button} kind="primary" size="l" block icon="users" disabled=${!n} onClick=${assign}>${cta}<//>`;
   const sheets = html`
     <${ConfirmSheet} open=${ask} onClose=${() => setAsk(false)} onConfirm=${doAssign} chosen=${chosen} checks=${checks}
-      replacing=${replacing} late=${late} nLate=${late ? later.length : 0} name=${shownName} word=${word} far=${far} />
+      replacing=${replacing} backs=${backs} late=${late} nLate=${late ? later.length : 0} name=${shownName} word=${word} far=${far} />
     <${ProgramPicker} open=${picker} onClose=${() => setPicker(false)} w=${w} t=${t} goal=${target && target.goal ? target.goal.type : t.goal}
       who=${target ? target.firstName : ""}
       onPick=${(/** @type {Program} */ p) => {
@@ -433,7 +482,10 @@ function Assign({ base, t, eleve, cycle }) {
       : html`<div class="page cb-as-page">
           <div class="stack" style="--gap:20px">${lead}${head}${nameCard}${list}${when}${summary}</div>
         </div>
-        ${clients.length > 0 && html`<div class="cb-bar"><div class="cb-bar-in">${button}</div></div>`}`}
+        ${clients.length > 0 && html`<div class="cb-bar"><div class=${`cb-bar-in${soon ? " has-when" : ""}`}>
+          ${soon && html`<p class="cb-bar-when"><span class="grow" role="status">${soon}</span>
+            <button type="button" class="link" aria-label="Changer quand ça commence" onClick=${toWhen}>Changer</button></p>`}
+          ${button}</div></div>`}`}
     ${sheets}
   </div>`;
 }
@@ -449,10 +501,10 @@ function ShownName({ value, source, leak, word, onChange }) {
   return html`<section class="card cb-as-name" aria-labelledby="cb-as-name-t">
     <div class="cb-as-name-head">
       <h2 class="small strong grow" id="cb-as-name-t">Nom que verront tes ${wordPlural(word)}</h2>
-      ${!edit && html`<${Button} kind="ghost" size="s" icon="pencil" label="Modifier le nom que verront tes élèves" onClick=${() => { haptic("tap"); setEdit(true); }}>Modifier<//>`}
+      ${!edit && html`<${Button} kind="ghost" size="s" icon="pencil" label=${`Modifier le nom que verront tes ${wordPlural(word)}`} onClick=${() => { haptic("tap"); setEdit(true); }}>Modifier<//>`}
     </div>
     ${edit
-      ? html`<${TextField} value=${value} onChange=${onChange} label="Nom que verront tes élèves" placeholder=${source} maxLength=${120} class="cb-as-name-in" />`
+      ? html`<${TextField} value=${value} onChange=${onChange} label=${`Nom que verront tes ${wordPlural(word)}`} placeholder=${source} maxLength=${120} class="cb-as-name-in" />`
       : html`<p class="cb-as-name-v wrap-any">${value.trim() || source}</p>`}
     ${!same && html`<p class="xs muted cb-as-name-src wrap-any">Ton modèle garde son nom : ${quote(source)}.</p>`}
     ${leak.length > 0 && html`<${Notice} tone="warn" icon="triangle-alert">
@@ -465,9 +517,9 @@ function ShownName({ value, source, leak, word, onChange }) {
  * Confirmation avant d'assigner à plusieurs (CP-15) : ce qui se passe pour leur programme en cours, puis chaque point
  * à vérifier, en groupe coché d'office : le décocher retire ces élèves de l'assignation.
  * @param {{ open: boolean, onClose: () => void, onConfirm: (ids: string[]) => void, chosen: Client[], checks: Check[],
- *   replacing: Client[], late: boolean, nLate: number, name: string, word: string, far?: string }} props
+ *   replacing: Client[], backs: Client[], late: boolean, nLate: number, name: string, word: string, far?: string }} props
  */
-function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, late, nLate, name, word, far }) {
+function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, backs, late, nLate, name, word, far }) {
   const [off, setOff] = useSeeded(open, () => /** @type {string[]} */ ([]));
   const out = new Set(checks.filter(c => off.includes(c.id)).flatMap(c => c.ids));
   const ids = chosen.map(c => c.id).filter(id => !out.has(id));
@@ -476,10 +528,10 @@ function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, lat
   const toggle = id => { haptic("tick"); setOff(o => (o.includes(id) ? o.filter(x => x !== id) : [...o, id])); };
   const title = replacing.length ? `Remplacer le programme de ${studentsLabel(replacing.length, word)} ?` : `Assigner à ${studentsLabel(n, word)} ?`;
   const what = late
-    ? (nLate === n ? "Chacun le commence à la fin de son programme actuel." : `${nLate > 1 ? `${nLate} le commencent` : "1 le commence"} à la fin de leur programme actuel, les autres dès leur prochaine séance.`)
+    ? (nLate === n ? `Chaque ${word} le commence à la fin de son programme actuel.` : `${nLate > 1 ? `${nLate} le commencent à la fin de leur` : "1 le commence à la fin de son"} programme actuel, ${n - nLate > 1 ? "les autres dès leur" : "l'autre dès sa"} prochaine séance.`)
     : replacing.length
-      ? `${replacing.length === n ? "Leur programme en cours s'arrête" : `Le programme en cours de ${someNames(replacing, store.get())} s'arrête`} à leur prochaine séance. L'historique de chacun reste intact.`
-      : "Chacun le commence à sa prochaine séance.";
+      ? `${replacing.length === n ? "Leur programme en cours s'arrête" : `Le programme en cours ${deNom(someNames(replacing, store.get()))} s'arrête`} à ${replacing.length > 1 ? "leur prochaine séance. Leur" : "sa prochaine séance. Son"} historique reste intact. ${returnText(backs, replacing.length, store.get())}`.trim()
+      : `Chaque ${word} le commence à sa prochaine séance.`;
   return html`<${Sheet} open=${open} onClose=${onClose} title=${title}
     footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//>
       <${Button} kind=${replacing.length ? "danger" : "primary"} icon="users" disabled=${!ids.length} onClick=${() => onConfirm(ids)}>
@@ -576,13 +628,13 @@ function WhenChoice({ value, onChange, chosen, later, current }) {
     const more = later.length - shown.length;
     const dates = shown.map(l => `${whoIs(l.id)} ${l.startsOn ? `le ${fmtDM(l.startsOn)}` : "après la reprise du suivi"}`);
     const rest = chosen.filter(c => !later.some(l => l.id === c.id));
-    lateSub = dot(joinFr(more ? [...dates, `${more} autres, chacun à sa date`] : dates))
+    lateSub = dot(joinFr(more ? [...dates, `${more} autres, à leur date`] : dates))
       + (rest.length === 1 ? ` ${nameOf(rest[0])} : dès sa prochaine séance.` : rest.length > 1 ? ` Les ${rest.length} autres : dès leur prochaine séance.` : "");
   }
   const opts = /** @type {{ v: StartPick, title: string, sub: string }[]} */ ([
     { v: "apres", title: `Commencer à la fin de ${one ? "son" : "leur"} programme actuel`, sub: lateSub },
     { v: "maintenant", title: `Remplacer dès ${one ? "sa" : "leur"} prochaine séance`,
-      sub: one && p0 ? `${quote(p0.name)} s'arrête là. Son historique reste intact.` : "Les programmes en cours s'arrêtent là. L'historique de chacun reste intact." },
+      sub: one && p0 ? `${quote(p0.name)} s'arrête là. Son historique reste intact.` : "Les programmes en cours s'arrêtent là. L'historique reste intact." },
   ]);
   /** @param {StartPick} v */
   const choose = v => { if (v !== value) { haptic("tick"); onChange(v); } };
@@ -631,8 +683,8 @@ function ClientCheck({ c, on, prog, t, onToggle, cycle, after }) {
     <span class="check" data-on=${String(on)} aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>
     <${Avatar} person=${c} />
     <span class="grow stack" style="--gap:2px">
-      <span class="title clamp1 wrap-any">${name}</span>
-      <span class=${`subline clamp2 wrap-any${!prog ? " cb-as-free" : ""}`}>
+      <span class="title wrap-any">${name}</span>
+      <span class=${`subline wrap-any${!prog ? " cb-as-free" : ""}`}>
         ${same && html`<${Icon} name="circle-check" size=${14} class="cb-as-same" />`}${sub}
       </span>
     </span>
@@ -663,19 +715,19 @@ function Summary({ t, first, n, preview, prog, again, word, cycle, progress, sta
   const waits = typeof startsOn === "string"; // début différé ("" : après la reprise du suivi)
   const others = n - 1;
   const othersSoon = others - othersLate;
-  const othersText = !othersLate ? `Et ${studentsLabel(others, word)} de plus, chacun à partir de sa prochaine séance.`
-    : !othersSoon ? `Et ${studentsLabel(others, word)} de plus, chacun à la fin de son programme actuel.`
+  const othersText = !othersLate ? `Et ${studentsLabel(others, word)} de plus, dès ${others > 1 ? "leur" : "sa"} prochaine séance.`
+    : !othersSoon ? `Et ${studentsLabel(others, word)} de plus, à la fin de ${others > 1 ? "leur" : "son"} programme actuel.`
     : `Et ${studentsLabel(others, word)} de plus : ${othersLate} à la fin de ${othersLate > 1 ? "leur" : "son"} programme actuel, ${othersSoon} dès ${othersSoon > 1 ? "leur" : "sa"} prochaine séance.`;
   return html`<section class="card cb-as-sum" aria-labelledby="cb-as-sum-t" aria-live="polite">
     <div class="cb-as-sum-head">
       <${Avatar} person=${first} size="s" />
-      <h2 class="h3 clamp1 wrap-any" id="cb-as-sum-t">${unseen ? `Aperçu pour ${nameOf(first)}` : `${nameOf(first)} verra`}</h2>
+      <h2 class="h3 wrap-any" id="cb-as-sum-t">${unseen ? `Aperçu pour ${nameOf(first)}` : `${nameOf(first)} verra`}</h2>
     </div>
     ${up.length
       ? html`<ol class="cb-as-days">
           ${up.map((d, i) => html`<li key=${d.date + i} class="cb-as-day">
             <span class="cb-as-date tnum">${dayLabel(d.date)}${d.today && html`<span class="cb-as-today">aujourd'hui</span>`}</span>
-            <span class="cb-as-ses clamp1 wrap-any">${d.name}</span>
+            <span class="cb-as-ses wrap-any">${d.name}</span>
           </li>`)}
         </ol>
         ${preview && preview.souple && html`<p class="xs muted cb-as-note">Jours libres : ${programSummary(t).replace(/, jours libres$/, "")}, les dates sont des propositions.</p>`}`
@@ -689,7 +741,7 @@ function Summary({ t, first, n, preview, prog, again, word, cycle, progress, sta
         <span>${prog
           ? waits
             ? html`Commence ${startWords(startsOn || "")}, à la fin de <span class="wrap-any">${quote(prog.name)}</span>.`
-            : html`Remplace <span class="wrap-any">${quote(prog.name)}</span> dès sa prochaine séance. Son historique reste intact.`
+            : html`Remplace <span class="wrap-any">${quote(prog.name)}</span> dès sa prochaine séance. Son historique reste intact.${preview && preview.back ? ` ${preview.back}` : ""}`
           : "Aucun programme en cours pour l'instant."}</span></li>
       ${pending && html`<li><${Icon} name="calendar-x" size=${16} />
         <span>Le cycle déjà prévu, <span class="wrap-any">${quote(pending.name)}</span>${pending.startsOn ? ` (${dayLabel(pending.startsOn)})` : ""}, est remplacé.</span></li>`}
@@ -701,7 +753,7 @@ function Summary({ t, first, n, preview, prog, again, word, cycle, progress, sta
       <ul class="cb-as-warn">${checks.map(c => html`<li key=${c.id}><span class="strong">${c.title}.</span> ${c.sub}</li>`)}</ul>
     <//>`}
     ${again.length > 0 && !(cycle && again.length === 1 && first && again[0].id === first.id) && html`<${Notice} tone="warn" icon="triangle-alert">
-      ${joinFr(again.map(nameOf))} ${again.length > 1 ? "suivent" : "suit"} déjà ce programme : une copie neuve remplacera la ${again.length > 1 ? "leur" : "sienne"}, réglages propres compris (charges, alternatives, jours).
+      ${joinFr(again.map(nameOf))} ${again.length > 1 ? "suivent" : "suit"} déjà ce programme : une copie neuve remplacera la ${again.length > 1 ? "leur et effacera leurs" : "sienne et effacera ses"} réglages (charges, alternatives, jours).
     <//>`}
   </section>`;
 }

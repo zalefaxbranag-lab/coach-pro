@@ -13,6 +13,9 @@ import { painWord } from "./session-plan.js";
 /** Les douleurs fortes d'une liste. @param {readonly Pain[]} list */
 export const strongOf = list => list.filter(p => E.isSeverePain(p.score, p.note));
 
+/** Les mêmes, prêtes pour le message au coach (`painDayText`). @param {readonly Pain[]} list */
+export const painsToTell = list => list.map(p => ({ where: E.zoneAu(p.zone), score: p.score, note: p.note }));
+
 /** Les gestes, une fois par conduite (un genou et la tête n'ont pas la même), et le 15. @param {{ pains: readonly Pain[] }} p */
 export function SevereSteps({ pains }) {
   const acts = pains.filter((p, i) => pains.findIndex(x => E.painAdvice(x.zone) === E.painAdvice(p.zone)) === i);
@@ -23,10 +26,11 @@ export function SevereSteps({ pains }) {
 }
 
 /**
- * La même conduite, avec son titre : une douleur forte notée après coup, ou dictée. `aware` : ce que le coach en sait, déjà écrit.
- * @param {{ pains: readonly Pain[], when?: string, aware?: string, headRef?: any }} p  when : « hier », « lundi » ; rien pour aujourd'hui
+ * La même conduite, avec son titre : une douleur forte notée après coup, ou dictée. `aware` : ce que le coach en sait, déjà écrit ;
+ * `children` : de quoi le prévenir soi-même, juste dessous.
+ * @param {{ pains: readonly Pain[], when?: string, aware?: string, headRef?: any, children?: any }} p  when : « hier », « lundi » ; rien pour aujourd'hui
  */
-export function SevereAdvice({ pains, when, aware, headRef }) {
+export function SevereAdvice({ pains, when, aware, headRef, children }) {
   return html`<section class="stack sa-severe" style="--gap:10px" role="status" ref=${headRef}>
     <div class="hstack" style="--gap:12px;align-items:flex-start">
       <span class="tile danger" aria-hidden="true"><${Icon} name="shield-alert" /></span>
@@ -37,5 +41,6 @@ export function SevereAdvice({ pains, when, aware, headRef }) {
     </div>
     <${SevereSteps} pains=${pains} />
     ${aware && html`<p class="small sub sa-p">${aware}</p>`}
+    ${children}
   </section>`;
 }

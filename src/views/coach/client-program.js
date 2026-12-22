@@ -13,12 +13,14 @@ import { Button, Notice, Empty, ProgressBar, Badge } from "../../ui/components.j
 import { progressText, cycleEnding, deNom } from "./queue-logic.js";
 import { NextCycle, nextCycleOf, ChangeList, propagationNote, quote, ConflictChoices, withTake } from "./programs-bits.js";
 import { Icon } from "../../ui/icons.js";
+import { useReveal } from "../../ui/reveal.js";
 import { useToast } from "../../ui/screen.js";
 import { useDrafts } from "./editor-drafts.js";
 import { ClientRulesCard } from "./client-rules.js";
 import { awayTail } from "./away.js";
 import { perHandText } from "./editor-plan.js";
 import { MaxRow } from "./client-maxes.js";
+import { ProgramBack } from "./program-back.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -28,12 +30,12 @@ import { MaxRow } from "./client-maxes.js";
 function SessionItem({ s, open, onToggle }) {
   const min = sessionMinutes(s);
   const n = exercisesWords(sessionCounts(s)); // « 5 exercices + mobilité », comme chez l'élève (NE-07)
-  const id = `ca-ses-${s.id}`;
-  return html`<li class="ca-ses">
+  const id = `ca-ses-${s.id}`, box = useReveal(open, { atMount: false });
+  return html`<li class="ca-ses" ref=${box}>
     <button type="button" class="row" aria-expanded=${String(open)} aria-controls=${id} onClick=${() => { haptic("tick"); onToggle(); }}>
       <span class="tile" aria-hidden="true"><${Icon} name="dumbbell" /></span>
-      <span class="grow stack" style="--gap:2px"><span class="title clamp1">${s.name}</span>
-        <span class="subline clamp1">${[s.focus, min ? fmtDuration(min) : "", n].filter(Boolean).join(" · ")}</span></span>
+      <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${s.name}</span>
+        <span class="subline">${[s.focus, min ? fmtDuration(min) : "", n].filter(Boolean).join(" · ")}</span></span>
       <${Icon} name=${open ? "chevron-up" : "chevron-down"} class="chev" />
     </button>
     ${open && html`<div id=${id} class="ca-ses-body">
@@ -42,7 +44,7 @@ function SessionItem({ s, open, onToggle }) {
         ${b.type === "texte" && b.text && html`<p class="small pre wrap-any">${b.text}</p>`}
         <ul class="ca-items">
           ${(b.items || []).map(it => html`<li key=${it.id} class="ca-item">
-            <span class="small strong clamp2">${it.name}</span>
+            <span class="small strong wrap-any">${it.name}</span>
             <span class="xs sub tnum">${perHandText(describeItem(it), it.exerciseId) || "—"}</span>
             ${it.note && html`<span class="xs muted wrap-any">${it.note}</span>`}
           </li>`)}
@@ -139,7 +141,7 @@ export function ProgramSection({ w, client, base, now }) {
         <div class="stack grow" style="--gap:2px">
           <span class="strong wrap-any">${p.name}</span>
           <span class="small sub">${programSummary(p)}${p.weeks && !progTxt ? ` · ${p.weeks} semaines` : ""}</span>
-          <span class="xs muted">Version ${p.version || 1} · modifié le ${fmtShort(dayKey(p.updatedAt || now, tzOf(client)))}${t ? ` · d'après «\u00a0${t.name}\u00a0»` : ""}</span>
+          <span class="xs muted">Version ${p.version || 1} du ${fmtShort(dayKey(p.updatedAt || now, tzOf(client)))}${t ? ` · d'après «\u00a0${t.name}\u00a0»` : ""}</span>
           ${drafts.has(p.id) && html`<span class="cb-draft-badge"><${Badge} tone="warn" icon="pencil">Brouillon non enregistré<//></span>`}
         </div>
       </div>
@@ -150,6 +152,7 @@ export function ProgramSection({ w, client, base, now }) {
       <div class="ca-row-acts mt12">
         ${ending && html`<${Button} kind="primary" icon="repeat" onClick=${() => nav.go(`${base}/assigner/${encodeURIComponent(p.templateId || p.id)}?eleve=${encodeURIComponent(client.id)}&cycle=1`)}>Nouveau cycle<//>`}
         <${Button} kind="secondary" icon="pencil" onClick=${() => nav.go(`${base}/programme/${encodeURIComponent(p.id)}`)}>Modifier pour ${first}<//>
+        <${ProgramBack} w=${w} client=${client} now=${now} />
       </div>
     </div>
     ${comeback && html`<${Notice} tone="info" icon="circle-play" title="Reprise en douceur">${comeback}<//>`}

@@ -6,7 +6,7 @@ import { html, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { eur, plural } from "../../lib/format.js";
-import { billSession, clientOf, offerSession, receivedFor, receivedOn, sessionCharge, uncountedSessions, forfaitUsage } from "../../engine/index.js";
+import { billSession, clientOf, offerSession, receivedFor, receivedOn, sessionCharge, uncountedSessions, forfaitUsage, leftCounts, metLeft, todayOf } from "../../engine/index.js";
 import { Button, List, Notice, ToggleRow } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
@@ -122,10 +122,11 @@ export const UnnotedFirst = ({ note, onLog }) => note && html`<${Notice} tone="w
 const MAX_UNCOUNTED = 4;
 /**
  * Séances que l'élève a faites et que rien n'a comptées (arrêtée en route, faite avant que l'app ne les compte) : le coach
- * décide, une par une : « Facturer 45 € » ou « Offrir », « Décompter » ou « Ne pas décompter ». Rien à montrer : rien.
- * @param {{ w: World, client: Client, today: string }} props
+ * décide, une par une : « Facturer 45 € » ou « Offrir », « Décompter » ou « Ne pas décompter ». Rien à montrer : rien. Commencée par l'élève et
+ * finie avec le coach (V5C-05) : `onLog` la note.
+ * @param {{ w: World, client: Client, today: string, onLog?: (date: string) => void }} props
  */
-export function Uncounted({ w, client, today }) {
+export function Uncounted({ w, client, today, onLog }) {
   const toast = useToast();
   const list = uncountedSessions(w, client, today);
   // La liste remonte d'une ligne à chaque geste : un second toucher ne décide jamais pour la séance suivante.
@@ -149,7 +150,8 @@ export function Uncounted({ w, client, today }) {
     ${list.slice(0, MAX_UNCOUNTED).map((x, i) => {
       const yes = f ? "Décompter" : got[i] ? "Compter" : `Facturer ${eur(b.price)}`;
       return html`<div key=${x.log.id} class="ca-uncounted-row">
-      <span class="small wrap-any">${uncountedName(x)}${got[i] && !once && html`<span class="xs muted ca-got">${got[i]}</span>`}</span>
+      <span class="small wrap-any">${uncountedName(x)}${got[i] && !once && html`<span class="xs muted ca-got">${got[i]}</span>`}
+        ${onLog && metLeft(w, client, x.date, x.log) && html`<button type="button" class="ca-link" onClick=${() => { haptic("tap"); onLog(x.date); }}>Finie avec moi : la noter</button>`}</span>
       <div class="ca-row-acts">
         <button type="button" class="btn secondary ca-tap" onClick=${() => countIt(toast, client, x)()} aria-label=${`${uncountedName(x)} : ${f ? "décompter du forfait" : yes.toLowerCase()}`}>${yes}</button>
         <button type="button" class="btn ghost ca-tap" onClick=${() => offer(x)} aria-label=${`${uncountedName(x)} : ${no.toLowerCase()}`}>${no}</button>
@@ -161,12 +163,12 @@ export function Uncounted({ w, client, today }) {
 
 /**
  * Où en est l'argent d'une séance déjà notée (« Son paiement de 45 € est en attente. »), et le geste qui la compte si rien
- * ne l'a fait (arrêtée en route par l'élève, faite un autre jour que ceux prévus avec le coach). Abonnement : rien.
- * @param {{ client: Client, date: string, log: SessionLog, done: boolean, finish: (say: () => void) => void }} props
+ * ne l'a fait (arrêtée en route ou laissée ouverte par l'élève, faite un autre jour que ceux prévus avec le coach). Abonnement : rien.
+ * @param {{ client: Client, date: string, log: SessionLog, now: number, done: boolean, finish: (say: () => void) => void }} props
  */
-export function SessionMoney({ client, date, log, done, finish }) {
+export function SessionMoney({ client, date, log, now, done, finish }) {
   const toast = useToast();
-  const m = log.status === "en_cours" ? null : sessionMoneyText(client, log, date);
+  const m = log.status === "en_cours" && !leftCounts(log, date, todayOf(client, now)) ? null : sessionMoneyText(client, log, date);
   return m && html`<div class="ca-smoney"><p class="xs muted"><${Icon} name="wallet" class="ca-inline" />${m.text}</p>
     ${m.act && html`<button type="button" class="btn secondary ca-tap" disabled=${done} onClick=${() => finish(countIt(toast, client, { date, log }))}>${m.act}</button>`}</div>`;
 }

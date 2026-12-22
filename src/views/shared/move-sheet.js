@@ -36,7 +36,7 @@ export function usualRun(wk) {
 /**
  * Jours proposés, jugés (fonction pure) : `run` = séances d'affilée si la séance tombe ce jour-là (la séance quitte `from`) ;
  * `warn` quand c'est plus que l'habitude de l'élève et au moins trois ; `best` = le plus tôt des jours les moins chargés
- * (jamais le jour d'origine : on l'a déplacée exprès). « Deux séances d'affilée » ne se dit que s'il existe mieux.
+ * (jamais le jour d'origine : on l'a déplacée exprès). « Deux jours d'affilée » ne se dit que s'il existe mieux.
  * @param {Agenda|null} ag @param {string} from @param {string[]} list @param {string|null} origin
  * @returns {DayChoice[]}
  */
@@ -61,7 +61,7 @@ export function dayChoices(ag, from, list, origin) {
     const run = runs[i];
     const isOrigin = date === origin;
     const warn = !isOrigin && run >= tooMany;
-    const hint = isOrigin ? "jour prévu au départ" : warn ? `${WORDS[run] || run} séances d'affilée` : run === 2 && fewest < 2 ? "deux séances d'affilée" : "";
+    const hint = isOrigin ? "jour prévu au départ" : warn ? `${WORDS[run] || run} jours d'affilée` : run === 2 && fewest < 2 ? "deux jours d'affilée" : "";
     return { date, run, warn, best: i === bestAt, origin: isOrigin, hint };
   });
 }
@@ -134,7 +134,7 @@ export function MoveSheet({ w, clientId, from, now, by, onClose, onDone, tellAft
                 <span class=${`tile ${ch.origin ? "" : ch.best ? "ok" : "neutral"}`} aria-hidden="true">${ch.origin
                   ? html`<${Icon} name="undo-2" />` : html`<span class="tnum strong">${Number(d.slice(8))}</span>`}</span>
                 <span class="grow stack" style="--gap:1px;min-width:0">
-                  <span class="mv-title"><span class="title clamp1">${title}</span>${badge && html`<${Badge} tone="ok">${badge}<//>`}</span>
+                  <span class="mv-title"><span class="title wrap-any">${title}</span>${badge && html`<${Badge} tone="ok">${badge}<//>`}</span>
                   ${sub && html`<span class=${`subline${ch.warn ? " mv-warn" : ""}`}>${sub}</span>`}
                 </span>
                 <${Icon} name="chevron-right" class="chev" />

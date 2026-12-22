@@ -1,33 +1,43 @@
 // @ts-check
 /* « Prévenir {coach} » : sur le téléphone d'un élève invité, rien ne part vers le coach (pas de synchronisation en V1).
-   Le message est déjà écrit (et modifiable) : un toucher l'envoie par SMS ou par WhatsApp (l'élève choisit le contact
-   dans l'app qui s'ouvre), ou le copie. `ReachSheet` : une feuille ; `ReachButtons` : les deux boutons, en ligne, sous
-   un avertissement déjà affiché (résultat d'une douleur). */
-import { html, useState, useEffect } from "../../lib/html.js";
+   Le message est déjà écrit (et modifiable) : un toucher ouvre la conversation avec le coach, par SMS ou par WhatsApp (à
+   son numéro s'il l'a donné, sinon l'élève choisit le contact dans l'app qui s'ouvre), ou le copie ; un autre l'appelle.
+   Un message réécrit qui parle d'un signe (« j'ai fait un malaise hier ») a sa conduite, comme dans le fil (health-said.js,
+   ELV-02). `ReachSheet` : une feuille ; `ReachButtons` : les boutons, en ligne, sous un avertissement déjà affiché
+   (résultat d'une douleur) ; `TellCoach` : un seul bouton, qui ouvre la feuille, là où l'app dit de prévenir soi-même. */
+import { html, useState, useLayoutEffect } from "../../lib/html.js";
 import { haptic } from "../../lib/haptics.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Button, TextArea } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { outsideLinks } from "../shared/outside-links.js";
+import { store } from "../../lib/store.js";
+import { linksTo } from "../shared/outside-links.js";
+import { CallButton } from "../shared/call.js";
+import { coachUnreached, sendItSelf } from "./coach-reach.js";
+import { useFieldSaid } from "./health-said.js";
 
 /**
- * SMS et WhatsApp avec `text` déjà écrit. Texte vide : boutons grisés.
- * @param {{ coach: string, text: string }} p
+ * SMS et WhatsApp avec `text` déjà écrit, et « Appeler {coach} » s'il a donné son numéro. Texte vide : les deux premiers
+ * sont grisés. `onSend` : au toucher, avant que l'autre app s'ouvre.
+ * @param {{ coach: string, text: string, onSend?: () => void }} p
  */
-export function ReachButtons({ coach, text }) {
-  const clean = String(text || "").trim();
+export function ReachButtons({ coach, text, onSend }) {
+  const clean = String(text || "").trim(), w = store.get();
+  const call = html`<${CallButton} person=${w.coach} name=${coach} class="sb-reach-call" number />`;
   if (!clean) {
     return html`<div class="grid2 sb-reach-btns">
       <${Button} kind="primary" icon="message-square-text" disabled=${true}>SMS<//>
       <${Button} kind="secondary" icon="message-circle" disabled=${true}>WhatsApp<//>
+      ${call}
     </div>`;
   }
-  const links = outsideLinks(clean);
+  const links = linksTo(w, w.coach, clean), sent = () => { haptic("tap"); if (onSend) onSend(); };
   return html`<div class="grid2 sb-reach-btns">
-    <a class="btn primary" href=${links.sms} onClick=${() => haptic("tap")} aria-label=${`Envoyer à ${coach} par SMS`}><${Icon} name="message-square-text" />SMS</a>
-    <a class="btn secondary" href=${links.whatsapp} target="_blank" rel="noopener noreferrer" onClick=${() => haptic("tap")}
+    <a class="btn primary" href=${links.sms} onClick=${sent} aria-label=${`Envoyer à ${coach} par SMS`}><${Icon} name="message-square-text" />SMS</a>
+    <a class="btn secondary" href=${links.whatsapp} target="_blank" rel="noopener noreferrer" onClick=${sent}
       aria-label=${`Envoyer à ${coach} par WhatsApp`}><${Icon} name="message-circle" />WhatsApp</a>
+    ${call}
   </div>`;
 }
 
@@ -40,10 +50,14 @@ export function ReachButtons({ coach, text }) {
 export function ReachSheet({ open, coach, text, onClose, title, lead, back = null }) {
   const toast = useToast();
   const [msg, setMsg] = useState(text);
-  // Chaque ouverture repart du message prévu (une feuille rouverte pour un autre message ne garde pas l'ancien).
-  useEffect(() => { if (open) setMsg(text); }, [open, text]);
+  // Chaque ouverture repart du message prévu, avant d'être peinte : l'ancien ne se lit pas, et ne part pas, même un instant.
+  useLayoutEffect(() => { if (open) setMsg(text); }, [open, text]);
   const clean = msg.trim();
+  // Seulement ses mots à lui : le message prévu dit déjà ce que l'app sait (une alerte levée plus tôt).
+  const w = store.get(), said = useFieldSaid(w.clients.find(c => c.id === w.me.clientId));
+  const read = () => { if (clean !== text.trim()) said.check(clean); };
   const copy = async () => {
+    read();
     try {
       await navigator.clipboard.writeText(clean);
       haptic("success");
@@ -55,10 +69,24 @@ export function ReachSheet({ open, coach, text, onClose, title, lead, back = nul
   return html`<${Sheet} open=${open} onClose=${onClose} title=${title || `Prévenir ${coach}`}
       footer=${html`${back && html`<${Button} kind="ghost" block icon="rotate-ccw" onClick=${back.onClick}>${back.label}<//>`}<${Button} kind="secondary" block onClick=${onClose}>Fermer<//>`}>
     <div class="stack sb-reach-sheet" style="--gap:12px">
-      <p class="small sub" style="margin:0">${lead || `Cette app n'envoie rien à ${coach} depuis ce téléphone. Envoie-lui ce message toi-même : tu choisis ${coach} dans tes contacts.`}</p>
+      <p class="small sub" style="margin:0">${lead || `Cette app n'envoie rien à ${coach} depuis ce téléphone. ${sendItSelf(store.get(), coach)}`}</p>
       <${TextArea} value=${msg} onInput=${setMsg} rows=${4} maxLength=${1000} label=${`Message pour ${coach}`} />
-      <${ReachButtons} coach=${coach} text=${msg} />
+      ${said.card}
+      <${ReachButtons} coach=${coach} text=${msg} onSend=${read} />
       <${Button} kind="ghost" icon="copy" disabled=${!clean} onClick=${copy}>Copier le message<//>
     </div>
   <//>`;
+}
+
+/**
+ * « Prévenir {coach} » : le bouton posé sous « Préviens Léa toi-même », et sa feuille avec le message déjà écrit. Une consigne sans
+ * bouton laissait l'élève chercher comment faire, juste après un malaise. Rien quand le coach reçoit tout (démo partagée), ni en solo.
+ * @param {{ coach: string|null|undefined, text: string, label?: string, kind?: 'primary'|'secondary'|'soft'|'ghost', icon?: string, class?: string }} p
+ */
+export function TellCoach({ coach, text, label, kind = "secondary", icon = "send", class: extra = "" }) {
+  const [open, setOpen] = useState(false);
+  if (!coach || !coachUnreached(store.get())) return null;
+  const name = label || `Prévenir ${coach}`;
+  return html`<${Button} kind=${kind} block icon=${icon} class=${extra} onClick=${() => setOpen(true)}>${name}<//>
+    <${ReachSheet} open=${open} coach=${coach} text=${text} title=${name} onClose=${() => setOpen(false)} />`;
 }

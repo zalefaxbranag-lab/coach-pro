@@ -8,6 +8,7 @@
  */
 import { rng, hash } from "../lib/rng.js";
 import { clean } from "../lib/format.js";
+import { cleanPhone, fictionalPhone } from "../lib/phone.js";
 import { DEFAULT_ACCENT } from "../config.js";
 import { getTemplate } from "../domain/templates.js";
 import { cloneForClient } from "../domain/program.js";
@@ -97,20 +98,27 @@ function startKg(ex, strength) {
 /* ================= Construction ================= */
 
 /**
- * Coach fictif : « Léa Martin » par défaut, ou le nom saisi (« Prénom Nom »).
- * @param {string} [coachName] @param {string} [color] @param {Partial<CoachRules>} [rules] @returns {Coach}
+ * Coach fictif : « Léa Martin » (et son numéro de fiction) par défaut, ou le nom saisi (« Prénom Nom ») et son numéro s'il
+ * est donné : un vrai coach n'a jamais le numéro de Léa.
+ * @param {string} [coachName] @param {string} [color] @param {Partial<CoachRules>} [rules] @param {string} [phone] @returns {Coach}
  */
-export function demoCoach(coachName, color, rules) {
+export function demoCoach(coachName, color, rules, phone) {
   const parts = typeof coachName === "string" ? clean(coachName, 100).split(/\s+/).filter(Boolean) : [];
   const firstName = parts.length ? clean(parts[0], 40) : "Léa";
   const lastName = parts.length ? clean(parts.slice(1).join(" "), 60) : "Martin";
   const r = normRules({ ...DEFAULT_RULES, ...(rules || {}) });
+  // Seule sa couleur a changé : c'est toujours Léa, et son numéro de démo reste.
+  const lea = !parts.length || (firstName === "Léa" && lastName === "Martin");
+  const tel = cleanPhone(phone) || (lea ? fictionalPhone(1) : null);
   return {
     id: "coach_demo", firstName: firstName || "Léa", lastName,
     brand: { color: typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color) ? color : DEFAULT_ACCENT },
-    word: "élève", rules: r,
+    word: "élève", rules: r, ...(tel ? { phone: tel } : {}),
   };
 }
+
+/** Élèves de la démo dont le coach n'a pas encore noté le numéro (l'app le propose). */
+const NO_PHONE = new Set(["lucas", "paul"]);
 
 /** @param {Persona} p @param {string} today @param {string} since @param {string} tz @param {string} programId @returns {Client} */
 function makeClient(p, today, since, tz, programId) {
@@ -133,6 +141,8 @@ function makeClient(p, today, since, tz, programId) {
   if (p.billing.formula === "forfait") { c.billing.sessionsTotal = p.billing.total || 10; c.billing.sessionsUsed = 0; }
   if (p.habits && p.habits.length) c.habits = [...p.habits];
   if (p.cycle) c.cycle = { ...p.cycle };
+  const nth = PERSONAS.indexOf(p);
+  if (nth >= 0 && !NO_PHONE.has(p.id)) c.phone = fictionalPhone(1200 + nth * 37);
   if (p.nutrition) c.nutrition = p.nutrition;
   if (p.targets) c.targets = { ...p.targets };
   // Hybride : jours des séances faites avec le coach (pas de décalage automatique ces jours-là).
@@ -329,6 +339,15 @@ function liveClient(p, ctx) {
   // Mode chiffré : repas propres à l'élève, à la mesure de sa cible du jour.
   const nmode = nutritionModeOf(client);
   const bank = (nmode === "calories" || nmode === "macros") && MEAL_BANKS[id] ? MEAL_BANKS[id] : null;
+  // Mode chiffré : ce qu'il y a de principal dans chaque plat (« poulet »), et ce qui a été mangé les jours d'avant, le dernier d'abord.
+  /** @typedef {[dish: import("./meals.js").DemoMeal, main: string]} Plate */
+  /** @param {import("./meals.js").DemoMeal[]} l @returns {Plate[]} */
+  const platesOf = l => l.map(m => [m, m[0].split(",")[0].replace(/^[\d\s]+g de /, "")]);
+  const plates = { midi: platesOf(bank ? [...bank.midi, ...(bank.plus?.midi || [])] : []), soir: platesOf(bank ? [...bank.soir, ...(bank.plus?.soir || [])] : []) };
+  /** @type {string[][]} */
+  const ate = [];
+  /** Ce que « coûte » de remettre ça, en kcal d'écart : beaucoup le lendemain, moins après. @param {Plate} d @param {number} slot */
+  const again = ([, main], slot) => (ate[0]?.[slot] === main ? 120 : 0) + (ate[1]?.[slot] === main ? 60 : 0) + (ate[2]?.[slot] === main ? 30 : 0);
   // Dernier bilan laissé à valider au départ : la semaine qu'il revoit a le profil voulu (très bonne semaine, gêne…).
   const kept = p.bilanWeek ? currentCheckin(client, shift(today, -p.bilanAgo)) : null;
   const keptFrom = kept ? dn(kept.week) : Infinity, keptTo = kept ? Math.min(dn(kept.week) + 6, dn(kept.due)) : -Infinity;
@@ -487,9 +506,30 @@ function liveClient(p, ctx) {
           slots.push([m, mn]);
           total += m[2];
         }
+        // Autour de sa cible, comme quelqu'un qui la suit : le midi, le dîner et la dernière collation qui rapprochent la
+        // journée de ce qui était visé ce jour-là (96 à 106 %), sans tirage de plus (le reste de la démo ne bouge pas). Et
+        // comme quelqu'un tout court : ni la même assiette deux jours de suite, ni la même viande midi et soir.
+        const goal = tg ? tg.kcal : 2200, aim = goal * (1.015 + (budget / goal - 0.97) * 0.7), last = slots.length - 1;
+        const fixed = slots.reduce((a, [m], i) => a + (i === 0 || (i > 2 && i < last) ? m[2] : 0), 0);
+        const noons = plates.midi.map(d => again(d, 0)), nights = plates.soir.map(d => again(d, 1)), snacks = last > 2 ? bank.collation : [null];
+        // Toutes les journées possibles, chaque jour de chaque élève : des boucles simples, c'est ce qui coûte ici.
+        const N = plates.midi, S = plates.soir;
+        let best = Infinity, x = 0, y = 0, z = 0;
+        for (let i = 0; i < N.length; i++) for (let j = 0; j < S.length; j++) {
+          const same = noons[i] + nights[j] + (N[i][1] === S[j][1] ? 80 : 0), base = fixed + N[i][0][2] + S[j][0][2] - aim;
+          if (same >= best) continue;
+          for (let k = 0; k < snacks.length; k++) {
+            const col = snacks[k], off = base + (col ? col[2] : 0), cost = (off < 0 ? -off * 1.5 : off) + same;
+            if (cost < best) { best = cost; x = i; y = j; z = k; }
+          }
+        }
+        slots[1][0] = N[x][0]; slots[2][0] = S[y][0];
+        const col = snacks[z];
+        if (col) slots[last][0] = col;
+        ate.unshift([N[x][1], S[y][1]]);
         slots.sort((a, b) => a[1] - b[1]);
       } else {
-        const times = /** @type {[keyof typeof MEALS, number][]} */ ([["matin", 7 * 60 + 50 + rd.int(0, 45)], ["midi", 12 * 60 + 15 + rd.int(0, 60)], ["soir", 19 * 60 + 50 + rd.int(0, 70)]]);
+        const times = /** @type {["matin"|"midi"|"collation"|"soir", number][]} */ ([["matin", 7 * 60 + 50 + rd.int(0, 45)], ["midi", 12 * 60 + 15 + rd.int(0, 60)], ["soir", 19 * 60 + 50 + rd.int(0, 70)]]);
         if (rd.chance(0.4)) times.splice(2, 0, ["collation", 16 * 60 + 20 + rd.int(0, 40)]);
         for (const [slot, mn] of times) slots.push([rd.pick(MEALS[slot]), mn]);
       }
@@ -691,7 +731,7 @@ function handReply(c, chk, today) {
   const r = JULIE_REPLIES[Math.floor((dn(today) - dn(dueOf(c, chk.week))) / 7)]; // 0 : le dernier bilan
   if (!r) return "";
   const m = chk.metrics || /** @type {any} */ ({});
-  return `${m.planned > 0 && m.done >= m.planned ? r[0] : r[1]} ${r[2]}`;
+  return `${m.planned > 0 && m.done >= m.planned - (m.ahead || 0) ? r[0] : r[1]} ${r[2]}`;
 }
 
 /**
@@ -827,7 +867,7 @@ function settle(world, now) {
 
 /**
  * Monde de démo complet pour `now`.
- * @param {{seed?:number, now:number, coachName?:string, color?:string}} opts
+ * @param {{seed?:number, now:number, coachName?:string, color?:string, coachPhone?:string}} opts
  * @returns {World}
  */
 export function simulate(opts) {
@@ -837,7 +877,7 @@ export function simulate(opts) {
   const today = todayOf(/** @type {any} */ ({ timezone: tz }), now);
   // Léa répond « sous 24 h en semaine ».
   /** @type {Coach} */
-  const coach = { ...demoCoach(opts && opts.coachName, opts && opts.color), replyDelay: "sous 24 h en semaine" };
+  const coach = { ...demoCoach(opts && opts.coachName, opts && opts.color, undefined, opts && opts.coachPhone), replyDelay: "sous 24 h en semaine" };
   /** @type {Ctx} */
   const ctx = { seed, now, today, tz, coach, own: coachPrograms(today, tz) };
   const worlds = PERSONAS.map(p => liveClient(p, ctx));

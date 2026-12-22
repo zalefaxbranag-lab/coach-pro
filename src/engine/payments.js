@@ -13,6 +13,9 @@
  * - Payé en partie : ce qui en manque est un paiement à part, « (reste) » (`restOf`). Corriger l'un change l'autre, le tout ne
  *   bouge pas (`correctionOf`) : 100 € corrigés à 130 €, les 30 € ne sont plus demandés. Quand rien n'est demandé pour
  *   l'instant (`onHold`), ce qui manque est gardé dans le paiement lui-même (`owing`) et demandé le moment venu.
+ * - Une séance d'avance payée en plusieurs fois est UNE séance (`aheadGroups`, VC-02) : ce qui est payé, et ce qui en manque,
+ *   en attente (« Séance d'avance (reste) »). Tant que la séance n'est pas faite, ce reste se paie, se corrige et se supprime
+ *   comme un autre, mais il n'est jamais en retard (`beforeSession`).
  */
 import { isKey, isNum, shift } from "./util.js";
 
@@ -88,12 +91,31 @@ export function withRests(list, id) {
   return list.filter(p => p && ids.has(p.id));
 }
 
+/** Le premier paiement d'une suite (paiement, reste, reste du reste…) ; supprimé, le plus ancien encore noté. @param {Payment[]} list @param {Payment} p @returns {Payment} */
+export function rootOf(list, p) {
+  let r = p;
+  for (let i = 0; r.restOf && i < 50; i++) { const up = list.find(q => q && q.id === r.restOf); if (!up) break; r = up; }
+  return r;
+}
+/** À quoi se reconnaît une suite : son premier paiement, même supprimé depuis. @param {Payment[]} list @param {Payment} p */
+const suiteOf = (list, p) => { const r = rootOf(list, p); return r.restOf || r.id; };
 /**
- * Paiement encaissé dont rien d'autre n'est demandé pour l'instant : abonnement payé d'avance et suspendu par une pause ;
- * séance payée d'avance, pas encore faite (`ahead`) ; argent d'un jour où plus rien n'est compté (`kept` : séance retirée,
- * absence remise dans la file). Ce qui en manque est gardé avec lui (`owing`). @param {Payment} p
+ * Tout ce qui règle la même chose qu'un paiement, lui compris : le premier, puis ses restes, payés ou en attente. L'argent d'une
+ * séance retirée (`kept`) : celui du même jour. @param {Client|null|undefined} c @param {Payment} p @returns {Payment[]}
  */
-export const onHold = p => p.status === "paye" && (p.kept === true || (p.ahead === true && !p.logId && !isKey(p.of)) || (p.kind === "abonnement" && !isKey(p.of) && !p.restOf));
+export function familyOf(c, p) {
+  const list = paymentsOf(c), days = p.kept === true ? keptDays(c).find(l => l.some(q => q.id === p.id)) : null;
+  if (days) return days;
+  const key = suiteOf(list, p);
+  return list.filter(q => suiteOf(list, q) === key);
+}
+
+/**
+ * Paiement encaissé dont rien d'autre n'est demandé pour l'instant : abonnement payé d'avance et suspendu par une pause ; argent
+ * d'un jour où plus rien n'est compté (`kept` : séance retirée, absence remise dans la file). Ce qui en manque est gardé avec lui
+ * (`owing`). @param {Payment} p
+ */
+export const onHold = p => p.status === "paye" && (p.kept === true || (p.kind === "abonnement" && !isKey(p.of) && !p.restOf));
 
 /** Somme en centimes. @param {Payment[]} list */
 const sumOf = list => list.reduce((n, p) => n + cents(p.amount), 0);
@@ -101,33 +123,47 @@ const sumOf = list => list.reduce((n, p) => n + cents(p.amount), 0);
  * Tarif de ce que règle un paiement (centimes) ; 0 si la formule de l'élève n'est plus celle-là.
  * @param {any} b facturation @param {PayFor["kind"]} kind
  */
-const priceOf = (b, kind) => (b && (kind === "abonnement" ? b.formula === "mensuel" : kind === "forfait" ? b.formula === "forfait" : (kind === "seance" || kind === "absence") && b.formula === "seance") ? cents(b.price) : 0);
+export const priceOf = (b, kind) => (b && (kind === "abonnement" ? b.formula === "mensuel" : kind === "forfait" ? b.formula === "forfait" : (kind === "seance" || kind === "absence") && b.formula === "seance") ? cents(b.price) : 0);
 
 /**
- * Un paiement corrigé (`n` centimes, payé) : ce que devient ce qui restait à payer avec lui (RC-01). La feuille l'écrit avant
- * de valider, `editPayment` le suit.
- * - `rests` : ses restes en attente ; `was` : ce qu'ils valent, avec ce qui est gardé pour plus tard ; `whole` : le tout ;
- * - `left` : ce qu'il restera à payer. Le tout ne change pas. Payé en entier : la différence avec ce qui était dû (le tarif, si
- *   le montant noté le dépassait : 1 500 € tapés pour 150 €) ;
+ * Un paiement corrigé (`n` centimes) : ce que devient ce qui restait à payer avec lui (RC-01). La feuille l'écrit avant de
+ * valider, `editPayment` le suit.
+ * - `rests` : ce qui est en attente dans la même suite (`familyOf`) ; `was` : ce que ça vaut, avec ce qui est gardé pour plus
+ *   tard ;
+ * - `whole` : le tout, ce qui était dû pour lui et ce qui en reste à payer : il ne change pas. Un montant noté au-delà du tarif
+ *   ne compte que pour ce qui était dû (le tarif, moins ce qui en est payé par ailleurs) : 1 500 € tapés pour 150 €, ou 500 €
+ *   pour un reste de 50 €. Une séance ne réclame donc jamais plus que son prix ;
+ * - `left` : ce qu'il restera à payer ;
  * - `keep` : ce reste est gardé, sauf si le coach dit que c'est soldé ; pas pour un paiement à part, qui ne réglait rien de dû ;
  * - `cashed` : ses restes déjà payés.
  * @param {Client|null|undefined} c @param {Payment} p tel qu'il est noté @param {number} n
  * @returns {{ rests: Payment[], was: number, whole: number, left: number, keep: boolean, cashed: number }}
  */
 export function correctionOf(c, p, n) {
-  const chain = withRests(paymentsOf(c), p.id).filter(q => q.id !== p.id), kind = payFor(c, p).kind, mine = cents(p.amount);
-  const rests = chain.filter(q => q.status !== "paye"), was = sumOf(rests) + cents(p.owing), whole = mine + was;
-  const price = p.restOf ? 0 : priceOf(c && c.billing, kind), full = p.status === "paye" && !was && price && mine > price ? price : whole;
-  return { rests, was, whole, left: Math.max(0, full - n), keep: p.status !== "paye" || was > 0 || (kind !== "autre" && kind !== "libre"), cashed: sumOf(chain.filter(q => q.status === "paye")) };
+  const others = familyOf(c, p).filter(q => q.id !== p.id), kind = payFor(c, p).kind, mine = cents(p.amount);
+  const rests = others.filter(q => q.status !== "paye"), was = sumOf(rests) + cents(p.owing) + others.reduce((k, q) => k + cents(q.owing), 0);
+  const price = priceOf(c && c.billing, kind), room = Math.max(0, price - sumOf(others.filter(q => q.status === "paye")));
+  const whole = p.status === "paye" && !was && price && mine > room ? room : mine + was;
+  return { rests, was, whole, left: Math.max(0, whole - n), keep: p.status !== "paye" || was > 0 || (kind !== "autre" && kind !== "libre"), cashed: sumOf(withRests(paymentsOf(c), p.id).filter(q => q.id !== p.id && q.status === "paye")) };
 }
 
 /**
- * Ce qui reste dû d'un paiement encaissé en partie : même échéance (le retard court toujours), même objet, « en attente ».
+ * Remis « en attente », un paiement reprend ce qui restait à payer avec lui (un seul paiement, comme avant), sauf ce que le coach a
+ * repoussé à un autre jour (une séance d'avance n'a pas d'échéance) : ce qui en reste à part, en centimes. @param {Client|null|undefined} c @param {Payment} p @param {string} [date] son échéance
+ */
+export function apartOf(c, p, date = p.date) {
+  const kin = withRests(paymentsOf(c), p.id), up = familyOf(c, p).filter(q => q.status !== "paye" && !kin.some(k => k.id === q.id));
+  return !beforeSession(p) && up.some(q => q.date !== date) ? sumOf(up) : 0;
+}
+
+/**
+ * Ce qui reste dû d'un paiement encaissé en partie : même échéance (le retard court toujours), même objet, « en attente ». D'une
+ * séance payée d'avance (`ahead`), il l'est aussi : il attend la même séance (VC-03).
  * @param {Client|null|undefined} c @param {Payment} p paiement d'origine @param {number} left centimes
  * @returns {Omit<Payment, "id"> & { id?: string }}
  */
 export function restPayment(c, p, left) {
-  const { paidOn, method, status, amount, id, owing, kept, ahead, over, ...same } = p;
+  const { paidOn, method, status, amount, id, owing, kept, over, ...same } = p;
   const f = payFor(c, p);
   // Un paiement d'avant `kind` porte son échéance dans son identifiant : son reste doit la dire lui-même.
   const what = f.kind === "libre" || !f.of ? {} : { kind: f.kind, of: f.of };
@@ -136,14 +172,28 @@ export function restPayment(c, p, left) {
 
 /** Nom d'une séance payée d'avance (formule « à la séance »), tant qu'elle n'est pas faite. */
 export const AHEAD_LABEL = "Séance d'avance";
-/** Séance payée (ou à payer) d'avance, pas encore faite : tant qu'elle ne l'est pas, rien n'est dû, donc rien n'est en retard. @param {Payment} p */
+/** Séance payée (ou à payer) d'avance, ou ce qui en manque, pas encore faite : tant qu'elle ne l'est pas, rien n'est dû, donc rien n'est en retard. @param {Payment} p */
 export const beforeSession = p => p.ahead === true && !p.logId && !isKey(p.of);
+/** Une séance d'avance n'a pas d'échéance : payée, son jour est celui de l'encaissement, en une fois comme en plusieurs. @param {Payment} p @returns {Payment} */
+export const onPaidDay = p => (beforeSession(p) && p.status === "paye" && isKey(p.paidOn) ? { ...p, date: /** @type {string} */ (p.paidOn) } : p);
 /**
- * Séances payées d'avance et pas encore faites (RC-10) : la prochaine séance comptée, quel que soit son jour, prend la
- * première et n'est pas redemandée. Payées d'abord, les plus anciennes d'abord. @param {Client|null|undefined} c @returns {Payment[]}
+ * Séances payées d'avance et pas encore faites (RC-10), une suite de paiements par séance : ce qui est payé, et ce qui en manque
+ * (en attente). La prochaine séance comptée, quel que soit son jour, prend la première et n'est pas redemandée. Celles dont
+ * quelque chose est payé d'abord, les plus anciennes d'abord ; le premier paiement en tête.
+ * @param {Client|null|undefined} c @returns {Payment[][]}
  */
-export const aheadSessions = c => paymentsOf(c).filter(beforeSession)
-  .sort((a, b) => Number(b.status === "paye") - Number(a.status === "paye") || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+export function aheadGroups(c) {
+  const list = paymentsOf(c);
+  if (!list.some(beforeSession)) return [];
+  /** @type {Map<string, Payment[]>} */
+  const by = new Map();
+  for (const p of list) if (beforeSession(p) || (p.restOf && beforeSession(rootOf(list, p)))) { const k = suiteOf(list, p); by.set(k, [...(by.get(k) || []), p]); }
+  const cash = (/** @type {Payment[]} */ g) => Number(g.some(p => p.status === "paye")), day = (/** @type {Payment[]} */ g) => g[0].date;
+  return [...by.values()].map(g => g.slice().sort((a, b) => Number(rootOf(g, a) !== a) - Number(rootOf(g, b) !== b)))
+    .sort((a, b) => cash(b) - cash(a) || (day(a) < day(b) ? -1 : day(a) > day(b) ? 1 : 0));
+}
+/** Une séance d'avance chacune : son premier paiement (`aheadGroups`). @param {Client|null|undefined} c @returns {Payment[]} */
+export const aheadSessions = c => aheadGroups(c).map(g => g[0]);
 
 /**
  * Argent d'un jour où plus rien n'est compté (`kept`), un groupe par jour, le plus ancien d'abord : le paiement, puis ses restes
@@ -155,6 +205,64 @@ export function keptDays(c) {
   const by = new Map();
   for (const p of paymentsOf(c)) if (p.kept === true && p.status === "paye") { const k = isKey(p.of) ? /** @type {string} */ (p.of) : p.date; by.set(k, [...(by.get(k) || []), p]); }
   return [...by.keys()].sort().map(k => /** @type {Payment[]} */ (by.get(k)).sort((a, b) => Number(!!a.restOf) - Number(!!b.restOf)));
+}
+
+/**
+ * À la séance : l'argent (et ce qui y manque) qui attend les prochaines séances, une suite par séance, dans l'ordre où elles le
+ * prendront : payé d'avance, puis gardé d'une séance retirée, puis demandé d'avance et pas encore payé.
+ * @param {Client|null|undefined} c @returns {Payment[][]}
+ */
+export function waitingSessions(c) {
+  const ahead = aheadGroups(c), cash = ahead.filter(g => g.some(p => p.status === "paye"));
+  return [...cash, ...keptDays(c), ...ahead.slice(cash.length)];
+}
+/** Ce qui manque encore à une suite de paiements : en attente, ou gardé pour plus tard (centimes). @param {Payment[]} list */
+export const missingIn = list => list.reduce((n, p) => n + (p.status === "paye" ? cents(p.owing) : cents(p.amount)), 0);
+/** Ce qui en est encaissé (centimes). @param {Payment[]} list */
+export const paidIn = list => sumOf(list.filter(p => p.status === "paye"));
+
+/**
+ * Des paiements en attente de la même chose, ramenés à `left` centimes en tout : les derniers baissent d'abord, ce qui manque
+ * s'ajoute au dernier. Chacun garde son échéance. @param {Payment[]} rests @param {number} left
+ * @returns {Map<string, number>} le nouveau montant de ceux qui changent (0 : il s'en va)
+ */
+export function fitRests(rests, left) {
+  /** @type {Map<string, number>} */
+  const to = new Map();
+  let more = left - sumOf(rests);
+  for (const p of rests.slice().reverse()) { if (!more) break; const n = Math.max(0, cents(p.amount) + more); more += cents(p.amount) - n; to.set(p.id, n); }
+  return to;
+}
+/** La liste avec ces montants (`fitRests`). @param {Payment[]} list @param {Map<string, number>} to @returns {Payment[]} */
+export const withAmounts = (list, to) => (to.size ? withoutPayments(list, new Set([...to].filter(([, n]) => !n).map(([id]) => id))).map(p => (p && to.has(p.id) ? { ...p, amount: /** @type {number} */ (to.get(p.id)) / 100 } : p)) : list);
+
+/**
+ * La liste sans les paiements `gone`, sans couper une suite en deux (d'une séance d'avance, elle en vaudrait deux) : ce qui en
+ * restait se rattache au paiement d'avant ; tant que la séance n'est pas faite, la partie suivante passe en tête.
+ * @param {Payment[]} list @param {Set<string>} gone @returns {Payment[]}
+ */
+export function withoutPayments(list, gone) {
+  const all = list.filter(p => p && typeof p === "object"), at = (/** @type {string|undefined} */ id) => (id ? all.find(p => p.id === id) : undefined);
+  /** Celui d'avant, encore là ; sinon l'identifiant du dernier disparu. @param {Payment} p @returns {{ up: Payment|null, last: Payment|null }} */
+  const above = p => {
+    let up = at(p.restOf), last = /** @type {Payment|null} */ (null);
+    for (let i = 0; up && gone.has(up.id) && i < 50; i++) { last = up; up = at(up.restOf); }
+    return { up: up || null, last };
+  };
+  /** @type {Map<string, string>} */
+  const heads = new Map();
+  const kept = list.filter(p => !(p && gone.has(p.id)));
+  // Payé d'abord : la tête d'une séance d'avance est ce qui en est payé.
+  for (const p of kept.filter(q => q && q.restOf).sort((a, b) => Number(b.status === "paye") - Number(a.status === "paye"))) { const { up, last } = above(p); if (!up && last && beforeSession(last) && !heads.has(last.id)) heads.set(last.id, p.id); }
+  return kept.map(p => {
+    if (!p || !p.restOf || !gone.has(p.restOf)) return p;
+    const { up, last } = above(p), head = last ? heads.get(last.id) : undefined;
+    if (up) return { ...p, restOf: up.id };
+    if (!head) return p;
+    if (head !== p.id) return { ...p, restOf: head };
+    const { restOf, ...q } = p;
+    return { ...q, label: String(p.label || "").replace(/ \(reste\)$/, "") };
+  });
 }
 
 /**

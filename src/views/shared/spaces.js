@@ -8,6 +8,7 @@ import { idbGet, idbKeys, idbSet, idbReadWorld, isUnavailable } from "../../lib/
 import { DEMO_SEED, DEFAULT_TZ, LS_PREFIX, VERSION } from "../../config.js";
 import { dayKey, fmtLong } from "../../lib/dates.js";
 import { clean } from "../../lib/format.js";
+import { cleanPhone } from "../../lib/phone.js";
 import { useNav } from "../../lib/nav.js";
 import { simulate } from "../../demo/simulate.js";
 import { applyAccent, isHex } from "../../ui/theme.js";
@@ -16,9 +17,10 @@ import { Icon } from "../../ui/icons.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { WorldSync } from "./world-sync.js";
 import { coachOnDevice as onDevice } from "../../engine/reach.js";
+import { joinSolo, soloSessions } from "../../engine/solo-merge.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
-/** @typedef {{ firstName: string, lastName: string, color: string }} DemoProfile */
+/** `phone` : son numéro, s'il l'a donné (jamais celui de Léa). @typedef {{ firstName: string, lastName: string, color: string, phone?: string }} DemoProfile */
 
 const PROFILE_KEY = `${LS_PREFIX}demo-profile`;
 const SOLO_ACCENT_KEY = `${LS_PREFIX}solo-accent`;
@@ -36,12 +38,13 @@ export function lastSpace() {
   try { const v = localStorage.getItem(LAST_SPACE_KEY) || ""; return SPACES.includes(v) ? v : ""; } catch { return ""; }
 }
 
-/** Nom et couleur choisis pour la démo (ou null : Léa Martin). @returns {DemoProfile|null} */
+/** Nom, couleur et numéro choisis pour la démo (ou null : Léa Martin). @returns {DemoProfile|null} */
 export function demoProfile() {
   try {
     const v = JSON.parse(localStorage.getItem(PROFILE_KEY) || "null");
     if (v && typeof v === "object" && typeof v.firstName === "string" && v.firstName.trim()) {
-      return { firstName: clean(v.firstName, 30), lastName: clean(v.lastName || "", 30), color: isHex(v.color) ? v.color : "" };
+      const phone = cleanPhone(v.phone);
+      return { firstName: clean(v.firstName, 30), lastName: clean(v.lastName || "", 30), color: isHex(v.color) ? v.color : "", ...(phone ? { phone } : {}) };
     }
   } catch { /* valeur illisible : on l'ignore */ }
   return null;
@@ -95,8 +98,32 @@ export async function linkStudent() {
 }
 /** Une démo existe-t-elle déjà sur cet appareil ? Rejette si le stockage n'a pas répondu (`storedSpaces`). */
 export async function hasDemo() { return (await storedSpaces()).includes("demo"); }
-/** Un espace solo existe-t-il déjà sur cet appareil ? Rejette si le stockage n'a pas répondu (`storedSpaces`). */
-export async function hasSolo() { return (await storedSpaces()).includes("solo"); }
+/** Le suivi ouvert est-il celui de la personne qui tient ce téléphone (arrivée par un lien), et pas un élève fictif de la démo ? @param {World|null|undefined} w */
+export const ownFollowUp = w => !!w && w.ns === "demo" && typeof w.me?.clientId === "string" && w.me.clientId.startsWith("inv-");
+/**
+ * Espace solo né de la démo (« Arrêter mon suivi » essayé avec Julie) : ses séances sont fictives, on ne les fait jamais passer pour
+ * de vraies (E5-04). Celui d'une personne a l'élève « moi » (son accueil), ou « inv-… » (après un suivi). @param {World|null|undefined} w
+ */
+export function isTrialSolo(w) {
+  const id = w && w.ns === "solo" ? w.me?.clientId || w.clients[0]?.id || "" : "";
+  return !!id && id !== "moi" && !id.startsWith("inv-");
+}
+/** Espace solo rangé ici. `trial` : un essai né de la démo ; `sessions` : séances de son historique. @typedef {{ trial: boolean, sessions: number }} SoloKept */
+/** @param {any} raw @returns {World|null} */
+const soloOf = raw => { const w = raw ? repair(raw, "solo") : null; return w && w.clients.length ? w : null; };
+/**
+ * L'espace solo rangé sur cet appareil (null : aucun). Rejette si le stockage n'a pas répondu (`storedSpaces`).
+ * @returns {Promise<SoloKept|null>}
+ */
+export async function soloSpace() {
+  try {
+    const w = soloOf((await idbReadWorld("solo")).world);
+    return w ? { trial: isTrialSolo(w), sessions: soloSessions(w) } : null;
+  } catch (e) {
+    if (isUnavailable(e)) return null;
+    throw e;
+  }
+}
 
 /**
  * Fichiers (photos de progrès…) cités par les journées d'un monde. Pur.
@@ -120,21 +147,29 @@ export function blobIdsOf(w) {
 
 /**
  * Range sur cet appareil l'espace solo d'un élève qui continue sans coach (K2), SANS le charger : l'espace courant
- * (la démo, partagée avec l'espace coach en mode présentation) ne bouge pas ; #/solo le chargera. L'espace solo
- * existant est remplacé (monde et fichiers) ; les photos de l'élève sont recopiées depuis l'espace d'origine.
- * @param {World} solo monde solo (`E.soloWorldFrom`) @param {'demo'|'solo'} [from] espace d'origine
- * @returns {Promise<boolean>} false si rien n'a été rangé
+ * (la démo, partagée avec l'espace coach en mode présentation) ne bouge pas ; #/solo le chargera. Les photos de l'élève sont
+ * recopiées depuis l'espace d'origine. Un espace solo déjà là n'est jamais effacé (E5-04) :
+ * - « reuni » : ce que la personne avait noté sans coach et son suivi ne font plus qu'un (`joinSolo`) ;
+ * - « garde » : un élève fictif de la démo ne touche pas au vrai espace de quelqu'un ; rien n'est rangé ;
+ * - « pret » : il n'y en avait pas, ou c'était un essai né de la démo, qui laisse la place.
+ * @param {World} solo monde solo (`E.soloWorldFrom`) @param {'demo'|'solo'} [from] espace d'origine @param {number} [now]
+ * @returns {Promise<'pret'|'reuni'|'garde'|''>} « » si rien n'a pu être rangé
  */
-export async function saveSoloFrom(solo, from = store.ns) {
-  if (!solo || solo.ns !== "solo" || from === "solo") return false;
+export async function saveSoloFrom(solo, from = store.ns, now = Date.now()) {
+  if (!solo || solo.ns !== "solo" || from === "solo") return "";
   await store.flush();
-  await store.wipe("solo");
-  for (const id of blobIdsOf(solo)) {
-    // Même clé que putBlob (lib/store.js) : « <espace>:<id> ».
-    try { const b = await idbGet("blobs", `${from}:${id}`); if (b) await idbSet("blobs", `solo:${id}`, b); } catch (e) { logError("solo-fichiers", e); }
+  let cleared = false;
+  for (let i = 0; i < 4; i++) {
+    const r = await idbReadWorld("solo"), before = soloOf(r.world), mine = !!before && !isTrialSolo(before);
+    if (mine && isTrialSolo(solo)) return "garde";
+    if (r.world && !mine && !cleared) { await store.wipe("solo"); cleared = true; continue; } // l'essai et ses fichiers
+    for (const id of blobIdsOf(solo)) {
+      // Même clé que putBlob (lib/store.js) : « <espace>:<id> ».
+      try { const b = await idbGet("blobs", `${from}:${id}`); if (b) await idbSet("blobs", `solo:${id}`, b); } catch (e) { logError("solo-fichiers", e); }
+    }
+    if (await store.put("solo", { ...(mine ? joinSolo(before, solo, now) : solo), appVersion: VERSION }, r.rev)) return mine ? "reuni" : "pret";
   }
-  await idbSet("worlds", "solo", repair({ ...solo, appVersion: VERSION }, "solo"));
-  return true;
+  throw new Error("l'espace solo est écrit par un autre onglet");
 }
 
 /**
@@ -151,6 +186,12 @@ export class DemoBuildError extends Error {
   }
 }
 
+/** Le coach de la démo, pour `simulate` : nom, couleur et numéro du profil gardé (sans profil : Léa Martin). */
+export function coachOptions() {
+  const p = demoProfile();
+  return { coachName: p ? `${p.firstName} ${p.lastName}`.trim() : undefined, color: p?.color || undefined, coachPhone: p?.phone };
+}
+
 /**
  * Fabrique le monde d'une démo neuve et son empreinte de départ, sans rien écrire. Rejette avec `DemoBuildError`.
  * @param {number} now @param {typeof simulate} [build] fabrique du monde (un test en passe une qui échoue)
@@ -158,13 +199,11 @@ export class DemoBuildError extends Error {
  */
 export function buildDemo(now, build = simulate) {
   try {
-    const p = demoProfile();
-    const coachName = p ? `${p.firstName} ${p.lastName}`.trim() : undefined;
-    let w = build({ seed: DEMO_SEED, now, coachName, color: p?.color || undefined });
+    let w = build({ seed: DEMO_SEED, now, ...coachOptions() });
     if (!w.me?.clientId && w.clients.length) w = { ...w, me: { clientId: (w.clients.find(c => /julie/i.test(c.firstName)) || w.clients[0]).id } };
     // Le monde tel que le store le gardera (réparé), et son empreinte AVANT qu'on puisse y toucher.
     const world = repair({ ...w, appVersion: VERSION }, "demo");
-    return { world, base: { createdAt: world.createdAt, print: demoPrint(world) } };
+    return { world, base: { createdAt: world.createdAt, print: demoPrint(world), money: moneyPrint(world) } };
   } catch (e) {
     throw new DemoBuildError(e);
   }
@@ -187,13 +226,14 @@ export async function makeDemo(now = Date.now(), build = simulate) {
 const BASE_KEY = `${LS_PREFIX}demo-base`;
 const ASKED_KEY = `${LS_PREFIX}demo-asked`;
 
-/** @typedef {{ createdAt: number, print: string }} DemoBase empreinte de la démo à sa création */
+/** @typedef {{ createdAt: number, print: string, money?: string }} DemoBase empreinte de la démo à sa création ; `money` : les
+ * échéances et les paiements que le moteur demande seul, suivis au fil des jours (`followDemo`) */
 
 /** Empreinte de la démo à sa création (ou null). @returns {DemoBase|null} */
 export function demoBase() {
   try {
     const v = JSON.parse(localStorage.getItem(BASE_KEY) || "null");
-    return v && typeof v === "object" && typeof v.createdAt === "number" && typeof v.print === "string" ? { createdAt: v.createdAt, print: v.print } : null;
+    return v && typeof v === "object" && typeof v.createdAt === "number" && typeof v.print === "string" ? { createdAt: v.createdAt, print: v.print, ...(typeof v.money === "string" ? { money: v.money } : {}) } : null;
   } catch { return null; }
 }
 /** @param {DemoBase} b */
@@ -250,6 +290,33 @@ function billingPrint(c) {
 }
 
 /**
+ * Ce que `billingPrint` laisse de côté : la prochaine échéance de chaque élève, et les paiements « en attente » demandés par
+ * le moteur. Supprimer l'un d'eux, corriger son montant ou son libellé, déplacer l'échéance : des gestes du coach, que rien
+ * d'autre ne garde (VC-01). @param {World} w @returns {string}
+ */
+export function moneyPrint(w) {
+  return hash53(JSON.stringify((w.clients || []).map(c => {
+    const b = c && c.billing;
+    if (!b || typeof b !== "object") return [c && c.id];
+    const asked = (Array.isArray(b.payments) ? b.payments : []).filter(p => p && p.status === "en_attente" && p.id === `pay_${c.id}_${p.date}`);
+    return [c.id, b.nextDue || "", b.dueDay || 0, asked];
+  })));
+}
+
+/**
+ * Le moteur vient de faire avancer la démo tout seul (WorldSync : une échéance atteinte, un paiement demandé) : l'empreinte
+ * de l'argent le suit, si personne n'y avait touché. Un geste du coach, lui, ne la fait jamais avancer.
+ * @param {World|null|undefined} before @param {World|null|undefined} after
+ */
+export function followDemo(before, after) {
+  if (!before || !after || before === after) return;
+  const base = demoBase();
+  if (!base || typeof base.money !== "string" || base.createdAt !== after.createdAt || moneyPrint(before) !== base.money) return;
+  const money = moneyPrint(after);
+  if (money !== base.money) saveDemoBase({ ...base, money });
+}
+
+/**
  * Monde d'un élève arrivé par un lien sur CET appareil (élève `inv-…`, monde fabriqué par invite-link.js), même si le
  * menu de démo affiche un autre élève : c'est son app, jamais remplacée sans lui. La démo du coach n'a pas d'`inv-…`
  * (ses invités ont des identifiants `cli_…`).
@@ -266,6 +333,7 @@ function linkWorld(w) {
  */
 export function demoTouched(w, base) {
   if (!base || base.createdAt !== w.createdAt || typeof base.print !== "string") return true;
+  if (typeof base.money === "string" && moneyPrint(w) !== base.money) return true;
   return demoPrint(w) !== base.print && demoPrint(w, true) !== base.print;
 }
 
@@ -376,6 +444,28 @@ export async function openSolo() {
   return store.load("solo");
 }
 
+/**
+ * Porte « Je m'entraîne sans coach ». Un espace d'essai né de la démo (`isTrialSolo`) n'est à personne : on le dit, il s'efface, et
+ * l'accueil s'ouvre pour de vrai. Un vrai espace s'ouvre tel quel. Rejette si l'effacement échoue (rien n'est parti).
+ * @param {(o: { title: string, text: string, confirmLabel: string, cancelLabel: string }) => Promise<boolean>} confirm
+ * @returns {Promise<boolean>} false : la personne reste où elle est
+ */
+export async function soloDoor(confirm) {
+  /** @type {SoloKept|null} */
+  let space = null;
+  try { space = await soloSpace(); } catch (e) { logError("porte-solo", e); } // le stockage ne répond pas : l'espace le dira lui-même
+  if (!space || !space.trial) return true;
+  const ok = await confirm({ title: "Commencer pour de vrai ?", confirmLabel: "Commencer", cancelLabel: "Pas maintenant",
+    text: "L'espace solo de ce téléphone est un essai né de la démo : ses séances sont fictives. Il s'efface, et tu choisis ton objectif et ton programme." });
+  if (!ok) return false;
+  await wipeSolo();
+  return true;
+}
+/** Espaces affichés, à relire sur demande. @type {Set<(ns: string) => void>} */
+const shown = new Set();
+/** L'espace affiché vient d'être effacé : son écran repart de ce qui est rangé (en solo : l'accueil). @param {'demo'|'solo'} ns */
+export const reopen = ns => { for (const fn of [...shown]) fn(ns); };
+
 /** Écran d'attente (le temps de charger ou de générer un monde). */
 export function Boot() {
   return html`<div class="boot" aria-busy="true" aria-label="Chargement"><div class="app-logo" aria-hidden="true">é</div></div>`;
@@ -422,6 +512,11 @@ export function Space({ ns, fallback = null, children }) {
       .catch(e => { logError(`espace:${ns}`, e); done(() => { setFailure(e); setState("error"); }); });
     return () => { alive = false; opening.current = false; };
   }, [ns, attempt]);
+  useEffect(() => {
+    const again = (/** @type {string} */ n) => { if (n === ns) { setState("loading"); setAttempt(a => a + 1); } };
+    shown.add(again);
+    return () => { shown.delete(again); };
+  }, [ns]);
   // Un monde installé ailleurs (fin de l'accueil solo, démo régénérée) rend l'espace prêt.
   useEffect(() => store.subscribe(w => { if (w.ns === ns && !opening.current) setState("ready"); }), [ns]);
   if (state === "loading") return html`<${Boot} />`;

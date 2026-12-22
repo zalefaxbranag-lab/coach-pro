@@ -5,9 +5,11 @@ import { fmtSec, fmtDist, sessionMinutes } from "../../domain/program.js";
 import { isPerHand, getExercise, alternativesFor, isFeasible, EQUIPMENT, onKnees } from "../../domain/exercises.js";
 import { easierFor } from "../../domain/beginner.js";
 import { noHarder } from "../../domain/effort.js";
+import { PREGNANCY_RULE } from "../../domain/pregnancy.js";
+import { SOFT } from "../../engine/swap.js";
 import { cap, num } from "../../lib/format.js";
 import { fmtDuration } from "../../lib/dates.js";
-import { isRecordSet, doneOf, blockLabel, canFinishSession, zonesTon, lightSpares, zoneLe, painListOf, EFFORT_WORDS, effortWord, replacementItem } from "../../engine/index.js";
+import { isRecordSet, doneOf, weekDone, blockLabel, canFinishSession, zonesTon, lightSpares, zoneLe, painListOf, EFFORT_WORDS, effortWord, replacementItem } from "../../engine/index.js";
 import * as E from "../../engine/index.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -73,8 +75,10 @@ export const SPORT_WORDS = Object.freeze([
   { word: "Banc", text: "Un banc de salle de sport, plat et solide, pour t'allonger ou t'appuyer." },
   { word: "Machine", text: "Un appareil de salle de sport qui guide le mouvement : tu t'assois, tu règles le siège à ta taille, et tu choisis le poids avec une broche glissée dans une pile de plaques." },
   { word: "Poulie", text: "Une machine avec un câble et une poignée, reliés à une pile de poids : tu choisis le poids avec la broche, puis tu tires la poignée." },
+  { word: "Full body", text: "En français, « corps entier » : une séance qui fait travailler les jambes, le dos, la poitrine et les bras." },
+  { word: "Circuit", text: "Plusieurs exercices faits l'un après l'autre, presque sans pause. Un tour, c'est tous les exercices une fois." },
   { word: "Séance de reprise", text: "Une séance un peu plus légère après deux semaines ou plus sans séance : moins de poids, une série de moins. Ça remonte ensuite, de séance en séance." },
-  { word: "Séance prudente", text: "Une séance plus douce quand quelque chose fait mal : pas de poids en plus, et les exercices qui sollicitent la zone sont remplacés. Une séance complète perd aussi une série par exercice." },
+  { word: "Séance prudente", text: "Une séance plus douce quand quelque chose fait mal : pas de poids en plus, et les exercices qui sollicitent la zone sont remplacés. Il y a souvent une série de moins par exercice." },
 ]);
 
 /**
@@ -214,11 +218,21 @@ export function sessionAbout(session, minutes) {
 }
 
 /**
- * La même chose, au fil d'une phrase : « Séance B (corps entier · 40 min) », ou le nom seul si on ne sait rien de plus.
- * @param {string} name @param {Session|null|undefined} session
+ * Les notes d'une séance, tant qu'elles parlent bien d'elle : ni en séance douce, ni quand une grossesse en a changé les exercices
+ * ou le « max de tours » (« la prochaine fois, essaie d'en faire un de plus », ELV-06). @param {Session} session @param {TodayPlan|null} plan
  */
-export function nameWithAbout(name, session) {
-  const about = sessionAbout(session);
+export function sessionNotes(session, plan) {
+  const amrap = (/** @type {{ type?: string }[]|undefined} */ l) => (l || []).some(b => !!b && b.type === "amrap");
+  const other = !!plan && (plan.mode === "legere" || [...plan.substitutions, ...plan.removed].some(x => x.rule === PREGNANCY_RULE) || (amrap(session.blocks) && !amrap(plan.blocks)));
+  return other ? "" : session.notes || "";
+}
+
+/**
+ * La même chose, au fil d'une phrase : « Séance B (corps entier · 40 min) », ou le nom seul si on ne sait rien de plus.
+ * @param {string} name @param {Session|null|undefined} session @param {number} [minutes]
+ */
+export function nameWithAbout(name, session, minutes) {
+  const about = sessionAbout(session, minutes);
   return about ? `${name} (${lowerFirst(about)})` : name;
 }
 
@@ -278,10 +292,11 @@ export function noSessionYet(days, skipLight = false) {
 /**
  * Séances d'une semaine, les mêmes mots dans Séances, le Bilan et Progrès (P2-4) : « 0 séance sur 3 », « 1 séance sur
  * 3 », « 4 séances faites (3 prévues) » ; sans séance prévue : « 1 séance faite », « Aucune séance faite ».
- * @param {number} done séances qui comptent (`sessionsCounted`) @param {number} planned
+ * Semaine pas finie : « 2 séances sur 3, une encore prévue », le total de Séances (`weekTally`, V5C-07).
+ * @param {number} done séances qui comptent (`sessionsCounted`) @param {number} planned @param {number} [ahead]
  */
-export function sessionsDoneText(done, planned) {
-  if (planned > 0) return doneOf(done, planned);
+export function sessionsDoneText(done, planned, ahead) {
+  if (planned > 0) return weekDone({ done, planned, ahead });
   return done > 1 ? `${done} séances faites` : done === 1 ? "1 séance faite" : "Aucune séance faite";
 }
 
@@ -469,18 +484,23 @@ export function plannedValues(item, idx) {
   return v;
 }
 
+/** Séance ménagée (douleur, reprise, forme basse, feu vert attendu) : ses charges sont un plafond. @param {string|null|undefined} mode */
+export const isCareful = mode => mode === "prudente" || mode === "legere";
 /**
  * Valeurs proposées pour la prochaine série : celles du moteur, avec la charge réellement utilisée à la série
  * précédente du MÊME exercice (on ne change pas de barre entre deux séries sans le vouloir). Après un remplacement,
  * la charge de l'ancien exercice n'est jamais reprise : cible du nouvel exercice, ou rien en première fois.
  * @param {PlanItem} item @param {SetLog[]} logged  séries déjà notées pour l'exercice du jour (voir itemSets)
  * @param {number} [offset]  séries de la ligne faites avant un remplacement (rang dans le plan du moteur)
+ * @param {string} [mode]  mode de la séance : ménagée, ses charges sont un plafond (`isCareful`)
  */
-export function nextValues(item, logged, offset = 0) {
+export function nextValues(item, logged, offset = 0, mode = "") {
   const v = plannedValues(item, offset + logged.length);
   const prev = logged[logged.length - 1];
   const carry = !!prev && isNum(prev.kg) && sameExercise(prev, item);
-  if (carry && isNum(v.kg)) v.kg = prev.kg;
+  // Séance prudente ou légère (« J'ai mal » entre deux séries) : jamais plus que ce qu'elle prévoit, même si la série d'avant,
+  // faite avant la douleur, était plus lourde (ELV-04).
+  if (carry && isNum(v.kg)) v.kg = isCareful(mode) ? Math.min(/** @type {number} */ (prev.kg), /** @type {number} */ (v.kg)) : prev.kg;
   else if (carry && v.kg === undefined && item.unit === "reps" && /** @type {number} */ (prev.kg) > 0) v.kg = prev.kg;
   return v;
 }
@@ -675,7 +695,7 @@ export function blockDoneTitle(type, level, word) {
  * @param {Step} step @param {string} [level]
  */
 export function stepTitle(step, level) {
-  if (step.kind === "texte") return step.block.id.startsWith("express-") ? "Échauffement" : "Consigne";
+  if (step.kind === "texte") return step.block.id.startsWith("express-") ? "Échauffement" : step.block.id.startsWith("legere-") ? "Activité douce" : "Consigne";
   if (step.kind === "series") return step.items[0].name;
   const names = step.items.map(i => i.name);
   if (step.kind === "groupe" || step.kind === "mobilite") {
@@ -961,13 +981,17 @@ export const snapKg = v => Math.round(v * 4) / 4;
  * Ce que l'élève voit après une alerte de sécurité du jour (K1) : titre, conseil du moteur, bouton pour revoir l'écran
  * d'arrêt. Jamais « Continuer la séance ». La ligne sur le coach n'est pas ici : « Alerte envoyée » seulement si le
  * coach la reçoit vraiment (`alertLine` de coach-reach.js, EQ-15), ce que ce module pur ne sait pas.
- * @param {{ kind: string, stopped: boolean, why: string }} a
- *   kind : catégorie de l'alerte ; stopped : une séance a été arrêtée ; why : texte de l'agenda
+ * @param {{ kind: string, stopped: boolean, why: string, mother?: boolean }} a
+ *   kind : catégorie de l'alerte ; stopped : une séance a été arrêtée ; why : texte de l'agenda ; mother : ses mots ont ouvert l'écran
+ *   « maternité » (`stopFor`) : c'est elle qu'on appelle, pas « un médecin ». Dit ici, sur son téléphone, jamais dans l'agenda : son
+ *   coach le lit aussi, et la grossesse peut être privée
  * @returns {{ title: string, text: string, again: string, screen: 'autre'|'idees_noires' }}
  */
-export function alertView({ kind, stopped, why }) {
+export function alertView({ kind, stopped, why, mother = false }) {
   const listen = kind === "idees_noires";
-  const text = (why || "").replace(/^Séance arrêtée\s*:\s*/i, "");
+  if (mother && !listen) return { title: stopped ? "Séance arrêtée" : "Pas de séance aujourd'hui", text: "Appelle ta maternité aujourd'hui, même si ça passe. Pas de sport avant leur avis.", again: "Revoir les numéros d'urgence", screen: "autre" };
+  // Rien n'a été arrêté : le titre dit déjà « Pas de séance aujourd'hui », et « pas d'autre séance » en supposerait une.
+  const text = (why || "").replace(/^Séance arrêtée\s*:\s*/i, "").replace(stopped ? /^$/ : /^pas d'autre séance aujourd'hui\.\s*/i, "");
   return {
     title: listen ? "Prends soin de toi" : stopped ? "Séance arrêtée" : "Pas de séance aujourd'hui",
     text: text ? text[0].toUpperCase() + text.slice(1) : "",
@@ -990,6 +1014,9 @@ export function alertView({ kind, stopped, why }) {
  * Genou à ménager ou douloureux : ce qui se fait en appui sur les genoux (« Pompes sur les genoux », à quatre pattes)
  * ne vient jamais en premier ; il passe à part, en dernier (`kneeling`, avec `byCoach` s'il était prévu par le coach),
  * et la feuille dit comment protéger les genoux (NE-13).
+ * Grossesse ou accouchement récent, séance douce (ELV-06) : rien parmi les idées de ce que la séance écarte elle-même (un sprint à
+ * la place de pas écartés, en attendant l'avis d'un médecin) ; pendant une grossesse, les alternatives du coach restent s'il choisit
+ * lui-même les exercices. Séance prudente : les idées de l'app ne sont jamais plus dures que l'exercice à remplacer.
  * @param {PlanItem} item @param {Client} me @param {TodayPlan} plan @param {string} why  'machine'|'materiel'|'dur'
  * @returns {{ coachAlts: Exercise[], others: Exercise[], easier: Exercise[], kneeling: { e: Exercise, byCoach: boolean }[],
  *   avoid: string[], kit: string[]|null, byKit: boolean }}
@@ -999,19 +1026,23 @@ export function replaceChoices(item, me, plan, why) {
   const orig = item.sub ? item.sub.from : cur;
   const avoid = avoidZones(me, plan);
   const kit = Array.isArray(me.equipment) ? me.equipment.filter(q => typeof q === "string") : null;
+  const guard = E.guardFor(me, plan), mild = (/** @type {Exercise} */ e) => !guard.ban || !guard.ban(e);
   const okBase = (/** @type {Exercise} */ e) => e.id !== cur && e.id !== orig && !e.zones.some(z => avoid.includes(z));
   // Une zone à épargner : jamais une idée plus dure, ni avec plus de chocs, que l'exercice à remplacer (VE-02).
-  const calm = (/** @type {Exercise} */ e) => !avoid.length || !getExercise(orig || cur) || noHarder(e.id, orig || cur);
+  const calm = (/** @type {Exercise} */ e, tight = avoid.length > 0) => !tight || !getExercise(orig || cur) || noHarder(e.id, orig || cur);
+  const prudent = avoid.length > 0 || (!!plan && plan.mode === "prudente");
   const fits = (/** @type {Exercise} */ e) => !kit || isFeasible(e.id, kit);
-  const planned = /** @type {Exercise[]} */ ((Array.isArray(item.alternatives) ? item.alternatives : []).map(getExercise).filter(e => e && okBase(e) && calm(e)));
+  const planned = /** @type {Exercise[]} */ ((Array.isArray(item.alternatives) ? item.alternatives : []).map(getExercise).filter(e => e && okBase(e) && calm(e) && (mild(e) || guard.lead)));
   const coachAlts = planned.filter(fits);
-  // Avec un matériel, toute la liste du même mouvement ou de la même région : le filtre peut en écarter beaucoup.
-  const pool = alternativesFor(orig || cur, avoid, kit ? Infinity : 14).filter(e => okBase(e) && calm(e) && !planned.some(c => c.id === e.id));
+  // Avec un matériel, ou une séance qui écarte des exercices, toute la liste du même mouvement ou de la même région : le filtre peut en écarter beaucoup.
+  const pool = alternativesFor(orig || cur, avoid, kit || guard.ban ? Infinity : 14).filter(e => okBase(e) && calm(e, prudent) && mild(e) && !planned.some(c => c.id === e.id));
   let others = pool.filter(fits);
+  // Séance douce, rien autour de l'exercice prévu : les mobilités que la séance choisirait elle-même.
+  if (!others.length && plan && plan.mode === "legere") others = /** @type {Exercise[]} */ (SOFT.map(getExercise)).filter(e => okBase(e) && mild(e) && fits(e));
   // Pas le matériel : ce qui en demande le moins d'abord (le tapis et la chaise sont toujours là), dans l'ordre sinon.
   if (why === "materiel") others = others.map((e, i) => ({ e, i, g: gearNeeded(e) })).sort((a, b) => a.g - b.g || a.i - b.i).map(x => x.e);
   const byKit = !!kit && (planned.length > coachAlts.length || pool.slice(0, 8).some(e => !fits(e)));
-  const easier = why === "dur" ? easierFor(cur).filter(e => okBase(e) && fits(e)) : [];
+  const easier = why === "dur" ? easierFor(cur).filter(e => okBase(e) && fits(e) && mild(e)) : [];
   /** @type {{ e: Exercise, byCoach: boolean }[]} */
   const kneeling = [];
   /** Sans ce qui se fait en appui sur les genoux, mis à part (genou à ménager ou douloureux). @param {Exercise[]} list @param {boolean} byCoach */
@@ -1026,10 +1057,10 @@ export function replaceChoices(item, me, plan, why) {
 
 /**
  * Zones à épargner aujourd'hui : celles du profil santé (zones à ménager), toutes les douleurs du jour (VE-04), et les
- * douleurs fortes d'un jour d'avant sans nouvelles (VE-01). @param {Client} me @param {TodayPlan} plan @returns {string[]}
+ * douleurs fortes d'un jour d'avant sans nouvelles (VE-01) ou pas encore examinées (ELV-08). @param {Client} me @param {TodayPlan} plan @returns {string[]}
  */
 export function avoidZones(me, plan) {
-  const pain = [...painListOf(plan ? plan.readiness : null), ...((plan && plan.ask) || [])].map(p => p.zone).filter(z => z !== "tete");
+  const pain = [...painListOf(plan ? plan.readiness : null), ...((plan && plan.ask) || []), ...((plan && plan.exam) || [])].map(p => p.zone).filter(z => z !== "tete");
   const health = (me && me.health && Array.isArray(me.health.zones) ? me.health.zones : []).map(z => z && z.zone).filter(Boolean);
   return [...new Set([...health, ...pain])];
 }
@@ -1121,10 +1152,10 @@ export function finishGate(w, clientId, now, logId) {
 }
 
 /**
- * Ce qu'il reste à dire de la forme du jour : `what` (« énergie, douleur ») et `touches` (« deux touches »). Une nuit dictée, une
+ * Ce qu'il reste à dire de la forme du jour : `what` (« énergie, douleur ») et `asks` (« deux questions »). Une nuit dictée, une
  * douleur déjà dite ne se redemandent pas. @param {import("../../lib/types.js").Readiness|null|undefined} r
  */
 export function formLeft(r) {
   const what = [r && r.sleep ? "" : "sommeil", r && r.energy ? "" : "énergie", E.painAnswered(r) ? "" : "douleur"].filter(Boolean);
-  return { what: what.join(", "), touches: ["", "une touche", "deux touches", "trois touches"][what.length] };
+  return { what: what.join(", "), asks: ["", "une question", "deux questions", "trois questions"][what.length] };
 }

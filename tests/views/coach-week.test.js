@@ -82,7 +82,7 @@ test("phrase sous la semaine : seulement quand elle a un objet", () => {
   const julie = client(WORLD, "julie");
   const ag = E.agendaFor(WORLD, "julie", NOW);
   assert.equal(weekNote(julie, ag, true).kind, "move");
-  assert.match(weekNote(julie, ag, true).text, /^Un empêchement \? Touche « Déplacer » pour déplacer une séance à un autre jour\.$/);
+  assert.match(weekNote(julie, ag, true).text, /^Un empêchement \? Touche « Déplacer » pour changer une séance de jour\.$/);
   // Jours fixes, rien à déplacer cette semaine : pas de phrase.
   assert.equal(weekNote(julie, ag, false), null);
   // Rythme libre : l'élève choisit ses jours.

@@ -59,6 +59,15 @@ test("aucune API dangereuse dans le code de l'app", () => {
   }
 });
 
+// Vu en vrai (« Modifier la fiche ») : un texte caché plus bas que l'écran l'allongeait, un champ qui prenait le focus le faisait
+// glisser, et il restait un vide en bas jusqu'au rechargement.
+test("l'écran lui-même ne glisse jamais : ni `scrollIntoView`, ni texte caché qui l'allonge", () => {
+  for (const f of srcFiles) assert.ok(!/\.scrollIntoView\s*\(/.test(code(f)), `${rel(f)} : passer par scrollInto (src/lib/scroll.js)`);
+  const css = readFileSync(join(ROOT, "styles.css"), "utf8");
+  assert.match(css, /\n\.screen \{[^}]*overflow: hidden; overflow: clip;/, "`.screen` coupe sans pouvoir défiler");
+  assert.match(css, /\n\.sr-only \{[^}]*top: 0; left: 0;/, "un texte caché reste en haut de son parent");
+});
+
 test("isolement : stockage local et caches toujours préfixés elan1", () => {
   for (const f of srcFiles) {
     const c = code(f);

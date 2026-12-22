@@ -12,14 +12,15 @@ import { haptic } from "../../lib/haptics.js";
 import { scrollInto } from "../../lib/scroll.js";
 import { dayKey, fmtLong, fmtDM, mondayOf, tsAt } from "../../lib/dates.js";
 import { cap, eur } from "../../lib/format.js";
-import { autopilot, sessionInProgress, clientOf, coachTzOf, archiveCheckins, cardBack, absenceOfCard, daysOf, MAX_CARDS, greeting } from "../../engine/index.js";
+import { autopilot, sessionInProgress, clientOf, coachTzOf, archiveCheckins, cardBack, absenceOfCard, daysOf, leftLog, MAX_CARDS, greeting } from "../../engine/index.js";
 import { PageHead, Avatar, Empty, Collapsible, Button } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, boardOf, splitBoardOf, firstNameOf, pendingOf, minuteOf, useWide, useHold } from "./queue-data.js";
 import { activeNowOf, invitePending } from "./activity-data.js";
-import { absenceBackText } from "./money-words.js";
-import { effortOf, effortLabel, roundMin, withoutLabel, wordPlural, splitQueue, bilansMinutes, savedLine, savedOf, isOldBilan, cardMeta, cardSubjects, sessionsIn, seenWords } from "./queue-logic.js";
+import { ToSendBar } from "./invite-bar.js";
+import { absenceBackText, leftBackText } from "./money-words.js";
+import { effortOf, effortLabel, roundMin, withoutLabel, wordPlural, splitQueue, bilansMinutes, savedLine, savedOf, isOldBilan, cardMeta, cardSubjects, sessionsIn, seenWords, careBilans, careLine } from "./queue-logic.js";
 import { QueueCard, useCardActions, openPath } from "./queue-card.js";
 import { QueuePreview, QueueContext, NothingSelected } from "./queue-detail.js";
 
@@ -137,14 +138,15 @@ export function QueueView({ base }) {
         </button>`}
 
         ${cardList(parts.top, "top")}
-        ${recent.length > 0 && html`<${BilansBar} w=${w} n=${recent.length} ids=${recent.map(p => p.clientId)} onStart=${() => { haptic("tap"); nav.go(`${base}/bilans${late ? "?recents=1" : ""}`); }} />`}
+        <${ToSendBar} w=${w} base=${base} />
+        ${recent.length > 0 && html`<${BilansBar} w=${w} n=${recent.length} ids=${recent.map(p => p.clientId)} care=${careLine(recent.filter(p => careBilans(cards).has(p.id)).map(p => firstNameOf(w, p.clientId)))} onStart=${() => { haptic("tap"); nav.go(`${base}/bilans${late ? "?recents=1" : ""}`); }} />`}
         ${late && html`<${OldBilans} list=${old} onOpen=${() => { haptic("tap"); nav.go(`${base}/bilans?anciens=1`); }} />`}
         ${cardList(restShown, "rest")}
         ${folded.length > 0 && html`<${MoreSubjects} cards=${folded} word=${word} onShow=${() => { haptic("tap"); setUnfolded(true); }} />`}
         ${!list.length && !hero && html`<div class="card pad-l ca-done-all">
           <${Empty} icon="circle-check" title="Tout est à jour."
-            text=${active ? `${active} ${active > 1 ? wordPlural(word) : word} ${active > 1 ? "suivent" : "suit"} leur plan.`
-              : invited ? `${invited > 1 ? `${invited} invitations attendent` : "Ton invitation attend"} : le suivi commence à l'arrivée.` : "Invite ton premier élève pour commencer."}
+            text=${active ? `${active} ${active > 1 ? wordPlural(word) : word} ${active > 1 ? "suivent leur" : "suit son"} plan.`
+              : invited ? `${invited > 1 ? `${invited} invitations attendent` : "Ton invitation attend"} : le suivi commence à l'arrivée.` : `Invite ton premier ${word} pour commencer.`}
             action=${html`<button type="button" class="ca-link" onClick=${() => nav.go(`${base}/gere`)}>Voir ce que l'app a géré</button>`} />
         </div>`}
 
@@ -172,7 +174,7 @@ export function QueueView({ base }) {
                 const c = clientOf(w, x.clientId);
                 return html`<button type="button" key=${x.clientId} class="row" onClick=${() => { haptic("tap"); nav.go(`${base}/eleve/${encodeURIComponent(x.clientId)}`); }}>
                   <${Avatar} person=${c} size="s" presence=${live.has(x.clientId) ? "live" : null} />
-                  <span class="grow stack" style="--gap:2px"><span class="title clamp1">${firstNameOf(w, x.clientId)}</span><span class="subline clamp2">${withoutLabel(x.sentence, "Tout roule")}</span></span>
+                  <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${firstNameOf(w, x.clientId)}</span><span class="subline wrap-any">${withoutLabel(x.sentence, "Tout roule")}</span></span>
                   <${Icon} name="chevron-right" class="chev" />
                 </button>`;
               })}
@@ -254,17 +256,18 @@ function MoreSubjects({ cards, word, onShow }) {
 }
 
 /**
- * Bandeau des bilans de la semaine, sur une ligne : « 6 bilans à valider · ≈ 9 min › ».
- * @param {{ w: World, n: number, ids: string[], onStart: () => void }} props
+ * Bandeau des bilans de la semaine, sur une ligne : « 6 bilans à valider · ≈ 9 min › ». Une réponse parle de santé (ELV-03) :
+ * une ligne de plus dit de qui (`care`), le parcours commence par là.
+ * @param {{ w: World, n: number, ids: string[], care?: string, onStart: () => void }} props
  */
-function BilansBar({ w, n, ids, onStart }) {
+function BilansBar({ w, n, ids, care = "", onStart }) {
   const people = [...new Set(ids)].slice(0, 3).map(id => clientOf(w, id)).filter(Boolean);
   const min = bilansMinutes(n);
   const label = `${n} ${n > 1 ? "bilans" : "bilan"} à valider`;
   return html`<button type="button" class="card ca-bilans" onClick=${onStart}
-      aria-label=${`${label}, environ ${min} min. Commencer les bilans de la semaine`}>
+      aria-label=${`${label}, environ ${min} min. ${care ? `${care}. ` : ""}Commencer les bilans de la semaine`}>
     <span class="tile" aria-hidden="true"><${Icon} name="clipboard-list" /></span>
-    <span class="ca-bilans-txt" aria-hidden="true"><span class="strong tnum">${label}</span><span class="ca-bilans-min tnum"> · ≈ ${min} min</span></span>
+    <span class="ca-bilans-txt" aria-hidden="true"><span class="strong tnum">${label}</span><span class="ca-bilans-min tnum"><span class="ca-bilans-sep"> · </span>≈ ${min} min</span>${care && html`<span class="ca-bilans-care">${care}</span>`}</span>
     <span class="ca-faces" aria-hidden="true">${people.map(c => html`<${Avatar} key=${c && c.id} person=${c} size="s" />`)}</span>
     <span class="ca-bilans-go" aria-hidden="true">Commencer</span>
     <${Icon} name="chevron-right" class="chev" />
@@ -319,7 +322,8 @@ function HandledToday({ w, now, list }) {
   const back = card => {
     // Absence décomptée ou facturée : « Remettre » la rend, et le dit (C01). Lu avant le geste.
     const t = Date.now(), ids = idsOf(card), abs = ids.length === 1 ? absenceOfCard(ids[0]) : null;
-    const said = abs ? absenceBackText(clientOf(store.get(), abs.clientId), abs.date) : "";
+    const left = abs && card.ref && card.ref.left ? leftLog(daysOf(w, abs.clientId)[abs.date]) : null; // commencée par l'élève, pas terminée (V5C-05)
+    const said = !abs ? "" : left ? leftBackText(clientOf(store.get(), abs.clientId), left, abs.date) : absenceBackText(clientOf(store.get(), abs.clientId), abs.date);
     const token = store.update("Carte remise dans la file", x => ids.reduce((y, id) => cardBack(y, { cardId: id }, t), x));
     if (!token) return;
     haptic("tap");
@@ -330,10 +334,10 @@ function HandledToday({ w, now, list }) {
       <ul class="list" aria-label="Cartes vues ou reportées aujourd'hui">
         ${list.map(card => {
           const day = card.ref && typeof card.ref.date === "string" ? card.ref.date : "";
-          const kind = card.ref && card.ref.kind, held = kind === "absences" || (kind === "absence" && !!/** @type {any} */ (daysOf(w, card.clientId)[day] || {}).cancelled);
+          const kind = card.ref && card.ref.kind, held = kind === "absences" || (kind === "absence" && !!/** @type {any} */ (daysOf(w, card.clientId)[day] || {}).cancelled) || (kind === "absence" && ((clientOf(w, card.clientId) || /** @type {any} */ ({})).billing.waived || []).includes(card.ref.left) && "sans toi");
           return html`<li key=${card.id} class="row ca-handled-row">
             <${Avatar} person=${clientOf(w, card.clientId)} size="s" />
-            <span class="grow stack" style="--gap:2px"><span class="title clamp1">${card.title}</span><span class="subline clamp1">${cardMeta(card).label} · ${seenWords(card, (w.cards || {})[idsOf(card)[0]], tz, now, held)}</span></span>
+            <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${card.title}</span><span class="subline wrap-any">${cardMeta(card).label} · ${seenWords(card, (w.cards || {})[idsOf(card)[0]], tz, now, held)}</span></span>
             <button type="button" class="btn ghost ca-tap" onClick=${() => back(card)} aria-label=${`Remettre « ${card.title} » dans la file`}>Remettre</button>
           </li>`;
         })}

@@ -2,6 +2,8 @@
 /* Séance guidée, après : récapitulatif (durée, séries, records, tonnage en Expert), effort ressenti, mot au coach
    (texte, note vocale si possible), puis écran de félicitations sobre. Aussi : « séance déjà faite aujourd'hui », et
    sous le héros d'Aujourd'hui, la séance restée ouverte un jour passé ou lancée par erreur (`SessionNotices`).
+   Le mot de fin est lu comme le fil et la dictée (`healthRead`, ELV-03) : « la tête qui tourne à la fin » n'est jamais
+   félicité ; la conduite d'abord (health-said.js).
    Les durées sont du temps actif (`E.activeMinutes`) : une séance quittée puis reprise ne dure pas des heures. */
 import { html, useEffect, useRef, useState } from "../../lib/html.js";
 import { store, putBlob, useNow } from "../../lib/store.js";
@@ -13,13 +15,19 @@ import { num, plural, cap } from "../../lib/format.js";
 import { fmtDayRel, fmtDuration } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
-import { detectDanger } from "../../ai/safety.js";
+import { healthRead, mustCare, stopFor } from "../../ai/health-read.js";
 import { Button, LinkButton, Notice, TextArea, TopBar, Stat } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen, useConfirm } from "../../ui/screen.js";
 import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, clock, countRecords, alertView, finishGate, painWord, sessionAbout, exerciseCount, endModeLine, workSetsOf } from "./session-plan.js";
-import { coachReceives, notReceivedLine, awareLine, alertLine } from "./coach-reach.js";
+import { coachReceives, coachUnreached, notReceivedLine, awareLine, alertLine, alertReachText, painDayText, sessionReachText } from "./coach-reach.js";
+import { TellCoach } from "./reach-sheet.js";
+import { painsToTell } from "./severe-steps.js";
 import { mistakeAgain } from "./emergency-mistake.js";
+import { SessionSaid, sessionSaid } from "./health-said.js";
+import { WhichSign } from "./which-sign.js";
+import { planOn, shortWords } from "./first-offer.js";
+import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -43,7 +51,7 @@ function Records({ log }) {
   return html`<div class="list sa-recs">
     ${recs.map(r => html`<div class="row" key=${r.exerciseId}>
       <span class="tile warn" aria-hidden="true"><${Icon} name="trophy" /></span>
-      <span class="grow stack" style="--gap:2px"><span class="title clamp2 wrap-any">${r.name}</span><span class="subline tnum">${r.text}</span></span>
+      <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${r.name}</span><span class="subline tnum">${r.text}</span></span>
       <span class="sa-pr"><${Icon} name="trophy" />Record</span>
     </div>`)}
   </div>`;
@@ -116,7 +124,7 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
     if (saving) return;
     if (rec) { rec.cancel(); setRec(null); setBusy("note-vocale", false); }
     const text = note.trim();
-    const danger = text ? detectDanger(text) : null;
+    const mother = E.isMother(me), read = healthRead(text, mother), danger = read && read.kind === "danger" ? read : null;
     const at = Date.now();
     const v = voice;
     // Le moteur refuse de terminer une séance sans aucune série notée : retour à la séance, où « Terminer » propose
@@ -131,14 +139,15 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
       }
       // Signe grave écrit dans la note de fin (« douleur dans la poitrine au dernier exercice ») : alerte au coach (K1),
       // comme le bouton rouge ; plus de séance aujourd'hui.
-      if (n !== x && danger) n = E.reportAlert(n, { clientId: me.id, kind: danger.kind, note: text, logId: log.id, source: "texte" }, at);
+      if (n !== x && danger) n = E.reportAlert(n, { clientId: me.id, kind: danger.danger, note: text, logId: log.id, source: "texte" }, at);
       return n;
     }, { undoable: false });
     setSaving(false);
     if (!token) { toast("La séance n'a pas pu être enregistrée. Réessaie.", { tone: "danger" }); return; }
-    haptic("success");
+    haptic(mustCare(read) ? "warn" : "success");
     onDone();
-    if (danger) stop(danger.kind);
+    // Raconté après coup (« hier soir ») : l'écran « hors séance », comme dans le fil et la dictée.
+    if (danger) stop(stopFor(danger.danger, text, mother), danger.before ? "repos" : "seance");
   };
 
   // Essentiel : pas de tuile « Records — Pas cette fois » à chaque séance sans record.
@@ -171,7 +180,7 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
           <p class="small sub sa-rpe-word" aria-live="polite">${rpe === null ? (level === "essentiel" ? "Touche le mot qui te ressemble." : "1 : très facile · 10 : à fond") : level === "essentiel" ? "" : `${rpe}/10 · ${rpeWord(rpe)}`}</p>
         </section>
         <section class="section">
-          <div class="section-head"><h2 class="h3">${reach && coach ? `Un mot pour ${coach.firstName} ?` : "Une note pour toi ?"}</h2><span class="small muted">Facultatif</span></div>
+          <div class="section-head"><h2 class="h3">${reach && coach ? `Un mot pour ${coach.firstName} ?` : coach ? "Un mot sur ta séance ?" : "Une note pour toi ?"}</h2><span class="small muted">Facultatif</span></div>
           <${TextArea} value=${note} onInput=${setNote} rows=${3} maxLength=${1000} label=${reach && coach ? `Message pour ${coach.firstName}` : "Note de séance"}
             placeholder=${coach ? "Ce qui a été facile, dur, une gêne…" : "Ce que tu veux retenir pour la prochaine fois"} />
           ${coach && canRecord() && html`<div class="sa-voice mt8">
@@ -182,7 +191,7 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
                     <button type="button" class="sa-link" onClick=${() => { release(voice.url); setVoice(null); }}><${Icon} name="trash-2" size=${16} />Effacer</button>`
                 : html`<${Button} kind="secondary" icon="mic" onClick=${startRec}>Note vocale<//>`}
           </div>`}
-          ${coach && html`<p class="xs muted mt8">${reach ? `${coach.firstName} verra ta séance${note.trim() || voice ? " et ton mot" : ""} dans ton suivi.` : notReceivedLine(w, coach.firstName)}</p>`}
+          ${coach && html`<p class="xs muted mt8">${reach ? `${coach.firstName} verra ta séance${note.trim() || voice ? " et ton mot" : ""} dans ton suivi.` : `Démo${NB}: ${coach.firstName} ne reçoit pas ce que tu notes sur ce téléphone. Juste après, tu pourras lui envoyer le résumé de ta séance, avec ce mot.`}</p>`}
         </section>
       </div>
     </div>
@@ -193,22 +202,25 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
 }
 
 /**
- * Félicitations, sobres et chaleureuses.
+ * Félicitations, sobres et chaleureuses. Un mot de fin qui parle d'un signe (tête qui tourne, nausée, cœur, souffle…) n'est
+ * jamais félicité (ELV-03) : ni trophée, ni « Bien joué », la conduite d'abord. Une gêne : où la noter.
  * @param {{ base: string, mode: 'demo'|'solo', me: Client, w: World, logId: string, date: string }} p
  */
 export function Congrats({ base, mode, me, w, logId, date }) {
   const nav = useNav();
   const now = useNow(60000);
-  useEffect(() => { haptic("success"); }, []);
   const day = E.daysOf(w, me.id)[date];
   const log = day ? (day.sessions || []).find(l => l.id === logId) || null : null;
+  const said = sessionSaid(w, me.id, log), care = !!said && mustCare(said.read);
+  useEffect(() => { if (!care) haptic("success"); }, []);
   const coach = mode === "demo" ? w.coach : null;
   const ag = E.agendaFor(w, me.id, now);
   const next = ag && ag.next;
   // Essentiel : ce que la prochaine séance travaille et sa durée, sous son nom (ED-26).
   const program = E.programFor(w, me.id);
+  const nextPlan = next && ag ? planOn(w, me, { date: next.date, sessionId: next.sessionId, express: ag.days.some(d => d.date === next.date && d.express) }, now) : null;
   const nextAbout = next && (me.level || "essentiel") === "essentiel" && program && Array.isArray(program.sessions)
-    ? sessionAbout(program.sessions.find(x => x && x.id === next.sessionId)) : "";
+    ? shortWords(nextPlan) || sessionAbout(program.sessions.find(x => x && x.id === next.sessionId), (nextPlan && nextPlan.minutes) || E.usualMinutes(w, me.id, next.sessionId, now)) : "";
   const mins = log ? E.activeMinutes(log) : null;
   // Les séries de travail, l'échauffement à part : « 6 séries + échauffement », comme la fin de séance (NE-06).
   const did = log ? E.setsWords(E.logSetCounts(w, me.id, log), E.warmWord(log)) : "";
@@ -218,23 +230,42 @@ export function Congrats({ base, mode, me, w, logId, date }) {
       <div class="sa-congrats-ico" aria-hidden="true"><${Icon} name="check" stroke=${3} /></div>
       <h1 class="h1">Séance enregistrée</h1>
       <p class="sub tnum">${[log ? log.name : "", mins ? fmtDuration(mins) : "", did].filter(Boolean).join(" · ")}</p>
-      ${prs > 0 && html`<p class="sa-congrats-pr"><${Icon} name="trophy" />${prs > 1 ? `${prs} records aujourd'hui` : "Un record aujourd'hui"}</p>`}
-      <p class="sa-congrats-msg">${coach && coachReceives(w) ? `Bien joué, ${me.firstName}. ${coach.firstName} la verra dans ton suivi.` : `Bien joué, ${me.firstName}. Récupère bien : c'est là que tu progresses.`}</p>
-      ${log && prs > 0 && html`<div class="sa-congrats-recs"><${Records} log=${log} /></div>`}
+      ${prs > 0 && !care && html`<p class="sa-congrats-pr"><${Icon} name="trophy" />${prs > 1 ? `${prs} records aujourd'hui` : "Un record aujourd'hui"}</p>`}
+      ${log && html`<${SessionSaid} base=${base} me=${me} w=${w} log=${log} />`}
+      ${care ? coach && coachReceives(w) && html`<p class="sa-congrats-msg">${coach.firstName} verra ta séance${log && log.note ? " et ton mot" : ""} dans ton suivi.</p>`
+        : html`<p class="sa-congrats-msg">${coach && coachReceives(w) ? `Bien joué, ${me.firstName}. ${coach.firstName} la verra dans ton suivi.` : `Bien joué, ${me.firstName}. Récupère bien : c'est là que tu progresses.`}</p>`}
+      ${log && prs > 0 && !care && html`<div class="sa-congrats-recs"><${Records} log=${log} /></div>`}
       ${next && html`<div class="card pad sa-congrats-next">
         <span class="tile" aria-hidden="true"><${Icon} name="calendar" /></span>
-        <span class="grow stack" style="--gap:2px"><span class="small muted">Prochaine séance</span><span class="strong clamp1">${next.name} · ${fmtDayRel(next.date, ag ? ag.date : date)}</span>
-          ${nextAbout && html`<span class="small sub clamp2">${nextAbout}</span>`}</span>
+        <span class="grow stack" style="--gap:2px"><span class="small muted">Prochaine séance</span><span class="strong wrap-any">${next.name} · ${fmtDayRel(next.date, ag ? ag.date : date)}</span>
+          ${nextAbout && html`<span class="small sub wrap-any">${nextAbout}</span>`}</span>
       </div>`}
       <${Button} size="l" block icon="house" class="mt24" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
+      ${log && !care && html`<${SendRecap} w=${w} me=${me} log=${log} class="mt8" />`}
       <${Button} kind="ghost" block class="mt8" onClick=${() => nav.go(`${base}/progres`, { replace: true })}>Voir mes progrès<//>
     </div>
   </div>`;
 }
 
 /**
+ * Téléphone d'une élève invitée, d'un élève invité : rien ne part tout seul (V1). « Envoyer le résumé à Léa » : durée, séries, effort,
+ * records et le mot de fin, en une phrase déjà écrite. Rien quand le coach voit la séance, ni en solo.
+ * @param {{ w: World, me: Client, log: SessionLog, class?: string }} p
+ */
+function SendRecap({ w, me, log, class: extra = "" }) {
+  if (!w.coach || !coachUnreached(w) || log.by === "coach") return null; // le coach l'a notée : rien à lui envoyer
+  const coach = w.coach.firstName, mins = E.activeMinutes(log), why = /** @type {any} */ (log).endReason;
+  const text = sessionReachText(coach, me.firstName, {
+    name: log.name, finished: log.status === "faite", facts: [mins ? fmtDuration(mins) : "", E.setsWords(E.logSetCounts(w, me.id, log), E.warmWord(log))],
+    effort: typeof log.rpe === "number" ? E.effortWordLow(log.rpe) : "", why: why && Object.hasOwn(E.END_REASONS, why) ? /** @type {any} */ (E.END_REASONS)[why] : "",
+    records: E.recordsSentence(E.recordsOfSets(log.sets || [])), note: log.note });
+  return html`<${TellCoach} coach=${coach} label=${`Envoyer le résumé à ${coach}`} text=${text} class=${extra} />`;
+}
+
+/**
  * Séance déjà faite (ou arrêtée) aujourd'hui : ce qui a été fait. `reason` : pourquoi on n'en recommence pas une (vide
- * si une autre séance reste possible) ; `more` : proposer d'en choisir une autre dans Séances.
+ * si une autre séance reste possible) ; `more` : proposer d'en choisir une autre dans Séances. Un mot de fin qui parle d'un
+ * signe : la conduite d'abord, ni records en fête, ni « tu progresses » (ELV-03).
  * @param {{ base: string, me: Client, w: World, log: SessionLog, date: string, reason: string, more?: boolean }} p
  */
 export function DoneToday({ base, me, w, log, reason, more }) {
@@ -243,16 +274,19 @@ export function DoneToday({ base, me, w, log, reason, more }) {
   const did = E.setsWords(E.logSetCounts(w, me.id, log), E.warmWord(log)); // « 6 séries + échauffement » (NE-06)
   const mins = E.activeMinutes(log);
   const level = me.level || "essentiel";
+  const said = sessionSaid(w, me.id, log), care = !!said && mustCare(said.read);
   return html`<div class="scroll"><${TopBar} title="Séance du jour" fallback=${base} />
     <div class="page stack" style="--gap:16px">
+      <${SessionSaid} base=${base} me=${me} w=${w} log=${log} />
       <div class="card pad-l sa-donetoday">
         <div class="hstack"><span class="sa-alldone-ico" aria-hidden="true"><${Icon} name=${log.status === "faite" ? "badge-check" : "circle-pause"} /></span>
           <div class="grow"><h2 class="h2">${log.status === "faite" ? "Séance faite" : "Séance arrêtée en route"}</h2>
-            <div class="sub tnum">${[log.name, mins ? fmtDuration(mins) : "", did, level === "expert" && tonnage(sets) ? `${num(tonnage(sets), 0)} kg soulevés` : ""].filter(Boolean).join(" · ")}</div></div></div>
+            <div class="sub tnum">${[log.name, E.notedBy(w, log) || (mins ? fmtDuration(mins) : ""), did, level === "expert" && tonnage(sets) ? `${num(tonnage(sets), 0)} kg soulevés` : ""].filter(Boolean).join(" · ")}</div></div></div>
         ${typeof log.rpe === "number" && html`<p class="small sub mt8">Effort ressenti : ${level === "expert" ? `${log.rpe}/10 · ${rpeWord(log.rpe)}` : rpeWord(log.rpe)}</p>`}
       </div>
-      <${Records} log=${log} />
-      ${reason ? html`<${Notice} icon="bed">${reason}<//>` : html`<${Notice} icon="bed">Récupère bien : c'est aussi là que tu progresses.<//>`}
+      ${!care && html`<${Records} log=${log} />`}
+      ${reason ? html`<${Notice} icon="bed">${reason}<//>` : !care && html`<${Notice} icon="bed">Récupère bien : c'est aussi là que tu progresses.<//>`}
+      ${!care && html`<${SendRecap} w=${w} me=${me} log=${log} />`}
       <${Button} kind="secondary" block icon="arrow-left" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
       ${more && html`<${Button} kind="ghost" block icon="list" onClick=${() => nav.go(`${base}/seances`)}>Faire une autre séance<//>`}
     </div>
@@ -260,8 +294,18 @@ export function DoneToday({ base, me, w, log, reason, more }) {
 }
 
 /**
+ * « Prévenir Léa » après une alerte qui n'est pas partie : le bouton et son message (`TellCoach`). Idées noires : « Parler à Léa ».
+ * @param {import("../../lib/types.js").Alert|null|undefined} alert @param {string} coach @param {string} first
+ */
+export const tellAlert = (alert, coach, first) => ({
+  text: alertReachText(alert ? alert.kind : "autre", coach, first),
+  label: alert && alert.kind === "idees_noires" ? `Parler à ${coach}` : undefined,
+});
+
+/**
  * Après une alerte de sécurité (bouton rouge de « J'ai mal », ou note qui décrit un signe grave) : la séance est
- * arrêtée, le coach a l'alerte, l'écran d'arrêt peut être rouvert. Jamais « Continuer la séance ».
+ * arrêtée, le coach a l'alerte, l'écran d'arrêt peut être rouvert. Jamais « Continuer la séance ». Bouton rouge : lequel des
+ * trois signes, une fois l'écran du 15 passé (which-sign.js, ELV-10).
  * @param {{ base: string, me: Client, w: World, today: TodayPlan, coach: import("../../lib/types.js").Coach|null }} p
  */
 export function StoppedToday({ base, me, w, today, coach }) {
@@ -273,7 +317,7 @@ export function StoppedToday({ base, me, w, today, coach }) {
   const alert = E.activeAlertsOf(day).slice(-1)[0];
   const logs = day && Array.isArray(day.sessions) ? day.sessions : [];
   const log = logs.find(l => l && /** @type {any} */ (l).stopReason) || null;
-  const v = alertView({ kind: alert ? alert.kind : "autre", stopped: !!log, why: today.agenda.today.why });
+  const v = alertView({ kind: alert ? alert.kind : "autre", stopped: !!log, why: today.agenda.today.why, mother: !!alert && stopFor(alert.kind, alert.note, E.isMother(me)) === "maternite" });
   // « Alerte envoyée » seulement si le coach la reçoit vraiment (EQ-15) ; sinon, la transmettre soi-même.
   const sent = coach ? alertLine(w, coach.firstName) : "";
   const did = log ? E.setsWords(E.logSetCounts(w, me.id, log), E.warmWord(log)) : ""; // NE-06
@@ -287,8 +331,10 @@ export function StoppedToday({ base, me, w, today, coach }) {
         ${sent && html`<p class="strong mt12">${sent}</p>`}
         ${v.text && html`<p class="sub sa-p mt8">${v.text}</p>`}
       </div>
-      <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(v.screen, "repos",
+      <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(stopFor(v.screen, alert && alert.note, E.isMother(me)), "repos",
         mistakeAgain({ me, alert, coach: coach ? coach.firstName : null, reach: !!coach && coachReceives(store.get()), toast, inSession: true }))}>${v.again}<//>
+      <${TellCoach} coach=${coach && coach.firstName} ...${tellAlert(alert, coach ? coach.firstName : "", me.firstName)} />
+      <${WhichSign} key=${alert ? alert.id : ""} me=${me} alert=${alert} coach=${coach ? coach.firstName : null} />
       <${Button} kind="secondary" block icon="arrow-left" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
       <${WithdrawAlert} me=${me} alert=${alert || null} coach=${coach ? coach.firstName : null} />
     </div>
@@ -297,7 +343,7 @@ export function StoppedToday({ base, me, w, today, coach }) {
 
 /**
  * « Ce n'était pas un signe chez moi » : retirer une alerte levée par un TEXTE (la détection lit les mots, pas
- * l'intention : « j'ai peur de faire un malaise », « ma mère a fait un malaise »). Jamais le bouton rouge, jamais les
+ * l'intention : « j'ai fait un malaise rien qu'en lisant le programme »). Jamais le bouton rouge, jamais les
  * idées noires (`E.withdrawable`). La confirmation dit quand la garder ; le coach voit le retrait dans le fil.
  * @param {{ me: import("../../lib/types.js").Client, alert: import("../../lib/types.js").Alert|null, coach: string|null }} p
  */
@@ -361,7 +407,8 @@ function PainStopped({ base, me, w, today, coach }) {
       ${coach && (coachReceives(w)
         ? html`<${Notice} tone="info" icon="message-circle">${awareLine(w, coach.firstName)}<//>
             <${Button} block icon="message-circle" onClick=${() => nav.go(`${base}/fil`)}>Écrire à ${coach.firstName}<//>`
-        : html`<${Notice} tone="warn" icon="smartphone">${notReceivedLine(w, coach.firstName)}<//>`)}
+        : html`<${Notice} tone="warn" icon="smartphone">${notReceivedLine(w, coach.firstName)}<//>
+            <${TellCoach} kind="primary" coach=${coach.firstName} text=${painDayText(coach.firstName, me.firstName, { pains: painsToTell(strong), end: log ? "J'ai arrêté ma séance." : "" })} />`)}
       <${Button} kind="secondary" block icon="pencil" onClick=${() => nav.go(`${base}/forme`)}>Corriger la douleur notée<//>
       <${Button} kind="ghost" block icon="arrow-left" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
     </div>
@@ -413,7 +460,7 @@ export function SessionNotices({ me, w, plan, now }) {
         <span class="tile" aria-hidden="true"><${Icon} name="circle-pause" /></span>
         <div class="grow stack" style="--gap:2px">
           <h2 class="h3">Séance pas terminée</h2>
-          <span class="small sub tnum clamp2">${[stale.log.name, cap(fmtDayRel(stale.date, plan.date)), notedWords(sc, word)].filter(Boolean).join(" · ")}</span>
+          <span class="small sub tnum wrap-any">${[stale.log.name, cap(fmtDayRel(stale.date, plan.date)), notedWords(sc, word)].filter(Boolean).join(" · ")}</span>
         </div>
       </div>
       <p class="small sub sa-p mt8">${noted

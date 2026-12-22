@@ -1,11 +1,13 @@
 // @ts-check
 /* Composants d'interface. Tout texte passé en enfant est échappé par Preact : ne jamais construire de HTML. */
-import { html, Component, useState, useEffect, useRef } from "../lib/html.js";
+import { html, frTypo, Component, useState, useEffect, useLayoutEffect, useRef } from "../lib/html.js";
 import { Icon } from "./icons.js";
+import { useReveal } from "./reveal.js";
 import { useNav } from "../lib/nav.js";
 import { initials, parseTyped, parseEuros, num } from "../lib/format.js";
 import { haptic } from "../lib/haptics.js";
 import { logError } from "../lib/store.js";
+import { scrollerOf } from "../lib/scroll.js";
 
 const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
 
@@ -26,10 +28,11 @@ export function Button({ kind = "primary", size = "m", block, icon, iconRight, l
 }
 
 /** Lien externe présenté comme un bouton (WhatsApp, téléphone…). Ouvre un nouvel onglet sans fuite d'opener.
- * @param {{ href: string, kind?: string, size?: 's'|'m'|'l', block?: boolean, icon?: string, children?: any, label?: string }} p */
-export function LinkButton({ href, kind = "secondary", size = "m", block, icon, children, label }) {
+ * `onClick` : noter le geste, le lien s'ouvre ensuite (ne pas y changer `href` : c'est la nouvelle adresse qui s'ouvrirait).
+ * @param {{ href: string, kind?: string, size?: 's'|'m'|'l', block?: boolean, icon?: string, children?: any, label?: string, onClick?: () => void }} p */
+export function LinkButton({ href, kind = "secondary", size = "m", block, icon, children, label, onClick }) {
   const external = /^https?:/i.test(href);
-  return html`<a class=${cx("btn", kind, size !== "m" && size, block && "block")} href=${href} aria-label=${label}
+  return html`<a class=${cx("btn", kind, size !== "m" && size, block && "block")} href=${href} aria-label=${label} onClick=${onClick}
       target=${external ? "_blank" : undefined} rel=${external ? "noopener noreferrer" : undefined}>
     ${icon && html`<${Icon} name=${icon} />`}${children}
   </a>`;
@@ -100,14 +103,15 @@ export function Avatar({ person, size = "m", presence, label, color }) {
 }
 
 /* ---------- Badges, statuts ---------- */
-/** @param {{ tone?: 'neutral'|'danger'|'warn'|'ok'|'info'|'accent'|'ai'|'solid', icon?: string, title?: string, children?: any }} p */
-export function Badge({ tone = "neutral", icon, title, children }) {
-  return html`<span class=${cx("badge", tone !== "neutral" && tone)} title=${title}>${icon && html`<${Icon} name=${icon} />`}<span>${children}</span></span>`;
+/** @param {{ tone?: 'neutral'|'danger'|'warn'|'ok'|'info'|'accent'|'ai'|'solid', icon?: string, title?: string, children?: any, class?: string }} p */
+export function Badge({ tone = "neutral", icon, title, children, class: cls }) {
+  return html`<span class=${cx("badge", tone !== "neutral" && tone, cls)} title=${title}>${icon && html`<${Icon} name=${icon} />`}<span>${children}</span></span>`;
 }
 const STATUS_ICON = { danger: "shield-alert", warn: "triangle-alert", ok: "circle-check", info: "info", accent: "circle-dot", neutral: "circle-dot" };
 /** Un statut ne repose jamais sur la couleur seule : icône + mot. @param {{ tone: 'danger'|'warn'|'ok'|'info'|'accent'|'neutral', label: string, icon?: string }} p */
 export function Status({ tone, label, icon }) {
-  return html`<${Badge} tone=${tone} icon=${icon || STATUS_ICON[tone] || "circle-dot"}>${label}<//>`;
+  const long = typeof label === "string" && label.length > 18; // une phrase : elle passe à la ligne au lieu de finir en « … »
+  return html`<${Badge} tone=${tone} icon=${icon || STATUS_ICON[tone] || "circle-dot"} class=${long ? "long" : undefined}>${label}<//>`;
 }
 /** @param {{ label?: string }} p */
 export function AiBadge({ label = "Rédigé par l'IA" }) { return html`<${Badge} tone="ai" icon="sparkles">${label}<//>`; }
@@ -192,13 +196,45 @@ export function Input({ value, onInput, placeholder, type = "text", inputMode, m
     onInput=${(/** @type {any} */ e) => onInput(e.currentTarget.value)}
     onKeyDown=${(/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter" && onEnter && !e.isComposing) { e.preventDefault(); onEnter(); } }} />`;
 }
-/** @param {{ value: string, onInput: (v: string) => void, placeholder?: string, rows?: number, maxLength?: number,
- *   autoFocus?: boolean, label?: string, class?: string, onSubmit?: () => void }} p */
+/**
+ * Ajuste une zone de texte à son contenu, jusqu'à 40 % de l'écran (au-delà, elle défile en elle-même : le bouton d'envoi
+ * reste à portée). Pas encore affichée : rien à mesurer. @param {HTMLTextAreaElement} el
+ */
+function fitText(el) {
+  if (!el.scrollHeight) return;
+  // Mesurer demande de la replier : la page garde sa place pendant ce temps.
+  const sc = scrollerOf(el), top = sc ? sc.scrollTop : 0;
+  el.style.height = "auto";
+  const want = el.scrollHeight + el.offsetHeight - el.clientHeight, max = Math.max(140, Math.round(innerHeight * 0.4));
+  el.style.height = `${Math.min(want, max)}px`;
+  if (sc && sc.scrollTop !== top) sc.scrollTop = top;
+}
+/** Le texte tel qu'on le tape : l'espace insécable d'affichage redevient une espace. @param {string} s */
+const typed = s => s.replace(/\u00a0/g, " ");
+/**
+ * Zone de texte de plusieurs lignes : elle grandit avec ce qu'on écrit, et un texte déjà prêt se lit en entier avant de
+ * partir. `rows` : sa hauteur de départ ; avec une seule ligne (un fil), l'écran règle lui-même sa hauteur.
+ * Un texte prérempli suit la typographie de l'app (un « ? » ne commence jamais une ligne) ; ce qu'on tape n'est jamais
+ * réécrit sous le curseur, et `onInput` rend toujours des espaces ordinaires.
+ * @param {{ value: string, onInput: (v: string) => void, placeholder?: string, rows?: number, maxLength?: number,
+ *   autoFocus?: boolean, label?: string, class?: string, onSubmit?: () => void }} p
+ */
 export function TextArea({ value, onInput, placeholder, rows = 4, maxLength = 4000, autoFocus, label, class: extra, onSubmit }) {
-  const ref = useRef(/** @type {HTMLTextAreaElement|null} */ (null));
+  const ref = useRef(/** @type {HTMLTextAreaElement|null} */ (null)), grow = rows > 1;
   useEffect(() => { if (autoFocus) ref.current?.focus(); }, []);
-  return html`<textarea ref=${ref} class=${cx("textarea", extra)} rows=${rows} value=${value ?? ""} placeholder=${placeholder}
-    maxlength=${maxLength} aria-label=${label} onInput=${(/** @type {any} */ e) => onInput(e.currentTarget.value)}
+  useLayoutEffect(() => { if (grow && ref.current) fitText(ref.current); }, [value, grow]);
+  // Section dépliée, téléphone tourné : une autre largeur, un autre nombre de lignes.
+  useEffect(() => {
+    const el = ref.current;
+    if (!grow || !el || typeof ResizeObserver !== "function") return;
+    let wide = el.clientWidth;
+    const ro = new ResizeObserver(() => { if (el.clientWidth !== wide) { wide = el.clientWidth; fitText(el); } });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [grow]);
+  const el = ref.current, text = value ?? "", shown = el && typed(el.value) === typed(text) ? el.value : frTypo(text);
+  return html`<textarea ref=${ref} class=${cx("textarea", grow && "grow-text", extra)} rows=${rows} value=${shown} placeholder=${placeholder}
+    maxlength=${maxLength} aria-label=${label} onInput=${(/** @type {any} */ e) => onInput(typed(e.currentTarget.value))}
     onKeyDown=${(/** @type {KeyboardEvent} */ e) => { if (onSubmit && e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); onSubmit(); } }}></textarea>`;
 }
 /** @template T @param {{ value: T, options: {value: T, label: string}[], onChange: (v: T) => void, label?: string }} p */
@@ -272,9 +308,11 @@ export function ProgressBar({ value, tone = "accent", label, height }) {
 export function Stat({ k, v, delta, dir = "flat", good = null, sub }) {
   const tone = good == null ? "flat" : good ? "up" : "down";
   const ico = dir === "up" ? "trending-up" : dir === "down" ? "trending-down" : null;
+  // « 12 345,67 € » dans une demi-largeur de téléphone : plus petit, jamais hors de sa carte.
+  const n = typeof v === "string" ? v.length : 0;
   return html`<div class="stat">
     <span class="k">${k}</span>
-    <span class="v">${v}</span>
+    <span class=${cx("v", n >= 12 ? "xlong" : n >= 9 && "long")}>${v}</span>
     ${delta && html`<span class=${cx("d", tone)}>${ico && html`<${Icon} name=${ico} />`}${delta}</span>`}
     ${sub && html`<span class="xs muted">${sub}</span>`}
   </div>`;
@@ -358,8 +396,8 @@ export function SideNav({ brand, tabs, active, onSelect, foot }) {
 }
 /** Section repliable (« Tout roule (12) »). @param {{ title: any, count?: number, defaultOpen?: boolean, children?: any }} p */
 export function Collapsible({ title, count, defaultOpen = false, children }) {
-  const [open, setOpen] = useState(defaultOpen);
-  return html`<div>
+  const [open, setOpen] = useState(defaultOpen), box = useReveal(open, { atMount: false });
+  return html`<div ref=${box}>
     <button type="button" class="row" style="min-height:48px;padding-left:4px;padding-right:4px" aria-expanded=${String(open)} onClick=${() => setOpen(!open)}>
       <span class="h3 grow" style="font-size:16px">${title}${count != null && html` <span class="muted tnum">(${count})</span>`}</span>
       <${Icon} name=${open ? "chevron-up" : "chevron-down"} class="chev" />
@@ -369,7 +407,16 @@ export function Collapsible({ title, count, defaultOpen = false, children }) {
 }
 /** Onglets horizontaux défilants (sections d'une fiche). @param {{ tabs: {id: string, label: string, count?: number|null}[], active: string, onSelect: (id: string) => void, label?: string }} p */
 export function Tabs({ tabs, active, onSelect, label }) {
-  return html`<${Chips} label=${label}>${tabs.map(t => html`<${Chip} key=${t.id} pressed=${t.id === active} count=${t.count} onClick=${() => onSelect(t.id)}>${t.label}<//>`)}<//>`;
+  const strip = useRef(/** @type {HTMLDivElement|null} */ (null));
+  // Petit écran : la rangée glisse sur le côté. L'onglet ouvert reste entier à l'écran, même ouvert par un lien.
+  useLayoutEffect(() => {
+    const s = strip.current, el = s && s.querySelector('[aria-pressed="true"]');
+    if (!s || !el || s.scrollWidth <= s.clientWidth) return;
+    const box = s.getBoundingClientRect(), r = el.getBoundingClientRect();
+    if (r.right > box.right - 2) s.scrollLeft += r.right - box.right + 2;
+    else if (r.left < box.left + 2) s.scrollLeft -= box.left - r.left + 2;
+  }, [active]);
+  return html`<div class="chips" role="group" aria-label=${label} ref=${strip}>${tabs.map(t => html`<${Chip} key=${t.id} pressed=${t.id === active} count=${t.count} onClick=${() => onSelect(t.id)}>${t.label}<//>`)}</div>`;
 }
 
 /* ---------- Barrière d'erreur ---------- */

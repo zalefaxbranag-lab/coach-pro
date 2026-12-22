@@ -15,7 +15,8 @@ import { clientOf, percentMaxes, percentKg, byPercent } from "../../engine/index
 import { NumField, DurationField, RepsField, DaysField, TextField, spreadDays } from "./editor-fields.js";
 import { findPath, isChained, setsFromBlock, tempoOf, letterOf, itemMoves, demoLinkOf, weekPlan, weekPlanParts, DAY_LONG } from "./editor-model.js";
 import { blockLabel, WeekText, perHandText, useRealDays } from "./editor-plan.js";
-import { useWord, leMot, auMot, quote, deNom, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp } from "./programs-bits.js";
+import { KeptDays } from "./kept-days.js";
+import { useWord, leMot, duMot, auMot, quote, deNom, queNom, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp } from "./programs-bits.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Session} Session */
@@ -68,6 +69,7 @@ export function NodePanel({ program, sel, act, wide }) {
     const plan = weekPlan(program, real);
     const day = plan && plan.kind === "jours" ? plan.dayOf[path.s] : 0;
     return html`<${Panel} wide=${wide} crumb=${day ? DAY_LONG[day - 1] : `Séance ${letterOf(path.s)}`} title=${sName} issue=${act.issueOf(s.id)}
+      place=${n > 1 ? `${nth(path.s, "re")} séance sur ${n}${day ? ` · ${DAY_LONG[day - 1].toLowerCase()}` : ""}` : ""}
       actions=${html`<${Actions} wide=${wide} what="la séance" up=${path.s > 0} down=${path.s < n - 1}
         onUp=${() => act.moveSession(s.id, -1)} onDown=${() => act.moveSession(s.id, 1)}
         onCopy=${() => act.duplicateSession(s.id)} onDelete=${() => act.removeSession(s.id)} />`}>
@@ -78,6 +80,7 @@ export function NodePanel({ program, sel, act, wide }) {
     const b = path.block;
     const k = path.b, n = path.session.blocks.length;
     return html`<${Panel} wide=${wide} crumb=${sName} title=${b.type === "texte" ? "Consigne" : `Bloc ${blockLabel(b.type)}`} issue=${act.issueOf(b.id)}
+      place=${n > 1 ? `${nth(k, "er")} bloc sur ${n}` : ""}
       actions=${html`<${Actions} wide=${wide} what="le bloc" up=${k > 0} down=${k < n - 1}
         onUp=${() => act.moveBlock(b.id, -1)} onDown=${() => act.moveBlock(b.id, 1)}
         onCopy=${() => act.duplicateBlock(b.id)} onDelete=${() => act.removeBlock(b.id)} />`}>
@@ -90,6 +93,7 @@ export function NodePanel({ program, sel, act, wide }) {
     // Copie d'un élève, charge en « % du max » : son max sur cet exercice, pour dire les kilos.
     const line = program.clientId && typeof it.pct === "number" ? percentMaxes(w, program.clientId, Date.now(), [program]).find(m => m.exerciseId === it.exerciseId) : null;
     return html`<${Panel} wide=${wide} crumb=${`${sName} · ${b.type === "series" ? "Séries" : blockLabel(b.type)}`} title=${it.name} issue=${act.issueOf(it.id)}
+      place=${mv.up || mv.down ? `${nth(path.i, "er")} exercice sur ${b.items.length}${path.session.blocks.length > 1 ? ` · ${blockLabel(b.type)}` : ""}` : ""}
       actions=${html`<${Actions} wide=${wide} what="l'exercice" up=${mv.up} down=${mv.down}
         onUp=${() => act.moveItem(it.id, -1)} onDown=${() => act.moveItem(it.id, 1)}
         onCopy=${() => act.duplicateItem(it.id)} onDelete=${() => act.removeItem(it.id)} />`}>
@@ -99,8 +103,15 @@ export function NodePanel({ program, sel, act, wide }) {
   return null;
 }
 
-/** @param {{ wide: boolean, crumb: string, title: string, issue?: string, actions?: any, children?: any }} p */
-function Panel({ wide, crumb, title, issue, actions, children }) {
+/** « 1re », « 1er », « 3e ». @param {number} i rang, à partir de 0 @param {'er'|'re'} first */
+const nth = (i, first) => `${i + 1}${i ? "e" : first}`;
+
+/**
+ * `place` : son rang, au-dessus des flèches. Sur téléphone la feuille couvre le plan : sans lui, « Monter » et « Descendre » ne
+ * montrent rien de ce qu'ils font.
+ * @param {{ wide: boolean, crumb: string, title: string, issue?: string, place?: string, actions?: any, children?: any }} p
+ */
+function Panel({ wide, crumb, title, issue, place = "", actions, children }) {
   return html`<div class="cb-panel">
     ${wide && html`<div class="cb-panel-head">
       <div class="grow">
@@ -113,7 +124,10 @@ function Panel({ wide, crumb, title, issue, actions, children }) {
       ${issue && html`<div class="cb-panel-issue"><${Notice} tone="warn" icon="triangle-alert">${issue}<//></div>`}
       ${children}
     </div>
-    ${!wide && actions && html`<div class="cb-panel-foot">${actions}</div>`}
+    ${!wide && actions && html`<div class="cb-panel-foot">
+      ${place && html`<p class="small strong cb-rank" role="status">${place}</p>`}
+      ${actions}
+    </div>`}
   </div>`;
 }
 
@@ -154,9 +168,9 @@ function ProgramPanel({ p, act }) {
     <${Field} label="Public" hint="Facultatif. Le niveau sportif visé, pour t'y retrouver dans tes programmes.">
       <${Select} value=${p.audience || ""} label="Public" options=${AUDIENCE_OPTS} onChange=${v => act.patchProgram({ audience: /** @type {any} */ (v || undefined) })} />
     <//>
-    <${Group} label="Planning" id="cb-g-plan" hint=${fixe ? (week ? html`<${WeekText} week=${week} />` : "Les séances tombent ces jours-là, dans l'ordre.") : `${cap(leMot(word))} choisit ses jours ; l'app garde le rythme.`}>
+    <${Group} label="Planning" id="cb-g-plan" hint=${html`${fixe ? (week ? html`<${WeekText} week=${week} />` : "Les séances tombent ces jours-là, dans l'ordre.") : `${cap(leMot(word))} choisit ses jours ; l'app garde le rythme.`}<${KeptDays} p=${p} word=${word} />`}>
       <${Segmented} value=${sc.mode} label="Type de planning"
-        options=${[{ value: "fixe", label: "Jours fixes", icon: "calendar" }, { value: "souple", label: "Souple", icon: "repeat" }]}
+        options=${[{ value: "fixe", label: "Jours fixes", icon: "calendar" }, { value: "souple", label: "Jours libres", icon: "repeat" }]}
         onChange=${v => act.patchProgram({ schedule: v === "fixe"
           ? { mode: "fixe", days: spreadDays(sc.mode === "souple" ? sc.perWeek : 3) }
           : { mode: "souple", perWeek: sc.mode === "fixe" ? Math.max(1, sc.days.length) : 3 } })} />
@@ -231,7 +245,7 @@ function BlockPanel({ b, act, k = 0, n = 1 }) {
   <//>`;
   return html`<div class="stack cb-fields" style="--gap:18px">
     ${n > 2 && html`<div class="cb-place" role="group" aria-label="Place dans la séance">
-      <span class="small strong">Place dans la séance</span>
+      <span class="small strong">Place dans la séance : ${nth(k, "er")} bloc sur ${n}</span>
       <div class="cb-place-btns">
         <${Button} kind="secondary" size="s" icon="chevron-up" disabled=${k === 0} onClick=${() => act.placeBlock(b.id, "haut")}>Tout en haut<//>
         <${Button} kind="secondary" size="s" icon="chevron-down" disabled=${k === n - 1} onClick=${() => act.placeBlock(b.id, "fin")}>Tout en bas<//>
@@ -293,7 +307,7 @@ function DemoLinkField({ value, word, onChange }) {
   const bad = !!value.trim() && !demoLinkOf(value);
   return html`<div class="cb-demo" onFocusIn=${() => setLeft(false)} onFocusOut=${() => setLeft(true)}>
     <${Field} label="Lien vers ta démo (YouTube, Instagram…)"
-      error=${bad && left ? "Ce lien est incomplet : copie-le en entier depuis l'appli, il commence par https://" : undefined}
+      error=${bad && left ? "Ce lien est incomplet : copie-le en entier depuis l'app, il commence par https://" : undefined}
       hint=${`Facultatif. ${cap(leMot(word))} l'ouvre depuis sa séance, sous l'exercice.`}>
       <${TextField} value=${value} label="Lien vers ta démo" maxLength=${300} placeholder="https://youtu.be/…" onChange=${onChange} />
     <//>
@@ -351,14 +365,14 @@ export function nextLoadHint(it, who, hand) {
   const kg = typeof it.kg === "number" ? it.kg : null, pct = typeof it.pct === "number" ? it.pct : null;
   if (kg === (cur.kg ?? null) && pct === (cur.pct ?? null)) {
     if (pct !== null) return "";
-    if (cur.kg === null || cur.kg === undefined) return cur.chosen ? `Sans charge à la prochaine séance ${deNom(who)}, comme tu l'as choisi. Ensuite, sa progression repartira de ce que ${who} aura fait.` : "";
-    return cur.chosen ? `Charge que tu as choisie pour la prochaine séance ${deNom(who)}. Ensuite, sa progression repartira de ce que ${who} aura fait.`
+    if (cur.kg === null || cur.kg === undefined) return cur.chosen ? `Sans charge à la prochaine séance ${deNom(who)}, comme tu l'as choisi. Ensuite, sa progression repartira de ce ${queNom(who)} aura fait.` : "";
+    return cur.chosen ? `Charge que tu as choisie pour la prochaine séance ${deNom(who)}. Ensuite, sa progression repartira de ce ${queNom(who)} aura fait.`
       : `Charge de la prochaine séance ${deNom(who)}, d'après sa progression.`;
   }
   if (pct !== null && kg === null) return ""; // les kilos d'un « % du max » : `pctHint`
   const from = typeof cur.kg === "number" && cur.kg > 0 ? cur.kg : cur.of ? cur.of.kg : 0;
   const was = from > 0 ? `, au lieu de ${txt(from)}` : "";
-  const then = `Ensuite, sa progression repartira de ce que ${who} aura fait.`;
+  const then = `Ensuite, sa progression repartira de ce ${queNom(who)} aura fait.`;
   return kg !== null && kg > 0 ? `${who} fera ${txt(kg)} à sa prochaine séance${was}. ${then}` : `${who} le fera sans charge à sa prochaine séance${was}. ${then}`;
 }
 /**
@@ -437,7 +451,7 @@ function ItemPanel({ it, b, act, who = "", max = null }) {
               </span>`}
               ${ex.name !== it.name && html`<button type="button" class="link xs cb-link-act" onClick=${() => patch({ name: ex.name })}>Reprendre le nom ${quote(ex.name)}</button>`}
               <button type="button" class="link xs cb-link-act" onClick=${() => act.howto(it)}>
-                <${Icon} name="eye" size=${14} />Voir la fiche de ${leMot(word)}</button>
+                <${Icon} name="eye" size=${14} />Voir la fiche ${duMot(word)}</button>
             </div>
             <${Button} kind="ghost" size="s" onClick=${() => act.pickExercise("replace", it.id)}>Changer<//>
           </div>`

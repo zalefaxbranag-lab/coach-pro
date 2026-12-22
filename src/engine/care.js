@@ -19,15 +19,18 @@
  * aucune cible calculée du tout (les formules de l'app ne valent pas pour ces corps-là, une cible « d'entretien » y
  * serait déjà trop basse). Et une cible fixée par le coach sous les besoins d'entretien n'est pas montrée à l'élève
  * (`HOLDS` ; sans coach, quelle que soit la raison) : elle date souvent d'avant, et le coach lit pourquoi.
- * Pur (`clearSaid` et `noteSaid` sont des commandes).
+ * Pur (`clearSaid`, `noteSaid` et `leadPlan` sont des commandes).
  */
-import { isNum, dn, ageOfYear, num, clientOf } from "./util.js";
+import { isKey, isNum, dn, ageOfYear, num, clientOf, tzOf, todayOf } from "./util.js";
 import { alertsOf, clearanceWait } from "./alerts.js";
 import { lowWeight, rapidLoss } from "./weight.js";
 import { coachSees, coachDays } from "./shared.js";
-import { fmtDM } from "../lib/dates.js";
+import { arr } from "./ops.js";
+import { fmtDM, tsAt } from "../lib/dates.js";
 import { setClient } from "../lib/store.js";
-import { needsClearance } from "../domain/health.js";
+import { deNom } from "../lib/elision.js";
+import { jointWhere, needsClearance, talkIds, talkPending } from "../domain/health.js";
+import { pregnancyRead } from "../ai/pregnancy-read.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Day} Day */
@@ -81,6 +84,12 @@ export function pregnancyCare(c) {
   }
   return h.said && isNum(h.said.at) ? { kind: "grossesse", none: true, holds: true, said: true, ...(h.said.priv ? { priv: true } : {}) } : null;
 }
+
+/** @typedef {import("../ai/health-read.js").Mother} Mother */
+/** Enceinte (`true`), ou après un accouchement récent dit dans l'app (`"ne"`) : ses mots se lisent en le sachant (`healthRead(texte, mother)`). @param {Client|null|undefined} c @returns {Mother} */
+export const isMother = c => (!pregnancyCare(c) ? false : c && c.health && c.health.said && c.health.said.born ? "ne" : true);
+/** La même chose, pour lire ses mots à la place de son coach : seulement si le coach le sait (questionnaire, ou écrit dans le fil ; jamais dit en privé). @param {Client|null|undefined} c @returns {Mother} */
+export const toldMother = c => { const p = pregnancyCare(c); return p && !p.priv ? isMother(c) : false; };
 
 /**
  * La raison de ne pas proposer de manger moins, ou null. `seen` : quelqu'un d'autre voit-il le poids de l'élève (coach, et
@@ -157,7 +166,7 @@ export function careForCoach(client, care, days, today) {
     case "mineur":
       return `${first} a moins de 18 ans, ou tout juste : ${no}.`;
     case "imc":
-      return coachSees(client, "corps") && lowWeight(client, coachDays(client, days), today) ? `Le poids ${/^[aeiouyhéèêâîô]/i.test(first) ? "d'" : "de "}${first} est déjà bas pour sa taille : l'app vise l'entretien et ne propose aucune baisse de calories.`
+      return coachSees(client, "corps") && lowWeight(client, coachDays(client, days), today) ? `Le poids ${deNom(first)} est déjà bas pour sa taille : l'app vise l'entretien et ne propose aucune baisse de calories.`
         : `En ce moment, l'app vise l'entretien pour ${first} et ne propose aucune baisse de calories.`;
     case "feu_vert":
       return `Le feu vert d'un médecin est attendu pour ${first} : l'app vise l'entretien et ne propose aucune baisse de calories d'ici là.`;
@@ -168,49 +177,101 @@ export function careForCoach(client, care, days, today) {
 
 /* ================= Dit ailleurs qu'au questionnaire ================= */
 
-const AGO = "(?:il y a|y a|ya|voila|depuis) (?:plus de |environ |presque |bientot )?(?:\\d+|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|quelques|plusieurs|des) (?:ans?|annees?)";
-/** Ce qui peut se glisser entre « je suis » et « enceinte » : « peut-être », « de nouveau », « fatiguée et » (pas « avec une amie »). */
-const SO = "(?:(?:peut etre|surement|sans doute|probablement|certainement|de nouveau|a nouveau|encore|bien|deja|toujours|actuellement|aussi|moi|a priori|officiellement|juste|tout|aujourd hui|donc|en fait|fatiguee?|crevee?|car|et|mais) )*";
-/** L'élève parle de sa grossesse, au présent, ou d'un accouchement (celui d'il y a trois ans ne compte pas). */
-const PREGNANT = [
-  new RegExp(`(?<!\\bsi )\\bje (?:suis|serais|pense etre|crois etre|pense que je suis|crois que je suis) ${SO}enceinte\\b`),
-  new RegExp(`(?<!\\bsi )\\b(?:j ?suis|chuis?|jui|je sui) ${SO}enceinte\\b`),
-  new RegExp(`(?<!\\bsi )\\bje suis tombee? enceinte\\b(?!(?: \\w+){0,2} ${AGO})`),
-  /(?<!\b(?:etait|est|elle|femme|soeur|copine|fille|amie|cousine|collegue|etais) )\benceinte de \d+\b/,
-  /\bj attends (?:un|une|mon|ma) (?:bebe|enfant|petite?|premier|deuxieme|troisieme|heureux evenement)\b/,
-  new RegExp(`\\b(?:j ai|je viens d|je viens tout juste d) accouche(?:r|e)?\\b(?!(?: \\w+){0,3} ${AGO})`),
-  /\bj allaite\b/, /\bpost ?partum\b/, /\bma grossesse (?:se passe|avance|est)\b/, /\bmon (?:premier|deuxieme|troisieme|\d) ?e? trimestre\b/,
-];
-
 /**
- * Un texte de l'élève dit-il qu'une grossesse est en cours, ou qu'un accouchement est récent ? Pas « ma sœur est enceinte »,
- * « je ne suis pas enceinte », « et si je suis enceinte », « j'ai accouché il y a trois ans ». Une erreur se défait d'un
- * geste (« Ce n'est pas ça »). @param {unknown} text
+ * Un texte de l'élève dit-il qu'une grossesse est en cours, ou qu'un accouchement est récent ? Lu par `pregnancyRead`
+ * (src/ai/pregnancy-read.js), avec ses fautes et ses façons de le dire. Une erreur se défait d'un geste (« Ce n'est pas ça »).
+ * @param {unknown} text @param {{ sex?: string, today?: string }} [who]
  */
-export function saysPregnant(text) {
-  if (typeof text !== "string" || !/enceint|attend|accouch|allait|partum|grossesse|trimestre/i.test(text)) return false;
-  const t = flat(text);
-  return PREGNANT.some(re => re.test(t));
-}
+export const saysPregnant = (text, who) => pregnancyRead(text, who) !== null;
 
 /**
  * Garde ce que l'élève vient d'écrire (message, bilan, assistant, dictée) si ça parle de sa grossesse : la prudence sur
  * les calories commence tout de suite, sans attendre le questionnaire. Déjà connu (questionnaire à « oui ») : rien.
- * `priv` : écrit dans un échange que le coach ne voit pas. Un mot écrit ensuite au coach lève ce secret.
+ * `priv` : écrit dans un échange que le coach ne voit pas. Un mot écrit ensuite au coach lève ce secret. `born` : un accouchement
+ * récent. Après une grossesse dite dans l'app, c'est une autre situation : la reprise se décide de nouveau avec sa sage-femme ou son
+ * médecin, « J'en ai parlé » d'avant ne vaut plus. Au questionnaire, « grossesse ou accouchement récent » est une seule question :
+ * on retient seulement que l'enfant est né.
  * @param {World} w @param {{ clientId?:string, text?:unknown, priv?:boolean }} a @param {number} now @returns {World}
  */
 export function noteSaid(w, a, now) {
   const c = w && a && typeof a.clientId === "string" ? clientOf(w, a.clientId) : null;
-  if (!c || !isNum(now) || !saysPregnant(a.text)) return w;
-  const h = c.health;
-  if (h && h.answers && h.answers.grossesse === true) return w;
-  if (h && h.said && !(h.said.priv && !a.priv)) return w;
-  return setClient(w, c.id, x => ({ ...x, health: { .../** @type {any} */ (x.health || { answers: {}, date: "", flagged: false, zones: [] }), said: a.priv ? { at: now, priv: true } : { at: now } } }));
+  const news = c && isNum(now) ? pregnancyRead(a.text, { sex: c.sex, today: todayOf(c, now) }) : null;
+  if (!c || !news) return w;
+  const h = c.health, was = h && h.said, asked = !!(h && h.answers && h.answers.grossesse === true), birth = news === "naissance" && !(was && was.born);
+  if (asked ? !birth : was && !birth && !(was.priv && !a.priv)) return w;
+  const priv = a.priv ? !asked && !(was && !was.priv) : false, born = news === "naissance" || !!(was && was.born);
+  return setClient(w, c.id, x => {
+    const { talked, coachPlan, ...rest } = /** @type {any} */ (x.health || { answers: {}, date: "", flagged: false, zones: [] });
+    const said = { at: now, ...(priv ? { priv: true } : {}), ...(born ? { born: true } : {}) };
+    // L'enfant est né depuis « je suis enceinte » : l'avis de la sage-femme ou du médecin, pour la reprise, est de nouveau attendu.
+    const again = birth && !!was && !asked, ids = arr(talked && talked.ids).filter(id => id !== "grossesse");
+    return { ...x, health: { ...rest, said, ...(again ? (ids.length ? { talked: { ...talked, ids } } : {}) : { ...(talked ? { talked } : {}), ...(isNum(coachPlan) ? { coachPlan } : {}) }) } };
+  });
 }
 
-/** « Ce n'est pas ça » : l'app ne tient plus compte de ce mot. @param {World} w @param {{ clientId?:string }} a @returns {World} */
+/**
+ * « Ce n'est pas ça » : l'app ne tient plus compte de ce mot, ni de ce qui en découlait (« J'en ai parlé », exercices choisis par
+ * le coach) : une grossesse dite plus tard repart de zéro. @param {World} w @param {{ clientId?:string }} a @returns {World}
+ */
 export function clearSaid(w, a) {
   const c = w && a && typeof a.clientId === "string" ? clientOf(w, a.clientId) : null;
   if (!c || !c.health || !c.health.said) return w;
-  return setClient(w, c.id, x => { const { said, ...h } = /** @type {any} */ (x.health); return { ...x, health: h }; });
+  return setClient(w, c.id, x => {
+    const { said, talked, coachPlan, ...h } = /** @type {any} */ (x.health);
+    if (h.answers && h.answers.grossesse === true) return { ...x, health: { ...h, ...(talked ? { talked } : {}), ...(isNum(coachPlan) ? { coachPlan } : {}) } };
+    const ids = talked && Array.isArray(talked.ids) ? talked.ids.filter((/** @type {string} */ id) => id !== "grossesse") : [];
+    return { ...x, health: { ...h, ...(ids.length ? { talked: { ...talked, ids } } : {}) } };
+  });
+}
+
+/* ================= Ses séances (ELV-06) ================= */
+
+/**
+ * L'app n'ajoute aucun poids tant que dure la raison : grossesse ou accouchement récent, os ou articulation « je ne sais pas où ». Depuis
+ * quand le coach le sait : une charge qu'il règle ensuite est la sienne (`careHold`, progression.js) ; Infinity : il n'en sait rien ;
+ * null : rien de tel. Une réponse d'avant `careAt`, sans l'heure : dès le lendemain. @param {Client} c @returns {number|null}
+ */
+export function careSince(c) {
+  const care = pregnancyCare(c), h = c.health;
+  if (!h || (!care && jointWhere(h) !== "nsp")) return null;
+  if (care && care.priv) return Infinity;
+  const at = care && care.said ? h.said && h.said.at : h.careAt;
+  return isNum(at) ? /** @type {number} */ (at) : isKey(h.date) ? tsAt(h.date, 23, 59, tzOf(c)) : Infinity;
+}
+/**
+ * Pas une hausse de charge, ni appliquée d'office, ni proposée au coach : une raison qui dure (`careSince`), un avis d'un professionnel de
+ * santé ou un feu vert d'un médecin attendu. La même règle pour les hausses et pour « +1 série » (proposals.js).
+ * @param {Client|null|undefined} c @param {Record<string, Day>} days
+ */
+export const noRaise = (c, days) => !!c && (careSince(c) !== null || talkPending(c.health).length > 0 || !!clearanceWait(c, days));
+
+/**
+ * Ce qui reste à dire à un professionnel de santé n'est-il qu'une grossesse dite dans un échange privé ? Le coach n'en sait
+ * rien, et rien ne le lui apprend : ni événement, ni raison d'une séance douce. @param {Client|null|undefined} c
+ */
+export function careHushed(c) {
+  const care = pregnancyCare(c);
+  return !!care && !!care.priv && talkPending(c && c.health).every(id => id === "grossesse");
+}
+/**
+ * Les questions « en parler d'abord » qu'un geste couvre : celui du coach, jamais une grossesse dite en privé, qu'il ne connaît
+ * pas. @param {Client} c @param {string} [by] @returns {string[]}
+ */
+export function talkCovered(c, by) {
+  const care = pregnancyCare(c);
+  return talkIds(c.health).filter(id => !(by === "coach" && id === "grossesse" && care && care.priv));
+}
+/** Événement du fil : le coach note que l'élève en a parlé. @param {string} first @param {string} coach */
+export const talkNotedText = (first, coach) => `${coach === "ton coach" ? "Ton coach" : coach} l'a noté : ${first} en a parlé à un professionnel de santé. Les séances reprennent.`;
+
+/**
+ * Grossesse ou accouchement récent : le coach choisit lui-même les exercices, `{ clientId, on: boolean }`. L'app ne remplace
+ * plus d'office ceux de son programme (sauts, plat ventre…), sans jamais ajouter de poids d'elle-même ; ce qu'elle choisit
+ * encore reste doux. Ne lève pas l'attente de « J'en ai parlé ». Rien que le coach sache : même monde.
+ * @param {World} w @param {{ clientId?:string, on?:boolean }} a @param {number} now @returns {World}
+ */
+export function leadPlan(w, a, now) {
+  const c = w && a && typeof a.clientId === "string" ? clientOf(w, a.clientId) : null, care = pregnancyCare(c);
+  if (!c || !c.health || !w.coach || typeof a.on !== "boolean" || !isNum(now) || !care || care.priv || a.on === isNum(c.health.coachPlan)) return w;
+  return setClient(w, c.id, x => { const { coachPlan, ...h } = /** @type {any} */ (x.health); return { ...x, health: a.on ? { ...h, coachPlan: now } : h }; });
 }

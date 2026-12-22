@@ -15,16 +15,41 @@ export function scrollerOf(el) {
 export const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
- * Amène `el` à l'écran. Ses marges (`scroll-margin`) comptent : la barre du haut et la barre « Enregistrer » ne le cachent
- * pas. `block` : « nearest » ne bouge que s'il n'est pas entièrement visible. `smooth` : défilement animé, sauf si
+ * Un onglet touché montre son contenu depuis le début. La barre d'onglets, collée en haut quand on défile, est `bar` ; ce
+ * qu'elle commande commence avec `body`. Plus bas dans la page : on remonterait au milieu du nouvel onglet. Barre trop bas
+ * (petit téléphone, long en-tête) : le contenu serait sous le pli, on croirait que rien ne se passe.
+ * @param {Element|null|undefined} bar @param {Element|null|undefined} body
+ */
+export function showFromTabs(bar, body) {
+  const sc = bar && body ? scrollerOf(bar) : null;
+  if (!sc || !bar || !body) return;
+  const b = bar.getBoundingClientRect(), box = sc.getBoundingClientRect();
+  const past = body.getBoundingClientRect().top - (parseFloat(getComputedStyle(body).marginTop) || 0) - b.bottom;
+  if (past < -1) { sc.scrollTop += past; return; }
+  if (b.bottom - box.top < box.height * .55) return;
+  const d = b.top - box.top - (parseFloat(getComputedStyle(bar).top) || 0);
+  if (d > 2) try { sc.scrollBy({ top: d, behavior: reducedMotion() ? "auto" : "smooth" }); } catch { sc.scrollTop += d; }
+}
+
+/**
+ * La place où `el` se voit vraiment dans sa zone : sous la barre du haut (`scroll-padding-top` de la zone, ou la marge
+ * `scroll-margin` de l'élément), au-dessus d'une barre du bas qui la recouvre (sa `scroll-margin-bottom`).
+ * @param {Element} el @param {Element} sc @returns {{ top: number, bottom: number }}
+ */
+export function room(el, sc) {
+  const box = sc.getBoundingClientRect(), cs = getComputedStyle(el);
+  return { top: box.top + (parseFloat(cs.scrollMarginTop) || parseFloat(getComputedStyle(sc).scrollPaddingTop) || 8), bottom: box.bottom - (parseFloat(cs.scrollMarginBottom) || 8) };
+}
+
+/**
+ * Amène `el` à l'écran, là où rien ne le cache (`room`). `block` : « nearest » ne bouge que s'il n'est pas entièrement visible. `smooth` : défilement animé, sauf si
  * l'appareil demande moins de mouvement.
  * @param {Element|null|undefined} el @param {ScrollLogicalPosition} [block] @param {boolean} [smooth]
  */
 export function scrollInto(el, block = "nearest", smooth = true) {
   const sc = el ? scrollerOf(el) : null;
   if (!el || !sc) return;
-  const r = el.getBoundingClientRect(), box = sc.getBoundingClientRect(), cs = getComputedStyle(el);
-  const top = box.top + (parseFloat(cs.scrollMarginTop) || 8), bottom = box.bottom - (parseFloat(cs.scrollMarginBottom) || 8);
+  const r = el.getBoundingClientRect(), { top, bottom } = room(el, sc);
   let d = 0;
   if (block === "center") d = r.top + r.height / 2 - (top + bottom) / 2;
   else if (block === "end") d = r.bottom - bottom;

@@ -353,7 +353,9 @@ test("VE-01 : genou 9/10 lundi, rien depuis : la zone reste ménagée d'office j
   for (const score of [0, 2]) {
     const y = E.reportPain(w, { clientId: ID, zone: "genou", score }, T(WED, 8));
     assert.deepEqual(asks(y, WED), []);
-    assert.equal(plan(y, T(WED, 9)).mode, "normale");
+    // Des nouvelles ne disent pas que le genou a été vu : la séance ne redevient normale qu'après (ELV-08, effort-v7.test.js).
+    assert.equal(plan(y, T(WED, 9)).mode, "prudente");
+    assert.equal(plan(E.answerExam(y, { clientId: ID, zone: "genou", answer: "oui" }, T(WED, 8, 5)), T(WED, 9)).mode, "normale");
     assert.deepEqual(asks(y, addDays(WED, 2)), []);
   }
   assert.equal(E.canStartSession(E.reportPain(w, { clientId: ID, zone: "genou", score: 9 }, T(WED, 8)), ID, T(WED, 9)).ok, false, "« Pareil » : pas de séance");
@@ -440,7 +442,7 @@ test("VE-14 : la dictée lit toutes les zones d'une phrase, et ne perd rien en s
     ["mal au genou en descendant les escaliers 6/10", "genou 6"],
     ["j'avais mal au genou hier mais plus maintenant", ""],
     ["j'ai plus mal au genou", ""],
-    ["je n'ai plus du tout mal au dos", ""],
+    ["je n'ai plus du tout mal au dos", "bas_dos 0"],
     ["je ne me suis pas fait mal au genou", ""],
     // « Plus » dans l'autre sens : davantage.
     ["j'ai encore plus mal au genou 8 sur 10", "genou 8"],
@@ -448,8 +450,8 @@ test("VE-14 : la dictée lit toutes les zones d'une phrase, et ne perd rien en s
     ["mon genou me fait de plus en plus mal", "genou ?"],
     ["j'ai plus mal au dos que mercredi", "bas_dos ?"],
     ["genou encore douloureux 4/10", "genou 4"],
-    ["pas de douleur au dos", ""],
-    ["mon genou ne me fait plus mal", ""],
+    ["pas de douleur au dos", "bas_dos 0"],
+    ["mon genou ne me fait plus mal", "genou 0"],
     ["séance dos 8/10", ""],
     ["mollets 3/10 à 20 kg", ""],
     ["gainage dos plat 3x30s", ""],

@@ -30,5 +30,5 @@ test("isFlagged : un seul oui suffit, entrées abîmées → faux", () => {
 
 test("textes d'accompagnement", () => {
   assert.match(HEALTH_INTRO, /adapter ton programme/);
-  assert.match(HEALTH_OK, /n'est pas un avis médical/);
+  assert.match(HEALTH_OK, /(?:n'est|ne remplace) pas un avis médical/);
 });

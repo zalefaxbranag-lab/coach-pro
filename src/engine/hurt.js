@@ -3,7 +3,7 @@
  * Ce qui fait mal aujourd'hui : noter plusieurs douleurs sans en perdre une (VE-04), et ne pas repartir sans nouvelles
  * d'une douleur forte ou d'un signe grave (VE-01). Lectures dans readiness.js (`painListOf`, `painsToFollow`).
  */
-import { painListOf, byStrength, isSeverePain, unanswered, STRONG_DAYS } from "./readiness.js";
+import { painListOf, byStrength, isSeverePain, limitOf, unanswered, STRONG_DAYS } from "./readiness.js";
 import { physicalAlertsOf } from "./alerts.js";
 import { gap, isNum } from "./util.js";
 
@@ -11,16 +11,19 @@ import { gap, isNum } from "./util.js";
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Day} Day */
 /** @typedef {import("./readiness.js").Pain} Pain */
-/** Ce que l'élève dit d'UNE zone : sa note (0 : aucune douleur), et ses mots (absents : ceux déjà notés restent). @typedef {{ zone:string, score:number, note?:string }} Said */
+/** Ce que l'élève dit d'UNE zone : sa note (0 : aucune douleur), et ses mots (absents : ceux déjà notés restent) ; `live` : « J'ai mal », dit à l'instant. @typedef {{ zone:string, score:number, note?:string, live?:boolean }} Said */
 
 /**
  * La forme du jour avec ce que l'élève vient de dire, zone par zone : chaque réponse ne change que SA zone, les autres
  * douleurs du jour restent telles quelles. Baisser ou retirer une douleur demande donc un geste sur elle (note 0). Rien à
  * changer : la même forme. `days`, `today` : tant qu'une douleur forte d'un jour d'avant attend des nouvelles, « je n'ai plus mal »
  * pour une zone ne vaut pas « aucune douleur ».
- * @param {Readiness} r @param {readonly Said[]} said @param {Record<string, Day>} days @param {string} today @returns {Readiness}
+ * Seuil du coach changé dans la journée (`limitOf`, VC-08) : une douleur redite telle quelle garde le sien, une douleur qui dit
+ * du neuf se juge au nouveau (`threshold`). Sauf celle qui était déjà transmise et n'a pas baissé : plus forte qu'à midi, elle ne
+ * perd ni la séance prudente, ni sa place chez le coach.
+ * @param {Readiness} r @param {readonly Said[]} said @param {Record<string, Day>} days @param {string} today @param {number} [threshold] @returns {Readiness}
  */
-export function withPains(r, said, days, today) {
+export function withPains(r, said, days, today, threshold = Infinity) {
   /** @type {Pain[]} */
   let list = painListOf(r);
   if (!said.length && !list.length && !r.noPain) return unanswered(days, today, r).length ? r : { ...r, pain: null }; // rien ne fait mal
@@ -30,8 +33,10 @@ export function withPains(r, said, days, today) {
     list = list.filter(p => p.zone !== s.zone);
     noPain = noPain.filter(z => z !== s.zone);
     if (s.score > 0) {
-      const note = s.note !== undefined ? s.note : was ? was.note || "" : "";
-      list.push({ zone: s.zone, score: Math.round(s.score), ...(note ? { note } : {}) });
+      const note = s.note !== undefined ? s.note : was ? was.note || "" : "", score = Math.round(s.score);
+      const old = was && isNum(was.seuil) ? was.seuil : null;
+      const same = !!was && !s.live && score === was.score && note === (was.note || ""), told = !!was && old !== null && was.score >= old && score >= was.score && score < threshold;
+      list.push({ zone: s.zone, score, ...(note ? { note } : {}), ...(old !== null && (same || told) ? { seuil: old } : {}) });
     } else noPain.push(s.zone);
   }
   list.sort(byStrength);
@@ -45,8 +50,8 @@ export function withPains(r, said, days, today) {
   return out;
 }
 
-/** Une douleur que le coach reçoit : à son seuil ou au-dessus, ou forte. @param {Pain} p @param {number} threshold */
-export const isSignal = (p, threshold) => p.score >= threshold || isSeverePain(p.score, p.note);
+/** Une douleur que le coach reçoit : à son seuil ou au-dessus (`limitOf` : celui de cette douleur), ou forte. @param {Pain} p @param {number} threshold */
+export const isSignal = (p, threshold) => p.score >= limitOf(p, threshold) || isSeverePain(p.score, p.note);
 
 /**
  * Signe grave physique d'un jour d'avant (malaise, poitrine, souffle…) dont l'élève n'a pas donné de nouvelles : « Comment

@@ -304,6 +304,17 @@ export const store = {
     await refresh(true);
     if (passive) takeBack();
   },
+  /**
+   * Range un monde dans un espace qui n'est pas ouvert ici (l'espace solo, préparé pendant un suivi) et prévient les autres onglets.
+   * `expect` : la version qu'on vient de lire ; false si un autre onglet a écrit depuis : rien n'est rangé. Rejette si l'écriture échoue.
+   * @param {'demo'|'solo'} n @param {World} w @param {number} expect @returns {Promise<boolean>}
+   */
+  async put(n, w, expect) {
+    if (held && n === ns) throw new Error("cet espace est ouvert ici");
+    const res = await idbWriteWorld(n, repair(w, n), { expect });
+    if (res.ok) post({ t: "wrote", ns: n, rev: res.rev });
+    return res.ok;
+  },
   /** Relit le monde rangé s'il a changé depuis notre lecture (autre onglet). Renvoie true s'il a changé. */
   refresh() { return refresh(false); },
 };

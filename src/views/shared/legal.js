@@ -22,23 +22,25 @@ export function Legal() {
           de données, ni publicité, ni pisteur.</li>
         <li>Rien ne part à l'<strong>IA</strong> sans un geste de ta part : importer un programme, dicter, toucher « Écrire
           avec ton copilote », « Réécrire » ou « Résumer avec ton copilote », poser une question à l'assistant. Seule
-          exception : le réglage « Bilans préparés », si le coach l'allume dans Moi (chaque bilan qu'il ouvre part
-          alors à l'IA, pour préparer le résumé et le brouillon).</li>
+          exception : le réglage « Bilans préparés », si le coach l'allume dans Moi (chaque bilan ouvert part alors
+          à l'IA, pour préparer le résumé et le brouillon).</li>
         <li>Ce qui part passe par notre relais, qui ne garde rien, puis par l'IA d'<strong>Anthropic (États-Unis)</strong>,
           qui produit la réponse. Anthropic peut le garder <strong>jusqu'à 30 jours</strong>, sans s'en servir pour
-          apprendre. N'y mets pas d'informations dont tu n'as pas besoin.</li>
+          apprendre. N'écris que ce qui est utile.</li>
         <li>Pour un bilan ou un brouillon de message, le copilote du coach envoie : les prénoms, l'objectif, les chiffres que
-          l'élève partage avec son coach (séances, records, forme, poids s'il le partage, et seulement « une gêne
-          signalée », sans zone ni date), ses réponses au bilan et vos derniers messages, tels qu'ils sont écrits.
-          Jamais : le nom de famille, l'âge, le questionnaire santé, le cycle, les photos, les alertes, les notes privées
-          du coach ni les paiements.</li>
+          l'élève partage avec son coach (séances, records, forme, poids, et seulement « une gêne
+          signalée », sans zone ni date), ses réponses au bilan et les derniers messages de leur fil, tels qu'ils sont écrits.
+          Jamais : le nom de famille, le numéro de téléphone noté sur la fiche, l'âge, le questionnaire santé, le cycle, les
+          photos, les alertes, les notes privées du coach ni les paiements.</li>
+        <li>Les numéros de téléphone notés dans l'app servent à ouvrir l'appel, le SMS ou la conversation WhatsApp, quand tu
+          touches le bouton. Celui du coach, noté dans son profil, est dans le lien de ses invitations.</li>
         <li>Quand l'analyse se fait sur ton téléphone, l'app l'indique (« Analysé sur ton téléphone. ») : rien ne part.</li>
         <li>Le questionnaire santé, le cycle et les photos restent sur l'appareil. En mode élève, c'est toi qui choisis ce
-          que ton coach peut voir ; ce que tu partages peut être résumé par le copilote de ton coach, quand il le
+          que ton coach peut voir ; ce que tu partages peut être résumé par le copilote de ton coach, à sa
           demande.</li>
         <li>Pour tout effacer : « Effacer mes données » dans tes réglages (Moi), ou dans le menu de la démo « Repartir de
-          zéro » (« Effacer et recommencer » si tu viens d'un lien de ton coach). Ces boutons n'effacent que
-          ${APP_NAME}.</li>
+          zéro » (« Effacer et recommencer » si tu viens d'un lien de ton coach). Ces boutons
+          n'effacent qu'${APP_NAME}.</li>
       </ul>
       <h2>Intelligence artificielle</h2>
       <p>Les textes produits par l'IA sont signalés : « Brouillon IA » (message proposé au coach), « Résumé par ton

@@ -6,7 +6,11 @@
  */
 
 /** @typedef {[text:string, label:string, kcal:number, protein:number]} DemoMeal */
-/** @typedef {{matin:DemoMeal[], midi:DemoMeal[], collation:DemoMeal[], soir:DemoMeal[]}} MealBank */
+/**
+ * `plus` : d'autres plats de midi et du soir, pour ne pas manger tous les jours la même chose. Hors du tirage au sort
+ * (il ne bouge pas quand on en ajoute) : la démo y pioche quand ils collent mieux à la journée.
+ * @typedef {{matin:DemoMeal[], midi:DemoMeal[], collation:DemoMeal[], soir:DemoMeal[], plus?:{midi:DemoMeal[], soir:DemoMeal[]}}} MealBank
+ */
 
 /** @type {MealBank} */
 export const MEALS = {
@@ -69,6 +73,19 @@ export const MEAL_BANKS = {
       ["250 g de poulet, 200 g de riz et ratatouille", "250 g de poulet, 200 g de riz cuit, légumes", 733, 87],
       ["250 g de steak haché 5 %, 250 g de riz et salade", "250 g de steak haché 5 %, 250 g de riz cuit, salade verte", 650, 60],
     ],
+    plus: {
+      midi: [
+        ["200 g de saumon, 250 g de riz et courgettes", "200 g de saumon, 250 g de riz cuit, légumes", 801, 51],
+        ["250 g de boeuf, 250 g de riz et poivrons", "250 g de steak de bœuf, 250 g de riz cuit, légumes", 760, 76],
+        ["200 g de thon, 300 g de pâtes et tomates", "200 g de thon au naturel, 300 g de pâtes cuites, 2 tomates", 746, 72],
+        ["250 g de steak haché 5 %, 250 g de pâtes et salade", "250 g de steak haché 5 %, 250 g de pâtes cuites, salade verte", 718, 68],
+      ],
+      soir: [
+        ["200 g de saumon, 300 g de pommes de terre et brocolis", "200 g de saumon, 300 g de pommes de terre, légumes", 716, 50],
+        ["250 g de dinde, 200 g de pâtes et ratatouille", "250 g de dinde, 200 g de pâtes cuites, légumes", 712, 88],
+        ["250 g de cabillaud, 300 g de riz et légumes", "250 g de poisson blanc, 300 g de riz cuit, légumes", 655, 57],
+      ],
+    },
   },
   karim: {
     matin: [

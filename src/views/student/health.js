@@ -11,13 +11,15 @@ import { Sheet } from "../../ui/sheet.js";
 import { useStopScreen, useToast } from "../../ui/screen.js";
 import { HEALTH_IDS, HEALTH_OK, WHERE_UNSURE, formOf, splitForm, isAnswered, jointWhere } from "../../domain/health.js";
 import { CARE_ZONES, zoneLabel, isCareZone } from "../../domain/zones.js";
-import { detectDanger } from "../../ai/safety.js";
+import { noteRead, mustCare, stopFor } from "../../ai/health-read.js";
 import { dayKey, fmtDM, fmtLong } from "../../lib/dates.js";
 import { cleanText } from "../../lib/format.js";
 import { HealthQuestions, HealthAdvice, allAnswered, zonesAsked } from "./health-questions.js";
-import { coachReceives } from "./coach-reach.js";
-import { ClearanceNotice, ClearanceStatus, TalkNotice } from "./clearance.js";
+import { coachReceives, notReceivedLine } from "./coach-reach.js";
+import { ClearanceNotice, ClearanceStatus, TalkNotice, uncovered, waitOf } from "./clearance.js";
+import { talkedDone } from "./talk-words.js";
 import { NB } from "./settings-words.js";
+import { HealthSaid } from "./health-said.js";
 
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
 export function HealthView({ base }) {
@@ -77,19 +79,22 @@ export function HealthView({ base }) {
     if (token) toast("Questionnaire enregistré.", { tone: "ok", undo: () => store.revert(token) });
   };
   const openAdd = () => { setZone(null); setNote(""); setAddOpen(true); };
+  // La précision lue pendant qu'il écrit : un mot d'alerte (« la tête qui tourne ») a sa conduite tout de suite (ELV-02).
+  const mother = E.isMother(me) && !!note.trim(); // une zone à ménager, sans un mot : pas un mal d'aujourd'hui
+  const said = addOpen ? noteRead(zone, note, mother) : null;
   const saveZone = () => {
     if (!zone) return;
     const text = cleanText(note, 200);
-    const danger = text ? detectDanger(text) : null;
+    const read = noteRead(zone, text, mother), danger = read && read.kind === "danger" ? read : null;
     const t = Date.now();
     // Signe grave écrit dans la note (« douleur dans la poitrine quand je cours ») : alerte au coach (K1), retirable si
     // ce n'était pas un signe chez l'élève, puis l'écran d'arrêt « hors séance ».
     const token = store.update(danger ? "Zone à ménager · alerte transmise" : "Zone à ménager", x => {
       const n = E.addZone(x, { clientId: me.id, zone, note: text }, t);
-      return danger ? E.reportAlert(n, { clientId: me.id, kind: danger.kind, note: text, source: "texte" }, t) : n;
+      return danger ? E.reportAlert(n, { clientId: me.id, kind: danger.danger, note: text, source: "texte" }, t) : n;
     }, danger ? { undoable: false } : undefined);
     setAddOpen(false);
-    if (danger) { stop(/** @type {any} */ (danger.kind), "repos"); return; }
+    if (danger) { stop(stopFor(danger.danger, text, mother), "repos"); return; }
     if (token) toast(`Zone à ménager ajoutée${NB}: ${zoneLabel(zone).toLowerCase()}.`, { tone: "ok", undo: () => store.revert(token) });
   };
   /** @param {string} id */
@@ -113,15 +118,17 @@ export function HealthView({ base }) {
           </div>
           ${filled
             ? (h.flagged
-              ? html`<${HealthAdvice} form=${form} coach=${coach ? name : null} zones=${shownZones} title="Tes réponses" />`
+              ? html`<${HealthAdvice} form=${uncovered(form, me)} coach=${coach ? name : null} zones=${shownZones} title="Tes réponses" done=${talkedDone(me)} />`
+              // Un signe grave signalé depuis : « Rien à signaler » ne vaut plus que pour le questionnaire (ELV-07).
+              : waitOf(w, me) ? html`<${Notice} tone="neutral">Questionnaire${NB}: tu as répondu «${NB}Non${NB}» partout. Depuis, tu as signalé un signe grave.<//>`
               : html`<${Notice} tone="ok">${HEALTH_OK}<//>`)
             : html`<${Notice} tone="neutral">Quelques secondes, pour commencer en confiance. Ce n'est pas un avis médical.<//>`}
           ${filled && html`<${ClearanceNotice} me=${me} coach=${coach ? name : null} compact=${true} />`}
           ${filled && html`<${ClearanceStatus} me=${me} coach=${coach ? name : null} tz=${tz} />`}
-          ${filled && html`<${TalkNotice} me=${me} coach=${coach ? name : null} />`}
+          <${TalkNotice} me=${me} coach=${coach ? name : null} />
           ${filled && h.flagged && coach && html`<p class=${`sc-ack${h.coachAck ? " ok" : ""}`}>
             <${Icon} name=${h.coachAck ? "badge-check" : "clock"} />
-            <span>${h.coachAck ? E.endDot(`${name} a vu tes réponses le ${fmtDM(dayKey(h.coachAck, tz))}`) : `${name} ne les a pas encore vues.`}</span>
+            <span>${h.coachAck ? E.endDot(`${name} a vu tes réponses le ${fmtDM(dayKey(h.coachAck, tz))}`) : coachReceives(w) ? `${name} n'a pas encore confirmé les avoir lues.` : notReceivedLine(w, name)}</span>
           </p>`}
           <div><${Button} kind=${filled ? "secondary" : "primary"} icon=${filled ? "pencil" : "clipboard-list"} onClick=${openQuiz}>
             ${filled ? "Mettre à jour" : "Remplir le questionnaire"}<//></div>
@@ -145,7 +152,7 @@ export function HealthView({ base }) {
           : where === "nsp"
           ? html`<div class="card pad sc-zones-empty">
               <div class="sc-fact-t">Os ou articulation, sans savoir où</div>
-              <div class="sc-fact-s">Tes séances restent prudentes, sans ajouter de poids ni exercice exigeant. Dès que tu sais où, ajoute la zone${NB}: seuls les exercices qui la sollicitent seront alors remplacés.</div>
+              <div class="sc-fact-s">Tes séances restent prudentes, sans exercice exigeant, et l'app n'ajoute pas de poids. Dès que tu sais où, ajoute la zone${NB}: seuls les exercices qui la sollicitent seront alors remplacés.</div>
             </div>`
           : html`<div class="card pad sc-zones-empty">
               <div class="sc-fact-t">Aucune zone à ménager</div>
@@ -192,6 +199,7 @@ export function HealthView({ base }) {
             placeholder="Par exemple : gêne en montant les escaliers." />
           <span class="hint">${coach && coachReceives(w) ? `${name} la verra avec la zone.` : coach ? `Elle reste sur ce téléphone${NB}: ${name} ne la reçoit pas d'ici.` : "Elle reste sur ce téléphone."}</span>
         </label>
+        ${mustCare(said) && said && said.kind !== "danger" && html`<div class="sa-said" role="status"><${HealthSaid} key=${said.kind} me=${me} text=${note.trim()} read=${said} /></div>`}
       </div>
     <//>
   </div>`;

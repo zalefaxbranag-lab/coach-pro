@@ -45,7 +45,7 @@ function BlockItems({ items, progItem, what, onHowTo, video }) {
   return html`<div class="list sa-blist">
     ${items.map((it, i) => html`<div class="row" key=${it.itemId}>
       <span class="sa-letter" aria-hidden="true">${String.fromCharCode(65 + i)}</span>
-      <span class="grow stack" style="--gap:2px"><span class="title clamp1">${it.name}</span>
+      <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${it.name}</span>
         <span class="subline tnum">${what ? what(it, i) : prescText(it, progItem(it.itemId))}</span></span>
       ${it.sub && html`<${Icon} name="repeat" size=${16} class="muted" />`}
       ${onHowTo && (it.exerciseId || (video && video(it))) && html`<button type="button" class="sa-help" aria-label=${`Comment faire : ${it.name}`} onClick=${() => onHowTo(it)}><${Icon} name="circle-help" /></button>`}
@@ -397,7 +397,7 @@ export function StepMobility(p) {
             ${ok ? html`<${Icon} name="check" stroke=${3} />` : it.sets.length > 1 ? html`<span class="tnum">${it.done}/${it.sets.length}</span>` : null}
           </button>
           <span class="grow stack" style="--gap:2px">
-            <span class="strong clamp2">${it.name}</span>
+            <span class="strong wrap-any">${it.name}</span>
             <span class="small muted tnum">${prescText(it, progItem(it.itemId))}${it.sets.length > 1 ? ` · ${it.sets.length} fois` : ""}${it.note ? ` · ${it.note}` : ""}</span>
             ${cueOf(it, level) && !ok && html`<span class="sa-mob-cue">${cueOf(it, level)}</span>`}
             ${p.knee && onKnees(it.exerciseId) && !ok && html`<span class="sa-mob-cue sa-knee"><${Icon} name="info" size=${14} /><span>${KNEE_PAD}</span></span>`}

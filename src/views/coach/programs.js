@@ -19,7 +19,7 @@ import { TEMPLATES } from "../../domain/templates.js";
 import { newProgram, programSummary, itemsOf, GOALS, LEVELS, AUDIENCES } from "../../domain/program.js";
 import { getTemplate } from "../../domain/templates.js";
 import { normText, exercisesNamed } from "../../domain/exercises.js";
-import { goalIcon, goalLabel, levelLabel, levelFact, audienceLabel, programFacts, AvatarStack, memo, approxMin, followersByTemplate, followText, NO_FOLLOW, dot, nameOf } from "./programs-bits.js";
+import { goalIcon, goalLabel, levelLabel, levelFact, audienceLabel, programFacts, AvatarStack, memo, approxMin, followersByTemplate, followText, followShort, NO_FOLLOW, dot, nameOf } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
 import { useDrafts } from "./editor-drafts.js";
 import { loadKept } from "./import-keep.js";
@@ -193,7 +193,7 @@ export function ProgramsView({ base }) {
  * @param {{ list: Program[], followers: Map<string, import("./programs-bits.js").Follow>, word?: string, onOpen: (p: Program) => void, lib?: boolean, label: string, draftOf?: (id: string) => boolean, pour?: string }} props
  */
 function ProgramTable({ list, followers, word, onOpen, lib, label, draftOf, pour }) {
-  // La colonne dit « Suivi par 2 élèves » ou « À venir pour 1 élève… » : son titre reste neutre (« Élèves »).
+  // La colonne dit « Utilisé par 2 élèves » ou « À venir pour 1 élève… » : son titre reste neutre (« Élèves »).
   const head = cap(wordPlural(word || "élève"));
   return html`<div class="cb-lib">
     <div class="list cb-table" role="list" aria-label=${label}>
@@ -209,7 +209,7 @@ function ProgramTable({ list, followers, word, onOpen, lib, label, draftOf, pour
 const ProgramRow = memo(function ProgramRow({ p, follow, word, onOpen, lib, draft, pour }) {
   const f = programFacts(p);
   const summary = programSummary(p);
-  // Suivi (programme en cours) et à venir (cycle suivant prévu, K7) : « Suivi par 2 élèves · 1 à venir ».
+  // Suivi (programme en cours) et à venir (cycle suivant prévu, K7) : « Utilisé par 2 élèves · 1 à venir ».
   const who = followText(follow, word) || `Aucun ${word || "élève"}`;
   const anyone = follow.following.length + follow.upcoming.length > 0;
   const dur = f.minutes ? approxMin(f.minutes) : "—";
@@ -234,7 +234,7 @@ const ProgramRow = memo(function ProgramRow({ p, follow, word, onOpen, lib, draf
       </span>
       <span class=${`cb-prow-who subline${anyone ? "" : " muted"}`}>
         <${AvatarStack} people=${follow.following} later=${follow.upcoming} />
-        <span class="clamp2">${who}</span>
+        <span class="clamp2">${anyone ? html`<span class="cb-only-narrow">${who}</span><span class="cb-only-wide">${followShort(follow, word)}</span>` : who}</span>
       </span>
       <${Icon} name="chevron-right" class="chev" />
     </button>

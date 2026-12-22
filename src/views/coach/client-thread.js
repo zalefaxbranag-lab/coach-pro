@@ -7,12 +7,13 @@ import { haptic } from "../../lib/haptics.js";
 import { scrollInto } from "../../lib/scroll.js";
 import { fmtTime, fmtDayRel, fmtClock, dayKey } from "../../lib/dates.js";
 import { urlFor, release } from "../../lib/audio.js";
-import { sendMessage, resolveCard, tzOf, todayOf, draftFor, studentAway, coachEvent } from "../../engine/index.js";
+import { sendMessage, resolveCard, tzOf, todayOf, studentAway, coachEvent } from "../../engine/index.js";
 import { AiBadge, Empty } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { VoicePlayer } from "./client-voice.js";
 import { useReply, undoSend } from "./queue-reply.js";
+import { useAskedDay } from "./reply-move.js";
 import { groupBy, openQuestion } from "./queue-logic.js";
 import { useWide } from "./queue-data.js";
 import { AwayBox, keptHere } from "./away.js";
@@ -42,8 +43,8 @@ function PhotoThumb({ blobId, alt }) {
     }).catch(() => { if (alive) setMissing(true); });
     return () => { alive = false; release(u); };
   }, [blobId]);
-  if (url) return html`<img class="ca-photo" src=${url} alt=${alt} loading="lazy" />`;
-  return html`<span class="ca-photo ph" role="img" aria-label=${alt}><${Icon} name="image" />${missing ? html`<span class="xs">Photo sur l'appareil de l'élève</span>` : null}</span>`;
+  if (url) return html`<img class="ca-photo" src=${url} alt=${alt} />`;
+  return html`<span class="ca-photo ph" role="img" aria-label=${alt}><${Icon} name="image" />${missing ? html`<span class="xs">Photo absente de cet appareil</span>` : null}</span>`;
 }
 
 /**
@@ -85,7 +86,7 @@ function Bubble({ m, text, tz, first }) {
   const refIcon = ref ? /** @type {any} */ (REF_ICON)[ref.type] || "paperclip" : "";
   return html`<div class=${`ca-msg ${mine ? "mine" : "theirs"}`}>
     <div class="ca-bubble">
-      ${ref && html`<span class="ca-ref"><${Icon} name=${refIcon} /><span class="clamp1">À propos de : ${ref.label}</span></span>`}
+      ${ref && html`<span class="ca-ref"><${Icon} name=${refIcon} /><span class="clamp2">À propos de : ${ref.label}</span></span>`}
       ${m.toCoach && html`<span class="ca-ref"><${Icon} name="bot" /><span>Transmis par l'assistant</span></span>`}
       ${m.kind === "vocal" && html`<${VoicePlayer} blobId=${m.blobId} sec=${m.sec} tone=${mine ? "mine" : "theirs"} />`}
       ${m.kind === "photo" && html`<${PhotoThumb} blobId=${m.blobId} alt=${mine ? "Photo envoyée" : `Photo envoyée par ${first}`} />`}
@@ -109,7 +110,7 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
   const first = client.firstName || "ton élève";
   // Même question que la file, même remise à plus tard ou hors des 12 cartes ; « Pas besoin de réponse » la ferme.
   const pending = useMemo(() => openQuestion(w, client.id, now), [w, client.id, Math.floor(now / 60000)]);
-  const draft = useMemo(() => (pending ? draftFor(w, pending, now) : ""), [pending && pending.id]);
+  const day = useAskedDay({ w, card: pending, now });
   const boxRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   const rootRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   const listRef = useRef(/** @type {HTMLDivElement|null} */ (null));
@@ -124,7 +125,7 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
   const away = studentAway(w, client);
   const mine = useMemo(() => (away ? (w.messages || []).filter(m => m && m.clientId === client.id && m.from === "coach" && m.kind === "texte" && m.text && m.at <= now).pop() : null), [away, w.messages, client.id, now]);
   const r = useReply({
-    w, clientId: client.id, now, intent: "repondre", draft, card: pending, label: `Message à ${first}`,
+    w, clientId: client.id, now, intent: "repondre", draft: day.draft, card: pending, follow: !!day.key, ctxKey: day.key, label: `Message à ${first}`,
     placeholder: `Écris à ${first}…`, rows: 3, sendLabel: "Envoyer",
     onSend: p => {
       const t = Date.now();
@@ -167,11 +168,13 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
         aria-label=${wide ? `Messages avec ${first}` : undefined}>
       <${ThreadList} w=${w} client=${client} now=${now} />
     </div>
-    ${away && html`<${AwayBox} first=${first} text=${(mine && mine.text) || ""} />`}
+    ${away && html`<${AwayBox} w=${w} client=${client} first=${first} text=${(mine && mine.text) || ""} />`}
     <div class="card pad ca-composer" ref=${boxRef}>
       ${pending && html`<p class="xs muted ca-mb8"><${Icon} name="clock" class="ca-inline" />${first} attend ta réponse : un modèle est prêt.</p>`}
+      ${!r.recording && day.body}
       ${r.body}
       ${r.footer}
     </div>
+    ${day.sheet}
   </div>`;
 }

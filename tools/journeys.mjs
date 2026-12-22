@@ -107,6 +107,9 @@ const AI_ERR = {
   hang: { hang: true },
 };
 
+/** Texte d'un champ avec des espaces ordinaires : l'app met les insécables du français (« 60 kg », « Ça va ? »). @param {Promise<string>} v */
+const plain = async v => String((await v) ?? "").replace(/[\u00a0\u202f]/g, " ");
+
 /* ============================== Contrôles dans la page ============================== */
 
 /** Débordements horizontaux, textes suspects, écran d'erreur (exécuté dans la page). */
@@ -135,6 +138,16 @@ function auditInPage(src) {
     const b = el.getBoundingClientRect();
     if (!b.width || !b.height) continue;
     if ((b.right > vw + 1 || b.left < -1) && !clippedBy(el)) out.overflow.push(`${desc(el)} sort de l'écran (${Math.round(b.left)}→${Math.round(b.right)})`);
+  }
+  // Un bouton plus large que la page qui défile de haut en bas : coupé au bord, sans rien pour le voir. (Une rangée qui
+  // défile de côté est faite pour ça.)
+  for (const el of root.querySelectorAll("button, a[href], [role=button], input:not([type=hidden]), select, textarea")) {
+    const page = el.closest(".scroll, .sheet-body, .page"), b = el.getBoundingClientRect();
+    if (!page || !b.width || !b.height || !vis(el) || el.closest(".sr-only")) continue;
+    let row = false;
+    for (let p = el.parentElement; p && p !== page; p = p.parentElement) if (p.scrollWidth > p.clientWidth + 1 && getComputedStyle(p).overflowX !== "visible") { row = true; break; }
+    const pr = page.getBoundingClientRect();
+    if (!row && (b.right > pr.right + 1 || b.left < pr.left - 1)) out.overflow.push(`${desc(el)} coupé au bord de la page (${Math.round(b.left)}→${Math.round(b.right)} dans ${Math.round(pr.left)}→${Math.round(pr.right)})`);
   }
   const text = root.innerText || "";
   for (const line of text.split("\n")) if (SUSP.test(line)) out.suspicious.push(line.trim().slice(0, 140));
@@ -178,6 +191,8 @@ function paceTaps(page) {
   const click = L.click;
   L.click = async function (/** @type {any} */ opts = {}) {
     const pg = this.page(), inSession = /\/seance\//.test(pg.url());
+    // Un toucher fait parfois bouger l'écran (ce qui s'ouvre vient sous les yeux, ui/reveal.js) : la place se lit une fois posé.
+    if (pg.__lastTap && Date.now() - pg.__lastTap.at < 300) await pg.evaluate(() => new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(() => r(0))); setTimeout(() => r(0), 200); })).catch(() => {});
     const box = await (inSession ? this.scrollIntoViewIfNeeded({ timeout: opts.timeout ?? 8000 }).then(() => this.boundingBox({ timeout: 2000 })) : this.boundingBox({ timeout: 1000 })).catch(() => null);
     const at = box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null;
     const last = pg.__lastTap;
@@ -380,6 +395,9 @@ function makeT({ page, ctx, base, rec, ctxDef, browser, shotDir, def }) {
       await t.tap(new RegExp(`^${first}\\b`), p);
       await page.waitForFunction(() => location.hash.startsWith("#/eleve"), null, { timeout: 8000 });
       await t.settle();
+      // Sur grand écran, l'élève se choisit juste sous « Démo » : y retoucher aussitôt compte pour un double toucher, que l'app
+      // ignore exprès (src/ui/sheet.js).
+      await page.waitForTimeout(700);
     },
     /** Menu Démo → Espace coach. Sur le téléphone d'un élève arrivé par un lien, le menu est simple (ED-16) : « Je suis
      *  le coach », puis « Ouvrir » dans la confirmation. */
@@ -579,7 +597,7 @@ J("C04", "coach", "Brouillon de réponse au bilan : IA simulée, puis IA coupée
     await t.page.waitForTimeout(800);
     ok(!t.aiCalls.length, `le copilote est parti sans geste du coach : ${t.aiCalls.map(c => c.fn).join(", ")}`);
     await t.tap(/Réécrire/);
-    await t.page.waitForFunction(txt => { const a = document.querySelector("textarea"); return a && a.value.trim() === txt.trim(); }, aiText, { timeout: 10000 })
+    await t.page.waitForFunction(txt => { const a = document.querySelector("textarea"), one = x => x.replace(/\s+/g, " ").trim(); return a && one(a.value) === one(txt); }, aiText, { timeout: 10000 })
       .catch(() => { throw new Check("le brouillon de l'IA n'arrive pas dans le champ de réponse"); });
     await t.see(/Brouillon IA/);
     ok(t.aiCalls.some(c => c.fn === "brouillon"), "aucun appel « brouillon » au relais");
@@ -610,7 +628,7 @@ J("C04", "coach", "Brouillon de réponse au bilan : IA simulée, puis IA coupée
     ok(!(await t.page.getByRole("button", { name: /Réécrire avec ton copilote/ }).count()), "« Réécrire » proposé sur le texte du coach : il serait remplacé");
     const before = t.aiCalls.filter(c => c.fn === "brouillon").length;
     await t.tap(/Améliorer mon texte/);
-    await t.page.waitForFunction(txt => { const a = document.querySelector("textarea"); return a && a.value.trim() === txt.trim(); }, aiText, { timeout: 10000 })
+    await t.page.waitForFunction(txt => { const a = document.querySelector("textarea"), one = x => x.replace(/\s+/g, " ").trim(); return a && one(a.value) === one(txt); }, aiText, { timeout: 10000 })
       .catch(() => { throw new Check("la version relue par le copilote n'arrive pas dans le champ"); });
     const calls = t.aiCalls.filter(c => c.fn === "brouillon");
     ok(calls.length === before + 1, `${calls.length - before} appel(s) au copilote au lieu de 1`);
@@ -619,7 +637,7 @@ J("C04", "coach", "Brouillon de réponse au bilan : IA simulée, puis IA coupée
     await t.see(/Revenir à mon texte/);
     await t.shot("ameliorer-mon-texte");
     await t.tap(/Revenir à mon texte/);
-    ok((await area.inputValue()).trim() === mine, "« Revenir à mon texte » ne rend pas le texte du coach tel quel");
+    ok((await plain(area.inputValue())).trim() === mine, "« Revenir à mon texte » ne rend pas le texte du coach tel quel");
     await t.see(/Améliorer/);
     await t.tap("Valider et suivant");
     await t.toast(/réponse envoyée/);
@@ -685,7 +703,7 @@ J("C06", "coach", "File « À traiter » : relancer un élève qui décroche", {
     first = ((await textOf(c)).match(/(\S+) n'a rien noté/) || [])[1] || "";
     await t.tap("Relancer", c);
     const s = await t.sheetOpen(new RegExp(`Relancer ${first}`));
-    const v = await s.getByRole("textbox").first().inputValue();
+    const v = await plain(s.getByRole("textbox").first().inputValue());
     ok(v.trim().length > 10, "aucun message proposé pour la relance");
     ok(!/undefined|NaN/.test(v), `message proposé suspect : ${v}`);
     await t.tap(/^Envoyer$/, s);
@@ -739,7 +757,7 @@ J("C07", "coach", "Décision −150 kcal : approuver, annuler, réapprouver ; «
   await t.step("« Ce que l'app a géré » : plus rien à approuver, annuler un ajustement automatique", async () => {
     await t.page.locator(".ca-saved-line").first().click().catch(() => { throw new Check("pas de lien « Ce que l'app a géré pour toi » dans la file"); });
     await t.see(/Ce que l'app a géré/);
-    await t.see(/ajustements? faits? seuls?/);
+    await t.see(/ajustements? faits? pour toi/);
     await t.notSee(/À approuver/, "la décision approuvée est encore « À approuver »");
     const undo = t.page.locator("button.ca-undo").first();
     await undo.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucun ajustement annulable"); });
@@ -766,7 +784,7 @@ J("C08", "coach", "File « À traiter » : féliciter un record", {}, async t =>
     first = ((await textOf(c)).match(/(\S+) a battu/) || [])[1] || "";
     await t.tap("Féliciter", c);
     const s = await t.sheetOpen(new RegExp(`Féliciter ${first}`));
-    const v = await s.getByRole("textbox").first().inputValue();
+    const v = await plain(s.getByRole("textbox").first().inputValue());
     ok(v.trim().length > 5, "aucun message de félicitations proposé");
     await t.tap(/^Envoyer$/, s);
     await t.sheetClosed();
@@ -816,17 +834,18 @@ J("C09", "coach", "File « À traiter » : séance en présentiel pas notée, no
 J("C10", "coach", "File « À traiter » : fin de programme, prolonger de 4 semaines", {}, async t => {
   await t.enterCoach();
   let first = "", weeks0 = 0;
-  await t.step("carte « Programme … terminé dans … » → « Prolonger de 4 semaines »", async () => {
-    const c = t.card(/terminé dans/);
+  await t.step("carte « Programme … : fin dans … » → « Prolonger de 4 semaines »", async () => {
+    const c = t.card(/: fin (?:dans|demain)/);
     await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte de fin de programme"); });
-    first = ((await textOf(c)).match(/Programme d[e'’]\s?(\S+) terminé/) || [])[1] || "";
+    first = ((await textOf(c)).match(/Programme d[e'’]\s?(\S+)\s+: fin/) || [])[1] || "";
+    ok(first, "la carte ne dit pas de qui est le programme");
     weeks0 = await t.world((w, f) => { const c = w.clients.find(x => x.firstName === f); const p = w.programs.find(p => p.id === c.programId); return p ? p.weeks : 0; }, first);
     await t.tap(/Prolonger de 4 semaines/, c);
     await t.toast(/./);
   });
   await t.step("programme prolongé, élève prévenu, enregistré", async () => {
     await t.reload();
-    await t.notSee(/terminé dans/, "la carte de fin de programme revient");
+    await t.notSee(/: fin (?:dans|demain)/, "la carte de fin de programme revient");
     const r = await t.saved("demo", (w, f) => { const c = w.clients.find(x => x.firstName === f); const p = w.programs.find(p => p.id === c.programId); const m = w.messages.filter(m => m.clientId === c.id && /prolongé de 4 semaines/.test(m.text || "")); return { weeks: p.weeks, msg: m.length }; }, first);
     ok(r.weeks === weeks0 + 4, `durée : ${weeks0} → ${r.weeks} semaines`);
     ok(r.msg >= 1, "l'élève n'est pas prévenu dans son fil");
@@ -903,7 +922,7 @@ J("C13", "coach", "Fil d'un élève : le coach écrit depuis la fiche, l'élève
     await t.fill("Message à Julie", msg);
     await t.tap(/^Envoyer$/);
     await t.see(msg);
-    const v = await t.page.getByRole("textbox", { name: "Message à Julie" }).first().inputValue();
+    const v = await plain(t.page.getByRole("textbox", { name: "Message à Julie" }).first().inputValue());
     ok(!v.trim(), "le champ garde le message après l'envoi");
   });
   await t.step("côté élève (Julie) : le message est dans le fil", async () => {
@@ -1090,7 +1109,7 @@ J("C16", "coach", "Éditeur : dupliquer un modèle, modifier une séance, ajoute
   await t.step("« Full body débutant » → « Dupliquer pour l'adapter » : copie dans « Mes programmes »", async () => {
     await t.tap(/^Programmes$/);
     await t.page.getByRole("button", { name: nb(/^Full body débutant, modèle/) }).first().click();
-    await t.see(/ne se modifient pas/);
+    await t.see(/ne se modifie pas/);
     await t.tap(/^Dupliquer pour l'adapter$/);
     await t.toast(/Copie ajoutée à « Mes programmes »/);
     await t.page.waitForFunction(() => /#\/coach\/programme\/prg_/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'éditeur de la copie ne s'ouvre pas"); });
@@ -1220,7 +1239,7 @@ async function saveImported(t, res) {
   await t.step("« Enregistrer comme modèle » : programme enregistré, ouvert dans l'éditeur", async () => {
     await t.tap(/^Enregistrer comme modèle$/);
     const s = await t.sheetOpen(/^Enregistrer comme modèle$/);
-    name = await s.getByRole("textbox", { name: "Nom du programme" }).first().inputValue();
+    name = await plain(s.getByRole("textbox", { name: "Nom du programme" }).first().inputValue());
     ok(name.trim().length > 2, "aucun nom proposé pour le programme importé");
     await t.tap(/^Enregistrer$/, s);
     await t.see(/Programme enregistré/);
@@ -1332,7 +1351,7 @@ J("C21", "coach", "Importer : erreurs simulées (réseau coupé, 429, délai 504
   await t.step("réseau coupé : « pas joignable », Réessayer et Saisir à la main proposés", async () => {
     await t.go("#/coach/importer");
     await pickFile(t, /^PDF/, file);
-    await t.see(/L'assistant n'est pas joignable pour l'instant/, { timeout: 15000 });
+    await t.see(/L'IA n'est pas joignable pour l'instant/, { timeout: 15000 });
     await t.notSee(/Pas de connexion/, "« Pas de connexion » affiché alors que le téléphone est en ligne");
     ok(await t.btn(/^Réessayer$/).isVisible(), "pas de « Réessayer » après une coupure réseau");
     ok(await t.btn(/^Saisir à la main$/).isVisible(), "pas de « Saisir à la main » après une coupure réseau");
@@ -1405,39 +1424,44 @@ J("C22", "coach", "Inviter par lien : formulaire, mot de bienvenue, QR, copier l
     await t.fill(/^Prénom/, "Zoé");
     await t.chip("Force");
     const sel = t.page.getByRole("combobox", { name: "Programme de départ" }).first();
-    const v = await sel.inputValue();
+    const v = await plain(sel.inputValue());
     ok(v && v !== "", "aucun programme de départ suggéré pour l'objectif « Force »");
     await t.tap(/^Plus d'options/);
     const area = t.page.getByRole("textbox", { name: "Mot de bienvenue" }).first();
     await area.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de champ « Mot de bienvenue » dans « Plus d'options »"); });
-    ok((await area.inputValue()).trim().length > 10, "aucun mot de bienvenue proposé par défaut");
+    ok((await plain(area.inputValue())).trim().length > 10, "aucun mot de bienvenue proposé par défaut");
     await area.fill(hello);
     await t.see(new RegExp(`${hello.length} / 280`), { msg: "le compteur du mot de bienvenue ne suit pas" });
     if (t.wide) await t.see(hello.slice(0, 30), { msg: "l'aperçu ne reprend pas le mot de bienvenue" });
     await t.tap(/^Créer l'invitation$/);
   });
-  await t.step("écran de partage : QR code, « En attente », sans prétendre savoir si le lien est ouvert", async () => {
+  await t.step("écran de partage : QR code, « À envoyer » tant que rien n'est parti", async () => {
     await t.page.waitForFunction(() => /inviter\?eleve=/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'écran de partage ne s'ouvre pas"); });
     cid = await t.page.evaluate(() => decodeURIComponent(location.hash.split("eleve=")[1].split("&")[0]));
     const qr = t.page.getByRole("img", { name: /Code QR de l'invitation de Zoé/ }).first();
     await qr.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de QR code visible pour l'invitation"); });
     const box = await qr.boundingBox();
     ok(box && box.width >= 150 && box.height >= 150, `QR code trop petit pour être scanné (${box && Math.round(box.width)} px)`);
-    await t.see(/En attente/);
-    await t.see(/tu ne vois pas d'ici quand Zoé ouvre le lien/);
-    await t.notSee(/pas encore ouvert/i);
+    await t.see(/À envoyer/);
+    await t.see(/Envoie le lien à Zoé, ou fais scanner ce code\./);
+    await t.notSee(/En attente|pas encore ouvert/i);
   });
   await t.step("« Copier le lien » : lien d'invitation complet dans le presse-papiers", async () => {
     await t.tap(/^Copier le lien$/);
     await t.toast(/Lien copié|le lien est sélectionné/);
     link = await t.page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
-    if (!link) link = await t.page.getByRole("textbox", { name: "Lien d'invitation" }).inputValue().catch(() => "");
+    if (!link) link = await plain(t.page.getByRole("textbox", { name: "Lien d'invitation" }).inputValue().catch(() => ""));
     ok(/#\/rejoindre\?/.test(link), `lien copié inattendu : « ${link.slice(0, 80)} »`);
     ok(/[?&]p=Zo/.test(link), "le prénom de l'élève n'est pas dans le lien");
     const wa = await t.page.getByRole("link", { name: /Envoyer par WhatsApp/ }).getAttribute("href");
     ok(wa && wa.startsWith("https://wa.me/?text=") && decodeURIComponent(wa).includes("#/rejoindre?"), "le message WhatsApp ne contient pas le lien");
     const sms = await t.page.getByRole("link", { name: /Par SMS/ }).getAttribute("href");
     ok(sms && sms.startsWith("sms:") && decodeURIComponent(sms).includes("#/rejoindre?"), "le SMS ne contient pas le lien");
+  });
+  await t.step("une fois le lien copié : « En attente », sans prétendre savoir s'il est ouvert", async () => {
+    await t.see(/En attente/);
+    await t.see(/Copiée à l'instant/);
+    await t.see(/tu ne vois pas d'ici quand Zoé ouvre le lien/);
   });
   await t.step("enregistré : l'invitation existe après rechargement", async () => {
     await t.reload();
@@ -1477,7 +1501,7 @@ J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, ex
     late = ((await card.getAttribute("aria-label")) || "").replace(/^Fiche de /, "").split(" ")[0];
     await t.tap(/^Relancer$/);
     const s = await t.sheetOpen(/./);
-    const v = await s.getByRole("textbox", { name: "Message" }).inputValue();
+    const v = await plain(s.getByRole("textbox", { name: "Message" }).inputValue());
     ok(v.trim().length > 20 && !/undefined|NaN/.test(v), `message de relance proposé : « ${v.slice(0, 60)} »`);
     await t.tap(/^Envoyer$/, s);
     await t.sheetClosed();
@@ -1532,7 +1556,7 @@ J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, ex
     const s = await t.sheetOpen(/Renouveler le forfait de Sophie/);
     const txt = await textOf(s);
     ok(/Forfait actuel : 8 séances décomptées sur 10/.test(txt) && /Le nouveau commence aujourd'hui/.test(txt), `feuille : « ${txt.slice(0, 120)} »`);
-    const price = await s.getByRole("textbox", { name: "Prix du forfait en euros" }).inputValue();
+    const price = await plain(s.getByRole("textbox", { name: "Prix du forfait en euros" }).inputValue());
     ok(price === "480", `prix proposé : ${price} (attendu : celui du forfait actuel, 480)`);
     ok(/Reporter les 2 séances/.test(txt) && /Le nouveau forfait compte 12 séances : 10 \+ 2/.test(txt), `report des 2 séances restantes non proposé : « ${txt.slice(0, 400)} »`);
     await t.tap(/^Renouveler$/, s);
@@ -1730,7 +1754,7 @@ J("C27", "coach", "Scénario en direct ×4 : séance de Julie, douleur au genou,
     const s = await t.sheetOpen(/^Démo$/);
     await t.see(/Scénario terminé/);
     await t.tap(/^Remettre Julie au début$/, s);
-    await t.toast(/Julie est revenue au début|revenue à son départ/);
+    await t.toast(/Julie repart du début|revenue à son départ/);
   });
 });
 
@@ -1767,20 +1791,20 @@ J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défa
     await t.see(/Inviter un élève/);
     await t.fill(/^Prénom/, "Nadia");
     await t.see(/Niveau Essentiel/, { msg: "le niveau proposé n'est pas Essentiel" });
-    await t.see(/Repas : Aucun/, { msg: "le suivi des repas proposé en Essentiel n'est pas « Aucun »" });
+    await t.see(/sans suivi des repas/, { msg: "en Essentiel, l'invitation ne dit pas « sans suivi des repas »" });
   });
   const sel = t.page.getByRole("combobox", { name: "Programme de départ" }).first();
   await t.step("objectif « Perte de poids », puis « Force » : le programme suggéré suit l'objectif (CB-13, CP-13)", async () => {
     await t.chip("Perte de poids");
     await t.see(/Suggéré pour Perte de poids/, { msg: "aucun programme suggéré pour « Perte de poids »" });
-    const lose = await sel.inputValue();
+    const lose = await plain(sel.inputValue());
     ok(lose, "aucun programme de départ choisi pour « Perte de poids »");
     await t.chip("Force");
     await t.see(/Suggéré pour Force/, { msg: "le programme suggéré ne suit pas l'objectif « Force »" });
-    const force = await sel.inputValue();
+    const force = await plain(sel.inputValue());
     ok(force && force !== lose, `même programme pour « Perte de poids » et « Force » (${force})`);
     await t.chip("Perte de poids");
-    ok((await sel.inputValue()) === lose, "revenir à « Perte de poids » ne redonne pas son programme");
+    ok((await plain(sel.inputValue())) === lose, "revenir à « Perte de poids » ne redonne pas son programme");
   });
   await t.step("« Plus d'options » : Essentiel décrit comme l'élève le verra ; repas « Aucun » coché", async () => {
     await t.tap(/^Plus d'options/);
@@ -1795,13 +1819,13 @@ J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défa
     const area = t.page.getByRole("textbox", { name: "Mot de bienvenue" }).first();
     await t.page.waitForFunction(() => /Je prépare ton programme/.test(document.querySelector("textarea")?.value || ""), null, { timeout: 4000 })
       .catch(() => { throw new Check("le mot de bienvenue promet encore un programme prêt"); });
-    ok(!/programme est prêt/.test(await area.inputValue()), "le mot de bienvenue dit « Ton programme est prêt » sans programme");
+    ok(!/programme est prêt/.test(await plain(area.inputValue())), "le mot de bienvenue dit « Ton programme est prêt » sans programme");
     await t.tap(/^Créer l'invitation$/);
     await t.page.waitForFunction(() => /inviter\?eleve=/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'écran de partage ne s'ouvre pas"); });
     await t.tap(/^Copier le lien$/);
     await t.toast(/Lien copié|le lien est sélectionné/);
     link = await t.page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
-    if (!link) link = await t.page.getByRole("textbox", { name: "Lien d'invitation" }).inputValue().catch(() => "");
+    if (!link) link = await plain(t.page.getByRole("textbox", { name: "Lien d'invitation" }).inputValue().catch(() => ""));
     ok(/[?&]t=-(?:&|$)/.test(link), `le lien ne dit pas « aucun programme » : ${link.slice(0, 160)}`);
   });
   const s = await t.spawn("élève : ");
@@ -1829,12 +1853,13 @@ J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défa
 /* ============================== Parcours : élève ============================== */
 
 /** Invitation créée par le coach (Élèves → Inviter un élève), lien copié. Le coach est dans son espace. */
-async function makeInvite(t, first, { goal = "Remise en forme", welcome = "", program = "" } = {}) {
+async function makeInvite(t, first, { goal = "Remise en forme", place = "", welcome = "", program = "" } = {}) {
   await t.tap(/^Élèves$/);
   await t.tap(/^Inviter un élève$/);
   await t.see(/Inviter un élève/);
   await t.fill(/^Prénom/, first);
   await t.chip(goal);
+  if (place) await t.chip(place);
   if (program) {
     const sel = t.page.getByRole("combobox", { name: "Programme de départ" }).first();
     await sel.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de choix « Programme de départ »"); });
@@ -1854,7 +1879,7 @@ async function makeInvite(t, first, { goal = "Remise en forme", welcome = "", pr
   await t.tap(/^Copier le lien$/);
   await t.toast(/Lien copié|le lien est sélectionné/);
   let link = await t.page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
-  if (!link) link = await t.page.getByRole("textbox", { name: "Lien d'invitation" }).inputValue().catch(() => "");
+  if (!link) link = await plain(t.page.getByRole("textbox", { name: "Lien d'invitation" }).inputValue().catch(() => ""));
   ok(/#\/rejoindre\?/.test(link), `lien d'invitation inattendu : « ${link.slice(0, 80)} »`);
   return { link, cid };
 }
@@ -1862,16 +1887,16 @@ async function makeInvite(t, first, { goal = "Remise en forme", welcome = "", pr
 /**
  * Accueil d'un élève invité : « Commencer » → prénom (prérempli) → santé en 7 questions (« Non » partout, ou « Oui » à la
  * question `yesAt`, ou les réponses `answers` dans l'ordre : "Non" | "Oui" | "Je ne sais pas" ; `zones` : libellés à
- * cocher sous « Où ? ») → ce que le coach voit (« J'ai lu, continuer ») → « Bienvenue, Léo ! » (sans chrono) → `before(t)`
+ * cocher sous « Où ? ») → ce que le coach voit (`scopes()`, « J'ai lu, continuer ») → « Bienvenue, Léo ! » (sans chrono) → `before(t)`
  * → « C'est parti ». Renvoie le texte du dernier écran.
  */
-async function joinFlow(t, { coach, first, yesAt = -1, answers = null, zones = [], before = null }) {
+async function joinFlow(t, { coach, first, yesAt = -1, answers = null, zones = [], before = null, scopes = null }) {
   await t.see(new RegExp(`${coach} t'invite sur Élan`), { timeout: 20000 });
   await t.see(/Ni e-mail, ni mot de passe/);
   await t.tap(/^Commencer$/);
   await t.see(/Comment veux-tu qu'on t'appelle/);
   const f = t.page.getByRole("textbox", { name: "Ton prénom" }).first();
-  const pre = await f.inputValue().catch(() => "");
+  const pre = await plain(f.inputValue().catch(() => ""));
   ok(pre === first, `prénom proposé : « ${pre} » au lieu de « ${first} »`);
   await t.tap(/^Continuer$/);
   await t.see(/Ta santé, en 7 questions/);
@@ -1890,6 +1915,7 @@ async function joinFlow(t, { coach, first, yesAt = -1, answers = null, zones = [
   }
   await t.tap(/^Continuer$/);
   await t.see(new RegExp(`Ce que ${coach} voit`));
+  if (scopes) await scopes();
   await t.tap(/^J'ai lu, continuer$/);
   // ED-21 : pas de chrono pour l'élève (réservé au mode présentation) ; « Bienvenue, Nadia ! », puis le coach.
   await t.see(new RegExp(`Bienvenue, ${first}\\s*!`));
@@ -2834,7 +2860,7 @@ J("E09", "élève", "Dictée sans IA (relais coupé) : analyse sur le téléphon
     await t.tap(/^Retour$/);
     await t.tap(/^Dis-moi ce que tu as fait/);
     await t.see(/Ton texte d'avant est gardé : rien n'a encore été noté/);
-    const kept = await t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue();
+    const kept = await plain(t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue());
     ok(/mal au poignet/.test(kept), `texte retrouvé : « ${kept} »`);
     await t.shot("brouillon-garde");
   });
@@ -2861,13 +2887,13 @@ J("E09", "élève", "Dictée sans IA (relais coupé) : analyse sur le téléphon
     await t.tap(/^Dis-moi ce que tu as fait/);
     const txt = await t.text();
     ok(!/Ton texte d'avant est gardé/.test(txt), "le brouillon revient alors que tout est noté");
-    const v = await t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue();
+    const v = await plain(t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue());
     ok(v === "", `champ non vide : « ${v} »`);
   });
 });
 
 J("E10", "élève", "Assistant (IA simulée) : « la tête qui tourne » → consignes de sécurité et prévenir Samuel ; « 25 minutes » → transmettre", { needsAI: true }, async t => {
-  t.aiMock({ question: (input, n) => (n === 1 ? "question_1" : "question_2") });
+  t.aiMock({ question: () => "question_2" }); // la question 1 parle d'un signe : consigne fixe, jamais l'IA (ELV-02)
   await t.step("démo au nom de Samuel, app de Julie → fil → « L'assistant de Samuel »", async () => {
     await t.enterCoach("Samuel");
     await t.pickStudent("Julie");
@@ -2878,9 +2904,8 @@ J("E10", "élève", "Assistant (IA simulée) : « la tête qui tourne » → con
   await t.step("question 1 : « J'ai la tête qui tourne après les squats » → arrêter, appeler le 15 si besoin", async () => {
     await t.fill(/^Question pour l'assistant/i, "J'ai la tête qui tourne après les squats, je continue ?");
     await t.tap(/^Envoyer la question$/);
-    await t.see(/Arrête l'effort tout de suite/, { timeout: 12000 });
+    await t.see(/Arrête l'effort maintenant/, { timeout: 12000 });
     await t.see(/appelle le 15/);
-    await t.see(/Rédigé par l'IA/);
     const name = await t.page.getByRole("textbox", { name: /^Question pour l'assistant/i }).first().getAttribute("aria-label");
     if (name && /de [a-zé]/.test(name)) t.note(`Champ de l'assistant étiqueté « ${name} » : prénom du coach en minuscule pour les lecteurs d'écran (src/views/student/assistant.js).`);
   });
@@ -2899,7 +2924,7 @@ J("E10", "élève", "Assistant (IA simulée) : « la tête qui tourne » → con
     await t.toast(/Transmis à Samuel/);
     const m = await t.world(w => w.messages.filter(x => x.clientId === w.me.clientId && /25 minutes/.test(JSON.stringify(x))).length);
     ok(m >= 1, "la question transmise n'est pas dans le fil");
-    ok(t.aiCalls.filter(c => c.fn === "question").length === 2, `appels à l'IA : ${t.aiCalls.map(c => c.fn).join(", ")}`);
+    ok(t.aiCalls.filter(c => c.fn === "question").length === 1, `appels à l'IA : ${t.aiCalls.map(c => c.fn).join(", ")}`);
   });
   await t.step("enregistré : l'historique de l'assistant reste après rechargement", async () => {
     await t.reload();
@@ -2924,7 +2949,7 @@ J("E11", "élève", "Fil avec Léa : écrire, réagir à un message, retirer sa 
     await t.fill(/^Message à Léa/, msg);
     await t.tap(/^Envoyer à Léa$/);
     await t.see(msg);
-    const v = await t.page.getByRole("textbox", { name: /^Message à Léa/ }).first().inputValue();
+    const v = await plain(t.page.getByRole("textbox", { name: /^Message à Léa/ }).first().inputValue());
     ok(v === "", "le champ garde le texte après l'envoi");
   });
   await t.step("réagir au dernier message de Léa, puis retirer la réaction", async () => {
@@ -3021,6 +3046,11 @@ J("E12", "élève", "Bilan de la semaine : le jour venu, la carte de l'accueil, 
     await s.toast(/Bilan gardé sur ce téléphone/);
     await s.see(/C'est gardé/);
     await s.see(/Samuel ne reçoit pas ce que tu notes sur ce téléphone/);
+    const k = await tellSheet(s, /^Envoyer mon bilan à Samuel$/, "Samuel");
+    ok(/^Bonjour Samuel, c'est Yanis\. Mon bilan de la semaine \(du .+\) :/.test(k.msg) && /Énergie : haute \(4\/5\)/.test(k.msg) && /Ma victoire : J'ai tenu mes 3 séances/.test(k.msg) && /Ce qui a été dur : Peu de sommeil mardi/.test(k.msg), `message : « ${k.msg} »`);
+    ok(k.sms.includes("Mon bilan de la semaine") && k.wa.includes("Mon bilan de la semaine"), `SMS : ${k.sms.slice(0, 80)} ; WhatsApp : ${k.wa.slice(0, 80)}`);
+    await s.shot("bilan-a-envoyer");
+    await k.close();
   });
   await s.step("enregistré : après rechargement, bilan envoyé avec les réponses", async () => {
     await s.reload();
@@ -3268,12 +3298,12 @@ J("E17", "élève", "Rouvrir son lien d'invitation plus tard : retrouve son app,
   });
 });
 
-J("E18", "élève", "Fausse alerte écrite (« j'ai peur de faire un malaise ») : alerte au premier envoi, puis « Ce n'était pas un signe chez moi » → séance de retour, Léa voit le retrait", {}, async t => {
+J("E18", "élève", "Fausse alerte écrite (« j'ai fait un malaise rien qu'en lisant le programme ») : alerte au premier envoi, puis « Ce n'était pas un signe chez moi » → séance de retour, Léa voit le retrait", {}, async t => {
   t.aiOff();
   await t.enterStudent();
-  await t.step("fil : « J'ai peur de faire un malaise ce soir » → parti, écran « Prends ça au sérieux »", async () => {
+  await t.step("fil : « J'ai fait un malaise rien qu'en lisant le programme » → parti, écran « Prends ça au sérieux »", async () => {
     await t.tap(/^Léa(?:\W|$)/);
-    await t.fill(/^Message à Léa/, "J'ai peur de faire un malaise pendant la séance de ce soir, c'est normal ?");
+    await t.fill(/^Message à Léa/, "J'ai fait un malaise rien qu'en lisant le programme de ce soir, c'est normal ?");
     await t.tap(/^Envoyer à Léa$/);
     const stop = t.page.locator(".stop[role=alertdialog]");
     await stop.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas d'écran pour « malaise »"); });
@@ -3308,7 +3338,7 @@ J("E18", "élève", "Fausse alerte écrite (« j'ai peur de faire un malaise »)
     await t.openClient("Julie");
     await t.ficheTab("Fil");
     await t.see(/Alerte retirée par Julie/);
-    await t.see(/peur de faire un malaise/);
+    await t.see(/un malaise rien qu'en lisant/);
   });
 });
 
@@ -3457,6 +3487,7 @@ J("E20", "élève", "Douleur suivie le lendemain : « Ton genou aujourd'hui ? »
     await t.tap(/^Moyen$/);
     await t.tap(/^Moyenne$/);
     await t.tap(/^Oui$/);
+    await t.page.waitForTimeout(400); // à la vitesse d'un doigt : l'écran vient de bouger
     await t.chip("Genou");
     await t.tap(/^5 sur 10/);
     await t.tap(/^(?:Enregistrer|Mettre à jour)$/);
@@ -3570,7 +3601,7 @@ J("E21", "élève", "« Je suis malade », puis le lendemain « Tu vas mieux ? �
     await t.toCoach();
     await t.openClient("Julie");
     await t.ficheTab("Aujourd'hui");
-    await t.see(/Rien noté aujourd'hui : forme/);
+    await t.see(/Pas encore noté aujourd'hui : forme/);
     await t.notSee(/Aucune douleur/);
   });
 });
@@ -3709,6 +3740,17 @@ async function doubleTap(t, name) {
   await t.page.mouse.click(x, y);
   await t.page.waitForTimeout(900);
 }
+/** Vraiment sous les yeux : ni sous le pli, ni derrière une barre. @param {any} loc @param {string} what @param {number} [part]  part du bloc qui doit se voir */
+async function onScreen(loc, what, part = .95) {
+  await loc.first().waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`${what} : introuvable`); });
+  const seen = await loc.first().evaluate((/** @type {HTMLElement} */ el) => {
+    const r = el.getBoundingClientRect(), x = r.left + Math.min(24, r.width / 2);
+    let n = 0, ok = 0;
+    for (let y = r.top + 2; y < r.bottom - 1; y += 4) { n++; const h = y >= 0 && y < innerHeight ? document.elementFromPoint(x, y) : null; if (h && (el.contains(h) || h.contains(el))) ok++; }
+    return n ? ok / n : 0;
+  });
+  ok(seen >= part, `${what} : on n'en voit que ${Math.round(seen * 100)} %`);
+}
 /** Réponses santé cochées (« Oui », « Non », « Je ne sais pas » ou « »), question par question. */
 const healthPicked = t => t.page.evaluate(() => [...document.querySelectorAll(".sc-hq")].map(g => (g.querySelector('.sc-yn[aria-pressed="true"]')?.textContent || "").trim()));
 
@@ -3761,7 +3803,7 @@ J("E24", "élève", "Novice qui tape deux fois et revient en arrière : aucune �
     await s.tap(/^Retour$/);
     await s.see(/Comment veux-tu qu'on t'appelle/);
     const f = s.page.getByRole("textbox", { name: "Ton prénom" }).first();
-    ok((await f.inputValue()) === "Nadia", "le prénom est perdu au retour");
+    ok((await plain(f.inputValue())) === "Nadia", "le prénom est perdu au retour");
     await s.tap(/^Continuer$/);
     await s.see(/Encore 4 réponses pour continuer/);
     await s.page.goBack();
@@ -3838,7 +3880,7 @@ J("E24", "élève", "Novice qui tape deux fois et revient en arrière : aucune �
     ok(v.id === id && v.first === "Nadia" && !v.joined, `après « Effacer et recommencer » : ${JSON.stringify(v)} (avant : ${id})`);
     await s.tap(/^Commencer$/);
     const f = s.page.getByRole("textbox", { name: "Ton prénom" }).first();
-    ok((await f.inputValue()) === "Nadia", "le prénom proposé n'est plus celui de l'invitation");
+    ok((await plain(f.inputValue())) === "Nadia", "le prénom proposé n'est plus celui de l'invitation");
   });
 });
 
@@ -4359,9 +4401,16 @@ J("E45", "élève", "Élève invitée par lien (rien ne part chez le coach) : do
     await s.see(/Séance arrêtée/);
     await s.see(/cette alerte ne part pas de ce téléphone\. Préviens Samuel toi-même/);
     await s.notSee(SAID_SENT, "l'écran de séance dit que l'alerte est partie");
+    const a = await tellSheet(s, /^Prévenir Samuel$/, "Samuel");
+    ok(a.msg === "Bonjour Samuel, c'est Inès. J'ai eu un signe qui m'inquiète. Peux-tu m'appeler ?", `message : « ${a.msg} »`);
+    await a.close();
     await s.tap(/^Retour à Aujourd'hui$/);
     await s.see(/cette alerte ne part pas de ce téléphone/);
     await s.notSee(SAID_SENT, "Aujourd'hui dit que l'alerte est partie");
+    await s.tap(/^Un malaise$/); // l'élève dit lequel : le message suit
+    const b = await tellSheet(s, /^Prévenir Samuel$/, "Samuel");
+    ok(/J'ai eu un malaise\. Peux-tu m'appeler \?/.test(b.msg) && /J'ai eu un malaise/.test(b.sms), `message : « ${b.msg} »`);
+    await b.close();
     await s.shot("alerte-invitee");
   });
   t.current = t;
@@ -4523,7 +4572,7 @@ J("E48", "élève", "Essentiel : une charge tapée trop haute est ramenée au pl
     const note = t.page.getByRole("status").filter({ hasText: /Ramené à 500/ }).first();
     await note.waitFor({ state: "visible", timeout: 4000 }).catch(() => { throw new Check("charge ramenée au plafond en silence"); });
     ok(/Ramené à 500\skg\s:\sc'est le maximum ici\./.test(await textOf(note)), `ligne d'aide : « ${await textOf(note)} »`);
-    ok((await kg.inputValue()) === "500", `valeur du champ : ${await kg.inputValue()}`);
+    ok((await plain(kg.inputValue())) === "500", `valeur du champ : ${await plain(kg.inputValue())}`);
     await t.shot("plafond-dit");
     await kg.fill("20");
     await kg.press("Enter");
@@ -4578,7 +4627,7 @@ J("E49", "élève", "Dictée pas encore notée : Aujourd'hui la rappelle (« Rep
   await t.step("« Reprendre » : la dictée rouvre sur ce texte, rien n'est noté", async () => {
     await t.tap(/^Reprendre$/, card());
     await t.see(/Ton texte d'avant est gardé : rien n'a encore été noté/);
-    const v = await t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue();
+    const v = await plain(t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue());
     ok(/pompes 2 séries de 10/.test(v), `texte rouvert : « ${v} »`);
   });
   await t.step("analysée mais pas notée : « Reprendre » rouvre l'aperçu, sans nouvelle analyse", async () => {
@@ -4602,7 +4651,7 @@ J("E49", "élève", "Dictée pas encore notée : Aujourd'hui la rappelle (« Rep
     await t.reload();
     await t.notSee(/Ta dictée n'est pas encore notée/, "la dictée écartée revient au rechargement");
     await t.tap(/^Dis-moi ce que tu as fait/);
-    const v = await t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue();
+    const v = await plain(t.page.getByRole("textbox", { name: /^Ce que tu as fait/ }).first().inputValue());
     ok(v === "", `champ non vide : « ${v} »`);
     const sets = await t.world(w => { const id = w.me.clientId; const days = w.days[id] || {}; const k = Object.keys(days).sort().pop(); const d = days[k] || {}; return (d.sessions || []).reduce((n, l) => n + (l.sets || []).filter(x => /pompe/.test(x.exerciseId || "")).length, 0); });
     ok(sets === 0, `${sets} séries de pompes notées alors que rien n'a été validé`);
@@ -4697,6 +4746,7 @@ J("E51", "élève", "Forme du jour : « Poitrine » → pas d'échelle de 1 à 1
   await t.step("« Une douleur aujourd'hui ? Oui » → « Poitrine » : un avertissement à la place de l'échelle, « Signaler » actif", async () => {
     await t.go("#/eleve/forme");
     await t.tap(/^Oui$/);
+    await t.page.waitForTimeout(400); // à la vitesse d'un doigt : l'écran vient de bouger
     await t.chip("Poitrine");
     await t.see(/Une douleur dans la poitrine doit être prise au sérieux/);
     await t.notSee(/À quel point \?/);
@@ -5136,7 +5186,7 @@ J("E55", "élève", "« Pas possible aujourd'hui ? » : Julie déplace sa séanc
     await t.toast(/Rendez-vous en présentiel : c'est Léa qui le déplace\. Ton message est prêt\./);
     const f = t.page.getByRole("textbox", { name: "Message à Léa" }).locator("visible=true").last();
     await f.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de champ « Message à Léa » dans le fil"); });
-    const draft = ((await f.inputValue()) || "").replace(/[\u00a0\u202f]/g, " ");
+    const draft = ((await plain(f.inputValue())) || "").replace(/[\u00a0\u202f]/g, " ");
     ok(/^Je ne pourrai pas être là pour notre séance .+\. Peut-on la déplacer \?$/.test(draft), `brouillon : « ${draft} »`);
     await t.shot("4-presentiel");
   });
@@ -5186,7 +5236,7 @@ J("E56", "élève", "Téléphone d'élève invitée : « Pas possible aujourd'hu
     const r = await s.sheetOpen(/Prévenir Léa/);
     const box = r.getByRole("textbox", { name: "Message pour Léa" });
     let msg = "";
-    for (let i = 0; i < 20 && !msg; i++) { msg = ((await box.inputValue().catch(() => "")) || "").replace(/[\u00a0\u202f]/g, " "); if (!msg) await s.page.waitForTimeout(150); }
+    for (let i = 0; i < 20 && !msg; i++) { msg = ((await plain(box.inputValue().catch(() => ""))) || "").replace(/[\u00a0\u202f]/g, " "); if (!msg) await s.page.waitForTimeout(150); }
     // Dates en clair (EN-19) : le message reste vrai s'il part plus tard (« mardi 22 décembre au lieu de lundi 21 décembre »).
     ok(/^Bonjour Léa, c'est Nadia\. J'ai changé le jour de ma séance \(Séance [A-Z]\) : je la ferai [a-z]+ \d{1,2}(?:er)? [a-zéû]+ au lieu de [a-z]+ \d{1,2}(?:er)? [a-zéû]+\.$/.test(msg), `message : « ${msg} »`);
     const hrefs = await r.locator("a").evaluateAll(as => as.map(a => a.getAttribute("href") || ""));
@@ -5436,7 +5486,7 @@ J("C33", "coach", "Invitation comptée à l'arrivée, aperçu sans effet, forfai
     await t.tap(/^Fermer l'aperçu$/, sh);
     await t.page.waitForFunction(() => !document.querySelector(".sheet[role=dialog]"), null, { timeout: 5000 }).catch(() => { throw new Check("l'aperçu ne se ferme pas"); });
     ok((await t.page.evaluate(() => location.hash)) === share, "on ne revient pas sur l'invitation à la fermeture de l'aperçu");
-    await t.see(/tu ne vois pas d'ici quand Nadia ouvre le lien/, { msg: "l'invitation n'est plus « En attente » après l'aperçu" });
+    await t.see(/Envoie le lien à Nadia, ou fais scanner ce code\./, { msg: "l'invitation n'est plus « À envoyer » après l'aperçu" });
     const r = await t.world((w, id) => { const c = w.clients.find(x => x.id === id); return { joined: !!(c && c.invite && c.invite.joinedAt), me: w.me.clientId }; }, nadiaId);
     ok(!r.joined, "l'aperçu a accepté l'invitation de Nadia pour de vrai");
     ok(r.me === me0, `élève affiché dans l'espace élève de la démo changé par l'aperçu : ${r.me} au lieu de ${me0}`);
@@ -5515,11 +5565,33 @@ async function emmaJoins(t, { answers = null, zones = [] } = {}) {
   return { s, welcome };
 }
 
+/**
+ * « Prévenir Léa » (ou « Envoyer le résumé à Léa ») sur le téléphone d'un élève invité : la feuille, le message déjà écrit, et à qui
+ * partent le SMS, WhatsApp et l'appel. `close` la referme. @param {any} s @param {RegExp} name @param {string} coach
+ */
+async function tellSheet(s, name, coach) {
+  await s.tap(name);
+  const k = await s.sheetOpen(name);
+  const msg = await plain(k.getByRole("textbox", { name: `Message pour ${coach}` }).inputValue());
+  const href = async (/** @type {RegExp} */ re) => decodeURIComponent(String((await k.getByRole("link", { name: re }).count()) ? await k.getByRole("link", { name: re }).first().getAttribute("href") : ""));
+  return { k, msg, sms: await plain(href(/SMS/)), wa: await plain(href(/WhatsApp/)), call: await href(/^Appeler/),
+    close: async () => { await s.tap(/^Fermer$/, k); await s.sheetClosed(); } };
+}
+
 /** Texte visible d'une feuille, espaces repliés. @param {any} loc */
 const flatOf = async loc => (await textOf(loc)).replace(/\s+/g, " ").trim();
 
 J("E59", "élève", "Novice qui ne sait pas pour son genou : séance découverte ménagée avec des exercices simples, « Remettre » un changement, « J'ai mal » 5/10 → séance prudente puis arrêtée, peur ≠ urgence (EN-03, EN-07, EN-09)", { key: true, se: true }, async t => {
   const { s } = await emmaJoins(t, { answers: ["Non", "Non", "Non", "Je ne sais pas", "Non", "Non", "Je ne sais pas"], zones: ["Genou"] });
+  await s.step("« Une autre raison ? Je ne sais pas » : séances douces, dites comme telles, jusqu'à « J'en ai parlé » (ELV-06)", async () => {
+    await s.see(/À voir avec un professionnel de santé/);
+    await s.see(/tes séances restent douces/);
+    const all = await s.text();
+    ok(!/version découverte/i.test(all), "une version découverte annoncée alors que la séance reste douce");
+    await s.tap(/^J'en ai parlé$/);
+    await s.tap(/^Oui, j'en ai parlé$/);
+    await s.toast(/C'est noté/);
+  });
   await s.step("Aujourd'hui : première séance en version découverte, 20 min, 3 exercices", async () => {
     await s.see(/première séance · version découverte/i);
     await s.see(/20 min · 3 exercices \+ échauffement/);
@@ -5751,7 +5823,7 @@ J("E60", "élève", "Novice invitée qui ne peut pas lundi : « Demain » → me
     const sh = await prevenir();
     // La feuille apparaît en fondu : son message est écrit à l'image suivante.
     let msg = "";
-    for (let i = 0; i < 20 && !msg; i++) { msg = await sh.getByRole("textbox").first().inputValue().catch(() => ""); if (!msg) await new Promise(r => setTimeout(r, 100)); }
+    for (let i = 0; i < 20 && !msg; i++) { msg = await plain(sh.getByRole("textbox").first().inputValue().catch(() => "")); if (!msg) await new Promise(r => setTimeout(r, 100)); }
     ok(/^Bonjour Léa, c'est Emma\. J'ai changé le jour de ma séance \(Séance A\) : je la ferai mardi 22 décembre au lieu de lundi 21 décembre\.$/.test(msg.replace(/[\u00a0\u202f]/g, " ")), `message pour Léa : « ${msg} »`);
     ok(/Léa ne reçoit rien d'ici/.test(await flatOf(sh)), "la feuille ne dit pas que Léa ne reçoit rien");
     await s.shot("prevenir-lea");
@@ -5900,7 +5972,7 @@ J("C35", "coach", "Bilans au pouce : le message « Bilan validé » ne couvre ni
     await card.scrollIntoViewIfNeeded();
     const txt = await flatOf(card);
     ok(/Karim a battu 2 records/.test(txt), `titre de la carte : ${txt.slice(0, 160)}`);
-    ok(/2 records hier : squat barre 147,5 kg × 6 et soulevé de terre 195 kg × 7\./.test(txt), `texte de la carte : ${txt.slice(0, 220)}`);
+    ok(/2 records hier : squat barre 6 × 147,5 kg et soulevé de terre 7 × 195 kg\./.test(txt), `texte de la carte : ${txt.slice(0, 220)}`);
     await t.shot("bravo-karim");
   });
   await t.step("« Féliciter » : le mot préparé cite les deux records et part tel quel", async () => {
@@ -5916,19 +5988,19 @@ J("C35", "coach", "Bilans au pouce : le message « Bilan validé » ne couvre ni
     const area = scope.getByRole("textbox").first();
     await area.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de mot préparé pour féliciter Karim"); });
     await P.waitForFunction(el => !!el && /** @type {HTMLTextAreaElement} */ (el).value.trim().length > 10, await area.elementHandle(), { timeout: 6000 }).catch(() => {});
-    const draft = await area.inputValue();
-    ok(/squat barre 147,5 kg × 6/i.test(draft) && /soulevé de terre 195 kg × 7/i.test(draft), `mot « Féliciter » : ${draft.slice(0, 220)}`);
+    const draft = await plain(area.inputValue());
+    ok(/squat barre 6 × 147,5 kg/i.test(draft) && /soulevé de terre 7 × 195 kg/i.test(draft), `mot « Féliciter » : ${draft.slice(0, 220)}`);
     await t.tap(t.wide ? /^Envoyer le bravo$/ : /^Envoyer$/, scope);
     await t.toast(/Karim/);
     const sent = await t.world(w => { const k = w.clients.find(c => c.firstName === "Karim"); const m = [...w.messages].reverse().find(x => x.clientId === k.id && x.from === "coach"); return m ? m.text : ""; });
-    ok(/squat barre 147,5 kg × 6/i.test(sent) && /soulevé de terre 195 kg × 7/i.test(sent), `message parti à Karim : ${sent.slice(0, 220)}`);
+    ok(/squat barre 6 × 147,5 kg/i.test(sent) && /soulevé de terre 7 × 195 kg/i.test(sent), `message parti à Karim : ${sent.slice(0, 220)}`);
     if (!t.wide) await t.sheetClosed();
   });
   await t.step("fiche et fil de Karim : « 2 records hier », et le message « Séance faite » cite les deux", async () => {
     await t.openClient("Karim");
     await t.see(/Karim a battu 2 records hier\./, { msg: "la fiche de Karim ne dit pas « a battu 2 records hier »" });
     await t.ficheTab("Fil");
-    await t.see(/2 records : squat barre 147,5 kg × 6 et soulevé de terre 195 kg × 7 !/, { msg: "le dernier « Séance faite » de Karim ne cite pas ses deux records" });
+    await t.see(/2 records : squat barre 6 × 147,5 kg et soulevé de terre 7 × 195 kg !/, { msg: "le dernier « Séance faite » de Karim ne cite pas ses deux records" });
     await t.shot("fil-karim");
   });
 });
@@ -6490,7 +6562,7 @@ J("C36", "coach", "Charges « Modifier pour Julie » : la fiche et l'éditeur mo
     const s = await panel(new RegExp(`^${reEsc(name)}`));
     const f = s.getByRole("textbox", { name: field, exact: true }).locator("visible=true").first();
     await f.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`champ « ${field} » introuvable pour ${name}`); });
-    const was = await f.inputValue();
+    const was = await plain(f.inputValue());
     if (value !== null) await f.fill(value);
     return { s, was };
   };
@@ -6843,7 +6915,15 @@ J("C49", "coach", "« Modifier la fiche » de Sophie : passer à distance dit ce
     ok(await save.isDisabled(), "« Enregistrer » est actif sans changement");
     await t.tap(/^Hybride$/, s);
     await t.see(/Choisis au moins un jour avec toi/);
-    ok(await save.isDisabled(), "un hybride sans jour s'enregistre");
+    // « Enregistrer » répond : il amène à la faute, sans rien enregistrer (jamais un bouton gris sans raison).
+    await t.tap(/^Enregistrer$/, s);
+    await t.page.waitForTimeout(900);
+    ok(await t.page.locator(".sheet[role=dialog]").count() === 1, "la feuille s'est fermée sur un hybride sans jour");
+    await t.see(/Choisis au moins un jour avec toi/);
+    const r = await seen();
+    ok(r.format === s0.format && !r.formats.length && r.last === s0.last, `un hybride sans jour s'enregistre : ${JSON.stringify(r)}`);
+    const slid = await t.page.evaluate(() => document.querySelector(".screen").scrollTop);
+    ok(slid === 0, `l'écran entier a glissé de ${slid} px`);
   });
   await t.step("« À distance » : la feuille dit ce qui change, le passé et le forfait ne bougent pas", async () => {
     const s = await t.sheetOpen(/Modifier la fiche/);
@@ -7493,7 +7573,7 @@ J("E69", "élève", "Saisies d'une débutante : « pizza 900 kcal », « 10 pizz
     const f = t.page.getByRole("textbox", { name: /poids/i }).locator("visible=true").first();
     await f.fill("66 kg");
     await f.blur();
-    ok(/^66/.test(await f.inputValue()), `champ : « ${await f.inputValue()} »`);
+    ok(/^66/.test(await plain(f.inputValue())), `champ : « ${await plain(f.inputValue())} »`);
     await t.page.locator(".sa-weigh").locator("visible=true").first().getByRole("button", { name: /^Noter$/ }).click();
     await t.toast(/Pesée notée|66 kg/);
     ok((await t.saved("demo", (/** @type {any} */ w) => w.days.nadia["2026-12-28"].weight.kg)) === 66, "la pesée n'est pas enregistrée à 66 kg");
@@ -8003,6 +8083,7 @@ J("E75", "élève", "Dicté sans réseau : « j'ai mal au genou et au dos 6 sur 
     await say("j'ai la tête qui tourne");
     await t.see(/D'abord, prends soin de toi/, { timeout: 12000 });
     await t.shot("tete-qui-tourne");
+    await t.page.waitForTimeout(700); // le temps de lire : au même endroit que « Analyser », un second toucher immédiat est un double toucher
     await t.tap(/^Prévenir Léa$/);
     await t.see(/Alerte envoyée à Léa/);
   });
@@ -8064,8 +8145,10 @@ J("E80", "élève", "« Hier, l'épaule à 9 » : la feuille d'hier dit tout de 
     await t.tap(/Noter ou corriger hier/);
     const sh = await t.sheetOpen(/Hier/);
     await t.tap(/^(Corriger|Ajouter) : forme$/, sh);
+    await t.page.waitForTimeout(750); // petit iPhone : « Oui » arrive juste sous le doigt, la garde du double toucher le protège
     await t.tap(/^(Oui|Une autre)$/, sh);
     await t.page.waitForTimeout(750);
+    await onScreen(sh.getByRole("group", { name: "Zone de la douleur" }), "« Où ? » après « Oui »");
     await t.chip("Épaule", sh);
     await t.page.waitForTimeout(750); // l'échelle arrive sous le doigt : même garde
     await sh.getByRole("button", { name: /^9 sur 10/ }).first().click();
@@ -8197,7 +8280,7 @@ J("C70", "coach", "Malaise mercredi, bilan rempli avec « J'ai tenu mes séances
     await t.notSee(/Résumer avec ton copilote/, "le copilote est proposé sur un bilan où il y a un malaise");
   });
   await t.step("la réponse prête commence par prendre des nouvelles", async () => {
-    const v = await t.page.locator(".ca-ck-step textarea").last().inputValue();
+    const v = await plain(t.page.locator(".ca-ck-step textarea").last().inputValue());
     ok(/tu as signalé un malaise mercredi/.test(v) && /médecin/.test(v), `réponse : ${v}`);
     ok(!/rien à redire|continue|rien ne change|belle semaine/i.test(v), `des félicitations après un malaise : ${v}`);
     await t.page.locator(".ca-ck-step textarea").last().scrollIntoViewIfNeeded();
@@ -8247,7 +8330,7 @@ J("E84", "élève", "Aujourd'hui : « Mal dormi » et « Basse » touchés, puis
     await t.tap(/^Basse$/);
     const r = await t.saved("demo", (/** @type {any} */ w) => { const x = w.days.julie["2026-12-21"].readiness; return [x.sleep, x.energy, "pain" in x]; });
     ok(r[0] === 1 && r[1] === 1 && r[2] === false, `gardé : ${JSON.stringify(r)}`);
-    await t.see(/Une touche : ta séance s'adapte\./);
+    await t.see(/Une question : ta séance s'adapte\./);
     await t.tap(/^Commencer/);
     await t.see(/Nuit difficile et peu d'énergie : séance légère/);
     await t.shot("reponses-gardees");
@@ -8386,7 +8469,7 @@ J("C76", "coach", "« J'ai mal dormi », dicté sept matins, l'énergie jamais d
   await t.step("la fiche : « Mauvaise nuit », puis ce qui n'est pas dit ; la forme n'est pas « pas notée »", async () => {
     await t.see(/Mauvaise nuit/);
     await t.see(/Pas dit : énergie et douleur/);
-    await t.see(/Rien noté aujourd'hui : poids, repas et habitudes\./);
+    await t.see(/Pas encore noté aujourd'hui : poids, repas et habitudes\./);
     await t.notSee(/Aucune douleur/, "« Aucune douleur » à la place de Julie");
   });
   await t.step("le bilan : sept nuits mauvaises, énergie pas dite", async () => {
@@ -8631,7 +8714,7 @@ J("C83", "coach", "Séance de Sophie pas notée, puis suivi en pause : la feuill
     await unfold(t);
     // Plusieurs séances pas notées : une seule carte les groupe ; Sophie, en pause, y est toujours.
     await t.see(/séances en présentiel pas notées[\s\S]*Sophie/);
-    await t.tap(/^Une par une$/);
+    await t.tap(/^Une par une$/, await onCard(t, /séances en présentiel pas notées/));
     await t.page.waitForTimeout(700);
     const c = await sophieCard(t);
     await t.tap(/^Séance faite : la noter$/, c);
@@ -8701,6 +8784,3580 @@ J("E86", "élève", "Nadia arrive un mardi : sa toute première séance est la B
     await s.see(/Ta première séance est prévue demain/);
     await s.see(/Rien de manqué : la séance A, c'est lundi\./);
     await s.shot("rien-de-manque");
+  });
+});
+
+J("E87", "élève", "Séance B, développé couché à 16 kg : « J'ai mal », genou 6 : la carte et le gros bouton disent la même charge allégée, celle d'avant la douleur ne revient pas (ELV-04)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-21T18:00:00+01:00", "#/eleve/seance/aujourdhui", ({ E, T, demo }) => E.startSession(demo(), { clientId: "julie" }, T("2026-12-21", 17, 55)));
+  const go = () => t.page.locator(".sa-dock .btn, .sa-do").locator("visible=true").filter({ hasText: /Valider|Fait comme prévu/ }).first();
+  let planned = 0;
+  await t.step("jusqu'au développé couché haltères ; une série à la charge prévue", async () => {
+    await t.tap(/^Tout cocher$/);
+    for (let i = 0; i < 6 && !/Développé couché/.test(await t.page.locator(".sa-ex-name").first().innerText().catch(() => "")); i++) { await t.tap(/^(Exercice suivant|Étape suivante|Suivant)/); await t.page.waitForTimeout(900); }
+    await t.see(/Développé couché/);
+    planned = await t.page.evaluate(`(async () => { const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)}), { store } = await import(${JSON.stringify(`${t.base}src/lib/store.js`)}); return E.todayFor(store.get(), "julie", Date.now()).items.find(i => /Développé couché/.test(i.name)).sets[0].kg; })()`);
+    ok(planned >= 10, `charge prévue : ${planned}`);
+  });
+  await t.step("« J'ai mal », genou 6, « Continuer » : la séance prudente et le bouton disent la même charge, plus légère", async () => {
+    await t.tap(/^J'ai mal$/);
+    const s = await t.sheetOpen(/^J'ai mal$/);
+    await t.chip("Genou", s);
+    await t.tap(/^6 sur 10/, s);
+    await t.tap(/^Signaler$/, s);
+    await t.tap(/^Continuer la séance$/, await t.sheetOpen(/^C'est noté$/));
+    await t.sheetClosed();
+    const kg = await t.page.evaluate(`(async () => { const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)}), { store } = await import(${JSON.stringify(`${t.base}src/lib/store.js`)}); return E.todayFor(store.get(), "julie", Date.now()).items.find(i => /Développé couché/.test(i.name)).sets[0].kg; })()`);
+    ok(kg < planned, `la séance prudente garde ${kg} kg (prévu : ${planned})`);
+    await t.shot("meme-charge");
+    const card = (await t.page.locator(".sa-entry").first().innerText()).replace(/[\u00a0\u202f]/g, " ");
+    const inputs = await t.page.locator(".sa-entry input").evaluateAll((/** @type {any[]} */ l) => l.map(e => e.value));
+    ok(inputs.includes(String(kg).replace(".", ",")) || inputs.includes(String(kg)) || card.includes(`${kg} kg`), `la carte : « ${card} » (${inputs.join(", ")}), la cible : ${kg} kg`);
+    ok(!new RegExp(`\\b${planned}\\b`).test((await go().innerText()).replace(/[\u00a0\u202f]/g, " ")), `le gros bouton : « ${await go().innerText()} »`);
+    await go().click();
+    await t.page.waitForTimeout(900);
+    const done = await t.saved("demo", (/** @type {any} */ w) => w.days.julie["2026-12-21"].sessions[0].sets.map((/** @type {any} */ x) => x.kg).filter(Boolean));
+    ok(done.length === 1 && done[0] === kg, `noté : ${done.join(", ")} kg, la cible était ${kg} kg`);
+  });
+});
+
+J("E88", "élève", "Forme du jour : genou 9/10 « ça a craqué », sans le sommeil : on peut l'enregistrer seule ; partir sans enregistrer ne la perd pas, et l'app dit quoi faire (ELV-05)", { key: true, se: true }, async t => {
+  await t.enterStudent();
+  const pains = () => t.saved("demo", (/** @type {any} */ w) => { const r = (w.days.julie["2026-12-21"] || {}).readiness; return r && r.pain ? `${r.pain.zone} ${r.pain.score} ${r.pain.note || ""}`.trim() : ""; });
+  const say = async () => {
+    await t.go("#/eleve/forme");
+    await t.see(/Ta forme du jour/);
+    await t.tap(/^Oui$/);
+    await t.page.waitForTimeout(400); // à la vitesse d'un doigt : l'écran vient de bouger, un toucher immédiat au même endroit est un double toucher
+    await t.chip("Genou");
+    await t.tap(/^9 sur 10/);
+    await t.page.getByRole("textbox", { name: /^Note/ }).last().fill("ça a craqué");
+    await t.see(/Une douleur aussi forte est un signal d'arrêt/);
+  };
+  await t.step("9/10 posé, puis l'onglet « Aujourd'hui » : la douleur est notée, et plus de séance proposée", async () => {
+    await say();
+    await t.page.waitForTimeout(700);
+    await t.shot("sans-le-sommeil");
+    await t.tap(/^Aujourd'hui$/);
+    await t.toast(/Douleur notée : genou 9\/10/);
+    ok((await pains()) === "genou 9 ça a craqué", `enregistré : « ${await pains()} »`);
+    ok(!(await t.page.getByRole("button", { name: /^Commencer$/ }).locator("visible=true").count()), "la séance entière est encore proposée sur un genou à 9/10");
+    await t.shot("rien-de-perdu");
+  });
+  await t.step("« Annuler » la retire ; dite de nouveau, « Enregistrer » suffit, sans le sommeil : quoi faire, tout de suite", async () => {
+    await t.undoToast(/Douleur notée/);
+    ok((await pains()) === "", `après « Annuler » : « ${await pains()} »`);
+    await say();
+    await t.see(/Sommeil et énergie : facultatifs/);
+    await t.tap(/^Enregistrer$/);
+    await t.see(/Pas de séance aujourd'hui/);
+    await t.see(/Ce que tu fais maintenant/);
+    await t.page.waitForTimeout(800);
+    await t.tap(/^Retour à Aujourd'hui$/);
+    ok((await pains()) === "genou 9 ça a craqué", `enregistré : « ${await pains()} »`);
+  });
+});
+
+J("C86", "coach", "Paiement de Thomas supprimé lundi : mardi, la démo ne se refait pas, la dette ne revient pas, et l'app propose de repartir d'une démo du jour (VC-01)", { key: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const dec = async () => (await moneyOf(t, "thomas")).pays.filter((/** @type {any} */ p) => /décembre/.test(p.label)).length;
+  await t.step("Dossier de Thomas : « Supprimer ce paiement »", async () => {
+    await t.openClient("Thomas");
+    await t.ficheTab("Dossier");
+    await t.tap(/Abonnement de décembre.*150 €.*corriger ou supprimer/);
+    await t.tap(/^Supprimer ce paiement$/, await t.sheetOpen(/Paiement du/));
+    await t.tap(/^Supprimer/, await t.sheetOpen(/Supprimer ce paiement de 150 €/));
+    await t.page.waitForTimeout(900);
+    ok((await dec()) === 0, "le paiement de décembre est encore là");
+  });
+  await t.step("mardi, l'app rouverte : rien n'est revenu, et le bandeau propose de repartir", async () => {
+    await t.idle();
+    await later(t, "2026-12-22T09:30:00+01:00");
+    ok((await dec()) === 0, "le paiement supprimé est revenu avec une démo neuve");
+    await t.go("#/coach");
+    await t.see(/Ta démo date du lundi 21 décembre\./);
+    await t.notSee(/Thomas : 150 € en retard/, "la dette supprimée est de nouveau réclamée");
+  });
+});
+
+J("C87", "coach", "Karim bat deux records puis signale un malaise : plus de « Bravo », la réponse à son bilan commence par ses nouvelles, « Assigner » le dit avant tout (VC-05, VC-06)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  await t.see(/Karim a battu 2 records/);
+  await engineDo(t, "Malaise", `return E.reportAlert(w, { clientId: "karim", kind: "malaise", source: "bouton" }, now);`);
+  await t.step("« À traiter » : le malaise, et plus de félicitations", async () => {
+    await t.see(/Karim a signalé un malaise/);
+    await t.notSee(/Karim a battu 2 records|Féliciter Karim/, "« Bravo » à quelqu'un qui vient de faire un malaise");
+  });
+  await t.step("son bilan de la semaine : d'abord le malaise de ce matin, et ni record ni hausse de charge dans la réponse", async () => {
+    await t.go("#/coach/bilans");
+    for (let i = 0; i < 20 && !(await t.page.locator(".ca-ck-name").filter({ hasText: /Karim/ }).count()); i++) { await t.tap(/^Passer$/); await t.page.waitForTimeout(250); }
+    await t.see(/Un malaise, aujourd'hui/);
+    const v = await plain(t.page.locator(".ca-ck-step textarea").last().inputValue());
+    ok(/^Karim, d'abord toi : tu as signalé un malaise aujourd'hui\. Comment tu te sens maintenant/.test(v.replace(/[\u00a0\u202f]/g, " ")), `réponse : ${v}`);
+    ok(!/bravo|record|rien à redire/i.test(v), `des félicitations après un malaise : ${v}`);
+    const cut = await t.page.locator(".ca-ck-step textarea").last().evaluate((/** @type {any} */ el) => el.scrollHeight - el.clientHeight);
+    ok(cut <= 2 || t.ctxName.startsWith("se"), `le message qui part n'est pas visible en entier (${cut} px cachés)`);
+    await t.page.locator(".ca-ck-step textarea").last().scrollIntoViewIfNeeded();
+    await t.shot("ses-nouvelles-d-abord");
+  });
+  await t.step("« Assigner » : une ligne pour Karim, avant toutes les autres", async () => {
+    await t.go("#/coach/assigner/tpl-force-5x5?eleve=karim");
+    await t.see(/Karim a signalé un malaise aujourd'hui/);
+    await t.see(/Prends d'abord de ses nouvelles\. L'avis d'un médecin est attendu/);
+    await t.page.getByText(/Karim a signalé un malaise aujourd'hui/).locator("visible=true").first().scrollIntoViewIfNeeded();
+    await t.shot("assigner-malaise");
+  });
+});
+
+J("C88", "coach", "Sophie, séance de samedi pas notée : Tendances ne la compte ni faite ni manquée, et le dit, comme le bilan (VC-12)", { key: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  await t.openClient("Sophie");
+  await t.ficheTab("Programme");
+  await t.see(/sur \d+ prévues, 1 pas notée/);
+  const k = (await textOf(t.page.locator(".kpis").filter({ hasText: /Assiduité/ }).first())).replace(/[\u00a0\u202f]/g, " ");
+  const m = k.match(/(\d+)\s+sur (\d+) prévues, 1 pas notée/);
+  ok(m && m[1] === m[2] && /100 %/.test(k), `la séance pas notée compte comme manquée : ${k}`);
+  await t.page.getByText(/1 pas notée/).locator("visible=true").first().scrollIntoViewIfNeeded();
+  await t.shot("pas-notee");
+});
+
+J("C89", "coach", "Julie a quitté sa séance de lundi après deux séries : mardi, sa fiche dit « Pas finie », jamais « Faite » (ELV-09)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-22T09:30:00+01:00", "#/coach/eleve/julie", ({ E, T, demo }) => {
+    let w = E.startSession(demo(), { clientId: "julie" }, T("2026-12-21", 18));
+    const it = E.todayFor(w, "julie", T("2026-12-21", 18, 1)).items.find((/** @type {any} */ i) => i.unit === "reps" && i.sets.some((/** @type {any} */ x) => x.kg > 0));
+    for (const n of [0, 1]) w = E.logSet(w, { clientId: "julie", itemId: it.itemId, reps: it.sets[n].reps, kg: it.sets[n].kg }, T("2026-12-21", 18, 6 + 3 * n));
+    return E.syncWorld(w, T("2026-12-22", 8));
+  });
+  await t.step("sa semaine : « Pas finie » lundi", async () => {
+    await t.see(/Pas finie/);
+    await t.shot("pas-finie");
+  });
+  await t.step("« Séances passées » : la même, avec ce qui a été fait", async () => {
+    await t.tap(/^Séances passées/);
+    await t.see(/Lun\. 21 déc\. · pas finie · 2 séries/);
+  });
+});
+
+J("E89", "élève", "Feu vert déclaré trop vite : Moi → « Je n'ai pas encore vu de médecin » rend les séances douces, tout de suite, et « Annuler » le remet (ELV-07)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  await engineDo(t, "Hier", `return E.clearHealth(E.reportAlert(w, { clientId: "julie", kind: "malaise" }, now - 86400000), { clientId: "julie", by: "eleve" }, now - 3600000);`);
+  const cleared = () => t.saved("demo", (/** @type {any} */ w) => !!((w.clients.find((/** @type {any} */ c) => c.id === "julie").health || {}).cleared));
+  await t.step("Santé : déclaré, et rien ne promet plus de séances douces", async () => {
+    await t.tap(/^Moi$/);
+    await t.tap(/^Santé/);
+    await t.see(/Feu vert médical déclaré le 21 déc\. Tes séances sont normales\./);
+    await t.notSee(/séances restent douces/, "deux phrases contraires sur le même écran");
+    await t.shot("feu-vert-declare");
+  });
+  await t.step("« Je n'ai pas encore vu de médecin » : confirmé, les séances redeviennent douces", async () => {
+    await t.tap(/^Je n'ai pas encore vu de médecin$/);
+    await t.tap(/^Séances douces$/, await t.sheetOpen(/Tu n'as pas encore vu de médecin/));
+    await t.toast(/tes séances sont douces en attendant/);
+    ok(!(await cleared()), "le feu vert est encore enregistré");
+    await t.go("#/eleve");
+    await t.see(/Feu vert médical en attente/);
+  });
+});
+
+J("E90", "élève", "Suivi arrêté par erreur : « C'était une erreur » ramène Julie chez Léa, comme avant, et le fil le dit une seule fois (ELV-11)", { key: true, se: true }, async t => {
+  await t.enterStudent("Julie");
+  const st = () => t.saved("demo", (/** @type {any} */ w) => ({ status: w.clients.find((/** @type {any} */ c) => c.id === "julie").status, said: w.messages.filter((/** @type {any} */ m) => m.clientId === "julie" && /arrêté son suivi|reprend son suivi/.test(m.text || "")).length }));
+  await t.step("Moi → « Arrêter mon suivi avec Léa », touché trop vite", async () => {
+    await t.tap(/^Moi$/);
+    await t.tap(/^Arrêter mon suivi avec Léa/);
+    await t.tap(/^Arrêter mon suivi$/, await t.sheetOpen(/Arrêter ton suivi avec Léa/));
+    await t.page.waitForFunction(() => location.hash.startsWith("#/solo"), null, { timeout: 12000 }).catch(() => { throw new Check("pas de bascule vers l'espace solo"); });
+    ok((await st()).status === "termine", "le suivi n'est pas arrêté");
+  });
+  await t.step("« C'était une erreur » : « Reprendre avec Léa », et tout est là", async () => {
+    await t.toast(/Suivi avec Léa arrêté/);
+    await t.tap(/^C'était une erreur$/);
+    await t.see(/Ton suivi est terminé|C'était une erreur : reprendre avec Léa/);
+    await t.shot("c-etait-une-erreur");
+    await t.tap(/^C'était une erreur : reprendre avec Léa$/);
+    await t.tap(/^Reprendre mon suivi$/, await t.sheetOpen(/Reprendre avec Léa/));
+    await t.toast(/Te revoilà avec Léa/);
+    await t.see(/Bon(?:jour|soir) Julie/);
+    const s = await st();
+    ok(s.status === "actif" && s.said === 2, `suivi : ${JSON.stringify(s)} (attendu : actif, un mot pour l'arrêt, un pour la reprise)`);
+  });
+});
+
+J("E91", "élève", "Poids gardé pour soi, jamais pesée : Progrès propose de noter sa première pesée, elle reste privée, et n'envoie plus vers une carte qui n'existe pas (ELV-12)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-22T09:00:00+01:00", "#/eleve", ({ coached }) => coached({ start: "2026-12-15", consent: { corps: false } }));
+  await t.tap(/^Progrès$/);
+  const box = t.page.locator("section[aria-labelledby=sa-wt-h]");
+  await t.step("la pesée est là, et dit qui la voit", async () => {
+    await box.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de section « Poids » dans Progrès"); });
+    await box.scrollIntoViewIfNeeded();
+    await t.see(/Rien que pour toi : Léa ne voit pas ton poids\./);
+    await t.notSee(/Note ton poids depuis Aujourd'hui/, "Progrès envoie vers une carte qui n'est pas sur Aujourd'hui");
+    await t.shot("pesee-dans-progres");
+  });
+  await t.step("64,5 kg notés ici : enregistrés, et toujours pas partagés", async () => {
+    await box.getByRole("textbox").first().fill("64,5");
+    await box.getByRole("button", { name: /^(?:Noter|Enregistrer)/ }).first().click();
+    await t.toast(/Pesée notée : 64,5 kg/);
+    const r = await t.saved("demo", (/** @type {any} */ w) => ({ kg: ((w.days.nadia["2026-12-22"] || {}).weight || {}).kg, corps: w.clients[0].consent.corps }));
+    ok(r.kg === 64.5 && r.corps === false, `enregistré : ${JSON.stringify(r)}`);
+  });
+});
+
+J("C90", "coach", "Un message prêt se lit en entier avant de partir ; corrigé au milieu, le curseur reste où il est, et ce qui part est ce qui est écrit", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  await engineDo(t, "Malaise", `return E.reportAlert(w, { clientId: "karim", kind: "malaise", source: "bouton" }, now);`);
+  await t.go("#/coach/bilans");
+  for (let i = 0; i < 20 && !(await t.page.locator(".ca-ck-name").filter({ hasText: /Karim/ }).count()); i++) { await t.tap(/^Passer$/); await t.page.waitForTimeout(250); }
+  const box = t.page.locator(".ca-ck-step textarea").last();
+  const look = () => box.evaluate((/** @type {any} */ el) => ({ v: el.value, at: el.selectionStart, cut: el.scrollHeight - el.clientHeight, h: el.offsetHeight }));
+  /** Sa plus grande hauteur : 40 % de l'écran, le bouton reste à portée. */
+  const most = () => t.page.evaluate(() => Math.max(140, Math.round(innerHeight * 0.4)));
+  await t.step("prêt : visible en entier, et aucune ligne ne commence par un « ? »", async () => {
+    const r = await look(), max = await most();
+    ok(r.cut <= 2 || r.h >= max - 1, `${r.cut} px du message sont cachés`);
+    ok(/\u00a0\?/.test(r.v) && !/ [?!:;»]|« /.test(r.v), `une espace ordinaire avant un signe : ${r.v}`);
+  });
+  await t.step("« Ça va ? » tapé au milieu : le curseur suit, rien ne saute à la fin", async () => {
+    const at = await box.evaluate((/** @type {any} */ el) => { const i = el.value.indexOf("Comment"); el.focus(); el.setSelectionRange(i, i); return i; });
+    await box.pressSequentially("Ça va ? Dis-moi. ", { delay: 15 });
+    const r = await look();
+    ok(r.at === at + 17, `curseur à ${r.at}, attendu ${at + 17}`);
+    ok(r.v.replace(/\u00a0/g, " ").includes("aujourd'hui. Ça va ? Dis-moi. Comment tu te sens maintenant ?"), `texte : ${r.v}`);
+  });
+  await t.step("dix lignes de plus : la zone grandit, puis défile en elle-même ; l'écran garde « Valider »", async () => {
+    const h0 = (await look()).h;
+    await box.evaluate((/** @type {any} */ el) => { el.setSelectionRange(el.value.length, el.value.length); });
+    for (let i = 0; i < 10; i++) await box.pressSequentially("\nUne ligne.", { delay: 2 });
+    const r = await look(), max = await most();
+    ok(r.h >= h0 && r.h <= max + 1, `hauteur : ${h0} puis ${r.h} px (au plus ${max})`);
+    ok(await t.page.getByRole("button", { name: /^Valider/ }).last().isVisible(), "« Valider » n'est plus à l'écran");
+    await t.shot("message-en-entier");
+  });
+  await t.step("ce qui part : le texte tapé, en espaces ordinaires", async () => {
+    await t.tap(/^Valider/);
+    await t.page.waitForTimeout(600);
+    const m = await t.saved("demo", (/** @type {any} */ w) => (w.messages.filter((/** @type {any} */ x) => x.clientId === "karim" && x.from === "coach").pop() || {}).text || "");
+    ok(/Ça va \? Dis-moi\. Comment/.test(m) && !/\u00a0/.test(m), `envoyé : ${m}`);
+  });
+});
+
+J("C91", "coach", "Joindre la bonne personne d'un geste : « Appeler » sur l'alerte et sur la fiche ; son numéro se range une fois et ne part jamais dans le lien ; celui du coach arrive chez l'élève", { key: true, se: true }, async t => {
+  await t.enterCoach();
+  /** Adresse du premier lien visible de ce nom. */
+  const href = async (/** @type {any} */ u, /** @type {RegExp} */ name) => {
+    const l = u.page.getByRole("link", { name }).locator("visible=true").first();
+    await l.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`lien introuvable : ${name}`); });
+    return String(await l.getAttribute("href"));
+  };
+  const links = (/** @type {any} */ u, /** @type {RegExp} */ name) => u.page.getByRole("link", { name }).locator("visible=true").count();
+  await t.step("alerte de sécurité : « Appeler Nina » est à côté du bouton principal", async () => {
+    await t.see(/Nina a répondu « oui »/);
+    ok(/^tel:06399814\d\d$/.test(await href(t, /^Appeler Nina$/)), `appel : ${await href(t, /^Appeler Nina$/)}`);
+    await t.shot("alerte-appeler");
+  });
+  await t.step("fiche de Thomas : appeler d'en haut ; dans « ⋯ », son numéro et trois touches", async () => {
+    await t.openClient("Thomas");
+    ok((await href(t, /^Appeler Thomas$/)) === "tel:0639981348", "le téléphone du haut n'appelle pas Thomas");
+    await t.tap(/^Plus d'actions$/);
+    await t.see(/06 39 98 13 48/);
+    ok((await href(t, /SMS/)).startsWith("sms:0639981348?"), `SMS : ${await href(t, /SMS/)}`);
+    // Numéro de fiction : personne au bout, WhatsApp s'ouvre sans lui.
+    ok((await href(t, /WhatsApp/)).startsWith("https://wa.me/?text="), `WhatsApp : ${await href(t, /WhatsApp/)}`);
+    await t.see(/Numéro fictif de la démo/);
+    await t.shot("menu-joindre");
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
+  });
+  await t.step("Lucas n'a pas de numéro : « Ajouter son numéro » ; une faute est dite, rien n'est enregistré", async () => {
+    await t.openClient("Lucas");
+    ok((await links(t, /^Appeler Lucas$/)) === 0, "« Appeler Lucas » alors qu'aucun numéro n'est noté");
+    await t.tap(/^Plus d'actions$/);
+    await t.tap(/^Ajouter son numéro$/);
+    const s = await t.sheetOpen(/Modifier la fiche/);
+    await t.fill(/^Téléphone/, "06 12 34 56", s);
+    await t.tap(/^Enregistrer$/, s); // jamais un bouton gris sans raison
+    await t.see(/Vérifie ce numéro/);
+    await t.shot("numero-incomplet");
+    ok(!(await t.saved("demo", (/** @type {any} */ w) => (w.clients.find((/** @type {any} */ c) => c.id === "lucas") || {}).phone || "")), "un numéro incomplet a été enregistré");
+    await t.fill(/^Téléphone/, "06 12 34 56 78", s);
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    ok((await href(t, /^Appeler Lucas$/)) === "tel:0612345678", "« Appeler Lucas » n'est pas apparu");
+    await t.tap(/^Plus d'actions$/);
+    ok((await href(t, /WhatsApp/)).startsWith("https://wa.me/33612345678?text="), `WhatsApp : ${await href(t, /WhatsApp/)}`);
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
+  });
+  await t.step("Moi : le coach note son propre numéro", async () => {
+    await t.go("#/coach/moi");
+    await t.tap(/^Modifier mon profil$/);
+    const s = await t.sheetOpen(/Mon profil/);
+    await t.fill(/^Téléphone/, "06 11 22 33 44", s);
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    ok((await t.saved("demo", (/** @type {any} */ w) => w.coach.phone)) === "0611223344", "le numéro du coach n'est pas enregistré");
+  });
+  let link = "";
+  await t.step("invitation de Nadia : la conversation s'ouvre chez Nadia ; son numéro n'est pas dans le lien, celui du coach y est", async () => {
+    await t.go("#/coach/inviter");
+    await t.fill(/^Prénom/, "Nadia");
+    await t.fill(/^Téléphone/, "07 11 22 33 44");
+    await t.tap(/^Créer l'invitation$/);
+    await t.page.waitForFunction(() => /inviter\?eleve=/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'écran de partage ne s'ouvre pas"); });
+    const wa = await href(t, /Envoyer par WhatsApp/), sms = await href(t, /Par SMS/);
+    ok(wa.startsWith("https://wa.me/33711223344?text="), `WhatsApp : ${wa.slice(0, 60)}`);
+    ok(sms.startsWith("sms:0711223344?"), `SMS : ${sms.slice(0, 40)}`);
+    await t.tap(/^Copier le lien$/);
+    await t.toast(/Lien copié|le lien est sélectionné/);
+    link = await t.page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
+    if (!link) link = await plain(t.page.getByRole("textbox", { name: "Lien d'invitation" }).inputValue().catch(() => ""));
+    ok(/#\/rejoindre\?/.test(link) && !/711223344/.test(link), "le numéro de Nadia est dans le lien");
+    ok(decodeURIComponent(link).includes("+33611223344"), "le numéro du coach n'est pas dans le lien");
+  });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.step("sur le téléphone de Nadia : « Appeler Léa » dans le fil, au bon numéro", async () => {
+    await s.page.goto(link);
+    await s.settle();
+    await joinFlow(s, { coach: "Léa", first: "Nadia" });
+    await s.go("#/eleve/fil");
+    ok((await href(s, /^Appeler Léa$/)) === "tel:+33611223344", `appel : ${await href(s, /^Appeler Léa$/)}`);
+    await s.shot("fil-appeler-le-coach");
+  });
+});
+
+J("C92", "coach", "Toute sa liste d'un coup : collée telle quelle, les doutes décochés et dits, une ligne à deux corrigée, « Annuler » rend la liste ; envoyées une par une, chacune dans la bonne conversation, sans perdre le compte", { key: true, se: true }, async t => {
+  const LIST = ["Mes élèves :", "Nadia Bernard 06 12 34 56 78 120 €", "- Paul Roux (mardi 18h) 07 11 22 33 44, genou fragile", "Marc, forfait 10 séances 450 €, présentiel", "Zoé et Tom 80 €/mois", "Thomas", "Rappeler les anciens avant Noël"].join("\n");
+  const rows = async () => (await t.page.locator(".cc-many-row").allInnerTexts()).map(x => x.replace(/\s+/g, " ").trim());
+  const checked = () => t.page.locator(".cc-many-row .check[aria-checked=true]").count();
+  /** Les invités de la liste, tels qu'enregistrés. */
+  const guests = () => t.saved("demo", (/** @type {any} */ w) => w.clients.filter((/** @type {any} */ c) => c.invite && (c.invite.toSend || c.invite.by)).map((/** @type {any} */ c) => ({ id: c.id, name: `${c.firstName} ${c.lastName}`.trim(), toSend: !!c.invite.toSend, by: c.invite.by || "", price: c.billing.price, formula: c.billing.formula, notes: c.notes.map((/** @type {any} */ n) => n.text) })));
+  await t.enterCoach();
+  await t.step("Élèves → Inviter → « Plusieurs élèves d'un coup » → « Coller » : l'app a tout rangé, et l'écran le montre", async () => {
+    await t.tap(/^Élèves$/);
+    await t.tap(/^Inviter un élève$/);
+    await t.tap(/Plusieurs élèves d'un coup/);
+    await t.page.evaluate((/** @type {string} */ v) => navigator.clipboard.writeText(v), LIST);
+    await t.tap(/^Coller$/);
+    await t.see(/3 personnes prêtes · 3 à vérifier/);
+    const r = await rows();
+    ok(r.length === 6, `lignes lues : ${JSON.stringify(r)}`);
+    ok(/^Nadia Bernard 06 12 34 56 78 · 120 €\/mois$/.test(r[0]), `Nadia : ${r[0]}`);
+    ok(/^Paul Roux 07 11 22 33 44 En note : mardi 18h · genou fragile$/.test(r[1]), `Paul : ${r[1]}`);
+    ok(/^Marc Forfait 10 séances · 450 € · Présentiel$/.test(r[2]), `Marc : ${r[2]}`);
+    ok(/Plusieurs personnes sur la même ligne/.test(r[3]) && /Tu suis déjà Thomas \S+.* : la même personne \?/.test(r[4]) && /On dirait une note, pas une personne/.test(r[5]), `doutes : ${JSON.stringify(r.slice(3))}`);
+    ok((await checked()) === 3, "une ligne douteuse est cochée d'office");
+    // L'écran descend tout seul (en douceur) jusqu'à ce que l'app a compris.
+    await t.page.waitForFunction(() => { const r = document.querySelector(".cc-many-row"), y = r ? r.getBoundingClientRect().top : -1; return y >= 0 && y < innerHeight * 0.75; }, null, { timeout: 4000 })
+      .catch(async () => { throw new Check(`après « Coller », la première personne lue n'est pas à l'écran (${await t.page.evaluate(() => Math.round(document.querySelector(".cc-many-row").getBoundingClientRect().top))} px sur ${t.page.viewportSize().height})`); });
+    await t.shot("liste-lue");
+  });
+  await t.step("« Zoé et Tom » : découpée d'un geste ; Paul : sa note se relit et se corrige", async () => {
+    await t.tap(/^Corriger Zoé et Tom/);
+    const s = await t.sheetOpen(/Corriger la ligne/);
+    const cut = await plain(s.getByRole("textbox").inputValue());
+    ok(cut === "Zoé 80 €/mois\nTom", `la ligne n'est pas découpée : ${JSON.stringify(cut)}`);
+    await t.shot("ligne-a-deux");
+    await t.tap(/^Remplacer la ligne$/, s);
+    await t.sheetClosed();
+    await t.see(/5 personnes prêtes · 2 à vérifier/);
+    await t.tap(/^Corriger Paul Roux/);
+    const p = await t.sheetOpen(/^Corriger/);
+    await t.fill(/^Note privée/, "mardi 18h · genou droit fragile", p);
+    await t.tap(/^Enregistrer$/, p);
+    await t.sheetClosed();
+    await t.see(/En note : mardi 18h · genou droit fragile/);
+  });
+  await t.step("créer : un seul changement ; « Annuler » remet tout et rend la liste collée", async () => {
+    const before = await t.world((/** @type {any} */ w) => w.clients.length);
+    await t.tap(/^Créer 5 invitations$/);
+    await t.see(/5 invitations à envoyer/);
+    await t.undoToast(/5 invitations prêtes\./);
+    await t.see(/Aucune invitation à envoyer/);
+    ok((await t.world((/** @type {any} */ w) => w.clients.length)) === before, "« Annuler » laisse des fiches");
+    await t.tap(/^Continuer ta liste$/);
+    await t.see(/5 personnes prêtes · 2 à vérifier/);
+    await t.tap(/^Créer 5 invitations$/);
+    await t.see(/5 invitations à envoyer/);
+    const g = await guests();
+    ok(g.length === 5 && g.every((/** @type {any} */ x) => x.toSend), `invités : ${JSON.stringify(g)}`);
+    ok(/mardi 18h · genou/.test(JSON.stringify(g.find((/** @type {any} */ x) => x.name === "Paul Roux").notes)), "ce que disait la ligne de Paul n'est pas dans ses notes");
+  });
+  const card = t.page.locator(".cc-send-card"), link = (/** @type {RegExp} */ re) => card.getByRole("link", { name: re }).getAttribute("href");
+  const titled = (/** @type {string} */ name) => t.page.waitForFunction((/** @type {string} */ n) => { const h = document.querySelector(".cc-send-card h2"); return !!h && h.textContent === n; }, name, { timeout: 6000 }).catch(() => { throw new Check(`« ${name} » n'est pas la personne à l'écran`); });
+  await t.step("une par une : la bonne conversation, puis la personne suivante toute seule ; « Plus tard » la met au bout", async () => {
+    await titled("Nadia Bernard");
+    ok(String(await link(/WhatsApp/)).startsWith("https://wa.me/33612345678?text="), `WhatsApp de Nadia : ${String(await link(/WhatsApp/)).slice(0, 60)}`);
+    ok(String(await link(/SMS/)).startsWith("sms:0612345678?"), "SMS de Nadia : mauvais numéro");
+    ok(/Salut Nadia !/.test(decodeURIComponent(String(await link(/WhatsApp/)))) && !/612345678.*612345678/.test(String(await link(/WhatsApp/))), "le message de Nadia n'est pas le sien");
+    await t.shot("envoyer");
+    await t.tap(/^Copier$/, card);
+    await titled("Paul Roux");
+    await t.see(/1 envoyée sur 5/);
+    ok(String(await link(/WhatsApp/)).startsWith("https://wa.me/33711223344?text="), "le lien de Paul ouvre une autre conversation");
+    await t.tap(/^Plus tard$/, card);
+    await titled("Marc");
+    await t.see(/Pas de numéro noté : WhatsApp te demande à qui l'envoyer\./);
+    await t.tap(/^Copier$/, card);
+    await titled("Zoé");
+    await t.see(/2 envoyées sur 5/);
+  });
+  await t.step("le téléphone ferme l'app : le compte est toujours là ; une envoyée par erreur se remet à envoyer", async () => {
+    await t.reload();
+    await t.see(/2 envoyées sur 5/);
+    await t.tap(/^Pas partie : remettre l'invitation de Marc à envoyer$/);
+    await t.see(/1 envoyée sur 5/);
+    ok((await guests()).filter((/** @type {any} */ x) => x.toSend).length === 4, "Marc n'est pas revenu à envoyer");
+    await t.go("#/coach/eleves");
+    await t.see(/18 élèves suivis · 5 invitations en attente/i);
+    await t.tap(/4 invitations à envoyer/);
+    await t.see(/1 envoyée sur 5/);
+  });
+  await t.step("un message pour tous : le prénom et le lien de chacun se remplissent", async () => {
+    await t.tap(/^Message/, t.page.locator(".cc-send"));
+    await t.fill(/^Message pour tous/, "Coucou [prénom], c'est par ici : [lien]");
+    const wa = decodeURIComponent(String(await link(/WhatsApp/)));
+    ok(/text=Coucou Paul, c'est par ici : https?:\S+#\/rejoindre\?/.test(wa), `message de Paul : ${wa.slice(0, 160)}`);
+    await t.shot("message-pour-tous");
+  });
+  await t.step("tout envoyé : l'app le dit, sans prétendre savoir qui a ouvert ; À traiter n'a pas bougé", async () => {
+    for (let i = 0; i < 4; i++) { const who = await t.page.locator(".cc-send-card h2").innerText(); await t.tap(/^Copier$/, card); await t.page.waitForFunction((/** @type {string} */ n) => { const h = document.querySelector(".cc-send-card h2"); return !h || h.textContent !== n; }, who, { timeout: 6000 }).catch(() => { throw new Check(`après ${who}, la personne suivante n'arrive pas`); }); }
+    await t.see(/Tout est envoyé\./);
+    await t.see(/D'ici, tu ne vois pas qui ouvre son lien/);
+    await t.shot("tout-envoye");
+    ok((await guests()).every((/** @type {any} */ x) => !x.toSend && x.by === "copie"), "une invitation reste à envoyer");
+    await t.tap(/^À traiter/);
+    ok(!(await t.page.locator(".ca-qwrap").filter({ hasText: /Nadia|Paul Roux|Zoé/ }).count()), "un invité pas encore arrivé est déjà dans la file");
+    await t.notSee(/invitations? à envoyer/);
+  });
+});
+
+J("C93", "coach", "Gérard paie sa prochaine séance en deux fois, 30 € lundi et 25 € mardi : c'est la même séance ; ce qui manque se propose d'abord, et une fois notée plus rien n'est demandé, même le 31 (VC-02)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const pays = async () => (await moneyOf(t, "gerard")).pays.filter((/** @type {any} */ p) => p.date >= "2026-12-21").map((/** @type {any} */ p) => `${p.date.slice(8)} ${p.amount} ${p.status}`).sort().join(", ");
+  const dossier = async () => { await t.openClient("Gérard"); await t.ficheTab("Dossier"); };
+  await t.step("lundi, 30 € pour sa prochaine séance : 25 € restent à payer avec elle, sans échéance", async () => {
+    await dossier();
+    await t.tap(/^Ajouter un paiement$/);
+    const s = await t.sheetOpen(/Ajouter un paiement/);
+    await t.tap(/^Sa prochaine séance avec toi/, s);
+    await s.getByRole("textbox", { name: "Montant en euros" }).fill("30");
+    await t.see(/Garder 25 € à payer/);
+    await t.tap(/^Ajouter$/, s);
+    await t.toast(/30 € de Gérard : payé aujourd'hui, pour sa prochaine séance\. 25 € restent à payer quand elle sera notée\./);
+    await t.sheetClosed();
+    await t.see(/25 € à recevoir/);
+    await t.see(/1 séance payée en partie d'avance \(30 €\) : 25 € restent à payer, demandés avec elle\./);
+    await t.see(/Séance d'avance \(reste\)\s+25 € · avec sa prochaine séance/);
+    await t.shot("30-sur-55");
+    ok((await pays()) === "21 25 en_attente, 21 30 paye", `paiements : ${await pays()}`);
+  });
+  await t.step("mardi, il apporte le reste : c'est le premier choix, et la séance est payée en entier", async () => {
+    await later(t, "2026-12-22T08:55:00+01:00");
+    await dossier();
+    await t.tap(/^Ajouter un paiement$/);
+    const s = await t.sheetOpen(/Ajouter un paiement/), txt = await textOf(s);
+    ok(/Le reste de la séance d'aujourd'hui[\s\S]*30 € déjà payés d'avance[\s\S]*La séance d'après/.test(txt), `choix proposés : « ${txt.slice(0, 500)} »`);
+    await t.tap(/^Le reste de la séance d'aujourd'hui/, s);
+    await t.shot("le-reste-d-abord");
+    await t.tap(/^Ajouter$/, s);
+    await t.toast(/25 € de Gérard : payé aujourd'hui, pour sa prochaine séance\. Elle est payée en entier\./);
+    await t.sheetClosed();
+    await t.see(/1 séance payée d'avance \(55 €\) : elle ne sera pas redemandée\./);
+    await t.see(/Séance d'avance \(reste\)\s+25 € · mar\. 22 déc\./);
+    ok((await pays()) === "21 30 paye, 22 25 paye", `paiements : ${await pays()}`);
+  });
+  await t.step("10 h 05, la séance se note : rien de plus n'est demandé", async () => {
+    await later(t, "2026-12-22T10:05:00+01:00");
+    await t.openClient("Gérard");
+    await t.tap(/^Séance faite avec moi$/);
+    const s = await t.sheetOpen(/Séance faite avec moi/);
+    await t.see(/55 € déjà payés d'avance : rien de plus n'est demandé\./);
+    await t.tap(/^Noter la séance$/, s);
+    await t.sheetClosed();
+    ok((await pays()) === "22 25 paye, 22 30 paye", `après la séance : ${await pays()}`);
+  });
+  await t.step("le 31 : personne ne réclame rien à Gérard, ni la file, ni sa fiche, ni Activité", async () => {
+    await later(t, "2026-12-31T09:00:00+01:00");
+    await t.go("#/coach");
+    await unfold(t);
+    await t.notSee(/Gérard : \d+ € en retard/, "la file réclame une séance déjà payée");
+    await dossier();
+    await t.notSee(/\d € à recevoir/, "la fiche attend encore de l'argent");
+    await t.tap(/^Activité/);
+    await t.see(/Attendu ce mois/);
+    await t.notSee(/Gérard Blanc[^€]{0,40}\d+ € en retard/, "Activité dit Gérard en retard");
+    const m = await moneyOf(t, "gerard");
+    ok(!m.pays.some((/** @type {any} */ p) => p.status !== "paye"), `encore demandé : ${JSON.stringify(m.pays.filter((/** @type {any} */ p) => p.status !== "paye"))}`);
+  });
+});
+
+J("C94", "coach", "Gérard, 55 € d'avance, puis « Pas encore payé », 20 € reçus, corrigés à 55 puis à 40 € : la feuille dit vrai, une séance ne réclame jamais plus que son prix, et n'est en retard qu'une fois faite (VC-03)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const pays = async () => (await moneyOf(t, "gerard")).pays.filter((/** @type {any} */ p) => p.date >= "2026-12-21").map((/** @type {any} */ p) => `${p.amount} ${p.status}`).sort().join(", ");
+  const dossier = async () => { await t.openClient("Gérard"); await t.ficheTab("Dossier"); };
+  /** Touche sa ligne payée, et écrit un autre montant. @param {number} from @param {number} to */
+  const correct = async (from, to) => {
+    await t.page.waitForTimeout(700);
+    await t.tap(new RegExp(`^Séance d'avance, ${from} €, payé : corriger ou supprimer`));
+    const s = await t.sheetOpen(/Paiement du/);
+    await s.getByRole("textbox", { name: "Montant en euros" }).fill(String(to));
+    return s;
+  };
+  await t.step("55 € d'avance, puis « Pas encore payé » : demandé avec sa prochaine séance, jamais en retard d'ici là", async () => {
+    await dossier();
+    await t.tap(/^Ajouter un paiement$/);
+    await t.tap(/^Ajouter$/, await t.sheetOpen(/Ajouter un paiement/));
+    await t.toast(/55 € de Gérard : payé aujourd'hui, pour sa prochaine séance\. Elle ne sera pas redemandée\./);
+    await t.sheetClosed();
+    const s = await correct(55, 55);
+    await t.tap(/^Pas encore payé$/, s);
+    await t.see(/Demandé avec sa prochaine séance, jamais en retard d'ici là\./);
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    ok((await pays()) === "55 en_attente", `paiements : ${await pays()}`);
+  });
+  await t.step("20 € reçus : il en reste 35, une seule fois", async () => {
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Marquer payé/);
+    const s = await t.sheetOpen(/Marquer payé/);
+    await s.getByRole("textbox", { name: "Montant en euros" }).fill("20");
+    await t.see(/Garder 35 € à payer/);
+    await t.tap(/^Marquer payé$/, s);
+    await t.toast(/20 € de Gérard : payé aujourd'hui, pour sa prochaine séance\. 35 € restent à payer quand elle sera notée\./);
+    await t.sheetClosed();
+    ok((await pays()) === "20 paye, 35 en_attente", `paiements : ${await pays()}`);
+  });
+  await t.step("corrigé à 55 € : « Tout est payé », et c'est vrai sur le même écran", async () => {
+    const s = await correct(20, 55);
+    await t.see(/Tout est payé : les 35 € qui restaient ne sont plus demandés\./);
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    await t.see(/1 séance payée d'avance \(55 €\) : elle ne sera pas redemandée\./);
+    await t.notSee(/\d € à recevoir/, "« Tout est payé », et la fiche attend encore de l'argent");
+    await t.shot("tout-est-paye");
+    ok((await pays()) === "55 paye", `paiements : ${await pays()}`);
+  });
+  await t.step("22 €, puis 40 € : un seul reste, 15 €, jamais 33 et 15", async () => {
+    let s = await correct(55, 22);
+    await t.see(/Garder 33 € à payer/);
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    s = await correct(22, 40);
+    await t.see(/Garder 15 € à payer/);
+    await t.see(/Il en restait 33 €\. Demandé avec sa prochaine séance\./);
+    await t.shot("garder-15");
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    ok((await pays()) === "15 en_attente, 40 paye", `paiements : ${await pays()}`);
+  });
+  await t.step("le 31, séance toujours pas faite : 15 € attendus avec elle, rien en retard", async () => {
+    await later(t, "2026-12-31T09:00:00+01:00");
+    await t.go("#/coach");
+    await unfold(t);
+    await t.notSee(/Gérard : \d+ € en retard/, "en retard avant même que la séance soit faite");
+    await t.tap(/^Activité/);
+    await t.see(t.wide ? /15 € attendus avec sa prochaine séance/ : /Gérard Blanc\s+À la séance · 55 €\s+En attente/);
+  });
+  await t.step("séance notée le 31 : dix jours après, 15 € en retard, et le rappel ne finit jamais par deux points", async () => {
+    await engineDo(t, "Séance notée", `return E.logSessionForClient(w, { clientId: "gerard", rpe: 6 }, now);`);
+    ok((await pays()) === "15 en_attente, 40 paye", `après la séance : ${await pays()}`);
+    await later(t, "2027-01-10T09:00:00+01:00");
+    await t.go("#/coach");
+    await unfold(t);
+    await writeFor(t, /Gérard : 15 € en retard de 10 jours/, /^Relancer$/);
+    const said = await t.page.evaluate(() => [...document.querySelectorAll("textarea")].map(a => a.value).filter(Boolean).join("\n").replace(/[\u00a0\u202f]/g, " "));
+    ok(/15 €/.test(said) && !/\.\.(?!\.)/.test(said), `le rappel : « ${said.slice(0, 300)} »`);
+  });
+});
+
+J("C95", "coach", "Sophie, forfait payé à 8 sur 10, passée « À la séance » par erreur : ses 2 séances restent écrites sur sa fiche, « Reprendre son forfait » retrouve le compte, et rien n'est redemandé (VC-09)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const m0 = await moneyOf(t, "sophie"), dossier = async () => { await t.openClient("Sophie"); await t.ficheTab("Dossier"); };
+  ok(m0.used === 8 && m0.total === 10, `la démo a changé : ${m0.used} sur ${m0.total}`);
+  await t.step("quitter le forfait : la feuille dit ce qui est payé et pas fait, et qu'il reste gardé", async () => {
+    await dossier();
+    await t.tap(/^Formule et tarif$/);
+    const s = await t.sheetOpen(/Formule et tarif de Sophie/);
+    await t.tap(/^À la séance$/, s);
+    await s.getByRole("textbox", { name: /Prix par séance/ }).fill("55");
+    await t.see(/Déjà payé, pas encore fait : 2 séances de son forfait \(96 €\)\./);
+    await t.see(/Son forfait reste gardé sur sa fiche : tu pourras le reprendre là où il en est\./);
+    await t.shot("quitter-son-forfait");
+    await t.tap(/^Enregistrer$/, s);
+    await t.toast(/Formule de Sophie : 55 € la séance\./);
+    await t.sheetClosed();
+  });
+  await t.step("le lendemain, app rouverte : les 96 € sont toujours écrits, avec les deux gestes", async () => {
+    await later(t, "2026-12-22T09:00:00+01:00");
+    await dossier();
+    await t.see(/Déjà payé, pas encore fait : 2 séances de son forfait \(96 €\)\. Sa formule n'en tient pas compte : c'est à voir avec Sophie\./);
+    await t.btn(/^C'est réglé$/).waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("« C'est réglé » absent"); });
+    await t.shot("96-euros-ecrits");
+  });
+  await t.step("« Reprendre son forfait » : 8 sur 10, il en reste 2, rien n'est redemandé", async () => {
+    await t.tap(/^Reprendre son forfait$/);
+    const s = await t.sheetOpen(/Formule et tarif de Sophie/);
+    await t.see(/8 séances décomptées sur 10, déjà payé\./);
+    await t.see(/Ça donnera : 8 séances décomptées sur 10, il en restera 2\. Rien n'est redemandé\./);
+    await t.shot("reprendre-son-forfait");
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    const m = await moneyOf(t, "sophie");
+    ok(m.used === m0.used && m.total === m0.total && JSON.stringify(m.pays) === JSON.stringify(m0.pays), `repris : ${m.used} sur ${m.total}, ${JSON.stringify(m.pays.slice(-2))}`);
+    await t.see(/8 sur 10/);
+    await t.notSee(/\d € à recevoir|Déjà payé, pas encore fait/, "un forfait déjà payé est redemandé, ou la phrase reste après la reprise");
+  });
+  await t.step("« Annuler » : de nouveau à la séance, les 96 € toujours écrits", async () => {
+    await t.undoToast(/Formule de Sophie : forfait repris, 8 séances décomptées sur 10\./);
+    await t.see(/Déjà payé, pas encore fait : 2 séances de son forfait \(96 €\)/);
+  });
+});
+
+J("C96", "coach", "Mehdi, forfait à 3 sur 10, passé au mois par erreur : le lendemain, reprendre son forfait propose de ne plus demander les 150 €, et plus rien n'est à recevoir (VC-09)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const m0 = await moneyOf(t, "mehdi"), dossier = async () => { await t.openClient("Mehdi"); await t.ficheTab("Dossier"); };
+  ok(m0.used === 3 && m0.total === 10 && !m0.pays.some((/** @type {any} */ p) => p.status !== "paye"), `la démo a changé : ${m0.used} sur ${m0.total}`);
+  await t.step("« Mensuel » par erreur : 150 € demandés tout de suite", async () => {
+    await dossier();
+    await t.tap(/^Formule et tarif$/);
+    const s = await t.sheetOpen(/Formule et tarif de Mehdi/);
+    await t.tap(/^Mensuel$/, s);
+    await s.getByRole("textbox", { name: /Prix par mois/ }).fill("150");
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    const open = (await moneyOf(t, "mehdi")).pays.filter((/** @type {any} */ p) => p.status !== "paye");
+    ok(open.length === 1 && open[0].amount === 150, `en attente : ${JSON.stringify(open)}`);
+  });
+  await t.step("le lendemain, son forfait revient à 3 sur 10, et les 150 € ne sont plus demandés", async () => {
+    await later(t, "2026-12-22T09:00:00+01:00");
+    await dossier();
+    await t.tap(/^Reprendre son forfait$/);
+    const s = await t.sheetOpen(/Formule et tarif de Mehdi/);
+    await t.see(/Ne plus demander les 150 €/);
+    await t.shot("ne-plus-demander");
+    await t.tap(/^Enregistrer$/, s);
+    await t.toast(/Formule de Mehdi : forfait repris, 3 séances décomptées sur 10/);
+    await t.sheetClosed();
+    const m = await moneyOf(t, "mehdi");
+    ok(m.used === 3 && m.total === 10 && JSON.stringify(m.pays) === JSON.stringify(m0.pays), `repris : ${m.used} sur ${m.total}, ${JSON.stringify(m.pays.slice(-2))}`);
+    await t.see(/3 sur 10/);
+    await t.notSee(/\d € à recevoir/, "un paiement né de l'erreur est encore demandé");
+  });
+});
+
+J("C97", "coach", "Julie, en pause, reprend le jour même de son échéance : ses 150 € sont demandés, une fois, et c'est dit ; Karim, le lendemain, ne les doit pas, et c'est dit aussi (VC-10)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const dec = async (/** @type {string} */ id) => (await moneyOf(t, id)).pays.filter((/** @type {any} */ p) => p.date >= "2026-12-21").map((/** @type {any} */ p) => `${p.date.slice(5)} ${p.amount} ${p.status}`).join(", ");
+  await t.step("en pause deux semaines : l'échéance du 28 ne sera pas demandée, et la feuille le dit", async () => {
+    await t.openClient("Julie");
+    await t.tap(/^Plus d'actions|^Autres actions|^Plus$/);
+    await t.tap(/^Mettre en pause/);
+    const s = await t.sheetOpen(/pause/i);
+    await t.tap(/^Dans 2 semaines/, s);
+    await t.see(/l'échéance du lun\. 28 déc\. \(150 €\) ne sera pas demandée/);
+    await t.tap(/^Mettre en pause$/, s);
+    await t.sheetClosed();
+    await engineDo(t, "Pause", `return E.setClientStatus(w, { clientId: "karim", status: "en_pause" }, now);`);
+  });
+  const resume = async () => { await t.openClient("Julie"); await t.tap(/^Reprendre le suivi$/); return t.toast(/Suivi de Julie repris[\s\S]*Son échéance d'aujourd'hui \(150 €\) est demandée\./); };
+  await t.step("le 28 au matin, « Reprendre le suivi » : 150 € demandés, et le message le dit ; « Annuler » les retire", async () => {
+    await later(t, "2026-12-28T08:30:00+01:00");
+    ok((await dec("julie")) === "", `pendant la pause : ${await dec("julie")}`);
+    await resume();
+    await t.shot("echeance-du-jour");
+    ok((await dec("julie")) === "12-28 150 en_attente", `à la reprise : ${await dec("julie")}`);
+    await t.undoToast(/Suivi de Julie repris/);
+    ok((await dec("julie")) === "", `annulé : ${await dec("julie")}`);
+  });
+  await t.step("reprise pour de bon, app rouverte : une seule fois, la même chose sur la fiche et dans Activité", async () => {
+    await t.page.waitForTimeout(700);
+    await resume();
+    await t.reload();
+    ok((await dec("julie")) === "12-28 150 en_attente", `rouverte : ${await dec("julie")}`);
+    await t.openClient("Julie");
+    await t.ficheTab("Dossier");
+    await t.see(/150 € à recevoir/);
+    await t.see(/Prochaine échéance : jeu\. 28 janv\./);
+    await t.tap(/^Activité/);
+    await t.see(/150 € attendus aujourd'hui/);
+    await t.shot("attendus-aujourd-hui");
+  });
+  await t.step("Karim reprend le 29 : l'échéance de la veille n'est pas demandée, et la fiche le dit", async () => {
+    await later(t, "2026-12-29T08:30:00+01:00");
+    await t.openClient("Karim");
+    await t.tap(/^Reprendre le suivi$/);
+    await t.toast(/Suivi de Karim repris/);
+    ok((await dec("karim")) === "", `le 29 : ${await dec("karim")}`);
+    await t.ficheTab("Dossier");
+    await t.see(/l'échéance du lun\. 28 déc\. n'a pas été demandée/);
+  });
+});
+
+/* ============== v7, fiche du coach : noter un jour arrêté (VC-04), revenir au programme d'avant (VC-07), seuil changé (VC-08) ============== */
+
+/** Ce que disent les lignes de la feuille « Séance faite avec moi » : « x Chat-vache », « - Pont fessier ». @param {any} t */
+const logRows = async t => t.sheet().getByRole("checkbox", { name: / : fait$/ }).evaluateAll((/** @type {any[]} */ l) => l.map(e => `${e.getAttribute("aria-checked") === "true" ? "x" : "-"} ${(e.getAttribute("aria-label") || "").replace(/ : fait$/, "")}`));
+
+J("C98", "coach", "Gérard se fait mal au genou (9/10) mardi, avec Léa : mercredi, « Séance faite : la noter » montre ses exercices d'avant ; l'exercice décoché n'est pas noté, l'effort non plus ; un seul paiement (VC-04)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-23T09:00:00+01:00", "#/coach", ({ E, T, demo }) => {
+    const w = E.logSessionForClient(demo(), { clientId: "sophie", date: "2026-12-19" }, T("2026-12-21", 9, 45)); // seule celle de Gérard reste à noter
+    return E.reportPain(E.syncWorld(w, T("2026-12-22", 8)), { clientId: "gerard", zone: "genou", score: 9 }, T("2026-12-22", 10, 50));
+  });
+  const m0 = await moneyOf(t, "gerard"), CARD = /Gérard : séance de mardi pas notée/;
+  let rows = /** @type {string[]} */ ([]);
+  await t.step("la carte ouvre la séance prévue avant la douleur, tous les exercices cochés", async () => {
+    await unfold(t);
+    await t.tap(/^Séance faite : la noter$/, await onCard(t, CARD));
+    await t.sheetOpen(/Séance faite avec moi/);
+    await t.see(/Douleur forte signalée ce jour-là\. Voici la séance telle qu'elle était prévue avant : décoche ce qui n'a pas été fait\./);
+    await t.notSee(/n'a pas d'exercice/);
+    rows = await logRows(t);
+    ok(rows.length >= 8 && rows.every(x => x.startsWith("x ")), `lignes : ${rows.join(" | ")}`);
+    ok(await t.btn(/^Noter la séance$/, t.sheet()).isEnabled(), "« Noter la séance » reste gris");
+    await t.shot("jour-de-douleur");
+  });
+  await t.step("un exercice pas fait se décoche ; l'effort n'est pas noté à la place de Léa", async () => {
+    await t.sheet().getByRole("checkbox", { name: / : fait$/ }).nth(2).click();
+    await t.page.waitForTimeout(700);
+    const s = (await t.sheet().innerText()).replace(/[\s\u00a0\u202f]+/g, " ");
+    ok(/Effort ressenti Pas noté/.test(s) && !/7\/10/.test(s), "un effort est noté d'office");
+    await t.tap(/^Noter la séance$/, t.sheet());
+    await t.sheetClosed();
+    await t.toast(/Séance notée pour Gérard/);
+  });
+  await t.step("une séance, ses exercices faits, un paiement, et la carte s'en va ; la douleur, elle, reste en tête", async () => {
+    const r = await t.saved("demo", (/** @type {any} */ w) => (w.days.gerard["2026-12-22"].sessions || []).map((/** @type {any} */ l) => ({ by: l.by, status: l.status, rpe: l.rpe, n: new Set(l.sets.map((/** @type {any} */ x) => x.itemId)).size })));
+    ok(r.length === 1 && r[0].by === "coach" && r[0].status === "faite" && r[0].n === rows.length - 1 && r[0].rpe === undefined, `journal : ${JSON.stringify(r)}`);
+    const m = await moneyOf(t, "gerard");
+    ok(m.pays.length === m0.pays.length + 1 && !m.pays.some((/** @type {any} */ p) => /absence/.test(p.label)), `paiements : ${JSON.stringify(m.pays.slice(-2))}`);
+    await t.notSee(CARD, "la carte « pas notée » est restée");
+    await t.see(/Gérard : douleur forte au genou \(9\/10\)/);
+  });
+});
+
+J("C99", "coach", "Gérard a noté « malade » un jour de séance avec Léa : la carte demande si elle a eu lieu ; « Pas eu lieu » la range sans rien compter, « Annuler », puis notée : un seul paiement (VC-04)", { key: true }, async t => {
+  await liveWorld(t, "2026-12-23T09:00:00+01:00", "#/coach", ({ E, T, demo }) => E.setSick(E.syncWorld(demo(), T("2026-12-22", 8)), { clientId: "gerard", sick: true }, T("2026-12-22", 9)));
+  const m0 = await moneyOf(t, "gerard"), CARD = /Gérard : séance de mardi pas notée/;
+  await t.step("la carte dit « malade », sans affirmer que la séance n'a pas eu lieu", async () => {
+    await unfold(t);
+    await t.tap(/^Une par une$/, await onCard(t, /2 séances en présentiel pas notées/));
+    const c = await onCard(t, CARD);
+    ok(/Gérard a noté « malade » ce jour-là\. Séance en présentiel prévue : Posture et épaules\./.test((await c.innerText()).replace(/[\s\u00a0\u202f]+/g, " ").replace(/ · /g, " ")), `carte : ${(await c.innerText()).slice(0, 300)}`);
+    await t.tap(/^Pas eu lieu$/, c);
+    ok((await moneyOf(t, "gerard")).pays.length === m0.pays.length, "« Pas eu lieu » a compté une séance");
+    await t.undoToast();
+  });
+  await t.step("elle a eu lieu : les exercices prévus sont là, et elle se compte une fois", async () => {
+    await t.tap(/^Séance faite : la noter$/, await onCard(t, CARD));
+    await t.sheetOpen(/Séance faite avec moi/);
+    await t.see(/Gérard a noté « malade » ce jour-là\. Si la séance a eu lieu, la voici telle qu'elle était prévue avant/);
+    ok((await logRows(t)).every(x => x.startsWith("x ")), "des exercices manquent ou sont décochés");
+    await t.shot("jour-malade");
+    await t.tap(/^Noter la séance$/, t.sheet());
+    await t.sheetClosed();
+    ok((await moneyOf(t, "gerard")).pays.length === m0.pays.length + 1, "paiement");
+    ok(await t.saved("demo", (/** @type {any} */ w) => w.days.gerard["2026-12-22"].sick === true), "« malade » effacé");
+  });
+});
+
+J("C100", "coach", "Genou à 6/10 le matin, des exercices remplacés : la feuille dit à la place de qui ; « C'était plutôt… » note celui du programme, à son nom, sans faux record (VC-04, RC-05)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-22T11:00:00+01:00", "#/coach/eleve/gerard", ({ E, T, demo }) => E.reportPain(E.syncWorld(demo(), T("2026-12-22", 8)), { clientId: "gerard", zone: "genou", score: 6 }, T("2026-12-22", 9)));
+  const row = (/** @type {RegExp} */ re) => t.sheet().locator(".ca-log li").filter({ hasText: nb(re) }).first();
+  await t.step("la ligne montre le remplaçant, et l'exercice du programme", async () => {
+    await t.tap(/^Séance faite avec moi$/);
+    await t.sheetOpen(/Séance faite avec moi/);
+    await t.chip("Dos et hanches", t.sheet());
+    await row(/à la place de Mobilité des hanches/).waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("la ligne ne dit pas de qui elle prend la place"); });
+    await t.shot("a-la-place");
+  });
+  await t.step("c'est celui du programme qui a été fait : ses chiffres à lui", async () => {
+    await t.tap(/^Ajuster Cercles d'épaules$/, t.sheet());
+    await t.tap(/^C'était plutôt Mobilité des hanches 90\/90$/, t.sheet());
+    await row(/^Mobilité des hanches 90\/90/).waitFor({ state: "visible", timeout: 6000 });
+    ok(/2 × 6/.test((await row(/^Mobilité des hanches 90\/90/).innerText()).replace(/[\u00a0\u202f]/g, " ")), "les chiffres sont restés ceux du remplaçant");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Noter la séance$/, t.sheet());
+    await t.sheetClosed();
+    const sets = await t.saved("demo", (/** @type {any} */ w) => w.days.gerard["2026-12-22"].sessions.filter((/** @type {any} */ l) => l.by === "coach").flatMap((/** @type {any} */ l) => l.sets.map((/** @type {any} */ s) => ({ ex: s.exerciseId, pr: !!s.pr }))));
+    ok(sets.filter((/** @type {any} */ s) => s.ex === "mobilite-hanches").length === 2 && !sets.some((/** @type {any} */ s) => s.ex === "cercles-epaules"), `séries : ${JSON.stringify(sets)}`);
+    ok(!sets.some((/** @type {any} */ s) => s.pr), "un record est né d'un exercice d'habitude");
+  });
+});
+
+J("C101", "coach", "« Haut / Bas » assigné à Julie par erreur : le lendemain, « Revenir à « Full body débutant » (semaine 6) » rend son programme, sa semaine et son histoire ; Julie le lit ; « Annuler » aussi marche (VC-07)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-22T09:00:00+01:00", "#/coach/eleve/julie?tab=programme", ({ E, T, demo }) => E.syncWorld(E.assignProgram(demo(), { templateId: "prg_coach_hautbas", clientIds: ["julie"] }, T("2026-12-21", 10)), T("2026-12-22", 7)));
+  const BACK = /^Revenir à « Full body débutant » \(semaine 6\)$/;
+  const seen = () => t.saved("demo", (/** @type {any} */ w) => ({ id: w.clients.find((/** @type {any} */ c) => c.id === "julie").programId, days: JSON.stringify(w.days.julie), copies: w.programs.filter((/** @type {any} */ p) => p.clientId === "julie").map((/** @type {any} */ p) => p.name), last: w.messages.filter((/** @type {any} */ m) => m.clientId === "julie").pop().text }));
+  const was = await seen();
+  await t.step("la fiche propose le programme d'avant, à sa semaine, et dit ce qui se passera", async () => {
+    await t.see(/Semaine 1 sur 12/);
+    await t.btn(BACK).scrollIntoViewIfNeeded().catch(() => { throw new Check("pas de « Revenir à … » sur la fiche"); });
+    await t.tap(BACK);
+    await t.see(/Il reprend à la semaine 6 sur 10, avec ses réglages\. « Haut \/ Bas 4 jours » s'en va : aucune séance n'a été commencée avec\. Julie le lira dans votre fil\./);
+    await t.shot("revenir");
+    await t.confirm(/^Y revenir$/);
+    await t.toast(/« Full body débutant » est de retour pour Julie, semaine 6 sur 10\./);
+  });
+  await t.step("« Annuler » remet le programme de l'erreur ; on y revient encore", async () => {
+    await t.undoToast(/est de retour/);
+    ok((await seen()).id === was.id, "« Annuler » n'a pas rendu l'état d'avant");
+    await t.tap(BACK);
+    await t.confirm(/^Y revenir$/);
+    await t.see(/Semaine 6 sur 10/);
+    await t.notSee(/Revenir à « /, "l'erreur se propose encore");
+    const r = await seen();
+    ok(r.id === "prg_julie" && r.days === was.days && !r.copies.some((/** @type {string} */ x) => /Haut \/ Bas/.test(x)), `après : ${JSON.stringify({ ...r, days: r.days === was.days })}`);
+    ok(/^Léa te remet ton programme d'avant : Full body débutant \(3 séances par semaine\)\. Tu le reprends à ta prochaine séance, là où tu en étais \(semaine 6 sur 10\)\./.test(r.last), `fil : « ${r.last} »`);
+  });
+  await t.step("chez Julie : sa séance de Full body, et le mot de Léa dans le fil", async () => {
+    await t.pickStudent("Julie");
+    await t.go("#/eleve/fil");
+    await t.see(/Léa te remet ton programme d'avant : Full body débutant/);
+  });
+});
+
+J("C102", "coach", "Julie garde sa forme pour elle, gêne au genou 2/10 : son seuil baissé à 2 ne la montre pas à Léa, et Julie le lit ; à 3/10 ensuite, la carte arrive ; relevé à 6, elle reste (VC-08)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-21T09:30:00+01:00", "#/coach/eleve/julie?tab=programme", ({ E, T, demo }) => E.saveReadiness(E.setConsent(demo(), { clientId: "julie", scope: "forme", value: false }, T("2026-12-21", 7)), { clientId: "julie", sleep: 2, energy: 2, pain: { zone: "genou", score: 2 } }, T("2026-12-21", 8)));
+  /** Touche le réglage `n` fois, un doigt posé. @param {RegExp} name @param {number} n */
+  const step = async (name, n) => { const b = t.btn(name); await b.scrollIntoViewIfNeeded(); for (let i = 0; i < n; i++) { await b.click(); await t.page.waitForTimeout(900); } };
+  const KNEE = /Julie a mal au genou/, file = async () => { await t.go("#/coach"); await unfold(t); };
+  await t.step("seuil baissé de 4 à 2 : rien d'ancien n'apparaît, ni dans la file, ni dans le dossier", async () => {
+    await step(/^Seuil de douleur pour Julie, sur 10 : moins$/, 2);
+    await t.toast(/Seuil de douleur de Julie : 2\/10\. Julie le lit dans votre fil\./);
+    await t.shot("seuil-baisse");
+    await file();
+    await t.notSee(KNEE, "une gêne notée en confiance se lit chez Léa");
+    await t.go("#/coach/eleve/julie?tab=dossier");
+    await t.see(/tu ne reçois que ses douleurs à partir du seuil fixé pour Julie \(2\/10\)/);
+    await t.notSee(/Genou.{0,40}2\/10/, "le dossier montre la gêne de ce matin");
+  });
+  await t.step("Julie le lit, dans le fil et dans « Ce que Léa voit »", async () => {
+    await t.pickStudent("Julie");
+    await t.go("#/eleve/fil");
+    await t.see(/Léa a changé un réglage : dès maintenant, une douleur à partir de 2\/10 \(avant : 4\/10\) lui est transmise, même sans partage de ta forme, et ta séance s'adapte\. Rien ne change pour ce que tu as déjà noté\./);
+    await t.go("#/eleve/confidentialite");
+    await t.see(/2\/10/);
+  });
+  await t.step("ce qu'elle note ensuite (3/10) suit le nouveau seuil ; relevé à 6, la carte reste et dit pourquoi", async () => {
+    await t.world(async () => { const E = await import(new URL("src/engine/index.js", document.baseURI).href), { store } = window.__elanJ; store.update("Forme", (/** @type {any} */ w) => E.saveReadiness(w, { clientId: "julie", sleep: 2, energy: 2, pain: { zone: "genou", score: 3 } }, Date.now())); });
+    await t.toCoach();
+    await file();
+    await t.see(/Julie a mal au genou \(3\/10\)/);
+    await t.go("#/coach/eleve/julie?tab=programme");
+    await step(/^Seuil de douleur pour Julie, sur 10 : plus$/, 4);
+    await file();
+    await t.see(/Julie a mal au genou \(3\/10\)/, { msg: "le seuil relevé a caché une douleur déjà transmise" });
+    ok(/seuil d'alors \(2\/10\)/.test((await (await onCard(t, KNEE)).innerText()).replace(/[\s\u00a0\u202f]+/g, " ")), "la carte ne dit pas quel seuil a joué");
+    await t.shot("seuil-releve");
+  });
+});
+
+J("C103", "coach", "Marche rapide de Sophie, dans ses tendances : « 15 min 31 », jamais « 931 s » ni un axe à « 1 000 s » ; et l'effort d'une séance notée se retire (P2)", { key: true }, async t => {
+  await t.enterCoach();
+  await t.step("la courbe, l'axe et les records parlent en minutes", async () => {
+    await t.go("#/coach/eleve/sophie?tab=programme");
+    await t.see(/Marche rapide/);
+    const s = await textOf(t.page.locator("#app")), long = s.match(/(?:\d )?\d{3,} s(?![a-zé])/g) || [];
+    ok(!long.length, `des durées longues en secondes : ${[...new Set(long)].join(", ")}`);
+    ok(/1\d min \d\d/.test(s), "aucune durée en minutes et secondes");
+    const axis = await t.page.locator("#app svg text").evaluateAll((/** @type {any[]} */ l) => l.map(e => (e.textContent || "").replace(/[\u00a0\u202f]/g, " ")).filter(x => / s$|min/.test(x)));
+    ok(!axis.some((/** @type {string} */ x) => /\d{3,} s$|\d \d{3} s$/.test(x)), `axe : ${axis.join(", ")}`);
+    await t.shot("marche-rapide");
+  });
+  await t.step("Gérard, séance d'aujourd'hui : l'effort s'ajoute et se retire, rien n'est noté à la place de Léa", async () => {
+    await t.go("#/coach/eleve/gerard");
+    await t.tap(/^Séance faite avec moi$/);
+    await t.sheetOpen(/Séance faite avec moi/);
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Ajouter l'effort ressenti$/, t.sheet());
+    await t.see(/7\/10 : /);
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Retirer l'effort ressenti$/, t.sheet());
+    await t.see(/Pas noté/);
+  });
+});
+
+/* ============== Ce que l'app fait faire : faisable, prudent, annoncé pour ce que c'est (ELV-01, ELV-06, ELV-08) ============== */
+
+/**
+ * Léa invite Nina (« Perte de poids », « Sans matériel », programme suggéré) ; Nina la rejoint lundi 21 décembre à 9 h 30 sur
+ * un téléphone neuf, avec ces réponses santé. → { s : le téléphone de Nina, sur Aujourd'hui (devenu le téléphone courant), link }
+ * @param {any} t @param {{ answers?: string[]|null, zones?: string[] }} [o]
+ */
+async function ninaJoins(t, { answers = null, zones = [] } = {}) {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  let link = "";
+  await t.step("Léa invite Nina : perte de poids, sans matériel, programme suggéré", async () => {
+    await t.enterCoach();
+    ({ link } = await makeInvite(t, "Nina", { goal: "Perte de poids", place: "Sans matériel" }));
+  });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.page.clock.install({ time: MONDAY_0930 });
+  await s.step("lundi 9 h 30 : Nina rejoint par le lien", async () => {
+    await s.page.goto(link);
+    await s.settle();
+    await joinFlow(s, { coach: "Léa", first: "Nina", answers, zones });
+  });
+  return { s, link };
+}
+
+/**
+ * Les séances de son programme, construites par l'app à cet instant, par le chemin des écrans. `bad` : ce qui ne tient pas dans son bloc
+ * (plus d'une minute dans « chaque minute », plus de 2 min d'affilée dans un circuit, plus de 30 min ailleurs).
+ * @param {any} t @returns {Promise<{ id: string, name: string, kind: string, mode: string, minutes: number, names: string[], bad: string[] }[]>}
+ */
+const builtOf = t => t.page.evaluate(`(async () => {
+  const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)});
+  const S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+  const w = S.get(), id = w.me.clientId, top = { emom: 60, circuit: 120, superset: 120, amrap: 120 };
+  return E.programFor(w, id).sessions.map(x => {
+    const p = E.todayFor(w, id, Date.now(), { sessionId: x.id });
+    const bad = p.blocks.flatMap(b => b.items.flatMap(it => it.sets.filter(s => (s.sec || 0) > (top[b.type] || 1800)).map(s => b.type + " : " + it.name + " " + s.sec + " s")));
+    return { id: x.id, name: x.name, kind: p.kind, mode: p.mode, minutes: p.minutes, names: p.items.map(i => i.name), bad };
+  });
+})()`);
+
+/** L'aperçu d'une séance du programme, par son adresse. → texte de l'écran @param {any} t @param {string} root @param {string} id */
+async function previewOf(t, root, id) {
+  await t.go(`${root}/seance/${encodeURIComponent(id)}`);
+  await t.see(/Ta séance du jour|Séance choisie/);
+  return (await t.text()).replace(/\s+/g, " ");
+}
+
+/** Sauts, plat ventre, gainage au sol, abdos : ce qu'une séance adaptée à une grossesse ne propose jamais (pompes mains surélevées ou contre le mur : permises). */
+const NOT_PREGNANT = /burpee|grimpeur|saut|superman|y-t-w|crunch|dead bug|relevés? de|gainage|planche|montées de genoux|pompes(?! mains surélevées| contre le mur)/i;
+/** Ce qui secoue ou charge le bas du dos. */
+const NOT_LOWBACK = /burpee|saut|montées de genoux|thruster|soulevé|superman|crunch|dead bug|kettlebell swing/i;
+/** Exercices d'une liste que `re` écarte (« Pas écartés (jumping jacks sans saut) » n'en est pas un). @param {string[]} names @param {RegExp} re */
+const spotted = (names, re) => names.filter(n => re.test(n.replace(/sans saut/gi, "")));
+
+J("E92", "élève", "Nina, sans matériel : « Circuit · 2 tours » dans l'aperçu et dans la séance ; la troisième séance, « Intervalles et marche », dure ce qu'elle annonce, jamais « 6 × 20 min » (ELV-01, P2)", { key: true, se: true }, async t => {
+  const { s } = await ninaJoins(t);
+  await s.step("première séance, version découverte : 2 tours annoncés, 2 tours à faire", async () => {
+    await s.see(/première séance · version découverte/i);
+    await s.tap(/^Commencer$/);
+    await s.see(/Ta séance du jour|Séance choisie/);
+    await s.see(/2 tours/);
+    await s.notSee(/[3-9] tours/, "l'aperçu annonce plus de tours que la séance n'en compte");
+    await s.shot("apercu-decouverte");
+    await s.tap(/^C'est parti$/);
+    await s.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la séance ne démarre pas"); });
+    const rounds = await s.page.evaluate(`(async () => {
+      const E = await import(${JSON.stringify(`${s.base}src/engine/index.js`)});
+      const S = (await import(${JSON.stringify(`${s.base}src/lib/store.js`)})).store;
+      const w = S.get(), p = E.todayFor(w, w.me.clientId, Date.now());
+      return p.blocks.filter(b => b.type === "circuit").map(b => ({ rounds: b.rounds, sets: b.items.map(i => i.sets.length) }));
+    })()`);
+    ok(rounds.length && rounds.every(b => b.rounds === 2 && b.sets.every(n => n === 2)), `tours de la séance en cours : ${JSON.stringify(rounds)}`);
+  });
+  await s.step("séance faite jusqu'au bout, enregistrée", async () => {
+    await runAllSteps(s);
+    await s.tap(/^Terminer la séance$/, ".sa-dock");
+    await s.page.getByRole("group", { name: "Effort ressenti" }).getByRole("button").nth(1).click();
+    await s.tap(/^Enregistrer la séance$/);
+    await s.see(/Séance enregistrée/);
+    await s.tap(/^Retour à Aujourd'hui$/);
+  });
+  let built = [];
+  await s.step("mercredi, Séances : chaque séance à venir annonce la durée de la séance vraiment construite, une heure au plus", async () => {
+    await s.idle();
+    await s.page.clock.setSystemTime(new Date("2026-12-23T09:30:00+01:00"));
+    await s.reload();
+    await s.tap(/^Séances$/);
+    await s.see(/À venir/);
+    built = await builtOf(s);
+    const all = (await s.text()).replace(/\s+/g, " "), next = all.slice(all.indexOf("À venir"));
+    ok(built.length === 3 && built.every(x => x.minutes >= 15 && x.minutes <= 60), `durées construites : ${JSON.stringify(built.map(x => [x.name, x.minutes]))}`);
+    ok(built.every(x => !x.bad.length), `impossible à suivre : ${JSON.stringify(built.flatMap(x => x.bad))}`);
+    for (const x of built.slice(1)) ok(next.includes(`${x.minutes} min`), `« À venir » n'annonce pas les ${x.minutes} min de « ${x.name} » : ${next.slice(0, 400)}`);
+    ok(!/\b(?:[89]\d|1\d\d) min\b/.test(next), `une séance de plus de 80 min annoncée : ${next.slice(0, 400)}`);
+    await s.shot("a-venir");
+  });
+  await s.step("aperçu de « Intervalles et marche » : la même durée, un effort de moins d'une minute dans les intervalles, « 20 min » une seule fois", async () => {
+    const x = built.find(y => /Intervalles/.test(y.name));
+    ok(x, `pas de séance d'intervalles : ${built.map(y => y.name).join(", ")}`);
+    const all = await previewOf(s, "#/eleve", x.id);
+    ok(all.includes(`${x.minutes} min`), `l'aperçu n'annonce pas ${x.minutes} min : ${all.slice(0, 300)}`);
+    ok(!/[2-9] × (?:[2-9]|\d\d) min/.test(all) && !/[2-9] séries de (?:\d\d) min/.test(all), `effort impossible à suivre dans l'aperçu : ${all.slice(0, 700)}`);
+    ok(/Marche rapide/.test(all), "la marche rapide du programme a disparu");
+    await s.shot("intervalles");
+  });
+});
+
+J("E93", "élève", "Nina ménage le bas de son dos : dans « Chaque minute », un exercice remplacé tient dans sa minute ; ni saut, ni charge sur le bas du dos ; toujours une vraie séance (ELV-01 b, ELV-08 a)", { se: true }, async t => {
+  const { s } = await ninaJoins(t, { answers: ["Non", "Non", "Non", "Oui", "Non", "Non", "Non"], zones: ["Bas du dos"] });
+  await s.step("les trois séances : rien d'impossible à suivre, rien qui secoue ou charge le bas du dos, au moins 3 exercices", async () => {
+    const built = await builtOf(s);
+    ok(built.every(x => !x.bad.length), `impossible à suivre : ${JSON.stringify(built.flatMap(x => x.bad))}`);
+    for (const x of built) {
+      ok(x.names.length >= 3, `« ${x.name} » n'a plus que ${x.names.length} exercices`);
+      ok(!spotted(x.names, NOT_LOWBACK).length, `avec le bas du dos à ménager, « ${x.name} » : ${spotted(x.names, NOT_LOWBACK).join(", ")}`);
+    }
+  });
+  await s.step("aperçu de chaque séance : la durée construite, et ce qui est remplacé pour le dos, dit", async () => {
+    let said = 0;
+    for (const x of await builtOf(s)) {
+      const all = await previewOf(s, "#/eleve", x.id);
+      ok(all.includes(`${x.minutes} min`), `« ${x.name} » : l'aperçu n'annonce pas ${x.minutes} min`);
+      ok(!/[2-9] × (?:[2-9]|\d\d) min/.test(all), `« ${x.name} » : effort impossible à suivre : ${all.slice(0, 600)}`);
+      if (/Bas du dos à ménager : /.test(all)) said++;
+    }
+    ok(said >= 1, "aucun aperçu ne dit ce qui a été remplacé pour le bas du dos");
+    await s.shot("dos");
+  });
+});
+
+J("E94", "élève", "Nina, grossesse : marche et mobilité tant qu'elle n'en a pas parlé à un professionnel de santé, puis des séances adaptées, dites comme telles ; jamais « en douceur » au-dessus d'une séance entière (ELV-06)", { key: true, se: true }, async t => {
+  const { s } = await ninaJoins(t, { answers: ["Non", "Non", "Non", "Non", "Non", "Oui", "Non"] });
+  await s.step("Aujourd'hui : « en douceur », et la séance l'est vraiment (marche et mobilité, aucune charge)", async () => {
+    await s.see(/ta première séance, en douceur/i);
+    await s.see(/À voir avec un professionnel de santé/);
+    const built = await builtOf(s);
+    ok(built.every(x => x.mode === "legere"), `avant d'en avoir parlé : ${JSON.stringify(built.map(x => [x.name, x.mode]))}`);
+    ok(!spotted(built.flatMap(x => x.names), NOT_PREGNANT).length, `séance pas si douce : ${JSON.stringify(built.map(x => x.names))}`);
+    await s.shot("douce");
+  });
+  await s.step("Séances : les séances à venir sont annoncées douces, avec leur vraie durée", async () => {
+    await s.tap(/^Séances$/);
+    await s.see(/À venir/);
+    await s.see(/marche et mobilité, sans charge · \d+ min/);
+    await s.notSee(/HIIT/, "une séance intense annoncée avant d'en avoir parlé");
+    await s.tap(/^Aujourd'hui$/);
+  });
+  await s.step("« J'en ai parlé » : une confirmation qui dit ce qui change, puis des séances adaptées", async () => {
+    await s.tap(/^J'en ai parlé$/);
+    const c = s.sheet();
+    await c.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de confirmation après « J'en ai parlé »"); });
+    const said = await flatOf(c);
+    ok(/adaptées/.test(said) && /Arrête-toi si quelque chose ne va pas/.test(said), `confirmation : ${said}`);
+    ok(!/redeviennent normales/.test(said), `des séances « normales » promises pendant une grossesse : ${said}`);
+    await s.tap(/^Oui, j'en ai parlé$/, c);
+    await s.toast(/C'est noté/);
+    await s.notSee(/en douceur/i, "« en douceur » au-dessus d'une séance entière");
+    await s.see(/Séance prudente|prudente/);
+  });
+  await s.step("les séances : ni sauts, ni plat ventre, ni gainage face au sol, ni abdos ; l'aperçu dit pourquoi et la vraie durée", async () => {
+    const built = await builtOf(s);
+    ok(built.every(x => x.mode === "prudente" && x.names.length >= 3), `après « J'en ai parlé » : ${JSON.stringify(built.map(x => [x.name, x.mode, x.names.length]))}`);
+    ok(!spotted(built.flatMap(x => x.names), NOT_PREGNANT).length, `exercice déconseillé pendant une grossesse : ${spotted(built.flatMap(x => x.names), NOT_PREGNANT).join(", ")}`);
+    for (const x of built) {
+      const all = await previewOf(s, "#/eleve", x.id);
+      ok(all.includes(`${x.minutes} min`), `« ${x.name} » : l'aperçu n'annonce pas ${x.minutes} min : ${all.slice(0, 300)}`);
+    }
+    await s.shot("adaptee");
+  });
+  await s.step("enregistré : après rechargement, toujours adaptée, et Moi › Santé ne parle pas de séances normales", async () => {
+    await s.go("#/eleve");
+    await s.reload();
+    ok((await builtOf(s)).every(x => x.mode === "prudente"), "la prudence se perd au rechargement");
+    await s.go("#/eleve/sante");
+    await s.see(/tes séances s'adaptent/);
+    await s.notSee(/séances (?:sont|redeviennent) normales/, "Moi › Santé parle de séances normales");
+  });
+});
+
+J("C110", "coach", "Nina, grossesse, vue par Léa : la carte, la fiche et l'éditeur disent ce que font ses séances ; Léa note « En a parlé », choisit elle-même les exercices, puis rend la main à l'app (ELV-06)", { key: true }, async t => {
+  const P = t.page;
+  /** Nina (démo : elle vient d'arriver) répond « oui » à la grossesse chez elle ; Léa la voit aussi en salle (« hybride »). */
+  await liveWorld(t, "2026-12-21T09:30:00+01:00", "#/coach", ({ E, T, demo, NON }) => {
+    const w = E.updateClient(demo(), { clientId: "nina", patch: { format: "hybride" } }, T("2026-12-20", 10));
+    return E.answerHealth(w, { clientId: "nina", answers: { ...NON, grossesse: true } }, T("2026-12-20", 11));
+  });
+  const keep = P.getByRole("button", { name: "Garder mes changements" }).first();
+  if (await keep.waitFor({ state: "visible", timeout: 1500 }).then(() => true, () => false)) await keep.click();
+  const nina = () => P.evaluate(`(async () => {
+    const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)});
+    const S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+    const w = S.get(), h = w.clients.find(c => c.id === "nina").health;
+    return { talked: !!h.talked, lead: typeof h.coachPlan === "number", sessions: E.programFor(w, "nina").sessions.map(s => { const p = E.todayFor(w, "nina", Date.now(), { sessionId: s.id }); return { mode: p.mode, names: p.items.map(i => i.name), swaps: p.substitutions.length }; }) };
+  })()`);
+  await t.step("file « À traiter » : la réponse de Nina, et ce que font ses séances en attendant", async () => {
+    const c = t.card(/Nina/);
+    await c.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de carte pour la réponse de Nina"); });
+    ok(/grossesse/i.test(await textOf(c)), `carte : ${(await textOf(c)).slice(0, 300)}`);
+    await t.shot("file");
+  });
+  await t.step("fiche › Dossier : « Avis d'un professionnel de santé attendu », séances douces d'ici là", async () => {
+    await t.openClient("Nina");
+    await t.ficheTab("Dossier");
+    await t.see(/Avis d'un professionnel de santé attendu/);
+    await t.see(/D'ici là, ses séances restent douces : marche et mobilité, sans charge/);
+    ok((await nina()).sessions.every(x => x.mode === "legere"), "les séances de Nina ne sont pas douces");
+    await t.shot("dossier-attente");
+  });
+  await t.step("« Séance faite avec moi » d'ici là : seule la mobilité est cochée, les autres exercices sont là, et la feuille dit pourquoi", async () => {
+    await t.tap(/^Séance faite avec moi$/);
+    const s = await t.sheetOpen(/Séance faite avec moi/);
+    await t.see(/En attendant l'avis d'un professionnel de santé, seule la mobilité était prévue : elle est cochée\. Coche ce que vous avez fait d'autre\./);
+    const on = await s.getByRole("checkbox").evaluateAll((/** @type {any[]} */ l) => l.map(x => x.getAttribute("aria-checked") === "true" || x.checked === true));
+    ok(on.includes(true) && on.includes(false), `cases : ${JSON.stringify(on)}`);
+    await t.shot("noter-attente");
+    await t.tap(/^Annuler$/, s);
+    await t.sheetClosed();
+  });
+  await t.step("éditeur de son programme : la même carte, et ce que valent les charges réglées ici", async () => {
+    await t.ficheTab("Programme");
+    await t.tap(/^Modifier pour Nina$/);
+    await P.waitForFunction(() => /#\/coach\/programme\//.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'éditeur ne s'ouvre pas"); });
+    await t.settle();
+    await t.see(/Avis d'un professionnel de santé attendu/);
+    await t.see(/Les charges que tu règles ici vaudront quand elles reprendront\./);
+    await t.shot("editeur-attente");
+  });
+  await t.step("« En a parlé » : ses séances reprennent, adaptées ; l'éditeur dit ce qui est remplacé dans ce programme", async () => {
+    await t.tap(/^En a parlé$/);
+    const c = t.sheet();
+    await c.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de confirmation après « En a parlé »"); });
+    ok(/adaptées/.test(await flatOf(c)), `confirmation : ${await flatOf(c)}`);
+    await t.tap(/^Oui, c'est fait$/, c);
+    await t.toast(/Noté : ses séances reprennent, adaptées/);
+    await t.see(/Grossesse ou accouchement récent : ses séances s'adaptent/);
+    const x = await nina();
+    ok(x.talked && x.sessions.every(y => y.mode === "prudente") && !spotted(x.sessions.flatMap(y => y.names), NOT_PREGNANT).length, `séances adaptées : ${JSON.stringify(x.sessions)}`);
+    await t.shot("editeur-adaptee");
+  });
+  await t.step("« Je choisis ses exercices » : dit ce que l'app laissera tel quel ; confirmé, plus aucun remplacement", async () => {
+    await t.tap(/^Je choisis ses exercices$/);
+    const c = t.sheet();
+    await c.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de confirmation avant de garder la main"); });
+    ok(/tels quels, même les sauts, le plat ventre ou les abdos/.test(await flatOf(c)), `confirmation : ${await flatOf(c)}`);
+    await t.tap(/^Je choisis ses exercices$/, c);
+    await t.toast(/l'app ne remplace plus ses exercices/);
+    await t.see(/Grossesse ou accouchement récent : tu choisis ses exercices/);
+    const x = await nina();
+    ok(x.lead && x.sessions.every(y => !y.swaps), `remplacements encore faits : ${JSON.stringify(x.sessions)}`);
+  });
+  await t.step("enregistré : après rechargement, Léa a toujours la main ; « Laisser l'app adapter » la rend", async () => {
+    await t.reload();
+    await t.openClient("Nina");
+    await t.ficheTab("Dossier");
+    await t.see(/tu choisis ses exercices/);
+    await t.tap(/^Laisser l'app adapter$/);
+    await t.toast(/L'app adapte de nouveau les séances/);
+    const x = await nina();
+    ok(!x.lead && x.sessions.every(y => y.mode === "prudente") && !spotted(x.sessions.flatMap(y => y.names), NOT_PREGNANT).length, `après avoir rendu la main : ${JSON.stringify(x)}`);
+  });
+});
+
+J("S11", "solo", "Nora, seule, grossesse : programmes proposés qui lui vont, « À venir » tout doux avec sa vraie durée, puis des séances adaptées après « J'en ai parlé » (ELV-06)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.step("questionnaire : perte de poids, débutante, poids du corps ; santé : grossesse « Oui »", async () => {
+    await t.open("#/");
+    await t.tap(/Je m'entraîne sans coach|Reprendre mon entraînement/);
+    await t.fill(/^Ton prénom/, "Nora");
+    await t.tap(/^Continuer$/);
+    await t.tap(/^Perte de poids/);
+    await t.tap(/^Continuer$/);
+    await t.tap(/^Je débute/);
+    await t.tap(/^Continuer$/);
+    await t.tap(/^3 séances/);
+    await t.tap(/^Continuer$/);
+    await t.tap(/^Poids du corps/);
+    await t.tap(/^Continuer$/);
+    await t.see(/Ta santé, en 7 questions/);
+    const qs = t.page.locator(".sc-hq");
+    for (let i = 0; i < 7; i++) await qs.nth(i).getByRole("button", { name: i === 5 ? "Oui" : "Non", exact: true }).click();
+    await t.tap(/^Continuer$/);
+    await t.see(/Ton programme/);
+  });
+  await t.step("programmes proposés : aucun circuit intense ; la raison est dite", async () => {
+    const props = (await t.page.locator("button.sc-prop").allInnerTexts()).map(x => x.replace(/[\u00a0\u202f]/g, " ").replace(/\s+/g, " "));
+    ok(props.length >= 1, "aucun programme proposé");
+    ok(!props.some(x => /circuits et cardio|HIIT|Force 5/i.test(x)), `programme trop intense proposé pendant une grossesse : ${props.join(" | ")}`);
+    await t.see(/En attendant d'en avoir parlé à ta sage-femme ou à ton médecin, tes séances restent douces/);
+    await t.shot("propositions");
+    await t.page.locator("button.sc-prop").first().click();
+    await t.tap(/^Choisir ce programme$/);
+    await t.tap(/^C'est parti$/);
+    await t.page.waitForFunction(() => /^#\/solo\/?$/.test(location.hash), null, { timeout: 10000 });
+    await t.see(/Bon(?:jour|soir) Nora/);
+  });
+  await t.step("Séances : toutes à venir en « marche et mobilité, sans charge », avec la durée construite", async () => {
+    const built = await builtOf(t);
+    ok(built.every(x => x.mode === "legere"), `avant d'en avoir parlé : ${JSON.stringify(built.map(x => [x.name, x.mode]))}`);
+    await t.tap(/^Séances$/);
+    await t.see(/À venir/);
+    const all = (await t.text()).replace(/\s+/g, " "), next = all.slice(all.indexOf("À venir"));
+    const said = [...next.matchAll(/marche et mobilité, sans charge · (\d+) min/g)].map(m => Number(m[1]));
+    ok(said.length >= 2 && said.every(n => built.some(x => x.minutes === n)), `« À venir » : ${next.slice(0, 400)} ; construites : ${built.map(x => x.minutes).join(", ")}`);
+    await t.shot("a-venir");
+  });
+  await t.step("« J'en ai parlé » (Moi › Santé) : séances adaptées, ni saut, ni plat ventre, ni abdos ; gardé après rechargement", async () => {
+    await t.go("#/solo/sante");
+    await t.tap(/^J'en ai parlé$/);
+    await t.tap(/^Oui, j'en ai parlé$/);
+    await t.toast(/C'est noté/);
+    await t.reload("solo");
+    const built = await builtOf(t);
+    ok(built.every(x => x.mode === "prudente" && x.names.length >= 3) && !spotted(built.flatMap(x => x.names), NOT_PREGNANT).length, `séances adaptées : ${JSON.stringify(built)}`);
+    await t.notSee(/séances (?:sont|redeviennent) normales/, "des séances « normales » annoncées pendant une grossesse");
+  });
+});
+
+J("S12", "solo", "Seule, haltères à la maison, perte de poids : le programme annonce « 30 à 55 min par séance » et aucune séance ne dépasse une heure ; aucun effort impossible à suivre (ELV-01)", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.step("démarrer seule (perte de poids, débutante, haltères), sur un programme de circuits", async () => {
+    await t.open("#/");
+    await t.tap(/Je m'entraîne sans coach|Reprendre mon entraînement/);
+    await t.fill(/^Ton prénom/, "Nora");
+    await t.tap(/^Continuer$/);
+    await t.tap(/^Perte de poids/);
+    await t.tap(/^Continuer$/);
+    await t.tap(/^Je débute/);
+    await t.tap(/^Continuer$/);
+    await t.tap(/^3 séances/);
+    await t.tap(/^Continuer$/);
+    await t.tap(/^Haltères/);
+    await t.tap(/^Continuer$/);
+    await t.see(/Ta santé, en 7 questions/);
+    for (const g of await t.page.locator(".sc-hq").all()) await g.getByRole("button", { name: "Non", exact: true }).click();
+    await t.tap(/^Continuer$/);
+    await t.see(/Ton programme/);
+  });
+  let lo = 0, hi = 0;
+  await t.step("la durée annoncée sur la proposition", async () => {
+    const p = t.page.locator("button.sc-prop").filter({ hasText: /circuits et cardio/ }).first();
+    await p.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("« Perte de poids : circuits et cardio » n'est pas proposé"); });
+    await p.click();
+    const m = (await textOf(p)).match(/(\d+) à (\d+) min/);
+    ok(m, `durée absente de la proposition : ${await textOf(p)}`);
+    [lo, hi] = [Number(m[1]), Number(m[2])];
+    ok(hi <= 60, `${hi} min annoncées`);
+    await t.tap(/^Choisir ce programme$/);
+    await t.tap(/^C'est parti$/);
+    await t.page.waitForFunction(() => /^#\/solo\/?$/.test(location.hash), null, { timeout: 10000 });
+    await t.see(/Bon(?:jour|soir) Nora/);
+  });
+  await t.step("mercredi, première séance faite : chaque séance tient dans la durée annoncée, à l'aperçu comme dans le moteur", async () => {
+    await startToday(t);
+    await runAllSteps(t);
+    await t.tap(/^Terminer la séance$/, ".sa-dock");
+    await t.page.getByRole("group", { name: "Effort ressenti" }).getByRole("button").nth(1).click();
+    await t.tap(/^Enregistrer la séance$/);
+    await t.see(/Séance enregistrée/);
+    await t.idle("solo");
+    await t.page.clock.setSystemTime(new Date("2026-12-23T09:30:00+01:00"));
+    await t.reload("solo");
+    const built = await builtOf(t);
+    ok(built.every(x => !x.bad.length), `impossible à suivre : ${JSON.stringify(built.flatMap(x => x.bad))}`);
+    ok(built.every(x => x.minutes >= lo - 5 && x.minutes <= hi + 5), `${lo} à ${hi} min annoncées, ${JSON.stringify(built.map(x => [x.name, x.minutes]))} construites`);
+    for (const x of built) ok((await previewOf(t, "#/solo", x.id)).includes(`${x.minutes} min`), `l'aperçu de « ${x.name} » n'annonce pas ${x.minutes} min`);
+    await t.shot("aperçu");
+  });
+});
+
+J("C111", "coach", "« Avec mon accord », une hausse attend et Nadia répond « oui » à la grossesse : la hausse quitte la file sans partir toute seule, la charge que Léa règle en le sachant est suivie, et la hausse revient quand la raison n'est plus là (ELV-06)", { key: true }, async t => {
+  const P = t.page;
+  await liveWorld(t, "2026-12-26T09:30:00+01:00", "#/coach", ({ E, T, coached, session }) => {
+    let w = coached({ start: "2026-12-21" });
+    w = { ...w, coach: { ...w.coach, rules: { ...(w.coach.rules || {}), autoProgression: false } } };
+    // Trois séances toutes en haut de la fourchette : l'app propose une hausse par exercice chargé.
+    for (const day of ["2026-12-21", "2026-12-23", "2026-12-25"]) w = session(E.syncWorld(w, T(day, 7)), T(day, 18), (/** @type {any} */ it, /** @type {number} */ i, /** @type {any} */ v) => ({ ...v, ...(it.target.kind === "calibrage" ? { kg: 20 } : {}), ...(v.reps ? { reps: 15 } : {}) }));
+    return w;
+  });
+  const raises = () => t.saved("demo", (/** @type {any} */ w) => w.decisions.filter((/** @type {any} */ d) => d.clientId === "nadia" && d.kind === "hausse_charge").map((/** @type {any} */ d) => d.status));
+  /** Le tirage horizontal tel que la séance de Nadia le montre. */
+  const row = () => P.evaluate(`(async () => {
+    const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)});
+    const S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+    const w = S.get(), s = E.programFor(w, "nadia").sessions.find(x => x.blocks.some(b => (b.items || []).some(i => i.name === "Tirage horizontal")));
+    const it = E.todayFor(w, "nadia", Date.now(), { sessionId: s.id }).items.find(i => i.name === "Tirage horizontal");
+    return it ? { kg: it.sets[0].kg, why: it.target.why } : null;
+  })()`);
+  /** Nadia change une réponse de son questionnaire, dans Moi › Santé. */
+  const answer = async (/** @type {string} */ said) => {
+    await t.go("#/eleve/sante");
+    await t.tap(/^Mettre à jour$/);
+    await P.locator(".sc-hq").nth(5).getByRole("button", { name: said, exact: true }).click();
+    await t.tap(/^(?:Enregistrer|Continuer|Valider)/);
+    await t.idle();
+  };
+  let open = 0;
+  await t.step("chez Léa : les hausses de Nadia attendent son accord", async () => {
+    await t.see(/hausses? de charge pour Nadia/);
+    open = (await raises()).filter((/** @type {string} */ x) => x === "proposee").length;
+    ok(open >= 2, "pas de hausses proposées au départ (test impossible)");
+    await t.shot("hausses");
+  });
+  await t.step("Nadia répond « oui » à la grossesse : plus rien à valider, aucune hausse faite, gardée pour plus tard", async () => {
+    await answer("Oui");
+    await t.toCoach();
+    await t.notSee(/hausses? de charge pour Nadia/, "Léa peut encore valider une hausse qui n'aurait aucun effet");
+    const l = await raises();
+    ok(l.filter((/** @type {string} */ x) => x === "proposee").length === open && !l.includes("appliquee"), `hausses : ${JSON.stringify(l)}`);
+  });
+  await t.step("Léa note « En a parlé », puis règle le tirage horizontal à 25 kg : l'éditeur et la séance disent 20 avant, 25 ensuite", async () => {
+    await t.openClient("Nadia");
+    await t.ficheTab("Dossier");
+    await t.tap(/^En a parlé$/);
+    await t.tap(/^Oui, c'est fait$/, t.sheet());
+    await t.toast(/Noté/);
+    const before = await row();
+    ok(before && before.kg === 20 && /on garde la même charge/i.test(before.why), `séance adaptée : ${JSON.stringify(before)}`);
+    await t.ficheTab("Programme");
+    await t.tap(/^Modifier pour Nadia$/);
+    await P.waitForFunction(() => /#\/coach\/programme\//.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'éditeur ne s'ouvre pas"); });
+    await t.settle();
+    await P.getByRole("button", { name: /^Tirage horizontal : / }).locator("visible=true").first().click();
+    const wide = (await P.locator(".cb-ed.is-wide").count()) > 0, s = wide ? P.locator(".cb-ed-right").first() : await t.sheetOpen(/^Tirage horizontal/);
+    const f = s.getByRole("textbox", { name: "Charge en kilos", exact: true }).locator("visible=true").first();
+    ok((await f.inputValue()) === "20", `l'éditeur annonce ${await f.inputValue()} kg, la séance de Nadia 20`);
+    await f.fill("25");
+    await t.see(/Nadia fera 25 kg à sa prochaine séance, au lieu de 20 kg\./);
+    if (!wide) { await t.tap(/^Terminé$/, s); await t.sheetClosed(); }
+    await t.tap(/^Enregistrer$/);
+    await t.toast(/Enregistré/);
+    const after = await row();
+    ok(after && after.kg === 25 && /Charge choisie par Léa/.test(after.why), `la charge réglée par Léa n'est pas suivie : ${JSON.stringify(after)}`);
+  });
+  await t.step("la réponse redevient « Non » : les hausses qui attendaient reviennent, toujours avec l'accord de Léa", async () => {
+    await answer("Non");
+    await t.toCoach();
+    ok(!(await raises()).includes("appliquee"), "une hausse est partie sans l'accord de Léa");
+    await t.see(/hausses? de charge pour Nadia/, { msg: "les hausses qui attendaient ne sont pas revenues" });
+  });
+});
+
+J("E95", "élève", "Genou 9/10 lundi, « Aucune douleur » mardi : mercredi, l'app demande si Julie a pu faire examiner son genou avant une séance normale ; « Pas encore » la garde prudente, « Oui » la rend, sans charge en plus sur le genou (ELV-08 b)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  const day = () => t.page.evaluate(`(async () => {
+    const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)});
+    const S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
+    const { getExercise } = await import(${JSON.stringify(`${t.base}src/domain/exercises.js`)});
+    const p = E.todayFor(S.get(), "julie", Date.now());
+    return { kind: p.kind, mode: p.mode, stop: !!p.agenda.today.painStop, ask: (p.ask || []).length, exam: (p.exam || []).map(e => e.said || "à demander"),
+      knee: p.items.filter(i => ((getExercise(i.exerciseId) || {}).zones || []).includes("genou")).map(i => ({ name: i.name, up: i.target.kind === "hausse", why: i.target.why })) };
+  })()`);
+  await t.step("lundi, forme du jour : genou à 9/10, pas de séance", async () => {
+    await t.go("#/eleve/forme");
+    await t.page.locator(".sa-rq").nth(0).getByRole("button").nth(1).click();
+    await t.page.locator(".sa-rq").nth(1).getByRole("button").nth(1).click();
+    await t.tap(/^Oui$/, t.page.locator(".sa-rq").last());
+    await t.page.waitForTimeout(750);
+    await t.chip("Genou", t.page.locator(".sa-painnew"));
+    await t.page.locator(".sa-painnew").getByRole("button", { name: /^9 sur 10/ }).first().click();
+    await t.tap(/^(?:Enregistrer|Mettre à jour)$/);
+    await t.idle();
+    ok((await day()).stop, `douleur forte non prise en compte : ${JSON.stringify(await day())}`);
+  });
+  await t.step("mardi : une seule question, « Ton genou aujourd'hui ? » → « Aucune douleur »", async () => {
+    await later(t, "2026-12-22T09:00:00+01:00");
+    await t.go("#/eleve");
+    await t.see(/Ton genou aujourd'hui \?/);
+    await t.notSee(/As-tu pu faire examiner/, "deux questions sur le même genou");
+    await t.tap(/^Aucune douleur$/);
+    await t.idle();
+  });
+  await t.step("mercredi : « As-tu pu faire examiner ton genou ? » avant de commencer ; sans réponse, la séance reste prudente", async () => {
+    await later(t, "2026-12-23T09:00:00+01:00");
+    await t.go("#/eleve");
+    await t.see(/As-tu pu faire examiner ton genou \?/);
+    await t.notSee(/Ton genou aujourd'hui \?/, "deux questions sur le même genou");
+    const p = await day();
+    ok(p.mode === "prudente" && !p.knee.some((/** @type {any} */ i) => i.up), `sans réponse : ${JSON.stringify(p)}`);
+    await t.shot("question");
+  });
+  await t.step("« Pas encore » touché deux fois vite : une seule réponse, la prudence reste, le geste pour plus tard", async () => {
+    await t.btn(/^Pas encore$/).evaluate((/** @type {HTMLElement} */ el) => el.scrollIntoView({ block: "center" })); // iPhone SE : sous le pli
+    await doubleTap(t, /^Pas encore$/);
+    await t.see(/Avis d'un professionnel de santé attendu/);
+    await t.see(/J'ai pu me faire examiner/);
+    const p = await day();
+    ok(p.mode === "prudente" && p.exam.length === 1 && p.exam[0] !== "à demander", `après « Pas encore » : ${JSON.stringify(p)}`);
+    await t.reload();
+    await t.see(/J'ai pu me faire examiner/);
+  });
+  await t.step("« J'ai pu me faire examiner » → « Oui, et je peux reprendre » : séance normale, même charge sur le genou, et pourquoi", async () => {
+    await t.tap(/^J'ai pu me faire examiner$/);
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Oui, et je peux reprendre$/);
+    await t.toast(/C'est noté\. Séance normale, sans charge en plus sur ton genou cette fois\./);
+    const p = await day();
+    ok(p.mode === "normale" && p.knee.length >= 1 && !p.knee.some((/** @type {any} */ i) => i.up), `séance de reprise : ${JSON.stringify(p)}`);
+    ok(p.knee.some((/** @type {any} */ i) => /Douleur forte au genou lundi \(9\/10\) : même charge pour reprendre\./.test(i.why.replace(/\u00a0/g, " "))), `raison absente : ${JSON.stringify(p.knee)}`);
+    await t.page.waitForTimeout(700); // « Commencer » arrive sous le doigt : l'app ignore un second toucher au même endroit pendant 0,6 s
+    await t.tap(/^Commencer$/);
+    await t.see(/Douleur forte au genou lundi \(9\/10\) : même charge pour reprendre\./);
+    await t.shot("apercu");
+  });
+});
+
+J("E96", "élève", "Bas du dos à 6/10 le jour d'un circuit : ni saut, ni « Montées de genoux », ni thruster, ni abdos ; la séance reste faisable et annonce sa vraie durée (ELV-08 a)", { se: true }, async t => {
+  await liveWorld(t, "2026-12-21T09:30:00+01:00", "#/eleve/forme", ({ coached }) => coached({ start: "2026-12-21", goal: "perte_de_poids", templateId: "tpl-perte-poids-circuit" }));
+  await t.step("forme du jour : bas du dos à 6/10", async () => {
+    await t.page.locator(".sa-rq").nth(0).getByRole("button").nth(1).click();
+    await t.page.locator(".sa-rq").nth(1).getByRole("button").nth(1).click();
+    await t.tap(/^Oui$/, t.page.locator(".sa-rq").last());
+    await t.page.waitForTimeout(750);
+    await t.chip("Bas du dos", t.page.locator(".sa-painnew"));
+    await t.page.locator(".sa-painnew").getByRole("button", { name: /^6 sur 10/ }).first().click();
+    await t.tap(/^(?:Enregistrer|Mettre à jour)$/);
+    await t.idle();
+  });
+  await t.step("les trois séances : rien qui secoue ou charge le bas du dos, au moins 3 exercices, tout tient dans son bloc", async () => {
+    for (const x of await builtOf(t)) {
+      ok(!spotted(x.names, NOT_LOWBACK).length, `bas du dos à 6/10, « ${x.name} » garde : ${spotted(x.names, NOT_LOWBACK).join(", ")}`);
+      ok(x.names.length >= 3 && !x.bad.length, `« ${x.name} » : ${x.names.join(", ")} ; ${x.bad.join(", ")}`);
+      const all = await previewOf(t, "#/eleve", x.id);
+      ok(all.includes(`${x.minutes} min`), `« ${x.name} » : l'aperçu n'annonce pas ${x.minutes} min`);
+      ok(!/Pensé pour démarrer en douceur/.test(all), "« en douceur » au-dessus d'une séance entière");
+    }
+    await t.shot("apercu");
+  });
+});
+
+J("S13", "solo", "Effort déconseillé par un médecin, genou et cheville à ménager : dix minutes de mobilité, annoncées dix minutes partout ; l'assistant ne propose pas un sprint à la place de la marche (ELV-01, ELV-08)", {}, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.step("démarrer seule : effort déconseillé « Oui », os ou articulation « Oui » (genou, cheville)", async () => {
+    await t.open("#/");
+    await t.tap(/Je m'entraîne sans coach|Reprendre mon entraînement/);
+    await t.fill(/^Ton prénom/, "Nora");
+    await t.tap(/^Continuer$/);
+    await t.tap(/^Remise en forme/);
+    await t.tap(/^Continuer$/);
+    await t.tap(/^Je débute/);
+    await t.tap(/^Continuer$/);
+    await t.tap(/^3 séances/);
+    await t.tap(/^Continuer$/);
+    await t.tap(/^Poids du corps/);
+    await t.tap(/^Continuer$/);
+    await t.see(/Ta santé, en 7 questions/);
+    const qs = t.page.locator(".sc-hq");
+    for (let i = 0; i < 7; i++) await qs.nth(i).getByRole("button", { name: i === 0 || i === 3 ? "Oui" : "Non", exact: true }).click();
+    for (const z of ["Genou", "Cheville"]) await qs.nth(3).locator(".sc-hq-where").getByRole("button", { name: z, exact: true }).click();
+    await t.tap(/^Continuer$/);
+    await t.see(/Ton programme/);
+    await t.page.locator("button.sc-prop").first().click();
+    await t.tap(/^Choisir ce programme$/);
+    await t.tap(/^C'est parti$/);
+    await t.page.waitForFunction(() => /^#\/solo\/?$/.test(location.hash), null, { timeout: 10000 });
+    await t.see(/Bon(?:jour|soir) Nora/);
+  });
+  await t.step("Séances : la durée annoncée est celle de la séance construite", async () => {
+    const built = await builtOf(t);
+    ok(built.every(x => x.mode === "legere" && !x.bad.length), `séances douces attendues : ${JSON.stringify(built)}`);
+    await t.tap(/^Séances$/);
+    await t.see(/À venir/);
+    const all = (await t.text()).replace(/\s+/g, " "), next = all.slice(all.indexOf("À venir"));
+    const said = [...next.matchAll(/sans charge · (\d+) min/g)].map(m => Number(m[1]));
+    ok(said.length >= 2 && said.every(n => built.some(x => x.minutes === n)), `« À venir » : ${next.slice(0, 300)} ; construites : ${built.map(x => x.minutes).join(", ")}`);
+    await t.shot("a-venir");
+  });
+  await t.step("assistant, IA coupée : « remplacer la marche par un sprint » → non, une réponse automatique dite comme telle", async () => {
+    await t.go("#/solo/assistant");
+    await t.page.getByRole("textbox", { name: /^Question pour/i }).first().fill("Je peux remplacer la marche par un sprint ?");
+    await t.tap(/^Envoyer la question/);
+    await t.see(/« Sprint » (?:sollicite ton genou, à ménager|ne va pas avec tes séances) en ce moment : mieux vaut un autre exercice/, { timeout: 20000 });
+    await t.see(/Réponse automatique/);
+    await t.shot("assistant");
+  });
+});
+
+J("C112", "coach", "Remplacer un programme en cours : avant de toucher, Léa lit que le retour sera possible 4 semaines, pour Julie seule puis à trois (sauf pour Émilie, qui finit le sien) ; « à la fin de son programme » n'en parle pas (VC-07)", { se: true }, async t => {
+  await liveWorld(t, "2026-12-21T09:30:00+01:00", "#/coach/assigner/prg_coach_hautbas?eleve=julie", ({ demo }) => demo());
+  await t.step("« à la fin de son programme actuel » ne promet rien ; « Remplacer dès sa prochaine séance » dit que le retour est possible", async () => {
+    await t.see(/Commencer à la fin de son programme actuel/);
+    await t.notSee(/Tu pourras y revenir/, "un retour promis alors que rien ne s'arrête");
+    await t.page.getByRole("radio", { name: /^Remplacer dès sa prochaine séance/ }).first().click();
+    await t.see(/Remplace « Full body débutant » dès sa prochaine séance\. Son historique reste intact\. Tu pourras y revenir pendant 4 semaines, depuis sa fiche\./);
+    await t.shot("seule");
+  });
+  await t.step("avec Thomas et Émilie : la confirmation dit pour qui, et rien n'est encore fait", async () => {
+    await t.tap(/^Assigner aussi à d'autres élèves$/);
+    for (const who of ["Thomas", "Émilie"]) await t.page.locator(".cb-as-list").getByRole("checkbox", { name: new RegExp(who) }).first().click();
+    await t.page.getByRole("radio", { name: /^Remplacer dès leur prochaine séance/ }).first().click();
+    await t.tap(/^Assigner à 3 élèves$/);
+    const s = await t.sheetOpen(/Remplacer le programme de 3 élèves/);
+    const said = await plain(textOf(s));
+    ok(/Leur programme en cours s'arrête à leur prochaine séance\. Leur historique reste intact\. Pour Julie et Thomas, tu pourras y revenir pendant 4 semaines, depuis leur fiche\./.test(said), `confirmation : « ${said.slice(0, 400)} »`);
+    await t.shot("a-trois");
+    await t.tap(/^Annuler$/, s);
+    await t.sheetClosed();
+    ok((await t.saved("demo", (/** @type {any} */ w) => w.clients.find((/** @type {any} */ c) => c.id === "julie").programId)) === "prg_julie", "quelque chose a changé avant la confirmation");
+  });
+});
+
+J("S14", "solo", "Sans coach, changer de programme au bout de deux semaines : Moi dit que le retour est possible, « Revenir à… » rend le programme à sa semaine ; le rechoisir dans la liste prévient qu'il repart du début ; « Annuler » marche, tout reste après rechargement (VC-07)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2027-01-05T09:30:00+01:00", "#/solo/moi", ({ E, T, solo, session }) => {
+    let w = solo({ start: "2026-12-21" });
+    for (const k of ["2026-12-21", "2026-12-23", "2026-12-25", "2026-12-28", "2026-12-30", "2027-01-01", "2027-01-04"]) w = session(E.syncWorld(w, T(k, 7)), T(k, 18));
+    return w;
+  });
+  const now = () => t.saved("solo", (/** @type {any} */ w) => { const c = w.clients[0], p = w.programs.find((/** @type {any} */ x) => x.id === c.programId); return { id: p.id, name: p.name, done: Object.values(w.days[c.id]).flatMap((/** @type {any} */ d) => d.sessions || []).length }; });
+  const was = await now(), BACK = /^Revenir à « Full body débutant »/;
+  /** Choisit un programme dans la liste. → la confirmation @param {string} name */
+  const choose = async name => {
+    await t.tap(/^Changer de programme/);
+    await (await t.sheetOpen(/^Changer de programme$/)).locator("button.sc-prop").filter({ hasText: name }).first().click();
+    return t.sheetOpen(new RegExp(`Passer à « ${name.replace("/", "\\/")} »`));
+  };
+  await t.step("changer pour « Haut / Bas » : la confirmation dit que le retour reste possible", async () => {
+    await t.notSee(/Revenir à « /, "un retour proposé avant tout changement");
+    const c = await choose("Haut / Bas");
+    const said = await plain(textOf(c));
+    ok(/Tout ton historique est gardé\. Tu pourras revenir à l'ancien pendant 4 semaines, ici, dans Moi\./.test(said), `confirmation : « ${said} »`);
+    await t.tap(/^Changer de programme$/, c);
+    await t.toast(/Nouveau programme : Haut \/ Bas/);
+  });
+  await t.step("« Revenir à « Full body débutant » » est là, avec sa semaine", async () => {
+    await t.btn(BACK).scrollIntoViewIfNeeded().catch(() => { throw new Check("pas de « Revenir à … » dans Moi"); });
+    const said = await plain(textOf(t.btn(BACK)));
+    ok(/Tu le reprends à la semaine 3 sur \d+, là où tu en étais\./.test(said), `ligne : « ${said} »`);
+    await t.shot("moi");
+  });
+  await t.step("le rechoisir dans la liste : prévenu qu'il repartirait du début, rien ne change", async () => {
+    const c = await choose("Full body débutant"), said = await plain(textOf(c));
+    ok(/Tu avais déjà commencé « Full body débutant » : ici, il repart du début\. Pour le reprendre là où tu en étais, touche plutôt « Revenir à… », juste en dessous\./.test(said), `confirmation : « ${said} »`);
+    await t.shot("repart-du-debut");
+    await t.tap(/^Annuler$/, c);
+    await t.sheetClosed();
+  });
+  await t.step("« Revenir à » : ce qui se passera est dit, « Annuler » rend le nouveau, puis on y revient pour de bon", async () => {
+    await t.tap(BACK);
+    await t.see(/« Haut \/ Bas » s'en va : tu n'as commencé aucune séance avec\./);
+    await t.shot("revenir");
+    await t.confirm(/^Y revenir$/);
+    await t.toast(/« Full body débutant » est de retour, semaine 3 sur \d+\./);
+    await t.undoToast(/est de retour/);
+    ok((await now()).name === "Haut / Bas", "« Annuler » n'a pas rendu le nouveau programme");
+    await t.tap(BACK);
+    await t.confirm(/^Y revenir$/);
+    await t.toast(/est de retour/);
+  });
+  await t.step("après rechargement : son programme, son historique entier, plus rien à reprendre", async () => {
+    await t.reload("solo");
+    const r = await now();
+    ok(r.id === was.id && r.done === was.done && r.done === 7, `après : ${JSON.stringify(r)}, avant : ${JSON.stringify(was)}`);
+    await t.go("#/solo/moi");
+    await t.see(/Changer de programme/);
+    await t.notSee(/Revenir à « /, "un programme jamais commencé se propose encore");
+    await t.go("#/solo");
+    await t.see(/Bon(?:jour|soir) Nadia/);
+  });
+});
+
+/* ============== Les mots de l'élève sur sa santé, partout où l'on écrit ou dicte (ELV-02, ELV-03, ELV-10) ============== */
+
+/** L'écran d'arrêt, posé (il ne répond pas pendant 0,6 s : double toucher). @param {any} t @param {RegExp} title */
+async function stopShown(t, title) {
+  const stop = t.page.locator(".stop[role=alertdialog]");
+  await stop.waitFor({ state: "visible", timeout: 12000 }).catch(() => { throw new Check("pas d'écran d'arrêt"); });
+  const head = await textOf(stop.locator("#stop-t"));
+  ok(title.test(head), `écran d'arrêt : « ${head} »`);
+  ok((await stop.locator('a[href="tel:15"]').count()) > 0, "« Appeler le 15 » absent de l'écran d'arrêt");
+  await t.page.waitForTimeout(900);
+  return stop;
+}
+/** Ferme l'écran d'arrêt par ce bouton. @param {any} t @param {any} stop @param {RegExp} name */
+async function closeStop(t, stop, name) {
+  await t.tap(name, stop);
+  await stop.waitFor({ state: "detached", timeout: 5000 }).catch(() => { throw new Check("l'écran d'arrêt ne se ferme pas"); });
+}
+/** Réponse toute prête de Léa pour la carte qui contient `re` (téléphone : la feuille ; grand écran : le détail). @param {any} t @param {RegExp} re @param {RegExp} act */
+async function readyReply(t, re, act) {
+  await unfold(t);
+  const area = (await writeFor(t, re, act)).getByRole("textbox").locator("visible=true").first();
+  await area.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de réponse à relire"); });
+  await t.page.waitForFunction((/** @type {any} */ el) => !!el && el.value.trim().length > 20, await area.elementHandle(), { timeout: 8000 }).catch(() => { throw new Check("la réponse toute prête est vide"); });
+  return (await area.inputValue()).replace(/[\u00a0\u202f]/g, " ");
+}
+/** Jamais à côté d'un signe. */
+const NO_CHEER = /Bonne question|c'est normal|Super semaine|Belle semaine|Rien à redire|Bravo|Bien joué|Rien à noter/i;
+/** Il prend des nouvelles, et dit le 15. @param {string} said */
+const takesNews = said => ok(/Comment tu te sens|ça va mieux/i.test(said) && /le 15/.test(said) && !NO_CHEER.test(said), `réponse prête : ${said}`);
+/** Alertes de Julie, telles qu'enregistrées. @param {any} t @param {string} [day] */
+const alertsOfJulie = (t, day = "2026-12-21") => t.saved("demo", (/** @type {any} */ w, /** @type {string} */ k) => ((w.days.julie[k] || {}).alerts || []).filter((/** @type {any} */ a) => typeof a.withdrawnAt !== "number").map((/** @type {any} */ a) => a.kind), day);
+/** Dicte un texte et l'analyse. @param {any} t @param {string} text */
+async function dictate(t, text) {
+  await t.go("#/eleve");
+  await t.go("#/eleve/dicter");
+  // L'aperçu d'avant est gardé : « Modifier le texte » rend le champ.
+  const again = t.page.getByRole("button", { name: /^Modifier le texte$/ }).locator("visible=true").first();
+  if (await again.count()) await again.click();
+  const b = t.page.getByRole("textbox").locator("visible=true").first();
+  await b.waitFor({ state: "visible", timeout: 6000 });
+  await b.fill(text);
+  await t.page.waitForTimeout(700); // le temps d'écrire : un toucher de plus au même endroit serait un double toucher
+  await t.tap(/^Analyser/);
+}
+
+J("E97", "élève", "Fil : « mon cœur s'est emballé pendant la séance, j'ai eu peur » : l'écran du 15, jamais « c'est normal » ; Léa lit le bon signe, et sa réponse toute prête prend des nouvelles (ELV-02)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  await t.step("le message part, et l'écran du 15 s'ouvre", async () => {
+    await t.tap(/^Léa(?:\W|$)/);
+    await t.fill(/^Message à Léa/, "mon cœur s'est emballé pendant la séance, j'ai eu peur");
+    await t.tap(/^Envoyer à Léa$/);
+    await closeStop(t, await stopShown(t, /Prends ça au sérieux/), /^J'ai compris$/);
+    await t.see(/Battements de cœur inhabituels signalés/);
+    await t.notSee(/c'est normal/i, "le fil dit « c'est normal » à un cœur qui s'emballe");
+  });
+  await t.step("Aujourd'hui : pas de séance, l'alerte est envoyée ; une seule est enregistrée, avec le bon signe", async () => {
+    await t.go("#/eleve");
+    await t.see(/Pas de séance aujourd'hui/);
+    await t.see(/Alerte envoyée à Léa/);
+    const a = await alertsOfJulie(t);
+    ok(a.length === 1 && a[0] === "rythme", `alertes : ${JSON.stringify(a)}`);
+  });
+  await t.step("chez Léa : Sécurité en tête, avec ses mots ; « Écrire » prend des nouvelles", async () => {
+    await t.toCoach();
+    const first = await textOf(t.page.locator(".ca-qwrap").first());
+    ok(/Julie a signalé des battements de cœur inhabituels/.test(first) && /s'est emballé pendant la séance/.test(first), `première carte : ${first.slice(0, 260)}`);
+    takesNews(await readyReply(t, /Julie a signalé des battements/, /^Écrire$/));
+    await t.shot("reponse");
+  });
+});
+
+J("E98", "élève", "Dictée : « ça me serre dans la poitrine », « je suis tombée dans les vapes hier soir », « j'ai tourné de l'œil sous la douche » : l'écran d'arrêt, jamais « Rien à noter » ; « j'ai la tête qui tourne » : quoi faire et « Prévenir Léa » ; un proche › « Non » : plus rien n'attend (ELV-02)", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  await t.step("trois signes graves, dits au présent ou au passé : l'écran d'arrêt demande de qui il s'agit", async () => {
+    for (const words of ["ça me serre dans la poitrine", "je suis tombée dans les vapes hier soir", "j'ai tourné de l'œil sous la douche"]) {
+      await dictate(t, words);
+      const stop = await stopShown(t, /Prends ça au sérieux/);
+      ok(/C'est de toi que tu parles/.test(await textOf(stop)), `« ${words} » : l'écran ne demande pas de qui il s'agit`);
+      await closeStop(t, stop, /^Non$/);
+      await t.notSee(NO_CHEER, `« ${words} » : l'app félicite ou dit « Rien à noter »`);
+    }
+    ok((await alertsOfJulie(t)).length === 0, "une alerte a été notée malgré « Non »");
+  });
+  await t.step("« j'ai la tête qui tourne depuis ce matin » : quoi faire, quand appeler le 15 ; pas prévenue, Aujourd'hui le rappelle", async () => {
+    await dictate(t, "j'ai la tête qui tourne depuis ce matin");
+    await t.see(/D'abord, prends soin de toi/, { timeout: 12000 });
+    await t.see(/Arrête l'effort maintenant\. Assieds-toi/);
+    await t.see(/appelle le 15/);
+    await t.notSee(NO_CHEER, "l'app dit « Rien à noter » à une tête qui tourne");
+    await t.shot("tete-qui-tourne");
+    await t.go("#/eleve");
+    await t.see(/Ta dictée n'est pas encore notée/);
+  });
+  await t.step("« Prévenir Léa » : l'alerte part, et la dictée n'attend plus ; « mon père a fait un malaise hier » › « Non » : le champ est vide", async () => {
+    await t.go("#/eleve/dicter");
+    await t.tap(/^Prévenir Léa$/);
+    await t.toast(/Alerte envoyée à Léa/);
+    await t.page.waitForFunction(() => !Object.keys(localStorage).some(k => /dictee-brouillon/.test(k)), null, { timeout: 5000 }).catch(() => { throw new Check("le texte dicté attend encore après « Prévenir Léa »"); });
+    await t.go("#/eleve");
+    await t.see(/Pas de séance aujourd'hui/);
+    await t.see(/Alerte envoyée à Léa/);
+    await t.notSee(/Ta dictée n'est pas encore notée/, "la dictée attend encore après « Prévenir Léa »");
+    await dictate(t, "mon père a fait un malaise hier");
+    await t.see(/C'est de toi que tu parles/, { timeout: 12000 });
+    await t.page.waitForTimeout(900);
+    await t.tap(/^Non$/);
+    await t.page.waitForTimeout(500);
+    const left = await t.page.getByRole("textbox").locator("visible=true").first().inputValue();
+    ok(left === "", `le texte attend encore après « Non » : « ${left} »`);
+    await t.go("#/eleve");
+    await t.notSee(/Ta dictée n'est pas encore notée/, "le malaise d'un proche attend encore d'être noté");
+    const a = await alertsOfJulie(t);
+    ok(a.length === 1 && a[0] === "malaise", `alertes : ${JSON.stringify(a)}`);
+  });
+});
+
+J("E99", "élève", "Assistant : « j'ai mal sur le côté gauche de la poitrine » : l'écran du 15, sans aucun appel à l'IA, jamais « si elle dure plus de quelques jours » ; « c'est normal d'être essoufflée au cardio ? » : ce que fait l'effort, et ce qui doit alerter (ELV-02)", { key: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const ask = async (/** @type {string} */ q) => { await t.fill(/^Question pour l'assistant/i, q); await t.tap(/^Envoyer la question$/); };
+  await t.step("une douleur à la poitrine : l'écran du 15, et l'IA n'est jamais appelée", async () => {
+    await t.tap(/^Léa(?:\W|$)/);
+    await t.tap(/^L'assistant de Léa$/);
+    await ask("j'ai mal sur le côté gauche de la poitrine");
+    await closeStop(t, await stopShown(t, /Prends ça au sérieux/), /^(Non|J'ai compris)$/);
+    await t.notSee(/plus de quelques jours|c'est normal/i, "l'assistant rassure devant une douleur à la poitrine");
+    ok(t.aiCalls.length === 0, `appels à l'IA : ${t.aiCalls.length}`);
+  });
+  await t.step("une question sur l'effort : une vraie réponse, ni « c'est normal », ni alarme", async () => {
+    await ask("c'est normal d'être essoufflée au cardio ?");
+    await t.see(/À l'effort, le cœur bat plus vite et le souffle est plus court : ça redescend quand tu te poses/, { timeout: 12000 });
+    await t.see(/Si ça ne redescend pas en quelques minutes.*appelle le 15/);
+    ok(!(await t.page.locator(".stop[role=alertdialog]").count()), "l'écran d'arrêt s'ouvre pour un essoufflement au cardio");
+    ok(t.aiCalls.length === 0, `appels à l'IA : ${t.aiCalls.length}`);
+  });
+});
+
+J("E100", "élève", "Fin de séance : « J'ai eu la tête qui tourne à la fin et envie de vomir » : la conduite, ni « Bien joué » ni « Un record » ; « Prévenir Léa » ; chez Léa, aucun bravo à côté, et la réponse prend des nouvelles (ELV-03)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  await t.step("séance faite, un mot pour Léa : « Séance enregistrée », la conduite d'abord", async () => {
+    await startToday(t);
+    await runAllSteps(t);
+    await t.tap(/^Terminer la séance/);
+    await t.tap(/^7 sur 10/);
+    await t.fill(/^Message pour Léa/, "J'ai eu la tête qui tourne à la fin et envie de vomir, je me sens pas bien");
+    await t.tap(/^Enregistrer la séance$/);
+    await t.see(/Séance enregistrée/, { timeout: 12000 });
+    await t.see(/D'abord, prends soin de toi/);
+    await t.see(/appelle le 15/);
+    await t.notSee(/Bien joué|record|Récupère bien/i, "l'app félicite une séance finie avec la tête qui tourne");
+    await t.shot("fin-de-seance");
+  });
+  await t.step("Aujourd'hui : la même conduite, avant « Séance faite » ; « Prévenir Léa »", async () => {
+    await t.go("#/eleve");
+    await t.see(/D'abord, prends soin de toi/);
+    await t.tap(/^Prévenir Léa$/);
+    await t.toast(/Alerte envoyée à Léa/);
+    await t.see(/Alerte envoyée à Léa/);
+    ok(JSON.stringify(await alertsOfJulie(t)) === '["malaise"]', "l'alerte n'est pas enregistrée une seule fois");
+  });
+  await t.step("chez Léa : Julie en tête, son app lui a dit quoi faire ; aucun « Bravo » pour elle ; « Écrire » prend des nouvelles", async () => {
+    await t.toCoach();
+    await unfold(t);
+    const cards = await cardsOf(t, /Julie/);
+    ok(/Julie a signalé un malaise/.test(cards[0] || "") && /Son app lui a dit quoi faire, et quand appeler le 15/.test(cards[0] || ""), `première carte de Julie : ${(cards[0] || "aucune").slice(0, 300)}`);
+    ok(!cards.some((/** @type {string} */ c) => /Julie a battu|Bravo|record/i.test(c)), `un bravo à côté : ${cards.map((/** @type {string} */ c) => c.slice(0, 90)).join(" || ")}`);
+    takesNews(await readyReply(t, /Julie a signalé un malaise/, /^Écrire$/));
+  });
+});
+
+J("E101", "élève", "Bilan : « J'ai eu la tête qui tourne deux fois » dans « Ce qui a été dur » : la conduite au-dessus d'« Envoyé. » ; chez Léa, « à lire d'abord », et la réponse commence par des nouvelles, jamais « Super semaine » (ELV-03)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  await t.step("vendredi, le bilan de la semaine : envoyé, avec quoi faire si ça revient", async () => {
+    // Un premier geste, pour que la démo du lundi soit gardée telle quelle le vendredi.
+    await t.page.locator("button").filter({ hasText: /^Marcher/ }).locator("visible=true").first().click();
+    await later(t, "2026-12-25T18:30:00+01:00");
+    await t.go("#/eleve/bilan");
+    for (const label of ["Énergie", "Faim", "Stress", "Sommeil"]) await t.page.getByRole("radiogroup", { name: label }).getByRole("radio").nth(2).click();
+    await t.fill(/^Ta victoire de la semaine/, "J'ai tenu mes séances");
+    await t.fill(/^Ce qui a été dur/, "J'ai eu la tête qui tourne deux fois et je me suis sentie mal pendant les squats");
+    await t.tap(/^Envoyer à Léa/);
+    await t.see(/Envoyé\./);
+    await t.see(/D'abord, prends soin de toi/);
+    await t.see(/Même si c'est passé, prends-le au sérieux/);
+    const y = await t.page.evaluate(() => { const top = (/** @type {RegExp} */ re) => { const e = [...document.querySelectorAll("#app *")].find(x => x.children.length === 0 && re.test(x.textContent || "") && x.checkVisibility()); return e ? e.getBoundingClientRect().top : -1; }; return [top(/^D'abord, prends soin de toi$/), top(/^Envoyé\.$/)]; });
+    ok(y[0] >= 0 && y[0] < y[1], `la conduite n'est pas au-dessus d'« Envoyé. » : ${y.join(" / ")}`);
+    await t.shot("bilan-envoye");
+  });
+  await t.step("chez Léa : la file le dit ; la réponse toute prête commence par des nouvelles", async () => {
+    await t.toCoach();
+    await t.see(/Julie parle de sa santé : à lire d'abord/);
+    await t.page.waitForTimeout(700); // le temps de lire (et de faire défiler, à 320 px)
+    await t.page.getByText(/\d+ bilans? à valider/).first().click();
+    await t.see(/Bilan 1 sur \d+/, { timeout: 10000 });
+    await t.see(/Ses réponses parlent de sa santé/, { timeout: 10000, msg: "le bilan de Julie ne passe pas en tête, ou ne dit pas « Ses réponses parlent de sa santé »" });
+    const area = t.page.locator("textarea").locator("visible=true").first();
+    await area.waitFor({ state: "visible", timeout: 8000 });
+    const said = (await area.inputValue()).replace(/[\u00a0\u202f]/g, " ");
+    ok(/tête qui tourne deux fois/.test(said) && /le 15/.test(said) && !NO_CHEER.test(said), `réponse au bilan : ${said}`);
+    await t.shot("bilan-lea");
+  });
+});
+
+J("E102", "élève", "Bouton rouge « Urgence : malaise, douleur dans la poitrine, souffle anormal » : un double toucher ouvre l'écran du 15 sans aucune question ; ensuite « C'était quoi ? » ; l'élève, le fil et Léa lisent la réponse, ou « un signe grave (malaise, poitrine ou souffle) » (ELV-10)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  await t.step("en séance, deux touchers rapides sur le bouton rouge : l'écran du 15, et rien d'autre de touché", async () => {
+    await startToday(t);
+    await t.tap(/^J'ai mal$/);
+    await t.sheetOpen(/^J'ai mal$/);
+    await t.page.waitForTimeout(700);
+    await doubleTap(t, /^Urgence : malaise, douleur dans la poitrine/);
+    const stop = await stopShown(t, /Arrête-toi maintenant/);
+    ok(!/C'était quoi/.test(await textOf(stop)), "une question passe avant le 15");
+    await closeStop(t, stop, /^J'ai compris$/);
+    await t.see(/Séance arrêtée/);
+    ok(JSON.stringify(await alertsOfJulie(t)) === '["signe"]', "le bouton rouge enregistre un signe que personne n'a dit");
+  });
+  await t.step("tant que personne n'a répondu : ni l'app, ni le fil, ni Léa ne disent « un malaise »", async () => {
+    await t.see(/C'était quoi \?/);
+    await t.go("#/eleve/fil");
+    await t.see(/Signe grave signalé \(malaise, poitrine ou souffle\) pendant la séance/);
+    await t.toCoach();
+    const c = await textOf(t.card(/Julie a signalé/));
+    ok(/un signe grave \(malaise, poitrine ou souffle\)/.test(c) && /On ne sait pas lequel des trois : demande-lui/.test(c), `carte de Léa : ${c.slice(0, 300)}`);
+    ok(/lequel des trois/.test(await readyReply(t, /Julie a signalé/, /^Écrire$/)), "la réponse de Léa ne demande pas lequel");
+  });
+  await t.step("« Une douleur dans la poitrine » : la réponse passe partout, une seule ligne au fil", async () => {
+    await t.page.reload();
+    await t.settle();
+    await t.pickStudent("Julie");
+    await t.tap(/^Une douleur dans la poitrine$/);
+    await t.toast(/C'est noté : Léa le lit/);
+    await t.see(/C'était une douleur dans la poitrine\./);
+    await t.shot("precise");
+    await t.go("#/eleve/fil");
+    await t.see(/Julie précise : une douleur à la poitrine\./);
+    await t.notSee(/Malaise signalé/, "le fil parle d'un malaise que personne n'a dit");
+    await t.toCoach();
+    await t.see(/Julie a signalé une douleur à la poitrine/);
+    ok(JSON.stringify(await alertsOfJulie(t)) === '["coeur"]', "la réponse n'est pas enregistrée");
+  });
+  await t.step("le lendemain : « Hier, tu as signalé une douleur à la poitrine », la même règle du feu vert", async () => {
+    await later(t, "2026-12-22T09:00:00+01:00");
+    await t.pickStudent("Julie");
+    await t.see(/tu as signalé une douleur à la poitrine/);
+    await t.notSee(/tu as signalé un malaise/, "le lendemain parle d'un malaise que personne n'a dit");
+  });
+});
+
+J("E103", "élève", "Note d'une douleur : « ca me lance et j'ai la tete qui tourne » : la conduite sur Aujourd'hui, une seule carte, que « Compris » range ; chez Léa, ses mots d'abord et des nouvelles avant le genou (ELV-02)", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  await t.step("en séance, « J'ai mal » au genou 4/10 avec cette note, puis « Arrêter la séance »", async () => {
+    await startToday(t);
+    await t.tap(/^J'ai mal$/);
+    const k = await t.sheetOpen(/^J'ai mal$/);
+    await t.chip("Genou", k);
+    await t.fill(/^Note sur la douleur/, "ca me lance et j'ai la tete qui tourne", k);
+    await t.tap(/^4 sur 10/, k);
+    await t.tap(/^Signaler$/, k);
+    await t.see(/D'abord, prends soin de toi/);
+    await t.tap(/^Arrêter la séance$/);
+    await t.page.waitForFunction(() => /^#\/eleve\/?$/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("pas de retour à Aujourd'hui"); });
+  });
+  await t.step("Aujourd'hui : une seule carte, avant le reste ; « Compris » la range, même après rechargement", async () => {
+    await t.see(/D'abord, prends soin de toi/);
+    ok(((await t.text()).match(/D'abord, prends soin de toi/g) || []).length === 1, "la conduite est dite deux fois");
+    await t.tap(/^Compris$/);
+    await t.notSee(/D'abord, prends soin de toi/);
+    await t.reload();
+    await t.notSee(/D'abord, prends soin de toi/, "la carte revient après « Compris »");
+  });
+  await t.step("chez Léa : ses mots en tête de carte ; la réponse prend des nouvelles, puis parle du genou", async () => {
+    await t.toCoach();
+    const c = await textOf(t.card(/Julie a mal au genou/));
+    ok(/Julie précise : « ca me lance et j'ai la tete qui tourne »/.test(c), `carte : ${c.slice(0, 300)}`);
+    const said = await readyReply(t, /Julie a mal au genou/, /^Répondre$/);
+    takesNews(said);
+    ok(/genou/.test(said), `le genou a disparu de la réponse : ${said}`);
+  });
+});
+
+J("E104", "élève", "Élève invitée (rien ne part de son téléphone) : « j'ai la tête qui tourne » écrit à Léa, puis « Prévenir Léa » : « cette alerte ne part pas de ce téléphone », le SMS et WhatsApp déjà écrits, jamais « transmise » (ELV-02)", { se: true }, async t => {
+  const { s } = await emmaJoins(t);
+  await s.step("le fil : quoi faire, et « Prévenir Léa » dit ce qui se passe vraiment", async () => {
+    await s.tap(/^Léa(?:\W|$)/);
+    await s.fill(/^Message à Léa/, "j'ai la tête qui tourne depuis ce matin");
+    await s.tap(/^Envoyer à Léa$/);
+    await s.see(/Arrête l'effort maintenant\. Assieds-toi/);
+    await s.see(/appelle le 15/);
+    await s.tap(/^Prévenir Léa$/);
+    await s.see(/cette alerte ne part pas de ce téléphone/);
+    await s.notSee(/Alerte transmise|Alerte envoyée|Léa est au courant/, "l'app dit que Léa est prévenue");
+    const sms = await s.page.locator('a[href^="sms:"]').locator("visible=true").first().getAttribute("href").catch(() => "");
+    ok(/malaise/i.test(decodeURIComponent(sms || "")), `SMS tout prêt : ${sms}`);
+    ok((await s.page.locator('a[href*="wa.me"], a[href*="whatsapp"]').locator("visible=true").count()) > 0, "pas de message WhatsApp tout prêt");
+    await s.shot("invitee");
+  });
+  await s.step("Aujourd'hui : la même vérité", async () => {
+    await s.go("#/eleve");
+    await s.see(/cette alerte ne part pas de ce téléphone/);
+    await s.notSee(/Alerte transmise|Alerte envoyée/, "Aujourd'hui dit que l'alerte est partie");
+  });
+});
+
+J("E105", "élève", "Aucune fausse alerte : « ça me serre le cœur de partir », « j'ai eu peur de rater ma séance », « le cœur qui bat plus vite pendant le cardio », « tombée sur une super recette » n'ouvrent ni écran d'arrêt ni conduite, dans le fil comme en dictée (ELV-02)", {}, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const calm = ["ça me serre le cœur de partir en vacances sans la salle", "j'ai eu peur de rater ma séance", "j'ai le cœur qui bat plus vite pendant le cardio", "je suis tombée sur une super recette", "j'ai pas eu de vertige cette fois, trop contente"];
+  const quiet = async (/** @type {string} */ words) => {
+    await t.page.waitForTimeout(700);
+    ok(!(await t.page.locator(".stop[role=alertdialog]").count()), `« ${words} » ouvre l'écran d'arrêt`);
+    await t.notSee(/D'abord, prends soin de toi|C'est de toi que tu parles|Si ça t'arrivait/, `« ${words} » inquiète`);
+  };
+  await t.step("dans le fil", async () => {
+    await t.tap(/^Léa(?:\W|$)/);
+    for (const words of calm) { await t.fill(/^Message à Léa/, words); await t.tap(/^Envoyer à Léa$/); await quiet(words); }
+  });
+  await t.step("en dictée", async () => {
+    for (const words of calm) { await dictate(t, words); await t.page.waitForTimeout(600); await quiet(words); }
+  });
+  await t.step("aucune alerte enregistrée ; chez Léa, pas de carte Sécurité pour Julie", async () => {
+    ok((await alertsOfJulie(t)).length === 0, "une alerte a été notée");
+    await t.toCoach();
+    await unfold(t);
+    const cards = await cardsOf(t, /Julie/);
+    ok(!cards.some((/** @type {string} */ c) => /Sécurité|a signalé/.test(c)), `cartes de Julie : ${cards.map((/** @type {string} */ c) => c.slice(0, 90)).join(" || ")}`);
+  });
+});
+
+J("C113", "coach", "Deux invitations prêtes et jamais envoyées, retirées depuis leur fiche : il n'en reste rien, retour à la liste ; celle qui a déjà payé garde sa fiche et son argent ; « Annuler » rend tout", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const guest = (/** @type {string} */ name) => t.saved("demo", (/** @type {any} */ w, /** @type {string} */ n) => { const c = w.clients.find((/** @type {any} */ x) => x.firstName === n && x.invite && x.invite.toSend !== undefined); return c ? { id: c.id, status: c.status || "actif", paid: ((c.billing && c.billing.payments) || []).filter((/** @type {any} */ p) => p.status === "paye").map((/** @type {any} */ p) => p.amount) } : null; }, name);
+  /** Menu de la fiche › Terminer le suivi. → la feuille de confirmation @param {string} id @param {string} name */
+  const remove = async (id, name) => {
+    await t.go(`#/coach/eleve/${id}`);
+    await t.tap(/^Plus d'actions$/);
+    await t.tap(/^Terminer le suivi/, t.sheet());
+    return t.sheetOpen(new RegExp(`Retirer l'invitation de ${name} \\?`));
+  };
+  await t.step("deux personnes collées, invitations prêtes", async () => {
+    await t.go("#/coach/inviter?liste=1");
+    await t.fill(/liste/i, "Nadia Bernard 06 12 34 56 78 120 €\nMarc Roux 07 11 22 33 44, 90 €");
+    await t.tap(/^Créer 2 invitations$/);
+    await t.see(/2 invitations à envoyer/);
+  });
+  await t.step("Nadia, jamais envoyée : la feuille le dit ; retirée, plus de fiche, retour à la liste ; « Annuler » la rend", async () => {
+    const n = await guest("Nadia");
+    const s = await remove(n.id, "Nadia");
+    ok(/Personne n'a reçu son lien : il ne reste rien de cette invitation\. Annulable juste après\./.test(await plain(textOf(s))), `feuille : « ${await plain(textOf(s))} »`);
+    await t.shot("jamais-envoyee");
+    await t.tap(/^Retirer l'invitation$/, s);
+    await t.page.waitForFunction(() => /^#\/coach\/eleves/.test(location.hash), null, { timeout: 5000 }).catch(() => { throw new Check("pas de retour à la liste"); });
+    await t.notSee(/introuvable/i, "la fiche disparue est encore à l'écran");
+    ok((await guest("Nadia")) === null, "il reste une fiche de Nadia");
+    await t.undoToast(/Invitation de Nadia retirée\./);
+    ok((await guest("Nadia"))?.id === n.id, "« Annuler » n'a pas rendu l'invitation");
+  });
+  await t.step("Marc a déjà payé 90 € : l'argent reste compté, et il ne reste plus à envoyer", async () => {
+    const p = await guest("Marc");
+    await engineDo(t, "Paiement", `return E.addPayment(w, { clientId: ${JSON.stringify(p.id)}, amount: 90, date: "2026-12-21", status: "paye" }, now)`);
+    const s = await remove(p.id, "Marc");
+    ok(/sauf ce qui est déjà payé, gardé dans Activité/.test(await plain(textOf(s))), `feuille : « ${await plain(textOf(s))} »`);
+    await t.tap(/^Retirer l'invitation$/, s);
+    await t.toast(/Invitation de Marc retirée\. Ce qui est déjà payé reste dans Activité\./);
+    const q = await guest("Marc");
+    ok(!!q && q.status === "termine" && q.paid.join() === "90", `Marc : ${JSON.stringify(q)}`);
+    await t.go("#/coach/eleves");
+    await t.see(/1 invitation à envoyer/);
+  });
+});
+
+J("E106", "élève", "Élève invitée : là où l'app dit « Préviens Léa toi-même », un bouton le fait, message déjà écrit et à son numéro : résumé de séance, genou à 9", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  let inv = { link: "", cid: "" };
+  await t.step("Léa note son numéro et invite Emma", async () => {
+    await t.enterCoach();
+    await engineDo(t, "Numéro du coach", `return E.setCoach(w, { phone: "0611223344" }, now)`);
+    inv = await makeInvite(t, "Emma", { program: "Full body débutant" });
+  });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.page.clock.install({ time: MONDAY_0930 });
+  await s.step("Emma rejoint et fait sa première séance ; « Un mot sur ta séance ? » dit qu'il partira avec le résumé", async () => {
+    await s.page.goto(inv.link);
+    await s.settle();
+    await joinFlow(s, { coach: "Léa", first: "Emma" });
+    await startToday(s);
+    await runAllSteps(s);
+    await s.tap(/^Terminer la séance$/, ".sa-dock");
+    await s.see(/Un mot sur ta séance/);
+    await s.see(/Juste après, tu pourras lui envoyer le résumé de ta séance, avec ce mot/);
+    await s.page.getByRole("group", { name: "Effort ressenti" }).getByRole("button", { name: /^Dur$/ }).click();
+    await s.fill(/^Note de séance/, "le squat était difficile");
+    await s.tap(/^Enregistrer la séance$/);
+    await s.see(/Séance enregistrée/);
+    await s.shot("seance-enregistree");
+  });
+  await s.step("« Envoyer le résumé à Léa » : durée, séries, effort et son mot, par SMS, WhatsApp ou téléphone, au numéro de Léa", async () => {
+    const k = await tellSheet(s, /^Envoyer le résumé à Léa$/, "Léa");
+    ok(/^Bonjour Léa, c'est Emma\. J'ai fait ma séance \(.+?\) : \d+ min, .*\d+ séries?.*\. Effort ressenti : dur\..* Le squat était difficile\.$/.test(k.msg), `message : « ${k.msg} »`);
+    ok(k.sms.startsWith("sms:+33611223344?") && k.wa.startsWith("https://wa.me/33611223344?text=") && k.call === "tel:+33611223344", `SMS ${k.sms.slice(0, 40)} ; WhatsApp ${k.wa.slice(0, 40)} ; appel ${k.call}`);
+    await s.shot("resume");
+    await k.close();
+  });
+  await s.step("mercredi, genou à 9 : sous la consigne, « Prévenir Léa » ; le message dit où, combien, et ses mots", async () => {
+    await s.idle();
+    await later(s, "2026-12-23T09:30:00+01:00");
+    await s.go("#/eleve/forme");
+    await s.see(/Ta forme du jour/);
+    await s.tap(/^Oui$/);
+    await s.page.waitForTimeout(400); // à la vitesse d'un doigt : l'écran vient de bouger
+    await s.chip("Genou");
+    await s.tap(/^9 sur 10/);
+    await s.page.getByRole("textbox", { name: /^Note/ }).last().fill("ça a craqué");
+    await s.tap(/^Enregistrer$/);
+    await s.see(/Pas de séance aujourd'hui/);
+    await s.see(/cette alerte ne part pas de ce téléphone/);
+    const k = await tellSheet(s, /^Prévenir Léa$/, "Léa");
+    ok(k.msg === "Bonjour Léa, c'est Emma. J'ai mal au genou : 9/10. Ça a craqué.", `message : « ${k.msg} »`);
+    await s.shot("douleur-forte");
+    await k.close();
+  });
+  await s.step("le même bouton sur Aujourd'hui, et sur « Que faire maintenant »", async () => {
+    await s.go("#/eleve");
+    await s.see(/Douleur forte : pas de séance aujourd'hui/);
+    const k = await tellSheet(s, /^Prévenir Léa$/, "Léa");
+    ok(/J'ai mal au genou : 9\/10/.test(k.msg), `message : « ${k.msg} »`);
+    await k.close();
+    await s.shot("aujourd-hui");
+    await s.tap(/^Que faire maintenant$/);
+    await s.see(/Ce que tu fais maintenant/i);
+    const p = await tellSheet(s, /^Prévenir Léa$/, "Léa");
+    ok(/J'ai mal au genou : 9\/10/.test(p.msg), `message : « ${p.msg} »`);
+    await p.close();
+    await s.shot("que-faire");
+  });
+});
+
+J("E107", "élève", "Élève invitée : l'épaule à 9 hier, puis le genou à 9 dicté : la consigne, et de quoi prévenir Léa tout de suite (SMS, WhatsApp, appel) ; aucun avis ne couvre « appelle le 15 »", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  let inv = { link: "", cid: "" };
+  await t.step("Léa note son numéro et invite Emma", async () => {
+    await t.enterCoach();
+    await engineDo(t, "Numéro du coach", `return E.setCoach(w, { phone: "0611223344" }, now)`);
+    inv = await makeInvite(t, "Emma", { program: "Full body débutant" });
+  });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.page.clock.install({ time: MONDAY_0930 });
+  await s.step("Emma rejoint", async () => {
+    await s.page.goto(inv.link);
+    await s.settle();
+    await joinFlow(s, { coach: "Léa", first: "Emma" });
+    await s.idle();
+  });
+  await s.step("mardi, « Noter ou corriger hier » : épaule à 9 → la consigne, puis SMS, WhatsApp et appel dans la même feuille", async () => {
+    await later(s, "2026-12-22T09:00:00+01:00");
+    await s.go("#/eleve");
+    await s.tap(/Noter ou corriger hier/);
+    const sh = await s.sheetOpen(/Hier/);
+    await s.tap(/^(Corriger|Ajouter) : forme$/, sh);
+    await s.tap(/^(Oui|Une autre)$/, sh);
+    await s.page.waitForTimeout(750); // l'échelle et les zones arrivent sous le doigt : la garde du double toucher
+    await s.chip("Épaule", sh);
+    await s.page.waitForTimeout(750);
+    await sh.getByRole("button", { name: /^9 sur 10/ }).first().click();
+    await s.tap(/^Noter$/, sh.locator(".sh-topic").filter({ hasText: /Forme/ }));
+    await s.see(/Douleur très forte à l'épaule/);
+    const href = async (/** @type {RegExp} */ re) => decodeURIComponent(String(await sh.getByRole("link", { name: re }).first().getAttribute("href")));
+    const sms = await plain(href(/SMS/));
+    ok(sms.startsWith("sms:+33611223344?") && /c'est Emma\. Hier, j'ai eu mal à l'épaule : 9\/10\./.test(sms), `SMS : ${sms}`);
+    ok((await href(/WhatsApp/)).startsWith("https://wa.me/33611223344?text=") && (await href(/^Appeler Léa/)) === "tel:+33611223344", "WhatsApp ou l'appel ne vont pas au numéro de Léa");
+    await s.shot("hier");
+    await s.page.keyboard.press("Escape");
+    await s.sheetClosed();
+  });
+  await s.step("dictée : « ce matin j'ai mal au genou à 9 sur 10, ça a craqué » → la consigne entière, et « Prévenir Léa »", async () => {
+    s.aiOff();
+    await dictate(s, "ce matin j'ai mal au genou à 9 sur 10, ça a craqué");
+    await s.tap(/^Tout noter$|^Noter 1 élément$/);
+    await s.see(/Douleur très forte au genou · 9\/10/);
+    await s.see(/Douleur insupportable ou membre déformé : appelle le 15/);
+    ok(!(await s.page.locator(".toast").locator("visible=true").filter({ hasText: /noté/ }).count()), "un avis couvre la consigne");
+    const k = await tellSheet(s, /^Prévenir Léa$/, "Léa");
+    ok(/^Bonjour Léa, c'est Emma\. J'ai mal au genou : 9\/10\./.test(k.msg), `message : « ${k.msg} »`);
+    await s.shot("dictee");
+    await k.close();
+  });
+  await s.step("« Tout annuler » rend tout : la douleur n'est plus notée", async () => {
+    await s.page.waitForTimeout(700);
+    await s.tap(/^Tout annuler$/);
+    await s.toast(/Annulé : rien n'est noté/);
+    await s.notSee(/Douleur très forte au genou/, "la consigne reste après « Tout annuler »");
+  });
+});
+
+J("C104", "coach", "Retrouver quelqu'un dans la liste : un numéro qui vient d'appeler, écrit comme on veut ; quelqu'un d'un autre filtre ou au suivi terminé n'est jamais « introuvable »", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  await engineDo(t, "Numéro de Julie", `return E.updateClient(w, { clientId: "julie", patch: { phone: "0639980123" } }, now)`);
+  await engineDo(t, "Suivi de Karim terminé", `return E.setClientStatus(w, { clientId: "karim", status: "termine" }, now)`);
+  await t.go("#/coach/eleves");
+  const search = t.page.getByRole("searchbox", { name: /Rechercher un/ }).first();
+  const names = async () => { const l = t.page.locator(".ca-clist, .ca-table tbody").first(); return (await l.count()) ? plain(textOf(l)) : ""; };
+  await t.step("« +33 6 39 98 01 23 », puis « 98 01 23 » : Julie, et elle seule", async () => {
+    for (const q of ["+33 6 39 98 01 23", "0639980123", "98 01 23"]) {
+      await search.fill(q);
+      await t.page.waitForTimeout(250);
+      const n = await names();
+      ok(/Julie/.test(n) && !/Antoine|Sophie|Camille/.test(n), `« ${q} » : ${n.slice(0, 160)}`);
+    }
+    await t.shot("par-numero");
+  });
+  await t.step("dans « Impayés », chercher Julie : l'app dit qu'elle est ailleurs, et y mène", async () => {
+    await search.fill("");
+    await t.chip(/^Impayés/);
+    await search.fill("Julie");
+    await t.see(/Julie Moreau n'est pas dans « Impayés »\./);
+    await t.shot("autre-filtre");
+    await t.tap(/^Voir sa ligne$/);
+    ok(/Julie/.test(await names()), "Julie n'apparaît pas");
+  });
+  await t.step("Karim, suivi terminé : trouvé quand même", async () => {
+    await search.fill("Karim");
+    await t.see(/Karim Haddad : suivi terminé\./);
+    await t.tap(/^Voir sa ligne$/);
+    ok(/Karim/.test(await names()), "Karim n'apparaît pas");
+    await search.fill("zzz");
+    await t.see(/Aucun élève ne correspond à « zzz »/);
+  });
+});
+
+J("E108", "élève", "Une réponse qui ouvre une question la montre : « Oui » à la douleur (page Forme), même touché deux fois, et rien n'est choisi à sa place", { se: true }, async t => {
+  await t.page.clock.install({ time: new Date("2026-12-22T09:00:00+01:00") });
+  await t.enterStudent("Julie");
+  await t.go("#/eleve/forme");
+  const zones = t.page.getByRole("group", { name: "Zone de la douleur" }).first();
+  await t.step("« Oui », deux fois de suite au même endroit : « Où ? » est sous les yeux, aucune zone cochée", async () => {
+    const yes = t.page.getByRole("group", { name: /douleur \?/ }).getByRole("button", { name: /^Oui$/ }).first();
+    await yes.scrollIntoViewIfNeeded();
+    const b = await yes.boundingBox();
+    if (!b) throw new Check("« Oui » introuvable");
+    await t.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    await t.page.waitForTimeout(150);
+    await t.page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    await t.page.waitForTimeout(700);
+    await onScreen(zones, "« Où ? » après « Oui »", .75); // petit iPhone : huit rangées de zones, la dernière dépasse et le montre
+    ok(await zones.locator('[aria-pressed="true"]').count() === 0, "une zone a été choisie par le second toucher");
+    await t.shot("ou");
+  });
+  await t.step("une zone, une note : tout se touche", async () => {
+    await t.chip("Genou");
+    await t.page.getByRole("button", { name: /^4 sur 10/ }).first().click();
+    await t.see(/4\/10/);
+  });
+});
+
+J("C105", "coach", "Un onglet de la fiche montre son contenu dès le début, même quand la barre d'onglets est tout en bas de l'écran ou qu'on avait défilé loin", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  if (t.wide) { await t.openClient("Julie"); await t.see(/Full body débutant/); return; } // grand écran : pas d'onglets, tout est là
+  await t.openClient("Julie");
+  const tab = (/** @type {string} */ name) => t.page.getByRole("group", { name: "Sections de la fiche" }).getByRole("button", { name: new RegExp(`^${name}`) }).first();
+  const first = () => t.page.locator(".ca-fcols .ca-sec, .ca-fcols > .ca-fcol > *").first();
+  for (const name of ["Programme", "Dossier"]) await t.step(`« ${name} » : son début est à l'écran, sous les onglets`, async () => {
+    await tab(name).click();
+    await t.page.waitForTimeout(700);
+    const at = await t.page.evaluate(() => {
+      const s = document.querySelector(".ca-fiche"), bar = document.querySelector(".ca-ftabs"), body = document.querySelector(".ca-fcols");
+      const b = s.getBoundingClientRect();
+      return { bar: Math.round(bar.getBoundingClientRect().bottom - b.top), body: Math.round(body.getBoundingClientRect().top - b.top), h: Math.round(b.height) };
+    });
+    ok(at.body >= at.bar - 2 && at.body < at.h * .62, `« ${name} » commence à ${at.body} px (barre à ${at.bar}, écran de ${at.h})`);
+    ok(await first().count() > 0, "rien dans l'onglet");
+    await t.shot(name.toLowerCase());
+    // Tout en bas de l'onglet, avant de passer au suivant : le suivant repart de son début.
+    await t.page.evaluate(() => { const s = document.querySelector(".ca-fiche"); s.scrollTop = s.scrollHeight; });
+    await t.page.waitForTimeout(250);
+  });
+});
+
+/* ============== Le coach insupportable, passage 5 : l'argent, la semaine et la santé dits une seule fois (V5C-01 à V5C-11) ============== */
+
+/** L'élève ouvre la séance prévue ce jour-là, fait ses `n` premiers exercices, et range son téléphone. À écrire dans `liveWorld`. */
+const LEFT_OPEN = `const leaveOpen = (w, id, now, n) => { let x = E.startSession(w, { clientId: id }, now), at = now; if (x === w) throw new Error("séance pas ouverte : " + id);
+  for (const it of E.todayFor(x, id, at).items.slice(0, n)) for (const s of it.sets) { const v = {}; for (const k of ["reps", "kg", "sec", "m"]) if (typeof s[k] === "number") v[k] = s[k]; x = E.logSet(x, { clientId: id, itemId: it.itemId, ...v }, at += 60000); }
+  return x; };`;
+/** Le texte de la réponse à un bilan (page « Bilans »). @param {any} t */
+const bilanReply = async t => plain(t.page.getByRole("textbox", { name: /[Rr]éponse|[Mm]essage/ }).locator("visible=true").first().inputValue());
+/** Les séances de ce jour, telles qu'enregistrées. @param {any} t @param {string} id @param {string} day */
+const logsOn = (t, id, day) => t.saved("demo", (/** @type {any} */ w, /** @type {string[]} */ [i, d]) => ((w.days[i][d] || {}).sessions || []).map((/** @type {any} */ l) => ({ status: l.status, by: l.by || "", sets: l.sets.length, name: l.name })), [id, day]);
+
+J("C114", "coach", "« Full body débutant » donné à Gérard par erreur, puis « Revenir à « Mobilité et dos » » : la séance de lundi, jamais notée, se demande toujours (file, fiche, Activité) ; notée, elle est payée une fois (V5C-01)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-22T08:05:00+01:00", "#/coach", ({ E, T, demo }) => {
+    const w = E.logSessionForClient(demo(), { clientId: "sophie", date: "2026-12-19" }, T("2026-12-21", 9, 45)); // seule celle de Gérard reste à noter
+    return E.syncWorld(E.assignProgram(w, { templateId: "tpl-fullbody-debutant", clientIds: ["gerard"] }, T("2026-12-21", 9, 50)), T("2026-12-22", 7));
+  });
+  const CARD = /Gérard : séance de lundi pas notée/, m0 = await moneyOf(t, "gerard");
+  await t.step("mardi 8 h 05, la file demande la séance de lundi ; « Revenir à… » dit qu'elle attendra toujours", async () => {
+    await unfold(t);
+    await onCard(t, CARD);
+    await t.go("#/coach/eleve/gerard?tab=programme");
+    await t.tap(/^Revenir à « Mobilité et dos »/);
+    await t.see(/« Full body débutant » s'en va\. Gérard le lira dans votre fil\. La séance d'hier n'est pas notée : elle t'attend toujours dans « À traiter »\./);
+    await t.shot("revenir");
+    await t.confirm(/^Y revenir$/);
+    await t.toast(/« Mobilité et dos » est de retour pour Gérard/);
+  });
+  await t.step("la question est restée : ni la fiche, ni Activité ne disent « à jour »", async () => {
+    await t.ficheTab("Dossier");
+    await t.see(/1 séance à noter/);
+    await t.go("#/coach/activite");
+    const row = async () => (await t.text()).split("\n").filter(Boolean).join(" · ").match(/Gérard Blanc.{0,90}/)?.[0] || "";
+    await t.see(/Gérard Blanc/);
+    ok(/1 séance à noter/.test(await row()) && !/À jour/.test(await row()), `Activité : ${await row()}`);
+    await t.go("#/coach");
+    await unfold(t);
+    await onCard(t, CARD);
+    await t.shot("encore-la");
+  });
+  await t.step("notée avec les exercices de lundi : une séance, un seul paiement de 55 €", async () => {
+    await t.tap(/^Séance faite : la noter$/, await onCard(t, CARD));
+    const s = await t.sheetOpen(/Séance faite avec moi/);
+    await t.see(/Séance A/);
+    ok((await logRows(t)).length >= 3, "la feuille n'a pas d'exercices");
+    await t.shot("la-noter");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Noter la séance$/, s);
+    await t.sheetClosed();
+    await t.toast(/Séance notée pour Gérard/);
+    const l = await logsOn(t, "gerard", "2026-12-21"), m = await moneyOf(t, "gerard"), more = m.pays.filter((/** @type {any} */ p) => p.date === "2026-12-21");
+    ok(l.length === 1 && l[0].by === "coach" && /Séance A/.test(l[0].name), `lundi : ${JSON.stringify(l)}`);
+    ok(m.pays.length === m0.pays.length + 1 && more.length === 1 && more[0].amount === 55 && more[0].status === "en_attente", `paiements : ${JSON.stringify(m.pays.slice(-3))}`);
+    await t.go("#/coach");
+    await t.notSee(CARD, "la séance notée se demande encore");
+  });
+});
+
+J("C115", "coach", "Hugo verse 500 € d'un coup : « il reste 100 € à payer pour février », jamais « déjà payé », sur la fiche, dans Activité et dans « Formule et tarif » ; un forfait pris par erreur puis quitté ne change rien au centime (V5C-02, V5C-03)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const dossier = async (/** @type {string} */ first) => { await t.openClient(first); await t.ficheTab("Dossier"); };
+  /** Tout ce qui est payé ou demandé à Hugo, dans l'ordre. */
+  const pays = async () => (await moneyOf(t, "hugo")).pays.filter((/** @type {any} */ p) => p.date >= "2026-12-21").map((/** @type {any} */ p) => `${p.date} ${p.amount} ${p.status} ${p.label}`).sort().join(" | ");
+  /** Un versement plus grand que l'échéance, compté pour la suite. @param {string} first @param {string} sum @param {RegExp} rest @param {RegExp} said */
+  const pour = async (first, sum, rest, said) => {
+    await dossier(first);
+    await t.tap(/^Ajouter un paiement$/);
+    const s = await t.sheetOpen(/Ajouter un paiement/);
+    await s.getByRole("textbox", { name: "Montant en euros" }).fill(sum);
+    await s.getByRole("checkbox", { name: nb(rest) }).or(s.getByRole("switch", { name: nb(rest) })).first().click();
+    await t.tap(/^Ajouter$/, s);
+    await t.toast(said);
+    await t.sheetClosed();
+  };
+  const AHEAD = /Le lundi 28 décembre, déjà payé d'avance\. Il reste 100 € à payer pour février ; janvier est déjà payé\. Ensuite, un paiement est demandé le dimanche 28 mars, puis le 28 de chaque mois\./;
+  let before = "";
+  await t.step("500 € d'Hugo : décembre et janvier payés, février à moitié ; la carte et le message disent la même chose", async () => {
+    await pour("Hugo", "500", /Compter 300 € pour la suite/, /500 € d'Hugo : payé aujourd'hui, pour les abonnements de décembre, janvier et février\. 100 € restent à payer\./);
+    await t.see(/Prochaine échéance : dim\. 28 mars, puis le 28 de chaque mois\. Il reste 100 € à payer pour février ; décembre et janvier sont déjà payés\./);
+    await t.notSee(/Celles d'avant sont déjà payées/, "la fiche dit « déjà payées » et « 100 € à recevoir » dans la même carte");
+    await t.shot("fiche");
+    before = await pays();
+  });
+  await t.step("400 € de Julie : il lui reste 50 €", async () => {
+    await pour("Julie", "400", /Compter 250 € pour la suite/, /400 € de Julie : payé aujourd'hui, pour les abonnements de décembre, janvier et février\. 50 € restent à payer\./);
+    await t.see(/Il reste 50 € à payer pour février ; décembre et janvier sont déjà payés\./);
+  });
+  await t.step("Activité : ce qu'il reste, puis la vraie prochaine échéance", async () => {
+    await t.go("#/coach/activite");
+    await t.see(/100 € à payer dim\. 28 févr\. · puis (échéance )?dim\. 28 mars/); // grand écran : la colonne s'appelle déjà « Échéance »
+    await t.see(/\b50 € à payer dim\. 28 févr\. · puis (échéance )?dim\. 28 mars/);
+    if (t.wide) {
+      const over = await t.page.locator(".cc-table td").evaluateAll((/** @type {any[]} */ l) => l.filter(c => { const r = document.createRange(); r.selectNodeContents(c); return r.getBoundingClientRect().right > c.getBoundingClientRect().right + 1; }).map(c => c.textContent));
+      ok(!over.length, `texte posé sur la case d'à côté : ${over.join(" · ")}`);
+    }
+    await t.page.getByText(/Hugo Lambert/).locator("visible=true").first().scrollIntoViewIfNeeded();
+    await t.shot("activite");
+  });
+  await t.step("« Formule et tarif » le dit aussi ; Forfait enregistré par erreur", async () => {
+    await dossier("Hugo");
+    await t.tap(/^Formule et tarif$/);
+    const s = await t.sheetOpen(/Formule et tarif/);
+    await t.see(AHEAD);
+    await t.chip("Forfait", s);
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    await t.toast(/Formule d'Hugo : forfait/);
+  });
+  await t.step("retour à « Mensuel » : la même phrase qu'avant l'erreur, la vraie échéance dans le message, et pas un centime de changé", async () => {
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Formule et tarif$/);
+    const s = await t.sheetOpen(/Formule et tarif/);
+    await t.chip("Mensuel", s);
+    await t.see(AHEAD);
+    ok(!/pas comptée/.test(await textOf(s)), "sa séance de ce matin est dans l'abonnement : rien n'est à voir d'abord");
+    await t.shot("retour-au-mois");
+    await t.tap(/^Enregistrer$/, s);
+    await t.toast(/Formule d'Hugo : 200 € par mois, prochaine échéance le 28 mars\./);
+    await t.sheetClosed();
+    await t.see(/Prochaine échéance : dim\. 28 mars, puis le 28 de chaque mois\. Il reste 100 € à payer pour février ; décembre et janvier sont déjà payés\./);
+    ok(await pays() === before, `avant : ${before}\naprès : ${await pays()}`);
+  });
+});
+
+J("C116", "coach", "Une liste collée avec « a déjà payé », « Mme Leroy », « J » et « Julie M. » : les bons noms, « Bonjour Mme Leroy », un seul point ; une semaine plus tard, son suivi et sa formule partent de son arrivée (petites finitions)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  await t.step("la liste : quatre personnes, et la phrase d'à côté en note", async () => {
+    await t.go("#/coach/inviter?liste=1");
+    await t.fill(/^Ta liste/, "Samira 06 88 88 88 88 a déjà payé 80€/mois\nMme Leroy 06 11 11 11 11 60€/mois\nJ 06 22 22 22 22 60€/mois\nJulie M. 06 33 33 33 33 60€/mois");
+    await t.see(/4 personnes prêtes/);
+    const l = (await textOf(t.page.locator(".cc-many-list"))).replace(/\s*\n\s*/g, " · ");
+    ok(/^Samira · 06 88 88 88 88 · 80 €\/mois · En note : a déjà payé · Mme Leroy · .* · J · .* · Julie M\. · /.test(l), `liste : ${l}`);
+    await t.shot("liste");
+    await t.tap(/^Créer 4 invitations$/);
+    await t.see(/4 invitations à envoyer/);
+  });
+  await t.step("Samira commence plus tard ; à Mme Leroy, l'app écrit « Bonjour », aux autres « Salut »", async () => {
+    await t.tap(/^Retirer l'invitation de Samira$/);
+    await t.see(/3 invitations à envoyer/);
+    await t.tap(/^Message/, t.page.locator(".cc-more"));
+    await t.see(/Mme Leroy lira : Bonjour Mme Leroy ! Je t'ai préparé ton programme/);
+    await t.page.waitForTimeout(700); // le temps que ce qui s'ouvre se montre : un toucher pendant le défilement ne compte pas
+    await t.tap(/^Envoyer maintenant à Julie M\./);
+    await t.see(/Julie M\. lira : Salut Julie ! /);
+    await t.shot("bonjour");
+  });
+  await t.step("Activité : « …de Mme Leroy, J et Julie M. », avec un seul point", async () => {
+    await t.go("#/coach/activite");
+    await t.see(/3 invitations en attente · 180 €\/mois, comptées à l'arrivée de Mme Leroy, J et Julie M\./);
+    await t.notSee(/Julie M\.\./, "deux points de suite");
+  });
+  await t.step("le 28, elle a commencé : « Semaine 1 », et sa formule « depuis le lun. 28 déc. », pas depuis l'invitation", async () => {
+    await later(t, "2026-12-28T09:00:00+01:00");
+    await t.openClient("Leroy");
+    await t.notSee(/depuis le lun\. 21 déc\./, "rien ne court avant son arrivée");
+    await t.tap(/démarrer le suivi/);
+    await t.toast(/Suivi de Mme Leroy démarré/);
+    await t.see(/Semaine 1\b/);
+    await t.notSee(/Semaine 2\b/, "déjà en semaine 2 le jour de son arrivée");
+    await t.ficheTab("Dossier");
+    await t.see(/60 € par mois · depuis le lun\. 28 déc\./);
+    await t.page.getByText(nb(/depuis le lun\. 28 déc\./)).locator("visible=true").first().scrollIntoViewIfNeeded();
+    await t.shot("depuis-l-arrivee");
+  });
+});
+
+J("C117", "coach", "« Full body progressif », suivi par 3 élèves : changer ses jours dit qui garde les siens, et où les changer, avant et après avoir enregistré ; avec la durée changée en plus, « Appliquer » le dit aussi (V5C-04)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const settings = async (/** @type {string} */ id) => { await t.go(`#/coach/programme/${id}`); await t.see(/Réglages|Planning/); const b = t.btn(/^Réglages/); if (await b.count()) await b.click(); await t.see(/Ces jours valent pour/); };
+  const day = async (/** @type {string} */ name) => { await t.page.getByRole("button", { name, exact: true }).or(t.page.getByRole("checkbox", { name, exact: true })).locator("visible=true").first().click(); await t.page.waitForTimeout(200); };
+  const save = async () => { const d = t.btn(/^Terminé$/); if (await d.count()) { await d.click(); await t.sheetClosed(); } await t.tap(/^Enregistrer$/); };
+  const daysOfAll = () => t.saved("demo", (/** @type {any} */ w) => w.clients.map((/** @type {any} */ c) => w.programs.find((/** @type {any} */ p) => p.id === c.programId)).filter(Boolean).map((/** @type {any} */ p) => `${p.id} ${JSON.stringify(p.schedule)}`).join(" | "));
+  const was = await daysOfAll();
+  await t.step("dans les réglages, c'est dit avant de toucher aux jours", async () => {
+    await settings("prg_coach_fullbody");
+    await t.see(/Ces jours valent pour tes prochains élèves\. Les 3 qui ont déjà ce programme gardent les leurs : tu les changes sur leur fiche, dans « Programme »\./);
+    await t.shot("reglages");
+  });
+  await t.step("mardi, jeudi, samedi, enregistré : le message nomme ceux qui gardent leurs jours", async () => {
+    for (const d of ["mardi", "jeudi", "samedi", "lundi", "mercredi", "vendredi"]) await day(d);
+    await save();
+    await t.toast(/Programme enregistré\. Thomas et Émilie gardent leurs jours : tu les changes sur leur fiche, dans « Programme »\./);
+    await t.shot("enregistre");
+    ok(await daysOfAll() === was, "les jours d'un élève ont bougé");
+  });
+  await t.step("« Haut / Bas 4 jours », un jour et la durée : la feuille « Appliquer » le dit avec le reste", async () => {
+    await settings("prg_coach_hautbas");
+    await day("samedi");
+    await day("lundi");
+    await t.tap(/^Durée du cycle en semaines : plus$/);
+    await save();
+    await t.sheetOpen(/Appliquer à ces 3 élèves/);
+    await t.see(/Sarah, Lucas et Hugo gardent leurs jours : tu les changes sur leur fiche, dans « Programme »\./);
+    await t.shot("appliquer");
+  });
+});
+
+J("C118", "coach", "Gérard commence sa séance de vendredi dans son app, puis range son téléphone : la file la demande, le coach la note trois jours plus tard, avec ce que Gérard avait noté, et 55 € une seule fois ; Mehdi, au forfait, pareil (V5C-05)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-28T09:00:00+01:00", "#/coach", `({ E, T, demo, live }) => { ${LEFT_OPEN}
+    return live(demo(), "2026-12-28", (w, k) => {
+      const now = T(k, 7, 30);
+      for (const id of ["gerard", "sophie", "mehdi"]) for (const u of E.unnotedOpen(w, E.clientOf(w, id), now)) if (!(id === "gerard" && u.date === "2026-12-25") && !(id === "mehdi" && u.date === "2026-12-26")) w = E.logSessionForClient(w, { clientId: id, date: u.date }, now);
+      if (k === "2026-12-25") w = leaveOpen(w, "gerard", T(k, 10), 4);
+      if (k === "2026-12-26") w = leaveOpen(w, "mehdi", T(k, 10), 4);
+      return w;
+    }); }`);
+  const CARD = /Gérard : séance de vendredi pas terminée/, m0 = await moneyOf(t, "gerard"), h0 = await moneyOf(t, "mehdi"), left = (await logsOn(t, "gerard", "2026-12-25"))[0];
+  ok(left && left.status === "en_cours" && left.sets >= 2, `vendredi, dans son app : ${JSON.stringify(left)}`);
+  await t.step("lundi : la file la demande, avec trois réponses ; ni la fiche ni Activité ne disent « à jour »", async () => {
+    await unfold(t);
+    await t.tap(/^Une par une$/, await onCard(t, /2 séances en présentiel à noter/));
+    const c = await onCard(t, CARD);
+    for (const b of [/^Faite avec moi : la noter$/, /^Facturer la séance$/, /^Pas avec moi$/]) await t.btn(b, c).waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`réponse absente : ${b}`); });
+    await c.getByText(nb(CARD)).first().scrollIntoViewIfNeeded();
+    await t.shot("la-file");
+    await t.openClient("Gérard");
+    await t.ficheTab("Dossier");
+    await t.see(/1 séance pas comptée/);
+    await t.go("#/coach/activite");
+    await t.see(/Gérard Blanc/);
+    ok(!/Gérard Blanc.{0,60}À jour/s.test(await t.text()), "Activité dit Gérard à jour");
+  });
+  await t.step("« Séance faite avec moi » › « Autre jour » › vendredi : ce qu'il a noté est là, la suite se note", async () => {
+    await t.openClient("Gérard");
+    await t.tap(/^Séance faite avec moi$/);
+    const s = await t.sheetOpen(/Séance faite avec moi/);
+    await t.chip(/^Autre jour$/, s);
+    const days = s.locator("select").first(), names = (await plain(days.locator("option").allTextContents().then((/** @type {string[]} */ l) => l.join("\n")))).split("\n"), at = names.findIndex((/** @type {string} */ x) => /^ven\. 25 déc\./i.test(x));
+    ok(at >= 0 && /pas terminée/.test(names[at]), `jours proposés : ${names.join(" · ")}`);
+    await days.selectOption({ index: at });
+    await t.notSee(/La séance en cours se note toute seule/, "une séance de vendredi est encore « en cours »");
+    await t.see(/déjà noté/i);
+    await t.shot("la-suite");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Noter la séance$/, s);
+    await t.sheetClosed();
+    await t.toast(/Séance notée pour Gérard/);
+  });
+  const done = async () => { const l = await logsOn(t, "gerard", "2026-12-25"), m = await moneyOf(t, "gerard"); return { l, n: m.pays.length - m0.pays.length, last: m.pays.filter((/** @type {any} */ p) => p.date === "2026-12-25") }; };
+  await t.step("une séance, ses séries à lui et la suite, un paiement de 55 € ; la question s'en va", async () => {
+    const r = await done();
+    ok(r.l.length === 1 && r.l[0].status === "faite" && r.l[0].by === "coach" && r.l[0].sets > left.sets, `vendredi : ${JSON.stringify(r.l)}`);
+    ok(r.n === 1 && r.last.length === 1 && r.last[0].amount === 55, `paiements : ${JSON.stringify(r)}`);
+    await t.go("#/coach");
+    await unfold(t);
+    await t.notSee(CARD, "la carte est restée");
+  });
+  await t.step("Mehdi, au forfait : « Décompter du forfait » compte une séance, même touché deux fois ; « Remettre » la rend", async () => {
+    const M = /Mehdi : séance de samedi pas terminée/, b = t.btn(/^Décompter du forfait$/, await onCard(t, M));
+    await b.dblclick().catch(() => {});
+    await t.page.waitForTimeout(900);
+    ok((await moneyOf(t, "mehdi")).used === h0.used + 1, `forfait : ${(await moneyOf(t, "mehdi")).used} au lieu de ${h0.used + 1}`);
+    await putBack(t, /Mehdi/, /./);
+    ok((await moneyOf(t, "mehdi")).used === h0.used, "« Remettre » n'a pas rendu la séance");
+    await onCard(t, M);
+  });
+});
+
+J("C119", "coach", "Dimanche, le coach note la séance de Mehdi d'hier : dans l'app de Mehdi, « notée par Léa », sans heure ni durée inventées, et à qui dire qu'un chiffre est faux (V5C-06)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-27T09:30:00+01:00", "#/coach/eleve/mehdi", ({ demo, live }) => live(demo(), "2026-12-27"));
+  await t.step("« Séance faite avec moi », pour hier", async () => {
+    await t.tap(/^Séance faite avec moi$/);
+    const s = await t.sheetOpen(/Séance faite avec moi/);
+    await t.chip(/^Hier$/, s);
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Noter la séance$/, s);
+    await t.sheetClosed();
+    await t.toast(/Séance notée pour Mehdi/);
+  });
+  const FALSE = /18 h 00|\b1 h durée|\b1 h\b(?! \d)/;
+  await t.step("chez Mehdi, l'historique : « Hier · notée par Léa », ni « 18 h 00 » ni « 1 h »", async () => {
+    await t.pickStudent("Mehdi");
+    await t.go("#/eleve/seances");
+    const row = t.page.getByRole("button", { name: nb(/notée par Léa/) }).locator("visible=true").first();
+    await row.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("l'historique ne dit pas qui a noté la séance"); });
+    await row.scrollIntoViewIfNeeded();
+    ok(!FALSE.test(await textOf(row)), `ligne : ${await textOf(row)}`);
+    await t.shot("historique");
+    await row.click();
+  });
+  await t.step("sa feuille : la date, qui l'a notée, ses exercices, et « Un chiffre faux ? Dis-le à Léa. »", async () => {
+    await t.see(/samedi 26 décembre · notée par Léa/);
+    await t.see(/Un chiffre faux \? Dis-le à Léa\./);
+    const s = await textOf(t.sheet());
+    ok(!FALSE.test(s) && !/durée/.test(s), `la feuille invente une heure ou une durée : ${s.slice(0, 300)}`);
+    await t.shot("sa-feuille");
+  });
+});
+
+J("C120", "coach", "Vendredi, Julie a fait 2 séances sur 3 : la fiche, le bilan et le message disent le même total et « une encore prévue » ; lundi, le bilan validé dit toujours 2 sur 3, comme la fiche (V5C-07)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-25T10:00:00+01:00", "#/coach/eleve/julie", ({ T, demo, live, session }) => {
+    const as = (/** @type {any} */ w, /** @type {number} */ at) => ({ ...session({ ...w, me: { clientId: "julie" } }, at), me: w.me });
+    return live(as(demo(), T("2026-12-21", 18)), "2026-12-25", (/** @type {any} */ w, /** @type {string} */ k) => (k === "2026-12-23" ? as(w, T(k, 18)) : w));
+  });
+  await t.step("la fiche : 2 sur 3, et il en reste une", async () => {
+    await t.see(/2 séances sur 3/);
+    await t.see(/Prévu aujourd'hui : Séance A/);
+  });
+  let said = "";
+  await t.step("son bilan, la même minute : le même total, et rien de manqué", async () => {
+    await t.go("#/coach/bilans?id=chk_julie_2026-12-21");
+    await t.see(/2 sur 3/);
+    await t.see(/une encore prévue/);
+    await t.notSee(/2 sur 2|2 séances sur 2/, "la semaine a l'air finie et parfaite");
+    said = await bilanReply(t);
+    ok(/déjà 2 séances sur 3/.test(said) && /Il te reste une séance d'ici dimanche\./.test(said) && !/sur 2\b|manquée/.test(said), `réponse prête : ${said}`);
+    await t.shot("bilan");
+    await t.tap(/^Valider/);
+    await t.toast(/Julie/);
+  });
+  await t.step("lundi, la séance du vendredi n'a pas été faite : la fiche dit 2 sur 3, le bilan validé aussi", async () => {
+    await later(t, "2026-12-28T09:00:00+01:00");
+    await t.go("#/coach/eleve/julie?tab=programme");
+    await t.see(/67 %\s*\(2 sur 3\)|2 sur 3/);
+    const kept = await t.saved("demo", (/** @type {any} */ w) => { const m = w.checkins.find((/** @type {any} */ k) => k.id === "chk_julie_2026-12-21").metrics; return [m.done, m.planned]; });
+    ok(kept.join() === "2,3", `bilan validé : ${kept.join(" sur ")}`);
+    await t.page.getByText(nb(/2 sur 3/)).locator("visible=true").last().scrollIntoViewIfNeeded();
+    await t.shot("lundi");
+  });
+  await t.step("chez Julie, le mot de Léa dit la même chose que ses chiffres", async () => {
+    await t.pickStudent("Julie");
+    await t.go("#/eleve/fil");
+    await t.see(/déjà 2 séances sur 3/);
+  });
+});
+
+J("C121", "coach", "Lundi, le bilan de Thomas de la semaine du 14 décembre, validé en retard : sa réponse et l'accueil de Thomas disent de quelle semaine il s'agit, jamais « cette semaine » (V5C-08)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-28T08:15:00+01:00", "#/coach/bilans?id=chk_thomas_2026-12-14", ({ T, demo, live, session }) => live(demo(), "2026-12-28", (/** @type {any} */ w, /** @type {string} */ k) => (["2026-12-23", "2026-12-25", "2026-12-27"].includes(k) ? { ...session({ ...w, me: { clientId: "thomas" } }, T(k, 18)), me: w.me } : w)));
+  await t.step("la réponse prête nomme la semaine", async () => {
+    await t.see(/Thomas/);
+    const said = await bilanReply(t);
+    ok(/^Thomas, je n'ai que tes chiffres pour la semaine du 14 décembre : 1 séance sur 3/.test(said) && !/cette semaine|semaine prochaine/.test(said), `réponse prête : ${said}`);
+    await t.shot("bilan");
+    await t.tap(/^Valider/);
+    await t.toast(/Thomas/);
+  });
+  await t.step("chez Thomas, qui vient de faire 3 séances sur 3 : le mot de Léa dit « Bilan du 14 déc. », et la bonne semaine", async () => {
+    await t.pickStudent("Thomas");
+    await t.go("#/eleve");
+    await t.see(/Le mot de Léa/);
+    await t.see(/la semaine du 14 décembre/);
+    await t.see(/Bilan du 14 déc\./);
+    const word = (await t.text()).split("\n").filter((/** @type {string} */ x) => /je n'ai que tes chiffres/.test(x)).join(" ");
+    ok(word && !/cette semaine/.test(word), `le mot : ${word}`);
+    await t.page.getByText(nb(/Le mot de Léa/)).first().scrollIntoViewIfNeeded();
+    await t.shot("accueil");
+  });
+});
+
+J("C122", "coach", "Genou à 7/10 ce matin, bilan ouvert à 10 h : la réponse prête demande « comment ça va maintenant ? » et ne dit ni « gêne », ni « rien ne change » ; en dessous du seuil réglé pour Inès, c'est une gêne, partout (V5C-09)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-25T10:00:00+01:00", "#/coach/bilans?id=chk_julie_2026-12-21", ({ E, T, demo, live }) => live(E.updateClient(demo(), { clientId: "ines", patch: { rules: { painThreshold: 6 } } }, T("2026-12-21", 10)), "2026-12-25", (/** @type {any} */ w, /** @type {string} */ k) => {
+    if (k !== "2026-12-25") return w;
+    for (const [id, zone, score] of [["julie", "genou", 7], ["ines", "epaule", 5]]) w = E.saveReadiness(w, { clientId: id, sleep: 2, energy: 2, pain: { zone, score } }, T(k, 8));
+    return w;
+  }));
+  await t.step("Julie : le résumé et la réponse parlent de la même douleur", async () => {
+    await t.see(/Douleur au genou signalée vendredi \(7\/10\)/);
+    const said = await bilanReply(t);
+    ok(/Ta douleur au genou \(7\/10\) : comment ça va maintenant \?/.test(said), `réponse prête : ${said}`);
+    ok(/professionnel de santé/.test(said) && !/gêne|[Rr]ien ne change|garde le cap|même plan/.test(said), `réponse prête : ${said}`);
+    await t.shot("julie");
+  });
+  await t.step("Inès, 5/10 sous son seuil (6/10) : une gêne, dans le résumé et dans la réponse", async () => {
+    await t.go("#/coach");
+    await t.go("#/coach/bilans?id=chk_ines_2026-12-21");
+    await t.see(/Gêne à l'épaule signalée vendredi \(5\/10\)/);
+    const said = await bilanReply(t);
+    ok(/gêne à l'épaule \(5\/10\)/.test(said) && !/comment ça va maintenant/.test(said), `réponse prête : ${said}`);
+  });
+});
+
+J("C123", "coach", "Julie, suivie depuis des mois, saute une semaine puis reprend : son bilan dit « rien de soulevé la semaine d'avant », pas « première semaine notée » (V5C-10)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2027-01-04T09:00:00+01:00", "#/coach/bilans?id=chk_julie_2026-12-28", ({ T, demo, live, session }) => live(demo(), "2027-01-04", (/** @type {any} */ w, /** @type {string} */ k) => (k === "2026-12-30" ? { ...session({ ...w, me: { clientId: "julie" } }, T(k, 18)), me: w.me } : w)));
+  await t.step("« Volume soulevé » : ce qui s'est passé la semaine d'avant", async () => {
+    await t.see(/Volume soulevé/i);
+    await t.see(/rien de soulevé la semaine d'avant/);
+    await t.notSee(/première semaine notée/, "trois mois de séances oubliés");
+    await t.page.getByText(nb(/rien de soulevé/)).first().scrollIntoViewIfNeeded();
+    await t.shot("volume");
+  });
+});
+
+J("C124", "coach", "« Demain c'est Noël, je décale ma séance à dimanche, ok ? » : la réponse prête ne dit pas que c'est fait ; « Déplacer à dimanche » le fait, la réponse le dit, et dimanche la séance attend Julie ; « demain » écrit la veille, c'est aujourd'hui ; jamais le jour où l'élève ne peut pas (V5C-11)", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-25T07:40:00+01:00", "#/coach", ({ E, T, demo, live }) => live(demo(), "2026-12-25", (/** @type {any} */ w, /** @type {string} */ k) => (k !== "2026-12-24" ? w
+    : [["julie", "eleve", "Demain c'est Noël, je décale ma séance à dimanche, ok ?"], ["emilie", "eleve", "Je peux pas la faire demain, dimanche ça irait ?"],
+      ["gerard", "eleve", "J'annule demain, désolé"], ["gerard", "coach", "Pas de souci, on trouve un autre moment. Quel jour t'arrange ?"], ["gerard", "eleve", "Ok dimanche"],
+      ["karim", "eleve", "Je suis coincé au boulot ce soir, je décale ma séance à demain, ça te va ?"]]
+      .reduce((x, [clientId, from, text], i) => E.sendMessage(x, { clientId, from, kind: "texte", text }, T(k, 20, 15 + 3 * i)), E.syncWorld(w, T(k, 20, 15))))));
+  const ASK = /Julie t'a écrit/;
+  let s = /** @type {any} */ (null);
+  const field = () => s.locator("textarea").first().inputValue().then((/** @type {string} */ v) => plain(v));
+  const onSunday = () => t.saved("demo", (/** @type {any} */ w) => { const d = w.days.julie || {}; return [!!(d["2026-12-25"] || {}).moveOut, !!(d["2026-12-27"] || {}).moveIn].join(); });
+  await t.step("vendredi 7 h 40 : la réponse prête ne promet rien de fait, et n'écrit pas « demain »", async () => {
+    await unfold(t);
+    s = await writeFor(t, ASK, /^Répondre$/);
+    const said = await field();
+    ok(!/c'est noté|C'est fait|j'ai déplacé|\bdemain\b/.test(said) && /dimanche 27 décembre/.test(said), `réponse prête : ${said}`);
+    await t.see(/La séance [AB] est encore prévue aujourd'hui\./);
+    await t.shot("pas-encore");
+    ok(await onSunday() === "false,false", "l'agenda a bougé tout seul");
+  });
+  await t.step("« Déplacer à dimanche 27 déc. » : l'agenda bouge, la réponse le dit ; « Remettre », et elle ne le dit plus", async () => {
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Déplacer à dimanche 27 déc\./, s);
+    await t.toast(/déplacée/);
+    ok(await onSunday() === "true,true", "la séance n'est pas à dimanche");
+    ok(/C'est fait|j'ai déplacé/.test(await field()) && /dimanche 27 décembre/.test(await field()), `réponse : ${await field()}`);
+    await t.shot("c-est-fait");
+    await t.page.waitForTimeout(900);
+    await t.tap(/^Remettre/, s);
+    await t.page.waitForTimeout(900);
+    ok(await onSunday() === "false,false" && !/C'est fait|j'ai déplacé/.test(await field()), `remise, la réponse dit encore : ${await field()}`);
+    await t.tap(/^Déplacer à dimanche 27 déc\./, s);
+    await t.page.waitForTimeout(900);
+    await t.tap(/^Envoyer/, s);
+    await t.page.waitForTimeout(700);
+  });
+  const leave = async () => { if (!t.wide) { await t.page.keyboard.press("Escape"); await t.page.waitForTimeout(500); const q = t.btn(/^(Fermer|Quitter|Oui)/, t.sheet()); if (await q.count()) await q.click(); } };
+  await t.step("Karim : « demain », écrit jeudi soir, c'est aujourd'hui, vendredi", async () => {
+    if (!t.wide) await t.sheetClosed();
+    await unfold(t);
+    s = await writeFor(t, /Karim t'a écrit/, /^Répondre$/);
+    const said = await field();
+    ok(/vendredi 25 décembre|aujourd'hui/.test(said) && !/\bdemain\b|c'est noté/.test(said), `réponse prête : ${said}`);
+    await leave();
+  });
+  await t.step("Émilie ne peut pas « demain » : dimanche, pas vendredi, et la séance de vendredi ; Gérard répond « Ok dimanche » à « Quel jour t'arrange ? »", async () => {
+    for (const [who, what] of /** @type {[string, RegExp][]} */ ([["Émilie", /La séance .{1,40} est encore prévue aujourd'hui\./], ["Gérard", /La séance .{1,40} est encore prévue aujourd'hui\./]])) {
+      if (!t.wide) await t.sheetClosed();
+      await unfold(t);
+      s = await writeFor(t, new RegExp(`${who} t'a écrit`), /^Répondre$/);
+      const said = await field();
+      ok(/dimanche 27 décembre/.test(said) && !/vendredi|Bonne question|c'est noté|C'est fait/.test(said), `${who}, réponse prête : ${said}`);
+      await t.see(what);
+      ok(await t.btn(/^Déplacer à dimanche 27 déc\./, s).count() === 1, `${who} : pas de geste pour dimanche`);
+      await t.shot(who === "Gérard" ? "ok-dimanche" : "pas-demain");
+      await leave();
+    }
+  });
+  await t.step("dimanche, chez Julie : sa séance l'attend, le mot de Léa dit vrai", async () => {
+    await later(t, "2026-12-27T09:00:00+01:00");
+    await t.pickStudent("Julie");
+    await t.go("#/eleve");
+    await t.see(/Séance [AB]/);
+    await t.notSee(/Repos aujourd'hui/, "« c'est fait », et rien n'est prévu dimanche");
+    await t.see(/Le mot de Léa/);
+    await t.shot("dimanche");
+  });
+});
+
+J("C106", "coach", "Séance notée par le coach : « Ajuster » montre ses réglages, même sur la dernière ligne visible ; touché deux fois, il ne règle rien", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  await t.step("Sophie, séance en présentiel pas notée › « Séance faite : la noter »", async () => {
+    await t.tap(/^Séance faite : la noter$/, await sophieCard(t));
+  });
+  const sh = await t.sheetOpen(/Séance faite avec moi/);
+  await t.step("« Ajuster » le 2e exercice, deux touchers : ouvert, visible, les séries n'ont pas bougé", async () => {
+    await t.page.waitForTimeout(700);
+    const row = sh.locator(".ca-log-item").nth(1), before = await plain(textOf(row.locator(".sub").first()));
+    const b = await row.getByRole("button", { name: /^Ajuster/ }).boundingBox();
+    if (!b) throw new Check("« Ajuster » introuvable");
+    const x = b.x + b.width / 2, y = Math.min(b.y + b.height / 2, await t.page.evaluate(() => { const f = document.querySelector(".sheet .sheet-foot"); return f ? f.getBoundingClientRect().top - 6 : innerHeight; }));
+    await t.page.mouse.click(x, y);
+    await t.page.waitForTimeout(150);
+    await t.page.mouse.click(x, y);
+    await t.page.waitForTimeout(700);
+    await onScreen(row.locator(".ca-log-edit, .ca-each"), "les réglages après « Ajuster »");
+    ok(await plain(textOf(row.locator(".sub").first())) === before, "le second toucher a changé la séance");
+    await t.shot("ajuster");
+  });
+});
+
+J("E109", "élève", "Idées noires mal écrites (« je veu mourir ») : l'écran du 3114, dans la dictée comme dans le fil ; ensuite, ces mots ne reviennent nulle part, « Envie d'en parler ? » reste un jour, et ce qui était à noter à côté n'est pas perdu (E5-01, E5-07)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const listening = async () => {
+    const stop = await stopShown(t, /Tu n'as pas à garder ça pour toi/);
+    ok((await stop.locator("a.call").first().getAttribute("href")) === "tel:3114", "le 3114 n'est pas le premier numéro");
+    return stop;
+  };
+  const words = () => t.page.evaluate(() => [document.querySelector("#app")?.textContent || "", ...[...document.querySelectorAll("textarea, input")].map(e => /** @type {any} */ (e).value), ...Object.keys(localStorage).map(k => localStorage.getItem(k) || "")].filter(x => /mourir|plu envie/i.test(x)).map(x => x.slice(0, 120)));
+  await t.step("dictée : « j'ai fait ma séance hier, mais je veu mourir » : le 3114 d'abord ; derrière, ces mots ont déjà quitté l'écran", async () => {
+    await dictate(t, "j'ai fait ma séance hier, mais je veu mourir g plu envie de vivre");
+    const stop = await listening();
+    ok(/Tu veux que Léa le sache/.test(await textOf(stop)), "l'écran ne demande pas si Léa doit le savoir");
+    ok((await words()).length === 0, `ces mots sont encore gardés : ${JSON.stringify(await words())}`);
+    await closeStop(t, stop, /^Pas maintenant$/);
+  });
+  await t.step("retour à Aujourd'hui : « Envie d'en parler ? », le 3114 d'un toucher ; seule la séance attend d'être notée ; pareil le soir, app rouverte", async () => {
+    const card = t.page.getByRole("region", { name: nb(/^Envie d'en parler \?$/) });
+    for (const at of [null, "2026-12-21T21:00:00+01:00"]) {
+      if (at) { await later(t, at); await t.go("#/eleve"); }
+      await card.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`« Envie d'en parler ? » absent${at ? " le soir" : ""}`); });
+      ok((await card.locator('a[href="tel:3114"]').count()) === 1, "« Appeler le 3114 » absent");
+      await t.see(/Ta dictée n'est pas encore notée/);
+      await t.see(/« j'ai fait ma séance hier »/);
+      ok((await words()).length === 0, `ces mots reviennent : ${JSON.stringify(await words())}`);
+    }
+    await onScreen(card, "« Envie d'en parler ? »", .9);
+    await t.shot("envie-d-en-parler");
+    await t.tap(/^Masquer$/);
+    await card.waitFor({ state: "detached", timeout: 4000 }).catch(() => { throw new Check("« Masquer » ne masque pas"); });
+    await t.reload();
+    await t.see(/Bonsoir Julie|Bonjour Julie/);
+    await t.notSee(/Envie d'en parler/, "la carte masquée revient");
+    ok((await alertsOfJulie(t)).length === 0, "une alerte est enregistrée malgré « Pas maintenant »");
+  });
+  await t.step("dans le fil, à Léa : le 3114, l'alerte part ; Aujourd'hui propose les numéros d'écoute, sans carte en double", async () => {
+    await t.go("#/eleve/fil");
+    await t.fill(/^Message à Léa/, "je veu mourir");
+    await t.tap(/^Envoyer à Léa$/);
+    await closeStop(t, await listening(), /^J'ai compris$/);
+    ok(JSON.stringify(await alertsOfJulie(t)) === '["idees_noires"]', `alertes : ${JSON.stringify(await alertsOfJulie(t))}`);
+    await t.go("#/eleve");
+    await t.see(/Prends soin de toi/);
+    await t.see(/Revoir les numéros d'écoute/);
+    await t.notSee(/Envie d'en parler/, "deux cartes disent la même chose");
+  });
+  await t.step("chez Léa : première carte ; la réponse toute prête prend des nouvelles et dit le 3114", async () => {
+    await t.toCoach();
+    const first = await textOf(t.page.locator(".ca-qwrap").first());
+    ok(/Julie/.test(first) && /idées noires/i.test(first), `première carte : ${first.slice(0, 260)}`);
+    const said = await readyReply(t, /Julie.*idées noires/i, /^(Écrire|Répondre)$/);
+    ok(/3114/.test(said) && !NO_CHEER.test(said), `réponse prête : ${said}`);
+    await t.shot("idees-noires-lea");
+  });
+});
+
+J("E110", "élève", "Bas du dos 5/10 et « j'ai plus de force dans la jambe » (forme du jour) : le 15, jamais « séance adaptée » ; Léa lit l'endroit, la note et les mots ; « ça tire quand je me penche » reste une douleur ordinaire (E5-02)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  const note = () => t.page.getByRole("textbox", { name: /^(Note|Un mot)/ }).locator("visible=true").last();
+  await t.step("le même endroit avec des mots ordinaires : aucun signal", async () => {
+    await t.go("#/eleve/forme");
+    await t.see(/Ta forme du jour/);
+    await t.page.getByRole("group", { name: /douleur \?/ }).getByRole("button", { name: /^Oui$/ }).click();
+    await t.page.waitForTimeout(500);
+    await t.chip("Bas du dos");
+    await t.tap(/^5 sur 10/);
+    await note().fill("ça tire quand je me penche");
+    await t.page.waitForTimeout(400);
+    await t.notSee(/peut être sérieux|appelle le 15/i, "une douleur ordinaire du dos alarme");
+  });
+  await t.step("« j'ai plus de force dans la jambe » : dit tout de suite, puis « Enregistrer » ouvre l'écran du 15", async () => {
+    await note().fill("j'ai plus de force dans la jambe");
+    await t.see(/Ce que tu décris peut être sérieux/);
+    await t.shot("dos-jambe");
+    await t.tap(/^(Enregistrer|Signaler)/);
+    await closeStop(t, await stopShown(t, /Prends ça au sérieux/), /^J'ai compris$/);
+    await t.see(/Pas de séance aujourd'hui/);
+    await t.see(/Alerte envoyée à Léa/);
+    ok(JSON.stringify(await alertsOfJulie(t)) === '["autre"]', `alertes : ${JSON.stringify(await alertsOfJulie(t))}`);
+  });
+  await t.step("chez Léa : Sécurité en tête, avec l'endroit, la note et les mots de Julie ; la réponse prend des nouvelles", async () => {
+    await t.toCoach();
+    const first = await textOf(t.page.locator(".ca-qwrap").first());
+    ok(/Julie/.test(first) && /Douleur au bas du dos, 5\/10\. J'ai plus de force dans la jambe/.test(first), `première carte : ${first.slice(0, 320)}`);
+    takesNews(await readyReply(t, /Julie a signalé un signe inquiétant/, /^Écrire$/));
+    await t.shot("dos-jambe-lea");
+  });
+});
+
+J("E111", "élève", "En séance, « J'ai mal » : bas du dos 4/10, « engourdie entre les jambes » : « Arrêter et signaler », le 15, séance arrêtée ; le lendemain, « mes urines sont marron depuis ma séance » dans le fil : le 15 aussi (E5-02, E5-03)", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  await t.step("séance commencée : bas du dos, 4/10, le mot change tout", async () => {
+    await startToday(t);
+    await t.tap(/^J'ai mal$/);
+    const k = await t.sheetOpen(/^J'ai mal$/);
+    await t.page.waitForTimeout(700);
+    await t.chip("Bas du dos", k);
+    await k.getByRole("button", { name: /^4 sur 10/ }).first().click();
+    ok(/Signaler/.test(await textOf(k)) && !/Arrêter et signaler/.test(await textOf(k)), "4/10 sans un mot : ce n'est pas un signe grave");
+    await t.fill(/^Note sur la douleur/, "engourdie entre les jambes", k);
+    await t.see(/Ce que tu décris peut être sérieux/);
+    await t.tap(/^Arrêter et signaler$/, k);
+    await closeStop(t, await stopShown(t, /Arrête-toi maintenant/), /^J'ai compris$/);
+    await t.see(/Séance arrêtée/);
+    const said = await t.saved("demo", (/** @type {any} */ w) => w.days.julie["2026-12-21"].alerts.map((/** @type {any} */ a) => `${a.kind} · ${a.note}`));
+    ok(said.length === 1 && said[0] === "autre · Douleur au bas du dos, 4/10. Engourdie entre les jambes", `alerte enregistrée : ${JSON.stringify(said)}`);
+  });
+  await t.step("le lendemain, au fil : « mes urines sont marron depuis ma séance »", async () => {
+    await later(t, "2026-12-22T09:30:00+01:00");
+    await t.go("#/eleve/fil");
+    await t.fill(/^Message à Léa/, "mes urines sont marron depuis ma séance");
+    await t.tap(/^Envoyer à Léa$/);
+    await closeStop(t, await stopShown(t, /Prends ça au sérieux/), /^J'ai compris$/);
+    await t.notSee(/c'est normal|si elle dure plus de/i, "l'app rassure devant des urines marron");
+    ok(JSON.stringify(await alertsOfJulie(t, "2026-12-22")) === '["autre"]', `alertes du lendemain : ${JSON.stringify(await alertsOfJulie(t, "2026-12-22"))}`);
+  });
+});
+
+J("E112", "élève", "Dictée, écran d'arrêt puis « Non » : la phrase qui parle de quelqu'un d'autre est retirée, le reste est gardé et s'analyse ; « Annuler » la rend (E5-07)", {}, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const field = () => t.page.getByRole("textbox").locator("visible=true").first();
+  const whole = "squat 3x10 à 40 kg, et j'ai eu une douleur dans la poitrine";
+  await t.step("« Non » : la phrase part, « squat 3x10 à 40 kg » reste ; « Annuler » rend tout", async () => {
+    await dictate(t, whole);
+    await closeStop(t, await stopShown(t, /Prends ça au sérieux/), /^Non$/);
+    await t.toast(/Cette phrase est retirée, le reste est gardé/);
+    ok((await plain(field().inputValue())) === "squat 3x10 à 40 kg", `champ : « ${await field().inputValue()} »`);
+    await t.undoToast();
+    await t.page.waitForTimeout(300);
+    ok((await plain(field().inputValue())) === whole, `« Annuler » ne rend pas la phrase : « ${await field().inputValue()} »`);
+  });
+  await t.step("« Oui » : l'alerte part, et la série attend toujours d'être notée sur Aujourd'hui", async () => {
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Analyser/);
+    await closeStop(t, await stopShown(t, /Prends ça au sérieux/), /^Oui, préviens Léa$/);
+    await t.see(/Alerte envoyée à Léa/);
+    await t.see(/« squat 3x10 à 40 kg »/);
+    ok(JSON.stringify(await alertsOfJulie(t)) === '["coeur"]', `alertes : ${JSON.stringify(await alertsOfJulie(t))}`);
+  });
+});
+
+/** La séance du jour, faite en entier et enregistrée, dans l'espace `ns`. @param {any} t @param {'demo'|'solo'} ns */
+async function doToday(t, ns) {
+  await startToday(t);
+  await runAllSteps(t);
+  await t.tap(/^Terminer la séance$/, ".sa-dock");
+  await t.page.getByRole("group", { name: "Effort ressenti" }).getByRole("button").nth(1).click();
+  await t.tap(/^Enregistrer la séance$/);
+  await t.see(/Séance enregistrée/);
+  await t.idle(ns);
+}
+/** Séances comptées dans l'historique (écran Séances). @param {any} t */
+async function historyOf(t) {
+  await t.tap(/^Séances$/);
+  await t.see(/Historique/);
+  const m = (await t.text()).match(/Historique\s+(\d+) séances?/);
+  return m ? Number(m[1]) : (await t.text()).match(/Historique/) ? -1 : 0;
+}
+
+J("E113", "élève", "Mila s'entraînait déjà seule, ouvre le lien de Léa, puis arrête : ses séances d'avant sont toujours là, avec celles du suivi ; « C'était une erreur », puis un second arrêt : rien de perdu, rien en double (E5-04)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  let inv = { link: "", cid: "" };
+  await t.step("Léa invite Mila", async () => {
+    await t.enterCoach();
+    inv = await makeInvite(t, "Mila", { program: "Full body débutant" });
+  });
+  const s = await t.spawn("Mila : ");
+  t.current = s;
+  await s.page.clock.install({ time: MONDAY_0930 });
+  await s.step("lundi, sans coach : son espace solo, une séance faite", async () => {
+    await soloStart(s, { first: "Mila", goal: "Remise en forme", level: /^Je débute/, days: 2 });
+    await doToday(s, "solo");
+  });
+  await s.step("mercredi : elle rejoint Léa par le lien, et fait la séance du jour", async () => {
+    await s.page.clock.setSystemTime(new Date("2026-12-23T09:30:00+01:00"));
+    await s.page.goto(inv.link);
+    await s.settle();
+    await joinFlow(s, { coach: "Léa", first: "Mila" });
+    await doToday(s, "demo");
+  });
+  const stop = async () => {
+    await s.go("#/eleve/moi");
+    await s.tap(/^Arrêter mon suivi avec Léa/);
+    const k = await s.sheetOpen(/Arrêter ton suivi avec Léa/);
+    await s.page.waitForTimeout(700); // feuille posée : elle répond au doigt, et l'espace rangé est lu
+    const said = await flatOf(k);
+    ok(!/remplacé/.test(said), `la feuille annonce encore un remplacement : ${said}`);
+    return { k, said };
+  };
+  const gone = async (/** @type {any} */ k) => {
+    await s.tap(/^Arrêter mon suivi$/, k);
+    await s.page.waitForFunction(() => location.hash.startsWith("#/solo"), null, { timeout: 12000 }).catch(() => { throw new Check("pas de bascule vers l'espace solo"); });
+    await s.settle();
+    await s.see(/Bon(?:jour|soir) Mila/);
+  };
+  await s.step("« Arrêter mon suivi » : la première ligne dit que rien n'est effacé, sans défiler", async () => {
+    const { k, said } = await stop();
+    ok(/Tu gardes La séance déjà dans ton espace solo : rien n'est effacé, tout est réuni\./.test(said), `feuille : ${said}`);
+    await onScreen(k.getByText(/rien n'est effacé, tout est réuni/), "« rien n'est effacé, tout est réuni »");
+    await s.shot("arreter");
+    await gone(k);
+  });
+  await s.step("son espace solo : les deux séances, et aucun bandeau d'essai", async () => {
+    await s.notSee(/Essai · données fictives/);
+    const n = await historyOf(s);
+    ok(n === 2, `historique : ${n} séance(s) au lieu de 2`);
+    await s.shot("reuni");
+    await s.reload("solo");
+    const v = await s.saved("solo", (/** @type {any} */ w) => ({ n: Object.values(w.days[w.me.clientId]).flatMap((/** @type {any} */ d) => d.sessions || []).length, coach: !!w.coach, clients: w.clients.length }));
+    ok(v.n === 2 && !v.coach && v.clients === 1, `espace rangé : ${JSON.stringify(v)}`);
+  });
+  await s.step("« C'était une erreur » : elle reprend avec Léa, puis arrête pour de bon : toujours deux séances", async () => {
+    await s.go("#/eleve");
+    await s.see(/Ton suivi avec Léa est terminé/);
+    await s.tap(/^C'était une erreur : reprendre avec Léa$/);
+    await s.tap(/^Reprendre mon suivi$/, await s.sheetOpen(/Reprendre avec Léa/));
+    await s.toast(/Te revoilà avec Léa/);
+    const { k, said } = await stop();
+    ok(/Les 2 séances déjà dans ton espace solo : rien n'est effacé, tout est réuni\./.test(said), `feuille : ${said}`);
+    await gone(k);
+    const n = await historyOf(s);
+    ok(n === 2, `après le second arrêt : ${n} séance(s) au lieu de 2`);
+  });
+});
+
+J("S15", "solo", "Marc s'entraîne pour de vrai, puis essaie « Arrêter mon suivi » dans la démo de Julie : son espace ne change pas, et c'est dit avant et après (E5-04)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.step("Marc, sans coach : une séance faite", async () => {
+    await soloStart(t, { first: "Marc" });
+    await doToday(t, "solo");
+  });
+  const was = await t.saved("solo", (/** @type {any} */ w) => JSON.stringify([w.clients, w.programs, w.days]));
+  await t.step("démo, app de Julie : « Arrêter mon suivi » dit que le vrai espace ne change pas", async () => {
+    await t.enterStudent("Julie");
+    await t.go("#/eleve/moi");
+    await t.tap(/^Arrêter mon suivi avec Léa/);
+    const k = await t.sheetOpen(/Arrêter ton suivi avec Léa/);
+    await t.page.waitForTimeout(500);
+    const said = await flatOf(k);
+    ok(/Tu es dans la démo Léa verra l'arrêt dans son espace\. Ton vrai espace solo \(1 séance\) ne change pas : rien d'ici n'y est ajouté\./.test(said), `feuille : ${said}`);
+    ok(!/remplacé|Tu gardes/.test(said), `feuille : ${said}`);
+    await t.shot("demo");
+    await t.tap(/^Arrêter mon suivi$/, k);
+    await t.toast(/Ton vrai espace solo n'a pas changé/);
+  });
+  await t.step("« Ton suivi avec Léa est terminé » : on reste dans la démo, la porte mène au vrai espace", async () => {
+    await t.see(/Ton suivi avec Léa est terminé/);
+    await t.see(/C'est la démo : rien n'est ajouté à ton vrai espace solo\./);
+    await t.shot("suivi-termine");
+    await t.tap(/^Ouvrir mon vrai espace solo$/);
+    await t.see(/Bon(?:jour|soir) Marc/);
+    await t.notSee(/Essai · données fictives/);
+    ok((await historyOf(t)) === 1, "l'historique de Marc a changé");
+    ok((await t.saved("solo", (/** @type {any} */ w) => JSON.stringify([w.clients, w.programs, w.days]))) === was, "l'espace rangé de Marc a changé");
+  });
+});
+
+J("S16", "solo", "Espace d'essai né de la démo : « Essai · données fictives » en haut, l'accueil ne parle pas de « reprendre » ; « Je m'entraîne sans coach » le dit, l'efface et repart de zéro (E5-04)", { key: true, se: true }, async t => {
+  await t.step("démo : Julie arrête son suivi, l'espace solo s'ouvre avec son bandeau, gardé après rechargement", async () => {
+    await t.enterStudent("Julie");
+    await t.go("#/eleve/moi");
+    await t.tap(/^Arrêter mon suivi avec Léa/);
+    await t.tap(/^Arrêter mon suivi$/, await t.sheetOpen(/Arrêter ton suivi avec Léa/));
+    await t.page.waitForFunction(() => location.hash.startsWith("#/solo"), null, { timeout: 12000 }).catch(() => { throw new Check("pas de bascule vers l'espace solo"); });
+    await t.see(/Bon(?:jour|soir) Julie/);
+    await t.see(/Essai · données fictives/);
+    await t.toast(/Suivi avec Léa arrêté\. Ici, c'est la suite de la démo, sans coach\./);
+    await t.shot("bandeau");
+    await t.reload("solo");
+    await t.see(/Essai · données fictives/);
+  });
+  await t.step("le bandeau : « M'entraîner pour de vrai » ; « Pas maintenant » ne change rien", async () => {
+    await t.tap(/^Essai · données fictives/);
+    const k = await t.sheetOpen(/^Espace d'essai$/);
+    await t.shot("feuille");
+    await t.tap(/^M'entraîner pour de vrai/, k);
+    await t.tap(/^Pas maintenant$/, await t.sheetOpen(/Commencer pour de vrai/));
+    await t.tap(/^Quitter l'essai/, k);
+    await t.see(/Je m'entraîne sans coach/);
+    await t.notSee(/Reprendre mon entraînement/, "l'accueil propose de « reprendre » un essai");
+  });
+  await t.step("accueil › « Je m'entraîne sans coach » : dit ce qui s'efface, puis le questionnaire de zéro", async () => {
+    await t.tap(/^Je m'entraîne sans coach/);
+    const k = await t.sheetOpen(/Commencer pour de vrai/);
+    ok(/essai né de la démo : ses séances sont fictives/.test(await flatOf(k)), `feuille : ${await flatOf(k)}`);
+    await t.tap(/^Commencer$/, k);
+    await t.see(/Comment t'appelles-tu/);
+    ok((await t.saved("solo", (/** @type {any} */ w) => !!w).catch(() => false)) !== true, "l'essai est encore rangé");
+  });
+  await t.step("depuis le bandeau aussi : on passe de l'essai au questionnaire sans quitter l'écran", async () => {
+    await t.go("#/eleve");
+    await t.see(/Ton suivi avec Léa est terminé/);
+    await t.tap(/^Continuer en solo$/);
+    await t.see(/Bon(?:jour|soir) Julie/);
+    await t.tap(/^Essai · données fictives/);
+    await t.tap(/^M'entraîner pour de vrai/, await t.sheetOpen(/^Espace d'essai$/));
+    await t.tap(/^Commencer$/, await t.sheetOpen(/Commencer pour de vrai/));
+    await t.see(/Comment t'appelles-tu/);
+    await t.notSee(/Essai · données fictives/);
+    await t.shot("pour-de-vrai");
+  });
+});
+
+J("E114", "élève", "Enceinte (« je suis encinte » dans le fil) : l'app en tient compte ; le lendemain « je saigne depuis ce matin » suffit : « Appelle ta maternité maintenant » ; assistant, dictée et « J'ai mal » au ventre aussi ; Léa ne lit ni « Bonne question » ni « tu as manqué ta séance » (E5-05)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const maternity = async (/** @type {string} */ from) => {
+    const stop = await stopShown(t, /^Appelle ta maternité maintenant$/), all = await textOf(stop);
+    ok(/Pas de numéro, ou pas de réponse : appelle le 15/.test(await plain(textOf(stop))), `${from} : le 15 en secours n'est pas dit : ${all.slice(0, 300)}`);
+    ok(JSON.stringify(await stop.locator("a.call").evaluateAll((/** @type {any[]} */ l) => l.map(a => a.getAttribute("href")))) === '["tel:15","tel:112","sms:114"]', `${from} : les numéros ont changé`);
+    return stop;
+  };
+  const write = async (/** @type {string} */ words) => { await t.go("#/eleve/fil"); await t.fill(/^Message à Léa/, words); await t.tap(/^Envoyer à Léa$/); };
+  await t.step("dans le fil, avec des fautes : l'app a compris, le dit, et ça se corrige d'un toucher", async () => {
+    await write("coucou Léa, je suis encinte de 3 mois !! je suis trop contente");
+    const card = t.page.locator(".sb-composer-note");
+    await card.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("rien après « je suis encinte »"); });
+    const all = await plain(textOf(card));
+    ok(/Une grossesse, ou un accouchement récent \?/.test(all) && /séances restent douces/.test(all) && /Mettre à jour ma santé/.test(all) && /Ce n'est pas ça/.test(all), `carte : ${all}`);
+    await onScreen(card, "la carte de la grossesse", .9);
+    await t.shot("grossesse-dite");
+  });
+  await t.step("le lendemain, « je saigne depuis ce matin », sans redire « enceinte » : la maternité d'abord, et Léa est prévenue", async () => {
+    await later(t, "2026-12-22T09:30:00+01:00");
+    await write("je saigne depuis ce matin");
+    const stop = await maternity("fil");
+    await t.shot("maternite");
+    await closeStop(t, stop, /^J'ai compris$/);
+    ok(JSON.stringify(await alertsOfJulie(t, "2026-12-22")) === '["autre"]', `alertes : ${JSON.stringify(await alertsOfJulie(t, "2026-12-22"))}`);
+    await t.go("#/eleve");
+    await t.see(/Pas de séance aujourd'hui/);
+    await t.see(/Appelle ta maternité aujourd'hui, même si ça passe/);
+    await t.notSee(/^Commencer/, "la séance est encore proposée");
+  });
+  await t.step("dictée : « bb bouge moins » : la même chose ; assistant : « j'ai mal au ventre » se montre le jour même", async () => {
+    await dictate(t, "bien dormi mais bb bouge moins depuis hier");
+    const stop = await maternity("dictée");
+    await closeStop(t, stop, /^(Non|Pas maintenant)$/);
+    await t.go("#/eleve/assistant");
+    await t.fill(/question|Écris/i, "j'ai mal au ventre");
+    await t.tap(/^(Envoyer|Demander)/);
+    await t.see(/ça se montre le jour même/, { timeout: 12000 });
+    await t.see(/appelle ta maternité, ou ta sage-femme/);
+  });
+  await t.step("chez Léa : l'alerte d'abord ; la réponse prête ne parle ni de séance manquée, ni de « bonne question »", async () => {
+    await t.toCoach();
+    const first = await textOf(t.page.locator(".ca-qwrap").first());
+    ok(/Julie/.test(first), `première carte : ${first.slice(0, 200)}`);
+    const said = await readyReply(t, /Julie/, /^(Écrire|Répondre)$/);
+    ok(/comment tu te sens|Comment ça va/i.test(said) && /ta maternité/.test(said) && !NO_CHEER.test(said) && !/manqué|pas vu passer|un médecin/i.test(said), `réponse prête : ${said}`);
+    await t.see(/Son app lui a dit d'appeler sa maternité, ou le 15/);
+    await t.shot("lea");
+  });
+});
+
+J("E115", "élève", "« Je pleure tous les soirs, plus goût à rien » : ni « rien à noter », ni « bonne question », le 3114 d'un toucher, dans le fil comme avec l'assistant ; Léa prend de ses nouvelles", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  await t.step("assistant : une réponse douce, sans l'IA ; le dire à Léa reste son choix", async () => {
+    await t.go("#/eleve/assistant");
+    await t.fill(/question|Écris/i, "je pleure tous les soirs en ce moment");
+    await t.tap(/^(Envoyer|Demander)/);
+    await t.see(/ça ne se règle pas en serrant les dents/, { timeout: 12000 });
+    await t.see(/le 3114 répond jour et nuit/);
+    await t.notSee(NO_CHEER, "l'assistant félicite ou dit « Rien à noter »");
+    ok((await alertsOfJulie(t)).length === 0, "une alerte est partie sans son accord");
+  });
+  await t.step("dans le fil : la carte, le 3114 d'un toucher, « Compris »", async () => {
+    await t.go("#/eleve/fil");
+    await t.fill(/^Message à Léa/, "Je pleure tous les soirs, j'ai plus goût à rien");
+    await t.tap(/^Envoyer à Léa$/);
+    const card = t.page.locator(".sb-composer-note");
+    await card.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte après ces mots"); });
+    ok(/Tu n'as pas à porter ça sans aide/.test(await textOf(card)), `carte : ${await textOf(card)}`);
+    ok((await card.locator('a[href="tel:3114"]').count()) === 1, "« Appeler le 3114 » absent");
+    await onScreen(card.locator('a[href="tel:3114"]'), "« Appeler le 3114 »");
+    await onScreen(card.getByRole("button", { name: nb(/^Compris$/) }), "« Compris »");
+    await t.shot("pas-sans-aide");
+    await t.tap(/^Compris$/, card);
+    await card.waitFor({ state: "detached", timeout: 4000 }).catch(() => { throw new Check("« Compris » ne ferme pas la carte"); });
+  });
+  await t.step("chez Léa : à lire d'abord, et la réponse prête prend de ses nouvelles", async () => {
+    await t.toCoach();
+    const said = await readyReply(t, /Julie.*(pleure|goût à rien)/i, /^(Écrire|Répondre)$/);
+    ok(/3114/.test(said) && /t'appeler/.test(said) && !NO_CHEER.test(said), `réponse prête : ${said}`);
+    await t.shot("lea-prend-des-nouvelles");
+  });
+});
+
+J("E116", "élève", "« Oui » à la grossesse et à un médicament pour le cœur : l'app dit que Léa lit toujours le questionnaire santé, à l'arrivée comme dans Moi, et ne dit « vu » que si Léa l'a dit (E5-06, E5-12)", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  let link = "", cid = "", last = "";
+  await t.step("Léa invite Emma ; Emma s'installe sur le même appareil", async () => {
+    await t.enterCoach();
+    ({ link, cid } = await makeInvite(t, "Emma", { program: "Full body débutant" }));
+    await t.page.goto(link);
+    await t.settle();
+    last = await joinFlow(t, { coach: "Léa", first: "Emma", answers: ["Non", "Non", "Non", "Non", "Oui", "Oui", "Non"], before: async s => {
+      const note = s.page.locator(".sc-note").locator("visible=true").first();
+      await note.scrollIntoViewIfNeeded();
+      const said = await flatOf(note);
+      ok(said === "Léa voit : séances, questionnaire santé et forme. Le reste est privé.", `dernière page : « ${said} »`);
+      await s.shot("arrivee");
+    } });
+    ok(/questionnaire santé/.test(last), "l'arrivée ne dit pas que Léa lit le questionnaire santé");
+  });
+  const row = () => t.page.locator(".sc-scope").filter({ hasText: /Questionnaire santé/ }).first();
+  await t.step("Moi › Ce que Léa voit : le questionnaire est dans « Partagé », jamais dans « Privé », et ne se coupe pas", async () => {
+    await t.go("#/eleve/confidentialite");
+    const g = await flatOf(t.page.locator(".sc-glance").first());
+    ok(/Partagé ?Séances, questionnaire santé et forme/.test(g) && !/Privé[^]*santé/.test(g), `en résumé : ${g}`);
+    const r = await flatOf(row());
+    ok(/Toujours/.test(r) && /Tes réponses et tes zones à ménager/.test(r) && /Léa n'a pas encore confirmé les avoir lues/.test(r), `ligne : ${r}`);
+    ok(!(await row().getByRole("switch").count()), "un interrupteur laisse croire que ça se coupe");
+    await row().scrollIntoViewIfNeeded();
+    await t.shot("ce-que-lea-voit");
+    await t.tap(/^Voir mes réponses$/, row());
+    await t.see(/Rempli le/);
+    await t.see(/Léa n'a pas encore confirmé les avoir lues\./);
+    await t.notSee(/ne les a pas encore vues/, "l'app affirme que Léa n'a rien vu");
+  });
+  await t.step("Léa : « Vu avec Emma » ; Emma le lit, avec la date, aux deux endroits", async () => {
+    await engineDo(t, "Vu avec Emma", `return E.ackHealth(w, { clientId: ${JSON.stringify(cid)} }, now)`);
+    await t.go("#/eleve/sante");
+    await t.see(/Léa a vu tes réponses le 21 déc\./);
+    await t.go("#/eleve/confidentialite");
+    ok(/Tes réponses, vues par Léa le 21 déc\./.test(await flatOf(row())), `ligne après « Vu » : ${await flatOf(row())}`);
+  });
+});
+
+J("E117", "élève", "Séance quittée le matin après une série, « J'ai mal » 8/10 le soir : quelques minutes de séance, jamais « 9 h 10 », chez l'élève comme chez Léa ; le lendemain 5/10 : Léa lit les deux notes (E5-08, E5-11)", { se: true }, async t => {
+  await liveWorld(t, "2026-12-21T18:40:00+01:00", "#/eleve", ({ E, T, coached }) => {
+    let w = coached({ start: "2026-12-21", level: "essentiel" });
+    w = E.startSession(w, { clientId: "nadia" }, T("2026-12-21", 9, 30));
+    const it = E.todayFor(w, "nadia", T("2026-12-21", 9, 31)).items.find((/** @type {any} */ i) => i.unit === "reps");
+    return E.logSet(w, { clientId: "nadia", itemId: it.itemId, reps: 10 }, T("2026-12-21", 9, 34));
+  });
+  await t.step("18 h 40 : « Reprendre », « J'ai mal », genou 8/10 : séance arrêtée, avec sa vraie durée", async () => {
+    await t.tap(/^Reprendre/);
+    await t.idle();
+    await t.tap(/^J'ai mal$/);
+    const k = await t.sheetOpen(/^J'ai mal$/);
+    await t.page.waitForTimeout(700);
+    await t.chip("Genou", k);
+    await k.getByRole("button", { name: /^8 sur 10/ }).first().click();
+    await t.page.waitForTimeout(400);
+    await k.getByRole("button", { name: /Arrêter|Signaler/ }).first().click();
+    await t.see(/Séance arrêtée/);
+    const said = await plain(t.text());
+    ok(!/\b[2-9] h\b/.test(said) && /\b4 min\b/.test(said), `fin de séance : ${(said.match(/Séance arrêtée[^]{0,140}/) || [said.slice(0, 200)])[0]}`);
+    await t.shot("vraie-duree");
+  });
+  await t.step("chez Léa : la même durée ; le lendemain, 5/10 : « 8/10 hier, 5/10 aujourd'hui »", async () => {
+    await later(t, "2026-12-22T08:00:00+01:00");
+    await engineDo(t, "Forme du mardi", `return E.reportPain(w, { clientId: "nadia", zone: "genou", score: 5 }, now)`);
+    await t.toCoach();
+    await t.go("#/coach/eleves");
+    await t.see(/Nadia a mal au genou : 8\/10 hier, 5\/10 aujourd'hui\./);
+    await t.go("#/coach/eleve/nadia?tab=programme");
+    await t.notSee(/9 h 10/, "neuf heures de séance dans la fiche");
+  });
+});
+
+J("E118", "élève", "Malade mercredi, « Non, encore repos » vendredi : la séance promise pour lundi est la même samedi matin, jamais « retirée » ni « en retard » (E5-09)", { se: true }, async t => {
+  await liveWorld(t, "2026-12-23T08:30:00+01:00", "#/eleve/forme", ({ E, T, coached, session }) => session(coached({ start: "2026-12-21", level: "essentiel" }), T("2026-12-21", 18)));
+  const promised = async () => ((await plain(t.text())).match(/Prochaine séance [^:]{3,24} : (Séance [A-Z])/) || [])[1] || "";
+  let name = "";
+  await t.step("mercredi : « Je suis malade aujourd'hui » → repos, et la séance attend", async () => {
+    await t.tap(/^Je suis malade aujourd'hui$/);
+    await t.see(/Ta séance t'attendra\. Prends soin de toi\./);
+    await t.confirm(/^Oui, je suis malade$/);
+    await t.see(/Repos : prends soin de toi/);
+    await t.go("#/eleve");
+    name = await promised();
+    ok(name, `aucune séance annoncée mercredi : ${(await t.text()).slice(0, 300)}`);
+  });
+  await t.step("vendredi : « Non, encore repos » → la même, lundi", async () => {
+    await later(t, "2026-12-25T09:00:00+01:00");
+    await t.go("#/eleve");
+    await t.tap(/^Non, encore/);
+    await t.page.waitForTimeout(700);
+    ok(await promised() === name, `vendredi, l'app annonce « ${await promised()} » au lieu de « ${name} »`);
+    await t.see(/Prochaine séance lundi/);
+    await t.shot("encore-repos");
+  });
+  await t.step("samedi matin : toujours la même ; rien de « retiré »", async () => {
+    await later(t, "2026-12-26T09:00:00+01:00");
+    await t.go("#/eleve");
+    ok(await promised() === name, `samedi, l'app annonce « ${await promised()} » au lieu de « ${name} »`);
+    await t.notSee(/retirée|accumuler de retard/, "l'app reproche un retard à quelqu'un de malade");
+    const kinds = await t.saved("demo", (/** @type {any} */ w) => w.decisions.filter((/** @type {any} */ d) => d.clientId === "nadia").map((/** @type {any} */ d) => d.kind));
+    ok(!kinds.includes("seance_retiree"), `reçus : ${kinds.join(", ")}`);
+    await t.shot("samedi");
+  });
+});
+
+J("E119", "élève", "Dictée à 1 h du matin, « hier j'ai fait ma séance » : les puces disent la date, « Aujourd'hui, ven. 25 déc. » et « Hier, jeu. 24 déc. » (E5-10)", { se: true }, async t => {
+  await liveWorld(t, "2026-12-26T01:05:00+01:00", "#/eleve", ({ E, T, coached, session }) => session(coached({ start: "2026-12-21", level: "essentiel" }), T("2026-12-21", 18)));
+  t.aiOff();
+  await t.step("la question du jour, avec les dates et de quel « aujourd'hui » l'app parle", async () => {
+    await dictate(t, "hier j'ai fait ma séance en entier");
+    const q = t.page.locator(".sh-ask").first();
+    await q.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("à 1 h du matin, l'app ne demande pas le jour"); });
+    const said = await flatOf(q);
+    ok(/Aujourd'hui, ven\. 25 déc\./.test(said) && /Hier, jeu\. 24 déc\./.test(said), `puces : ${said}`);
+    ok(/Jusqu'à 4 h du matin, « aujourd'hui » reste vendredi\./.test(said), `explication : ${said}`);
+    await q.scrollIntoViewIfNeeded();
+    await t.shot("puces-datees");
+    await q.getByRole("button", { name: nb(/^Aujourd'hui, ven\. 25 déc\.$/) }).click();
+    await t.see(/1 sur 1/);
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Tout noter$|^Noter 1 élément$/);
+    await t.idle();
+    const got = await t.saved("demo", (/** @type {any} */ w) => ["2026-12-24", "2026-12-25"].map(k => ((w.days.nadia[k] || {}).sessions || []).map((/** @type {any} */ l) => l.status).join()));
+    ok(got[0] === "" && got[1] === "faite", `séance notée jeudi « ${got[0]} », vendredi « ${got[1]} »`);
+  });
+  await t.step("en plein jour, les puces restent courtes", async () => {
+    await later(t, "2026-12-26T10:00:00+01:00");
+    await dictate(t, "j'ai fait ma séance en entier hier ou aujourd'hui");
+    await t.notSee(/Jusqu'à 4 h du matin/, "l'explication de la nuit s'affiche en plein jour");
+  });
+});
+
+J("C107", "coach", "Éditeur de programme sur téléphone : « Descendre » et « Monter » disent le nouveau rang et le nouveau jour, là où la feuille cache le plan (robot « et si je touche ça ? »)", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  if (t.wide) return; // grand écran : le plan est à côté, l'élément bouge sous les yeux
+  await t.go("#/coach/programme/prg_coach_hautbas");
+  const rank = (/** @type {import("playwright").Locator} */ k) => flatOf(k.locator(".cb-rank").first());
+  await t.step("la séance A : « 1re séance sur 4 · lundi » ; « Descendre » la passe au 2e rang, et le dit", async () => {
+    await t.page.getByRole("button", { name: /^Modifier Haut A/ }).first().click();
+    const k = await t.sheetOpen(/Haut A/);
+    ok(await rank(k) === "1re séance sur 4 · lundi", `au départ : ${await rank(k)}`);
+    await t.page.waitForTimeout(700);
+    await k.getByRole("button", { name: "Descendre la séance" }).click();
+    await onScreen(k.locator(".cb-rank"), "le nouveau rang");
+    ok(/^2e séance sur 4 · (mardi|mercredi)$/.test(await rank(k)), `après « Descendre » : ${await rank(k)}`);
+    await t.shot("rang");
+    await k.getByRole("button", { name: "Monter la séance" }).click();
+    ok(await rank(k) === "1re séance sur 4 · lundi", `après « Monter » : ${await rank(k)}`);
+    await t.tap(/^Terminé$/, k);
+    await t.sheetClosed();
+  });
+  await t.step("un exercice : son rang dans le bloc", async () => {
+    await t.page.locator(".cb-item, [data-node]").filter({ hasText: /^Développé couché/ }).first().click();
+    const k = await t.sheetOpen(/Développé couché/);
+    const was = await rank(k);
+    ok(/^1er exercice sur \d+/.test(was), `au départ : ${was}`);
+    await t.page.waitForTimeout(700);
+    await k.getByRole("button", { name: "Descendre l'exercice" }).click();
+    ok(/^2e exercice sur \d+/.test(await rank(k)), `après « Descendre » : ${await rank(k)}`);
+  });
+});
+
+J("C108", "coach", "Assigner depuis la bibliothèque : cocher Julie, et la barre dit quand elle commence ; « Changer » mène au choix, bien visible, et la barre suit (robot « et si je touche ça ? »)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  await t.go("#/coach/assigner/tpl-haut-bas");
+  const bar = () => flatOf(t.page.locator(".cb-bar-when").first());
+  const row = (/** @type {RegExp} */ who) => t.page.locator(".cb-as-list").getByRole("checkbox", { name: who }).first();
+  await t.step("rien de coché : la barre ne promet rien ; Julie cochée : « Commence le mercredi 20 janv. »", async () => {
+    ok(!(await t.page.locator(".cb-bar-when").count()), "la barre parle avant qu'un élève soit coché");
+    await row(/^Julie Moreau/).click();
+    if (t.wide) { await onScreen(t.page.locator(".cb-as-when"), "« Quand ? » à côté de la liste"); return; }
+    ok(/^Commence le mercredi 20 janv\., à la fin de son programme\. ?Changer$/.test(await bar()), `barre : ${await bar()}`);
+    await onScreen(t.page.locator(".cb-bar-when"), "quand Julie commence");
+    await t.shot("barre");
+  });
+  if (t.wide) return;
+  await t.step("« Changer » : les deux choix sont à l'écran ; « Remplacer dès sa prochaine séance », la barre le dit", async () => {
+    await t.tap(/^Changer quand ça commence$/, t.page.locator(".cb-bar-when"));
+    await t.page.waitForTimeout(700);
+    await onScreen(t.page.locator(".cb-as-when"), "« Quand ? » après « Changer »");
+    await t.shot("quand");
+    await t.page.getByRole("radio", { name: /^Remplacer dès sa prochaine séance/ }).first().click();
+    ok(/^Remplace son programme dès sa prochaine séance\. ?Changer$/.test(await bar()), `barre : ${await bar()}`);
+  });
+  await t.step("avec Lucas : « Remplace leurs programmes », puis chacun à la fin du sien", async () => {
+    await row(/^Lucas Girard/).click();
+    ok(/^Remplace leurs programmes dès leur prochaine séance\. ?Changer$/.test(await bar()), `barre à deux : ${await bar()}`);
+    await t.page.getByRole("radio", { name: /^Commencer à la fin de leur programme actuel/ }).first().click();
+    ok(/^Chacun commence à la fin de son programme\. ?Changer$/.test(await bar()), `barre à deux, à la fin : ${await bar()}`);
+  });
+});
+
+J("E120", "élève", "Dictée sans IA : ce qui se comprend sans se noter (règles, séance pas faite, « plus mal au genou », « 68 kg », 5 000 pas) a sa carte « À savoir », jamais « Pas compris », jamais une fausse saisie", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const card = (/** @type {RegExp} */ re) => t.page.locator(".sb-hints .notice").filter({ hasText: nb(re) }).first();
+  const seen = async (/** @type {RegExp} */ re, /** @type {string} */ what) => {
+    await card(re).waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`pas de carte : ${what}`); });
+    await t.notSee(/^Pas compris/, `« Pas compris » à côté de : ${what}`);
+    return flatOf(card(re));
+  };
+  await t.step("ses règles et son mal de ventre : en privé, rien ne part à Léa ; la nuit se note", async () => {
+    await dictate(t, "bien dormi, j'ai mes règles et j'ai mal au ventre");
+    const said = await seen(/Tes règles se notent dans « Mon cycle »/, "ses règles");
+    ok(/en privé/.test(said) && !/Le dire à/.test(said), `carte des règles : ${said}`);
+    ok(await t.page.getByText(/^Message pour Léa/).count() === 0, "son mal de ventre part en message à Léa");
+    await t.see(/1 sur 1/);
+    await t.shot("regles");
+  });
+  await t.step("séance pas faite : ce que prévoient ses règles, et la mettre un autre jour", async () => {
+    await dictate(t, "j'ai pas pu faire ma séance, j'ai pas eu le temps");
+    const said = await seen(/Pas de souci, rien à noter/, "séance pas faite");
+    ok(/Le dire à Léa/.test(said) && /règles de Léa/.test(said), `carte : ${said}`);
+    await t.shot("seance-pas-faite");
+    await card(/Pas de souci/).getByRole("button", { name: /^La mettre un autre jour$/ }).click();
+    const k = await t.sheetOpen(/Déplacer/);
+    await t.page.waitForTimeout(700);
+    await k.getByRole("button", { name: /^(Fermer|Annuler)$/ }).first().click();
+    await t.sheetClosed();
+  });
+  await t.step("demain ou jeudi : la séance de ce jour-là, jamais « Ne sera pas noté »", async () => {
+    await dictate(t, "je pourrai pas faire ma séance mercredi");
+    const said = await seen(/(mercredi)/, "séance de mercredi");
+    await t.notSee(/^Ne sera pas noté/, "la séance à venir est lue comme un jour à noter");
+    ok(/mercredi/.test(said), said);
+    await t.shot("seance-a-venir");
+  });
+  await t.step("« j'ai plus mal au genou » : la question, puis la réponse choisie", async () => {
+    await engineDo(t, "douleur du genou", `return E.reportPain(w, { clientId: "julie", zone: "genou", score: 4, note: "en descendant" }, now)`);
+    await dictate(t, "j'ai plus mal au genou");
+    await seen(/Ton genou : plus mal du tout, ou encore plus mal/, "« plus mal » dans les deux sens");
+    await t.shot("plus-mal");
+    await t.page.waitForTimeout(700);
+    await card(/Ton genou/).getByRole("button", { name: /^Plus mal du tout$/ }).click();
+    await t.see(/Notée 4\/10 aujourd'hui/);
+    ok(await card(/Ton genou/).count() === 0, "la question reste après la réponse");
+    await t.shot("plus-mal-du-tout");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Tout noter$|^Noter 1 élément$/);
+    await t.idle();
+    const pains = await t.saved("demo", (/** @type {any} */ w) => (w.days.julie["2026-12-21"].readiness || {}));
+    ok(pains.pain === null || !pains.pain, `douleur encore notée : ${JSON.stringify(pains)}`);
+  });
+  await t.step("« 68 kg » : une pesée, ou une charge ? Elle répond d'un toucher", async () => {
+    await dictate(t, "68 kg");
+    await seen(/68 kg : ta pesée/, "68 kg");
+    await t.shot("ta-pesee");
+    await t.page.waitForTimeout(700);
+    await card(/ta pesée/).getByRole("button", { name: /^Oui, c'est ma pesée$/ }).click();
+    await t.see(/1 sur 1/);
+  });
+  await t.step("5 000 pas sans habitude pour les noter : ce qu'il manque, et qui peut l'ajouter", async () => {
+    await dictate(t, "j'ai marché 5000 pas aujourd'hui");
+    const said = await seen(/pas ne se notent pas tout seuls/, "5 000 pas");
+    ok(/Léa peut l'ajouter/.test(said), said);
+    await t.shot("pas");
+  });
+});
+
+J("E121", "élève", "Dictée d'une débutante sans IA : « j'ai fini », « du vélo », « j'arrive pas aux pompes », « c'est quoi un hip thrust » ont une réponse d'un toucher, jamais « Je n'ai pas compris »", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const card = (/** @type {RegExp} */ re) => t.page.locator(".sb-hints .notice").filter({ hasText: nb(re) }).first();
+  const seen = async (/** @type {RegExp} */ re, /** @type {string} */ what) => {
+    await card(re).waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`pas de carte : ${what}`); });
+    await t.notSee(/^Pas compris|Je n'ai pas compris/, `« Pas compris » à côté de : ${what}`);
+    return flatOf(card(re));
+  };
+  const press = async (/** @type {RegExp} */ re, /** @type {RegExp} */ name) => { await t.page.waitForTimeout(700); await card(re).getByRole("button", { name: nb(name) }).click(); };
+  await t.step("du vélo et une heure de yoga : le yoga est lu, le vélo demande combien, une réponse d'un toucher", async () => {
+    await dictate(t, "une heure de yoga, et j'ai fait du vélo");
+    await t.see(/Yoga : 1 h/);
+    const said = await seen(/Vélo : combien de temps/, "du vélo");
+    ok(/15 min.*30 min.*1 h.*Autre durée/.test(said), said);
+    await t.see(/À compléter/i);
+    await t.shot("combien");
+    await press(/Vélo : combien/, /^30 min$/);
+    await t.see(/Vélo : 30 min/);
+    ok(await card(/Vélo : combien/).count() === 0, "la question reste après la réponse");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Tout noter$/);
+    await t.idle();
+    const free = await t.saved("demo", (/** @type {any} */ w) => (w.days.julie["2026-12-21"].free || []).map((/** @type {any} */ f) => [f.name, f.sets[0].sec]));
+    ok(JSON.stringify(free) === JSON.stringify([["Yoga", 3600], ["Vélo", 1800]]), `noté : ${JSON.stringify(free)}`);
+    await t.shot("sports-notes");
+  });
+  await t.step("un exercice de la séance : « Comme prévu », ou ses chiffres à elle, jamais remplis d'avance", async () => {
+    await dictate(t, "j'ai fait la presse à cuisses");
+    const said = await seen(/Presse à cuisses : combien/, "la presse sans chiffre");
+    ok(/Comme prévu : 4 × 11 à 67,5 kg/.test(said), said);
+    await t.shot("comme-prevu");
+    await press(/Presse à cuisses/, /^Autre chose$/);
+    const k = await t.sheetOpen(/Presse à cuisses/);
+    await t.page.waitForTimeout(700);
+    ok(await k.getByLabel("Répétitions par série", { exact: true }).last().inputValue() === "", "des répétitions remplies d'avance");
+    await k.getByRole("button", { name: /^Ajouter$/ }).click();
+    await k.getByText(nb(/Dis combien de répétitions/)).waitFor({ timeout: 3000 });
+    await t.fill(/^Répétitions par série$/, "12", k);
+    await k.getByRole("button", { name: /^Ajouter$/ }).click();
+    await t.sheetClosed();
+    await t.see(/Presse à cuisses : 12 répétitions/);
+    ok(await card(/Presse à cuisses/).count() === 0, "la question reste après la réponse");
+  });
+  await t.step("les pompes ne passent pas : quoi faire en séance, et le dire à Léa", async () => {
+    await dictate(t, "j'arrive pas à faire les pompes");
+    const said = await seen(/Pompes : trop dur pour l'instant/, "les pompes");
+    ok(/« Remplacer », puis « Trop difficile »/.test(said) && /Le dire à Léa/.test(said), said);
+    await t.shot("trop-dur");
+  });
+  await t.step("une question : elle part déjà écrite chez l'assistant", async () => {
+    await dictate(t, "c'est quoi un hip thrust");
+    await seen(/Une question/, "c'est quoi un hip thrust");
+    await t.shot("question");
+    await press(/Une question/, /^Demander à l'assistant$/);
+    await t.idle();
+    // Sans IA, l'app répond avec sa propre fiche : le geste s'ouvre d'un toucher.
+    await t.see(/Hip thrust\. Le haut du dos sur un banc/);
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Comment faire/);
+    const k = await t.sheetOpen(/^Hip thrust$/);
+    await k.getByText(/L'erreur fréquente/).waitFor({ timeout: 4000 });
+    await t.shot("question-fiche");
+    await t.page.waitForTimeout(700);
+    await k.getByRole("button", { name: /^J'ai compris$/ }).click();
+    await t.sheetClosed();
+    await t.shot("question-reponse");
+  });
+  await t.step("rien à voir avec le sport : dit simplement, et Léa peut quand même le savoir", async () => {
+    await dictate(t, "le chat a dormi sur le canapé");
+    await t.see(/Rien à noter dans ces mots/);
+    await t.shot("rien-a-noter");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Le dire à Léa$/);
+    await t.idle();
+    ok(/le chat a dormi sur le canapé/i.test(await plain(t.page.getByRole("textbox").last().inputValue())), "le message n'est pas prêt dans le fil");
+    await t.see(/Hors programme : Yoga, 1 h\./);
+  });
+  await t.step("« j'ai fini mais c'était trop dur » : la séance se note faite, avec ce ressenti", async () => {
+    await dictate(t, "j'ai fini mais c'était trop dur");
+    const said = await seen(/Ta séance d'aujourd'hui est faite/, "j'ai fini");
+    ok(/à fond/.test(said), said);
+    await t.shot("fini");
+    await press(/Ta séance/, /^Oui, la noter faite$/);
+    await t.see(/Séance terminée · effort 10\/10/);
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Tout noter$|^Noter 1 élément$/);
+    await t.idle();
+    const log = await t.saved("demo", (/** @type {any} */ w) => w.days.julie["2026-12-21"].sessions.map((/** @type {any} */ x) => [x.status, x.rpe]));
+    ok(JSON.stringify(log) === JSON.stringify([["faite", 10]]), `séance : ${JSON.stringify(log)}`);
+    await t.see(/elle compte dans ta semaine/);
+    await t.shot("seance-notee");
+  });
+});
+
+/** Les cases d'une feuille de choix des habitudes. @param {import("playwright").Locator} k @param {RegExp} name */
+const habitBox = (k, name) => k.getByRole("checkbox", { name: nb(name) }).first();
+
+J("C109", "coach", "Habitudes : Léa choisit celles de Thomas (les siennes d'abord, des idées, une à elle) ; il les lit dans son fil et les coche ; elle voit ses sept derniers jours ; huit au plus, et rien de perdu en fermant", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const section = () => t.page.locator("section, .section").filter({ has: t.page.getByRole("heading", { name: /^Habitudes$/ }) }).last();
+  const open = async (/** @type {RegExp} */ name) => { await t.tap(name, section()); await t.page.waitForTimeout(650); return t.sheetOpen(/^Habitudes de Thomas$/); };
+  await t.step("fiche de Thomas, Dossier : aucune habitude ; la feuille propose celles que Léa donne déjà, puis des idées", async () => {
+    await t.go("#/coach/eleve/thomas?tab=dossier");
+    await t.see(/Aucune habitude pour l'instant/);
+    const k = await open(/^Choisir ses habitudes$/);
+    await t.see(/Celles que tu donnes déjà/, { within: k });
+    ok(await habitBox(k, /^10 000 pas$/).isVisible(), "une habitude donnée à un autre élève n'est pas proposée");
+    await t.see(/Des idées/, { within: k });
+    ok(await k.getByRole("button", { name: /^Enregistrer$/ }).isDisabled(), "« Enregistrer » est actif alors que rien n'est choisi");
+    await t.shot("feuille");
+    await habitBox(k, /^Boire 1,5 L d'eau$/).click();
+    await habitBox(k, /^Dormir 7 h$/).click();
+    await t.see(/Thomas lira ce changement dans votre fil/, { within: k });
+  });
+  await t.step("fermer sans enregistrer : la feuille demande ; puis une habitude à elle, prise même sans « Ajouter »", async () => {
+    const k = await t.sheet();
+    await t.tap(/^Annuler$/, k);
+    await t.see(/Fermer sans enregistrer/);
+    await t.tap(/^Continuer$/);
+    await t.page.waitForTimeout(650);
+    await t.fill(/^Une autre habitude$/, "Lire 10 pages", k);
+    await onScreen(k.getByRole("button", { name: /^Enregistrer$/ }), "« Enregistrer »");
+    await t.tap(/^Enregistrer$/, k);
+    await t.sheetClosed();
+    await t.toast(/Thomas : 3 habitudes à cocher chaque jour\. Thomas le lira dans votre fil\./);
+    for (const h of ["Boire 1,5 L d'eau", "Dormir 7 h", "Lire 10 pages"]) await t.see(new RegExp(h.replace(/[.,]/g, "\\$&")), { within: section() });
+    ok((await section().locator(".ca-hab-days").count()) === 3, "pas de bande de sept jours par habitude");
+    await t.see(/Pas encore cochée/, { within: section() });
+  });
+  await t.step("côté Thomas : le mot dans le fil, et la carte à cocher sur l'accueil (il ne peut pas les changer lui-même)", async () => {
+    await t.enterStudent("Thomas");
+    await t.see(/Habitudes/);
+    await t.see(/0 sur 3/);
+    ok(!(await t.page.getByRole("button", { name: "Changer mes habitudes" }).count()), "l'élève suivi peut changer les habitudes choisies par son coach");
+    await t.page.getByRole("checkbox", { name: nb(/^Boire 1,5 L d'eau$/) }).first().click();
+    await t.see(/1 sur 3/);
+    await t.go("#/eleve/fil");
+    await t.see(/de nouvelles habitudes à cocher chaque jour, « Boire 1,5 L d'eau », « Dormir 7 h » et « Lire 10 pages »/);
+  });
+  await t.step("côté Léa : « 1 jour coché sur les 7 derniers » ; en retirer une se lit aussi", async () => {
+    await t.toCoach();
+    await t.go("#/coach/eleve/thomas?tab=dossier");
+    await t.see(/1 jour coché sur les 7 derniers/, { within: section() });
+    await section().locator(".ca-hab").scrollIntoViewIfNeeded();
+    ok(await section().locator(".ca-hab").evaluate(e => getComputedStyle(e).color) === await t.page.evaluate(() => getComputedStyle(document.body).color), "le texte de la carte est grisé");
+    await t.shot("dossier");
+    const k = await open(/^Changer ses habitudes$/);
+    ok(await habitBox(k, /^Lire 10 pages$/).getAttribute("aria-checked") === "true", "une habitude en place n'est pas cochée");
+    await habitBox(k, /^Lire 10 pages$/).click();
+    await t.tap(/^Enregistrer$/, k);
+    await t.sheetClosed();
+    await t.toast(/Thomas : 2 habitudes à cocher chaque jour/);
+    await t.notSee(/Lire 10 pages/, "l'habitude retirée est encore dans la fiche");
+  });
+  await t.step("huit au plus : la neuvième est refusée, et c'est dit", async () => {
+    const k = await open(/^Changer ses habitudes$/), boxes = k.getByRole("checkbox");
+    for (let i = 0; i < 8; i++) if (await boxes.nth(i).getAttribute("aria-checked") !== "true") await boxes.nth(i).click();
+    ok((await k.locator('[role=checkbox][aria-checked="true"]').count()) === 8, "on ne peut pas en cocher huit");
+    await boxes.nth(8).click();
+    await t.toast(/Huit habitudes au plus/);
+    ok((await k.locator('[role=checkbox][aria-checked="true"]').count()) === 8, "une neuvième habitude s'est cochée");
+  });
+});
+
+J("E122", "élève", "Habitudes dans l'invitation : Léa les choisit pour Emma, le lien les emporte ; l'accueil d'Emma dit qu'elles suivent le partage des repas ; elle les coche, les change, et rien ne part de son téléphone", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  let link = "";
+  await t.step("Léa invite Emma avec deux habitudes", async () => {
+    await t.enterCoach();
+    await t.tap(/^Élèves$/);
+    await t.tap(/^Inviter un élève$/);
+    await t.fill(/^Prénom/, "Emma");
+    await t.chip("Remise en forme");
+    await t.tap(/^Plus d'options/);
+    await t.tap(/^Choisir ses habitudes$/);
+    await t.page.waitForTimeout(650);
+    const k = await t.sheetOpen(/^Habitudes d'Emma$/);
+    await habitBox(k, /^Boire 1,5 L d'eau$/).click();
+    await habitBox(k, /^5 fruits et légumes$/).click();
+    await t.tap(/^Valider$/, k);
+    await t.sheetClosed();
+    await t.see(/5 fruits et légumes/);
+    await t.shot("invitation");
+    await t.tap(/^Créer l'invitation$/);
+    await t.page.waitForFunction(() => /inviter\?eleve=/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'écran de partage ne s'ouvre pas"); });
+    await t.tap(/^Copier le lien$/);
+    await t.toast(/Lien copié|le lien est sélectionné/);
+    link = await t.page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
+    if (!link) link = await plain(t.page.getByRole("textbox", { name: "Lien d'invitation" }).inputValue().catch(() => ""));
+    ok(/[?&]h=e~f(?:&|$)/.test(link), `le lien n'emporte pas les habitudes : ${link}`);
+  });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.page.clock.install({ time: MONDAY_0930 });
+  await s.step("Emma rejoint : « Repas et habitudes » dit ce que Léa en verrait", async () => {
+    await s.page.goto(link);
+    await s.settle();
+    await joinFlow(s, { coach: "Léa", first: "Emma", scopes: async () => {
+      await s.see(/Repas et habitudes/);
+      await s.see(/Les habitudes que tu coches, et tes repas si tu commences à en noter/);
+      await s.page.locator(".sc-scope").filter({ hasText: "Repas et habitudes" }).first().scrollIntoViewIfNeeded();
+      await s.shot("partage");
+    } });
+  });
+  await s.step("l'accueil : ses deux habitudes à cocher ; elles restent sur ce téléphone, et c'est dit", async () => {
+    await s.see(/0 sur 2/);
+    await s.page.getByRole("checkbox", { name: nb(/^5 fruits et légumes$/) }).first().click();
+    await s.see(/1 sur 2/);
+    await s.see(/Ce que tu coches reste sur ce téléphone \(démo\)/);
+    await s.page.locator(".sa-hab-foot").first().scrollIntoViewIfNeeded();
+    await s.shot("accueil");
+  });
+  await s.step("« Modifier » : Emma ajoute la sienne ; « j'ai peur d'avoir un malaise » écrit là reçoit sa réponse", async () => {
+    await s.tap(/^Changer mes habitudes$/);
+    await s.page.waitForTimeout(650);
+    const k = await s.sheetOpen(/^Mes habitudes$/);
+    await s.fill(/^Une autre habitude$/, "Marcher 20 min", k);
+    await s.tap(/^Ajouter$/, k);
+    ok(await habitBox(k, /^Marcher 20 min$/).getAttribute("aria-checked") === "true", "l'habitude ajoutée n'est pas cochée");
+    await s.page.waitForTimeout(500);
+    await onScreen(k.locator("#hb-own"), "le champ, prêt pour la suivante");
+    // Une peur écrite dans ce champ se lit comme partout ailleurs : quoi faire, tout de suite, et la feuille reste ouverte.
+    await s.fill(/^Une autre habitude$/, "j'ai peur d'avoir un malaise", k);
+    await s.tap(/^Ajouter$/, k);
+    await onScreen(k.getByText(nb(/arrête l'effort, assieds-toi ou allonge-toi/)).first(), "ce qu'il faut faire si ça arrive", .5);
+    await s.shot("peur");
+    await habitBox(k, /^j'ai peur d'avoir un malaise$/).click();
+    await s.tap(/^Enregistrer$/, k);
+    await s.sheetClosed();
+    await s.toast(/3 habitudes à cocher chaque jour/);
+    await s.see(/1 sur 3/);
+  });
+});
+
+J("S17", "solo", "Sans coach : « Mes habitudes » dans Moi ; choisies, elles se cochent sur l'accueil ; « 9 000 pas » dicté sans habitude mène au bon endroit, puis se coche tout seul", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await soloStart(t, { first: "Marc" });
+  t.aiOff();
+  await t.step("« j'ai fait 9 000 pas » : pas d'habitude pour ça ; « Choisir mes habitudes » ouvre la feuille", async () => {
+    await t.go("#/solo/dicter");
+    await t.page.locator("textarea").first().fill("j'ai fait 9000 pas");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Analyser/);
+    await t.see(/Les pas ne se notent pas tout seuls/);
+    await t.shot("dictee");
+    await t.tap(/^Choisir mes habitudes$/);
+    await t.page.waitForTimeout(650);
+    const k = await t.sheetOpen(/^Mes habitudes$/);
+    await t.notSee(/Celles que tu donnes déjà/, "l'élève sans coach lit une phrase de coach");
+    await habitBox(k, /^8 000 pas$/).click();
+    await habitBox(k, /^Dormir 7 h$/).click();
+    await t.shot("feuille");
+    await t.tap(/^Enregistrer$/, k);
+    await t.sheetClosed();
+    await t.toast(/2 habitudes à cocher chaque jour, sur l'accueil/);
+    await t.see(/8 000 pas et Dormir 7 h/);
+  });
+  await t.step("la même phrase, maintenant, coche l'habitude", async () => {
+    await t.go("#/solo/dicter");
+    await t.page.locator("textarea").first().fill("j'ai fait 9000 pas");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Analyser/);
+    await t.see(/8 000 pas/);
+    await t.page.waitForTimeout(700);
+    await t.tap(/^(?:Tout noter|Noter)/);
+    await t.go("#/solo");
+    await t.see(/1 sur 2/);
+    await t.shot("accueil");
+  });
+  await t.step("Moi › Mes habitudes : tout retirer, la carte disparaît, et « Annuler » la ramène", async () => {
+    await t.go("#/solo/moi");
+    await t.tap(/^Mes habitudes/);
+    await t.page.waitForTimeout(650);
+    const k = await t.sheetOpen(/^Mes habitudes$/);
+    await habitBox(k, /^8 000 pas$/).click();
+    await habitBox(k, /^Dormir 7 h$/).click();
+    await t.tap(/^Enregistrer$/, k);
+    await t.sheetClosed();
+    await t.toast(/Plus d'habitude à cocher/);
+    await t.undoToast();
+    await t.see(/8 000 pas et Dormir 7 h/);
   });
 });
 

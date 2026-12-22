@@ -230,6 +230,9 @@ test("alertView : « Séance arrêtée », l'écran d'arrêt à rouvrir, jamais 
   const solo = alertView({ kind: "coeur", stopped: true, why });
   assert.ok(!/envoy/i.test(Object.values(solo).join(" ")), "aucune phrase sur le coach ici");
   assert.equal(alertView({ kind: "coeur", stopped: false, why }).title, "Pas de séance aujourd'hui");
+  const mum = alertView({ kind: "autre", stopped: false, why, mother: true });
+  assert.match(mum.text, /^Appelle ta maternité aujourd'hui/);
+  assert.equal(alertView({ kind: "idees_noires", stopped: false, why: "", mother: true }).title, "Prends soin de toi", "l'écoute d'abord");
   const listen = alertView({ kind: "idees_noires", stopped: false, why: "Pas de séance à faire aujourd'hui." });
   assert.equal(listen.screen, "idees_noires");
   assert.equal(listen.again, "Revoir les numéros d'écoute");

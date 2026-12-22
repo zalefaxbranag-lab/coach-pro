@@ -9,15 +9,16 @@ import * as E from "../../engine/index.js";
 import { Avatar, Badge, Button, Card, Empty, List, Notice, PageHead, Row, SectionHead, Segmented } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
-import { useConfirm, useToast } from "../../ui/screen.js";
+import { appToast, useConfirm, useToast } from "../../ui/screen.js";
 import { applyAccent, setThemePref, themePref, setTextSizePref, textSizePref } from "../../ui/theme.js";
 import { haptic } from "../../lib/haptics.js";
-import { coachOnDevice, hasSolo, saveSoloAccent, saveSoloFrom, soloAccent, wipeSolo } from "../shared/spaces.js";
+import { coachOnDevice, ownFollowUp, saveSoloAccent, saveSoloFrom, soloAccent, soloSpace, wipeSolo } from "../shared/spaces.js";
 import { coachUnreached } from "./coach-reach.js";
 import { APP_NAME, VERSION, ACCENTS, DEFAULT_ACCENT } from "../../config.js";
 import { fmtDM, fmtLong } from "../../lib/dates.js";
 import { plural } from "../../lib/format.js";
-import { GOALS, LEVELS, programSummary, sessionMinutes } from "../../domain/program.js";
+import { GOALS, LEVELS, programSummary } from "../../domain/program.js";
+import { pregnancyFit } from "../../domain/pregnancy.js";
 import { sharedSummary } from "./privacy-scopes.js";
 import { useRestore } from "../shared/backup-ui.js";
 import { SavedSheet } from "../shared/transfer-ui.js";
@@ -26,14 +27,18 @@ import { WipeSheet, backupLine, ownCounts, useDataFiles } from "./settings-files
 import { InstallSheet, useInstallWay } from "./install-help.js";
 import { WordsSheet } from "./session-sheets.js";
 import { SoloProfileSheet, profileSummary } from "./solo-profile.js";
-import { LEVEL_NAME, LEVEL_TEXT, monthText, NB, textSizeNote, wipeNothingElsewhere } from "./settings-words.js";
+import { MyHabits, canPickHabits, habitsSummary } from "./my-habits.js";
+import { beforeSub, beforeText, LEVEL_NAME, LEVEL_TEXT, monthText, NB, textSizeNote, wipeNothingElsewhere } from "./settings-words.js";
 
+/** Un essai né de la démo laisse la place : il n'y a rien de vrai à y perdre, et on le dit quand même. */
+const TRIAL_LEAVES = "L'espace solo d'essai de ce téléphone, aux séances fictives, laisse la place à celui-ci.";
 /** Effacement refusé par le stockage : rien n'est parti, et on le dit. */
 export const WIPE_FAILED = "L'effacement n'a pas pu se faire : tes données sont toujours sur ce téléphone. Réessaie dans un instant.";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Program} Program */
+/** @typedef {import("../../engine/program-back.js").ProgramBefore} ProgramBefore */
 /** @typedef {import("../../ui/theme.js").ThemePref} ThemePref */
 /** @typedef {import("../../ui/theme.js").TextSizePref} TextSizePref */
 
@@ -67,6 +72,7 @@ export function StudentSettings({ base, mode }) {
   const [accent, setAccent] = useState(() => soloAccent() || DEFAULT_ACCENT);
   const [programsOpen, setProgramsOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false); // sans coach : prénom, niveau, objectif, repas (VE-15)
+  const [habitsOpen, setHabitsOpen] = useState(() => !!nav.params.habitudes); // la dictée y mène (« 5 000 pas » sans habitude pour les compter)
   const [leaveOpen, setLeaveOpen] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const files = useDataFiles();
@@ -144,14 +150,21 @@ export function StudentSettings({ base, mode }) {
     setLeaving(true);
     const r = await continueSolo(me.id, name, true);
     setLeaving(false);
-    if (r !== "ok") {
+    if (r === "solo" || r === "leave") {
       toast(r === "solo" ? "Ton espace solo n'a pas pu être préparé. Rien n'a changé." : "Ton suivi n'a pas pu être arrêté. Réessaie.", { tone: "danger" });
       return;
     }
     setLeaveOpen(false);
     haptic("success");
-    if (presenting) toast(`Suivi arrêté : ${name} le voit dans son espace. Ton espace solo est prêt.`, { tone: "ok" });
-    else nav.go("/solo", { replace: true });
+    // Élève de la démo, et un vrai espace solo sur ce téléphone (E5-04) : on reste dans la démo, sur « Ton suivi est terminé ».
+    if (r === "garde") toast(`Suivi arrêté, dans la démo : ${name} le voit dans son espace. Ton vrai espace solo n'a pas changé.`, { tone: "ok" });
+    else if (presenting) toast(`Suivi arrêté : ${name} le voit dans son espace. Ton espace solo est prêt.`, { tone: "ok" });
+    else {
+      nav.go("/solo", { replace: true });
+      // Touché par erreur : le chemin du retour est là, tout de suite (ELV-11), puis sur « Ton suivi est terminé ».
+      const here = ownFollowUp(w) ? "Ici, c'est ton espace solo." : "Ici, c'est la suite de la démo, sans coach.";
+      setTimeout(() => appToast(`Suivi avec ${name} arrêté. ${here}`, { duration: 12000, action: { label: "C'était une erreur", onClick: () => { location.hash = "#/eleve"; } } }), 900);
+    }
   };
   /** @param {ThemePref} v */
   const pickTheme = v => { setThemePref(v); setTheme(v); };
@@ -165,20 +178,36 @@ export function StudentSettings({ base, mode }) {
     if (nav.root === "/") nav.go("/mentions");
     else window.open("#/mentions", "_blank", "noopener"); // mode présentation : l'app garde son cadre
   };
+  // Sans coach : les programmes quittés depuis peu, à reprendre là où ils en étaient (VC-07, comme sur la fiche du coach).
+  const before = solo ? E.programsBefore(w, me.id, now) : [];
   /** @param {Program} t */
   const changeProgram = async t => {
     setProgramsOpen(false);
     if (program && (program.templateId === t.id || program.id === t.id)) { toast("C'est déjà ton programme."); return; }
     if (E.sessionInProgress(w, me.id, Date.now())) { toast("Termine d'abord ta séance en cours.", { tone: "danger" }); return; }
+    const sim = Date.now(), after = E.assignProgram(w, { templateId: t.id, clientIds: [me.id] }, sim);
+    // Un programme quitté depuis peu, choisi de nouveau dans la liste : ici il repart de zéro, le reprendre est à côté.
+    const was = before.find(x => !x.over && w.programs.some(p => p.id === x.programId && p.templateId === t.id));
     const ok = await confirm({
       title: `Passer à « ${t.name} » ?`,
-      text: "Ton programme actuel s'arrête ; le nouveau commence à ta prochaine séance. Tout ton historique est gardé.",
+      text: ["Ton programme actuel s'arrête ; le nouveau commence à ta prochaine séance. Tout ton historique est gardé.",
+        was ? `Tu avais déjà commencé « ${was.name} »${NB}: ici, il repart du début. Pour le reprendre là où tu en étais, touche plutôt « Revenir à… », juste en dessous.`
+          : program && E.canComeBack(after, me.id, program.id, sim) && `Tu pourras revenir à l'ancien pendant ${E.RETURN_DAYS / 7} semaines, ici, dans Moi.`].filter(Boolean).join(" "),
       confirmLabel: "Changer de programme",
     });
     if (!ok) return;
     const t0 = Date.now();
     const token = store.update("Changer de programme", x => E.assignProgram(x, { templateId: t.id, clientIds: [me.id] }, t0));
     if (token) toast(`Nouveau programme${NB}: ${t.name}.`, { tone: "ok", undo: () => store.revert(token) });
+  };
+  /** @param {ProgramBefore} x */
+  const goBack = async x => {
+    if (E.sessionInProgress(w, me.id, Date.now())) { toast("Termine d'abord ta séance en cours.", { tone: "danger" }); return; }
+    if (!await confirm({ title: `Revenir à « ${x.name} » ?`, text: beforeText(x), confirmLabel: "Y revenir", cancelLabel: "Garder l'actuel" })) return;
+    const t0 = Date.now(), token = store.update(`Retour au programme${NB}: ${x.name}`, v => E.backToProgram(v, { clientId: me.id, programId: x.programId }, t0));
+    if (!token) { toast("Rien n'a changé : réessaie dans un instant.", { tone: "info" }); return; }
+    haptic("success");
+    toast(`« ${x.name} » est de retour${x.over || !x.week ? "" : `, semaine ${x.week} sur ${x.weeks}`}.`, { tone: "ok", undo: () => store.revert(token) });
   };
 
   const cycleSub = !cycleOn ? "Désactivé" : consent.cycle === "phase" ? `Partagé${NB}: phase` : "Privé";
@@ -187,6 +216,8 @@ export function StudentSettings({ base, mode }) {
     zones ? plural(zones, "zone à ménager", "zones à ménager") : "aucune zone à ménager",
   ].join(" · ");
   const goalLabel = me.goal && me.goal.label ? me.goal.label : (GOALS.find(g => g.id === me.goal?.type)?.label || "");
+  // Ses habitudes à cocher, quand personne d'autre ne peut les choisir (my-habits.js).
+  const habitsRow = canPickHabits(w) ? html`<${Row} icon="circle-check" title="Mes habitudes" sub=${habitsSummary(me)} onClick=${() => { haptic("tap"); setHabitsOpen(true); }} />` : null;
 
   return html`<div class="scroll"><div class="page wrap-rows">
     <${PageHead} title="Moi" />
@@ -229,10 +260,11 @@ export function StudentSettings({ base, mode }) {
     <section class="section">
       <${SectionHead} title="Mon suivi" />
       <${List}>
-        ${!solo && html`<${Row} icon="eye" title=${`Ce que ${coach ? coach.firstName : "ton coach"} voit`} sub=${sharedSummary(consent, cycleOn)}
+        ${!solo && html`<${Row} icon="eye" title=${`Ce ${E.queNom(coach ? coach.firstName : "ton coach")} voit`} sub=${sharedSummary(consent, cycleOn, E.habitsOf(me).length > 0)}
           onClick=${() => nav.go(`${base}/confidentialite`)} />`}
         ${showCycle && html`<${Row} icon="droplet" title="Mon cycle" sub=${cycleSub} onClick=${() => nav.go(`${base}/cycle`)} />`}
         <${Row} icon="heart" title="Santé" sub=${healthSub} onClick=${() => nav.go(`${base}/sante`)} />
+        ${!solo && habitsRow}
         ${!solo && html`<${Row} icon="log-out" tone="warn" title=${`Arrêter mon suivi avec ${name}`}
           sub="Tu gardes ton historique et tu continues en solo." onClick=${() => setLeaveOpen(true)} />`}
       <//>
@@ -244,6 +276,8 @@ export function StudentSettings({ base, mode }) {
         <${Row} icon="user" title="Mon profil" sub=${profileSummary(me)} onClick=${() => setProfileOpen(true)} />
         <${Row} icon="clipboard-list" title="Changer de programme"
           sub=${program ? `${program.name} · ${programSummary(program)}` : "Aucun programme en cours"} onClick=${() => setProgramsOpen(true)} />
+        ${before.map(x => html`<${Row} key=${x.programId} icon="undo-2" title=${`Revenir à « ${x.name} »`} sub=${beforeSub(x)} onClick=${() => { goBack(x); }} />`)}
+        ${habitsRow}
       <//>
     </section>`}
 
@@ -311,10 +345,11 @@ export function StudentSettings({ base, mode }) {
     <${InstallSheet} open=${installOpen} onClose=${() => setInstallOpen(false)} coach=${solo || !coach ? null : coach.firstName} />
     ${wordsOpen && html`<${WordsSheet} onClose=${() => setWordsOpen(false)} />`}
     ${solo && profileOpen && html`<${SoloProfileSheet} w=${w} me=${me} onClose=${() => setProfileOpen(false)} />`}
+    ${habitsOpen && canPickHabits(w) && html`<${MyHabits} me=${me} onClose=${() => { setHabitsOpen(false); if (nav.params.habitudes) nav.go(`${base}/moi`, { replace: true }); }} />`}
     ${solo && html`<${ProgramSheet} open=${programsOpen} onClose=${() => setProgramsOpen(false)} w=${w} me=${me}
       current=${program} onPick=${changeProgram} />`}
     ${!solo && html`<${LeaveSheet} open=${leaveOpen} onClose=${() => setLeaveOpen(false)} name=${name} program=${program}
-      busy=${leaving} onExport=${exportData} onLeave=${leave} />`}
+      busy=${leaving} onExport=${exportData} onLeave=${leave} unreached=${coachUnreached(w)} own=${ownFollowUp(w)} />`}
     ${wiping && html`<${WipeSheet} w=${w} me=${me} now=${now} onClose=${() => setWiping(false)} onWipe=${wipe}
       onBackup=${() => { setWiping(false); files.save(w, me, "sauvegarde"); }} onPhotos=${() => { setWiping(false); files.save(w, me, "photos"); }} />`}
     ${files.view}
@@ -324,63 +359,85 @@ export function StudentSettings({ base, mode }) {
 /**
  * Continuer sans coach (K2) : range l'espace solo tiré du suivi (`E.soloWorldFrom`), puis, si `leave`, arrête le
  * suivi dans le monde du coach (`E.leaveCoach`). « solo » : espace solo impossible à préparer, rien n'a changé ;
- * « leave » : espace solo prêt, mais suivi pas arrêté.
+ * « leave » : espace solo prêt, mais suivi pas arrêté ; « garde » : arrêté, sans toucher au vrai espace solo de ce téléphone
+ * (`saveSoloFrom`, élève de la démo).
  * @param {string} clientId @param {string} name prénom du coach @param {boolean} leave
- * @returns {Promise<'ok'|'solo'|'leave'>}
+ * @returns {Promise<'ok'|'solo'|'leave'|'garde'>}
  */
 async function continueSolo(clientId, name, leave) {
   const t = Date.now();
   const solo = E.soloWorldFrom(store.get(), clientId, t);
-  let saved = false;
-  try { saved = !!solo && await saveSoloFrom(solo); } catch (e) { logError("suivi-solo", e); }
+  /** @type {Awaited<ReturnType<typeof saveSoloFrom>>} */
+  let saved = "";
+  try { if (solo) saved = await saveSoloFrom(solo, "demo", t); } catch (e) { logError("suivi-solo", e); }
   if (!saved) return "solo";
   if (leave) {
     const token = store.update(`Suivi avec ${name} arrêté`, x => E.leaveCoach(x, { clientId }, t), { undoable: false });
     if (!token) return "leave";
     await store.flush();
   }
-  return "ok";
+  return saved === "garde" ? "garde" : "ok";
 }
 
 /**
- * Confirmation d'arrêt du suivi : ce que tu gardes, ce que le coach garde, export proposé d'abord, espace solo existant
- * signalé (il sera remplacé).
- * @param {{ open: boolean, onClose: () => void, name: string, program: Program|null, busy: boolean, onExport: () => void, onLeave: () => void }} p
+ * L'espace solo de ce téléphone : « lecture » le temps de lire, « error » si le stockage n'a pas répondu (on ne sait pas s'il y en a
+ * un : rien n'est arrêté ni créé avant d'avoir pu vérifier), null s'il n'y en a pas.
+ * @param {boolean} [on] @returns {{ space: import("../shared/spaces.js").SoloKept|null|'lecture'|'error', again: () => void, set: (s: import("../shared/spaces.js").SoloKept|null) => void }}
  */
-function LeaveSheet({ open, onClose, name, program, busy, onExport, onLeave }) {
-  // Espace solo déjà là ? null le temps de lire ; « error » si le stockage n'a pas répondu : on ne sait pas s'il serait
-  // remplacé, donc pas d'arrêt avant d'avoir pu vérifier (rien n'est effacé sur une erreur).
-  const [soloExists, setSoloExists] = useState(/** @type {boolean|null|'error'} */ (null));
+function useSoloSpace(on = true) {
+  const [space, set] = useState(/** @type {import("../shared/spaces.js").SoloKept|null|'lecture'|'error'} */ ("lecture"));
   const [check, setCheck] = useState(0);
   useEffect(() => {
-    if (!open) return undefined;
+    if (!on) return undefined;
     let alive = true;
-    setSoloExists(null);
-    hasSolo().then(v => { if (alive) setSoloExists(v); }, e => { logError("suivi-solo-lecture", e); if (alive) setSoloExists("error"); });
+    set("lecture");
+    soloSpace().then(v => { if (alive) set(v); }, e => { logError("suivi-solo-lecture", e); if (alive) set("error"); });
     return () => { alive = false; };
-  }, [open, check]);
+  }, [on, check]);
+  return { space, again: () => setCheck(c => c + 1), set };
+}
+
+/** « Les 12 séances déjà dans ton espace solo », pour ce qui reste. @param {number} n */
+const soloHeld = n => (n > 1 ? `Les ${n} séances déjà dans ton espace solo` : n === 1 ? "La séance déjà dans ton espace solo" : "Ce qui est déjà dans ton espace solo");
+
+/**
+ * Confirmation d'arrêt du suivi : ce que tu gardes, ce que le coach garde, export proposé d'abord. Un espace solo déjà là n'est jamais
+ * effacé (E5-04) : ses séances et le suivi sont réunis, et c'est la première ligne ; dans la démo (`own` faux), il ne bouge pas.
+ * `unreached` : rien ne part de ce téléphone vers le coach : la feuille ne dit pas qu'il garde quelque chose (ELV-11).
+ * @param {{ open: boolean, onClose: () => void, name: string, program: Program|null, busy: boolean, onExport: () => void, onLeave: () => void, unreached?: boolean, own?: boolean }} p
+ */
+function LeaveSheet({ open, onClose, name, program, busy, onExport, onLeave, unreached = false, own = false }) {
+  const { space, again } = useSoloSpace(open);
+  const known = space !== "lecture" && space !== "error", real = known && !!space && !space.trial ? space : null;
+  const apart = own ? null : real; // élève de la démo, et un vrai espace solo sur ce téléphone
   return html`<${Sheet} open=${open} onClose=${onClose} title=${`Arrêter ton suivi avec ${name}${NB}?`}
-    footer=${html`<${Button} kind="ghost" onClick=${onClose}>Annuler<//><${Button} kind="danger" loading=${busy} disabled=${typeof soloExists !== "boolean"} onClick=${onLeave}>Arrêter mon suivi<//>`}>
-    <p class="sub sc-sheet-lead">${`Tu continues sur ${APP_NAME}, sans coach${program ? `${NB}: « ${program.name} » devient ton programme` : ""}.`}</p>
+    footer=${html`<${Button} kind="ghost" onClick=${onClose}>Annuler<//><${Button} kind="danger" loading=${busy} disabled=${!known} onClick=${onLeave}>Arrêter mon suivi<//>`}>
+    ${apart ? html`<div class="sc-ahead"><${Notice} tone="info" icon="lock" title="Tu es dans la démo">${`${name} verra l'arrêt dans son espace. Ton vrai espace solo${apart.sessions ? ` (${plural(apart.sessions, "séance")})` : ""} ne change pas${NB}: rien d'ici n'y est ajouté.`}<//></div>`
+    : html`<p class="sub sc-sheet-lead">${`Tu continues sur ${APP_NAME}, sans coach${program ? `, avec ton programme « ${program.name} »` : ""}.`}</p>
     <div class="sc-keep">
       <div class="sc-keep-h ok"><${Icon} name="circle-check" />Tu gardes</div>
       <ul class="sc-bullets">
-        <li><${Icon} name="clipboard-list" /><span>Ton programme actuel, qui devient le tien.</span></li>
+        ${real && own && html`<li><${Icon} name="dumbbell" /><span>${soloHeld(real.sessions)}${NB}: rien n'est effacé, tout est réuni.</span></li>`}
+        <li><${Icon} name="clipboard-list" /><span>Ton programme actuel.</span></li>
         <li><${Icon} name="calendar" /><span>Tout ton historique${NB}: séances, séries, forme, pesées, repas et cycle.</span></li>
         <li><${Icon} name="heart" /><span>Tes réponses santé et tes questions à l'assistant.</span></li>
       </ul>
-    </div>
+    </div>`}
     <div class="sc-keep">
-      <div class="sc-keep-h"><${Icon} name="user" />${name} garde</div>
+      ${unreached ? html`<div class="sc-keep-h"><${Icon} name="smartphone" />${name} n'a rien reçu</div>
+      <ul class="sc-bullets">
+        <li><${Icon} name="eye-off" /><span>En démo, rien de ce que tu notes ne part de ce téléphone${NB}: il n'y a rien à effacer ailleurs.</span></li>
+        <li><${Icon} name="message-circle" /><span>Préviens ${name} toi-même que tu arrêtes.</span></li>
+      </ul>` : html`<div class="sc-keep-h"><${Icon} name="user" />${name} garde</div>
       <ul class="sc-bullets">
         <li><${Icon} name="message-circle" /><span>Les messages échangés, tes bilans et ce que tu as partagé jusqu'ici.</span></li>
         <li><${Icon} name="eye-off" /><span>${`Plus rien de nouveau ne lui parvient. Tu peux lui demander d'effacer ton dossier.`}</span></li>
-      </ul>
+      </ul>`}
     </div>
-    <${Button} kind="secondary" icon="download" block onClick=${onExport}>Exporter mes données d'abord<//>
-    ${soloExists === true && html`<div class="mt12"><${Notice} tone="warn" icon="triangle-alert">Tu as déjà un espace solo sur ce téléphone${NB}: il sera remplacé par celui-ci.<//></div>`}
-    ${soloExists === "error" && html`<div class="mt12"><${Notice} tone="warn" icon="triangle-alert" title="Le stockage du téléphone n'a pas répondu"
-      action=${html`<${Button} kind="secondary" size="s" icon="rotate-ccw" onClick=${() => setCheck(c => c + 1)}>Réessayer<//>`}>
+    ${!apart && html`<${Button} kind="secondary" icon="download" block onClick=${onExport}>Exporter mes données d'abord<//>`}
+    ${known && !!space && space.trial && html`<div class="mt12"><${Notice} tone="info">${TRIAL_LEAVES}<//></div>`}
+    ${space === "error" && html`<div class="mt12"><${Notice} tone="warn" icon="triangle-alert" title="Le stockage du téléphone n'a pas répondu"
+      action=${html`<${Button} kind="secondary" size="s" icon="rotate-ccw" onClick=${again}>Réessayer<//>`}>
       Impossible de vérifier si tu as déjà un espace solo ici. Rien n'a été effacé et ton suivi continue.<//></div>`}
   <//>`;
 }
@@ -389,18 +446,11 @@ function LeaveSheet({ open, onClose, name, program, busy, onExport, onLeave }) {
 export function EndedView() {
   const w = useWorld();
   const nav = useNav();
-  const toast = useToast();
+  const toast = useToast(), confirm = useConfirm();
   // « error » : le stockage n'a pas répondu, on ne sait pas si un espace solo est déjà là (rien n'est créé par-dessus).
-  const [soloExists, setSoloExists] = useState(/** @type {boolean|null|'error'} */ (null));
-  const [check, setCheck] = useState(0);
+  const { space, again, set } = useSoloSpace();
   const [busy, setBusy] = useState(false);
   const files = useDataFiles();
-  useEffect(() => {
-    let alive = true;
-    setSoloExists(null);
-    hasSolo().then(v => { if (alive) setSoloExists(v); }, e => { logError("suivi-solo-lecture", e); if (alive) setSoloExists("error"); });
-    return () => { alive = false; };
-  }, [check]);
   const me = w ? w.clients.find(c => c.id === w.me.clientId) || null : null;
   if (!w || !me) return null;
   const name = w.coach ? w.coach.firstName : "ton coach";
@@ -416,32 +466,47 @@ export function EndedView() {
     setBusy(true);
     const r = await continueSolo(me.id, name, false);
     setBusy(false);
-    if (r !== "ok") { toast("Ton espace solo n'a pas pu être préparé. Réessaie.", { tone: "danger" }); return; }
-    setSoloExists(true);
+    if (r === "solo" || r === "leave") { toast("Ton espace solo n'a pas pu être préparé. Réessaie.", { tone: "danger" }); return; }
+    soloSpace().then(set, () => {});
     haptic("success");
     openSolo();
   };
   const exportData = () => files.save(w, me, "document");
-  // Arrêté par l'élève : son espace solo a été préparé à ce moment-là. Sinon, il se crée ici (et remplace l'ancien).
-  const ready = byMe && soloExists === true;
+  /** « C'était une erreur » : le suivi reprend là où il s'est arrêté (ELV-11). */
+  const rejoin = async () => {
+    const later = typeof me.endedAt === "number" && E.todayOf(me, me.endedAt) !== E.todayOf(me, Date.now());
+    const ok = await confirm({ title: `Reprendre avec ${name}${NB}?`, confirmLabel: "Reprendre mon suivi", cancelLabel: "Non",
+      text: `Tu retrouves ton suivi comme tu l'as laissé.${later ? " Ce que tu as noté en solo depuis reste dans ton espace solo." : ""} ${coachUnreached(w) ? `Préviens ${name} toi-même${NB}: rien ne part de ce téléphone.` : `${name} le voit dans votre fil.`}` });
+    if (!ok) return;
+    const token = store.update(`Suivi avec ${name} repris`, x => E.rejoinCoach(x, { clientId: me.id }, Date.now()), { undoable: false });
+    if (!token) { toast("Ton suivi n'a pas pu reprendre. Réessaie.", { tone: "danger" }); return; }
+    haptic("success");
+    toast(`Te revoilà avec ${name}.`, { tone: "ok" });
+  };
+  // Arrêté par l'élève : son espace solo a été préparé à ce moment-là. Sinon, il se crée ici (et retrouve ce qu'il contenait déjà).
+  const known = space !== "lecture" && space !== "error", real = known && !!space && !space.trial ? space : null;
+  // Élève de la démo, et un vrai espace solo sur ce téléphone : il n'y entre rien d'ici (E5-04).
+  const apart = !!real && !ownFollowUp(w);
+  const ready = known && !!space && (byMe || apart);
   return html`<div class="scroll"><div class="page top-safe">
     <div class="sc-ended">
       <span class="sc-ended-ico" aria-hidden="true"><${Icon} name="log-out" /></span>
       <h1 class="h2">Ton suivi avec ${name} est terminé</h1>
-      <p class="sc-page-lead">${byMe
-        ? `Tu l'as arrêté${when ? ` ${when}` : ""}. Ton historique continue dans ton espace solo.`
-        : `${name} a mis fin à ton suivi. Tu peux continuer en solo, avec ton historique.`}</p>
+      <p class="sc-page-lead">${byMe ? `Tu l'as arrêté${when ? ` ${when}` : ""}. ` : `${name} a mis fin à ton suivi. `}${apart
+        ? "C'est la démo : rien n'est ajouté à ton vrai espace solo."
+        : byMe ? "Ton historique continue dans ton espace solo." : "Tu peux continuer en solo, avec ton historique."}</p>
       <div class="stack sc-ended-actions" style="--gap:10px">
-        ${soloExists === "error" && html`<${Notice} tone="warn" icon="triangle-alert" title="Le stockage du téléphone n'a pas répondu">
+        ${space === "error" && html`<${Notice} tone="warn" icon="triangle-alert" title="Le stockage du téléphone n'a pas répondu">
           Impossible de vérifier si ton espace solo est déjà là. Rien n'a été effacé.<//>`}
         ${ready
-          ? html`<${Button} kind="primary" size="l" block icon="arrow-right" onClick=${openSolo}>Ouvrir mon espace solo<//>`
-          : soloExists === "error"
-            ? html`<${Button} kind="primary" size="l" block icon="rotate-ccw" onClick=${() => setCheck(c => c + 1)}>Réessayer<//>`
-            : html`<${Button} kind="primary" size="l" block icon="arrow-right" loading=${busy} disabled=${soloExists === null} onClick=${start}>Continuer en solo<//>`}
-        <${Button} kind="secondary" size="l" block icon="download" onClick=${exportData}>Exporter mes données<//>
+          ? html`<${Button} kind="primary" size="l" block icon="arrow-right" onClick=${openSolo}>${apart ? "Ouvrir mon vrai espace solo" : "Ouvrir mon espace solo"}<//>`
+          : space === "error"
+            ? html`<${Button} kind="primary" size="l" block icon="rotate-ccw" onClick=${again}>Réessayer<//>`
+            : html`<${Button} kind="primary" size="l" block icon="arrow-right" loading=${busy} disabled=${space === "lecture"} onClick=${start}>Continuer en solo<//>`}
+        ${byMe && html`<${Button} kind="secondary" size="l" block icon="undo-2" onClick=${rejoin}>${`C'était une erreur${NB}: reprendre avec ${name}`}<//>`}
+        <${Button} kind="ghost" size="l" block icon="download" onClick=${exportData}>Exporter mes données<//>
       </div>
-      ${!ready && soloExists === true && html`<p class="sc-hint">Ton espace solo actuel sera remplacé par celui-ci.</p>`}
+      ${!ready && known && !!space && html`<p class="sc-hint">${space.trial ? TRIAL_LEAVES : `${soloHeld(space.sessions)}${NB}: rien n'est effacé, tout est réuni.`}</p>`}
     </div>
     ${files.view}
   </div></div>`;
@@ -454,7 +519,10 @@ export function EndedView() {
 function ProgramSheet({ open, onClose, w, me, current, onPick }) {
   if (!open) return null;
   const rank = { essentiel: 0, complet: 1, expert: 2, tous: 1 };
+  // Grossesse ou accouchement récent : les plus doux d'abord, quel que soit l'objectif (ELV-06).
+  const care = !!E.pregnancyCare(me);
   const list = E.templatesOf(w).slice().sort((a, b) => {
+    if (care) return pregnancyFit(a).share - pregnancyFit(b).share || a.name.localeCompare(b.name, "fr");
     const ga = a.goal === me.goal.type ? 0 : 1, gb = b.goal === me.goal.type ? 0 : 1;
     if (ga !== gb) return ga - gb;
     const la = Math.abs((rank[a.level] ?? 1) - (rank[me.level] ?? 1)), lb = Math.abs((rank[b.level] ?? 1) - (rank[me.level] ?? 1));
@@ -462,10 +530,10 @@ function ProgramSheet({ open, onClose, w, me, current, onPick }) {
   });
   const curTpl = current ? current.templateId || current.id : "";
   return html`<${Sheet} open=${open} onClose=${onClose} title="Changer de programme" size="full">
-    <p class="sub small sc-sheet-lead">Le nouveau programme commence à ta prochaine séance. Ton historique est gardé.</p>
+    <p class="sub small sc-sheet-lead">Le nouveau programme commence à ta prochaine séance. Ton historique est gardé.${care ? ` Les plus doux sont en premier${NB}: tes séances restent adaptées, quel que soit ton choix.` : ""}</p>
     <div class="stack" style="--gap:10px">
       ${list.map(t => {
-        const mins = t.sessions.map(s => sessionMinutes(s)).filter(m => m > 0);
+        const mins = E.programMinutes(w, me.id, t, Date.now()); // telles que ses séances se feront (ELV-01)
         const lo = mins.length ? Math.min(...mins) : 0, hi = mins.length ? Math.max(...mins) : 0;
         const isCur = t.id === curTpl;
         const level = LEVELS.find(l => l.id === t.level)?.label || "";

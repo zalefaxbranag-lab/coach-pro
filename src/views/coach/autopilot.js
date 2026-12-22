@@ -3,6 +3,7 @@
    rendu au coach (estimation, toujours dite : toucher « estimation » ouvre le détail du calcul, barème unique du
    moteur), le détail par jour avec « Annuler », et ce qui attend son accord. */
 import { html, useState, useMemo, useRef } from "../../lib/html.js";
+import { motOf, mots } from "../../lib/elision.js";
 import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
@@ -195,7 +196,7 @@ export function AutopilotView({ base }) {
     </div>
     ${auto.count > 0 ? html`
       <div class="ca-gere-figs">
-        <p class="ca-gere-fig" id="ca-gere-n"><span class="big-num">${auto.count}</span><span class="sub">${pluralWord(auto.count, "ajustement fait seul", "ajustements faits seuls")}</span></p>
+        <p class="ca-gere-fig" id="ca-gere-n"><span class="big-num">${auto.count}</span><span class="sub">${pluralWord(auto.count, "ajustement fait pour toi", "ajustements faits pour toi")}</span></p>
         ${minutes > 0 && html`<p class="ca-gere-fig"><span class="big-num ca-saved">≈ ${fmtDuration(minutes)}</span>
           <span class="sub">gagnées <${EstimateButton} onClick=${() => setEst(true)} /></span></p>`}
       </div>
@@ -222,7 +223,7 @@ export function AutopilotView({ base }) {
         <div class="ca-dec-head">
           <${Avatar} person=${c} size="s" />
           <span class="grow stack" style="--gap:0">
-            <span class="xs muted clamp1">${firstNameOf(w, d.clientId)} · ${fmtDayRel(dayKey(d.at, tz), today)}</span>
+            <span class="xs muted wrap-any">${firstNameOf(w, d.clientId)} · ${fmtDayRel(dayKey(d.at, tz), today)}</span>
             <h3 class="ca-h4">${decisionTitle(d)}</h3>
           </span>
           <span class="tile" aria-hidden="true"><${Icon} name=${decIcon(d.kind)} /></span>
@@ -239,7 +240,7 @@ export function AutopilotView({ base }) {
 
   const detail = html`<section class="ca-sec2" aria-labelledby="ca-gere-d">
     <h2 class="ca-sec2-h" id="ca-gere-d">Le détail</h2>
-    ${!list.length ? html`<div class="card"><${Empty} icon="circle-check" title="Aucun ajustement sur la période." text="Tes élèves ont suivi leur plan sans accroc." /></div>`
+    ${!list.length ? html`<div class="card"><${Empty} icon="circle-check" title="Aucun ajustement sur la période." text=${`Tes ${mots(motOf(w))} ont suivi leur plan sans accroc.`} /></div>`
       : html`<div class="stack" style="--gap:18px">
         ${days.map(g => html`<div key=${g.key} class="ca-dayblock">
           <h3 class="ca-dayh">${dayTitle(g.key, today)}</h3>
@@ -271,11 +272,11 @@ export function AutopilotView({ base }) {
                 <${Avatar} person=${c} size="s" />
                 <div class="grow stack" style="--gap:3px">
                   <div class="ca-decrow-top">
-                    <span class="strong clamp1">${firstNameOf(w, d.clientId)}</span>
+                    <span class="strong wrap-any">${firstNameOf(w, d.clientId)}</span>
                     <span class="xs muted tnum">${fmtTime(d.at, tz)}</span>
                   </div>
                   <span class="ca-dec-title">${decisionTitle(d)}</span>
-                  <span class="small sub clamp2 wrap-any">${asSeenBy(d.why, firstNameOf(w, d.clientId))}</span>
+                  <span class="small sub wrap-any">${asSeenBy(d.why, firstNameOf(w, d.clientId))}</span>
                   ${d.rule && html`<span class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></span>`}
                   <div class="ca-decrow-foot">
                     <${Status} tone=${st.tone} icon=${st.icon} label=${st.label} />

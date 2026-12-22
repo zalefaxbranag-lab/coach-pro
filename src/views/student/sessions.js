@@ -10,7 +10,6 @@ import { useNav } from "../../lib/nav.js";
 import { plural, cap, joinFr } from "../../lib/format.js";
 import { fmtDayRel, fmtShort, fmtDuration, weekday, dayName, dayShort, diffDays } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
-import { sessionMinutes } from "../../domain/program.js";
 import { Button, Card, Empty, PageHead, ProgressBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { SessionPreviewSheet, FreeSheet } from "./sessions-sheets.js";
@@ -18,6 +17,7 @@ import { PastEntry, usePastFlow } from "./past-day.js";
 import { countRecords, setText, sessionAbout, lowerFirst } from "./session-plan.js";
 import { MoveAsk, useMoveFlow } from "./move-entry.js";
 import { FIRST_OFFER_TITLE, FIRST_OFFER_SHORT, firstOfferLine, planCount, versionOf, shortWords, planOn } from "./first-offer.js";
+import { waitSaid } from "./talk-words.js";
 import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -139,7 +139,7 @@ export function SessionsView({ base, mode }) {
   const frees = E.freeList(days, 60);
   const rows = mergeHistory(history, frees);
   const coach = mode === "demo" ? w.coach : null;
-  const shown = more ? rows : rows.slice(0, 8);
+  const long = rows.length > 9, shown = more || !long ? rows : rows.slice(0, 8);
   /** La séance d'un jour passé (celle de l'agenda, même restée ouverte). @param {{date: string, logId?: string}} d */
   const histOf = d => (d.logId && history.find(h => h.log.id === d.logId)) || history.find(h => h.date === d.date && h.log.status !== "en_cours") || null;
   const coachNotes = program && typeof program.notes === "string" ? program.notes.trim() : "";
@@ -168,10 +168,11 @@ export function SessionsView({ base, mode }) {
   // d'Aujourd'hui (EN-07) ; la séance entière dit ce qu'elle travaille et sa durée.
   const upcoming = (ag ? upcomingOf(ag, today) : []).map(u => {
     const p = planOn(w, me, u, now);
-    return { ...u, plan: p && (p.express || p.mode === "legere") ? p : null, minutes: p ? p.minutes : undefined, offered: !!offer && u.date === offer.date };
+    return { ...u, plan: p && (p.express || p.mode === "legere") ? p : null, minutes: p ? p.minutes : E.usualMinutes(w, me.id, u.sessionId || "", now), offered: !!offer && u.date === offer.date };
   });
   // La séance qui se fera d'abord en version découverte : le programme le dit aussi sous elle (« 40 min » sinon).
   const discovery = upcoming.find(u => u.plan && u.plan.discovery) || null;
+  const waiting = waitSaid(w, me);
 
   return html`<${Fragment}>
     <div class="scroll">
@@ -232,7 +233,7 @@ export function SessionsView({ base, mode }) {
                             onClick=${() => (now_ ? nav.go(`${base}/seance/aujourdhui`) : setPreview({ id: u.sessionId, date: u.date }))}>
                           <span class=${cx("tile", now_ ? "" : "neutral")} aria-hidden="true"><${Icon} name=${now_ ? "play" : "calendar"} /></span>
                           <span class="grow stack" style="--gap:2px">
-                            <span class="title clamp1">${u.name}</span>
+                            <span class="title wrap-any">${u.name}</span>
                             <span class="subline">${cap(fmtDayRel(u.date, today))}${about ? ` · ${about}` : ""}${u.optional ? " · si tu en as envie" : ""}${u.offered ? " · possible dès aujourd'hui" : ""}</span>
                           </span>
                           <${Icon} name="chevron-right" class="chev" />
@@ -248,16 +249,17 @@ export function SessionsView({ base, mode }) {
                     <div class="eyebrow">${coach ? `Le mot ${E.deNom(coach.firstName)} sur ton programme` : "Notes du programme"}</div>
                     <p class="pre wrap-any sa-pre-notes mt4">${coachNotes}</p>
                   <//>`}
-                  <div class=${cx("list", coachNotes && "mt12")}>
+                  ${waiting && html`<p class="small sub sa-p sa-pad">${waiting}</p>`}
+                  <div class=${cx("list", (coachNotes || waiting) && "mt12")}>
                     ${program.sessions.map(s => {
-                      // Les exercices sans la mobilité, dite à part (« 5 exercices + mobilité »), comme l'aperçu (NE-07).
-                      const n = E.exercisesWords(E.sessionCounts(s));
-                      const mins = sessionMinutes(s);
+                      // Sa durée et ses exercices un jour ordinaire, tels qu'ils se feront (matériel, zones à ménager, ELV-01) ;
+                      // sans la mobilité, dite à part (« 5 exercices + mobilité »), comme l'aperçu (NE-07).
+                      const usual = E.usualPlan(w, me.id, s.id, now);
                       return html`<button type="button" class="row" key=${s.id} onClick=${() => setPreview({ id: s.id, date: null })}>
                         <span class="tile" aria-hidden="true"><${Icon} name="dumbbell" /></span>
                         <span class="grow stack" style="--gap:2px">
-                          <span class="title clamp1">${s.name}</span>
-                          <span class="subline">${[s.focus, mins ? `${mins} min` : "", n].filter(Boolean).join(" · ")}</span>
+                          <span class="title wrap-any">${s.name}</span>
+                          <span class="subline">${[s.focus, usual ? planCount(usual) : ""].filter(Boolean).join(" · ")}</span>
                           ${discovery && discovery.sessionId === s.id && html`<span class="subline">La première fois${NB}: ${shortWords(discovery.plan)}</span>`}
                         </span>
                         <${Icon} name="chevron-right" class="chev" />
@@ -276,8 +278,8 @@ export function SessionsView({ base, mode }) {
                           ? html`<button type="button" class="row" key=${`libre:${r.f.entry.id}`} onClick=${() => setFree(r.f)}>
                               <span class="tile neutral" aria-hidden="true"><${Icon} name="dumbbell" /></span>
                               <span class="grow stack" style="--gap:2px">
-                                <span class="title clamp1">${r.f.name}</span>
-                                <span class="subline tnum clamp2">${freeLine(r.f, today)}</span>
+                                <span class="title wrap-any">${r.f.name}</span>
+                                <span class="subline tnum wrap-any">${freeLine(r.f, today)}</span>
                               </span>
                               <${Icon} name="chevron-right" class="chev" />
                             </button>`
@@ -285,14 +287,14 @@ export function SessionsView({ base, mode }) {
                               <span class=${cx("tile", r.h.log.status === "faite" ? "ok" : r.h.log.status === "en_cours" ? "info" : "neutral")} aria-hidden="true">
                                 <${Icon} name=${r.h.log.status === "faite" ? "circle-check" : r.h.log.status === "en_cours" ? "circle-play" : "circle-pause"} /></span>
                               <span class="grow stack" style="--gap:2px">
-                                <span class="title clamp1">${r.h.name}</span>
-                                <span class="subline tnum clamp2">${histLine(r.h, today)}</span>
+                                <span class="hstack wrap" style="--gap:4px 8px"><span class="title wrap-any">${r.h.name}</span>
+                                  ${countRecords(r.h.log.sets) > 0 && html`<span class="sa-pr sm"><${Icon} name="trophy" />${countRecords(r.h.log.sets) > 1 ? `${countRecords(r.h.log.sets)} records` : "Record"}</span>`}</span>
+                                <span class="subline tnum wrap-any">${histLine(r.h, today, E.notedBy(w, r.h.log))}</span>
                               </span>
-                              ${countRecords(r.h.log.sets) > 0 && html`<span class="sa-pr sm"><${Icon} name="trophy" />${countRecords(r.h.log.sets) > 1 ? `${countRecords(r.h.log.sets)} records` : "Record"}</span>`}
                               <${Icon} name="chevron-right" class="chev" />
                             </button>`)}
                       </div>
-                      ${rows.length > 8 && html`<${Button} kind="ghost" block class="mt8" onClick=${() => setMore(!more)}>${more ? "Voir moins" : `Voir tout (${rows.length})`}<//>`}`
+                      ${long && html`<${Button} kind="ghost" block class="mt8" onClick=${() => setMore(!more)}>${more ? "Voir moins" : `Voir tout (${rows.length})`}<//>`}`
                     : html`<${Card}><${Empty} icon="dumbbell" title="Pas encore de séance" text="Tes séances apparaîtront ici, avec tes séries et tes records." /><//>`}
                 </section>
               </div>
@@ -334,13 +336,14 @@ function freeLine(f, today) {
 
 /**
  * Une ligne d'historique : « Hier · 42 min · 15 séries + mobilité » / « arrêtée en route » / « pas terminée » (restée
- * ouverte un jour passé). Durée : le temps actif ; séries de travail, la mobilité à part (`E.sessionList`, NE-06).
- * @param {HistEntry} h @param {string} today
+ * ouverte un jour passé). Durée : le temps actif ; notée par le coach, ou après coup, elle n'est pas connue : qui l'a notée
+ * (`by`, V5C-06). Séries de travail, la mobilité à part (`E.sessionList`, NE-06).
+ * @param {HistEntry} h @param {string} today @param {string} [by] `E.notedBy`
  */
-export function histLine(h, today) {
+export function histLine(h, today, by = "") {
   const when = diffDays(h.date, today) <= 6 ? cap(fmtDayRel(h.date, today)) : fmtShort(h.date);
   const status = h.log.status === "en_cours" ? (h.date < today ? "pas terminée" : "en cours") : h.log.status === "abandonnee" ? "arrêtée en route" : "";
-  return [when, status, h.minutes ? fmtDuration(h.minutes) : "", E.setsWords({ work: h.sets, warm: h.warm || 0 }, E.warmWord(h.log))].filter(Boolean).join(" · ");
+  return [when, status, by || (h.minutes ? fmtDuration(h.minutes) : ""), E.setsWords({ work: h.sets, warm: h.warm || 0 }, E.warmWord(h.log))].filter(Boolean).join(" · ");
 }
 
 /**

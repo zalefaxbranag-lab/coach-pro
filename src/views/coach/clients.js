@@ -4,10 +4,12 @@
    prime sur « Tout roule ». « Message à plusieurs » : un même message à tous, à la liste affichée ou aux élèves
    cochés (un message par fil, annulable). */
 import { html, useState, useMemo, useRef } from "../../lib/html.js";
+import { deNom } from "../../lib/elision.js";
 import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, dayShort, weekday } from "../../lib/dates.js";
+import { phoneMatches, phoneOf } from "../../lib/phone.js";
 import { cap, eur, plural } from "../../lib/format.js";
 import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf, awaitingInvite, daysOf, weekGoal, absenceKnown, nextAskedDue, studentAway, sessionsUnseen } from "../../engine/index.js";
 import { farAway, groupWords } from "./away.js";
@@ -19,6 +21,7 @@ import { useClock, queueOf, stateOf, minuteOf, useWide, fullName, firstNameOf } 
 import { matchesQuery, searchFields, LEVEL_LABEL, FORMULA_LABEL, withoutLabel, wordPlural, topicState, cardSubjects, endDot } from "./queue-logic.js";
 import { paymentsOf, isLate, cents } from "./activity-data.js";
 import { loadDraft, saveDraft, clearDraft, GROUP_KEY } from "./queue-drafts.js";
+import { ToSendBar } from "./invite-bar.js";
 
 /** Espace insécable : « Complet · il y a 2 h » ne se coupe qu'après un point médian (NC-10). */
 const NB = "\u00a0";
@@ -141,7 +144,7 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
           <button type="button" class="ca-link" onClick=${forget}>Effacer</button></div>`}
         <${TextArea} value=${text} onInput=${type} rows=${5} maxLength=${2000} label="Ton message"
           placeholder="Ex. : planning des fêtes. Pas de séance le 25 décembre, reprise le 27. Bonnes fêtes !" onSubmit=${send} />
-        <div class="between xs muted"><span>Chacun le reçoit dans son fil ; les réponses arrivent une par une.</span><span class="tnum">${left < 200 ? `${Math.max(0, left)} caractères restants` : ""}</span></div>
+        <div class="between xs muted"><span>Il part dans chaque fil ; les réponses arrivent une par une.</span><span class="tnum">${left < 200 ? `${Math.max(0, left)} caractères restants` : ""}</span></div>
       </div>
       ${g.hint && html`<${Notice} icon="smartphone">${g.hint}<//>`}
       ${off > 0 && html`<${Notice} icon="info">Les suivis en pause ou terminés ne le reçoivent pas.<//>`}
@@ -204,8 +207,8 @@ export function sortRows(rows, sort) {
   return list.sort((a, b) => a.order - b.order || recent(a, b) || name(a, b));
 }
 
-/** « d'élèves », « de clients », « d'athlètes ». @param {string} words */
-const deMot = words => (/^[aeiouyhàâéèêîôû]/i.test(words) ? `d'${words}` : `de ${words}`);
+/** Les filtres, comme sur leurs puces. @type {Record<Filter, string>} */
+const FILTER_LABEL = { avoir: "À voir", tous: "Tous", retard: "Impayés", pause: "En pause", termines: "Terminés" };
 
 /** @param {{ base: string }} props */
 export function ClientsView({ base }) {
@@ -215,6 +218,8 @@ export function ClientsView({ base }) {
   const k = minuteOf(now);
   const rootRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   const wide = useWide(rootRef);
+  // Le tableau et ses six colonnes, seulement quand le nom y tient : sur une tablette, la liste (la colonne de gauche prend 248 px).
+  const table = useWide(rootRef, 1120);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState(/** @type {Filter} */ ("tous"));
   const [sort, setSort] = useState(/** @type {Sort} */ ("priorite"));
@@ -258,7 +263,11 @@ export function ClientsView({ base }) {
   const inFilter = r => (filter === "avoir" ? r.see : filter === "retard" ? r.late > 0 : filter === "pause" ? r.c.status === "en_pause" : filter === "termines" ? r.c.status === "termine" : r.c.status !== "termine");
   /** « retard », « impayé » : trouvent les élèves qui doivent de l'argent. @param {{late: number}} r */
   const extra = r => (r.late > 0 ? ["retard", "paiement en retard", "impayé"] : []);
-  const shown = sortRows(rows.filter(r => inFilter(r) && matchesQuery(searchFields(r.c, extra(r)), q)), sort);
+  /** Le nom, l'objectif, une étiquette… ou le numéro de téléphone (« qui vient de m'appeler ? »). @param {{ c: Client, late: number }} r */
+  const found = r => matchesQuery(searchFields(r.c, extra(r)), q) || phoneMatches(phoneOf(r.c), q);
+  const shown = sortRows(rows.filter(r => inFilter(r) && found(r)), sort);
+  /** Rien dans ce filtre, mais la personne existe : on dit où (« Terminés »), au lieu de « aucun élève ». */
+  const elsewhere = q.trim() && !shown.length ? rows.filter(found) : [];
   /** Pastille « 150 € en retard » (rouge). @param {number} late centimes */
   const latePill = late => (late > 0 ? html`<span class="ca-latepill"><${Icon} name="euro" />${eur(late / 100)} en retard</span>` : null);
   /** @param {string} id */
@@ -275,8 +284,9 @@ export function ClientsView({ base }) {
             : html`<${IconButton} icon="send" kind="filled" label="Message à plusieurs" onClick=${() => { haptic("tap"); setBcOpen(true); }} />`)}
           <${Button} kind="soft" icon="user-plus" onClick=${() => { haptic("tap"); nav.go(`${base}/inviter`); }} label=${`Inviter un ${word}`}>Inviter<//>
         </div>`} />
+      <${ToSendBar} w=${w} base=${base} />
       <div class="ca-tools">
-        <${SearchInput} value=${q} onInput=${setQ} placeholder="Prénom, objectif, retard…" label=${`Rechercher un ${word}`} />
+        <${SearchInput} value=${q} onInput=${setQ} placeholder=${table ? "Nom, objectif…" : "Prénom, objectif, retard…"} label=${`Rechercher un ${word}`} />
         <${Chips} label="Filtrer la liste">
           <${Chip} pressed=${filter === "avoir"} count=${`· ${count.avoir} ${count.avoir > 1 ? words : word}`} onClick=${() => pick("avoir")}>À voir<//>
           <${Chip} pressed=${filter === "tous"} count=${count.tous} onClick=${() => pick("tous")}>Tous<//>
@@ -291,17 +301,23 @@ export function ClientsView({ base }) {
       </div>
 
       ${!shown.length ? html`<div class="card pad-l">
-          ${q.trim()
-            ? html`<${Empty} icon="search" title=${`Aucun ${word} ne correspond à « ${q.trim()} ».`} text="Vérifie l'orthographe ou cherche un objectif, une étiquette."
+          ${elsewhere.length
+            ? html`<${Empty} icon="search" title=${elsewhere.length > 1 ? `Pas dans « ${FILTER_LABEL[filter]} », mais ${elsewhere.length} ${words} ailleurs.`
+                  : elsewhere[0].c.status === "termine" ? `${fullName(elsewhere[0].c)} : suivi terminé.` : `${fullName(elsewhere[0].c)} n'est pas dans « ${FILTER_LABEL[filter]} ».`}
+                text=${elsewhere.length > 1 ? elsewhere.slice(0, 3).map(r => `${fullName(r.c)}${r.c.status === "termine" ? " (suivi terminé)" : ""}`).join(", ") + (elsewhere.length > 3 ? "…" : "") : ""}
+                action=${html`<${Button} kind="secondary" onClick=${() => pick(elsewhere.every(r => r.c.status === "termine") ? "termines" : "tous")}>${elsewhere.length > 1 ? "Les voir" : "Voir sa ligne"}<//>`} />`
+            : q.trim()
+            ? html`<${Empty} icon="search" title=${`Aucun ${word} ne correspond à « ${q.trim()} ».`} text="Vérifie l'orthographe, ou cherche un objectif, une étiquette, un numéro."
                 action=${html`<${Button} kind="secondary" onClick=${() => setQ("")}>Effacer<//>`} />`
             : filter === "avoir" ? html`<${Empty} icon="circle-check" title="Personne à voir pour l'instant." text="Tout roule : l'app te préviendra." />`
             : filter === "pause" ? html`<${Empty} icon="moon" title="Aucun suivi en pause." />`
             : filter === "retard" ? html`<${Empty} icon="circle-check" title="Aucun paiement en retard." text="Tout est à jour." />`
             : filter === "termines" ? html`<${Empty} icon="flag" title="Aucun suivi terminé." />`
-            : html`<${Empty} icon="users" title=${`Pas encore ${deMot(words)}`} text=${`Invite ton premier ${word} : il reçoit un lien et son programme.`}
-                action=${html`<${Button} kind="primary" icon="user-plus" onClick=${() => nav.go(`${base}/inviter`)}>Inviter<//>`} />`}
+            : html`<${Empty} icon="users" title=${`Pas encore ${deNom(words)}`} text=${`Invite ton premier ${word} : un lien, et son programme est dans son téléphone. Tu en suis déjà plusieurs ? Colle ta liste.`}
+                action=${html`<div class="hstack cc-first-acts"><${Button} kind="primary" icon="user-plus" onClick=${() => nav.go(`${base}/inviter`)}>Inviter<//>
+                  <${Button} kind="secondary" icon="clipboard-list" onClick=${() => nav.go(`${base}/inviter?liste=1`)}>Coller ma liste<//></div>`} />`}
         </div>`
-      : wide ? html`<div class="card ca-table-wrap">
+      : table ? html`<div class="card ca-table-wrap">
           <table class="ca-table">
             <thead><tr>
               <th scope="col">${cap(word)}</th><th scope="col">Suivi dans l'app</th><th scope="col">Cette semaine</th>
@@ -329,7 +345,7 @@ export function ClientsView({ base }) {
             <button type="button" class="row ca-crow" onClick=${() => go(c.id)}>
               <${Avatar} person=${c} presence=${st.label === "En séance" ? "live" : null} />
               <span class="grow stack" style="--gap:3px">
-                <span class="ca-crow-top"><span class="title clamp1">${fullName(c)}</span><${Status} tone=${st.tone} icon=${st.icon} label=${st.label} /></span>
+                <span class="ca-crow-top"><span class="title wrap-any">${fullName(c)}</span><${Status} tone=${st.tone} icon=${st.icon} label=${st.label} /></span>
                 <span class="subline clamp2">${withoutLabel(st.sentence, st.label)}</span>
                 ${latePill(late)}
                 <span class="xs muted ca-crow-meta">${topics > 0 && html`<span class="ca-see-n ca-nw">${topics} ${topics > 1 ? "sujets" : "sujet"} à voir</span>${NB}· `}<span class="ca-lvl ca-nw">${LEVEL_LABEL[c.level] || "Essentiel"}</span>${NB}· <span class="ca-nw">${last ? fmtAgo(last, now) : studentAway(w, c) ? "saisies sur son téléphone" : "aucune saisie"}</span></span>
@@ -338,7 +354,7 @@ export function ClientsView({ base }) {
             </button>
           </li>`)}
         </ul>`}
-      ${shown.length > 0 && html`<p class="xs muted ca-foot-note">${shown.length} ${shown.length > 1 ? words : word} affiché${shown.length > 1 ? "s" : ""} · mis à jour à l'instant</p>`}
+      ${shown.length > 0 && html`<p class="xs muted ca-foot-note">${shown.length} ${shown.length > 1 ? words : word} · mis à jour à l'instant</p>`}
     </div>
     ${bcOpen && html`<${BroadcastSheet} w=${w} listed=${shown.map(r => r.c)} word=${word} words=${words} onClose=${() => setBcOpen(false)} />`}
   </div>`;

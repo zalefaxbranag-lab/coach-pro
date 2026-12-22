@@ -80,7 +80,7 @@ test("records : seulement sur les exercices principaux (les deux premiers des s�
   assert.deepEqual([...prs].sort(), ["pompes-inclinees", "squat-goblet"], "jamais sur un exercice d'appoint (tirage, pont fessier)");
   // Le message de fin de séance compte les exercices, pas les séries, et cite chaque record (NC-09).
   const last = w.messages.filter(m => m.clientId === "alex" && m.from === "app" && /^Séance faite/.test(m.text || "")).pop();
-  assert.ok(last && / 2 records : squat goblet 24 kg × 12 et pompes mains surélevées 14 répétitions !$/.test(last.text), last && last.text);
+  assert.ok(last && / 2 records : squat goblet 12 × 24 kg et pompes mains surélevées 14 répétitions !$/.test(last.text), last && last.text);
   const list = E.sessionList(E.daysOf(w, "alex"));
   assert.deepEqual(list.map(x => x.date), ["2026-12-14", "2026-12-07", "2026-11-30"]);
   assert.equal(list[0].prs, 2, "fiche séance : 2 exercices, pas une marque par série");
@@ -245,12 +245,14 @@ test("brouillon de bilan : avec un ajustement validé, la phrase d'avant ne dit 
   const sentences = (/** @type {string} */ s) => s.split(/(?<=[.!?])\s+/);
   const CAP = /garde le cap|même plan|Rien ne change/;
   const NOTHING = /on ne change pas|Rien à corriger|garde le cap|même plan|Rien ne change/;
-  // Antoine, −150 kcal : avant l'accord, le cap ; après, « on ajuste une seule chose », puis la nouvelle cible.
+  // Antoine, −150 kcal : avant l'accord, rien de décidé, donc ni la cible, ni « on garde le même plan » à côté d'une proposition
+  // qui attend ; après, « on ajuste une seule chose », puis la nouvelle cible.
   const ant = /** @type {Checkin} */ (w.checkins.filter(k => k.clientId === "antoine").pop());
   const cal = /** @type {any} */ (w.decisions.find(d => (ant.proposals || []).includes(d.id) && d.kind === "calories"));
   const before = draft(w, ant);
   assert.match(before, /on ne change pas tout pour autant\./, before);
-  assert.match(sentences(before)[2], CAP, before);
+  assert.match(sentences(before)[2], /je te (?:le )?dis vite/i, before);
+  assert.doesNotMatch(before, CAP, before);
   const yes = E.approveDecision(w, { decisionId: cal.id }, now);
   const after = draft(yes, ant);
   assert.match(after, /Tu m'as écrit « Le poids ne bouge plus depuis deux semaines » : c'est fréquent à ce stade, on ajuste une seule chose\. Je baisse ta cible à 2\s350 kcal par jour \(−150\) à partir de demain\.$/, after);
@@ -313,7 +315,8 @@ test("brouillon de bilan : la difficulté citée est introduite par l'élève (�
   // Deux tournures par difficulté, une semaine sur deux : l'une ou l'autre.
   const oneOf = (/** @type {string} */ got, /** @type {string[]} */ list) => assert.ok(list.includes(got), got);
   oneOf(with2("Courbatures en début de semaine."), ["Tu m'as écrit « Courbatures en début de semaine » : marche un peu le lendemain, ça passe plus vite.", "Tu m'as écrit « Courbatures en début de semaine » : c'est normal en début de cycle, et ça diminue vite avec la régularité."]);
-  oneOf(with2("Le genou a tiré dans les escaliers"), ["Tu m'as écrit « Le genou a tiré dans les escaliers » : garde les mouvements sans douleur, et dis-moi tout de suite si la gêne revient.", "Tu m'as écrit « Le genou a tiré dans les escaliers » : on ne force pas dessus, préviens-moi si ça tire encore."]);
+  // Genou à 6/10 cette semaine-là, « aucune douleur » depuis : ses mots, puis sa note, la même que dans le résumé (V5C-09).
+  assert.equal(with2("Le genou a tiré dans les escaliers"), "Tu m'as écrit « Le genou a tiré dans les escaliers ».");
   const other = ["dis-m'en un peu plus, on trouvera une solution ensemble.", "raconte-moi ce qui coince, on cherchera une solution ensemble."];
   oneOf(with2("Mes horaires :"), other.map(r => `Tu m'as écrit « Mes horaires » : ${r}`));
   oneOf(with2("Je mange trop le soir ?"), other.map(r => `Tu m'as écrit « Je mange trop le soir ? » : ${r}`));

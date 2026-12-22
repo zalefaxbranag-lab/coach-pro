@@ -5,7 +5,9 @@
      suivie : le coach ne voit pas toujours le poids. Aucun chiffre : un rythme de perte ne se félicite pas, et ne se
      compare pas ;
    - une grossesse ou un accouchement récent dit ailleurs qu'au questionnaire (VE-07) : l'app en tient déjà compte ; elle propose de
-     mettre le questionnaire santé à jour, ou de dire « Ce n'est pas ça ». */
+     mettre le questionnaire santé à jour, ou de dire « Ce n'est pas ça » (ses séances : talk-words.js). La même carte sur Aujourd'hui,
+     dans le fil juste après l'envoi, et après une dictée (E5-05). Dans l'aperçu d'une dictée, où rien n'est noté sans son accord,
+     elle demande d'abord (`SaidAsk`). */
 import { html } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
@@ -15,6 +17,7 @@ import { Button, Notice } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { coachReceives } from "./coach-reach.js";
 import { NB } from "./settings-words.js";
+import { askSaid, saidText } from "./talk-words.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -63,11 +66,13 @@ export function LossNote({ me, w, today }) {
   return n ? html`<${Notice} tone="warn" icon="heart" title=${n.title}>${n.text}<//>` : null;
 }
 
+const SAID_TITLE = "Une grossesse, ou un accouchement récent ?";
 /**
  * Grossesse dite ailleurs qu'au questionnaire : le mettre à jour, ou « Ce n'est pas ça ». Dite à l'assistant ou dans une
- * dictée (`priv`), le coach ne l'a pas lue : le dire. @param {{ me: Client, base: string, coach?: string|null }} p
+ * dictée (`priv`), le coach ne l'a pas lue : le dire. `more` : une phrase après (« Léa te répond sous 24 h. ») ; `onNo` : après
+ * « Ce n'est pas ça ». @param {{ me: Client, base: string, coach?: string|null, more?: string, onNo?: (() => void)|null }} p
  */
-export function SaidNotice({ me, base, coach }) {
+export function SaidNotice({ me, base, coach, more = "", onNo = null }) {
   const nav = useNav();
   const toast = useToast();
   const care = E.pregnancyCare(me);
@@ -77,9 +82,21 @@ export function SaidNotice({ me, base, coach }) {
     if (!token) return;
     haptic("tick");
     toast("D'accord, l'app n'en tient plus compte.", { undo: () => store.revert(token) });
+    if (onNo) onNo();
   };
-  return html`<${Notice} tone="info" icon="heart" title="Une grossesse, ou un accouchement récent ?" action=${html`<div class="hstack wrap" style="--gap:8px">
+  return html`<${Notice} tone="info" icon="heart" title=${SAID_TITLE} action=${html`<div class="hstack wrap" style="--gap:8px">
       <${Button} kind="soft" size="s" icon="pencil" onClick=${() => nav.go(`${base}/sante`)}>Mettre à jour ma santé<//>
       <${Button} kind="ghost" size="s" onClick=${no}>Ce n'est pas ça<//>
-    </div>`}>${`Tu en as parlé dans l'app${care.priv && coach ? ` (${coach} ne l'a pas lu)` : ""}. En attendant ta réponse au questionnaire santé, l'app ne te propose pas de manger moins.`}<//>`;
+    </div>`}>${saidText(me, coach)}${more ? ` ${more}` : ""}<//>`;
+}
+
+/**
+ * Dans l'aperçu d'une dictée (E5-05) : rien n'est noté sans son accord, la carte demande avant d'en tenir compte. `reads` : le coach ne
+ * lit pas la dictée, sauf ce qu'elle lui envoie. @param {{ coach?: string|null, reads?: boolean, onYes: () => void, onNo: () => void }} p
+ */
+export function SaidAsk({ coach, reads = false, onYes, onNo }) {
+  return html`<${Notice} tone="info" icon="heart" title=${SAID_TITLE} action=${html`<div class="hstack wrap" style="--gap:8px">
+      <${Button} kind="soft" size="s" icon="check" onClick=${onYes}>Oui, en tenir compte<//>
+      <${Button} kind="ghost" size="s" onClick=${onNo}>Ce n'est pas ça<//>
+    </div>`}>${askSaid(reads ? null : coach)}<//>`;
 }

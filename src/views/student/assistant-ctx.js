@@ -10,7 +10,9 @@ import { setAssistant } from "../../lib/store.js";
 import { addDays, diffDays, weekday, dayName } from "../../lib/dates.js";
 import { num } from "../../lib/format.js";
 import { coachUnreached } from "./coach-reach.js";
-import { avoidZones } from "./session-plan.js";
+import { avoidZones, lightWords } from "./session-plan.js";
+import { EXERCISES, getExercise } from "../../domain/exercises.js";
+import { talkPending } from "../../domain/health.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {{ firstName:string, coachFirstName:string, level:'essentiel'|'complet'|'expert', goal:string, planToday:string, recent:string[] }} QuestionCtx */
@@ -36,7 +38,8 @@ export function recentDay(key, today) {
  * @param {any} plan  TodayPlan du moteur
  */
 export function planSentence(plan) {
-  if (!plan || plan.kind === "repos" || !Array.isArray(plan.items) || !plan.items.length) return "Repos";
+  const light = plan && plan.mode === "legere" && plan.kind !== "repos" ? `séance légère, ${low(lightWords(plan))}, sans charge` : "";
+  if (!plan || plan.kind === "repos" || !Array.isArray(plan.items) || (!plan.items.length && !light)) return "Repos";
   const name = String(plan.name || "Séance du jour");
   if (plan.kind === "faite") return `${name} : séance déjà faite aujourd'hui`;
   const parts = [];
@@ -52,11 +55,11 @@ export function planSentence(plan) {
     const kg = isNum(t.kg) && t.kg > 0 ? ` à ${num(t.kg, 2)} kg` : "";
     parts.push(`${low(String(it.name || ""))}${vol ? ` ${vol}` : ""}${kg}`.trim());
   }
-  // Version courte du jour (CB-13, EQ-07) : l'assistant sait pourquoi la séance dure 20 min.
-  const tag = plan.discovery ? " (version découverte de 20 min : sa toute première séance ; la séance entière viendra la fois suivante)"
-    : plan.express ? " (version express de 20 min : reprise en douceur après une pause)"
+  // Version courte du jour (CB-13, EQ-07) : l'assistant sait pourquoi la séance est courte, et combien elle dure.
+  const tag = light ? ` (${light})` : plan.discovery ? ` (version découverte de ${plan.minutes || 20} min : sa toute première séance ; la séance entière viendra la fois suivante)`
+    : plan.express ? ` (version express de ${plan.minutes || 20} min : reprise en douceur après une pause)`
     : plan.reprise ? ` (séance de reprise après ${E.breakSaid(plan.reprise)} : une série de moins et des objectifs plus légers cette semaine)` : "";
-  const s = `${name}${tag} : ${parts.filter(Boolean).join(", ")}`;
+  const s = `${name}${tag}${parts.length ? ` : ${parts.filter(Boolean).join(", ")}` : ""}`;
   return s.length > 580 ? `${s.slice(0, 577)}…` : s;
 }
 
@@ -100,25 +103,16 @@ export function questionCtx(w, clientId, now) {
 
 /**
  * @typedef {{ name: string, exerciseId?: string, restSec?: number, alternatives?: string[] }} LocalPlanItem
- * @typedef {QuestionCtx & { plan: { kind: string, name: string, items: LocalPlanItem[] }|null,
- *   missed: 'decaler'|'sauter'|'rattraper_weekend', schedule?: 'fixe'|'souple', equipment?: string[], avoid?: string[],
- *   coachUnreached?: boolean }} LocalCtx
+ * @typedef {QuestionCtx & { plan: { kind: string, name: string, items: LocalPlanItem[] }|null, program?: LocalPlanItem[],
+ *   missed: 'decaler'|'sauter'|'rattraper_weekend', schedule?: 'fixe'|'souple', equipment?: string[], avoid?: string[], ban?: string[],
+ *   coachUnreached?: boolean, sex?: string, today?: string, born?: 'attend'|'vu' }} LocalCtx
  */
 
-/**
- * Contexte de la réponse automatique, calculée sur le téléphone : celui de la question, plus le plan du jour
- * (exercices, repos, alternatives prévues), la règle de séance ratée, le rythme du programme et le matériel.
- * JAMAIS envoyé à l'IA (vie privée) : seulement pour `localAnswer`.
- * @param {World} w @param {string} clientId @param {number} now @returns {LocalCtx|null}
- */
-export function localCtx(w, clientId, now) {
-  const base = questionCtx(w, clientId, now);
-  const c = E.clientOf(w, clientId);
-  if (!base || !c) return null;
-  const plan = /** @type {any} */ (E.todayFor(w, clientId, now));
+/** Ce que la réponse automatique lit d'un exercice prévu. @param {any[]} list @returns {LocalPlanItem[]} */
+function localItems(list) {
   /** @type {LocalPlanItem[]} */
   const items = [];
-  for (const it of plan && Array.isArray(plan.items) ? plan.items.slice(0, 30) : []) {
+  for (const it of list) {
     if (!it || typeof it.name !== "string") continue;
     /** @type {LocalPlanItem} */
     const x = { name: it.name };
@@ -127,6 +121,21 @@ export function localCtx(w, clientId, now) {
     if (Array.isArray(it.alternatives)) x.alternatives = it.alternatives.filter((/** @type {unknown} */ a) => typeof a === "string");
     items.push(x);
   }
+  return items;
+}
+
+/**
+ * Contexte de la réponse automatique, calculée sur le téléphone : celui de la question, plus le plan du jour
+ * (exercices, repos, alternatives prévues), les exercices du reste de son programme, la règle de séance ratée, le rythme du programme et le matériel.
+ * JAMAIS envoyé à l'IA (vie privée) : seulement pour `localAnswer`.
+ * @param {World} w @param {string} clientId @param {number} now @returns {LocalCtx|null}
+ */
+export function localCtx(w, clientId, now) {
+  const base = questionCtx(w, clientId, now);
+  const c = E.clientOf(w, clientId);
+  if (!base || !c) return null;
+  const plan = /** @type {any} */ (E.todayFor(w, clientId, now));
+  const items = localItems(plan && Array.isArray(plan.items) ? plan.items.slice(0, 30) : []);
   const program = E.programFor(w, clientId);
   const mode = program && program.schedule ? program.schedule.mode : undefined;
   /** @type {LocalCtx} */
@@ -135,13 +144,22 @@ export function localCtx(w, clientId, now) {
     plan: plan ? { kind: String(plan.kind || ""), name: String(plan.name || ""), items } : null,
     missed: E.rulesOf(w, clientId).missed, // en solo aussi : la règle par défaut s'applique
   };
+  // « Je peux remplacer le squat ? » un jour sans squat : le sien, avec les alternatives du coach, pas celui de la bibliothèque.
+  if (program) ctx.program = localItems(program.sessions.flatMap(s => s.blocks.flatMap(b => b.items)).slice(0, 120));
   if (mode === "fixe" || mode === "souple") ctx.schedule = mode;
   if (Array.isArray(c.equipment)) ctx.equipment = c.equipment.filter(x => typeof x === "string");
   // Zones à épargner aujourd'hui : aucun remplacement proposé n'en sollicite une (VE-03).
   const avoid = plan ? avoidZones(c, plan) : [];
   if (avoid.length) ctx.avoid = avoid;
+  // Grossesse, séance douce (ELV-06) : ce que « Remplacer » n'y propose pas non plus.
+  const { ban, lead } = E.guardFor(c, plan), kept = new Set(lead ? items.flatMap(x => x.alternatives || []) : []);
+  if (ban) ctx.ban = EXERCISES.filter(e => ban(e) && !kept.has(e.id)).map(e => e.id);
   // Téléphone d'un élève invité (EQ-15) : la réponse automatique ne dit jamais que le coach est au courant.
   if (coachUnreached(w)) ctx.coachUnreached = true;
+  // Grossesse, accouchement récent (E5-05) : de quoi lire « on attend un bébé », et ce que ses séances en font déjà.
+  ctx.today = E.todayOf(c, now);
+  if (c.sex) ctx.sex = c.sex;
+  if (E.pregnancyCare(c)) ctx.born = talkPending(c.health).includes("grossesse") ? "attend" : "vu";
   return ctx;
 }
 
@@ -166,11 +184,12 @@ export function answersLocally(answer, q, ctx) {
 /**
  * Ce que la réponse automatique propose en plus de son texte, rangé avec l'échange : noter une gêne (`pain`, avec la
  * zone si elle est dite : bouton « Noter une douleur ») ; prévenir le coach d'un malaise (`alert`, contrat K1 :
- * bouton « Prévenir … »). Rien pour un message de sécurité (écran d'arrêt).
- * @param {any} r réponse de `localAnswer` @returns {{ pain?: { zone: string|null }, alert?: string }}
+ * bouton « Prévenir … ») ; demander de qui il s'agit (`other` : « ma mère a fait un malaise ») ; la fiche d'un exercice (`how` :
+ * bouton « Comment faire ? »). Rien pour un message de sécurité (écran d'arrêt).
+ * @param {any} r réponse de `localAnswer` @returns {{ pain?: { zone: string|null }, alert?: string, other?: string, how?: string }}
  */
 export function answerExtras(r) {
-  /** @type {{ pain?: { zone: string|null }, alert?: string }} */
+  /** @type {{ pain?: { zone: string|null }, alert?: string, other?: string, health?: true, how?: string }} */
   const out = {};
   if (!r || typeof r !== "object" || r.danger) return out;
   if (r.pain && typeof r.pain === "object") {
@@ -178,6 +197,9 @@ export function answerExtras(r) {
     out.pain = { zone: typeof z === "string" && /^[a-z_]{2,24}$/.test(z) ? z : null };
   }
   if (typeof r.alert === "string" && /** @type {readonly string[]} */ (E.ALERT_KINDS).includes(r.alert)) out.alert = r.alert;
+  if (typeof r.other === "string" && /** @type {readonly string[]} */ (E.ALERT_KINDS).includes(r.other)) out.other = r.other;
+  if (r.health === true) out.health = true;
+  if (getExercise(r.how)) out.how = r.how;
   return out;
 }
 
@@ -191,6 +213,6 @@ export function answerExtras(r) {
  */
 export function alertWorld(w, clientId, turn, now) {
   if (!turn || typeof turn.id !== "string" || typeof turn.alert !== "string" || typeof turn.alertAt === "number") return w;
-  const n = E.reportAlert(w, { clientId, kind: turn.alert, note: typeof turn.q === "string" ? turn.q : "" }, now);
+  const n = E.reportAlert(w, { clientId, kind: turn.alert, note: typeof turn.q === "string" ? turn.q : "", source: "texte" }, now); // levée par des mots : elle se retire comme dans le fil
   return n === w ? w : setAssistant(n, clientId, turn.id, /** @type {any} */ ({ alertAt: now }));
 }

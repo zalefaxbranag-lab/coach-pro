@@ -199,6 +199,8 @@ function repairItem(raw, fallbackId, ctx) {
   if (kgAt != null) it.kgAt = kgAt;
   const pct = numIn(r.pct, 1, 150);
   if (pct != null) it.pct = pct;
+  const pctAt = ctx.client && pct != null ? numIn(r.pctAt, 1, 8.64e15, true) : null;
+  if (pctAt != null) it.pctAt = pctAt;
   const rir = numIn(r.rir, 0, 10);
   if (rir != null) it.rir = rir;
   const rpe = numIn(r.rpe, 1, 10);
@@ -457,7 +459,7 @@ function repairTree(raw) {
  */
 export function itemSig(it) {
   if (!isObj(it)) return "";
-  const { kg, kgAt, secAt, alternatives, sourceText, id, ...rest } = /** @type {any} */ (it);
+  const { kg, kgAt, secAt, pctAt, alternatives, sourceText, id, ...rest } = /** @type {any} */ (it);
   return hash(safeJson(rest)).toString(36);
 }
 
@@ -474,7 +476,7 @@ const ITEM_GROUPS = [
   { k: "name", f: ["name"], v: it => it.name },
   { k: "sets", f: ["sets"], v: it => it.sets },
   { k: "vol", f: ["reps", "sec", "m", "secAt"], v: it => (it.secAt ? [it.reps, it.sec, it.m, "choisie"] : [it.reps, it.sec, it.m]) },
-  { k: "load", f: ["kg", "pct", "kgAt"], v: it => (it.kgAt ? [it.kg, it.pct, "choisie"] : [it.kg, it.pct]) },
+  { k: "load", f: ["kg", "pct", "kgAt", "pctAt"], v: it => (it.kgAt ? [it.kg, it.pct, "choisie"] : [it.kg, it.pct]) },
   { k: "effort", f: ["rir", "rpe"], v: it => [it.rir, it.rpe] },
   { k: "tempo", f: ["tempo"], v: it => it.tempo },
   { k: "rest", f: ["restSec"], v: it => it.restSec },
@@ -907,7 +909,7 @@ function sessionLine(s, keys) {
 }
 /** Libellé de chaque champ du programme dans un conflit. */
 const HEAD_LABEL = /** @type {Record<string, string>} */ ({
-  name: "Nom du programme", weeks: "Durée du programme", notes: "Consignes pour l'élève", goal: "Objectif", level: "Suivi dans l'app",
+  name: "Nom du programme", weeks: "Durée du programme", notes: "Consignes du programme", goal: "Objectif", level: "Suivi dans l'app",
   coachNotes: "Tes notes privées", audience: "Public",
 });
 /** Un champ du programme en mots. @param {any} p @param {string} k */
@@ -1363,7 +1365,7 @@ export function describeBlock(block, level = "expert") {
 /* ================= Durées ================= */
 
 /** Durée d'une exécution (une série, un passage), en secondes. @param {Item} it @param {number} [fallback] */
-function execSec(it, fallback = 40) {
+export function execSec(it, fallback = 40) {
   if (it.sec && it.m) return it.sec;
   if (it.sec) return it.sec;
   if (it.m) {
@@ -1380,8 +1382,8 @@ function execSec(it, fallback = 40) {
   return fallback;
 }
 
-/** Minutes d'un bloc (estimation). @param {Block} b */
-function blockSec(b) {
+/** Durée d'un bloc (estimation), en secondes. @param {Block} b */
+export function blockSec(b) {
   const items = Array.isArray(b.items) ? b.items.filter(isObj) : [];
   if ((b.type === "emom" || b.type === "amrap") && b.minutes) return b.minutes * 60;
   if (b.minutes && (b.type === "mobilite" || b.type === "texte" || b.type === "circuit" || b.type === "intervalles")) return b.minutes * 60;

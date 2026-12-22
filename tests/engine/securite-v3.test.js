@@ -250,20 +250,23 @@ test("NC-02 témoin : « Genou » coché, la ligne et la séance restent celles 
   assert.ok(lines.some(l => /^Os ou articulation, sans savoir où\u00a0: tes séances restent prudentes/.test(l)), lines.join(" | "));
 });
 
-/* ================= EN-09 : en parler avant de commencer ================= */
+/* ================= EN-09, ELV-06 : en parler d'abord ================= */
 
-test("EN-09 « autre raison » ou grossesse : rappel jusqu'à « J'en ai parlé », la même phrase partout, séance inchangée", () => {
+test("EN-09 « autre raison » ou grossesse : séance douce et rappel jusqu'à « J'en ai parlé », la même phrase partout", () => {
   const w = E.answerHealth(world(), { clientId: "alex", answers: { ...NO, autre: true }, unsure: ["autre"] }, T("2026-12-01", 11));
   assert.deepEqual(talkPending(alex(w).health), ["autre"]);
   const p = plan(w, T(MON, 9));
   assert.equal(p.talk, true);
-  assert.equal(p.mode, plan(world(), T(MON, 9)).mode, "rappel non bloquant : séance inchangée");
+  // ELV-06 : « en douceur » au-dessus de la séance entière était faux ; elle est douce, comme en attendant un feu vert.
+  assert.equal(p.mode, "legere");
+  assert.ok(p.items.every(it => it.blockType === "mobilite" && it.sets.every(s => !s.kg)), "marche et mobilité, sans charge");
   const line = talkLine(["autre"], "Léa", true);
-  assert.equal(line, "Avant ta première séance, parles-en à un professionnel de santé, et dis-le à Léa. Ensuite, commence en douceur.");
+  assert.equal(line, "Avant ta première vraie séance, parles-en à un professionnel de santé, et dis-le à Léa. D'ici là, tes séances restent douces\u00a0: marche et mobilité, sans charge.");
   assert.equal(startDecision({ ...NO, autre: UNSURE }, "Léa")?.text, line, "accueil et Aujourd'hui : la même phrase");
   const said = E.talkHealth(w, { clientId: "alex" }, T(MON, 8));
   assert.deepEqual(talkPending(alex(said).health), []);
   assert.ok(!plan(said, T(MON, 9)).talk);
+  assert.equal(plan(said, T(MON, 9)).mode, "normale", "« autre raison » : l'app n'en sait rien de plus, la séance redevient normale");
   assert.ok(events(said).includes("Alex dit en avoir parlé à un professionnel de santé (questionnaire santé)."));
   assert.equal(E.talkHealth(said, { clientId: "alex" }, T(MON, 8, 1)), said, "rien d'autre à couvrir");
   const w1 = world();

@@ -8,30 +8,32 @@ import { clean } from "../../lib/format.js";
 import { haptic } from "../../lib/haptics.js";
 import { Segmented, Stepper, Chip, Chips } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
+import { leMot, duMot } from "../../lib/elision.js";
 import { nb } from "./activity-data.js";
+import { readBy } from "./client-rules.js";
 
 /** @typedef {import("../../lib/types.js").CoachRules} CoachRules */
 /** @typedef {import("../../lib/types.js").World} World */
 
-/** « l'élève », « le client », « l'athlète ». @param {string} word */
-export const theWord = word => (/^[aeiouyéèêàâh]/i.test(word) ? `l'${word}` : `le ${word}`);
+/** « l'élève », « le client », « l'athlète ». */
+export { leMot as theWord };
 
 /**
  * Phrases d'explication (exportées pour les tests de vocabulaire).
  * @param {CoachRules} r @param {string} word
  */
 export function ruleTexts(r, word) {
-  const the = theWord(word);
+  const the = leMot(word);
   /** @type {Record<'missed'|'progression'|'auto'|'deload'|'reprise'|'pain'|'assistant', string>} */
   const t = {
     missed: {
-      decaler: "La séance ratée passe au prochain jour d'entraînement et tout le programme suit (en Essentiel, jamais plus d'une séance de retard).",
-      sauter: "La séance ratée est laissée de côté : on enchaîne avec la suivante, le programme garde son rythme.",
-      rattraper_weekend: "La séance ratée est proposée en rattrapage facultatif le week-end, sur un jour de repos ; sinon, on enchaîne.",
+      decaler: "La séance manquée passe au prochain jour d'entraînement et tout le programme suit (en Essentiel, jamais plus d'une séance de retard).",
+      sauter: "La séance manquée est laissée de côté : on enchaîne avec la suivante, le programme garde son rythme.",
+      rattraper_weekend: "La séance manquée est proposée en rattrapage facultatif le week-end, sur un jour de repos ; sinon, on enchaîne.",
     }[r.missed],
     progression: {
-      double: "Quand toutes les séries touchent le haut de la fourchette, la charge monte d'un cran (2,5 kg en bas du corps, 1 à 2 kg en haut) ; sinon, une répétition de plus.",
-      lineaire: "Chaque séance réussie fait monter la charge d'un cran ; deux séances ratées d'affilée la font redescendre.",
+      double: "Quand toutes les séries touchent le haut de la fourchette, la charge monte d'un cran (1 à 2,5 kg selon l'exercice) ; sinon, une répétition de plus.",
+      lineaire: "Chaque séance réussie fait monter la charge d'un cran ; deux échecs d'affilée la font redescendre.",
       ressenti: "Séries notées « facile » : la charge monte d'un cran ; notées « dur » : elle reste la même.",
     }[r.progression],
     auto: r.autoProgression
@@ -45,10 +47,10 @@ export function ruleTexts(r, word) {
     reprise: r.reprise === "meme"
       ? "Après deux semaines ou plus sans séance, la première séance reprend les charges d'avant, sans les monter."
       : "Après deux semaines ou plus sans séance, la première semaine est allégée : une série de moins, charges −10 % (−20 % après quatre semaines, −30 % après huit). Elles remontent ensuite de séance en séance. Une charge que tu choisis passe toujours telle quelle.",
-    pain: `À partir de ${r.painThreshold}/10, la séance passe en mode prudent et l'exercice qui sollicite la zone est remplacé par ton alternative (sinon retiré). Tu reçois une carte Sécurité.`,
+    pain: `À partir de ${r.painThreshold}/10, la séance passe en mode prudent et l'exercice qui sollicite la zone est remplacé par ton alternative (sinon retiré). Tu reçois une carte Sécurité. Un seuil changé ne vaut que pour la suite.`,
     assistant: r.assistant === "saisies"
-      ? `L'assistant aide ${the} à noter séance, forme et repas ; toute question t'est transmise directement.`
-      : `L'assistant répond aussi aux questions pratiques dans le cadre de ton plan (exercice, horaire, matériel) ; le reste t'est transmis.`,
+      ? `L'assistant aide ${the} à noter séance, forme et repas ; les questions te sont posées à toi, dans le fil.`
+      : `L'assistant répond aussi aux questions pratiques sur ton plan (exercice, horaire, matériel) ; le reste, ${the} peut te l'envoyer d'un geste.`,
   };
   for (const k of /** @type {(keyof typeof t)[]} */ (Object.keys(t))) t[k] = nb(t[k] || "");
   return t;
@@ -65,7 +67,7 @@ export const customHours = v => { const m = /^sous (\d{1,3}) h$/.exec(String(v |
  * @param {string} word
  */
 export function replyText(delay, hours, word) {
-  const the = theWord(word);
+  const the = leMot(word);
   const d = clean(delay, 60);
   if (!d) return nb(`Rien n'est annoncé : ${the} ne sait pas quand attendre ta réponse.`);
   const shown = d[0].toLowerCase() + d.slice(1);
@@ -82,10 +84,10 @@ export function RulesCard({ world }) {
   const t = ruleTexts(r, word);
   /** @param {Partial<CoachRules>} patch @param {string} msg */
   const change = (patch, msg) => {
-    const now = Date.now();
+    const now = Date.now(), before = store.get();
     const token = store.update(`Règle : ${msg}`, w => E.setCoachRules(w, { rules: patch }, now));
     if (!token) return;
-    toast(nb(msg), { tone: "ok", undo: () => store.revert(token) });
+    toast(nb([msg, readBy(before, token)].filter(Boolean).join(" ")), { tone: "ok", undo: () => store.revert(token) });
   };
   const missedLbl = { decaler: "décaler", sauter: "sauter", rattraper_weekend: "rattraper le week-end" };
   const progLbl = { double: "double", lineaire: "linéaire", ressenti: "au ressenti" };
@@ -115,7 +117,7 @@ export function RulesCard({ world }) {
         <div class="cc-rule-step">
           <${Stepper} label=${r.deload.mode === "toutes" ? "Semaine allégée : toutes les combien de semaines" : "Nombre de semaines après lequel un seul signal suffit"}
             value=${r.deload.every} min=${2} max=${16} step=${1} decimals=${0} unit="semaines"
-            onChange=${(/** @type {number|null} */ v) => { if (v != null && Math.round(v) !== r.deload.every) change({ deload: { mode: r.deload.mode, every: Math.round(v) } }, `Semaine allégée : ${Math.round(v)} semaines.`); }} />
+            onChange=${(/** @type {number|null} */ v) => { if (v != null && Math.round(v) !== r.deload.every) change({ deload: { mode: r.deload.mode, every: Math.round(v) } }, r.deload.mode === "toutes" ? `Semaine allégée toutes les ${Math.round(v)} semaines.` : `Un seul signal suffit après ${Math.round(v)} semaines.`); }} />
         </div>
       </div>`}
     <//>
@@ -130,8 +132,8 @@ export function RulesCard({ world }) {
           onChange=${(/** @type {number|null} */ v) => { if (v != null && Math.round(v) !== r.painThreshold) change({ painThreshold: Math.round(v) }, `Seuil de douleur : ${Math.round(v)}/10.`); }} />
       </div>
     <//>
-    <${Rule} title=${`Assistant de ${theWord(word)}`} text=${t.assistant}>
-      <${Segmented} label=${`Assistant de ${theWord(word)}`} value=${r.assistant}
+    <${Rule} title=${`Assistant ${duMot(word)}`} text=${t.assistant}>
+      <${Segmented} label=${`Assistant ${duMot(word)}`} value=${r.assistant}
         options=${[{ value: "saisies", label: "Saisies seulement" }, { value: "saisies_questions", label: "Saisies et questions" }]}
         onChange=${(/** @type {CoachRules['assistant']} */ v) => change({ assistant: v }, v === "saisies" ? "L'assistant s'en tient aux saisies." : "L'assistant répond aussi aux questions pratiques.")} />
     <//>

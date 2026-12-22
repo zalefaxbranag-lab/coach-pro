@@ -67,6 +67,13 @@ test("isSeverePain : 8/10, membre qui ne porte plus, blessure aiguë décrite, n
   assert.equal(E.isSeverePain(6, "ça tire dans le genou à la descente"), false);
 });
 
+test("isSeverePain : plus de force, plus de sensation (dès 3), fourmis, articulation qui lâche ou sortie (dès 5) ; les mêmes mots sans danger", () => {
+  for (const [s, n] of /** @type {[number, string][]} */ ([[3, "plus de force dans la jambe"], [3, "j'ai perdu de la force"], [4, "je ne sens plus mon pied"], [3, "c'est insensible"], [3, "main paralysée"], [4, "mon genou ne me porte plus"], [3, "mon bras ne bouge plus"], [3, "perte de sensibilité"],
+    [5, "des fourmis dans la jambe"], [5, "engourdie jusqu'au pied"], [5, "je me suis tordu la cheville"], [5, "je me suis foulé la cheville"], [5, "mon genou se dérobe"], [5, "il me lâche dans l'escalier"], [5, "elle est sortie de sa place"], [6, "ça me plie en deux"], [5, "il a doublé de volume"], [5, "je crois que c'est cassé"]])) assert.equal(E.isSeverePain(s, n), true, `${s} · ${n}`);
+  for (const [s, n] of /** @type {[number, string][]} */ ([[7, "ça tire à chaque foulée"], [7, "je ne sens plus la douleur"], [6, "la douleur ne me lâche plus"], [6, "ça me lâche pas"], [6, "j'ai dormi de travers"], [6, "pas insensible"], [6, "j'ai pas perdu de force"], [6, "sans fourmis"], [4, "des fourmis"], [7, "je suis sortie marcher"],
+    [6, "je porte plus lourd qu'avant"], [6, "je sens plus le côté droit que le gauche"], [6, "je me suis cassé la gueule dans la rue"], [2, "je sens plus mon pied"], [6, "ça me bloque pas"]])) assert.equal(E.isSeverePain(s, n), false, `${s} · ${n}`);
+});
+
 test("douleur forte en séance : séance arrêtée, aucun remplacement, coach prévenu, journée en repos", () => {
   const w0 = started(world());
   const plan0 = E.todayFor(w0, "alex", T(MON, 18, 10));

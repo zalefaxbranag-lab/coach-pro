@@ -212,7 +212,8 @@ function settleThread(before, w, clientId) {
     if (a[k] === b[k]) continue;
     for (const y of logsOf(b[k])) {
       const x = logsOf(a[k]).find(l => l.id === y.id);
-      if (!x || x === y || x.sets === y.sets) continue;
+      // Reprise par le coach (`was`, left-open.js) : ce que l'élève en avait dit à ce moment-là reste vrai.
+      if (!x || x === y || x.sets === y.sets || x.was || y.was) continue;
       const did = (/** @type {World} */ m, /** @type {SessionLog} */ l) => setsWords(logSetCounts(m, clientId, l), warmWord(l));
       const d0 = did(before, x), d1 = did(w, y), r0 = recordsSaid(x), r1 = recordsSaid(y);
       if (d0 === d1 && r0 === r1) continue;

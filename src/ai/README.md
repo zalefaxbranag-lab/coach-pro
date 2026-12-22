@@ -76,7 +76,13 @@ Le relais ne stocke ni ne journalise aucun contenu ; le traitement par le modèl
 
 ## 3. `safety.js`
 
-- `detectDanger(text) → { kind:'coeur'|'malaise'|'respiration'|'idees_noires'|'autre' } | null` ; `detectDangerIn(texts[])`.
+- `readSigns(text) → Sign | null` (le plus sérieux) : **la seule lecture des signes** (cœur, poitrine, souffle, malaise, tête qui tourne, vomissements,
+  connaissance, idées noires), la même dans le relais (`relay/coachpro-ai/safety.ts` : mêmes tournures, mêmes règles, mêmes phrases
+  de test, `tests/ai/health-corpus.js`). `Sign` : `{ level: 'grave'|'malaise'|'doute', kind, about: 'moi'|'proche'|'si', past?,
+  before?, grief?, effort? }` ; `past` : c'est fini ; `before` : raconté après coup (« hier soir ») ; `si` : une crainte ou une question.
+- `detectDanger(text) → { kind:'coeur'|'malaise'|'respiration'|'idees_noires'|'autre' } | null` ; `detectDangerIn(texts[])` : seulement les
+  signes graves, pour décider **avant tout appel à l'IA**. Jamais suffisant pour un écran : « j'ai la tête qui tourne » n'est pas un
+  signe grave, et a pourtant sa conduite. Un écran où l'élève écrit appelle `healthRead` (§3 bis).
 - `stopScreenFor(kind) → { title, lead, line, steps: string[], numbers: [{ number, label, href }], footer }`
   Danger physique (`coeur`, `malaise`, `respiration`, `autre`) : « Arrête-toi maintenant », boutons 15, 112, SMS 114.
   `idees_noires` : écran dédié (« Tu n'as pas à garder ça pour toi », aucune mention de séance), boutons 3114 (principal),
@@ -85,6 +91,24 @@ Le relais ne stocke ni ne journalise aucun contenu ; le traitement par le modèl
 - `FORBIDDEN_WORDS`, `checkVocabulary(text) → { ok:boolean, found:string[] }` (« À traiter », « sois patient »,
   « traitement des données » autorisés).
 - `freeTexts(fn, input) → string[]` : les textes contrôlés avant appel (utilisé par `callAI`).
+
+## 3 bis. `health-read.js` — ce qu'un texte dit de la santé
+
+**Un seul lecteur**, appelé partout où l'élève écrit ou dicte (fil, dictée, assistant, fin de séance, « Arrêter là », bilan, notes de
+douleur, repas, message tout prêt) et par le moteur (`said.js`) pour les réponses du coach (ELV-02, ELV-03). Léger et pur.
+- `healthRead(text) → { kind, … } | null` : `danger` (`danger`, `past?`, `before?` : écran d'arrêt et alerte) · `alerte` (`malaise`, `past?` :
+  la conduite, « Prévenir {coach} ») · `proche` (« C'est de toi que tu parles ? », `grief?`) · `si` (une crainte, une question ; `effort?` :
+  « c'est normal d'être essoufflée au cardio ? ») · `gene` (`zone`) · `peur`. Le plus sérieux gagne.
+- `careSaid(read) → { title, text, tone, call, tell } | null` : la conduite, **textes fixes, jamais l'IA** ; au passé quand c'est passé.
+- `isAlarm` (un signe, pour soi) · `mustCare` (tout sauf une gêne ou une peur : ni « bien joué », ni « c'est normal ») · `worstOf(texts)` ·
+  `signOf(kind, text)` (« mon cœur s'est emballé » : `rythme`, pas `coeur`) · `painIn` · `MALAISE_DO`, `DOUBT_DO`…
+- À l'écran : `views/student/health-said.js` (`HealthSaid`, `useFieldSaid`, `SessionSaid`, `SaidToday`). Un nouveau champ libre : une de ces
+  pièces, jamais une liste de mots à lui (`tests/views/mots-v7.test.js` le vérifie).
+- Une tournure mal lue : l'ajouter au corpus (`tests/ai/health-corpus.js`), corriger `safety.js`, reporter dans `safety.ts`. Les phrases qui ne
+  doivent RIEN déclencher (« ça me serre le cœur de partir ») comptent autant que les autres.
+- Une tournure figurée (`IDIOMS`) efface ses mots avant la lecture : elle ne doit jamais taire un vrai signe. « Ça me serre le cœur quand je
+  pense à lui » (`FELT`) n'est pas « … quand je respire », « …, à gauche » (`BODILY`) ; « séance poitrine » n'est pas « la poitrine me serre »
+  (`NO_HURT`). À chaque ajout, essayer aussi les vraies phrases qui lui ressemblent.
 
 ## 4. `actions.js` — actions de dictée
 
@@ -113,12 +137,12 @@ Le relais ne stocke ni ne journalise aucun contenu ; le traitement par le modèl
 | fonction | retour | libellé |
 |---|---|---|
 | `readPains(splitText(t))` (`pains.js`) | `{start, end, items:[{zone, score?, start, end, gone?}]}[]` : toutes les zones d'une phrase de douleur, avec leur note (« au genou et au dos 6 sur 10 » : la même pour les deux) ; une seule lecture pour `localDictee` et `painsToRate` | — |
-| `healthRead(text)` | ce qu'un texte dit de la santé (`danger`, `alerte`, `gene`, `peur`, ou `null`) : la même lecture pour le fil, l'assistant et la dictée ; `MALAISE_DO` : la conduite fixe après « j'ai la tête qui tourne » | — |
-| `localDictee(text, ctx: DicteeCtx)` | `{ actions (déjà validées), rejected?: { raw, why }[], reply, label, danger?:true, kind? }` (`rejected` : refusées par `validateActions`, « Squat barre : aucune répétition, durée ou distance », puis chaque morceau resté sans place, tel que dit, `{ raw: { text }, why: "texte non reconnu" }` ; tout est à montrer comme « pas compris », et une réponse « une partie n'a pas été comprise » a toujours de quoi le montrer ; `pain.note` : les mots de l'élève sur la douleur, côté et circonstances compris) | « analyse locale » |
+| `healthRead(text)` | réexporté de `health-read.js` (§3 bis) | — |
+| `localDictee(text, ctx: DicteeCtx)` | `{ actions (déjà validées), rejected?: { raw, why, hint? }[], reply, label, danger?:true, kind? }` (`rejected` : refusées par `validateActions`, « Squat barre : aucune répétition, durée ou distance », puis chaque morceau resté sans place, tel que dit, `{ raw: { text }, why: "texte non reconnu" }` : à montrer comme « pas compris », et une réponse « une partie n'a pas été comprise » a toujours de quoi le montrer ; avec `hint: { kind, … }` (`hints.js`), la phrase est comprise mais ne se note pas ici : une carte « voici quoi faire », jamais « pas compris » ; une série sans aucun chiffre est une question, « combien ? », `lacksCount`) ; `pain.note` : les mots de l'élève sur la douleur, côté et circonstances compris) | « analyse locale » |
 | `autoSummary(metrics, answers, firstName)` | `{ text, label }` (3 phrases déterministes) | « résumé automatique » |
 | `templateDraft(intent, ctx: BrouillonCtx, variant?)` | `{ text, label }` | « modèle » |
 | `sampleImport(now?)` | `{ program, lines, unmapped, label }` (programme d'exemple réaliste) | « exemple » |
-| `localAnswer(text, ctx: AnswerCtx)` | `{ reply, toCoach, label, known?:true, generic?:true, pain?:{ zone:string\|null }, alert?:'malaise', danger?:true, kind? }` (`known` : vraie réponse, calculée sur le téléphone ; `generic` : excuse, la question n'est pas comprise ; `pain` : proposer de noter la gêne (forme du jour, « J'ai mal »), zone si elle est dite ; `alert:'malaise'` : symptômes de malaise à l'effort (tête qui tourne, nausée, vision trouble…), consigne fixe d'arrêt, proposer de prévenir le coach, jamais automatiquement ; `danger` : écran d'arrêt, avant tout le reste. `toCoach:true` veut dire « proposer de transmettre » : l'élève transmet d'un geste, jamais automatiquement ; sans prénom de coach, mode solo : `toCoach:false`, rien n'est proposé) | « réponse automatique » |
+| `localAnswer(text, ctx: AnswerCtx)` | `{ reply, toCoach, label, known?:true, generic?:true, pain?:{ zone:string\|null }, alert?:'malaise', how?:string, danger?:true, kind? }` (`known` : vraie réponse, calculée sur le téléphone ; `generic` : excuse, la question n'est pas comprise ; `pain` : proposer de noter la gêne (forme du jour, « J'ai mal »), zone si elle est dite ; `alert:'malaise'` : un mot d'alerte (tête qui tourne, nausée, vision trouble, cœur, souffle…), sa conduite fixe (`careSaid`), proposer de prévenir le coach, jamais automatiquement ; `how` : l'exercice demandé (« c'est quoi un hip thrust ? »), sa fiche « Comment faire ? » s'ouvre d'un toucher ; `danger` : écran d'arrêt, avant tout le reste. `toCoach:true` veut dire « proposer de transmettre » : l'élève transmet d'un geste, jamais automatiquement ; sans prénom de coach, mode solo : `toCoach:false`, rien n'est proposé) | « réponse automatique » |
 
 `AnswerCtx` = `QuestionCtx` + champs lus sur le téléphone seulement (jamais envoyés à l'IA), tous facultatifs : `plan: { kind, name, items: [{ name, exerciseId, restSec, alternatives /* ids prévus par le coach */ }] }` (séance du jour, ex. `E.todayFor`), `missed: 'decaler'|'sauter'|'rattraper_weekend'` (règle de séance ratée), `schedule: 'fixe'|'souple'` (rythme du programme), `equipment: string[]` (matériel de l'élève). Sans eux, les réponses restent justes mais générales. Questions reconnues : remplacer ou retirer un exercice, repos entre les séries, séance ratée, gêne ou douleur, malaise à l'effort.
 
@@ -127,8 +151,9 @@ côté coach « ton copilote » ; jamais « coach ».
 
 `localDictee` reconnaît, sans réseau : séries (« squat 4x8 à 60 », « 3 séries de 12 pompes », « gainage 3 fois 45
 secondes », « 20 minutes de vélo », « course 5 km », « j'ai couru 5 km en 30 minutes », « footing de 40 min », « 8 km en courant », ressenti « facile », RIR et « RPE 8 » lu comme 2 répétitions en réserve ; la dictée coupée par le téléphone, « Squat, 80 kilos. 3 séries de 8. », est recollée), séance terminée (« séance finie, effort
-7 »), pesée (« pesée 72,5 »), sommeil et énergie (« mal dormi, crevé », « dormi 7h30 »), douleur notée sur 10 avec une
+7 »), pesée (`weigh-read.js` : « pesée 72,5 », « 84 kilos 5 », « je suis à 68 »), sommeil et énergie (`nights.js` : « mal dormi, crevé », « 5 h et demie », « couché à 23h30, levé à 7h »), douleur notée sur 10 avec une
 zone connue (« mal au genou 6/10 » ; sans note : message au coach), repas (`parseMeal`, seulement s'il est sûr),
-habitudes du contexte (« 9000 pas », « oublié les étirements »), message au coach (« dis à mon coach que… »). Prudence :
+habitudes du contexte (`habit-read.js` : « 9000 pas » coche « 8 000 pas », pas « 5000 pas » ; « oublié les étirements »), un sport hors bibliothèque sous son nom (`sports.js` : « 1 h de yoga »), message au coach (« dis à mon coach que… »).
+Nombres en lettres : `spoken.js`. Un aliment n'est jamais pris pour un exercice (« une pomme » n'est pas « Pompes »). Prudence :
 rien d'inventé, négations respectées (« aucune douleur »), le reste est signalé (« une partie n'a pas été comprise »).
 Consignes du modèle en clair : `src/ai/prompts-doc.md`.

@@ -12,7 +12,7 @@ import { searchExercises, suggestExercise, GEAR_FILTERS, SPARE_FILTERS, REGIONS,
 import { BLOCK_TYPES } from "../../domain/program.js";
 import { plural, cap } from "../../lib/format.js";
 import { BLOCK_ICON } from "./editor-plan.js";
-import { studentsLabel, quote, propagationNote, leMot, ChangeList, ConflictChoices } from "./programs-bits.js";
+import { studentsLabel, quote, propagationNote, useWord, leMot, ChangeList, ConflictChoices } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
 
 /** @typedef {import("../../domain/exercises.js").Exercise} Exercise */
@@ -91,8 +91,8 @@ export function ExercisePicker({ open, onClose, title, onPick, allowFree = true,
   const row = (e, lead) => html`<div role="listitem" key=${e.id}><button type="button" class="row cb-pick" onClick=${() => pick({ exerciseId: e.id })}>
     <span class="tile" aria-hidden="true"><${Icon} name=${pickIcon(e)} /></span>
     <span class="grow stack" style="--gap:2px">
-      ${lead ? html`<span class="title clamp2">${lead}</span>` : html`<span class="title clamp1">${e.name}</span>`}
-      <span class="subline clamp1">${pickSub(e)}</span>
+      ${lead ? html`<span class="title wrap-any">${lead}</span>` : html`<span class="title wrap-any">${e.name}</span>`}
+      <span class="subline wrap-any">${pickSub(e)}</span>
     </span>
     <${Icon} name="plus" class="chev" />
   </button></div>`;
@@ -124,7 +124,7 @@ export function ExercisePicker({ open, onClose, title, onPick, allowFree = true,
         ${allowFree && query && !exact && html`<div role="listitem"><button type="button" class="row cb-pick cb-pick-free" onClick=${() => pick({ name: query })}>
           <span class="tile neutral" aria-hidden="true"><${Icon} name="pencil" /></span>
           <span class="grow stack" style="--gap:2px">
-            <span class="title clamp1">Ajouter ${quote(query)} tel quel</span>
+            <span class="title wrap-any">Ajouter ${quote(query)} tel quel</span>
             <span class="subline">Hors bibliothèque : pas de suivi des charges, d'alternatives ni de fiche.</span>
           </span>
           <${Icon} name="plus" class="chev" />
@@ -168,12 +168,13 @@ export function BlockTypePicker({ open, onClose, onPick, canTop = false }) {
  * @param {{ open: boolean, onClose: () => void, names: string[], onAbove: () => void, onReplace: () => void }} props
  */
 export function TextBlockSheet({ open, onClose, names, onAbove, onReplace }) {
+  const { word } = useWord();
   const n = names.length;
   const listed = n > 3 ? `${names.slice(0, 3).join(", ")}… (${n})` : names.join(", ");
   return html`<${Sheet} open=${open} onClose=${onClose} title=${`Ce bloc a ${plural(n, "exercice")}`} size="auto"
     footer=${html`<${Button} kind="secondary" block onClick=${onClose}>Annuler<//>`}>
     <div class="stack" style="--gap:10px">
-      <p class="sub small" style="margin:0">Une consigne ne montre que du texte : l'élève ne verrait plus ${n > 1 ? "ces exercices" : "cet exercice"}.</p>
+      <p class="sub small" style="margin:0">${`Une consigne ne montre que du texte : ${leMot(word)} ne verrait plus ${n > 1 ? "ces exercices" : "cet exercice"}.`}</p>
       <div class="list cb-totext" role="list" aria-label="Que faire des exercices ?">
         <div role="listitem"><button type="button" class="row cb-totext-row" onClick=${() => { haptic("tap"); onAbove(); }}>
           <span class="tile" aria-hidden="true"><${Icon} name="file-text" /></span>
@@ -207,9 +208,10 @@ export function TextBlockSheet({ open, onClose, names, onAbove, onReplace }) {
  * appliquer », un seul bouton pour fermer.
  * @param {{ open: boolean, onClose: () => void, preview: { clientId: string, firstName: string, changes: Change[],
  *   pending?: boolean, where?: string, groups?: { key: string, where: string, changes: Change[] }[], conflicts?: Conflict[] }[],
- *   word?: string, onApply: (ids: string[]) => void, take?: Take, onTake?: (c: Conflict, theirs: boolean) => void }} props
+ *   word?: string, days?: string, onApply: (ids: string[]) => void, take?: Take, onTake?: (c: Conflict, theirs: boolean) => void }} props
+ *   `days` : les jours du modèle viennent de changer, qui garde les siens (`keptText`)
  */
-export function PropagateSheet({ open, onClose, preview, word, onApply, take = NO_TAKE, onTake }) {
+export function PropagateSheet({ open, onClose, preview, word, days = "", onApply, take = NO_TAKE, onTake }) {
   const [off, setOff] = useSeeded(open, () => /** @type {Set<string>} */ (new Set()));
   const ids = preview.map(p => p.clientId).filter(id => !off.has(id));
   const n = preview.length;
@@ -230,6 +232,7 @@ export function PropagateSheet({ open, onClose, preview, word, onApply, take = N
       <${Button} kind="primary" disabled=${!ids.length} onClick=${() => onApply(ids)}>${!ids.length ? "Aucun choisi" : n === 1 ? "Appliquer" : `Appliquer à ${studentsLabel(ids.length, word)}`}<//>`}>
     <div class="stack" style="--gap:12px">
       <p class="sub small" style="margin:0">${propagationNote(preview, word)}</p>
+      ${days && html`<p class="small strong wrap-any" style="margin:0">${days}</p>`}
       <div class="list cb-prop" role="group" aria-label=${`${cap(wordPlural(word || "élève"))} concernés`}>
         ${preview.map(p => {
           const on = !off.has(p.clientId);
@@ -241,7 +244,7 @@ export function PropagateSheet({ open, onClose, preview, word, onApply, take = N
             <button type="button" class="row cb-check-row" role="checkbox" aria-checked=${String(on)} onClick=${() => toggle(p.clientId)}>
               <span class="check" data-on=${String(on)} aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>
               <span class="grow stack" style="--gap:2px">
-                <span class="title clamp1">${p.firstName}</span>
+                <span class="title wrap-any">${p.firstName}</span>
                 <span class="subline">${sub}</span>
               </span>
             </button>

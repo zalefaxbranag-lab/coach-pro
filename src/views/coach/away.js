@@ -5,12 +5,12 @@
    ou SMS, déjà écrit. */
 import { html } from "../../lib/html.js";
 import { haptic } from "../../lib/haptics.js";
-import { cap, joinFr } from "../../lib/format.js";
+import { cap, joinFr, oneDot } from "../../lib/format.js";
 import { clientOf, daysOf, deNom, sessionsUnseen, shownName, studentAway } from "../../engine/index.js";
 import { Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { outsideLinks } from "../shared/outside-links.js";
+import { linksTo } from "../shared/outside-links.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -36,7 +36,7 @@ export const farAway = (w, c) => sessionsUnseen(w, c) && c.format === "distance"
 export const phoneLine = parts => (parts.length ? `${cap(joinFr(parts))} : sur son téléphone. En démo, rien n'en arrive ici.` : "");
 
 /** « le téléphone de Lucas », « les téléphones de Lucas et Zoé ». @param {string[]} names */
-const phonesOf = names => (names.length === 1 ? `le téléphone ${deNom(names[0])}` : `les téléphones de ${joinFr(names)}`);
+const phonesOf = names => (names.length === 1 ? `le téléphone ${deNom(names[0])}` : `les téléphones ${deNom(joinFr(names))}`);
 
 /** Après « Envoyer » dans le fil, la file ou Activité : rien n'est parti, le message est gardé. @param {string} first @param {boolean} [vocal] */
 export const keptHere = (first, vocal = false) => `${vocal ? "Note vocale gardée" : "Message gardé"} ici : rien ne part vers ${phonesOf([first])}.`;
@@ -63,17 +63,17 @@ export function groupWords(w, ids, word, words) {
   return {
     who, far: far.length,
     done: !far.length ? sent : !n ? `Message gardé ici : rien ne part vers ${phonesOf(far)}.` : `${sent} Rien ne part vers ${phonesOf(far)}.`,
-    hint: !far.length ? "" : `En démo, ce message n'arrive pas sur ${phonesOf(far)}. Envoie-le aussi par WhatsApp ou SMS, depuis ${far.length > 1 ? "leur" : "son"} fil.`,
+    hint: !far.length ? "" : `${oneDot(`En démo, ce message n'arrive pas sur ${phonesOf(far)}.`)} Envoie-le aussi par WhatsApp ou SMS, depuis ${far.length > 1 ? "leur" : "son"} fil.`,
   };
 }
 
 /**
  * Sous le fil d'un élève dont l'app est sur un autre téléphone : rien ne part d'ici, et le dernier message du coach se
- * transmet d'un geste. @param {{ first: string, text: string }} props `text` : dernier message écrit, "" sinon
+ * transmet d'un geste, à son numéro s'il est noté. @param {{ w: World, client: Client, first: string, text: string }} props `text` : dernier message écrit, "" sinon
  */
-export function AwayBox({ first, text }) {
+export function AwayBox({ w, client, first, text }) {
   const toast = useToast();
-  const clean = text.trim(), links = outsideLinks(clean);
+  const clean = text.trim(), links = linksTo(w, client, clean);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(clean);
@@ -82,7 +82,7 @@ export function AwayBox({ first, text }) {
     } catch { toast("Copie impossible ici : appuie longuement sur le message pour le copier.", { tone: "danger" }); }
   };
   return html`<div class="card pad flat stack ca-away" style="--gap:10px">
-    <p class="small"><${Icon} name="smartphone" class="ca-inline" /><span class="strong">En démo, rien ne part d'ici vers ${phonesOf([first])}.</span>
+    <p class="small"><${Icon} name="smartphone" class="ca-inline" /><span class="strong">${oneDot(`En démo, rien ne part d'ici vers ${phonesOf([first])}.`)}</span>
       ${" "}${clean ? "Envoie-lui ton dernier message toi-même :" : "Écris ton message : tu pourras l'envoyer par WhatsApp ou SMS."}</p>
     ${clean && html`<p class="small sub clamp2 ca-away-msg">« ${clean} »</p>
       <div class="ca-row-acts">

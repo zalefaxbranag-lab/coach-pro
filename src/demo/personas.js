@@ -121,7 +121,7 @@ export const PERSONAS = Object.freeze([
     template: "prg_coach_forme", format: "presentiel", days: 84, weeks: 10, week: 5, offsets: [-2, 2], bilanAgo: 3,
     billing: { formula: "forfait", price: 480, total: 10, used: 8 }, kg: 66, slope: 0, strength: 0.35, adherence: 0.95,
     form: 0, weigh: 0, meals: 0, hour: 10, tags: ["domicile"], talk: 0, role: "forfait",
-    notes: ["Séances à domicile, mardi et vendredi en général."],
+    notes: ["Séances à domicile, plutôt le matin."],
   },
   {
     id: "gerard", firstName: "Gérard", lastName: "Blanc", sex: "M", age: 63, heightCm: 174, level: "essentiel",

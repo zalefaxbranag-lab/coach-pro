@@ -12,6 +12,7 @@
  *   nuit et une pesée dites plus loin après « hier » (elles sont souvent de ce matin), « mal dormi hier » (cette nuit, ou
  *   celle d'avant ?), « la séance de lundi » (faite lundi, ou rattrapée ?), « jeudi » un jeudi, « hier » entre minuit et 4 h.
  * - Un jour trop ancien ou à venir : `out`, rien n'en sera noté.
+ * - « Je pourrai pas faire ma séance demain » : pas un jour à noter non plus ; sa carte dit quoi faire (ai/hints.js).
  * - Ne sont pas des jours : « depuis lundi », « mieux qu'hier », « avant jeudi », « on est jeudi », et tout ce qui est dit au
  *   coach. « La séance que je devais faire hier, je l'ai faite ce matin » : un renvoi, le jour est « ce matin ».
  * Pur : le jour et l'heure arrivent en arguments.
@@ -20,7 +21,8 @@ import { addDays, weekday } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
 import { mealCheck } from "../../engine/index.js";
 import { painsToRate } from "../../ai/fallback.js";
-import { painNote, painsLeft } from "./dictation-text.js";
+import { comingIn } from "../../ai/hints.js";
+import { lacksCount, painNote, painsLeft } from "./dictation-text.js";
 
 /** @typedef {'matin'|'midi'|'gouter'|'soir'} Moment */
 /**
@@ -180,6 +182,7 @@ export function splitDays(text, o) {
   const coach = foldMap(o.coachName || "").n.replace(/[^a-z' -]/g, "").trim();
   for (const m of n.matchAll(new RegExp(`\\b(?:dis|dites|previens|signale|explique|rappelle|demande|message|note|mot)(?: lui)? (?:a|au|pour)(?: mon| ma| le| la)? (?:coache?|entraineu[a-z]*${coach ? `|${coach}` : ""})\\b[^.;!?\\n]*`, "g"))) skip.push([/** @type {number} */ (m.index), /** @type {number} */ (m.index) + m[0].length]);
   const mine = skip.length;
+  for (const c of comingIn(n)) skip.push([c.start, c.end]);
   let found = mentionsOf(n, { today, from, hour }, skip);
   const told = skip.slice(0, mine);
 
@@ -385,7 +388,7 @@ export const dated = actions => actions.map(a => (a.day ? { ...a, date: a.day.da
 export function joinReads(text, ctx, parts, reads, plain) {
   if (plain) return { ...reads[0], text, ctx };
   const ai = reads.some(r => r.ai), first = reads.find(r => r.ai) || reads[0], note = reads.map(r => r.note).find(Boolean);
-  return { ...first, text, ctx, ai, reply: "", ...(note ? { note } : {}), parts, actions: parts.flatMap((p, i) => (p.out ? [] : withDay(reads[i].actions, p))), rejected: reads.flatMap(r => r.rejected) };
+  return { ...first, text, ctx, ai, reply: "", ...(note ? { note } : {}), parts, actions: parts.flatMap((p, i) => (p.out ? [] : withDay(reads[i].actions, p))), rejected: reads.flatMap((r, i) => r.rejected.map(x => (x.hint || lacksCount(x) ? { ...x, day: dayOfPart(parts[i]) } : x))) };
 }
 
 /**

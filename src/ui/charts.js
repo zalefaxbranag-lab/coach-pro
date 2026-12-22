@@ -32,6 +32,12 @@ function ticks(min, max, n = 4) {
 }
 
 /**
+ * Marge de gauche d'une courbe : la place de sa graduation la plus longue, écrite en 11 px. Trop étroite, elle en mangeait le début :
+ * « 10,5 min » se lisait « 0,5 min ». @param {string[]} labels
+ */
+export const axisRoom = labels => Math.max(40, Math.ceil(Math.max(0, ...labels.map(l => String(l).length)) * 6.2) + 10);
+
+/**
  * Petite courbe de tendance.
  * @param {{ values: (number|null|undefined)[], width?: number, height?: number, color?: string, label: string }} p
  */
@@ -54,10 +60,10 @@ export function Sparkline({ values, width = 96, height = 28, color = "var(--acce
 /**
  * Courbe (ex. poids : pesées en points + moyenne 7 jours en trait).
  * @param {{ points: {x: string, y: number|null|undefined}[], avg?: {x: string, y: number|null|undefined}[],
- *   goal?: number|null, height?: number, fmt?: (v: number) => string, fmtX?: (x: string) => string, label: string,
- *   seriesLabel?: string, avgLabel?: string, color?: string, zeroBased?: boolean }} p
+ *   goal?: number|null, height?: number, fmt?: (v: number) => string, fmtY?: (v: number) => string, fmtX?: (x: string) => string, label: string,
+ *   seriesLabel?: string, avgLabel?: string, color?: string, zeroBased?: boolean }} p  fmtY : l'axe, écrit plus court que le reste
  */
-export function LineChart({ points, avg, goal, height = 180, fmt = v => String(Math.round(v * 10) / 10), fmtX = x => x, label, seriesLabel = "Valeurs", avgLabel = "Moyenne", color = "var(--accent)", zeroBased = false }) {
+export function LineChart({ points, avg, goal, height = 180, fmt = v => String(Math.round(v * 10) / 10), fmtY = fmt, fmtX = x => x, label, seriesLabel = "Valeurs", avgLabel = "Moyenne", color = "var(--accent)", zeroBased = false }) {
   const ref = useRef(/** @type {HTMLDivElement|null} */ (null));
   const width = useWidth(ref);
   const [hover, setHover] = useState(/** @type {number|null} */ (null));
@@ -70,7 +76,7 @@ export function LineChart({ points, avg, goal, height = 180, fmt = v => String(M
     if (max - min < 1e-9) { min -= 1; max += 1; }
     const padV = (max - min) * 0.12; min -= zeroBased && min === 0 ? 0 : padV; max += padV;
     const tk = ticks(min, max, 4);
-    const left = 40, right = 10, top = 12, bottom = 26;
+    const left = axisRoom(tk.map(fmtY)), right = 10, top = 12, bottom = 26;
     const iw = Math.max(40, width - left - right), ih = height - top - bottom;
     const n = Math.max(1, xs.length - 1);
     const X = (/** @type {number} */ i) => left + (xs.length === 1 ? iw / 2 : (i / n) * iw);
@@ -94,7 +100,7 @@ export function LineChart({ points, avg, goal, height = 180, fmt = v => String(M
         onPointerMove=${onMove} onPointerDown=${onMove} onPointerLeave=${() => setHover(null)}>
       ${tk.map(v => html`<g key=${v}>
         <line x1=${left} x2=${left + iw} y1=${Y(v)} y2=${Y(v)} stroke="var(--line)" stroke-width="1" />
-        <text x=${left - 8} y=${Y(v) + 4} text-anchor="end" font-size="11" fill="var(--text-3)" class="tnum">${fmt(v)}</text>
+        <text x=${left - 8} y=${Y(v) + 4} text-anchor="end" font-size="11" fill="var(--text-3)" class="tnum">${fmtY(v)}</text>
       </g>`)}
       ${Number.isFinite(goal) && html`<g>
         <line x1=${left} x2=${left + iw} y1=${Y(/** @type {number} */ (goal))} y2=${Y(/** @type {number} */ (goal))} stroke="var(--text-3)" stroke-width="1.5" stroke-dasharray="5 5" />
@@ -175,6 +181,8 @@ export function BarChart({ bars, max, height = 140, fmt = v => String(v), label,
 export function WeekDots({ days, label = "Semaine" }) {
   const style = {
     faite: "background:var(--ok);border-color:var(--ok);color:var(--ok-ink)",
+    pasfinie: "background:transparent;border-color:var(--ok);color:var(--text-2)",
+    arretee: "background:transparent;border-color:var(--ok);color:var(--text-2)",
     manquee: "background:transparent;border-color:var(--danger);color:var(--danger)",
     pasnotee: "background:transparent;border-color:var(--line-2);color:var(--text-2)",
     prevue: "background:transparent;border-color:var(--line-2);color:var(--text-2)",
@@ -182,8 +190,8 @@ export function WeekDots({ days, label = "Semaine" }) {
     repos: "background:var(--surface-3);border-color:transparent;color:var(--text-3)",
     aujourdhui: "background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)",
   };
-  const word = { faite: "faite", manquee: "manquée", pasnotee: "pas notée", prevue: "prévue", suggeree: "suggérée", repos: "repos", aujourdhui: "aujourd'hui" };
-  const mark = { faite: "✓", manquee: "×", pasnotee: "?", prevue: "", suggeree: "", repos: "", aujourdhui: "•" };
+  const word = { faite: "faite", pasfinie: "pas finie", arretee: "arrêtée en route", manquee: "manquée", pasnotee: "pas notée", prevue: "prévue", suggeree: "suggérée", repos: "repos", aujourdhui: "aujourd'hui" };
+  const mark = { faite: "✓", pasfinie: "–", arretee: "–", manquee: "×", pasnotee: "?", prevue: "", suggeree: "", repos: "", aujourdhui: "•" };
   return html`<div class="hstack" style="--gap:6px;justify-content:space-between" role="list" aria-label=${label}>
     ${days.map(d => html`<div key=${d.date} role="listitem" class="stack" style="--gap:4px;align-items:center;flex:1"
         aria-label=${`${d.title || d.label} : ${word[d.status] || d.status}`}>

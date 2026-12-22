@@ -9,7 +9,9 @@ import { haptic } from "../../lib/haptics.js";
 import { addDays, diffDays, fmtLong, fmtShort, isKey } from "../../lib/dates.js";
 import { cleanText, plural, eur } from "../../lib/format.js";
 import { saveText } from "../../lib/csv.js";
-import { setClientStatus, sendMessage, todayOf, coachTzOf, programProgress, endDot, daysOf, rulesOf, repriseOf, repriseCut, billOver, forfaitUsage, forfaitUnit, studentAway, shownName, uncountedSessions, payFor, cents, prepaidOf, prepaidText } from "../../engine/index.js";
+import { setClientStatus, sendMessage, todayOf, coachTzOf, programProgress, endDot, daysOf, rulesOf, repriseOf, repriseCut, billOver, forfaitUsage, forfaitUnit, studentAway, shownName, prepaidOf, prepaidText } from "../../engine/index.js";
+import { askedEarly, askedEarlyText, inviteToSend } from "../../engine/index.js";
+import { alreadyPaid, dropInvite } from "./invite-data.js";
 import { willRead } from "./away.js";
 import { Button, Chip, Chips, Field, Notice, TextArea, ToggleRow, List, Row } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -17,10 +19,11 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { DateInput } from "./client-admin.js";
 import { deNom } from "./queue-logic.js";
+import { tonMot } from "../../lib/elision.js";
 import { paymentsOf, pauseMoneyText } from "./activity-data.js";
 import { clientDossier, dossierName } from "./settings-backup.js";
 import { MoneyRow, UnnotedFirst } from "./money-parts.js";
-import { unnotedNote, stillUnnoted, uncountedNote } from "./money-words.js";
+import { unnotedNote, stillUnnoted, uncountedNote, uncountedAlone } from "./money-words.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -79,11 +82,11 @@ export async function exportDossier(w, c) {
  * `E.repriseOf` au jour de la reprise, null si la règle du coach n'allège pas).
  * @param {Client} client @param {string|null} until reprise prévue (null : sans date) @param {string} today
  * @param {{ week: number, weeks: number, endsOn: string, daysLeft: number, over: boolean, paused?: boolean }|null} [prog]
- * @param {{ days: number }|null} [rep]
+ * @param {{ days: number }|null} [rep] @param {string} [who] sans prénom connu : le mot du coach (`tonMot`)
  * @returns {{ plan: string, seen: string, money: string, program: string, back: string }}
  */
-export function pauseSheetText(client, until, today, prog = null, rep = null) {
-  const first = (!client.provisionalName && client.firstName) || "ton élève";
+export function pauseSheetText(client, until, today, prog = null, rep = null, who = "ton élève") {
+  const first = (!client.provisionalName && client.firstName) || who;
   const already = client.status === "en_pause";
   /** @type {Client} */
   const next = { ...client, status: "en_pause", pausedOn: already && isKey(client.pausedOn) ? client.pausedOn : today };
@@ -134,7 +137,7 @@ export function PauseSheet({ w, client, now, onClose, onLog }) {
   const ok = until === null || (isKey(until) && until > today);
   // Retour après deux semaines ou plus sans séance : allégé (règle du coach). Sans date de reprise, on le dit au conditionnel.
   const rep = rulesOf(w, client.id).reprise === "meme" ? null : until && ok ? repriseOf(daysOf(w, client.id), until) : { days: 14 };
-  const said = pauseSheetText(client, ok ? until : null, today, programProgress(w, client.id, now), rep), note = already ? null : unnotedNote(w, client, now);
+  const said = pauseSheetText(client, ok ? until : null, today, programProgress(w, client.id, now), rep, tonMot(w)), note = already ? null : unnotedNote(w, client, now);
   const [closing, setClosing] = useState(false);
   const go = () => {
     if (!ok || closing) return;
@@ -174,9 +177,10 @@ export function PauseSheet({ w, client, now, onClose, onLog }) {
 /**
  * « Terminer le suivi » : ce qui reste à régler d'abord (séances pas notées, argent des deux côtés), dernier message prérempli
  * (envoyé seulement si coché), dossier à exporter. Invitation jamais ouverte : la confirmation, et ce qui est déjà payé.
- * @param {{ w: World, client: Client, now: number, waiting: boolean, onClose: () => void, onLog?: (date: string) => void }} props
+ * @param {{ w: World, client: Client, now: number, waiting: boolean, onClose: () => void, onLog?: (date: string) => void, onGone: () => void }} props
+ * `onGone` : la fiche n'existe plus (invitation jamais envoyée, retirée).
  */
-export function EndSheet({ w, client, now, waiting, onClose, onLog }) {
+export function EndSheet({ w, client, now, waiting, onClose, onLog, onGone }) {
   const toast = useToast();
   const first = shownName(w, client) || "ton élève"; // jamais dans le dernier message : l'élève y lit son prénom (RC-12)
   const today = todayOf(client, now);
@@ -185,15 +189,26 @@ export function EndSheet({ w, client, now, waiting, onClose, onLog }) {
   const [busy, setBusy] = useState(false);
   const msg = cleanText(text, 2000), away = studentAway(w, client);
   const open = paymentsOf(client).filter(p => p.status !== "paye"), unpaid = open.length;
-  // Ce que l'élève a déjà payé et qui n'est pas fait (RC-09), et l'inverse : un reste demandé pour un mois pas commencé.
-  const owes = prepaidText(prepaidOf(client, now)), early = open.filter(p => { const f = payFor(client, p); return f.kind === "abonnement" && !!f.of && f.of > today; }).reduce((n, p) => n + cents(p.amount), 0) / 100;
-  const note = waiting ? null : unnotedNote(w, client, now), free = waiting ? "" : uncountedNote(uncountedSessions(w, client, today).length);
-  const todo = [early ? `${eur(early)} sont pour un mois pas encore commencé : supprime ce paiement si tu ne le demandes plus.` : "", free ? `${free} Tu peux aussi le faire après.` : ""].filter(Boolean).join(" ");
+  // Ce que l'élève a déjà payé et qui n'est pas fait (RC-09), et l'inverse : demandé, et pas encore dû.
+  const owes = prepaidText(prepaidOf(client, now)), early = askedEarlyText(askedEarly(client, now));
+  const note = waiting ? null : unnotedNote(w, client, now), free = waiting ? "" : uncountedNote(uncountedAlone(w, client, now));
+  const todo = [early, free ? `${free} Tu peux aussi le faire après.` : ""].filter(Boolean).join(" ");
   // Séances au-delà du forfait : facturées en partant (coché), jamais oubliées en silence (C02) ; décoché, elles sont offertes.
   const f = forfaitUsage(client.billing), owed = f && f.over ? Math.round(f.over * forfaitUnit(client.billing) * 100) / 100 : 0;
   const [charge, setCharge] = useState(true);
+  // Jamais envoyée : personne n'a son lien, rien à garder (sauf de l'argent déjà encaissé). Retour à la liste.
+  const unsent = waiting && inviteToSend(client, daysOf(w, client.id)), paid = unsent && alreadyPaid(client);
   const go = () => {
     const t = Date.now();
+    if (unsent) {
+      const gone = store.update(`Invitation ${deNom(first)} retirée`, x => dropInvite(x, client.id, t));
+      onClose();
+      if (!gone) return;
+      haptic("success");
+      onGone();
+      toast(`Invitation ${deNom(first)} retirée.${paid ? " Ce qui est déjà payé reste dans Activité." : ""}`, { tone: "ok", undo: () => store.revert(gone) });
+      return;
+    }
     const sends = say && !waiting && !!msg;
     const token = store.update(`Fin du suivi ${deNom(first)}`, x0 => {
       const x = owed > 0 ? billOver(x0, { clientId: client.id, offer: !charge }, t) : x0;
@@ -216,7 +231,8 @@ export function EndSheet({ w, client, now, waiting, onClose, onLog }) {
   return html`<${Sheet} open=${true} onClose=${onClose} title=${waiting ? `Retirer l'invitation ${deNom(first)} ?` : `Terminer le suivi ${deNom(first)} ?`}
       footer=${html`<div class="ca-foot-wrap"><${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} kind="danger" icon="circle-x" onClick=${go}>${waiting ? "Retirer l'invitation" : say && msg && !away ? "Envoyer et terminer" : "Terminer le suivi"}<//></div>`}>
     <div class="stack ca-scope" style="--gap:14px">
-      <p class="small sub" style="margin:0">${waiting ? `Cette invitation ne compte plus ici. Annulable juste après.${away ? ` Le lien déjà envoyé, lui, marche encore sur son téléphone : préviens ${first} toi-même.` : ""}`
+      <p class="small sub" style="margin:0">${unsent ? `Personne n'a reçu son lien : il ne reste rien de cette invitation${paid ? ", sauf ce qui est déjà payé, gardé dans Activité" : ""}. Annulable juste après.`
+        : waiting ? `Cette invitation ne compte plus ici. Annulable juste après.${away ? ` Le lien déjà envoyé, lui, marche encore sur son téléphone : préviens ${first} toi-même.` : ""}`
         : `Plus de séances prévues, de bilans ni de relances. Son historique reste dans sa fiche, et tu peux reprendre le suivi plus tard.${unpaid ? ` ${plural(unpaid, "paiement encore en attente", "paiements encore en attente")} : ${unpaid > 1 ? "ils restent" : "il reste"} dans Activité.` : ""}`}</p>
       ${todo && html`<p class="small sub" style="margin:0">${todo}</p>`}
       <${UnnotedFirst} note=${note} onLog=${onLog} />

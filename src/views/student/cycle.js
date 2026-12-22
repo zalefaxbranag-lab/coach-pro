@@ -204,7 +204,7 @@ export function CycleView({ base }) {
               <p class="small sub">${coach
                 ? `Ton plan ne change pas tout seul : parles-en à ${name} si tu veux l'ajuster.`
                 : "Ton plan ne change pas tout seul : tu peux changer de programme dans Moi si tu le souhaites."}</p>
-              <p class="xs muted">${`D'après ${plural(obs.cycles, "début de règles noté", "débuts de règles notés")}. Une observation, pas une règle.`}</p>
+              <p class="xs muted">${`D'après ${plural(obs.cycles, "début de règles noté", "débuts de règles notés")}. Ça reste une observation.`}</p>
             </div>`
           : html`<p class="sc-hint">Après deux cycles notés, tu verras ici ce que tes notes montrent. Rien n'est déduit avant.</p>`}
       </section>`}
@@ -212,7 +212,7 @@ export function CycleView({ base }) {
       ${coach && html`<section class="section">
         <${SectionHead} title=${`Avec ${name}`} />
         <div class="card pad stack" style="--gap:10px">
-          <div class="seg-fit"><${Segmented} value=${share} label=${`Cycle : ce que ${name} voit`}
+          <div class="seg-fit"><${Segmented} value=${share} label=${`Cycle : ce ${E.queNom(name)} voit`}
             options=${[{ value: "rien", label: "Rien" }, { value: "phase", label: "Phase seulement" }]} onChange=${setShare} /></div>
           <div class="sc-preview-line">${preview
             ? html`<${Icon} name="eye" /><span>${name} ${coachUnreached(w) ? "verrait" : "voit"}${NB}: « ${preview.label} »</span>`
@@ -275,8 +275,8 @@ function CycleLog({ value, onLog }) {
   const feel = value && value.feel ? value.feel : null;
   return html`<div class="stack" style="--gap:14px">
     <div class="stack" style="--gap:8px">
-      <div class="sc-set-l">Règles</div>
-      <div class="sc-flow-seg seg-fit"><${Segmented} value=${flow} options=${FLOWS} label="Règles : flux" onChange=${(/** @type {Flow} */ f) => onLog(f, feel || undefined)} /></div>
+      <div class="sc-set-l">Flux des règles</div>
+      <div class="sc-flow-seg seg-fit"><${Segmented} value=${flow} options=${FLOWS} label="Flux des règles" onChange=${(/** @type {Flow} */ f) => onLog(f, feel || undefined)} /></div>
     </div>
     <div class="stack" style="--gap:8px">
       <div class="sc-set-l">Ressenti <span class="muted">· facultatif</span></div>
