@@ -14,6 +14,7 @@
 import { fmtDM } from "../lib/dates.js";
 import { eur, plural, joinFr, cap as capFirst } from "../lib/format.js";
 import { motOf, mots } from "../lib/elision.js";
+import { polite } from "../lib/greet.js";
 import { fmtKg, num } from "./util.js";
 import { hash } from "../lib/rng.js";
 import { scheduleOf, progressOf } from "./agenda.js";
@@ -905,7 +906,10 @@ function bilanDraft(world, c, chk, now) {
  * Bilan : `draftFor(world, {type:'bilan', clientId, ref:{checkinId}}, now)`.
  * @param {World} world @param {{type:string, clientId:string, id?:string, ref?:any}} cardLike @param {number} now @returns {string}
  */
-export function draftFor(world, cardLike, now) {
+export const draftFor = (world, cardLike, now) => polite(draftText(world, cardLike, now));
+
+/** @param {World} world @param {{type:string, clientId:string, id?:string, ref?:any}} cardLike @param {number} now @returns {string} */
+function draftText(world, cardLike, now) {
   const c = cardLike && clientOf(world, cardLike.clientId);
   if (!c) return "";
   const first = c.firstName || "";

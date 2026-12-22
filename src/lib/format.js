@@ -39,6 +39,8 @@ export function joinFr(items) {
   if (a.length <= 1) return a.join("");
   return `${a.slice(0, -1).join(", ")} et ${a[a.length - 1]}`;
 }
+/** Une phrase qui finit par une abréviation n'a qu'un point : « l'arrivée de Julie M.. », « le 21 déc.. ». Les points de suspension restent. @param {string} s */
+export const oneDot = s => s.replace(/(?<!\.)\.\.(?!\.)/g, ".");
 /** Première lettre en capitale. @param {string} s */
 export const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
 /** Initiales « LM ». @param {string} first @param {string} [last] */

@@ -5,7 +5,7 @@
    ou SMS, déjà écrit. */
 import { html } from "../../lib/html.js";
 import { haptic } from "../../lib/haptics.js";
-import { cap, joinFr } from "../../lib/format.js";
+import { cap, joinFr, oneDot } from "../../lib/format.js";
 import { clientOf, daysOf, deNom, sessionsUnseen, shownName, studentAway } from "../../engine/index.js";
 import { Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -63,7 +63,7 @@ export function groupWords(w, ids, word, words) {
   return {
     who, far: far.length,
     done: !far.length ? sent : !n ? `Message gardé ici : rien ne part vers ${phonesOf(far)}.` : `${sent} Rien ne part vers ${phonesOf(far)}.`,
-    hint: !far.length ? "" : `En démo, ce message n'arrive pas sur ${phonesOf(far)}. Envoie-le aussi par WhatsApp ou SMS, depuis ${far.length > 1 ? "leur" : "son"} fil.`,
+    hint: !far.length ? "" : `${oneDot(`En démo, ce message n'arrive pas sur ${phonesOf(far)}.`)} Envoie-le aussi par WhatsApp ou SMS, depuis ${far.length > 1 ? "leur" : "son"} fil.`,
   };
 }
 
@@ -82,7 +82,7 @@ export function AwayBox({ w, client, first, text }) {
     } catch { toast("Copie impossible ici : appuie longuement sur le message pour le copier.", { tone: "danger" }); }
   };
   return html`<div class="card pad flat stack ca-away" style="--gap:10px">
-    <p class="small"><${Icon} name="smartphone" class="ca-inline" /><span class="strong">En démo, rien ne part d'ici vers ${phonesOf([first])}.</span>
+    <p class="small"><${Icon} name="smartphone" class="ca-inline" /><span class="strong">${oneDot(`En démo, rien ne part d'ici vers ${phonesOf([first])}.`)}</span>
       ${" "}${clean ? "Envoie-lui ton dernier message toi-même :" : "Écris ton message : tu pourras l'envoyer par WhatsApp ou SMS."}</p>
     ${clean && html`<p class="small sub clamp2 ca-away-msg">« ${clean} »</p>
       <div class="ca-row-acts">

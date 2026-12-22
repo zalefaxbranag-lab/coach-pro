@@ -1,21 +1,26 @@
 // @ts-check
-// Le coach insupportable, passage 5 : ce que ses écrans disent (V5C-01 à V5C-04, V5C-06) ; les vrais composants, sans navigateur.
+// Le coach insupportable, passage 5 : ce que ses écrans disent (V5C-01 à V5C-04, V5C-06, petites finitions) ; les vrais composants, sans navigateur.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
 import { simulate } from "../../src/demo/simulate.js";
 import { addDays, tsAt } from "../../src/lib/dates.js";
+import { oneDot } from "../../src/lib/format.js";
+import { polite } from "../../src/lib/greet.js";
 import { html } from "../../src/lib/html.js";
 import { MemoryNav } from "../../src/lib/nav.js";
 import { store } from "../../src/lib/store.js";
 import { Screen } from "../../src/ui/screen.js";
 import { LogSessionSheet } from "../../src/views/coach/client-today.js";
 import { payBadge, rowSub, dueText } from "../../src/views/coach/activity.js";
-import { activityOf, pauseMoneyText } from "../../src/views/coach/activity-data.js";
+import { activityOf, invitesText, nb, pauseMoneyText } from "../../src/views/coach/activity-data.js";
+import { groupWords } from "../../src/views/coach/away.js";
+import { ActivitySection, BillingSheet, RenewSheet } from "../../src/views/coach/client-admin.js";
 import { ficheEffects } from "../../src/views/coach/client-edit.js";
 import { KeptDays, keptText } from "../../src/views/coach/kept-days.js";
-import { createInvite, initialForm } from "../../src/views/coach/invite-data.js";
+import { LINK_SLOT, NAME_SLOT, createInvite, fillMessage, initialForm, inviteMessage, startFollow } from "../../src/views/coach/invite-data.js";
 import { aheadText, dueHint, dueSaid, nextDueText } from "../../src/views/coach/money-words.js";
+import { templateOr } from "../../src/views/coach/queue-ai.js";
 import { clientDossier } from "../../src/views/coach/settings-backup.js";
 import { DoneToday } from "../../src/views/student/session-end.js";
 import { histLine } from "../../src/views/student/sessions.js";
@@ -202,4 +207,72 @@ test("V5C-06 : l'élève lit « notée par Léa », sans heure ni durée, dans l
   // Le dossier téléchargé par le coach : « avec le coach », sans minutes.
   const text = clientDossier(w, "gerard", now), done = text.split("\n").filter(l => /avec le coach/.test(l));
   assert.ok(done.length > 10); for (const l of done) assert.doesNotMatch(l, /\bmin\b/, l);
+});
+
+/* ================= Petites finitions ================= */
+
+/** Une invitation de plus. @param {World} w @param {string} firstName @param {Record<string, any>} [f] @param {number} [now] */
+const invited = (w, firstName, f = {}, now = T(MON, 9, 40)) => { const x = /** @type {any} */ (createInvite(w, { ...initialForm(w), firstName, ...f }, `inv-${firstName}`, now)); return /** @type {World} */ (x.world || x); };
+
+test("Finition : « l'arrivée de Julie M. » n'a qu'un point, dans une phrase, un message et une pause ; « … » reste entier", () => {
+  assert.deepEqual(["Julie M..", "Le 21 déc..", "Voilà...", "Ça vient…", "Julie M.. Suite", "Rien."].map(oneDot), ["Julie M.", "Le 21 déc.", "Voilà...", "Ça vient…", "Julie M. Suite", "Rien."]);
+  const w = ["Mme Leroy", "J", "Julie M."].reduce((x, n) => invited(x, n, { formula: "mensuel", price: 60 }), START), list = activityOf(w, T(MON, 10)).invites;
+  assert.equal(sp(nb(`${invitesText(list, c => c.firstName)}.`)), "3 invitations en attente · 180 €/mois, comptées à l'arrivée de Mme Leroy, J et Julie M.");
+  // Deux élèves au même prénom : l'initiale finit la phrase, dans la liste et sur la fiche en pause.
+  const two = { ...START, clients: START.clients.map(c => (c.id === "julie" ? { ...c, firstName: "Lucas", lastName: "Morel" } : c)) }, off = E.setClientStatus(two, { clientId: "julie", status: "en_pause" }, T(MON, 10));
+  assert.equal(sp(E.clientState(off, "julie", T(MON, 10, 5)).sentence), "Suivi en pause, sans date de reprise : rien de prévu pour Lucas M.");
+  const far = invited(START, "Julie M."), id = far.clients[far.clients.length - 1].id;
+  assert.doesNotMatch(groupWords(far, [id], "élève", "élèves").hint, /\.\./);
+});
+
+test("Finition : arrivé une semaine après l'invitation : « depuis le » 28, « Semaine 1 », et un premier bilan six jours plus tard au moins", () => {
+  const day = "2026-12-28", now = T(day, 9), id = "inv-Samira", nop = () => {};
+  /** @param {World} w @param {number} t */
+  const money = (w, t) => sp(rendu(() => html`<${MemoryNav} start="/"><${Screen}><${ActivitySection} w=${w} client=${C(w, id)} now=${t} /><//><//>`).text());
+  for (const [formula, price] of /** @type {const} */ ([["mensuel", 60], ["forfait", 450], ["seance", 55]])) {
+    const w = E.syncWorld(invited(START, "Samira", { formula, price }), now), pay = C(w, id).billing;
+    assert.doesNotMatch(money(w, now), /depuis le/, "pas encore commencé : rien ne court");
+    const n = startFollow(w, id, now), c = C(n, id);
+    assert.match(money(n, now), new RegExp(`${price} € (par mois|le forfait|la séance) · depuis le lun\\. 28 déc\\.`), formula);
+    assert.match(/** @type {string} */ (E.clientState(n, id, now).detail), /^Semaine 1\b/);
+    assert.deepEqual([c.since, c.billing && c.billing.start], [day, pay && pay.start], "le début de la formule, lui, ne bouge pas : l'argent en dépend");
+    for (let k = day; k <= "2027-01-12"; k = addDays(k, 1)) assert.equal(E.checkinOpen(c, E.currentCheckin(c, k).week), k >= "2027-01-04", `${formula}, bilan le ${k}`);
+  }
+  // Le forfait, dans « Formule et tarif » et « Renouveler » : le même jour ; enregistré sans y toucher, rien ne bouge.
+  const w = startFollow(E.syncWorld(invited(START, "Samira", { formula: "forfait", price: 450 }), now), id, now), later = T("2027-01-05", 9);
+  const sheets = [BillingSheet, RenewSheet].map(S => sp(rendu(() => html`<${MemoryNav} start="/"><${Screen}><${S} w=${w} client=${C(w, id)} now=${later} onClose=${nop} /><//><//>`).text()));
+  assert.match(sheets[0], /Le lundi 28 décembre/); assert.match(sheets[1], /depuis le lun\. 28 déc\./);
+  // Venu en salle avant d'avoir ouvert l'app : suivi depuis cette première séance-là.
+  const tue = T(TUE, 19), came = E.logSessionForClient(E.syncWorld(invited(START, "Samira", { formula: "seance", price: 55, format: "presentiel" }), tue), { clientId: id, date: TUE }, tue);
+  assert.match(money(came, tue), /depuis le mar\. 22 déc\./);
+  const both = startFollow(E.syncWorld(came, now), id, now);
+  assert.equal(C(both, id).since, TUE); assert.match(money(both, now), /depuis le mar\. 22 déc\./);
+  // Une autre formule, prise plus tard : depuis ce jour-là. Un élève jamais invité : le début de sa formule, comme avant.
+  const other = E.changeFormula(both, { clientId: id, formula: "mensuel", price: 100, start: "2027-01-05", nextDue: "2027-01-05" }, later);
+  assert.match(money(other, later), /depuis le mar\. 5 janv\./);
+  assert.equal(E.formulaSince(C(START, "gerard"), E.daysOf(START, "gerard")), /** @type {any} */ (C(START, "gerard").billing).start);
+  // Monde d'avant cette version : arrivé le 28, suivi écrit « depuis » l'invitation. L'argent dit vrai aussi.
+  const old = { ...startFollow(w, id, now) }, was = { ...old, clients: old.clients.map(c => (c.id === id ? { ...c, since: MON } : c)) };
+  assert.match(money(was, now), /depuis le lun\. 28 déc\./);
+});
+
+test("Finition : avec « Mme » ou « M. », les textes écrits d'avance disent « Bonjour » ; un prénom garde « Salut », et les mots du coach restent les siens", () => {
+  const link = "https://exemple.fr/i/ABC234";
+  for (const n of ["Mme Leroy", "M. Durand", "M.Durand", "Monsieur Durand", "Dr Petit", "Mlle Roux"]) assert.match(inviteMessage(n, link), new RegExp(`^Bonjour ${n.replace(".", "\\.")} ! Je t'ai préparé`));
+  for (const n of ["Nadia", "Mamadou", "Prune", "Maîtena", "M", "Marie M."]) assert.match(inviteMessage(n, link), new RegExp(`^Salut ${n.replace(".", "\\.")} ! `));
+  assert.match(inviteMessage("", link), /^Salut ! /);
+  // Le message pour tous, retouché : la salutation de l'app suit la personne ; celle du coach est la sienne.
+  const mine = inviteMessage(NAME_SLOT, LINK_SLOT).replace("2 minutes", "deux minutes");
+  assert.match(fillMessage(mine, "Mme Leroy", link), /^Bonjour Mme Leroy ! /); assert.match(fillMessage(mine, "Nadia", link), /^Salut Nadia ! /);
+  assert.equal(fillMessage("Coucou [prénom], c'est Léa : [lien]", "Mme Leroy", link), `Coucou Mme Leroy, c'est Léa : ${link}`);
+  // Chaque réponse prête de la file, et le modèle du copilote.
+  const w = { ...START, clients: START.clients.map(c => ({ ...c, firstName: `Mme ${c.lastName}` })) }; let greeted = 0;
+  for (let k = MON; k <= "2027-01-11"; k = addDays(k, 3)) for (const q of E.queue(E.syncWorld(w, T(k, 9)), T(k, 9), { split: true })) {
+    const said = E.draftFor(w, q, T(k, 9));
+    assert.doesNotMatch(said, /^(Salut|Coucou) Mme/, `${q.id} : ${said}`); if (/^Bonjour Mme/.test(said)) greeted++;
+  }
+  assert.ok(greeted > 20, String(greeted));
+  const F = { templateDraft: () => ({ text: "Coucou Mme Leroy, tout va bien de ton côté ?" }) };
+  assert.equal(templateOr(F, "relancer", /** @type {any} */ ({}), ""), "Bonjour Mme Leroy, tout va bien de ton côté ?");
+  assert.equal(polite("Salut Mehdi, bien vu avec Mme Leroy."), "Salut Mehdi, bien vu avec Mme Leroy.");
 });

@@ -101,6 +101,7 @@ export { takePayment, billOver, billSession, offerSession, absenceOfCard } from 
 export { payFor, dueCovered, duePaid, paidAhead, dueLeft, dueOnArrival, dueDayOf, lastDue, cents, paymentsOf, withRests, moisOf, deMoisOf } from "./payments.js";
 export { monthsAhead, monthsText } from "./months.js";
 export { coachWord, notedBy, timeKnown } from "./noted-by.js";
+export { formulaSince } from "./arrival.js";
 export { dueItems, payPlan, absenceCharge, sessionCharge, countsAlone, uncountedSessions, countSession, releaseSession, releaseAbsence } from "./charges.js";
 export { forfaitBought, forfaitUnit, renewPlan } from "./forfait.js";
 // Corriger ou supprimer un paiement : ce que devient la dette, dit avant de valider (RC-01, RC-02) ; à la séance, l'argent déjà

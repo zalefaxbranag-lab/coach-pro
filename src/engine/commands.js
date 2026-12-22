@@ -50,6 +50,7 @@ import { repriseOf } from "./reprise.js";
 import { closeForgotten } from "./settle.js";
 import { keepFiche, renameTexts, dropGoalProposals, tagsAfterFormat, tellFiche } from "./fiche.js";
 import { takeBack, correctSession, settleAfter } from "./retrait.js";
+import { startedOn } from "./arrival.js";
 import { closeOthers, leftAt, leftLog, takenOver } from "./left-open.js";
 import { leaveProgram, nextAside, takeProgramBack, worthKeeping } from "./program-back.js";
 import { keepRdv } from "./rdv.js"; // la séance d'aujourd'hui avec le coach, pas notée, ne part pas avec l'ancien planning (V5C-01)
@@ -1613,8 +1614,8 @@ export const removeZone = cmd((w, a) => {
 
 /**
  * L'élève ouvre son invitation : `{ code, firstName? }`. Pose `invite.joinedAt` (la première fois), remplace le nom
- * provisoire (« Nouvel élève ») par `firstName`, et `world.me.clientId` devient cet élève. À la première arrivée, avec
- * un coach : événement « Lucas a rejoint le suivi de Léa. » (la carte « Lucas a rejoint ton suivi » en découle).
+ * provisoire (« Nouvel élève ») par `firstName`, et `world.me.clientId` devient cet élève. À la première arrivée, son suivi
+ * commence (`since`, engine/arrival.js) ; avec un coach : événement « Lucas a rejoint le suivi de Léa. » (la carte « Lucas a rejoint ton suivi » en découle).
  */
 export const acceptInvite = cmd((w, a, now) => {
   const code = clean(a.code, 12).toUpperCase().replace(/\s/g, "");
@@ -1630,6 +1631,7 @@ export const acceptInvite = cmd((w, a, now) => {
     n = setClient(n, c.id, x => {
       /** @type {any} */
       const y = { ...x, invite: fresh ? { ...x.invite, joinedAt: now } : x.invite };
+      if (fresh) y.since = startedOn(x, daysOf(n, x.id), todayOf(x, now)); // suivi depuis ce jour, pas depuis l'invitation
       if (rename) { y.firstName = first; delete y.provisionalName; }
       return y;
     });

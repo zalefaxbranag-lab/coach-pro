@@ -15,6 +15,7 @@ import { clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, che
 import { getExercise } from "../../domain/exercises.js";
 import { mondayOf, addDays, fmtLong } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed } from "../../lib/format.js";
+import { polite } from "../../lib/greet.js";
 import { trimFacts, cut, answerWord, shareableMetrics, prTxt, decisionFact, lightWeeks, lightOf, summaryMetrics, checkinNotes } from "./queue-logic.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -420,7 +421,7 @@ export function plainText(t) {
  */
 export function templateOr(F, intent, ctx, dflt, variant = 1) {
   if (F && typeof F.templateDraft === "function") {
-    try { const r = F.templateDraft(intent, ctx, variant); if (r && typeof r.text === "string" && r.text.trim()) return plainText(r.text); } catch { /* repli */ }
+    try { const r = F.templateDraft(intent, ctx, variant); if (r && typeof r.text === "string" && r.text.trim()) return polite(plainText(r.text)); } catch { /* repli */ }
   }
   return dflt;
 }

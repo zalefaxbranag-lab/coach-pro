@@ -293,8 +293,8 @@ function detailOf(world, c, now) {
  */
 function pauseSentence(c, first, today) {
   const until = isKey(c.pausedUntil) ? /** @type {string} */ (c.pausedUntil) : null;
-  if (!until) return `Suivi en pause, sans date de reprise : rien de prévu pour ${first}.`;
-  if (until > today) return `Suivi en pause jusqu'au ${fmtLong(until)} : rien de prévu pour ${first}.`;
+  if (!until) return endDot(`Suivi en pause, sans date de reprise : rien de prévu pour ${first}`);
+  if (until > today) return endDot(`Suivi en pause jusqu'au ${fmtLong(until)} : rien de prévu pour ${first}`);
   return `Reprise prévue ${until === today ? "aujourd'hui" : `le ${fmtLong(until)}`}, à confirmer : le suivi ${deNom(first)} est encore en pause.`;
 }
 

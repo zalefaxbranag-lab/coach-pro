@@ -125,6 +125,37 @@ test("les noms : capitales, particules, civilités, puces, cases et emojis ; ce 
   assert.deepEqual(read("Bernard Nadia 120\nDupont Marc 90\nLEROY Zoé\nPetit;Léa", { flip: true }), ["Nadia | Bernard · 120", "Marc | Dupont · 90", "Zoé | Leroy", "Léa | Petit"], "« Inverser prénom et nom »");
 });
 
+test("une phrase à côté du nom n'est jamais un nom : elle part en note, tout entière", () => {
+  each({
+    // Le constat du coach : « Samira A Déjà ».
+    "Samira 06 88 88 88 88 a déjà payé 80€/mois": "Samira | · 0688888888 · 80 mensuel · (a déjà payé)", "Samira a deja paye 80€": "Samira | · 80 · (a deja paye)", "Samira 80€ déjà réglé": "Samira | · 80 · (déjà réglé)",
+    "Samira Benali a déjà payé 80€": "Samira | Benali · 80 · (a déjà payé)", "samira benali a payé 80€": "Samira | Benali · 80 · (a payé)", "SAMIRA BENALI A DÉJÀ PAYÉ 80€": "Samira | Benali · 80 · (A DÉJÀ PAYÉ)", "Mme Leroy a déjà payé 80€": "Mme Leroy | · 80 · (a déjà payé)",
+    "Samira, a déjà payé 80€": "Samira | · 80 · (a déjà payé)", "Samira;Benali;a déjà payé 80€": "Samira | Benali · 80 · (a déjà payé)", "[21/12/2026 09:12] Moi : Samira a payé 80€": "Samira | · 80 · (a payé)",
+    "Samira n'a pas encore payé 80 €": "Samira | · 80 · (n'a pas encore payé)", "Samira me doit 80 €": "Samira | · 80 · (me doit)", "Samira va payer 80€ par mois": "Samira | · 80 mensuel · (va payer)", "Samira acompte 50 €": "Samira | · 50 · (acompte)",
+    "Samira elle reprend lundi": "Samira | · (elle reprend · lundi)", "Samira j'attends sa réponse": "Samira | · (j'attends sa réponse)", "Samira en attente 80€": "Samira | · 80 · (en attente)", "Samira à relancer": "Samira | · (à relancer)",
+    "Samira a mal au dos 80€": "Samira | · 80 · (a mal au dos)", "Samira dos fragile": "Samira | · (dos fragile)", "Samira un genou opéré": "Samira | · (un genou opéré)", "Samira la voisine de Paul 80€": "Samira | · 80 · (la voisine de Paul)", "Samira étudiante 60€": "Samira | · 60 · (étudiante)",
+    // Rien à dire de plus : rien en note.
+    "Samira c'est 80€": "Samira | · 80", "Samira est à 80€": "Samira | · 80",
+    // Des séances, mais pas le total d'un forfait.
+    "Samira reste 5 séances 450€": "Samira | · 450 · (reste 5 séances)", "Samira a déjà fait 2 séances": "Samira | · (a déjà fait 2 séances)", "Samira a pris 10 séances 450€": "Samira | · 450 forfait ×10 · (a pris)",
+    // Deux personnes, une note : à relire, jamais cochées.
+    "Samira et son mari 80€": "Samira et son | · 80 · !deux · (mari)", "Sa fille Léa 80€": "Sa fille Léa | · 80 · !note",
+  });
+  // « A payé : Samira 80 € » tout en haut : une note, pas le prix de tous ceux d'après. Un vrai titre, si.
+  assert.deepEqual(read("A payé Samira 80€\nPaul"), ["A payé Samira | · 80 · !note", "Paul |"]);
+  assert.deepEqual(read("Cours particuliers 45€\nPaul"), ["Paul | · 45"]);
+  // À la ligne, sans majuscule : la suite de la personne du dessus ; un deuxième prix reste en note, tel quel.
+  assert.deepEqual(read("Samira 06 88 88 88 88\na déjà payé 80€/mois\nPaul 90€\na payé 50€"), ["Samira | · 0688888888 · 80 mensuel · (a déjà payé)", "Paul | · 90 · (a payé 50€)"]);
+});
+
+test("les noms de famille écrits sans majuscule restent des noms, et une initiale aussi", () => {
+  const names = `martin bernard dubois thomas robert richard petit durand leroy moreau simon laurent lefebvre michel garcia david bertrand roux vincent fournier morel girard andré mercier dupont lambert bonnet françois legrand garnier faure rousseau blanc guérin muller henry roussel nicolas perrin morin mathieu clément gauthier dumont lopez fontaine chevalier robin masson sanchez gérard nguyen boyer denis lemaire duval joly roger roche roy noël meyer lucas meunier jean perez marchand dufour blanchard marie barbier brun dumas brunet schmitt colas fernandez pierre renard arnaud rolland caron aubert giraud leclerc vidal bourgeois renaud lemoine picard gaillard philippe lacroix fabre dupuis olivier hubert louis charles guillot rivière adam rey moulin gonzalez berger lecomte ménard fleury deschamps carpentier julien benoit paris maillard aubry vasseur renault jacquet collet prévost poirier royer huet baron dupuy pons paul laîné carré breton rémy schneider perrot guyot barre marty cousin voisin neveu parent benali haddad diallo traoré n'diaye m'barek`.split(" ");
+  assert.ok(names.length > 120);
+  for (const n of names) { const [p] = readList(`samira ${n} 80€\nZoé Témoin`).people; assert.equal(`${p.lastName.toLowerCase()} · ${p.left}`, `${n} · `, n); }
+  each({ "nadia le goff 80€": "Nadia | Le Goff · 80", "maria dos santos a payé": "Maria | Dos Santos · (a payé)", "Ana A Santos 80€": "Ana | A Santos · 80", "Charles d'Artagnan": "Charles | d'Artagnan", "Son Nguyen": "Son | Nguyen", "Li Ma 80€": "Li | Ma · 80",
+    "SAMIRA A 80€": "Samira | A · 80", "JULIE M. 90€": "Julie | M. · 90" });
+});
+
 test("jamais cochée d'office : une note, plusieurs personnes sur une ligne, quelqu'un déjà suivi ou déjà écrit", () => {
   const clients = [client("a", "Antoine", "Moreau", "0612345678"), client("b", "Thomas", "Petit"), client("c", "Karim", "Haddad", "0699887766"), { ...client("d", "Nouvel élève", ""), provisionalName: true }];
   assert.deepEqual(read(`Rappeler les nouveaux

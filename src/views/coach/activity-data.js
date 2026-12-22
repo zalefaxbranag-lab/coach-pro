@@ -16,7 +16,7 @@
    propose (`dueItems` du moteur), et dites sur la ligne de l'élève, comme sur sa fiche. Le mois dernier se compare au
    vrai nombre d'élèves actifs ce jour-là (arrivés, pas encore partis, pas en pause : historique des pauses). */
 import { dayKey, addDays, diffDays, isKey, fmtDM, fmtShort, fmtDayRel, tsAt } from "../../lib/dates.js";
-import { eur, plural, joinFr } from "../../lib/format.js";
+import { eur, plural, joinFr, oneDot } from "../../lib/format.js";
 import { deNom } from "../../lib/elision.js";
 import { beforeSession, coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS, forfaitUsage, forfaitEndFor, awaitingInvite, inviteToSend, daysOf, countsForAgenda, suspendedDues, nextAskedDue, paidWhileOff, paidAhead, duePaid, dueLeft, dueCovered, dueOnArrival, pausesOf, offIn, endDot, breaksOf, cents, paymentsOf, dueItems, strandedOf, payFor, moneyAsks, deMoisOf, withRests, monthsAhead, monthsText } from "../../engine/index.js";
 
@@ -701,7 +701,7 @@ export function paymentRows(w, now, word = "élève", opts = {}) {
 export const slug = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "export";
 /**
  * Typographie française : espace insécable avant « : ; ? ! » et dans les guillemets, pour qu'une ligne ne commence
- * jamais par « : ». Pour les textes de l'interface seulement (pas les messages envoyés ni les liens).
- * @param {string} s
+ * jamais par « : » ; un seul point à la fin (« l'arrivée de Julie M. »). Pour les textes de l'interface seulement (pas les messages
+ * envoyés ni les liens). @param {string} s
  */
-export const nb = s => String(s).replace(/ ([:;?!»])/g, "\u00a0$1").replace(/« /g, "«\u00a0");
+export const nb = s => oneDot(String(s)).replace(/ ([:;?!»])/g, "\u00a0$1").replace(/« /g, "«\u00a0");
