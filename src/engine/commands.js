@@ -245,7 +245,8 @@ function appendSets(w, c, open, list, now) {
  * Forme du jour : `{ clientId, sleep, energy, sleepH?, pain?, pains? }`. Les douleurs se disent zone par zone (`pain`, ou
  * `pains` pour plusieurs : `{ zone, score, note? }`, 0 : elle n'a plus mal) ; une zone dont rien n'est dit garde sa douleur du
  * jour, même avec `pain: null` (VE-04 : la retirer demande un geste sur elle), et une douleur forte d'un jour d'avant garde
- * sa question (VE-01). Au seuil du coach ou au-dessus : transmise et suivie d'effet, comme « J'ai mal » (`hurt`).
+ * sa question (VE-01). Ni `pain` ni `pains` : rien n'est dit de la douleur (une nuit dictée), et la forme n'en dit rien non
+ * plus ; « aucune douleur » se dit (`pain: null`, ou `pains: []`). Au seuil du coach ou au-dessus : transmise et suivie d'effet, comme « J'ai mal » (`hurt`).
  */
 export const saveReadiness = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
@@ -260,7 +261,7 @@ export const saveReadiness = cmd((w, a, now) => {
   if (was) for (const k of /** @type {const} */ (["pain", "pains", "noPain", "afterAlert"])) if (was[k] !== undefined) /** @type {any} */ (r)[k] = was[k];
   if (was && (was.afterSick === "oui" || was.afterSick === "unpeu")) r.afterSick = was.afterSick;
   // La note de l'élève reste avec sa douleur (nouvelle note, sinon celle déjà notée aujourd'hui pour la même zone).
-  return hurt(w, c, list.map(p => ({ zone: p.zone, score: Math.round(p.score), note: cleanText(p.note, 500) || undefined })), now, { base: r });
+  return hurt(w, c, list.map(p => ({ zone: p.zone, score: Math.round(p.score), note: cleanText(p.note, 500) || undefined })), now, { base: r, silent: a.pain === undefined && a.pains === undefined });
 });
 
 export const setSick = cmd((w, a, now) => {
@@ -627,14 +628,15 @@ export const reportPain = cmd((w, a, now) => {
  *   exercices à venir qui sollicitent la zone sont remplacés ou retirés.
  * - Le coach reçoit un événement par zone : une douleur à son seuil ou au-dessus (ou forte), et sa baisse le même jour.
  * @param {World} w @param {Client} c @param {import("./hurt.js").Said[]} said @param {number} now
- * @param {{ base?: import("../lib/types.js").Readiness, at?: unknown, live?: boolean }} o  base : la forme du jour à garder ;
+ * @param {{ base?: import("../lib/types.js").Readiness, silent?: boolean, at?: unknown, live?: boolean }} o  base : la forme du
+ *   jour à garder ; silent : rien n'a été dit de la douleur, pas même « aucune » ;
  *   live : « J'ai mal » dit à l'instant (toujours transmis), sinon une forme validée deux fois ne le redit pas
  * @returns {World}
  */
 function hurt(w, c, said, now, o) {
   const R = rulesOf(w, c.id), today = todayOf(c, now), days = daysOf(w, c.id);
   const old = (days[today] || {}).readiness;
-  const r = withPains(o.base || old || { at: now }, said, days, today);
+  const r = o.base && o.silent ? o.base : withPains(o.base || old || { at: now }, said, days, today);
   let n = setDay(w, c.id, today, d => ({ ...d, readiness: r }));
   if (!said.length) return n; // rien de dit sur une douleur
   const before = painListOf(old), after = painListOf(r);

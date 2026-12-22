@@ -122,7 +122,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
     stop(kind === "coeur" ? "coeur" : "autre", running ? "seance" : "repos", button
       ? { onMistake: undoPress({ me, id, coach: coach ? coach.firstName : null, reach, toast, inSession: false }), note: running ? MISTAKE_NOTE : MISTAKE_NOTE_DAY } : undefined);
     store.update("Alerte signalée", x => {
-      const n = s && e ? E.saveReadiness(x, { clientId: me.id, sleep: s, energy: e, pains: said, ...(typeof h === "number" ? { sleepH: h } : {}) }, at) : x;
+      const n = s && e ? E.saveReadiness(x, { clientId: me.id, sleep: s, energy: e, ...(pain !== null || said.length ? { pains: said } : {}), ...(typeof h === "number" ? { sleepH: h } : {}) }, at) : x;
       return E.reportAlert(n, { clientId: me.id, kind, note: [why, typed].filter(Boolean).join(" "), id, source: button ? "bouton" : undefined }, at);
     }, { undoable: false });
     nav.go(base, { replace: true });
