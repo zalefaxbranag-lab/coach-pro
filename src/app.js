@@ -11,7 +11,7 @@ import { Screen } from "./ui/screen.js";
 import { Entry } from "./views/shared/entry.js";
 import { Legal } from "./views/shared/legal.js";
 import { Presentation } from "./views/shared/presentation.js";
-import { DemoTop } from "./views/shared/demo-bar.js";
+import { DemoTop, TrialTop } from "./views/shared/demo-bar.js";
 import { Space, DemoAge, rememberSpace } from "./views/shared/spaces.js";
 import { CoachShell } from "./views/coach/shell.js";
 import { StudentShell } from "./views/student/shell.js";
@@ -67,7 +67,10 @@ function Router() {
     <//><//>`;
   } else if (seg === "solo") {
     content = html`<${Space} ns="solo" fallback=${html`<${Screen} noTabs class="text-scale"><${SoloOnboarding} base="/solo" /><//>`}>
-      <${Screen} class="text-scale"><div class="space-body"><${StudentShell} base="/solo" mode="solo" /></div><//>
+      <${Screen} class="text-scale">
+        <${TrialTop} />
+        <div class="space-body"><${StudentShell} base="/solo" mode="solo" /></div>
+      <//>
     <//>`;
   } else {
     content = html`<${Redirect} to="/" />`;

@@ -12,10 +12,11 @@ import { logError } from "../../lib/store.js";
 import { APP_NAME, APP_TAGLINE, VERSION, FLAGS, DEFAULT_ACCENT } from "../../config.js";
 import { Icon } from "../../ui/icons.js";
 import { Button, Segmented, Notice } from "../../ui/components.js";
+import { useConfirm, useToast } from "../../ui/screen.js";
 import { themePref, setThemePref, applyAccent } from "../../ui/theme.js";
 import { haptic } from "../../lib/haptics.js";
 import { deNom } from "../../engine/words.js";
-import { demoProfile, soloAccent, storedSpaces, linkStudent, lastSpace, Boot } from "./spaces.js";
+import { demoProfile, soloAccent, storedSpaces, linkStudent, lastSpace, soloDoor, soloSpace, Boot } from "./spaces.js";
 import { PersonalizeSheet } from "./personalize.js";
 import { useWindowWidth } from "./window.js";
 import { isIosHomeApp } from "./transfer.js";
@@ -33,6 +34,7 @@ const NB = "\u00a0";
 
 export function Entry() {
   const nav = useNav();
+  const confirm = useConfirm(), toast = useToast();
   const width = useWindowWidth();
   // Espaces déjà rangés ici : null le temps de lire ; « error » si le stockage n'a pas répondu, ce qui n'est pas une
   // absence : on le dit (avec « Réessayer ») sans rien proposer qui recréerait une démo par-dessus l'existante.
@@ -51,9 +53,10 @@ export function Entry() {
     setFound(null);
     storedSpaces()
       .then(async k => {
-        const demo = k.includes("demo"), solo = k.includes("solo");
+        // Un espace solo né de la démo n'est à personne (E5-04) : ni « Reprendre mon entraînement », ni reprise automatique.
+        const demo = k.includes("demo"), kept = k.includes("solo") ? await soloSpace() : null;
         const link = demo ? await linkStudent() : null;
-        if (alive) setFound({ demo, solo, link });
+        if (alive) setFound({ demo, solo: !!kept && !kept.trial, link });
       })
       .catch(e => { logError("accueil-espaces", e); if (alive) setFound("error"); });
     return () => { alive = false; };
@@ -88,6 +91,12 @@ export function Entry() {
   // Démo à créer à ton nom seulement si la lecture a réussi ; sinon l'espace coach lit lui-même ce qui est rangé (sur une
   // erreur, il le dit et ne recrée ni n'efface rien).
   const enterCoach = () => { haptic("tap"); if (!known || (demo && profile)) nav.go("/coach"); else setPerso(true); };
+  const enterSolo = async () => {
+    haptic("tap");
+    try { if (!(await soloDoor(confirm))) return; } catch (e) { logError("essai-effacer", e); toast("L'espace d'essai n'a pas pu s'effacer. Rien n'a changé : réessaie dans un instant.", { tone: "danger" }); return; }
+    applyAccent(soloAccent() || DEFAULT_ACCENT);
+    nav.go("/solo");
+  };
   // Le temps de savoir s'il faut reprendre une app : l'écran d'attente, pas la vitrine des coachs.
   if (leaving || (resume && found === null)) return html`<${Boot} />`;
   return html`<div class="scroll">
@@ -138,7 +147,7 @@ export function Entry() {
             <span class="small sub">Vois l'app de Julie, élève ${deNom(coachName)}</span></span>
           <${Icon} name="chevron-right" class="chev" />
         </button>`}
-        ${FLAGS.solo && html`<button type="button" class="door" onClick=${() => { applyAccent(soloAccent() || DEFAULT_ACCENT); go("/solo"); }}>
+        ${FLAGS.solo && html`<button type="button" class="door" onClick=${enterSolo}>
           <span class="tile info"><${Icon} name="dumbbell" /></span>
           <span class="grow"><span class="h3">${solo ? "Reprendre mon entraînement" : "Je m'entraîne sans coach"}</span>
             <span class="small sub">Pour de vrai : tes données restent sur ton téléphone</span></span>

@@ -116,6 +116,8 @@ export { unnotedOpen, todayUnnoted, withoutUnsaid } from "./presence.js";
 // La séance que le coach note pour un jour : ses exercices d'avant ce qui l'a arrêté (VC-04).
 export { notedPlan, notedLines } from "./noted-plan.js";
 export { programsBefore, canComeBack, RETURN_DAYS } from "./program-back.js";
+// L'espace solo d'avant et celui qui sort d'un suivi, réunis (E5-04).
+export { joinSolo, soloSessions } from "./solo-merge.js";
 // Noter ou corriger après coup, sept jours en arrière (VE-12) ; séance oubliée ouverte ; fuseau du téléphone de l'élève.
 export { BACK_DAYS, backDays, backFrom, pastSessions, pastPlan, logPastSession, fixableLog, fixPastSet, addPastSet, dropPastSession, moveLogDays, movePastSession, setPastWeight, logPastMeal, dropPastMeal, setPastHabit, setPastForm, reportPastPain, missedDays } from "./hier.js";
 export { settle, closeForgotten, FORGOTTEN_DAYS } from "./settle.js";

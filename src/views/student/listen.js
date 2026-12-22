@@ -13,9 +13,8 @@ import * as E from "../../engine/index.js";
 
 const NB = "\u00a0";
 const KEEP = 24 * 3600 * 1000;
-const keyOf = (/** @type {string} */ id) => `${LS_PREFIX}ecoute.${id}`;
 
-const put = (/** @type {string} */ id, /** @type {number} */ v) => { try { localStorage.setItem(keyOf(id), String(v)); } catch { /* sans stockage : pas de carte, l'écran a tout dit */ } };
+const put = (/** @type {string} */ id, /** @type {number} */ v) => { try { localStorage.setItem(`${LS_PREFIX}ecoute.${id}`, String(v)); } catch { /* sans stockage : pas de carte, l'écran a tout dit */ } };
 /** L'écran d'écoute vient de s'afficher pour cet élève. @param {string} clientId @param {number} [at] */
 export const heardDark = (clientId, at = Date.now()) => put(clientId, at);
 /** « Masquer », pour un jour aussi. @param {string} clientId @param {number} [at] */
@@ -23,7 +22,7 @@ export const closeListen = (clientId, at = Date.now()) => put(clientId, -at);
 /** Un jour, puis plus rien. @param {string} clientId @param {number} now @returns {"ouverte"|"masquee"|""} */
 export function listenState(clientId, now) {
   let v = 0;
-  try { v = Number(localStorage.getItem(keyOf(clientId))) || 0; } catch { v = 0; }
+  try { v = Number(localStorage.getItem(`${LS_PREFIX}ecoute.${clientId}`)) || 0; } catch { v = 0; }
   const ago = now - Math.abs(v);
   return v && ago > -60000 && ago < KEEP ? (v > 0 ? "ouverte" : "masquee") : "";
 }

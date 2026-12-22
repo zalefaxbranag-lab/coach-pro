@@ -11107,6 +11107,168 @@ J("E112", "élève", "Dictée, écran d'arrêt puis « Non » : la phrase qui pa
   });
 });
 
+/** La séance du jour, faite en entier et enregistrée, dans l'espace `ns`. @param {any} t @param {'demo'|'solo'} ns */
+async function doToday(t, ns) {
+  await startToday(t);
+  await runAllSteps(t);
+  await t.tap(/^Terminer la séance$/, ".sa-dock");
+  await t.page.getByRole("group", { name: "Effort ressenti" }).getByRole("button").nth(1).click();
+  await t.tap(/^Enregistrer la séance$/);
+  await t.see(/Séance enregistrée/);
+  await t.idle(ns);
+}
+/** Séances comptées dans l'historique (écran Séances). @param {any} t */
+async function historyOf(t) {
+  await t.tap(/^Séances$/);
+  await t.see(/Historique/);
+  const m = (await t.text()).match(/Historique\s+(\d+) séances?/);
+  return m ? Number(m[1]) : (await t.text()).match(/Historique/) ? -1 : 0;
+}
+
+J("E113", "élève", "Mila s'entraînait déjà seule, ouvre le lien de Léa, puis arrête : ses séances d'avant sont toujours là, avec celles du suivi ; « C'était une erreur », puis un second arrêt : rien de perdu, rien en double (E5-04)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  let inv = { link: "", cid: "" };
+  await t.step("Léa invite Mila", async () => {
+    await t.enterCoach();
+    inv = await makeInvite(t, "Mila", { program: "Full body débutant" });
+  });
+  const s = await t.spawn("Mila : ");
+  t.current = s;
+  await s.page.clock.install({ time: MONDAY_0930 });
+  await s.step("lundi, sans coach : son espace solo, une séance faite", async () => {
+    await soloStart(s, { first: "Mila", goal: "Remise en forme", level: /^Je débute/, days: 2 });
+    await doToday(s, "solo");
+  });
+  await s.step("mercredi : elle rejoint Léa par le lien, et fait la séance du jour", async () => {
+    await s.page.clock.setSystemTime(new Date("2026-12-23T09:30:00+01:00"));
+    await s.page.goto(inv.link);
+    await s.settle();
+    await joinFlow(s, { coach: "Léa", first: "Mila" });
+    await doToday(s, "demo");
+  });
+  const stop = async () => {
+    await s.go("#/eleve/moi");
+    await s.tap(/^Arrêter mon suivi avec Léa/);
+    const k = await s.sheetOpen(/Arrêter ton suivi avec Léa/);
+    await s.page.waitForTimeout(700); // feuille posée : elle répond au doigt, et l'espace rangé est lu
+    const said = await flatOf(k);
+    ok(!/remplacé/.test(said), `la feuille annonce encore un remplacement : ${said}`);
+    return { k, said };
+  };
+  const gone = async (/** @type {any} */ k) => {
+    await s.tap(/^Arrêter mon suivi$/, k);
+    await s.page.waitForFunction(() => location.hash.startsWith("#/solo"), null, { timeout: 12000 }).catch(() => { throw new Check("pas de bascule vers l'espace solo"); });
+    await s.settle();
+    await s.see(/Bon(?:jour|soir) Mila/);
+  };
+  await s.step("« Arrêter mon suivi » : la première ligne dit que rien n'est effacé, sans défiler", async () => {
+    const { k, said } = await stop();
+    ok(/Tu gardes La séance déjà dans ton espace solo : rien n'est effacé, tout est réuni\./.test(said), `feuille : ${said}`);
+    await onScreen(k.getByText(/rien n'est effacé, tout est réuni/), "« rien n'est effacé, tout est réuni »");
+    await s.shot("arreter");
+    await gone(k);
+  });
+  await s.step("son espace solo : les deux séances, et aucun bandeau d'essai", async () => {
+    await s.notSee(/Essai · données fictives/);
+    const n = await historyOf(s);
+    ok(n === 2, `historique : ${n} séance(s) au lieu de 2`);
+    await s.shot("reuni");
+    await s.reload("solo");
+    const v = await s.saved("solo", (/** @type {any} */ w) => ({ n: Object.values(w.days[w.me.clientId]).flatMap((/** @type {any} */ d) => d.sessions || []).length, coach: !!w.coach, clients: w.clients.length }));
+    ok(v.n === 2 && !v.coach && v.clients === 1, `espace rangé : ${JSON.stringify(v)}`);
+  });
+  await s.step("« C'était une erreur » : elle reprend avec Léa, puis arrête pour de bon : toujours deux séances", async () => {
+    await s.go("#/eleve");
+    await s.see(/Ton suivi avec Léa est terminé/);
+    await s.tap(/^C'était une erreur : reprendre avec Léa$/);
+    await s.tap(/^Reprendre mon suivi$/, await s.sheetOpen(/Reprendre avec Léa/));
+    await s.toast(/Te revoilà avec Léa/);
+    const { k, said } = await stop();
+    ok(/Les 2 séances déjà dans ton espace solo : rien n'est effacé, tout est réuni\./.test(said), `feuille : ${said}`);
+    await gone(k);
+    const n = await historyOf(s);
+    ok(n === 2, `après le second arrêt : ${n} séance(s) au lieu de 2`);
+  });
+});
+
+J("S15", "solo", "Marc s'entraîne pour de vrai, puis essaie « Arrêter mon suivi » dans la démo de Julie : son espace ne change pas, et c'est dit avant et après (E5-04)", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.step("Marc, sans coach : une séance faite", async () => {
+    await soloStart(t, { first: "Marc" });
+    await doToday(t, "solo");
+  });
+  const was = await t.saved("solo", (/** @type {any} */ w) => JSON.stringify([w.clients, w.programs, w.days]));
+  await t.step("démo, app de Julie : « Arrêter mon suivi » dit que le vrai espace ne change pas", async () => {
+    await t.enterStudent("Julie");
+    await t.go("#/eleve/moi");
+    await t.tap(/^Arrêter mon suivi avec Léa/);
+    const k = await t.sheetOpen(/Arrêter ton suivi avec Léa/);
+    await t.page.waitForTimeout(500);
+    const said = await flatOf(k);
+    ok(/Tu es dans la démo Léa verra l'arrêt dans son espace\. Ton vrai espace solo \(1 séance\) ne change pas : rien d'ici n'y est ajouté\./.test(said), `feuille : ${said}`);
+    ok(!/remplacé|Tu gardes/.test(said), `feuille : ${said}`);
+    await t.shot("demo");
+    await t.tap(/^Arrêter mon suivi$/, k);
+    await t.toast(/Ton vrai espace solo n'a pas changé/);
+  });
+  await t.step("« Ton suivi avec Léa est terminé » : on reste dans la démo, la porte mène au vrai espace", async () => {
+    await t.see(/Ton suivi avec Léa est terminé/);
+    await t.see(/C'est la démo : rien n'est ajouté à ton vrai espace solo\./);
+    await t.shot("suivi-termine");
+    await t.tap(/^Ouvrir mon vrai espace solo$/);
+    await t.see(/Bon(?:jour|soir) Marc/);
+    await t.notSee(/Essai · données fictives/);
+    ok((await historyOf(t)) === 1, "l'historique de Marc a changé");
+    ok((await t.saved("solo", (/** @type {any} */ w) => JSON.stringify([w.clients, w.programs, w.days]))) === was, "l'espace rangé de Marc a changé");
+  });
+});
+
+J("S16", "solo", "Espace d'essai né de la démo : « Essai · données fictives » en haut, l'accueil ne parle pas de « reprendre » ; « Je m'entraîne sans coach » le dit, l'efface et repart de zéro (E5-04)", { key: true, se: true }, async t => {
+  await t.step("démo : Julie arrête son suivi, l'espace solo s'ouvre avec son bandeau, gardé après rechargement", async () => {
+    await t.enterStudent("Julie");
+    await t.go("#/eleve/moi");
+    await t.tap(/^Arrêter mon suivi avec Léa/);
+    await t.tap(/^Arrêter mon suivi$/, await t.sheetOpen(/Arrêter ton suivi avec Léa/));
+    await t.page.waitForFunction(() => location.hash.startsWith("#/solo"), null, { timeout: 12000 }).catch(() => { throw new Check("pas de bascule vers l'espace solo"); });
+    await t.see(/Bon(?:jour|soir) Julie/);
+    await t.see(/Essai · données fictives/);
+    await t.toast(/Suivi avec Léa arrêté\. Ici, c'est la suite de la démo, sans coach\./);
+    await t.shot("bandeau");
+    await t.reload("solo");
+    await t.see(/Essai · données fictives/);
+  });
+  await t.step("le bandeau : « M'entraîner pour de vrai » ; « Pas maintenant » ne change rien", async () => {
+    await t.tap(/^Essai · données fictives/);
+    const k = await t.sheetOpen(/^Espace d'essai$/);
+    await t.shot("feuille");
+    await t.tap(/^M'entraîner pour de vrai/, k);
+    await t.tap(/^Pas maintenant$/, await t.sheetOpen(/Commencer pour de vrai/));
+    await t.tap(/^Quitter l'essai/, k);
+    await t.see(/Je m'entraîne sans coach/);
+    await t.notSee(/Reprendre mon entraînement/, "l'accueil propose de « reprendre » un essai");
+  });
+  await t.step("accueil › « Je m'entraîne sans coach » : dit ce qui s'efface, puis le questionnaire de zéro", async () => {
+    await t.tap(/^Je m'entraîne sans coach/);
+    const k = await t.sheetOpen(/Commencer pour de vrai/);
+    ok(/essai né de la démo : ses séances sont fictives/.test(await flatOf(k)), `feuille : ${await flatOf(k)}`);
+    await t.tap(/^Commencer$/, k);
+    await t.see(/Comment t'appelles-tu/);
+    ok((await t.saved("solo", (/** @type {any} */ w) => !!w).catch(() => false)) !== true, "l'essai est encore rangé");
+  });
+  await t.step("depuis le bandeau aussi : on passe de l'essai au questionnaire sans quitter l'écran", async () => {
+    await t.go("#/eleve");
+    await t.see(/Ton suivi avec Léa est terminé/);
+    await t.tap(/^Continuer en solo$/);
+    await t.see(/Bon(?:jour|soir) Julie/);
+    await t.tap(/^Essai · données fictives/);
+    await t.tap(/^M'entraîner pour de vrai/, await t.sheetOpen(/^Espace d'essai$/));
+    await t.tap(/^Commencer$/, await t.sheetOpen(/Commencer pour de vrai/));
+    await t.see(/Comment t'appelles-tu/);
+    await t.notSee(/Essai · données fictives/);
+    await t.shot("pour-de-vrai");
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

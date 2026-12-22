@@ -17,6 +17,7 @@ import { Icon } from "../../ui/icons.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { WorldSync } from "./world-sync.js";
 import { coachOnDevice as onDevice } from "../../engine/reach.js";
+import { joinSolo, soloSessions } from "../../engine/solo-merge.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** `phone` : son numéro, s'il l'a donné (jamais celui de Léa). @typedef {{ firstName: string, lastName: string, color: string, phone?: string }} DemoProfile */
@@ -97,8 +98,32 @@ export async function linkStudent() {
 }
 /** Une démo existe-t-elle déjà sur cet appareil ? Rejette si le stockage n'a pas répondu (`storedSpaces`). */
 export async function hasDemo() { return (await storedSpaces()).includes("demo"); }
-/** Un espace solo existe-t-il déjà sur cet appareil ? Rejette si le stockage n'a pas répondu (`storedSpaces`). */
-export async function hasSolo() { return (await storedSpaces()).includes("solo"); }
+/** Le suivi ouvert est-il celui de la personne qui tient ce téléphone (arrivée par un lien), et pas un élève fictif de la démo ? @param {World|null|undefined} w */
+export const ownFollowUp = w => !!w && w.ns === "demo" && typeof w.me?.clientId === "string" && w.me.clientId.startsWith("inv-");
+/**
+ * Espace solo né de la démo (« Arrêter mon suivi » essayé avec Julie) : ses séances sont fictives, on ne les fait jamais passer pour
+ * de vraies (E5-04). Celui d'une personne a l'élève « moi » (son accueil), ou « inv-… » (après un suivi). @param {World|null|undefined} w
+ */
+export function isTrialSolo(w) {
+  const id = w && w.ns === "solo" ? w.me?.clientId || w.clients[0]?.id || "" : "";
+  return !!id && id !== "moi" && !id.startsWith("inv-");
+}
+/** Espace solo rangé ici. `trial` : un essai né de la démo ; `sessions` : séances de son historique. @typedef {{ trial: boolean, sessions: number }} SoloKept */
+/** @param {any} raw @returns {World|null} */
+const soloOf = raw => { const w = raw ? repair(raw, "solo") : null; return w && w.clients.length ? w : null; };
+/**
+ * L'espace solo rangé sur cet appareil (null : aucun). Rejette si le stockage n'a pas répondu (`storedSpaces`).
+ * @returns {Promise<SoloKept|null>}
+ */
+export async function soloSpace() {
+  try {
+    const w = soloOf((await idbReadWorld("solo")).world);
+    return w ? { trial: isTrialSolo(w), sessions: soloSessions(w) } : null;
+  } catch (e) {
+    if (isUnavailable(e)) return null;
+    throw e;
+  }
+}
 
 /**
  * Fichiers (photos de progrès…) cités par les journées d'un monde. Pur.
@@ -122,21 +147,29 @@ export function blobIdsOf(w) {
 
 /**
  * Range sur cet appareil l'espace solo d'un élève qui continue sans coach (K2), SANS le charger : l'espace courant
- * (la démo, partagée avec l'espace coach en mode présentation) ne bouge pas ; #/solo le chargera. L'espace solo
- * existant est remplacé (monde et fichiers) ; les photos de l'élève sont recopiées depuis l'espace d'origine.
- * @param {World} solo monde solo (`E.soloWorldFrom`) @param {'demo'|'solo'} [from] espace d'origine
- * @returns {Promise<boolean>} false si rien n'a été rangé
+ * (la démo, partagée avec l'espace coach en mode présentation) ne bouge pas ; #/solo le chargera. Les photos de l'élève sont
+ * recopiées depuis l'espace d'origine. Un espace solo déjà là n'est jamais effacé (E5-04) :
+ * - « reuni » : ce que la personne avait noté sans coach et son suivi ne font plus qu'un (`joinSolo`) ;
+ * - « garde » : un élève fictif de la démo ne touche pas au vrai espace de quelqu'un ; rien n'est rangé ;
+ * - « pret » : il n'y en avait pas, ou c'était un essai né de la démo, qui laisse la place.
+ * @param {World} solo monde solo (`E.soloWorldFrom`) @param {'demo'|'solo'} [from] espace d'origine @param {number} [now]
+ * @returns {Promise<'pret'|'reuni'|'garde'|''>} « » si rien n'a pu être rangé
  */
-export async function saveSoloFrom(solo, from = store.ns) {
-  if (!solo || solo.ns !== "solo" || from === "solo") return false;
+export async function saveSoloFrom(solo, from = store.ns, now = Date.now()) {
+  if (!solo || solo.ns !== "solo" || from === "solo") return "";
   await store.flush();
-  await store.wipe("solo");
-  for (const id of blobIdsOf(solo)) {
-    // Même clé que putBlob (lib/store.js) : « <espace>:<id> ».
-    try { const b = await idbGet("blobs", `${from}:${id}`); if (b) await idbSet("blobs", `solo:${id}`, b); } catch (e) { logError("solo-fichiers", e); }
+  let cleared = false;
+  for (let i = 0; i < 4; i++) {
+    const r = await idbReadWorld("solo"), before = soloOf(r.world), mine = !!before && !isTrialSolo(before);
+    if (mine && isTrialSolo(solo)) return "garde";
+    if (r.world && !mine && !cleared) { await store.wipe("solo"); cleared = true; continue; } // l'essai et ses fichiers
+    for (const id of blobIdsOf(solo)) {
+      // Même clé que putBlob (lib/store.js) : « <espace>:<id> ».
+      try { const b = await idbGet("blobs", `${from}:${id}`); if (b) await idbSet("blobs", `solo:${id}`, b); } catch (e) { logError("solo-fichiers", e); }
+    }
+    if (await store.put("solo", { ...(mine ? joinSolo(before, solo, now) : solo), appVersion: VERSION }, r.rev)) return mine ? "reuni" : "pret";
   }
-  await idbSet("worlds", "solo", repair({ ...solo, appVersion: VERSION }, "solo"));
-  return true;
+  throw new Error("l'espace solo est écrit par un autre onglet");
 }
 
 /**
@@ -411,6 +444,28 @@ export async function openSolo() {
   return store.load("solo");
 }
 
+/**
+ * Porte « Je m'entraîne sans coach ». Un espace d'essai né de la démo (`isTrialSolo`) n'est à personne : on le dit, il s'efface, et
+ * l'accueil s'ouvre pour de vrai. Un vrai espace s'ouvre tel quel. Rejette si l'effacement échoue (rien n'est parti).
+ * @param {(o: { title: string, text: string, confirmLabel: string, cancelLabel: string }) => Promise<boolean>} confirm
+ * @returns {Promise<boolean>} false : la personne reste où elle est
+ */
+export async function soloDoor(confirm) {
+  /** @type {SoloKept|null} */
+  let space = null;
+  try { space = await soloSpace(); } catch (e) { logError("porte-solo", e); } // le stockage ne répond pas : l'espace le dira lui-même
+  if (!space || !space.trial) return true;
+  const ok = await confirm({ title: "Commencer pour de vrai ?", confirmLabel: "Commencer", cancelLabel: "Pas maintenant",
+    text: "L'espace solo de ce téléphone est un essai né de la démo : ses séances sont fictives. Il s'efface, et tu choisis ton objectif et ton programme." });
+  if (!ok) return false;
+  await wipeSolo();
+  return true;
+}
+/** Espaces affichés, à relire sur demande. @type {Set<(ns: string) => void>} */
+const shown = new Set();
+/** L'espace affiché vient d'être effacé : son écran repart de ce qui est rangé (en solo : l'accueil). @param {'demo'|'solo'} ns */
+export const reopen = ns => { for (const fn of [...shown]) fn(ns); };
+
 /** Écran d'attente (le temps de charger ou de générer un monde). */
 export function Boot() {
   return html`<div class="boot" aria-busy="true" aria-label="Chargement"><div class="app-logo" aria-hidden="true">é</div></div>`;
@@ -457,6 +512,11 @@ export function Space({ ns, fallback = null, children }) {
       .catch(e => { logError(`espace:${ns}`, e); done(() => { setFailure(e); setState("error"); }); });
     return () => { alive = false; opening.current = false; };
   }, [ns, attempt]);
+  useEffect(() => {
+    const again = (/** @type {string} */ n) => { if (n === ns) { setState("loading"); setAttempt(a => a + 1); } };
+    shown.add(again);
+    return () => { shown.delete(again); };
+  }, [ns]);
   // Un monde installé ailleurs (fin de l'accueil solo, démo régénérée) rend l'espace prêt.
   useEffect(() => store.subscribe(w => { if (w.ns === ns && !opening.current) setState("ready"); }), [ns]);
   if (state === "loading") return html`<${Boot} />`;

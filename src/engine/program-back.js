@@ -36,7 +36,7 @@ import { at, clientOf, countsForAgenda, daysOf, gap, isKey, isNum, logDays, logs
 /** Jours pendant lesquels un programme quitté se reprend d'un geste (au-delà, c'est un nouveau cycle). */
 export const RETURN_DAYS = 28;
 /** Entrées gardées dans `client.pastPrograms` (les plus récentes). */
-const MAX_PAST = 8;
+export const MAX_PAST = 8;
 /** Fin de programme : l'app propose elle-même un nouveau cycle (carte « Programme … : fin dans 7 jours »). */
 const END_DAYS = 7;
 

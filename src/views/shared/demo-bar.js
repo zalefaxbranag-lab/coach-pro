@@ -18,7 +18,7 @@ import { haptic } from "../../lib/haptics.js";
 import { fmtDM } from "../../lib/dates.js";
 import { motOf, mots } from "../../lib/elision.js";
 import { todayOf, deNom } from "../../engine/index.js";
-import { makeDemo } from "./spaces.js";
+import { isTrialSolo, makeDemo, reopen, soloDoor } from "./spaces.js";
 import { inviteOf, isLinkApp, openInvite } from "./invite-link.js";
 import { PersonalizeSheet } from "./personalize.js";
 import { LiveControls, LivePill, liveStudent } from "./live-controls.js";
@@ -56,6 +56,49 @@ export function DemoTop({ where }) {
   <${DemoMenu} open=${open} onClose=${() => setOpen(false)} where=${where} />`;
 }
 
+/** L'essai n'a pas pu s'effacer : on le dit, rien n'a changé. */
+const TRIAL_STUCK = "L'espace d'essai n'a pas pu s'effacer. Rien n'a changé : réessaie dans un instant.";
+
+/**
+ * Espace solo né de la démo (« Arrêter mon suivi » essayé avec Julie) : le même bandeau, pour que ses séances fictives ne passent
+ * jamais pour de vraies (E5-04), et la porte vers un vrai départ. Rien pour l'espace d'une vraie personne.
+ */
+export function TrialTop() {
+  const w = useWorld();
+  const nav = useNav();
+  const confirm = useConfirm();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  if (!isTrialSolo(w)) return null;
+  const me = w.clients[0];
+  /** @param {string} to */
+  const go = to => { setOpen(false); nav.go(to); };
+  const real = async () => {
+    // La feuille reste ouverte jusqu'au départ : cet écran ne doit pas se redessiner pendant que son monde s'efface.
+    try { if (await soloDoor(confirm)) reopen("solo"); } catch (e) { logError("essai-effacer", e); toast(TRIAL_STUCK, { tone: "danger" }); }
+  };
+  return html`<div class="demo-top" data-where="eleve">
+    <button type="button" class="demo-ribbon" aria-haspopup="dialog" onClick=${() => { haptic("tap"); setOpen(true); }}>
+      <i aria-hidden="true"></i>Essai · données fictives
+      <${Icon} name="chevron-down" class="ico" />
+    </button>
+  </div>
+  <${Sheet} open=${open} onClose=${() => setOpen(false)} title="Espace d'essai">
+    <div class="stack wrap-rows" style="--gap:18px">
+      <div class="who">
+        <div class="app-logo s" aria-hidden="true">é</div>
+        <div class="grow"><div class="strong clamp1">${`App ${deNom(me?.firstName || "l'élève")}, sans coach`}</div>
+          <div class="small muted">La suite de la démo : ses séances sont fictives, rien ici n'est à toi.</div></div>
+      </div>
+      <${List}>
+        <${Row} icon="dumbbell" tone="ok" title="M'entraîner pour de vrai" sub="Effacer cet essai et créer mon espace" chevron onClick=${real} />
+        <${Row} icon="smartphone" title="Revenir à la démo" sub="L'app de l'élève, avec son coach" chevron onClick=${() => go("/eleve")} />
+        <${Row} icon="log-out" tone="neutral" title="Quitter l'essai" sub="Retour à l'accueil" onClick=${() => go("/")} />
+      <//>
+    </div>
+  <//>`;
+}
+
 /** @param {{ open: boolean, onClose: () => void, where: 'coach'|'eleve' }} props */
 export function DemoMenu({ open, onClose, where }) {
   const w = useWorld();
@@ -69,6 +112,9 @@ export function DemoMenu({ open, onClose, where }) {
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
   /** @param {string} to */
   const go = to => { onClose(); nav.go(to); };
+  const toSolo = async () => {
+    try { if (await soloDoor(confirm)) go("/solo"); } catch (e) { logError("essai-effacer", e); toast(TRIAL_STUCK, { tone: "danger" }); }
+  };
   // Téléphone d'un élève arrivé par un lien : menu simple (ED-16).
   const linkApp = isLinkApp(w);
   if (where === "eleve" && linkApp) return html`<${LinkMenu} open=${open} onClose=${onClose} />`;
@@ -106,7 +152,7 @@ export function DemoMenu({ open, onClose, where }) {
             ? html`<${Row} icon="smartphone" tone="ok" title="App élève" sub=${me ? `Revenir à l'app ${deNom(me.firstName)}` : "Revenir à l'app"} chevron selected=${where === "eleve"} onClick=${() => go("/eleve")} />`
             : html`<${Row} icon="smartphone" tone="ok" title="App élève" sub=${me ? `Vue ${deNom(me.firstName)} ${me.lastName} · changer ${deNom(motOf(w))}` : `Choisir un ${motOf(w)}`} chevron selected=${where === "eleve"} onClick=${() => setPick(true)} />`}
           ${FLAGS.presentation && width >= 1100 && html`<${Row} icon="monitor" tone="neutral" title="Mode présentation" sub="Coach et élève côte à côte" chevron onClick=${() => go("/presentation")} />`}
-          <${Row} icon="dumbbell" tone="info" title="Je m'entraîne sans coach" sub="Quitter la démo : tes vraies données" chevron onClick=${() => go("/solo")} />
+          <${Row} icon="dumbbell" tone="info" title="Je m'entraîne sans coach" sub="Quitter la démo : tes vraies données" chevron onClick=${toSolo} />
         <//>
       </div>
       ${FLAGS.live && html`<div><${SectionHead} title="Scénario en direct" /><${LiveControls} onLaunched=${onClose} /></div>`}

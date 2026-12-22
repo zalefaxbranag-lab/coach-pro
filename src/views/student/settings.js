@@ -12,7 +12,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { appToast, useConfirm, useToast } from "../../ui/screen.js";
 import { applyAccent, setThemePref, themePref, setTextSizePref, textSizePref } from "../../ui/theme.js";
 import { haptic } from "../../lib/haptics.js";
-import { coachOnDevice, hasSolo, saveSoloAccent, saveSoloFrom, soloAccent, wipeSolo } from "../shared/spaces.js";
+import { coachOnDevice, ownFollowUp, saveSoloAccent, saveSoloFrom, soloAccent, soloSpace, wipeSolo } from "../shared/spaces.js";
 import { coachUnreached } from "./coach-reach.js";
 import { APP_NAME, VERSION, ACCENTS, DEFAULT_ACCENT } from "../../config.js";
 import { fmtDM, fmtLong } from "../../lib/dates.js";
@@ -29,6 +29,8 @@ import { WordsSheet } from "./session-sheets.js";
 import { SoloProfileSheet, profileSummary } from "./solo-profile.js";
 import { beforeSub, beforeText, LEVEL_NAME, LEVEL_TEXT, monthText, NB, textSizeNote, wipeNothingElsewhere } from "./settings-words.js";
 
+/** Un essai né de la démo laisse la place : il n'y a rien de vrai à y perdre, et on le dit quand même. */
+const TRIAL_LEAVES = "L'espace solo d'essai de ce téléphone, aux séances fictives, laisse la place à celui-ci.";
 /** Effacement refusé par le stockage : rien n'est parti, et on le dit. */
 export const WIPE_FAILED = "L'effacement n'a pas pu se faire : tes données sont toujours sur ce téléphone. Réessaie dans un instant.";
 
@@ -146,17 +148,20 @@ export function StudentSettings({ base, mode }) {
     setLeaving(true);
     const r = await continueSolo(me.id, name, true);
     setLeaving(false);
-    if (r !== "ok") {
+    if (r === "solo" || r === "leave") {
       toast(r === "solo" ? "Ton espace solo n'a pas pu être préparé. Rien n'a changé." : "Ton suivi n'a pas pu être arrêté. Réessaie.", { tone: "danger" });
       return;
     }
     setLeaveOpen(false);
     haptic("success");
-    if (presenting) toast(`Suivi arrêté : ${name} le voit dans son espace. Ton espace solo est prêt.`, { tone: "ok" });
+    // Élève de la démo, et un vrai espace solo sur ce téléphone (E5-04) : on reste dans la démo, sur « Ton suivi est terminé ».
+    if (r === "garde") toast(`Suivi arrêté, dans la démo : ${name} le voit dans son espace. Ton vrai espace solo n'a pas changé.`, { tone: "ok" });
+    else if (presenting) toast(`Suivi arrêté : ${name} le voit dans son espace. Ton espace solo est prêt.`, { tone: "ok" });
     else {
       nav.go("/solo", { replace: true });
       // Touché par erreur : le chemin du retour est là, tout de suite (ELV-11), puis sur « Ton suivi est terminé ».
-      setTimeout(() => appToast(`Suivi avec ${name} arrêté. Ici, c'est ton espace solo.`, { duration: 12000, action: { label: "C'était une erreur", onClick: () => { location.hash = "#/eleve"; } } }), 900);
+      const here = ownFollowUp(w) ? "Ici, c'est ton espace solo." : "Ici, c'est la suite de la démo, sans coach.";
+      setTimeout(() => appToast(`Suivi avec ${name} arrêté. ${here}`, { duration: 12000, action: { label: "C'était une erreur", onClick: () => { location.hash = "#/eleve"; } } }), 900);
     }
   };
   /** @param {ThemePref} v */
@@ -337,7 +342,7 @@ export function StudentSettings({ base, mode }) {
     ${solo && html`<${ProgramSheet} open=${programsOpen} onClose=${() => setProgramsOpen(false)} w=${w} me=${me}
       current=${program} onPick=${changeProgram} />`}
     ${!solo && html`<${LeaveSheet} open=${leaveOpen} onClose=${() => setLeaveOpen(false)} name=${name} program=${program}
-      busy=${leaving} onExport=${exportData} onLeave=${leave} unreached=${coachUnreached(w)} />`}
+      busy=${leaving} onExport=${exportData} onLeave=${leave} unreached=${coachUnreached(w)} own=${ownFollowUp(w)} />`}
     ${wiping && html`<${WipeSheet} w=${w} me=${me} now=${now} onClose=${() => setWiping(false)} onWipe=${wipe}
       onBackup=${() => { setWiping(false); files.save(w, me, "sauvegarde"); }} onPhotos=${() => { setWiping(false); files.save(w, me, "photos"); }} />`}
     ${files.view}
@@ -347,53 +352,70 @@ export function StudentSettings({ base, mode }) {
 /**
  * Continuer sans coach (K2) : range l'espace solo tiré du suivi (`E.soloWorldFrom`), puis, si `leave`, arrête le
  * suivi dans le monde du coach (`E.leaveCoach`). « solo » : espace solo impossible à préparer, rien n'a changé ;
- * « leave » : espace solo prêt, mais suivi pas arrêté.
+ * « leave » : espace solo prêt, mais suivi pas arrêté ; « garde » : arrêté, sans toucher au vrai espace solo de ce téléphone
+ * (`saveSoloFrom`, élève de la démo).
  * @param {string} clientId @param {string} name prénom du coach @param {boolean} leave
- * @returns {Promise<'ok'|'solo'|'leave'>}
+ * @returns {Promise<'ok'|'solo'|'leave'|'garde'>}
  */
 async function continueSolo(clientId, name, leave) {
   const t = Date.now();
   const solo = E.soloWorldFrom(store.get(), clientId, t);
-  let saved = false;
-  try { saved = !!solo && await saveSoloFrom(solo); } catch (e) { logError("suivi-solo", e); }
+  /** @type {Awaited<ReturnType<typeof saveSoloFrom>>} */
+  let saved = "";
+  try { if (solo) saved = await saveSoloFrom(solo, "demo", t); } catch (e) { logError("suivi-solo", e); }
   if (!saved) return "solo";
   if (leave) {
     const token = store.update(`Suivi avec ${name} arrêté`, x => E.leaveCoach(x, { clientId }, t), { undoable: false });
     if (!token) return "leave";
     await store.flush();
   }
-  return "ok";
+  return saved === "garde" ? "garde" : "ok";
 }
 
 /**
- * Confirmation d'arrêt du suivi : ce que tu gardes, ce que le coach garde, export proposé d'abord, espace solo existant
- * signalé (il sera remplacé).
- * `unreached` : rien ne part de ce téléphone vers le coach : la feuille ne dit pas qu'il garde quelque chose (ELV-11).
- * @param {{ open: boolean, onClose: () => void, name: string, program: Program|null, busy: boolean, onExport: () => void, onLeave: () => void, unreached?: boolean }} p
+ * L'espace solo de ce téléphone : « lecture » le temps de lire, « error » si le stockage n'a pas répondu (on ne sait pas s'il y en a
+ * un : rien n'est arrêté ni créé avant d'avoir pu vérifier), null s'il n'y en a pas.
+ * @param {boolean} [on] @returns {{ space: import("../shared/spaces.js").SoloKept|null|'lecture'|'error', again: () => void, set: (s: import("../shared/spaces.js").SoloKept|null) => void }}
  */
-function LeaveSheet({ open, onClose, name, program, busy, onExport, onLeave, unreached = false }) {
-  // Espace solo déjà là ? null le temps de lire ; « error » si le stockage n'a pas répondu : on ne sait pas s'il serait
-  // remplacé, donc pas d'arrêt avant d'avoir pu vérifier (rien n'est effacé sur une erreur).
-  const [soloExists, setSoloExists] = useState(/** @type {boolean|null|'error'} */ (null));
+function useSoloSpace(on = true) {
+  const [space, set] = useState(/** @type {import("../shared/spaces.js").SoloKept|null|'lecture'|'error'} */ ("lecture"));
   const [check, setCheck] = useState(0);
   useEffect(() => {
-    if (!open) return undefined;
+    if (!on) return undefined;
     let alive = true;
-    setSoloExists(null);
-    hasSolo().then(v => { if (alive) setSoloExists(v); }, e => { logError("suivi-solo-lecture", e); if (alive) setSoloExists("error"); });
+    set("lecture");
+    soloSpace().then(v => { if (alive) set(v); }, e => { logError("suivi-solo-lecture", e); if (alive) set("error"); });
     return () => { alive = false; };
-  }, [open, check]);
+  }, [on, check]);
+  return { space, again: () => setCheck(c => c + 1), set };
+}
+
+/** « Les 12 séances déjà dans ton espace solo », pour ce qui reste. @param {number} n */
+const soloHeld = n => (n > 1 ? `Les ${n} séances déjà dans ton espace solo` : n === 1 ? "La séance déjà dans ton espace solo" : "Ce qui est déjà dans ton espace solo");
+
+/**
+ * Confirmation d'arrêt du suivi : ce que tu gardes, ce que le coach garde, export proposé d'abord. Un espace solo déjà là n'est jamais
+ * effacé (E5-04) : ses séances et le suivi sont réunis, et c'est la première ligne ; dans la démo (`own` faux), il ne bouge pas.
+ * `unreached` : rien ne part de ce téléphone vers le coach : la feuille ne dit pas qu'il garde quelque chose (ELV-11).
+ * @param {{ open: boolean, onClose: () => void, name: string, program: Program|null, busy: boolean, onExport: () => void, onLeave: () => void, unreached?: boolean, own?: boolean }} p
+ */
+function LeaveSheet({ open, onClose, name, program, busy, onExport, onLeave, unreached = false, own = false }) {
+  const { space, again } = useSoloSpace(open);
+  const known = space !== "lecture" && space !== "error", real = known && !!space && !space.trial ? space : null;
+  const apart = own ? null : real; // élève de la démo, et un vrai espace solo sur ce téléphone
   return html`<${Sheet} open=${open} onClose=${onClose} title=${`Arrêter ton suivi avec ${name}${NB}?`}
-    footer=${html`<${Button} kind="ghost" onClick=${onClose}>Annuler<//><${Button} kind="danger" loading=${busy} disabled=${typeof soloExists !== "boolean"} onClick=${onLeave}>Arrêter mon suivi<//>`}>
-    <p class="sub sc-sheet-lead">${`Tu continues sur ${APP_NAME}, sans coach${program ? `, avec ton programme « ${program.name} »` : ""}.`}</p>
+    footer=${html`<${Button} kind="ghost" onClick=${onClose}>Annuler<//><${Button} kind="danger" loading=${busy} disabled=${!known} onClick=${onLeave}>Arrêter mon suivi<//>`}>
+    ${apart ? html`<div class="sc-ahead"><${Notice} tone="info" icon="lock" title="Tu es dans la démo">${`${name} verra l'arrêt dans son espace. Ton vrai espace solo${apart.sessions ? ` (${plural(apart.sessions, "séance")})` : ""} ne change pas${NB}: rien d'ici n'y est ajouté.`}<//></div>`
+    : html`<p class="sub sc-sheet-lead">${`Tu continues sur ${APP_NAME}, sans coach${program ? `, avec ton programme « ${program.name} »` : ""}.`}</p>
     <div class="sc-keep">
       <div class="sc-keep-h ok"><${Icon} name="circle-check" />Tu gardes</div>
       <ul class="sc-bullets">
+        ${real && own && html`<li><${Icon} name="dumbbell" /><span>${soloHeld(real.sessions)}${NB}: rien n'est effacé, tout est réuni.</span></li>`}
         <li><${Icon} name="clipboard-list" /><span>Ton programme actuel.</span></li>
         <li><${Icon} name="calendar" /><span>Tout ton historique${NB}: séances, séries, forme, pesées, repas et cycle.</span></li>
         <li><${Icon} name="heart" /><span>Tes réponses santé et tes questions à l'assistant.</span></li>
       </ul>
-    </div>
+    </div>`}
     <div class="sc-keep">
       ${unreached ? html`<div class="sc-keep-h"><${Icon} name="smartphone" />${name} n'a rien reçu</div>
       <ul class="sc-bullets">
@@ -405,10 +427,10 @@ function LeaveSheet({ open, onClose, name, program, busy, onExport, onLeave, unr
         <li><${Icon} name="eye-off" /><span>${`Plus rien de nouveau ne lui parvient. Tu peux lui demander d'effacer ton dossier.`}</span></li>
       </ul>`}
     </div>
-    <${Button} kind="secondary" icon="download" block onClick=${onExport}>Exporter mes données d'abord<//>
-    ${soloExists === true && html`<div class="mt12"><${Notice} tone="warn" icon="triangle-alert">Tu as déjà un espace solo sur ce téléphone${NB}: il sera remplacé par celui-ci.<//></div>`}
-    ${soloExists === "error" && html`<div class="mt12"><${Notice} tone="warn" icon="triangle-alert" title="Le stockage du téléphone n'a pas répondu"
-      action=${html`<${Button} kind="secondary" size="s" icon="rotate-ccw" onClick=${() => setCheck(c => c + 1)}>Réessayer<//>`}>
+    ${!apart && html`<${Button} kind="secondary" icon="download" block onClick=${onExport}>Exporter mes données d'abord<//>`}
+    ${known && !!space && space.trial && html`<div class="mt12"><${Notice} tone="info">${TRIAL_LEAVES}<//></div>`}
+    ${space === "error" && html`<div class="mt12"><${Notice} tone="warn" icon="triangle-alert" title="Le stockage du téléphone n'a pas répondu"
+      action=${html`<${Button} kind="secondary" size="s" icon="rotate-ccw" onClick=${again}>Réessayer<//>`}>
       Impossible de vérifier si tu as déjà un espace solo ici. Rien n'a été effacé et ton suivi continue.<//></div>`}
   <//>`;
 }
@@ -419,16 +441,9 @@ export function EndedView() {
   const nav = useNav();
   const toast = useToast(), confirm = useConfirm();
   // « error » : le stockage n'a pas répondu, on ne sait pas si un espace solo est déjà là (rien n'est créé par-dessus).
-  const [soloExists, setSoloExists] = useState(/** @type {boolean|null|'error'} */ (null));
-  const [check, setCheck] = useState(0);
+  const { space, again, set } = useSoloSpace();
   const [busy, setBusy] = useState(false);
   const files = useDataFiles();
-  useEffect(() => {
-    let alive = true;
-    setSoloExists(null);
-    hasSolo().then(v => { if (alive) setSoloExists(v); }, e => { logError("suivi-solo-lecture", e); if (alive) setSoloExists("error"); });
-    return () => { alive = false; };
-  }, [check]);
   const me = w ? w.clients.find(c => c.id === w.me.clientId) || null : null;
   if (!w || !me) return null;
   const name = w.coach ? w.coach.firstName : "ton coach";
@@ -444,8 +459,8 @@ export function EndedView() {
     setBusy(true);
     const r = await continueSolo(me.id, name, false);
     setBusy(false);
-    if (r !== "ok") { toast("Ton espace solo n'a pas pu être préparé. Réessaie.", { tone: "danger" }); return; }
-    setSoloExists(true);
+    if (r === "solo" || r === "leave") { toast("Ton espace solo n'a pas pu être préparé. Réessaie.", { tone: "danger" }); return; }
+    soloSpace().then(set, () => {});
     haptic("success");
     openSolo();
   };
@@ -461,27 +476,30 @@ export function EndedView() {
     haptic("success");
     toast(`Te revoilà avec ${name}.`, { tone: "ok" });
   };
-  // Arrêté par l'élève : son espace solo a été préparé à ce moment-là. Sinon, il se crée ici (et remplace l'ancien).
-  const ready = byMe && soloExists === true;
+  // Arrêté par l'élève : son espace solo a été préparé à ce moment-là. Sinon, il se crée ici (et retrouve ce qu'il contenait déjà).
+  const known = space !== "lecture" && space !== "error", real = known && !!space && !space.trial ? space : null;
+  // Élève de la démo, et un vrai espace solo sur ce téléphone : il n'y entre rien d'ici (E5-04).
+  const apart = !!real && !ownFollowUp(w);
+  const ready = known && !!space && (byMe || apart);
   return html`<div class="scroll"><div class="page top-safe">
     <div class="sc-ended">
       <span class="sc-ended-ico" aria-hidden="true"><${Icon} name="log-out" /></span>
       <h1 class="h2">Ton suivi avec ${name} est terminé</h1>
-      <p class="sc-page-lead">${byMe
-        ? `Tu l'as arrêté${when ? ` ${when}` : ""}. Ton historique continue dans ton espace solo.`
-        : `${name} a mis fin à ton suivi. Tu peux continuer en solo, avec ton historique.`}</p>
+      <p class="sc-page-lead">${byMe ? `Tu l'as arrêté${when ? ` ${when}` : ""}. ` : `${name} a mis fin à ton suivi. `}${apart
+        ? "C'est la démo : rien n'est ajouté à ton vrai espace solo."
+        : byMe ? "Ton historique continue dans ton espace solo." : "Tu peux continuer en solo, avec ton historique."}</p>
       <div class="stack sc-ended-actions" style="--gap:10px">
-        ${soloExists === "error" && html`<${Notice} tone="warn" icon="triangle-alert" title="Le stockage du téléphone n'a pas répondu">
+        ${space === "error" && html`<${Notice} tone="warn" icon="triangle-alert" title="Le stockage du téléphone n'a pas répondu">
           Impossible de vérifier si ton espace solo est déjà là. Rien n'a été effacé.<//>`}
         ${ready
-          ? html`<${Button} kind="primary" size="l" block icon="arrow-right" onClick=${openSolo}>Ouvrir mon espace solo<//>`
-          : soloExists === "error"
-            ? html`<${Button} kind="primary" size="l" block icon="rotate-ccw" onClick=${() => setCheck(c => c + 1)}>Réessayer<//>`
-            : html`<${Button} kind="primary" size="l" block icon="arrow-right" loading=${busy} disabled=${soloExists === null} onClick=${start}>Continuer en solo<//>`}
+          ? html`<${Button} kind="primary" size="l" block icon="arrow-right" onClick=${openSolo}>${apart ? "Ouvrir mon vrai espace solo" : "Ouvrir mon espace solo"}<//>`
+          : space === "error"
+            ? html`<${Button} kind="primary" size="l" block icon="rotate-ccw" onClick=${again}>Réessayer<//>`
+            : html`<${Button} kind="primary" size="l" block icon="arrow-right" loading=${busy} disabled=${space === "lecture"} onClick=${start}>Continuer en solo<//>`}
         ${byMe && html`<${Button} kind="secondary" size="l" block icon="undo-2" onClick=${rejoin}>${`C'était une erreur${NB}: reprendre avec ${name}`}<//>`}
         <${Button} kind="ghost" size="l" block icon="download" onClick=${exportData}>Exporter mes données<//>
       </div>
-      ${!ready && soloExists === true && html`<p class="sc-hint">Ton espace solo actuel sera remplacé par celui-ci.</p>`}
+      ${!ready && known && !!space && html`<p class="sc-hint">${space.trial ? TRIAL_LEAVES : `${soloHeld(space.sessions)}${NB}: rien n'est effacé, tout est réuni.`}</p>`}
     </div>
     ${files.view}
   </div></div>`;

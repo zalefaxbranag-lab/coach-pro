@@ -5,7 +5,7 @@
 import { test, mock, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { fakeIndexedDB } from "../lib/fake-idb.js";
-import { storedSpaces, hasDemo, hasSolo } from "../../src/views/shared/spaces.js";
+import { storedSpaces, hasDemo, soloSpace } from "../../src/views/shared/spaces.js";
 import { OPEN_MS } from "../../src/lib/idb.js";
 
 /** Garde-fou : un test qui attendrait sans fin échoue en 10 s au lieu de bloquer la suite. */
@@ -24,7 +24,7 @@ test("navigateur qui n'enregistre rien (navigation privée) : aucun espace, sans
   try {
     assert.deepEqual(await storedSpaces(), []);
     assert.equal(await hasDemo(), false);
-    assert.equal(await hasSolo(), false);
+    assert.equal(await soloSpace(), null);
   } finally {
     fake.faults.refuse = false;
   }
@@ -41,7 +41,7 @@ test("base en panne à l'ouverture : la lecture rejette, ce n'est pas une absenc
   };
   await assert.rejects(storedSpaces(), { name: "UnknownError" });
   await assert.rejects(hasDemo(), { name: "UnknownError" });
-  await assert.rejects(hasSolo(), { name: "UnknownError" });
+  await assert.rejects(soloSpace(), { name: "UnknownError" });
 });
 
 test("base qui ne répond pas : la lecture rejette après le délai, jamais « rien d'enregistré » ; « Réessayer » relit", T, async () => {
@@ -49,7 +49,7 @@ test("base qui ne répond pas : la lecture rejette après le délai, jamais « r
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
   try {
     fake.faults.hang = true;
-    const p = hasSolo();
+    const p = soloSpace();
     for (let i = 0; i < 20; i++) await settle();
     mock.timers.tick(OPEN_MS + 10);
     await assert.rejects(p, { name: "TimeoutError" });
@@ -67,10 +67,12 @@ test("base qui répond : absent puis présent, démo et solo chacun le sien", T,
   /** @type {any} */ (globalThis).indexedDB = fake.indexedDB;
   assert.deepEqual(await storedSpaces(), []);
   assert.equal(await hasDemo(), false);
-  assert.equal(await hasSolo(), false);
+  assert.equal(await soloSpace(), null);
   const worlds = /** @type {Map<any, any>} */ (fake.data.get("worlds"));
   worlds.set("solo", { v: 1, ns: "solo" });
-  assert.equal(await hasSolo(), true);
+  assert.equal(await soloSpace(), null, "un espace solo sans personne dedans n'est pas un espace à garder");
+  worlds.set("solo", { v: 1, ns: "solo", clients: [{ id: "moi", firstName: "Nora" }], me: { role: "eleve", clientId: "moi" } });
+  assert.deepEqual(await soloSpace(), { trial: false, sessions: 0 });
   assert.equal(await hasDemo(), false);
   worlds.set("demo", { v: 1, ns: "demo" });
   assert.deepEqual(await storedSpaces(), ["demo", "solo"]);
