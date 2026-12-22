@@ -46,6 +46,8 @@ const CONTEXTS = QUICK
     // Le plus petit téléphone, et l'élève qui a choisi « Très grande » dans Moi → Affichage : les écrans, sans les clics.
     { name: "se-clair", ...IPHONE, viewport: { width: 320, height: 568 }, colorScheme: "light" },
     { name: "iphone-tres-grand-texte", ...IPHONE, colorScheme: "light", textSize: "tres-grande" },
+    // Le pire des deux : petit téléphone et très grand texte.
+    { name: "se-tres-grand-texte", ...IPHONE, viewport: { width: 320, height: 568 }, colorScheme: "light", textSize: "tres-grande" },
   ];
 const SKIP_LABEL = /quitter la démo|repartir de zéro|supprimer|effacer|réinitialiser|se déconnecter|tout oublier|retirer l'accès|mettre fin/i;
 const SUSPICIOUS = /\bundefined\b|\bNaN\b|\[object Object\]|\bInfinity\b|\bnull\b|PROVISOIRE|\bTODO\b|lorem ipsum|\{\{|\$\{/;
@@ -110,6 +112,16 @@ async function audit(page) {
       const rr = el.getBoundingClientRect();
       // Un bouton plus large que la page qui défile de haut en bas : son texte est coupé au bord, sans rien pour le voir.
       // (Une rangée qui défile de côté, elle, est faite pour ça.)
+      if (el.classList.contains("chip") && rr.height > 50) {
+        const cs = getComputedStyle(el.parentElement);
+        if (cs.flexWrap === "nowrap" && cs.overflowX !== "visible") out.overflow.push(`${desc(el)} écrasé sur plusieurs lignes dans une rangée qui défile (${Math.round(rr.width)} × ${Math.round(rr.height)} px)`);
+      }
+      // Le texte d'un bouton ne touche pas ses bords : il passe à la ligne ou le bouton grandit.
+      if (el.classList.contains("btn") && !el.classList.contains("icon-only")) {
+        const range = document.createRange(); range.selectNodeContents(el);
+        const t = range.getBoundingClientRect();
+        if (t.width && (t.right > rr.right - 3 || t.left < rr.left + 3)) out.overflow.push(`${desc(el)} : le texte touche le bord du bouton (${Math.round(t.left - rr.left)} et ${Math.round(rr.right - t.right)} px)`);
+      }
       const page = el.closest(".scroll, .sheet-body, .page"), row = [];
       for (let p = el.parentElement; p && p !== page; p = p.parentElement) if (p.scrollWidth > p.clientWidth + 1 && getComputedStyle(p).overflowX !== "visible") row.push(p);
       if (page && !row.length && rr.width && rr.height) {

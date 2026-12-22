@@ -280,8 +280,9 @@ button.row:active, a.row:active { background: var(--surface-3); }
 .chip .n { font-variant-numeric: tabular-nums; opacity: .7; }
 .chips { display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 5px 2px; margin: -5px -2px; } /* place pour la zone de tap des puces */
 .chips::-webkit-scrollbar { display: none; }
-/* Rangées qui passent à la ligne : une puce plus longue que l'écran se met sur deux lignes, jamais coupée au bord. */
-:where(.cb-sugg, .sa-reasons, .sa-zones, .ca-chips, .ca-methods .chips, .ca-wrapchips .chips, .ca-tools .chips, .cc-rule .chips, .cc-wrap-chips, .cc-act .chips, .cb-filter-rows .chips, .sa-chiprow, .sb-suggest-box .chips, .sb-examples .chips, .sc-chip-wrap, .sp-goals .chips) > .chip { flex: 0 1 auto; max-width: 100%; height: auto; min-height: 36px; padding-top: 6px; padding-bottom: 6px; white-space: normal; text-align: left; line-height: 1.3; }
+/* Rangées qui passent à la ligne : une puce plus longue que l'écran se met sur deux lignes, jamais coupée au bord.
+   (Pas les rangées qui défilent de côté : une puce qui peut rétrécir s'y écrase sur trois lignes.) */
+:where(.cb-sugg, .sa-reasons, .sa-zones, .ca-chips, .ca-methods .chips, .ca-wrapchips .chips, .ca-tools .chips, .cc-rule .chips, .cc-wrap-chips, .cc-act .chips, .sa-chiprow, .sb-suggest-box .chips, .sb-examples .chips, .sc-chip-wrap, .sp-goals .chips) > .chip { flex: 0 1 auto; max-width: 100%; height: auto; min-height: 36px; padding-top: 6px; padding-bottom: 6px; white-space: normal; text-align: left; line-height: 1.3; }
 
 /* ---------- Contrôles ---------- */
 .seg { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 3px; padding: 3px; background: var(--surface-3); border-radius: 13px; }
@@ -350,6 +351,7 @@ button.row:active, a.row:active { background: var(--surface-3); }
 .notice { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); color: var(--text-2); font-size: 14px; border: 1px solid var(--line); line-height: 1.4; }
 .notice > svg { width: 18px; height: 18px; flex: none; margin-top: 1px; }
 .notice .grow > .strong { color: var(--text); }
+.notice .btn { max-width: 100%; white-space: normal; text-align: center; line-height: 1.2; padding-block: 6px; } /* texte agrandi, petit écran : sur deux lignes, jamais hors de la page */
 .notice.warn { background: var(--warn-bg); color: var(--text); border-color: transparent; } .notice.warn > svg { color: var(--warn); }
 .notice.danger { background: var(--danger-bg); color: var(--text); border-color: transparent; } .notice.danger > svg { color: var(--danger); }
 .notice.ok { background: var(--ok-bg); color: var(--text); border-color: transparent; } .notice.ok > svg { color: var(--ok); }
