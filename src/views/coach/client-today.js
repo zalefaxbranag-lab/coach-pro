@@ -23,6 +23,7 @@ import { keptWords, rowsOf, sessionShown, withEdit } from "./log-edits.js";
 import { TAP_GUARD_MS } from "./client-status.js";
 import { asSeenBy, nothingLine, keepUnits, deNom, endDot, LEVEL_LABEL } from "./queue-logic.js";
 import { logCostText } from "./money-words.js";
+import { daysOf, pausesOf, programFor, unnotedOpen } from "../../engine/index.js"; // séances d'avant une pause ou la fin (RC-08)
 import { SessionMoney } from "./money-parts.js";
 import { farAway, phoneLine } from "./away.js";
 import { MoveSheet } from "../shared/move-sheet.js";
@@ -314,6 +315,9 @@ const LOG_BACK = 14;
 function plannedSessionId(w, clientId, date, now) {
   const p = programOn(w, clientId, date);
   if (!p || !Array.isArray(p.sessions) || !p.sessions.length) return "";
+  // Pas encore notée, même si le suivi s'est arrêté depuis : celle qui était prévue ce jour-là (RC-08).
+  const c = clientOf(w, clientId), miss = c && unnotedOpen(w, c, now).find(u => u.date === date);
+  if (miss && p.sessions.some(s => s.id === miss.sessionId)) return miss.sessionId;
   const ag = agendaFor(w, clientId, now);
   const d = ag ? ag.days.find(x => x.date === date && x.sessionId && x.status !== "faite") : null;
   if (d && d.sessionId && p.sessions.some(s => s.id === d.sessionId)) return d.sessionId;
@@ -324,8 +328,10 @@ function plannedSessionId(w, clientId, date, now) {
 
 /**
  * Les jours où une séance avec le coach peut encore se noter : aujourd'hui et les deux semaines d'avant, jamais avant
- * l'arrivée de l'élève ; `extra` : le jour d'une carte de la file, même plus ancien. Chacun dit où il en est (`absent` :
- * prévue avec le coach, rien de noté).
+ * l'arrivée de l'élève ; plus loin, celles d'avant une pause, la fin du suivi ou un nouveau programme qui attendent encore une
+ * réponse (RC-08) ;
+ * `extra` : le jour d'une carte de la file, même plus ancien. Chacun dit où il en est (`absent` : prévue avec le coach, rien de
+ * noté).
  * @param {World} w @param {Client} client @param {number} now @param {string} [extra]
  * @returns {{ date: string, logs: SessionLog[], planned: string, absent: boolean }[]} du plus récent au plus ancien
  */
@@ -336,10 +342,12 @@ export function loggableDays(w, client, now, extra) {
   const keys = [];
   for (let d = today; d >= from; d = addDays(d, -1)) keys.push(d);
   if (!keys.length) keys.push(today);
-  if (extra && extra < keys[keys.length - 1]) keys.push(extra);
+  const end = keys[keys.length - 1], off = pausesOf(client, daysOf(w, client.id), today), prog = programFor(w, client.id);
+  const miss = new Map(unnotedOpen(w, client, now).filter(u => client.status === "termine" || off.some(p => p.to === null || p.to > u.date) || programOn(w, client.id, u.date) !== prog).map(u => [u.date, u.name]));
+  keys.push(...[...new Set([...miss.keys(), ...(extra ? [extra] : [])])].filter(k => k < end).sort().reverse());
   return keys.map(date => {
     const d = ag ? ag.days.find(x => x.date === date) : null;
-    return { date, logs: notedOn(w, client.id, date), planned: d && d.kind === "seance" && d.status !== "faite" ? d.name || "Séance" : "", absent: !!(d && d.absent && date < today) };
+    return { date, logs: notedOn(w, client.id, date), planned: miss.get(date) || (d && d.kind === "seance" && d.status !== "faite" ? d.name || "Séance" : ""), absent: miss.has(date) || !!(d && d.absent && date < today) };
   });
 }
 /**

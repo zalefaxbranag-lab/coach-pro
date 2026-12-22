@@ -9,7 +9,7 @@ import { haptic } from "../../lib/haptics.js";
 import { scrollInto } from "../../lib/scroll.js";
 import { fmtAgo, fmtLong, isKey, dayKey, addDays } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
-import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, coachCycleView, programFor, daysOf, todayOf, programProgress, withCoachSince, studentAway } from "../../engine/index.js";
+import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, coachCycleView, programFor, daysOf, todayOf, programProgress, withCoachSince, studentAway, unnotedOpen } from "../../engine/index.js";
 import { farAway, willRead } from "./away.js";
 import { TopBar, IconButton, Avatar, Badge, Status, Notice, Button, Empty, Tabs, LinkButton } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -106,6 +106,8 @@ function Fiche({ w, client, now, base }) {
   const [tab, setTab] = useState(start.tab);
   const [menu, setMenu] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
+  // Séance à noter ouverte depuis la feuille de pause ou de fin du suivi, qui reste dessous (RC-08).
+  const [logFirst, setLogFirst] = useState("");
   // « Modifier la fiche », et une séance ouverte depuis la fiche (C17).
   const [editOpen, setEditOpen] = useState(false);
   const [seen, setSeen] = useState(/** @type {{ date: string, logId: string }|null} */ (null));
@@ -195,9 +197,11 @@ function Fiche({ w, client, now, base }) {
   };
   // « Séance faite avec moi » : en présentiel ou hybride ; dans le menu, deux semaines encore après un passage à distance
   // (une séance oubliée d'avant le changement se note toujours pour son jour) ; en haut aussi, tant que la fiche la dit pas notée.
+  // En pause ou terminé : tant qu'une séance d'avant attend d'être notée (RC-08).
+  const left = paused ? unnotedOpen(w, client, now) : [];
   const logOk = !!programFor(w, id) && !paused && !waiting, canLog = logOk && (client.format === "presentiel" || client.format === "hybride");
   const canLogLate = logOk && withCoachSince(client, addDays(todayOf(client, now), -14)), lateDay = !canLog && canLogLate ? lastUnnoted(w, client, now) : "";
-  const logTop = canLog || (!!lateDay && (state.label === "Absence" || state.label === "À noter"));
+  const logTop = canLog || left.length > 0 || (!!lateDay && (state.label === "Absence" || state.label === "À noter")), logDay = left.length ? left[left.length - 1].date : lateDay;
   const openLog = () => { setMenu(false); haptic("tap"); setLogOpen(true); };
   const openEdit = () => { setMenu(false); haptic("tap"); setEditOpen(true); };
   const openSession = (/** @type {string} */ date, /** @type {string} */ logId) => setSeen({ date, logId });
@@ -299,7 +303,7 @@ function Fiche({ w, client, now, base }) {
     <div class="list plain ca-menu ca-scope">
       <button type="button" class="row" onClick=${openEdit}><span class="tile" aria-hidden="true"><${Icon} name="user" /></span>
         <span class="grow stack" style="--gap:2px"><span class="title">Modifier la fiche</span><span class="subline">Nom, format, suivi dans l'app, objectif.</span></span></button>
-      ${canLogLate && html`<button type="button" class="row" onClick=${openLog}><span class="tile" aria-hidden="true"><${Icon} name="users" /></span>
+      ${(canLogLate || left.length > 0) && html`<button type="button" class="row" onClick=${openLog}><span class="tile" aria-hidden="true"><${Icon} name="users" /></span>
         <span class="grow stack" style="--gap:2px"><span class="title">Séance faite avec moi</span><span class="subline">Aujourd'hui, ou une séance oubliée des deux dernières semaines.</span></span></button>`}
       ${client.invite && html`<button type="button" class="row" onClick=${invite}><span class="tile" aria-hidden="true"><${Icon} name="share-2" /></span>
         <span class="grow stack" style="--gap:2px"><span class="title">Revoir l'invitation</span><span class="subline">${waiting ? "QR code et lien à renvoyer." : "Son QR code et son lien d'invitation."}</span></span></button>`}
@@ -318,10 +322,11 @@ function Fiche({ w, client, now, base }) {
       <p class="xs muted ca-menu-note">WhatsApp s'ouvre sans numéro : choisis ${who} dans tes contacts.</p>
     </div>
   <//></div>`,
-  logOpen && html`<div key="log" class="ca-scope"><${LogSessionSheet} w=${w} clientId=${id} date=${lateDay || undefined} now=${now} onClose=${() => setLogOpen(false)} onWrite=${() => { setLogOpen(false); write(); }} /></div>`,
+  logOpen && html`<div key="log" class="ca-scope"><${LogSessionSheet} w=${w} clientId=${id} date=${logDay || undefined} now=${now} onClose=${() => setLogOpen(false)} onWrite=${() => { setLogOpen(false); write(); }} /></div>`,
   seen && html`<div key="seance" class="ca-scope"><${SessionSheet} w=${w} clientId=${id} date=${seen.date} logId=${seen.logId} now=${now} onClose=${() => setSeen(null)} onWrite=${write} /></div>`,
   editOpen && html`<div key="fiche-edit" class="ca-scope"><${EditSheet} w=${w} client=${client} now=${now} waiting=${waiting} onClose=${() => setEditOpen(false)} /></div>`,
   guard > 0 && html`<div key="guard" class="ca-tapguard" aria-hidden="true"></div>`,
-  statusSheet === "pause" && html`<div key="pause" class="ca-scope"><${PauseSheet} w=${w} client=${client} now=${now} onClose=${() => setStatusSheet("")} /></div>`,
-  statusSheet === "fin" && html`<div key="fin" class="ca-scope"><${EndSheet} w=${w} client=${client} now=${now} waiting=${waiting} onClose=${() => setStatusSheet("")} /></div>`];
+  statusSheet === "pause" && html`<div key="pause" class="ca-scope"><${PauseSheet} w=${w} client=${client} now=${now} onLog=${setLogFirst} onClose=${() => setStatusSheet("")} /></div>`,
+  statusSheet === "fin" && html`<div key="fin" class="ca-scope"><${EndSheet} w=${w} client=${client} now=${now} waiting=${waiting} onLog=${setLogFirst} onClose=${() => setStatusSheet("")} /></div>`,
+  statusSheet && logFirst && html`<div key="log-first" class="ca-scope ca-over"><${LogSessionSheet} key=${logFirst} w=${w} clientId=${id} date=${logFirst} now=${now} onClose=${() => setLogFirst("")} onWrite=${() => { setLogFirst(""); setStatusSheet(""); write(); }} /></div>`];
 }

@@ -87,10 +87,17 @@
  *   règlement d'un paiement payé (facultatif ; absent des paiements enregistrés avant ce champ).
  *   Ce qu'il règle (engine/payments.js, `payFor` ; absents des paiements d'avant) : `kind`, et `of`, le jour réglé
  *   (échéance d'origine, jour de la séance ou de l'absence), même si le coach repousse ensuite `date`. logId : la séance
- *   réglée. restOf : reste d'un paiement incomplet (l'identifiant du paiement encaissé). owing : échéance payée en partie
- *   d'avance puis suspendue par une pause, ce qui en reste à demander avec la suivante (€).
+ *   réglée. restOf : reste d'un paiement incomplet (l'identifiant du paiement encaissé). owing : ce qui en manque et n'est pas
+ *   demandé pour l'instant (€), voir `onHold` : échéance payée en partie d'avance puis suspendue par une pause (demandé avec la
+ *   suivante), séance payée en partie d'avance, ou retirée après un paiement partiel (demandé avec la séance qu'il règle).
+ *   ahead : séance payée d'avance (à la séance), prise par la prochaine séance comptée ; sans `of` ni `logId`, elle n'est pas
+ *   encore faite. kept : argent d'une séance retirée, ou d'une absence remise dans la file : il vaut pour le jour `of` s'il est noté
+ *   de nouveau, sinon pour la séance suivante.
+ *   over : séances au-delà du forfait réglées par ce paiement (`n`), ajoutées au forfait commencé le `start` ; supprimé, elles
+ *   redeviennent dues.
  * @typedef {{ id:string, date:string, amount:number, status:'paye'|'en_attente'|'en_retard', label:string, paidOn?:string,
- *   method?:PayMethod, kind?:PayKind, of?:string, logId?:string, restOf?:string, owing?:number }} Payment */
+ *   method?:PayMethod, kind?:PayKind, of?:string, logId?:string, restOf?:string, owing?:number, ahead?:boolean, kept?:boolean,
+ *   over?:{ n:number, start:string } }} Payment */
 /** @typedef {'virement'|'especes'|'cheque'|'carte'|'autre'} PayMethod */
 /** Ce que règle un paiement ; au_dela : séances faites au-delà du forfait ; autre : un paiement à part (aucune échéance).
  * @typedef {'abonnement'|'forfait'|'seance'|'absence'|'au_dela'|'autre'} PayKind */

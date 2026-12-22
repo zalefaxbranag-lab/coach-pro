@@ -17,7 +17,7 @@ import { demoCoach, simulate } from "../../src/demo/simulate.js";
 import { activityOf, paymentRows, pauseMoneyText, awaitedWords } from "../../src/views/coach/activity-data.js";
 import { draftOf } from "../../src/views/coach/activity-remind.js";
 import { moneyOf } from "../../src/views/coach/clients.js";
-import { countRule, nextDueText, dueSub, spillNames, spillsExactly, shortText, takenText, movedText, deleteText, overOptions, renewText, absenceBackText, logCostText, sessionMoneyText } from "../../src/views/coach/money-words.js";
+import { countRule, nextDueText, dueSub, spillNames, spillsExactly, shortText, takenText, movedText, deleteText, keepDebtText, overOptions, renewText, absenceBackText, logCostText, sessionMoneyText } from "../../src/views/coach/money-words.js";
 
 /** @typedef {import("../../src/lib/types.js").World} World */
 const TZ = "Europe/Paris";
@@ -154,7 +154,7 @@ test("C01 : à la séance : un seul paiement ; « Remettre » le retire ; encais
   assert.deepEqual(pays(logged), ["2026-12-18 45 en_attente Séance du 18 déc."]);
   // Encaissé, puis « Remettre » : l'argent reste noté, le message le dit, et rien ne se facture une deuxième fois.
   const cashed = E.markPaid(w, { clientId: "tom", paymentId: bill(w).payments[0].id }, SAT);
-  assert.equal(sp(absenceBackText(cl(cashed), "2026-12-18")), "Remise dans la file. Les 45 € déjà encaissés restent notés : si tu les rends, supprime ce paiement depuis sa fiche.");
+  assert.equal(sp(absenceBackText(cl(cashed), "2026-12-18")), "Remise dans la file. Les 45 € déjà encaissés restent notés : ils régleront sa prochaine séance. Si tu les rends, supprime ce paiement depuis sa fiche.");
   const back = E.cardBack(cashed, { cardId: ABS }, SAT);
   assert.deepEqual(pays(back), ["2026-12-18 45 paye Séance du 18 déc. (absence)"]);
   const card = E.queue(back, SAT, { all: true }).find(x => x.id === ABS);
@@ -581,11 +581,12 @@ test("« Supprimer » dit ce que deviennent l'argent et l'échéance, avant de l
   const w = live(tom({ ...MONTH, nextDue: "2026-12-09" }), "2026-12-09", DAY), t = T(DAY, 10), id = bill(w).payments[0].id;
   const text = (/** @type {World} */ x, i = 0) => sp(deleteText(cl(x), bill(x).payments[i]));
   assert.equal(text(w), "Les 150 € ne seront plus demandés. Tu pourras annuler juste après.");
-  assert.equal(text(E.markPaid(w, { clientId: "tom", paymentId: id }, t)), "Il sort de tes revenus et de l'export. Tu pourras annuler juste après.");
+  assert.equal(text(E.markPaid(w, { clientId: "tom", paymentId: id }, t)), "Il sort de tes revenus et de l'export, et les 150 € ne seront plus demandés. Tu pourras annuler juste après.");
   const ahead = E.takePayment(w, { clientId: "tom", key: "ech:2027-01-09", amount: 150 }, t);
   assert.equal(text(ahead, 1), "Il sort de tes revenus et de l'export. L'échéance du 9 janv. sera demandée. Tu pourras annuler juste après.");
   const part = E.takePayment(w, { clientId: "tom", key: id, amount: 100 }, t);
-  assert.equal(text(part), "Il sort de tes revenus et de l'export. Les 50 € encore à payer restent demandés. S'il n'a pas été payé, choisis plutôt « Pas encore payé » : les 150 € seront de nouveau demandés.");
+  assert.equal(text(part), "Il sort de tes revenus et de l'export, et les 100 € ne seront plus demandés. Les 50 € encore à payer le restent. Tu pourras annuler juste après.");
+  assert.equal(sp(keepDebtText(cl(part), bill(part).payments[0], "de Tom")), "Les 150 € redeviennent un seul paiement à recevoir de Tom.");
   assert.equal(sp(movedText(cl(w), bill(w).payments[0])), " C'est toujours l'abonnement de décembre : les mois suivants seront demandés aussi.");
 });
 
@@ -595,10 +596,10 @@ test("paiement partiel corrigé depuis « Modifier » : même règle ; repassé 
   assert.deepEqual(agree(part, t), { due: 50, late: 50, paid: 100 });
   const whole = E.editPayment(part, { clientId: "tom", paymentId: id, status: "en_attente" }, t);
   assert.deepEqual([pays(whole), agree(whole, t).due], [["2026-12-09 150 en_attente Abonnement de décembre"], 150]);
-  // Montant d'un paiement déjà payé corrigé (faute de frappe) : rien de plus, sauf si le coach garde la différence.
+  // Montant d'un paiement déjà payé corrigé : la différence reste due, comme l'écrit la feuille, sauf si le coach la dit soldée.
   const paid = E.markPaid(w, { clientId: "tom", paymentId: id }, t);
-  assert.equal(agree(E.editPayment(paid, { clientId: "tom", paymentId: id, amount: 100 }, t), t).due, 0);
-  assert.equal(agree(E.editPayment(paid, { clientId: "tom", paymentId: id, amount: 100, rest: true }, t), t).due, 50);
+  assert.equal(agree(E.editPayment(paid, { clientId: "tom", paymentId: id, amount: 100 }, t), t).due, 50);
+  assert.equal(agree(E.editPayment(paid, { clientId: "tom", paymentId: id, amount: 100, rest: false }, t), t).due, 0);
   await undone(part, x => E.editPayment(x, { clientId: "tom", paymentId: id, status: "en_attente" }, t));
 });
 

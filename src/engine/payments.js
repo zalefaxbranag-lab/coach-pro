@@ -10,8 +10,11 @@
  *   qui tombe le même jour.
  * - Paiements enregistrés avant ces champs : leur identifiant garde l'échéance d'origine (`pay_<élève>_<AAAA-MM-JJ>`), même
  *   déplacés ; un paiement saisi à la main, daté d'une échéance, la réglait (c'est ce que disait la feuille) : `libre`.
+ * - Payé en partie : ce qui en manque est un paiement à part, « (reste) » (`restOf`). Corriger l'un change l'autre, le tout ne
+ *   bouge pas (`correctionOf`) : 100 € corrigés à 130 €, les 30 € ne sont plus demandés. Quand rien n'est demandé pour
+ *   l'instant (`onHold`), ce qui manque est gardé dans le paiement lui-même (`owing`) et demandé le moment venu.
  */
-import { isKey, isNum } from "./util.js";
+import { isKey, isNum, shift } from "./util.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Payment} Payment */
@@ -86,6 +89,73 @@ export function withRests(list, id) {
 }
 
 /**
+ * Paiement encaissé dont rien d'autre n'est demandé pour l'instant : abonnement payé d'avance et suspendu par une pause ;
+ * séance payée d'avance, pas encore faite (`ahead`) ; argent d'un jour où plus rien n'est compté (`kept` : séance retirée,
+ * absence remise dans la file). Ce qui en manque est gardé avec lui (`owing`). @param {Payment} p
+ */
+export const onHold = p => p.status === "paye" && (p.kept === true || (p.ahead === true && !p.logId && !isKey(p.of)) || (p.kind === "abonnement" && !isKey(p.of) && !p.restOf));
+
+/** Somme en centimes. @param {Payment[]} list */
+const sumOf = list => list.reduce((n, p) => n + cents(p.amount), 0);
+/**
+ * Tarif de ce que règle un paiement (centimes) ; 0 si la formule de l'élève n'est plus celle-là.
+ * @param {any} b facturation @param {PayFor["kind"]} kind
+ */
+const priceOf = (b, kind) => (b && (kind === "abonnement" ? b.formula === "mensuel" : kind === "forfait" ? b.formula === "forfait" : (kind === "seance" || kind === "absence") && b.formula === "seance") ? cents(b.price) : 0);
+
+/**
+ * Un paiement corrigé (`n` centimes, payé) : ce que devient ce qui restait à payer avec lui (RC-01). La feuille l'écrit avant
+ * de valider, `editPayment` le suit.
+ * - `rests` : ses restes en attente ; `was` : ce qu'ils valent, avec ce qui est gardé pour plus tard ; `whole` : le tout ;
+ * - `left` : ce qu'il restera à payer. Le tout ne change pas. Payé en entier : la différence avec ce qui était dû (le tarif, si
+ *   le montant noté le dépassait : 1 500 € tapés pour 150 €) ;
+ * - `keep` : ce reste est gardé, sauf si le coach dit que c'est soldé ; pas pour un paiement à part, qui ne réglait rien de dû ;
+ * - `cashed` : ses restes déjà payés.
+ * @param {Client|null|undefined} c @param {Payment} p tel qu'il est noté @param {number} n
+ * @returns {{ rests: Payment[], was: number, whole: number, left: number, keep: boolean, cashed: number }}
+ */
+export function correctionOf(c, p, n) {
+  const chain = withRests(paymentsOf(c), p.id).filter(q => q.id !== p.id), kind = payFor(c, p).kind, mine = cents(p.amount);
+  const rests = chain.filter(q => q.status !== "paye"), was = sumOf(rests) + cents(p.owing), whole = mine + was;
+  const price = p.restOf ? 0 : priceOf(c && c.billing, kind), full = p.status === "paye" && !was && price && mine > price ? price : whole;
+  return { rests, was, whole, left: Math.max(0, full - n), keep: p.status !== "paye" || was > 0 || (kind !== "autre" && kind !== "libre"), cashed: sumOf(chain.filter(q => q.status === "paye")) };
+}
+
+/**
+ * Ce qui reste dû d'un paiement encaissé en partie : même échéance (le retard court toujours), même objet, « en attente ».
+ * @param {Client|null|undefined} c @param {Payment} p paiement d'origine @param {number} left centimes
+ * @returns {Omit<Payment, "id"> & { id?: string }}
+ */
+export function restPayment(c, p, left) {
+  const { paidOn, method, status, amount, id, owing, kept, ahead, over, ...same } = p;
+  const f = payFor(c, p);
+  // Un paiement d'avant `kind` porte son échéance dans son identifiant : son reste doit la dire lui-même.
+  const what = f.kind === "libre" || !f.of ? {} : { kind: f.kind, of: f.of };
+  return { ...same, ...what, id: `${id}_reste`, amount: left / 100, status: "en_attente", label: restLabel(p.label || "Paiement"), restOf: id };
+}
+
+/** Nom d'une séance payée d'avance (formule « à la séance »), tant qu'elle n'est pas faite. */
+export const AHEAD_LABEL = "Séance d'avance";
+/**
+ * Séances payées d'avance et pas encore faites (RC-10) : la prochaine séance comptée, quel que soit son jour, prend la
+ * première et n'est pas redemandée. Payées d'abord, les plus anciennes d'abord. @param {Client|null|undefined} c @returns {Payment[]}
+ */
+export const aheadSessions = c => paymentsOf(c).filter(p => p.ahead === true && !p.logId && !isKey(p.of))
+  .sort((a, b) => Number(b.status === "paye") - Number(a.status === "paye") || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+
+/**
+ * Argent d'un jour où plus rien n'est compté (`kept`), un groupe par jour, le plus ancien d'abord : le paiement, puis ses restes
+ * déjà payés. À la séance, il règle ce jour-là s'il est noté de nouveau, sinon la séance suivante : jamais redemandé.
+ * @param {Client|null|undefined} c @returns {Payment[][]}
+ */
+export function keptDays(c) {
+  /** @type {Map<string, Payment[]>} */
+  const by = new Map();
+  for (const p of paymentsOf(c)) if (p.kept === true && p.status === "paye") { const k = isKey(p.of) ? /** @type {string} */ (p.of) : p.date; by.set(k, [...(by.get(k) || []), p]); }
+  return [...by.keys()].sort().map(k => /** @type {Payment[]} */ (by.get(k)).sort((a, b) => Number(!!a.restOf) - Number(!!b.restOf)));
+}
+
+/**
  * Invitation pas encore ouverte : ce paiement est-il le reste de la première échéance, payée en partie d'avance (un
  * acompte) ? Il n'est dû qu'à l'arrivée. @param {Client} c élève pas encore arrivé @param {Payment} p
  */
@@ -103,6 +173,11 @@ export function nextDueAfter(key, day) {
 }
 /** Jour du mois des échéances : `dueDay`, sinon celui de `nextDue` (0 sans échéance). @param {any} b facturation */
 export const dueDayOf = b => (b && Number.isInteger(b.dueDay) && b.dueDay >= 1 && b.dueDay <= 31 ? b.dueDay : b && isKey(b.nextDue) ? Number(b.nextDue.slice(8, 10)) : 0);
+/** Ce jour est-il une échéance de sa formule ? @param {any} b facturation @param {string} key */
+export function onDueDay(b, key) {
+  const day = b && b.formula === "mensuel" ? dueDayOf(b) : 0;
+  return day ? key === nextDueAfter(shift(`${key.slice(0, 7)}-01`, -1), day) : !!b && b.formula === "forfait" && key === b.nextDue;
+}
 
 /**
  * Dernière échéance d'abonnement déjà demandée ou payée (`last`), et la suivante (`next`) si elle est encore à venir : au

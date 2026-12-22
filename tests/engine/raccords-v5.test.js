@@ -137,7 +137,7 @@ test("format changé : les séances en présentiel d'avant attendent toujours le
   assert.equal(E.clientState(E.syncWorld(n, T(D(11), 9)), "sam", T(D(11), 9)).sentence, `${said}.`);
 });
 
-test("séance payée puis retirée : l'argent reçu vaut pour ce jour-là, jamais demandé deux fois ; un autre jour, c'est une autre séance", () => {
+test("séance payée puis retirée : l'argent reçu vaut pour ce jour-là, jamais demandé deux fois ; notée un autre jour, il la règle (RC-10)", () => {
   let w = E.logSessionForClient(sam({ format: "presentiel" }, { formula: "seance", price: 45 }), { clientId: "sam", date: D(0) }, T(D(0), 19));
   const a = { clientId: "sam", date: D(0), logId: logsOn(w, D(0))[0].id }, key = S(w).billing.payments[0].id;
   w = E.markPaid(w, { clientId: "sam", paymentId: key }, T(D(0), 20));
@@ -149,7 +149,7 @@ test("séance payée puis retirée : l'argent reçu vaut pour ce jour-là, jamai
   const again = E.syncWorld(E.logSessionForClient(off, { clientId: "sam", date: D(0) }, T(D(1), 10)), T(D(1), 11));
   assert.deepEqual(pays(again), paid);
   assert.equal(E.sessionCharge(S(again), logsOn(again, D(0))[0], D(0))?.cashed, 45, "c'est son paiement");
-  assert.deepEqual(pays(E.logSessionForClient(off, { clientId: "sam", date: D(1) }, T(D(1), 19))), [...paid, `${D(1)} 45 en_attente`]);
+  assert.deepEqual(pays(E.logSessionForClient(off, { clientId: "sam", date: D(1) }, T(D(1), 19))), [`${D(1)} 45 paye`]);
   // Payée en partie : le reste n'est plus demandé (la feuille le dit avant de retirer), ce qui est reçu reste.
   const part = E.takePayment(E.logSessionForClient(sam({ format: "presentiel" }, { formula: "seance", price: 45 }), { clientId: "sam", date: D(0), id: "s1" }, T(D(0), 19)), { clientId: "sam", key: "pay_s1", amount: 30 }, T(D(0), 20));
   assert.deepEqual(pays(part), [`${D(0)} 30 paye`, `${D(0)} 15 en_attente`]);
