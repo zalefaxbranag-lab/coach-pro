@@ -530,6 +530,8 @@ export function StopScreen({ kind, where = "seance", mistake, onClose }) {
 
 /** Affiche un toast ; renvoie son identifiant. @returns {(text: string, opts?: ToastOpts) => string} */
 export function useToast() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.toast; }
+/** Ferme les toasts d'avant le dernier geste : leur « Annuler » porterait sur une action dépassée. @returns {() => void} */
+export function useCloseToasts() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.leave; }
 /**
  * À appeler par une coquille d'espace avec le chemin courant : en changeant d'écran, les toasts de l'écran d'avant se
  * ferment (sauf ceux lancés par le geste qui a changé d'écran, voir `leavingToasts`). @param {string} key

@@ -227,7 +227,7 @@ function routesFor(space, id) {
   if (space === "coach") {
     const r = ["", "eleves"];
     if (id.clientId) r.push(`eleve/${id.clientId}`);
-    r.push("inviter", "bilans", "gere", "programmes");
+    r.push("inviter", "inviter?liste=1", "inviter?envoyer=1", "bilans", "gere", "programmes");
     if (id.templateId) r.push(`programme/${id.templateId}`);
     if (id.programId) r.push(`programme/${id.programId}`);
     r.push("importer");

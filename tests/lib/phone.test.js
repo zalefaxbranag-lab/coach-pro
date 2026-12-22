@@ -99,4 +99,14 @@ test("numéro au milieu d'une ligne : trouvé, sans manger le prix d'à côté",
   assert.deepEqual(f("Marc 0041 79 123 45 67"), ["+41791234567", "Marc"]);
   assert.equal(f("Marc 120 €"), null);
   assert.equal(f("né le 12/03/1990"), null);
+  // Hors de France aussi : le numéro s'arrête où il est complet.
+  assert.deepEqual(f("+41 79 123 45 67 120 €"), ["+41791234567", "120 €"]);
+  assert.deepEqual(f("0032 470 12 34 56 80€"), ["+32470123456", "80€"]);
+  assert.deepEqual(f("+352 26 12 34 56 120 €"), ["+35226123456", "120 €"]);
+  assert.deepEqual(f("+1 514 555 0123 200"), ["+15145550123", "200"]);
+  assert.deepEqual(f("+33 (0)6 12 34 56 78 90"), ["+33612345678", "90"]);
+  assert.deepEqual(f("00 33 6 12 34 56 78"), ["+33612345678", ""]);
+  // Écrit comme en Suisse ou en Belgique, sans indicatif.
+  assert.deepEqual(f("Nadia 079 123 45 67 120 €"), ["0791234567", "Nadia 120 €"]);
+  assert.deepEqual(f("Marc 0470 12 34 56, 90"), ["0470123456", "Marc , 90"]);
 });

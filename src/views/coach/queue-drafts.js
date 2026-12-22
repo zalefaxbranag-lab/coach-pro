@@ -10,7 +10,7 @@ import { LS_PREFIX } from "../../config.js";
  * @typedef {{ text: string, at: number, own?: string }} Draft */
 
 const TTL = 30 * 86400000;
-const MAX_LEN = 4000;
+const MAX_LEN = 12000; // une liste de 60 élèves collée d'un coup y tient (invite-many.js)
 
 
 /** Clé du brouillon d'un élève : partagée par la file, la feuille Répondre et le fil de sa fiche. @param {string} clientId */

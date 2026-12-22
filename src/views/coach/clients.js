@@ -20,6 +20,7 @@ import { useClock, queueOf, stateOf, minuteOf, useWide, fullName, firstNameOf } 
 import { matchesQuery, searchFields, LEVEL_LABEL, FORMULA_LABEL, withoutLabel, wordPlural, topicState, cardSubjects, endDot } from "./queue-logic.js";
 import { paymentsOf, isLate, cents } from "./activity-data.js";
 import { loadDraft, saveDraft, clearDraft, GROUP_KEY } from "./queue-drafts.js";
+import { ToSendBar } from "./invite-bar.js";
 
 /** Espace insécable : « Complet · il y a 2 h » ne se coupe qu'après un point médian (NC-10). */
 const NB = "\u00a0";
@@ -275,8 +276,9 @@ export function ClientsView({ base }) {
             : html`<${IconButton} icon="send" kind="filled" label="Message à plusieurs" onClick=${() => { haptic("tap"); setBcOpen(true); }} />`)}
           <${Button} kind="soft" icon="user-plus" onClick=${() => { haptic("tap"); nav.go(`${base}/inviter`); }} label=${`Inviter un ${word}`}>Inviter<//>
         </div>`} />
+      <${ToSendBar} w=${w} base=${base} />
       <div class="ca-tools">
-        <${SearchInput} value=${q} onInput=${setQ} placeholder=${table ? "Prénom, objectif…" : "Prénom, objectif, retard…"} label=${`Rechercher un ${word}`} />
+        <${SearchInput} value=${q} onInput=${setQ} placeholder=${table ? "Nom, objectif…" : "Prénom, objectif, retard…"} label=${`Rechercher un ${word}`} />
         <${Chips} label="Filtrer la liste">
           <${Chip} pressed=${filter === "avoir"} count=${`· ${count.avoir} ${count.avoir > 1 ? words : word}`} onClick=${() => pick("avoir")}>À voir<//>
           <${Chip} pressed=${filter === "tous"} count=${count.tous} onClick=${() => pick("tous")}>Tous<//>
@@ -298,8 +300,9 @@ export function ClientsView({ base }) {
             : filter === "pause" ? html`<${Empty} icon="moon" title="Aucun suivi en pause." />`
             : filter === "retard" ? html`<${Empty} icon="circle-check" title="Aucun paiement en retard." text="Tout est à jour." />`
             : filter === "termines" ? html`<${Empty} icon="flag" title="Aucun suivi terminé." />`
-            : html`<${Empty} icon="users" title=${`Pas encore ${deNom(words)}`} text=${`Invite ton premier ${word} : il reçoit un lien et son programme.`}
-                action=${html`<${Button} kind="primary" icon="user-plus" onClick=${() => nav.go(`${base}/inviter`)}>Inviter<//>`} />`}
+            : html`<${Empty} icon="users" title=${`Pas encore ${deNom(words)}`} text=${`Invite ton premier ${word} : un lien, et son programme est dans son téléphone. Tu en suis déjà plusieurs ? Colle ta liste.`}
+                action=${html`<div class="hstack cc-first-acts"><${Button} kind="primary" icon="user-plus" onClick=${() => nav.go(`${base}/inviter`)}>Inviter<//>
+                  <${Button} kind="secondary" icon="clipboard-list" onClick=${() => nav.go(`${base}/inviter?liste=1`)}>Coller ma liste<//></div>`} />`}
         </div>`
       : table ? html`<div class="card ca-table-wrap">
           <table class="ca-table">

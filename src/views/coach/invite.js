@@ -19,12 +19,15 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import {
   LEVEL_INFO, NUTRITION_INFO, PLACE_INFO, initialForm, suggestTemplate, suggestionHint, placeNote, defaultNutrition, newClientId, createInvite,
-  goalLabel, usualPrice, welcomeText, parsePrice, priceText, startName, discoveryForForm, discoveryText,
+  goalLabel, usualPrice, welcomeText, parsePrice, priceText, priceLine, startName, discoveryForForm, discoveryText,
 } from "./invite-data.js";
 import { WELCOME_MAX, defaultWelcome } from "../shared/invite-link.js";
 import { InviteShare } from "./invite-share.js";
+import { InviteMany } from "./invite-many.js";
+import { InviteSend } from "./invite-send.js";
 import { nb } from "./activity-data.js";
 import { countRule } from "./money-words.js";
+import { mots } from "../../lib/elision.js";
 import { PhoneField } from "../shared/phone-field.js";
 
 /** @typedef {import("./invite-data.js").InviteForm} InviteForm */
@@ -36,16 +39,9 @@ const FORMAT_LABEL = { distance: "À distance", presentiel: "Présentiel", hybri
 
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
 export function InviteView({ base }) {
-  const nav = useNav();
-  const id = nav.params.eleve;
-  return id ? html`<${InviteShare} base=${base} id=${id} />` : html`<${InviteForm} base=${base} />`;
-}
-
-/** « 100 €/mois », « Forfait 10 séances · 450 € », « 50 € la séance ». @param {InviteForm} f */
-function priceLine(f) {
-  if (f.formula === "mensuel") return `${eur(f.price)}/mois`;
-  if (f.formula === "forfait") return `Forfait ${plural(f.sessions, "séance")} · ${eur(f.price)}`;
-  return `${eur(f.price)} la séance`;
+  const { eleve: id, liste, envoyer } = useNav().params;
+  return id ? html`<${InviteShare} base=${base} id=${id} />` : envoyer ? html`<${InviteSend} base=${base} />`
+    : liste ? html`<${InviteMany} base=${base} />` : html`<${InviteForm} base=${base} />`;
 }
 
 /** @param {{ base: string }} props */
@@ -110,12 +106,17 @@ function InviteForm({ base }) {
       <div class="cc-inv-grid">
         <div class="stack cc-inv-form" style="--gap:14px">
           <p class="sub cc-lead">${nb(`Ton ${word} reçoit un lien et retrouve son programme, à tes couleurs, en 2 minutes. Tout se modifie ensuite.`)}</p>
+          <button type="button" class="card cc-many-door" onClick=${() => { haptic("tap"); nav.go(`${base}/inviter?liste=1`); }}>
+            <span class="tile" aria-hidden="true"><${Icon} name="clipboard-list" /></span>
+            <span class="grow stack" style="--gap:2px"><span class="strong">Plusieurs ${mots(word)} d'un coup</span><span class="small muted">${nb("Colle ta liste : noms, numéros, prix. L'app prépare tout.")}</span></span>
+            <${Icon} name="chevron-right" class="chev" />
+          </button>
 
           <${Card}>
             <div class="stack" style="--gap:16px">
               <${Field} label="Prénom" hint=${`Sinon, ton ${word} le donnera à son arrivée.`}>
                 <${Input} id="cc-inv-first" value=${f.firstName} onInput=${v => set({ firstName: v })} maxLength=${40}
-                  placeholder=${`Prénom de ton ${word} (facultatif)`} autoComplete="off" enterKeyHint="done" />
+                  placeholder="Facultatif" autoComplete="off" enterKeyHint="done" />
               <//>
               <${PhoneField} value=${f.phone} onInput=${v => set({ phone: v })} strict=${tried} hint="L'invitation s'ouvre dans la bonne conversation. Son numéro n'est pas dans le lien." />
               <div class="field">

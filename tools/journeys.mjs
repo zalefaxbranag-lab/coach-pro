@@ -1429,16 +1429,16 @@ J("C22", "coach", "Inviter par lien : formulaire, mot de bienvenue, QR, copier l
     if (t.wide) await t.see(hello.slice(0, 30), { msg: "l'aperçu ne reprend pas le mot de bienvenue" });
     await t.tap(/^Créer l'invitation$/);
   });
-  await t.step("écran de partage : QR code, « En attente », sans prétendre savoir si le lien est ouvert", async () => {
+  await t.step("écran de partage : QR code, « À envoyer » tant que rien n'est parti", async () => {
     await t.page.waitForFunction(() => /inviter\?eleve=/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'écran de partage ne s'ouvre pas"); });
     cid = await t.page.evaluate(() => decodeURIComponent(location.hash.split("eleve=")[1].split("&")[0]));
     const qr = t.page.getByRole("img", { name: /Code QR de l'invitation de Zoé/ }).first();
     await qr.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de QR code visible pour l'invitation"); });
     const box = await qr.boundingBox();
     ok(box && box.width >= 150 && box.height >= 150, `QR code trop petit pour être scanné (${box && Math.round(box.width)} px)`);
-    await t.see(/En attente/);
-    await t.see(/tu ne vois pas d'ici quand Zoé ouvre le lien/);
-    await t.notSee(/pas encore ouvert/i);
+    await t.see(/À envoyer/);
+    await t.see(/Envoie le lien à Zoé, ou fais scanner ce code\./);
+    await t.notSee(/En attente|pas encore ouvert/i);
   });
   await t.step("« Copier le lien » : lien d'invitation complet dans le presse-papiers", async () => {
     await t.tap(/^Copier le lien$/);
@@ -1451,6 +1451,11 @@ J("C22", "coach", "Inviter par lien : formulaire, mot de bienvenue, QR, copier l
     ok(wa && wa.startsWith("https://wa.me/?text=") && decodeURIComponent(wa).includes("#/rejoindre?"), "le message WhatsApp ne contient pas le lien");
     const sms = await t.page.getByRole("link", { name: /Par SMS/ }).getAttribute("href");
     ok(sms && sms.startsWith("sms:") && decodeURIComponent(sms).includes("#/rejoindre?"), "le SMS ne contient pas le lien");
+  });
+  await t.step("une fois le lien copié : « En attente », sans prétendre savoir s'il est ouvert", async () => {
+    await t.see(/En attente/);
+    await t.see(/Copiée à l'instant/);
+    await t.see(/tu ne vois pas d'ici quand Zoé ouvre le lien/);
   });
   await t.step("enregistré : l'invitation existe après rechargement", async () => {
     await t.reload();
@@ -5449,7 +5454,7 @@ J("C33", "coach", "Invitation comptée à l'arrivée, aperçu sans effet, forfai
     await t.tap(/^Fermer l'aperçu$/, sh);
     await t.page.waitForFunction(() => !document.querySelector(".sheet[role=dialog]"), null, { timeout: 5000 }).catch(() => { throw new Check("l'aperçu ne se ferme pas"); });
     ok((await t.page.evaluate(() => location.hash)) === share, "on ne revient pas sur l'invitation à la fermeture de l'aperçu");
-    await t.see(/tu ne vois pas d'ici quand Nadia ouvre le lien/, { msg: "l'invitation n'est plus « En attente » après l'aperçu" });
+    await t.see(/Envoie le lien à Nadia, ou fais scanner ce code\./, { msg: "l'invitation n'est plus « À envoyer » après l'aperçu" });
     const r = await t.world((w, id) => { const c = w.clients.find(x => x.id === id); return { joined: !!(c && c.invite && c.invite.joinedAt), me: w.me.clientId }; }, nadiaId);
     ok(!r.joined, "l'aperçu a accepté l'invitation de Nadia pour de vrai");
     ok(r.me === me0, `élève affiché dans l'espace élève de la démo changé par l'aperçu : ${r.me} au lieu de ${me0}`);
@@ -9056,6 +9061,112 @@ J("C91", "coach", "Joindre la bonne personne d'un geste : « Appeler » sur l'al
     await s.go("#/eleve/fil");
     ok((await href(s, /^Appeler Léa$/)) === "tel:+33611223344", `appel : ${await href(s, /^Appeler Léa$/)}`);
     await s.shot("fil-appeler-le-coach");
+  });
+});
+
+J("C92", "coach", "Toute sa liste d'un coup : collée telle quelle, les doutes décochés et dits, une ligne à deux corrigée, « Annuler » rend la liste ; envoyées une par une, chacune dans la bonne conversation, sans perdre le compte", { key: true, se: true }, async t => {
+  const LIST = ["Mes élèves :", "Nadia Bernard 06 12 34 56 78 120 €", "- Paul Roux (mardi 18h) 07 11 22 33 44, genou fragile", "Marc, forfait 10 séances 450 €, présentiel", "Zoé et Tom 80 €/mois", "Thomas", "Rappeler les anciens avant Noël"].join("\n");
+  const rows = async () => (await t.page.locator(".cc-many-row").allInnerTexts()).map(x => x.replace(/\s+/g, " ").trim());
+  const checked = () => t.page.locator(".cc-many-row .check[aria-checked=true]").count();
+  /** Les invités de la liste, tels qu'enregistrés. */
+  const guests = () => t.saved("demo", (/** @type {any} */ w) => w.clients.filter((/** @type {any} */ c) => c.invite && (c.invite.toSend || c.invite.by)).map((/** @type {any} */ c) => ({ id: c.id, name: `${c.firstName} ${c.lastName}`.trim(), toSend: !!c.invite.toSend, by: c.invite.by || "", price: c.billing.price, formula: c.billing.formula, notes: c.notes.map((/** @type {any} */ n) => n.text) })));
+  await t.enterCoach();
+  await t.step("Élèves → Inviter → « Plusieurs élèves d'un coup » → « Coller » : l'app a tout rangé, et l'écran le montre", async () => {
+    await t.tap(/^Élèves$/);
+    await t.tap(/^Inviter un élève$/);
+    await t.tap(/Plusieurs élèves d'un coup/);
+    await t.page.evaluate((/** @type {string} */ v) => navigator.clipboard.writeText(v), LIST);
+    await t.tap(/^Coller$/);
+    await t.see(/3 personnes prêtes · 3 à vérifier/);
+    const r = await rows();
+    ok(r.length === 6, `lignes lues : ${JSON.stringify(r)}`);
+    ok(/^Nadia Bernard 06 12 34 56 78 · 120 €\/mois$/.test(r[0]), `Nadia : ${r[0]}`);
+    ok(/^Paul Roux 07 11 22 33 44 En note : mardi 18h · genou fragile$/.test(r[1]), `Paul : ${r[1]}`);
+    ok(/^Marc Forfait 10 séances · 450 € · Présentiel$/.test(r[2]), `Marc : ${r[2]}`);
+    ok(/Plusieurs personnes sur la même ligne/.test(r[3]) && /Tu suis déjà Thomas \S+.* : la même personne \?/.test(r[4]) && /On dirait une note, pas une personne/.test(r[5]), `doutes : ${JSON.stringify(r.slice(3))}`);
+    ok((await checked()) === 3, "une ligne douteuse est cochée d'office");
+    // L'écran descend tout seul (en douceur) jusqu'à ce que l'app a compris.
+    await t.page.waitForFunction(() => { const r = document.querySelector(".cc-many-row"), y = r ? r.getBoundingClientRect().top : -1; return y >= 0 && y < innerHeight * 0.75; }, null, { timeout: 4000 })
+      .catch(async () => { throw new Check(`après « Coller », la première personne lue n'est pas à l'écran (${await t.page.evaluate(() => Math.round(document.querySelector(".cc-many-row").getBoundingClientRect().top))} px sur ${t.page.viewportSize().height})`); });
+    await t.shot("liste-lue");
+  });
+  await t.step("« Zoé et Tom » : découpée d'un geste ; Paul : sa note se relit et se corrige", async () => {
+    await t.tap(/^Corriger Zoé et Tom/);
+    const s = await t.sheetOpen(/Corriger la ligne/);
+    const cut = await plain(s.getByRole("textbox").inputValue());
+    ok(cut === "Zoé 80 €/mois\nTom", `la ligne n'est pas découpée : ${JSON.stringify(cut)}`);
+    await t.shot("ligne-a-deux");
+    await t.tap(/^Remplacer la ligne$/, s);
+    await t.sheetClosed();
+    await t.see(/5 personnes prêtes · 2 à vérifier/);
+    await t.tap(/^Corriger Paul Roux/);
+    const p = await t.sheetOpen(/^Corriger/);
+    await t.fill(/^Note privée/, "mardi 18h · genou droit fragile", p);
+    await t.tap(/^Enregistrer$/, p);
+    await t.sheetClosed();
+    await t.see(/En note : mardi 18h · genou droit fragile/);
+  });
+  await t.step("créer : un seul changement ; « Annuler » remet tout et rend la liste collée", async () => {
+    const before = await t.world((/** @type {any} */ w) => w.clients.length);
+    await t.tap(/^Créer 5 invitations$/);
+    await t.see(/5 invitations à envoyer/);
+    await t.undoToast(/5 invitations prêtes\./);
+    await t.see(/Aucune invitation à envoyer/);
+    ok((await t.world((/** @type {any} */ w) => w.clients.length)) === before, "« Annuler » laisse des fiches");
+    await t.tap(/^Continuer ta liste$/);
+    await t.see(/5 personnes prêtes · 2 à vérifier/);
+    await t.tap(/^Créer 5 invitations$/);
+    await t.see(/5 invitations à envoyer/);
+    const g = await guests();
+    ok(g.length === 5 && g.every((/** @type {any} */ x) => x.toSend), `invités : ${JSON.stringify(g)}`);
+    ok(/mardi 18h · genou/.test(JSON.stringify(g.find((/** @type {any} */ x) => x.name === "Paul Roux").notes)), "ce que disait la ligne de Paul n'est pas dans ses notes");
+  });
+  const card = t.page.locator(".cc-send-card"), link = (/** @type {RegExp} */ re) => card.getByRole("link", { name: re }).getAttribute("href");
+  const titled = (/** @type {string} */ name) => t.page.waitForFunction((/** @type {string} */ n) => { const h = document.querySelector(".cc-send-card h2"); return !!h && h.textContent === n; }, name, { timeout: 6000 }).catch(() => { throw new Check(`« ${name} » n'est pas la personne à l'écran`); });
+  await t.step("une par une : la bonne conversation, puis la personne suivante toute seule ; « Plus tard » la met au bout", async () => {
+    await titled("Nadia Bernard");
+    ok(String(await link(/WhatsApp/)).startsWith("https://wa.me/33612345678?text="), `WhatsApp de Nadia : ${String(await link(/WhatsApp/)).slice(0, 60)}`);
+    ok(String(await link(/SMS/)).startsWith("sms:0612345678?"), "SMS de Nadia : mauvais numéro");
+    ok(/Salut Nadia !/.test(decodeURIComponent(String(await link(/WhatsApp/)))) && !/612345678.*612345678/.test(String(await link(/WhatsApp/))), "le message de Nadia n'est pas le sien");
+    await t.shot("envoyer");
+    await t.tap(/^Copier$/, card);
+    await titled("Paul Roux");
+    await t.see(/1 envoyée sur 5/);
+    ok(String(await link(/WhatsApp/)).startsWith("https://wa.me/33711223344?text="), "le lien de Paul ouvre une autre conversation");
+    await t.tap(/^Plus tard$/, card);
+    await titled("Marc");
+    await t.see(/Pas de numéro noté : WhatsApp te demande à qui l'envoyer\./);
+    await t.tap(/^Copier$/, card);
+    await titled("Zoé");
+    await t.see(/2 envoyées sur 5/);
+  });
+  await t.step("le téléphone ferme l'app : le compte est toujours là ; une envoyée par erreur se remet à envoyer", async () => {
+    await t.reload();
+    await t.see(/2 envoyées sur 5/);
+    await t.tap(/^Pas partie : remettre l'invitation de Marc à envoyer$/);
+    await t.see(/1 envoyée sur 5/);
+    ok((await guests()).filter((/** @type {any} */ x) => x.toSend).length === 4, "Marc n'est pas revenu à envoyer");
+    await t.go("#/coach/eleves");
+    await t.see(/18 élèves suivis · 5 invitations en attente/i);
+    await t.tap(/4 invitations à envoyer/);
+    await t.see(/1 envoyée sur 5/);
+  });
+  await t.step("un message pour tous : le prénom et le lien de chacun se remplissent", async () => {
+    await t.tap(/^Message/, t.page.locator(".cc-send"));
+    await t.fill(/^Message pour tous/, "Coucou [prénom], c'est par ici : [lien]");
+    const wa = decodeURIComponent(String(await link(/WhatsApp/)));
+    ok(/text=Coucou Paul, c'est par ici : https?:\S+#\/rejoindre\?/.test(wa), `message de Paul : ${wa.slice(0, 160)}`);
+    await t.shot("message-pour-tous");
+  });
+  await t.step("tout envoyé : l'app le dit, sans prétendre savoir qui a ouvert ; À traiter n'a pas bougé", async () => {
+    for (let i = 0; i < 4; i++) { const who = await t.page.locator(".cc-send-card h2").innerText(); await t.tap(/^Copier$/, card); await t.page.waitForFunction((/** @type {string} */ n) => { const h = document.querySelector(".cc-send-card h2"); return !h || h.textContent !== n; }, who, { timeout: 6000 }).catch(() => { throw new Check(`après ${who}, la personne suivante n'arrive pas`); }); }
+    await t.see(/Tout est envoyé\./);
+    await t.see(/D'ici, tu ne vois pas qui ouvre son lien/);
+    await t.shot("tout-envoye");
+    ok((await guests()).every((/** @type {any} */ x) => !x.toSend && x.by === "copie"), "une invitation reste à envoyer");
+    await t.tap(/^À traiter/);
+    ok(!(await t.page.locator(".ca-qwrap").filter({ hasText: /Nadia|Paul Roux|Zoé/ }).count()), "un invité pas encore arrivé est déjà dans la file");
+    await t.notSee(/invitations? à envoyer/);
   });
 });
 

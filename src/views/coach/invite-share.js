@@ -14,12 +14,10 @@ import { TopBar, Card, Button, LinkButton, Badge, Notice, Empty, TextArea, Statu
 import { Icon } from "../../ui/icons.js";
 import { QrCode } from "../../ui/qr.js";
 import { useToast } from "../../ui/screen.js";
-import { inviteLink, storedWelcome, NO_TEMPLATE } from "../shared/invite-link.js";
-import { homeOf, linksTo } from "../shared/outside-links.js";
-import { ownPhone, worldPhone } from "../../lib/phone.js";
-import { presetOf } from "../student/onboarding-solo.js";
+import { linksTo } from "../shared/outside-links.js";
+import { ownPhone } from "../../lib/phone.js";
 import { pickStudent } from "../shared/demo-bar.js";
-import { LEVEL_INFO, goalLabel, inviteMessage, withLink, knownFirst, nutritionOf, simulateArrival, DEMO_ARRIVAL_NAME, discoveryOf, discoveryText, startFollow } from "./invite-data.js";
+import { LEVEL_INFO, goalLabel, inviteMessage, withLink, linkOf, markSent, sentWords, toSendOf, knownFirst, simulateArrival, DEMO_ARRIVAL_NAME, discoveryOf, discoveryText, startFollow } from "./invite-data.js";
 import { nb } from "./activity-data.js";
 import { deNom } from "./queue-logic.js";
 import { InvitePeek } from "./invite-peek.js";
@@ -42,15 +40,8 @@ export function InviteShare({ base, id }) {
   const word = coach?.word || "élève";
   const program = c ? E.programFor(w, c.id) : null;
   const first = c ? knownFirst(c) : "";
-  const place = c ? presetOf(/** @type {any} */ (c).equipment) : null;
   const mine = ownPhone(coach);
-  const link = c && coach ? inviteLink({
-    coach: { firstName: coach.firstName, lastName: coach.lastName, color: coach.brand?.color || "", word, ...(mine ? { phone: worldPhone(mine, homeOf(w)) } : {}) },
-    // Sans programme (« Choisir plus tard ») : le lien le dit, l'élève n'en reçoit pas un par défaut.
-    student: { firstName: first, level: c.level, goal: c.goal?.type || "remise_en_forme", templateId: program ? program.templateId || "" : NO_TEMPLATE,
-      nutrition: nutritionOf(c), ...(place && place !== "salle" ? { place } : {}) },
-    code: c.invite?.code, welcome: storedWelcome(c),
-  }) : "";
+  const link = c ? linkOf(w, c) : "";
   const msg = own ?? (c ? inviteMessage(first, link, !!program) : "");
   // Sa première séance, si c'est une version découverte : les chiffres que l'élève verra (moteur).
   const disco = useMemo(() => (c ? discoveryOf(w, c.id, now) : null), [w, c && c.id, Math.floor(now / 60000)]);
@@ -69,10 +60,14 @@ export function InviteShare({ base, id }) {
   const level = LEVEL_INFO.find(l => l.value === c.level);
   const text = withLink(msg, link), out = linksTo(w, c, text);
   const demo = w.ns === "demo";
+  // Prête, mais pas encore partie ; et celles qui attendent aussi leur tour (liste collée).
+  const fresh = !joined && !!c.invite?.toSend, others = toSendOf(w).filter(x => x.id !== c.id).length;
+  /** L'app ne voit pas ce qui se passe dans WhatsApp : elle note le geste, et on peut revenir dessus. @param {import("./invite-data.js").SentBy|null} by */
+  const sentBy = by => { haptic(by ? "success" : "tick"); store.update(by ? "Invitation envoyée" : "Invitation à envoyer", x => markSent(x, c.id, by, Date.now())); };
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(link);
-      haptic("success");
+      sentBy("copie");
       toast("Lien copié.", { tone: "ok", icon: "copy" });
     } catch {
       setShowLink(true);
@@ -119,9 +114,12 @@ export function InviteShare({ base, id }) {
                   <span class="small">${nb(`${c.firstName} est dans l'app. Ses premières saisies arriveront dans À traiter.`)}</span>
                 </div>`
               : html`<div class="cc-arrival-line">
-                  <${Status} tone="neutral" icon="clock" label="En attente" />
-                  <span class="small">${nb(`En démo, rien ne passe entre ton app et son téléphone : tu ne vois pas d'ici quand ${first || `ton ${word}`} ouvre le lien.`)}</span>
+                  <${Status} tone=${fresh ? "info" : "neutral"} icon=${fresh ? "send" : "clock"} label=${fresh ? "À envoyer" : "En attente"} />
+                  <span class="small">${fresh ? nb(`Envoie le lien à ${who}, ou fais scanner ce code.`)
+                    : nb(`${c.invite && c.invite.by ? `${sentWords(c.invite)} ${fmtAgo(c.invite.sentAt, Math.max(now, c.invite.sentAt))}. ` : ""}En démo, rien ne passe entre ton app et son téléphone : tu ne vois pas d'ici quand ${who} ouvre le lien.`)}</span>
                 </div>
+                ${fresh ? html`<${Button} kind="secondary" size="s" icon="check" class="cc-arrival-sim" onClick=${() => sentBy("main")}>Code scanné : c'est donné<//>`
+                  : c.invite && c.invite.by && html`<${Button} kind="ghost" size="s" icon="undo-2" class="cc-arrival-sim" onClick=${() => sentBy(null)}>Pas partie : à envoyer<//>`}
                 ${demo && html`<${Button} kind="secondary" size="s" icon="play" class="cc-arrival-sim" onClick=${arrive}>Simuler son arrivée (démo)<//>`}`}
           </div>
           ${disco && html`<p class="small cc-disco"><${Icon} name="sparkles" size=${16} /><span>${nb(discoveryText(disco, who))}</span></p>`}
@@ -129,10 +127,10 @@ export function InviteShare({ base, id }) {
 
         <div class="stack" style="--gap:14px">
           <div class="stack" style="--gap:8px" data-toast-clear>
-            <${LinkButton} kind="primary" size="l" block icon="message-circle" href=${out.whatsapp}>Envoyer par WhatsApp<//>
+            <${LinkButton} kind="primary" size="l" block icon="message-circle" href=${out.whatsapp} onClick=${() => sentBy("whatsapp")}>Envoyer par WhatsApp<//>
             <div class="grid2">
               <${Button} kind="secondary" icon="copy" onClick=${copy}>Copier le lien<//>
-              <${LinkButton} kind="secondary" icon="message-square-text" href=${out.sms}>Par SMS<//>
+              <${LinkButton} kind="secondary" icon="message-square-text" href=${out.sms} onClick=${() => sentBy("sms")}>Par SMS<//>
             </div>
             ${showLink && html`<input id="cc-inv-link" class="input cc-link-input" readonly value=${link} aria-label="Lien d'invitation" />`}
           </div>
@@ -152,6 +150,7 @@ export function InviteShare({ base, id }) {
             <${Button} kind="soft" icon="eye" block onClick=${viewAs}><span class="clamp1">Voir ce que reçoit ${who}</span><//>
             ${looking && presenting && html`<p class="small cc-look" role="status">Regarde le téléphone à droite <${Icon} name="arrow-right" size=${16} /></p>`}
             ${joined && html`<${Button} kind="ghost" icon="user" block onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(c.id)}`)}>Voir sa fiche<//>`}
+            ${others > 0 && html`<${Button} kind=${fresh ? "ghost" : "secondary"} icon="send" block onClick=${() => nav.go(`${base}/inviter?envoyer=1`)}>${others > 1 ? `Envoyer les ${others} autres` : "Envoyer la suivante"}<//>`}
             <${Button} kind="ghost" icon="user-plus" block onClick=${() => nav.go(`${base}/inviter`, { replace: true })}>Inviter quelqu'un d'autre<//>
           </div>
 

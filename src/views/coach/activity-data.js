@@ -18,7 +18,7 @@
 import { dayKey, addDays, diffDays, isKey, fmtDM, fmtShort, fmtDayRel, tsAt } from "../../lib/dates.js";
 import { eur, plural, joinFr } from "../../lib/format.js";
 import { deNom } from "../../lib/elision.js";
-import { beforeSession, coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS, forfaitUsage, forfaitEndFor, awaitingInvite, daysOf, countsForAgenda, suspendedDues, nextAskedDue, paidWhileOff, paidAhead, dueLeft, dueCovered, dueOnArrival, pausesOf, offIn, endDot, breaksOf, cents, paymentsOf, dueItems, strandedOf } from "../../engine/index.js";
+import { beforeSession, coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS, forfaitUsage, forfaitEndFor, awaitingInvite, inviteToSend, daysOf, countsForAgenda, suspendedDues, nextAskedDue, paidWhileOff, paidAhead, dueLeft, dueCovered, dueOnArrival, pausesOf, offIn, endDot, breaksOf, cents, paymentsOf, dueItems, strandedOf } from "../../engine/index.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -37,12 +37,12 @@ import { beforeSession, coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SO
 /**
  * `owed` : prochain paiement à recevoir qui n'est pas en retard (son échéance) ; `owedNow` : ceux dont l'échéance est
  * arrivée, sans être en retard (nombre, centimes) ; `lateSum` : centimes en retard ;
- * `waiting` : invitation pas encore ouverte (rien n'est dû avant l'arrivée) ; `held` : échéance du mois suspendue par
+ * `waiting` : invitation pas encore ouverte (rien n'est dû avant l'arrivée), `toSend` : ni même envoyée ; `held` : échéance du mois suspendue par
  * une pause (la dernière) ; `asked` : suivi en pause, prochaine échéance vraiment demandée (après la reprise prévue) ;
  * `prepaid` : suivi terminé, l'élève avait payé d'avance ce qui n'a pas été fait (RC-09).
  * @typedef {{ client: Client, formula: 'mensuel'|'forfait'|'seance'|null, price: number|null, nextDue: string|null,
  *   forfait: ForfaitInfo|null, monthSessions: number, late: LateItem[], status: PayStatus|null, statusPayment: Payment|null,
- *   forfaitSoon: boolean, owed: Payment|null, owedNow: { n: number, sum: number }, lateSum: number, waiting: boolean, held: string|null, asked: string|null, prepaid?: boolean }} ClientRow
+ *   forfaitSoon: boolean, owed: Payment|null, owedNow: { n: number, sum: number }, lateSum: number, waiting: boolean, toSend?: boolean, held: string|null, asked: string|null, prepaid?: boolean }} ClientRow
  */
 /** @typedef {{ ym: string, paid: number, expected: number }} MonthBar */
 /** @typedef {{ id: string, amount: number, label: string, short: string, ratio: number, near: boolean, passed: boolean }} ThresholdState */
@@ -478,7 +478,7 @@ export function activityOf(w, now) {
         // En pause ou terminé : rien n'est demandé, pas d'échéance affichée (la ligne dit la pause ou la fin).
         nextDue: active ? due : null,
         forfait, monthSessions: sessionsDone(w, from, today, c.id), late: myLate,
-        status: statusPayment ? statusOf(statusPayment, ctoday) : null, statusPayment, forfaitSoon,
+        status: statusPayment ? statusOf(statusPayment, ctoday) : null, statusPayment, forfaitSoon, toSend: waiting && inviteToSend(c, daysOf(w, c.id)),
         owed, owedNow: { n: owedNow.length, sum: owedNow.reduce((n, p) => n + cents(p.amount), 0) }, lateSum: myLate.reduce((n, l) => n + cents(l.payment.amount), 0), waiting,
         held: myHeld.length ? myHeld[myHeld.length - 1] : null, asked, prepaid: c.status === "termine" && !!strandedOf(c, now),
       });

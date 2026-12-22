@@ -120,12 +120,25 @@ export const smsHref = (text, p) => `sms:${p || ""}?&body=${encodeURIComponent(t
 /** WhatsApp, message déjà écrit : la conversation de ce numéro, sinon le choix du contact (sans numéro, numéro de démo, pays inconnu). @param {string} text @param {string|null} [p] @param {string} [code] `homeCode` */
 export const whatsappHref = (text, p, code) => `https://wa.me/${p && !isFictional(p) ? worldDigits(p, code) : ""}?text=${encodeURIComponent(text)}`;
 
+/** Chiffres après l'indicatif, au plus : au-delà, c'est autre chose (le prix qui suit). @type {Record<string, number>} */
+const LONGEST = { "33": 9, "262": 9, "590": 9, "594": 9, "596": 9, "32": 9, "41": 9, "352": 9, "377": 9, "44": 10, "34": 9, "39": 10, "49": 11, "351": 9, "1": 10, "212": 9, "213": 9, "216": 8, "221": 9, "225": 10, "687": 6, "689": 8 };
+/** « +41 79 123 45 67 120 » → « +41 79 123 45 67 » : coupé à l'espace où le numéro est complet. @param {string} s */
+function trimAbroad(s) {
+  const d = s.replace(/\D/g, "").replace(/^00/, ""), code = CODES.find(c => d.startsWith(c)), extra = d.length - (code ? code.length + LONGEST[code] : 15);
+  let left = extra, i = s.length;
+  if (left <= 0) return s;
+  while (i > 0 && (left > 0 || /\d/.test(s[i - 1]) && /\d/.test(s[i] || ""))) if (/\d/.test(s[--i])) left--;
+  return s.slice(0, i).replace(/\D+$/, "");
+}
 /** Un numéro dans une ligne de texte (« Nadia 06 12 34 56 78 120 € ») : lui, et la ligne sans lui. @param {string} line @returns {{ phone: string, rest: string }|null} */
 export function phoneIn(line) {
   const sep = "[\\s.\\-/\\u00a0\\u202f]*";
-  // Français d'abord (dix chiffres, pas un de plus : le prix qui suit n'est pas mangé), puis tout numéro écrit avec son indicatif.
-  const fr = new RegExp(`(?<!\\d)(?:(?:\\+|00)33${sep}(?:\\(0\\))?${sep}[1-9]|0[1-9])(?:${sep}\\d{2}){4}(?!\\d)`);
-  const m = fr.exec(line) || /(?<!\d)(?:\+|00)\d[\d\s.\-/()\u00a0\u202f]{6,18}\d(?!\d)/.exec(line);
-  const phone = m && cleanPhone(m[0]);
-  return m && phone ? { phone, rest: `${line.slice(0, m.index)} ${line.slice(m.index + m[0].length)}` } : null;
+  // Français d'abord (dix chiffres, pas un de plus : le prix qui suit n'est pas mangé), puis tout numéro écrit avec son
+  // indicatif, puis un numéro du pays découpé autrement (« 079 123 45 67 »).
+  const fr = new RegExp(`(?<!\\d)(?:(?:\\+|00)${sep}33${sep}(?:\\(0\\))?${sep}[1-9]|0[1-9])(?:${sep}\\d{2}){4}(?!\\d)`);
+  const near = new RegExp(`(?<!\\d)0[1-9](?:${sep}\\d){7,8}(?!\\d)`);
+  const abroad = fr.test(line) ? null : /(?<!\d)(?:\+|00)\s?\d[\d\s.\-/()\u00a0\u202f]{6,24}\d(?!\d)/.exec(line);
+  const m = abroad || fr.exec(line) || near.exec(line);
+  const found = m ? (abroad ? trimAbroad(m[0]) : m[0]) : "", phone = cleanPhone(found);
+  return m && phone ? { phone, rest: `${line.slice(0, m.index)} ${line.slice(m.index + found.length)}` } : null;
 }

@@ -13,7 +13,7 @@ import { zoneLabel } from "../domain/zones.js";
 import { agenda, progressOf, deJour } from "./agenda.js";
 import { metrics, plannedIn, sessionsCounted } from "./metrics.js";
 import { sessionInProgress, liveWords } from "./session.js";
-import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, gap, shift, mondayDn, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, endDot } from "./util.js";
+import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, gap, shift, mondayDn, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, inviteToSend, endDot } from "./util.js";
 import { seanceNom, doneOf, deNom, low, lateTxt, latesTxt } from "./words.js";
 import { arr } from "./ops.js";
 import { recordsOfDay, recordsWord } from "./records.js";
@@ -36,7 +36,7 @@ export { lastActivityAt, answersStudent } from "./silence.js";
 /** @typedef {import("../lib/types.js").Day} Day */
 /**
  * @typedef {{ tone:'ok'|'info'|'warn'|'danger', label:string,
- *   icon:'circle-check'|'info'|'triangle-alert'|'shield-alert'|'flame'|'trophy'|'dumbbell'|'moon'|'clock',
+ *   icon:'circle-check'|'info'|'triangle-alert'|'shield-alert'|'flame'|'trophy'|'dumbbell'|'moon'|'clock'|'send',
  *   sentence:string, detail:string, lastActivityAt:number|null }} ClientState
  */
 
@@ -124,6 +124,7 @@ export function clientState(world, clientId, now) {
   if (severe) return out("danger", "Sécurité", "shield-alert", painSentence(severe, first, today));
   if (c.status === "en_pause") return out("info", "En pause", "moon", pauseSentence(c, first, today));
   if (c.status === "termine") return out("info", "Terminé", "moon", c.endedBy === "eleve" ? `${first} a arrêté son suivi.` : `Suivi terminé avec ${endDot(first)}`);
+  if (inviteToSend(c, days)) return out("info", "À envoyer", "send", "Invitation prête, pas encore envoyée.");
   if (awaitingInvite(c, days)) return out("info", "Invitation envoyée", "clock", "Invitation envoyée, en attente de son arrivée.");
   // Sécurité
   const asked = healthOf(world, c, now), said = asked ? `${first} a répondu « ${flaggedAnswers(c.health).word} » au questionnaire santé.` : "";

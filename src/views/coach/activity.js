@@ -124,7 +124,7 @@ function sessionsText(r) {
  * Où en sont ses paiements (icône + mot) : « 150 € en retard » (rouge) ; « Échéance sam. 26 » (neutre) pour un
  * paiement à venir, « En attente » une fois son échéance arrivée (la ligne dit depuis quand) ; séances au-delà du forfait :
  * « Forfait dépassé », la pastille de sa fiche (RC-11) ; suivi terminé, payé et pas fait : « Payé d'avance » (RC-09) ; sinon
- * « À jour » (vert) ; invitation pas encore ouverte : « Invitation envoyée ».
+ * « À jour » (vert) ; invitation pas encore ouverte : « Invitation envoyée », ou « à envoyer ».
  * @param {{ r: ClientRow, today: string }} p
  */
 function PayStatus({ r, today }) {
@@ -139,7 +139,7 @@ export function payBadge(r, today) {
   if (r.forfait && r.forfait.over > 0) return { tone: /** @type {const} */ ("warn"), icon: "triangle-alert", label: "Forfait dépassé" };
   if (r.prepaid) return { tone: /** @type {const} */ ("warn"), icon: "wallet", label: "Payé d'avance" };
   if (r.status === "paye") return { tone: /** @type {const} */ ("ok"), icon: undefined, label: "À jour" };
-  if (r.waiting) return { tone: /** @type {const} */ ("info"), icon: "send", label: "Invitation envoyée" };
+  if (r.waiting) return { tone: /** @type {const} */ ("info"), icon: "send", label: r.toSend ? "Invitation à envoyer" : "Invitation envoyée" };
   return null;
 }
 

@@ -11,7 +11,7 @@ import { fmtAgo, fmtLong, isKey, dayKey, addDays } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
 import { tonMot } from "../../lib/elision.js";
 import { isFictional, phoneOf, showPhone, telHref } from "../../lib/phone.js";
-import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, coachCycleView, programFor, daysOf, todayOf, programProgress, withCoachSince, studentAway, unnotedOpen } from "../../engine/index.js";
+import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, coachCycleView, programFor, daysOf, todayOf, programProgress, withCoachSince, studentAway, unnotedOpen, inviteToSend } from "../../engine/index.js";
 import { farAway, willRead } from "./away.js";
 import { TopBar, IconButton, Avatar, Badge, Status, Notice, Button, Empty, Tabs, LinkButton } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -32,6 +32,7 @@ import { PauseSheet, EndSheet, exportDossier, TAP_GUARD_MS } from "./client-stat
 import { EditSheet } from "./client-edit.js";
 import { SessionSheet } from "./client-sessions.js";
 import { StartFollowButton } from "./invite-share.js";
+import { sentWords } from "./invite-data.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -150,7 +151,8 @@ function Fiche({ w, client, now, base }) {
   const notShared = away ? "" : notSharedText(client); // app sur un autre téléphone : ses choix de partage n'arrivent pas ici
   const paused = client.status === "en_pause" || client.status === "termine";
   // Invité qui n'a pas encore ouvert son lien (K11 : statut du moteur, sinon invitation sans arrivée ni saisie).
-  const waiting = client.status !== "termine" && (state.label === "Invitation envoyée"
+  const toSend = client.status !== "termine" && inviteToSend(client, daysOf(w, id));
+  const waiting = client.status !== "termine" && (toSend || state.label === "Invitation envoyée"
     || (!!client.invite && !Number.isFinite(client.invite.joinedAt) && !Object.keys(daysOf(w, id) || {}).length));
   const pendingQ = useMemo(() => openQuestion(w, id, now), [w, id, Math.floor(now / 60000)]);
   const unseen = useMemo(() => (w.messages || []).filter(m => m && m.clientId === id && m.from === "eleve" && !m.seenAt && m.at <= now).length, [w.messages, id, now]);
@@ -271,11 +273,11 @@ function Fiche({ w, client, now, base }) {
 
       ${waiting ? html`<div class="card pad ca-state t-info ca-invite-wait">
           <div class="between" style="align-items:flex-start">
-            <p class="ca-state-s wrap-any">Invitation envoyée.</p>
-            <${Status} tone="info" icon="send" label="En attente" />
+            <p class="ca-state-s wrap-any">${toSend ? "Invitation prête, pas encore envoyée." : "Invitation envoyée."}</p>
+            <${Status} tone="info" icon=${toSend ? "send" : "clock"} label=${toSend ? "À envoyer" : "En attente"} />
           </div>
-          <p class="small sub wrap-any">${client.invite && Number.isFinite(client.invite.sentAt) ? `Envoyée ${fmtAgo(client.invite.sentAt, now)}. ` : ""}Rien n'est prévu avant son arrivée : son programme démarre quand ${who} ouvre le lien.${away ? ` Tu ne le vois pas d'ici : dès ${queNom(who)} te le dit, démarre le suivi.` : ""}${provisional ? " Nom provisoire : son prénom s'affichera dès son arrivée." : ""}</p>
-          <div class="ca-row-acts"><${Button} kind="primary" icon="share-2" onClick=${invite}>Revoir le QR / renvoyer<//>${client.status !== "en_pause" && html`<${StartFollowButton} client=${client} who=${who} />`}</div>
+          <p class="small sub wrap-any">${client.invite && !toSend && Number.isFinite(client.invite.sentAt) ? `${sentWords(client.invite)} ${fmtAgo(client.invite.sentAt, now)}. ` : ""}Rien n'est prévu avant son arrivée : son programme démarre quand ${who} ouvre le lien.${away ? ` Tu ne le vois pas d'ici : dès ${queNom(who)} te le dit, démarre le suivi.` : ""}${provisional ? " Nom provisoire : son prénom s'affichera dès son arrivée." : ""}</p>
+          <div class="ca-row-acts"><${Button} kind="primary" icon=${toSend ? "send" : "share-2"} onClick=${invite}>${toSend ? "Envoyer l'invitation" : "Revoir le QR / renvoyer"}<//>${client.status !== "en_pause" && html`<${StartFollowButton} client=${client} who=${who} />`}</div>
         </div>`
       : html`<div class=${`card pad ca-state t-${state.tone}`}>
           <div class="between" style="align-items:flex-start">

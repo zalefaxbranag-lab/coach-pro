@@ -18,6 +18,7 @@ import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, boardOf, splitBoardOf, firstNameOf, pendingOf, minuteOf, useWide, useHold } from "./queue-data.js";
 import { activeNowOf, invitePending } from "./activity-data.js";
+import { ToSendBar } from "./invite-bar.js";
 import { absenceBackText } from "./money-words.js";
 import { effortOf, effortLabel, roundMin, withoutLabel, wordPlural, splitQueue, bilansMinutes, savedLine, savedOf, isOldBilan, cardMeta, cardSubjects, sessionsIn, seenWords } from "./queue-logic.js";
 import { QueueCard, useCardActions, openPath } from "./queue-card.js";
@@ -137,6 +138,7 @@ export function QueueView({ base }) {
         </button>`}
 
         ${cardList(parts.top, "top")}
+        <${ToSendBar} w=${w} base=${base} />
         ${recent.length > 0 && html`<${BilansBar} w=${w} n=${recent.length} ids=${recent.map(p => p.clientId)} onStart=${() => { haptic("tap"); nav.go(`${base}/bilans${late ? "?recents=1" : ""}`); }} />`}
         ${late && html`<${OldBilans} list=${old} onOpen=${() => { haptic("tap"); nav.go(`${base}/bilans?anciens=1`); }} />`}
         ${cardList(restShown, "rest")}

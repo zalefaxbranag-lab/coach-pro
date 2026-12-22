@@ -699,7 +699,7 @@ function compute(client, program, days, R, today, overrides) {
     t = client.status === "termine" ? { kind: "repos", paused: true, why: "Suivi terminé. Ton historique reste à toi." }
       : { kind: "repos", paused: true, resumeOn: until, why: pauseWhy(until, today) };
   } else if (awaitingInvite(client, days)) {
-    t = { kind: "repos", waiting: true, why: "Invitation envoyée : rien n'est prévu avant son arrivée." };
+    t = { kind: "repos", waiting: true, why: "Rien n'est prévu avant son arrivée." };
   } else if (!nSessions) {
     t = { kind: "repos", why: NO_PROGRAM };
   } else if (td.inProgress) {

@@ -27,10 +27,11 @@ export function Button({ kind = "primary", size = "m", block, icon, iconRight, l
 }
 
 /** Lien externe présenté comme un bouton (WhatsApp, téléphone…). Ouvre un nouvel onglet sans fuite d'opener.
- * @param {{ href: string, kind?: string, size?: 's'|'m'|'l', block?: boolean, icon?: string, children?: any, label?: string }} p */
-export function LinkButton({ href, kind = "secondary", size = "m", block, icon, children, label }) {
+ * `onClick` : noter le geste, le lien s'ouvre ensuite (ne pas y changer `href` : c'est la nouvelle adresse qui s'ouvrirait).
+ * @param {{ href: string, kind?: string, size?: 's'|'m'|'l', block?: boolean, icon?: string, children?: any, label?: string, onClick?: () => void }} p */
+export function LinkButton({ href, kind = "secondary", size = "m", block, icon, children, label, onClick }) {
   const external = /^https?:/i.test(href);
-  return html`<a class=${cx("btn", kind, size !== "m" && size, block && "block")} href=${href} aria-label=${label}
+  return html`<a class=${cx("btn", kind, size !== "m" && size, block && "block")} href=${href} aria-label=${label} onClick=${onClick}
       target=${external ? "_blank" : undefined} rel=${external ? "noopener noreferrer" : undefined}>
     ${icon && html`<${Icon} name=${icon} />`}${children}
   </a>`;

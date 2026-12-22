@@ -137,7 +137,12 @@ img, svg { display: block; }
   .back-btn { max-width: 84px; padding-right: 4px; font-size: 15px; }
   .topbar .title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-size: 15px; line-height: 1.15; overflow-wrap: anywhere; hyphens: auto; }
 }
-.page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: calc(var(--safe-t) + 18px) 4px 14px; }
+/* Le surtitre prend toute la largeur ; le titre et les boutons se partagent la ligne du dessous. */
+.page-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0 12px; padding: calc(var(--safe-t) + 18px) 4px 14px; }
+.page-head > .grow { display: contents; }
+.page-head .eyebrow { grid-column: 1 / -1; }
+.page-head .h1 { grid-column: 1; }
+.page-head > .none { grid-column: 2; }
 .page-head .h1 { margin-top: 2px; }
 
 /* ---------- Barre d'onglets (mobile) ---------- */

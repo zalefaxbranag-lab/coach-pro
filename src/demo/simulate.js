@@ -339,6 +339,15 @@ function liveClient(p, ctx) {
   // Mode chiffré : repas propres à l'élève, à la mesure de sa cible du jour.
   const nmode = nutritionModeOf(client);
   const bank = (nmode === "calories" || nmode === "macros") && MEAL_BANKS[id] ? MEAL_BANKS[id] : null;
+  // Mode chiffré : ce qu'il y a de principal dans chaque plat (« poulet »), et ce qui a été mangé les jours d'avant, le dernier d'abord.
+  /** @typedef {[dish: import("./meals.js").DemoMeal, main: string]} Plate */
+  /** @param {import("./meals.js").DemoMeal[]} l @returns {Plate[]} */
+  const platesOf = l => l.map(m => [m, m[0].split(",")[0].replace(/^[\d\s]+g de /, "")]);
+  const plates = { midi: platesOf(bank ? [...bank.midi, ...(bank.plus?.midi || [])] : []), soir: platesOf(bank ? [...bank.soir, ...(bank.plus?.soir || [])] : []) };
+  /** @type {string[][]} */
+  const ate = [];
+  /** Ce que « coûte » de remettre ça, en kcal d'écart : beaucoup le lendemain, moins après. @param {Plate} d @param {number} slot */
+  const again = ([, main], slot) => (ate[0]?.[slot] === main ? 120 : 0) + (ate[1]?.[slot] === main ? 60 : 0) + (ate[2]?.[slot] === main ? 30 : 0);
   // Dernier bilan laissé à valider au départ : la semaine qu'il revoit a le profil voulu (très bonne semaine, gêne…).
   const kept = p.bilanWeek ? currentCheckin(client, shift(today, -p.bilanAgo)) : null;
   const keptFrom = kept ? dn(kept.week) : Infinity, keptTo = kept ? Math.min(dn(kept.week) + 6, dn(kept.due)) : -Infinity;
@@ -497,18 +506,24 @@ function liveClient(p, ctx) {
           slots.push([m, mn]);
           total += m[2];
         }
-        // Autour de sa cible, comme quelqu'un qui la suit : le midi, le dîner et la dernière collation qui rapprochent le
-        // plus la journée de ce qui était visé ce jour-là (96 à 106 %), sans tirage de plus (le reste de la démo ne bouge pas).
-        const goal = tg ? tg.kcal : 2200, aim = goal * (1.01 + (budget / goal - 0.97) * 0.7), last = slots.length - 1;
+        // Autour de sa cible, comme quelqu'un qui la suit : le midi, le dîner et la dernière collation qui rapprochent la
+        // journée de ce qui était visé ce jour-là (96 à 106 %), sans tirage de plus (le reste de la démo ne bouge pas). Et
+        // comme quelqu'un tout court : ni la même assiette deux jours de suite, ni la même viande midi et soir.
+        const goal = tg ? tg.kcal : 2200, aim = goal * (1.015 + (budget / goal - 0.97) * 0.7), last = slots.length - 1;
         const fixed = slots.reduce((a, [m], i) => a + (i === 0 || (i > 2 && i < last) ? m[2] : 0), 0);
-        let best = Infinity;
-        for (const midi of bank.midi) for (const soir of bank.soir) for (const col of last > 2 ? bank.collation : [null]) {
-          const off = Math.abs(fixed + midi[2] + soir[2] + (col ? col[2] : 0) - aim);
-          if (off < best) { best = off; slots[1][0] = midi; slots[2][0] = soir; if (col) slots[last][0] = col; }
-        }
+        const noons = plates.midi.map(d => again(d, 0)), nights = plates.soir.map(d => again(d, 1)), snacks = last > 2 ? bank.collation : [null];
+        let best = Infinity, noon = "", night = "";
+        plates.midi.forEach(([midi, a], i) => plates.soir.forEach(([soir, b], j) => {
+          const same = noons[i] + nights[j] + (a === b ? 80 : 0);
+          for (const col of snacks) {
+            const off = fixed + midi[2] + soir[2] + (col ? col[2] : 0) - aim, cost = (off < 0 ? -off * 1.5 : off) + same;
+            if (cost < best) { best = cost; noon = a; night = b; slots[1][0] = midi; slots[2][0] = soir; if (col) slots[last][0] = col; }
+          }
+        }));
+        ate.unshift([noon, night]);
         slots.sort((a, b) => a[1] - b[1]);
       } else {
-        const times = /** @type {[keyof typeof MEALS, number][]} */ ([["matin", 7 * 60 + 50 + rd.int(0, 45)], ["midi", 12 * 60 + 15 + rd.int(0, 60)], ["soir", 19 * 60 + 50 + rd.int(0, 70)]]);
+        const times = /** @type {["matin"|"midi"|"collation"|"soir", number][]} */ ([["matin", 7 * 60 + 50 + rd.int(0, 45)], ["midi", 12 * 60 + 15 + rd.int(0, 60)], ["soir", 19 * 60 + 50 + rd.int(0, 70)]]);
         if (rd.chance(0.4)) times.splice(2, 0, ["collation", 16 * 60 + 20 + rd.int(0, 40)]);
         for (const [slot, mn] of times) slots.push([rd.pick(MEALS[slot]), mn]);
       }

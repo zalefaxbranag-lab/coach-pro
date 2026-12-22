@@ -338,6 +338,8 @@ export function awaitingInvite(c, days) {
   if (!c || !c.invite || typeof c.invite !== "object" || isNum(c.invite.joinedAt)) return false;
   return !days || !logDays(days).some(e => hasCounted(e.day));
 }
+/** Invitation créée, mais que le coach n'a encore envoyée à personne. @param {Client|null|undefined} c @param {Record<string, Day>} [days] */
+export const inviteToSend = (c, days) => awaitingInvite(c, days) && !!c && !!c.invite && c.invite.toSend === true;
 
 /**
  * Nom de jour pour une phrase, vu depuis le jour `ref` : « aujourd'hui », « hier », « demain », « mardi »,
