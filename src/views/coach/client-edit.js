@@ -9,6 +9,7 @@ import { haptic } from "../../lib/haptics.js";
 import { cap, clean, joinFr, kg as fmtKg, num } from "../../lib/format.js";
 import { tonMot } from "../../lib/elision.js";
 import { cleanPhone, phoneOf, phoneOk, showPhone } from "../../lib/phone.js";
+import { scrollInto } from "../../lib/scroll.js";
 import { PHONE_ERROR, PhoneField } from "../shared/phone-field.js";
 import { dayName } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
@@ -189,7 +190,7 @@ export function EditSheet({ w: live, client: c0, now, waiting, onClose }) {
     if (bad) {
       haptic("warn");
       setTried(true);
-      setTimeout(() => { const e = document.querySelector(".ca-edit .error"); if (e) e.scrollIntoView({ block: "center", behavior: "smooth" }); }, 50);
+      setTimeout(() => { scrollInto(document.querySelector(".ca-edit .error"), "center"); }, 50);
       return;
     }
     if (!patch) return;

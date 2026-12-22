@@ -6873,7 +6873,15 @@ J("C49", "coach", "« Modifier la fiche » de Sophie : passer à distance dit ce
     ok(await save.isDisabled(), "« Enregistrer » est actif sans changement");
     await t.tap(/^Hybride$/, s);
     await t.see(/Choisis au moins un jour avec toi/);
-    ok(await save.isDisabled(), "un hybride sans jour s'enregistre");
+    // « Enregistrer » répond : il amène à la faute, sans rien enregistrer (jamais un bouton gris sans raison).
+    await t.tap(/^Enregistrer$/, s);
+    await t.page.waitForTimeout(900);
+    ok(await t.page.locator(".sheet[role=dialog]").count() === 1, "la feuille s'est fermée sur un hybride sans jour");
+    await t.see(/Choisis au moins un jour avec toi/);
+    const r = await seen();
+    ok(r.format === s0.format && !r.formats.length && r.last === s0.last, `un hybride sans jour s'enregistre : ${JSON.stringify(r)}`);
+    const slid = await t.page.evaluate(() => document.querySelector(".screen").scrollTop);
+    ok(slid === 0, `l'écran entier a glissé de ${slid} px`);
   });
   await t.step("« À distance » : la feuille dit ce qui change, le passé et le forfait ne bougent pas", async () => {
     const s = await t.sheetOpen(/Modifier la fiche/);

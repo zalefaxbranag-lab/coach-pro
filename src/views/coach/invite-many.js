@@ -9,6 +9,7 @@ import { store, useWorld } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
 import { clean, plural } from "../../lib/format.js";
 import { cleanPhone, phoneOk, showPhone } from "../../lib/phone.js";
+import { scrollInto } from "../../lib/scroll.js";
 import { haptic } from "../../lib/haptics.js";
 import { mots } from "../../lib/elision.js";
 import { GOALS } from "../../domain/program.js";
@@ -86,7 +87,7 @@ export function InviteMany({ base }) {
   const write = v => { setText(v); saveDraft(store.get(), LIST_KEY, v); };
   const area = () => /** @type {HTMLTextAreaElement|null} */ (box.current && box.current.querySelector("textarea"));
   /** Liste collée : ce que l'app a compris vient sous les yeux (sur téléphone, c'est sous la zone de texte). */
-  const show = () => setTimeout(() => { area()?.blur(); out.current?.scrollIntoView({ block: "start", behavior: "smooth" }); }, 60);
+  const show = () => setTimeout(() => { area()?.blur(); scrollInto(out.current, "start"); }, 60);
   const paste = async () => {
     let v = "";
     try { v = await navigator.clipboard.readText(); } catch {

@@ -67,11 +67,14 @@ img, svg { display: block; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 ::selection { background: var(--accent-soft-2); }
 .tnum, .num { font-variant-numeric: tabular-nums; }
-.sr-only { position: absolute !important; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* En haut à gauche de son parent positionné, jamais à sa place dans la page : plus bas que l'écran, il l'allongeait en silence, et le
+   navigateur pouvait alors remonter tout l'écran pour montrer un champ (clavier de l'iPhone), en laissant un vide en bas. */
+.sr-only { position: absolute !important; top: 0; left: 0; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 [hidden] { display: none !important; }
 
 /* ---------- Coquille ---------- */
-.screen { position: relative; height: 100%; width: 100%; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); color: var(--text); container: screen / inline-size; isolation: isolate; }
+/* `clip` : rien, ni un champ qui prend le focus, ni `scrollIntoView`, ne peut faire défiler l'écran lui-même (`hidden` : iOS avant 16). */
+.screen { position: relative; height: 100%; width: 100%; display: flex; flex-direction: column; overflow: hidden; overflow: clip; background: var(--bg); color: var(--text); container: screen / inline-size; isolation: isolate; }
 .shell { flex: 1 1 auto; min-height: 0; display: flex; }
 .shell-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; min-height: 0; position: relative; }
 .scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; scroll-padding-top: calc(var(--top-h) + 12px); }

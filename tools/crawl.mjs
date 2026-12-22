@@ -99,6 +99,8 @@ async function audit(page) {
     const se = document.scrollingElement;
     if (se && se.scrollWidth > vw + 1) out.overflow.push(`la page dépasse l'écran : ${se.scrollWidth}px pour ${vw}px`);
     const root = document.querySelector("#app") || document.body;
+    // Une zone qui coupe ce qui dépasse, décalée toute seule : l'écran remonte et laisse un vide en bas (clavier, focus).
+    for (const el of [se, ...root.querySelectorAll("*")]) if (el && (el.scrollTop > 1 || el.scrollLeft > 1) && (el === se || getComputedStyle(el).overflowY === "hidden")) out.overflow.push(`${el === se ? "la page" : desc(el)} a glissé de ${Math.round(el.scrollTop || el.scrollLeft)} px`);
     for (const el of root.querySelectorAll("*")) {
       if (!vis(el)) continue;
       const b = el.getBoundingClientRect();
