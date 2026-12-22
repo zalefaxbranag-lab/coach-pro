@@ -300,7 +300,7 @@ test("règles pour Julie : le seuil baissé dit qu'il vaut pour la suite et que 
   const one = store.get();
   await s.tap(less);
   assert.equal(E.rulesOf(store.get(), "julie").painThreshold, 2);
-  assert.match(String(store.get().messages.slice(-1)[0].text), /à 2\/10 \(avant : 4\/10\)/);
+  assert.match(String(store.get().messages.slice(-1)[0].text), /à partir de 2\/10 \(avant : 4\/10\)/);
   assert.equal(store.get().messages.length, one.messages.length, "deux touches, un mot");
   const undo = s.v.nodes(n => n.type === "button" && n.text.trim() === "Annuler");
   await s.v.act(() => undo[undo.length - 1].props.onClick({}));

@@ -49,7 +49,7 @@ test("baissé pour une élève qui ne partage pas sa forme : rien de ce qu'elle 
   assert.deepEqual(plan(n, NOW), plan(w, NOW), "sa séance du jour reste la même");
   assert.equal(plan(n, NOW).mode, "normale");
   assert.deepEqual([said(n).kind, said(n).from, said(n).text], ["evenement", "app",
-    "Léa a réglé ton seuil de douleur à 2/10 (avant : 4/10). À partir de maintenant, une douleur de 2/10 ou plus lui est transmise, même sans partage de ta forme, et ta séance s'adapte. Rien ne change pour ce que tu as déjà noté."]);
+    "Léa a changé un réglage : dès maintenant, une douleur à partir de 2/10 (avant : 4/10) lui est transmise, même sans partage de ta forme, et ta séance s'adapte. Rien ne change pour ce que tu as déjà noté."]);
   assert.equal(n.messages.length, w.messages.length + 1);
   // Le lendemain, une semaine et trois semaines après, un bilan, une journée de l'app plus loin : toujours rien.
   for (const d of [TUE, "2026-12-28", "2027-01-11"]) { const s = E.syncWorld(n, T(d, 9)); assert.deepEqual([read(s), cards(s, T(d, 9), "julie")], [[], []], d); }
@@ -93,7 +93,7 @@ test("le seuil général : aucune ancienne gêne ne ressort chez personne, chaqu
     assert.deepEqual(read(n, c.id), read(w, c.id), c.id);
     assert.equal(moved, c.id !== "emilie", c.id);
     assert.equal(thread(n, c.id).length - thread(w, c.id).length, moved && !out ? 1 : 0, c.id);
-    if (moved && !out) assert.match(String(said(n, c.id).text), /^Léa a réglé ton seuil de douleur à 2\/10 \(avant : 4\/10\)\./);
+    if (moved && !out) assert.match(String(said(n, c.id).text), /^Léa a changé un réglage : dès maintenant, une douleur à partir de 2\/10 \(avant : 4\/10\) lui est transmise/);
     if (!out) assert.deepEqual(plan(n, NOW, c.id), plan(w, NOW, c.id), c.id);
   }
   assert.match(String(said(n, "chloe").text), /, même sans partage de ta forme,/);
@@ -101,7 +101,7 @@ test("le seuil général : aucune ancienne gêne ne ressort chez personne, chaqu
   // Le coach relève ensuite le seuil d'Émilie au sien : elle seule le lit.
   const back = E.updateClient(n, { clientId: "emilie", patch: { rules: null } }, T(MON, 11));
   assert.equal(back.messages.length, n.messages.length + 1);
-  assert.match(String(said(back, "emilie").text), /à 2\/10 \(avant : 5\/10\)/);
+  assert.match(String(said(back, "emilie").text), /à partir de 2\/10 \(avant : 5\/10\)/);
 });
 
 test("relevé : ce qui a été transmis reste (carte, dossier, durée), et la séance du jour garde sa protection", () => {
@@ -112,7 +112,7 @@ test("relevé : ce qui a été transmis reste (carte, dossier, durée), et la s�
   assert.deepEqual(cards(n, NOW, "julie").map(c => (/, (au[^,]*seuil[^)]*\))\./.exec(c.why) || [])[1]), ["au seuil d'alors (4/10)", "au-dessus du seuil d'alors (4/10)"]);
   assert.deepEqual(plan(n, NOW), plan(w, NOW));
   assert.deepEqual([plan(n, NOW).mode, plan(n, NOW).firm], ["prudente", true]);
-  assert.match(String(said(n).text), /à 6\/10 \(avant : 4\/10\)\..* et ta séance s'adapte\. Une douleur plus légère t'inquiète \? Écris à Léa\. Rien ne change/);
+  assert.match(String(said(n).text), /à partir de 6\/10 \(avant : 4\/10\) lui est transmise.* et ta séance s'adapte\. Une douleur plus légère t'inquiète \? Écris à Léa\. Rien ne change/);
   // La règle écrite avec l'échange dit le seuil qui l'a décidé, pas celui d'aujourd'hui.
   const run = E.startSession(n, { clientId: "julie" }, at), rules = run.decisions.filter(d => d.clientId === "julie" && !w.decisions.includes(d) && /^exercice_/.test(d.kind)).map(d => String(d.rule));
   assert.ok(rules.length > 0 && rules.every(r => /^Douleur au-dessus du seuil d'alors \(4\/10\)/.test(r)), rules.join(" | "));
@@ -145,7 +145,7 @@ test("réglé en plusieurs touches : un seul mot, du premier au dernier ; revenu
   const w = knee(5);
   const three = own(w, 3, NOW), two = own(three, 2, NOW + 2000);
   assert.equal(two.messages.length, w.messages.length + 1);
-  assert.match(String(said(two).text), /à 2\/10 \(avant : 4\/10\)/);
+  assert.match(String(said(two).text), /à partir de 2\/10 \(avant : 4\/10\)/);
   const back = own(own(two, 3, NOW + 4000), 4, NOW + 6000);
   assert.deepEqual(back.messages, w.messages);
   assert.equal(bare(back), bare(w), "au détail près");
@@ -154,8 +154,8 @@ test("réglé en plusieurs touches : un seul mot, du premier au dernier ; revenu
   const mid = E.reportPain(three, { clientId: "julie", zone: "mollet", score: 3 }, NOW + 60000), end = own(mid, 6, NOW + 120000);
   assert.deepEqual(E.painListOf(E.daysOf(end, "julie")[MON].readiness).map(p => [p.zone, p.seuil]), [["genou", 4], ["mollet", 3]]);
   assert.deepEqual(read(end), [`${MON} genou 5`, `${MON} mollet 3`]);
-  assert.deepEqual(thread(end).slice(-3).map(m => String(m.text).slice(0, 34)), ["Léa a réglé ton seuil de douleur à", "Douleur au mollet (3/10) signalée.", "Léa a réglé ton seuil de douleur à"].map(t => t.slice(0, 34)));
-  assert.match(String(said(end).text), /à 6\/10 \(avant : 3\/10\)/);
+  assert.deepEqual(thread(end).slice(-3).map(m => String(m.text).slice(0, 34)), ["Léa a changé un réglage : dès maintenant", "Douleur au mollet (3/10) signalée.", "Léa a changé un réglage : dès maintenant"].map(t => t.slice(0, 34)));
+  assert.match(String(said(end).text), /à partir de 6\/10 \(avant : 3\/10\)/);
   // Une heure après : un autre mot. Un réglage sans rapport : aucun, et le mot d'avant ne bouge pas.
   assert.equal(E.updateClient(two, { clientId: "julie", patch: { rules: { autoProgression: false } } }, NOW + 60000).messages, two.messages);
   assert.equal(own(three, 2, NOW + 61 * 60000).messages.length, w.messages.length + 2);
@@ -188,7 +188,7 @@ test("suivi terminé, invitation pas ouverte, app sur un autre téléphone, sans
   assert.equal(own(sent, 2, at, "zoe").messages.length, sent.messages.length, "pas encore là : elle lira le seuil du jour en arrivant");
   const far = { ...sent, clients: sent.clients.map(c => (c.id === "zoe" ? { ...c, invite: { .../** @type {any} */ (c.invite), joinedAt: T(MON, 8, 10), away: true } } : c)) }, told = own(/** @type {any} */ (far), 2, at, "zoe");
   assert.equal(E.studentAway(far, C(/** @type {any} */ (far), "zoe")), true);
-  assert.match(String(said(told, "zoe").text), / : à partir de maintenant, ta séance s'adapte dès cette note\./);
+  assert.match(String(said(told, "zoe").text), / : dès maintenant, ta séance s'adapte à partir d'une douleur de 2\/10 \(avant : 4\/10\)\./);
   assert.doesNotMatch(String(said(told, "zoe").text), /transmis|Écris à/);
   const solo = own(/** @type {any} */ ({ ...W, coach: null }), 2, at);
   assert.deepEqual([solo.messages, E.rulesOf(solo, "julie").painThreshold], [W.messages, 2]);
@@ -270,11 +270,12 @@ test("chaque douleur garde le seuil qu'elle connaissait, quelle que soit la suit
 
 test("les mots : vrais quand l'app de l'élève est sur un autre téléphone, sans prénom de coach, sans rien promettre de trop", () => {
   const far = thresholdText("Léa", 4, 2, { shared: true, away: true });
-  assert.equal(far, "Léa a réglé ton seuil de douleur à 2/10 (avant : 4/10) : à partir de maintenant, ta séance s'adapte dès cette note. Rien ne change pour ce que tu as déjà noté.");
+  assert.equal(far, "Léa a changé un réglage : dès maintenant, ta séance s'adapte à partir d'une douleur de 2/10 (avant : 4/10). Rien ne change pour ce que tu as déjà noté.");
   assert.doesNotMatch(far, /transmis/);
   assert.doesNotMatch(thresholdText("Léa", 4, 6, { shared: true, away: false }), /plus légère/, "forme partagée : le coach lit toujours tout");
   assert.match(thresholdText("Ton coach", 4, 6, { shared: false, away: false }), /Écris à ton coach\. /);
+  for (const shared of [true, false]) for (const away of [true, false]) for (const next of [2, 6]) assert.doesNotMatch(thresholdText("Léa", 4, next, { shared, away }), /seuil/, "pas un mot que l'élève ne lit nulle part ailleurs");
   assert.equal(E.setCoachRules({ ...W, coach: null }, { rules: { painThreshold: 2 } }, NOW).messages, W.messages, "sans coach, aucun mot");
   const w = { ...knee(2), coach: { .../** @type {any} */ (W.coach), firstName: "" } };
-  assert.match(String(said(own(/** @type {any} */ (w), 2, NOW)).text), /^Ton coach a réglé ton seuil/);
+  assert.match(String(said(own(/** @type {any} */ (w), 2, NOW)).text), /^Ton coach a changé un réglage : dès maintenant, une douleur/);
 });

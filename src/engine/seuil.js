@@ -47,15 +47,15 @@ export function keepLimits(days, was, next) {
 }
 
 /**
- * Ce que l'élève lit dans le fil. `shared` : sa forme du jour est partagée ; `away` : son app est sur un autre téléphone, rien n'en part
- * (reach.js), le mot ne promet donc rien. Seuil relevé et forme gardée pour soi : une douleur plus légère n'arrive plus chez le coach,
- * il invite à l'écrire.
+ * Ce que l'élève lit dans le fil, avec les mots de « Ce que Léa voit » (jamais « seuil »). `shared` : sa forme du jour est partagée ;
+ * `away` : son app est sur un autre téléphone, rien n'en part (reach.js), le mot ne promet donc rien. Réglage relevé et forme gardée
+ * pour soi : une douleur plus légère n'arrive plus chez le coach, il invite à l'écrire.
  * @param {string} coach @param {number} was @param {number} next @param {{ shared:boolean, away:boolean }} o
  */
 export function thresholdText(coach, was, next, { shared, away }) {
-  const head = `${coach} a réglé ton seuil de douleur à ${next}/10 (avant : ${was}/10)`, past = "Rien ne change pour ce que tu as déjà noté.";
-  if (away) return `${head} : à partir de maintenant, ta séance s'adapte dès cette note. ${past}`;
-  return `${head}. À partir de maintenant, une douleur de ${next}/10 ou plus lui est transmise${shared ? "" : ", même sans partage de ta forme,"} et ta séance s'adapte.${
+  const head = `${coach} a changé un réglage : dès maintenant,`, past = "Rien ne change pour ce que tu as déjà noté.";
+  if (away) return `${head} ta séance s'adapte à partir d'une douleur de ${next}/10 (avant : ${was}/10). ${past}`;
+  return `${head} une douleur à partir de ${next}/10 (avant : ${was}/10) lui est transmise${shared ? "" : ", même sans partage de ta forme,"} et ta séance s'adapte.${
     !shared && next > was ? ` Une douleur plus légère t'inquiète ? Écris à ${coach === "Ton coach" ? "ton coach" : coach}.` : ""} ${past}`;
 }
 
