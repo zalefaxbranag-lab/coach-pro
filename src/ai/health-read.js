@@ -41,7 +41,9 @@ const spelled = n => n.replace(/\bg(?= (?:pas |plus |tres |trop |super |encore |
 /** Peur de se faire mal, de mal faire, de se blesser : une crainte, pas une douleur (retirée avant de chercher une gêne). */
 const Q_FEAR_HARM = /\b(?:peur|crainte|angoisse|stresse?) (?:de |d'|d )?(?:ne pas |pas )?(?:me |te |se |m'|t'|s'|m |t |s )?(?:faire (?:du )?mal|mal faire|avoir mal|blesser|bless\w*|faire une erreur)\b|\b(?:veux|voudrais|veut) pas (?:me |m'|m |te |t'|t )?(?:faire (?:du )?mal|blesser)\b/g;
 /** « du mal à suivre » (difficulté), « pas mal », « mal dormi », « mal à l'aise », « j'ai craqué (sur une pizza) », « mes douleurs ont disparu » : pas une douleur. */
-const Q_NOT_PAIN = /\b(?:du mal a|fait mal (?:de (?!partout|derriere|tous|chaque)|d'|au (?:portefeuille|porte-?monnaie|budget|moral|compte)|a l'(?:ego|orgueil|ame))|(?:pleine?s?|bondee?s?|bourree?s?) a craquer|bless\w* (?:dans )?(?:(?:mon|a l'|l') ?)?(?:ego|orgueil|amour[- ]propre)|pas mal|mal dans (?:ma|sa) peau|mal dans mes baskets|sen(?:s|tais) (?:\w+ )?mal dans (?:ma tete|ma vie|mon corps)|mal faire|mal fait|mal dormi|mal compris|mal explique|mal au coeur|mal a l'? ?aise|je craque|(?:j'?ai|on a) (?:(?:un peu|trop|encore|carrement|tout|beaucoup) )*craque(?! (?:de|du|au|mon|le|la)\b)|(?:douleurs?|genes?|courbatures?) (?:\w+ ){0,2}(?:s'?est|se sont|a|ont|est|sont) (?:\w+ )?(?:evanoui\w*|disparu\w*|parties?|passees?|envolees?))\b/g;
+const Q_NOT_PAIN = /\b(?:ca (?:me |m')?gene(?:rait)? (?:\w+ ){0,3}(?=d'etre\b|de (?:parler|dire|demander|montrer|venir|manger|me (?:changer|montrer|deshabiller)|le dire|lui|vous|te|poser)\b)|(?:suis|etais|serais|me sens) (?:\w+ )?gene (?=de |d'|devant |avec (?:les|des|elle|lui)\b)|du mal a|fait mal (?:de (?!partout|derriere|tous|chaque)|d'|au (?:portefeuille|porte-?monnaie|budget|moral|compte)|a l'(?:ego|orgueil|ame))|(?:pleine?s?|bondee?s?|bourree?s?) a craquer|bless\w* (?:dans )?(?:(?:mon|a l'|l') ?)?(?:ego|orgueil|amour[- ]propre)|pas mal|mal dans (?:ma|sa) peau|mal dans mes baskets|sen(?:s|tais) (?:\w+ )?mal dans (?:ma tete|ma vie|mon corps)|mal faire|mal fait|mal dormi|mal compris|mal explique|mal au coeur|mal a l'? ?aise|je craque|(?:j'?ai|on a) (?:(?:un peu|trop|encore|carrement|tout|beaucoup) )*craque(?! (?:de|du|au|mon|le|la)\b)|(?:douleurs?|genes?|courbatures?) (?:\w+ ){0,2}(?:s'?est|se sont|a|ont|est|sont) (?:\w+ )?(?:evanoui\w*|disparu\w*|parties?|passees?|envolees?))\b/g;
+/** « Je suis gênée à l'épaule », « gêné par mon genou » : le corps. « Gênée par mon ventre », « à l'idée de… » : la pudeur. */
+const Q_HINDERED = /\bgenee?s? (?:un peu |encore |toujours )?(?:(?:au|aux|a la|a mon|a ma|a mes|dans (?:le|la|les|mon|ma|mes)|sur (?:le|la|mon|ma)) |a l'(?!idee)|par (?:le |la |les |l'|mon |ma |mes |une? )?(?:vieux |vieille )?(?:genoux?|dos|epaules?|chevilles?|poignets?|coudes?|hanches?|nuque|cou|pieds?|mollets?|tendons?)\b)/;
 /** Autres gênes, sans signe d'alerte : ça saigne, ça enfle, un gros bleu. */
 const Q_GENE_MORE = /\b(?:saign\w*|enfl\w*|bleu enorme|hematome|craquements?)\b/;
 /** « Ça craque », « ça bloque », « ça m'a coincé » : le corps, pas l'appli, le planning, un créneau ni les bouchons. */
@@ -103,8 +105,10 @@ export function painIn(n) {
   const named = NAMED_PAIN.find(([, re]) => { const m = re.exec(np); return !!m && !negated(np, m.index); });
   if (named) return { zone: named[0] };
   const zoneHit = ZONE_WORDS.find(([, re]) => new RegExp(`\\b(?:${re})\\b`).test(np));
-  const painHit = np.match(Q_PAIN);
-  if ((painHit && !negated(np, painHit.index || 0)) || (zoneHit && /\b(?:mal|tire|tiraille|craque|coince|bloquee?|lance)\b/.test(np))) {
+  // « J'étends le linge pendant la pause, ça gêne ? » : une permission, tant qu'aucune zone n'est dite.
+  if (!zoneHit) np = np.replace(/\bca (?:ne )?gene(?: pas)?(?= ?\?)/g, " ");
+  const painHit = np.match(Q_PAIN), hindered = np.match(Q_HINDERED);
+  if ((painHit && !negated(np, painHit.index || 0)) || (zoneHit && (/\b(?:mal|tire|tiraille|craque|coince|bloquee?|lance)\b/.test(np) || (hindered && !negated(np, hindered.index || 0))))) {
     return { zone: zoneHit ? zoneHit[0] : null };
   }
   return null;

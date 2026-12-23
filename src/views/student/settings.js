@@ -29,6 +29,7 @@ import { useShowPart } from "./show-part.js";
 import { WordsSheet } from "./session-sheets.js";
 import { SoloProfileSheet, profileSummary } from "./solo-profile.js";
 import { MyHabits, canPickHabits, habitsSummary } from "./my-habits.js";
+import { HideWeightRow } from "./weight-hide.js";
 import { beforeSub, beforeText, LEVEL_NAME, LEVEL_TEXT, monthText, NB, textSizeNote, wipeNothingElsewhere } from "./settings-words.js";
 
 /** Un essai né de la démo laisse la place : il n'y a rien de vrai à y perdre, et on le dit quand même. */
@@ -327,6 +328,7 @@ export function StudentSettings({ base, mode }) {
           </div>
           ${textNote && html`<p class="sc-hint sc-textsize-hint">${textNote}</p>`}
         </div>`}
+        <${HideWeightRow} me=${me} w=${w} today=${today} />
         ${solo && html`<div class="sc-set">
           <span class="sc-set-l">Couleur</span>
           <div class="sc-swatches compact" role="radiogroup" aria-label="Couleur de l'app">

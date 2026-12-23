@@ -171,7 +171,7 @@ test("VE-10 couper le partage : la proposition qui cite le poids tombe, le bilan
   const receipts = E.receiptsFor(later, "nadia", T(DUE, 13), { by: "coach" }).map(r => r.text).join(" ");
   assert.doesNotMatch(receipts, /\d kg/);
   assert.match(sp(receipts), /La raison reposait sur des données que Nadia ne partage plus\./);
-  assert.match(E.receiptsFor(later, "nadia", T(DUE, 13)).map(r => r.text).join(" "), /kg/, "l'élève garde sa raison entière");
+  assert.match(E.receiptsFor(later, "nadia", T(DUE, 13)).map(r => r.text).join(" "), /Ton poids ne bouge plus depuis deux semaines/, "l'élève garde sa raison, dite avec ses mots");
   assert.match(later.decisions.find(d => d.id === cal.id)?.why || "", /kg/, "rien n'est réécrit : repartagé, tout revient");
 });
 

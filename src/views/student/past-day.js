@@ -30,6 +30,7 @@ import { awareLine, coachUnreached, painDayText } from "./coach-reach.js";
 import { ReachButtons } from "./reach-sheet.js";
 import { SevereAdvice, painsToTell, strongOf } from "./severe-steps.js";
 import { useKeepSaid } from "./keep-said.js";
+import { MealAgain } from "./meal-again.js";
 import { useFieldSaid } from "./health-said.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -125,7 +126,7 @@ function DaySheet({ me, w, now, base, mode, days, date, topic, onDate, onLate, o
         ${mode === "demo" && w.coach && coachUnreached(w) && html`<${ReachButtons} coach=${w.coach.firstName} text=${painDayText(w.coach.firstName, me.firstName, { pains: painsToTell(strong), when: pastWord(date, today) })} />`}<//>`}
       <div class="list sh-topics">
         <${SessionLine} ...${p} base=${base} onLate=${onLate} onLog=${onLog} onClose=${onClose} />
-        ${(weighShown(me, all, today, mode === "solo") || (day && day.weight)) && html`<${Topic} icon="scale" title="Pesée" sub=${day && day.weight ? `${fmtKg(day.weight.kg)}${day.weight.by === "coach" && w.coach ? `, notée par ${w.coach.firstName}` : ""}` : "Rien de noté"}
+        ${(weighShown(me, all, today, mode === "solo") || (day && day.weight)) && html`<${Topic} icon="scale" title="Pesée" sub=${day && day.weight ? `${E.hidesWeight(me) ? "Notée, ton poids est caché" : fmtKg(day.weight.kg)}${day.weight.by === "coach" && w.coach ? `, notée par ${w.coach.firstName}` : ""}` : "Rien de noté"}
           act=${day && day.weight ? "Corriger" : "Ajouter"} open=${open === "poids"} onOpen=${() => toggle("poids")}><${WeighEdit} key=${`w:${date}`} ...${p} onDone=${done} /><//>`}
         ${(E.nutritionModeOf(me) !== "aucune" || meals.length > 0) && html`<${Topic} icon="utensils" title="Repas" sub=${meals.length ? plural(meals.length, "repas noté", "repas notés") : "Rien de noté"}
           act=${meals.length ? "Corriger" : "Ajouter"} open=${open === "repas"} onOpen=${() => toggle("repas")}><${MealsEdit} key=${`m:${date}`} ...${p} meals=${meals} /><//>`}
@@ -214,8 +215,8 @@ function SessionLine({ me, w, now, date, today, base, onLate, onLog, onClose }) 
 function WeighEdit({ me, w, date, today, day, onDone }) {
   const toast = useToast();
   const cur = day && day.weight ? day.weight.kg : null;
-  const near = weighNear(E.daysOf(w, me.id), date);
-  const [val, setVal] = useState(/** @type {number|null} */ (cur !== null ? cur : near));
+  const near = weighNear(E.daysOf(w, me.id), date), hidden = E.hidesWeight(me);
+  const [val, setVal] = useState(/** @type {number|null} */ (hidden ? null : cur !== null ? cur : near));
   const [check, setCheck] = useState(/** @type {{ v: number, msg: string, fix: number|null, keep: boolean }|null} */ (null));
   const ask = useReveal(!!check);
   /** @param {number|null} v */
@@ -226,17 +227,17 @@ function WeighEdit({ me, w, date, today, day, onDone }) {
     if (!token) { toast("Pesée non enregistrée.", { tone: "danger" }); return; }
     haptic("ok");
     onDone();
-    toast(v === null ? `Pesée ${ofPast(date, today)} retirée.` : `Pesée ${ofPast(date, today)} ${cur === null ? "notée" : "corrigée"} : ${fmtKg(v)}.`, { icon: "scale", undo: () => store.revert(token) });
+    toast(v === null ? `Pesée ${ofPast(date, today)} retirée.` : `Pesée ${ofPast(date, today)} ${cur === null ? "notée" : "corrigée"}${hidden ? "" : ` : ${fmtKg(v)}`}.`, { icon: "scale", undo: () => store.revert(token) });
   };
   const save = () => {
     if (typeof val !== "number" || !Number.isFinite(val)) { toast("Indique ton poids en kg, par exemple 64,5.", { tone: "danger" }); return; }
-    const q = weighCheck(val, near);
+    const q = weighCheck(val, near, hidden);
     if (q) { haptic("warn"); setCheck({ v: val, ...q }); return; }
     write(val);
   };
   return html`<div class="stack" style="--gap:10px">
     <div class="sa-weigh">
-      <${NumField} value=${val} onChange=${(/** @type {number} */ v) => { setVal(v); setCheck(null); }} step=${0.1} min=${0} max=${9999} unit="kg" label=${`Poids ${ofPast(date, today)}`} decimals=${1} placeholder="—" from=${near ?? 70}
+      <${NumField} value=${val} onChange=${(/** @type {number} */ v) => { setVal(v); setCheck(null); }} step=${0.1} min=${0} max=${9999} unit="kg" label=${`Poids ${ofPast(date, today)}`} decimals=${1} placeholder="—" from=${hidden ? 70 : near ?? 70}
         onBad=${() => { setVal(null); setCheck(null); }} />
       <${Button} icon="check" onClick=${save}>Noter<//>
     </div>
@@ -256,13 +257,25 @@ function MealsEdit({ me, date, today, meals }) {
   const toast = useToast();
   const [text, setText] = useState("");
   const [moment, setMoment] = useState(/** @type {string|null} */ (null));
+  const [asked, setAsked] = useState("");
   const [check, setCheck] = useState(/** @type {import("./today-parts.js").MealDoubt|null} */ (null));
   const said = useFieldSaid(me); // comme aujourd'hui (ELV-02)
   const per = E.nutritionModeOf(me) === "macros" ? "macros" : E.nutritionModeOf(me) === "calories" ? "kcal" : "rien";
+  const redo = E.mealsAgain(store.get(), me.id, Date.now(), { text, date, moment, typing: true });
+  /** Le même repas, d'un toucher, au moment choisi. @param {import("../../lib/types.js").Meal} m */
+  const redoMeal = m => {
+    const at = Date.now();
+    const token = store.update("Repas noté", x => E.logPastMeal(x, { clientId: me.id, date, ...E.mealCopy(m, moment || redo.to || redo.moment) }, at));
+    if (!token) { toast("Repas impossible à noter. Écris-le avec tes mots.", { tone: "danger" }); return; }
+    haptic("ok");
+    setText(""); setMoment(null); setCheck(null);
+    toast(`Repas ${ofPast(date, today)} noté.`, { icon: "utensils", undo: () => store.revert(token) });
+  };
   /** @param {boolean} [anyway] */
   const add = (anyway = false) => {
     const t = text.trim();
     if (!t) return;
+    if (redo.kind === "comme") { if (redo.sure) redoMeal(redo.list[0].meal); else { haptic("warn"); setAsked(t); } return; }
     if (!anyway) said.check(t);
     const q = mealQuestion(t, per !== "rien", anyway); // les mêmes questions qu'aujourd'hui (EQ-24, VE-11)
     if (q) { haptic("warn"); setCheck(q); return; }
@@ -280,6 +293,7 @@ function MealsEdit({ me, date, today, meals }) {
     if (token) toast(`Repas retiré : ${label}.`, { icon: "trash-2", undo: () => store.revert(token) });
   };
   const pending = check && check.text === text.trim() ? check : null, ask = useReveal(!!pending);
+  const same = useReveal(!text.trim() && redo.list.length > 0); // petit iPhone : « Midi » touché, les repas à refaire s'ouvrent sous le bouton du bas
   return html`<div class="stack" style="--gap:12px">
     ${meals.length > 0 && html`<div class="list plain sa-meals">
       ${meals.map(m => html`<div class="row" key=${m.id}>
@@ -293,6 +307,7 @@ function MealsEdit({ me, date, today, meals }) {
     </div>
     ${pending && html`<div ref=${ask}><${MealAsk} q=${pending} onYes=${() => add(true)} /></div>`}
     ${said.card}
+    <div class="sa-same" ref=${same}>${!pending && html`<${MealAgain} again=${redo} per=${per} today=${today} tz=${E.tzOf(me)} asked=${!!asked && asked === text.trim()} onPick=${redoMeal} />`}</div>
     <div><${Button} size="s" icon="plus" onClick=${() => add(false)} disabled=${!text.trim()}>Noter ce repas<//></div>
   </div>`;
 }

@@ -117,6 +117,17 @@ export function careOf(client, days, today, o = {}) {
   return null;
 }
 
+/** Pour ces raisons-là, l'app ne propose ni de se peser ni de se mesurer. */
+const NO_SCALE = ["grossesse", "alimentaire", "mineur", "imc"];
+/**
+ * Pourquoi ne pas mettre la balance ni le mètre sous ses yeux d'office, ou "". Ce qui est déjà noté reste à sa place, et se peser reste
+ * possible : c'est l'app qui ne le propose plus. @param {Client|null|undefined} client @param {Record<string, Day>} days @param {string} today @returns {CareKind|""}
+ */
+export function scaleAside(client, days, today) {
+  const care = careOf(client, days, today);
+  return care && NO_SCALE.includes(care.kind) ? care.kind : "";
+}
+
 /* ================= Phrases ================= */
 
 /** « 1 650 kcal par jour », « 1 650 kcal et 100 g de protéines par jour » @param {number} kcal @param {number|null|undefined} protein */

@@ -24,6 +24,7 @@ import { coachUnreached } from "./coach-reach.js";
 import { didIt, pastWord } from "./past-words.js";
 import { useFieldSaid } from "./health-said.js";
 import { MyHabits, canPickHabits } from "./my-habits.js";
+import { MealAgain } from "./meal-again.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
@@ -335,16 +336,18 @@ export function lastWeigh(days, today) {
 /**
  * La carte Pesée s'affiche-t-elle (ED-04) ? En solo : selon le niveau ou l'objectif de poids. Avec un coach : seulement
  * si l'élève partage son poids, ou s'il se pèse déjà de lui-même (dernière pesée de moins de 60 jours) ; jamais
- * d'office le premier jour.
+ * d'office le premier jour. Grossesse, moins de 18 ans, poids déjà bas (`E.scaleAside`) : seulement si l'élève se pèse déjà de lui-même ;
+ * après une alerte sur son alimentation, plus du tout : ce qui est noté reste dans Progrès.
  * @param {Client} me @param {Record<string, Day>} days @param {string} today @param {boolean} solo
  */
 export function weighShown(me, days, today, solo) {
   const level = me.level || "essentiel";
   const wanted = level !== "essentiel" || !!(me.goal && me.goal.targetKg);
+  const recent = lastWeigh(days, today), own = !!recent && diffDays(recent.date, today) <= 60, aside = E.scaleAside(me, days, today);
+  if (aside) return aside !== "alimentaire" && own;
   if (solo) return wanted;
   const shared = !!(me.consent && me.consent.corps === true);
-  const recent = lastWeigh(days, today);
-  return (shared && wanted) || (!!recent && diffDays(recent.date, today) <= 60);
+  return (shared && wanted) || own;
 }
 
 /**
@@ -354,8 +357,8 @@ export function weighShown(me, days, today, solo) {
  */
 export function weighPlace(me, days, today, solo) {
   if (weighShown(me, days, today, solo)) return "today";
-  const last = lastWeigh(days, today);
-  return (me.level || "essentiel") !== "essentiel" || (me.goal && me.goal.targetKg) || (last && diffDays(last.date, today) < 90) ? "progres" : "lien";
+  const last = lastWeigh(days, today), kept = !!last && diffDays(last.date, today) < 90;
+  return kept || (!E.scaleAside(me, days, today) && ((me.level || "essentiel") !== "essentiel" || (me.goal && me.goal.targetKg))) ? "progres" : "lien";
 }
 
 /**
@@ -368,8 +371,10 @@ export function WeighCard({ me, w, today, coach = null, back = [], onDay }) {
   const days = E.daysOf(w, me.id);
   const cur = days[today] && days[today].weight ? days[today].weight : null;
   const last = lastWeigh(days, today);
+  // « Cacher mon poids » : ni la dernière pesée, ni celle du jour ; le champ s'ouvre d'un geste, vide.
+  const hidden = E.hidesWeight(me);
   const [edit, setEdit] = useState(false);
-  const [val, setVal] = useState(/** @type {number|null} */ (cur ? cur.kg : last ? last.kg : null));
+  const [val, setVal] = useState(/** @type {number|null} */ (hidden ? null : cur ? cur.kg : last ? last.kg : null));
   // Saisie à confirmer (P1-2) : « 698 kg, vraiment ? Tu voulais sans doute dire 69,8 kg. »
   const [check, setCheck] = useState(/** @type {{ v: number, msg: string, fix: number|null, keep: boolean }|null} */ (null));
   /** @param {number} v */
@@ -379,20 +384,31 @@ export function WeighCard({ me, w, today, coach = null, back = [], onDay }) {
     if (!token) { toast("Pesée non enregistrée.", { tone: "danger" }); return; }
     haptic("ok");
     setCheck(null);
-    setVal(v);
+    setVal(hidden ? null : v);
     setEdit(false);
-    toast(`Pesée notée : ${fmtKg(v)}.`, { icon: "scale", undo: () => store.revert(token) });
+    toast(hidden ? "Pesée notée. Ton poids reste caché." : `Pesée notée : ${fmtKg(v)}.`, { icon: "scale", undo: () => store.revert(token) });
   };
   const save = () => {
     if (typeof val !== "number" || !Number.isFinite(val)) { toast("Indique ton poids en kg, par exemple 64,5.", { tone: "danger" }); return; }
     // La pesée d'avant celle d'aujourd'hui (on la corrige peut-être) : c'est elle qui sert de repère.
     const prev = cur && last && last.date === today ? lastWeigh(days, addDays(today, -1)) : last;
-    const q = weighCheck(val, prev ? prev.kg : null);
+    const q = weighCheck(val, prev ? prev.kg : null, hidden);
     if (q) { haptic("warn"); setCheck({ v: val, ...q }); return; }
     write(val);
   };
   // Qui voit le poids : dit sur la carte, selon le partage choisi par l'élève (ED-04).
   const seen = coach ? (me.consent && me.consent.corps === true ? (coachUnreached(store.get()) ? "Reste sur ce téléphone (démo)." : `Visible par ${coach}.`) : `Rien que pour toi : ${coach} ne voit pas ton poids.`) : "";
+  if (hidden && !edit) {
+    return html`<${Card}>
+      <div class="hstack">
+        <span class="tile" aria-hidden="true"><${Icon} name="scale" /></span>
+        <div class="grow stack" style="--gap:2px"><div class="strong">${cur ? "Pesée du jour" : "Pesée"}</div>
+          <div class="xs muted">${cur ? `Notée à ${fmtTime(cur.at, E.tzOf(me))}. Ton poids est caché.` : "Facultatif. Ton poids est caché."}</div>
+          ${seen && html`<div class="xs muted">${seen}</div>`}</div>
+        <${Button} kind=${cur ? "ghost" : "secondary"} size="s" label=${cur ? "Modifier ma pesée du jour" : "Noter une pesée"} onClick=${() => { setVal(null); setEdit(true); }}>${cur ? "Modifier" : "Noter"}<//>
+      </div>
+    <//>`;
+  }
   if (cur && !edit) {
     return html`<${Card}>
       <div class="hstack">
@@ -406,12 +422,12 @@ export function WeighCard({ me, w, today, coach = null, back = [], onDay }) {
   return html`<${Card}>
     <div class="stack" style="--gap:10px">
       <div class="hstack"><span class="tile" aria-hidden="true"><${Icon} name="scale" /></span>
-        <div class="grow"><div class="strong">Pesée</div><div class="xs muted">${last ? `Dernière : ${fmtKg(last.kg)}${last.date < today && diffDays(last.date, today) <= 7 ? `, ${pastWord(last.date, today)}` : ""}` : "Facultatif, quand tu veux."}</div>
+        <div class="grow"><div class="strong">Pesée</div><div class="xs muted">${hidden ? "Une fois notée, elle ne s'affiche plus." : last ? `Dernière : ${fmtKg(last.kg)}${last.date < today && diffDays(last.date, today) <= 7 ? `, ${pastWord(last.date, today)}` : ""}` : "Facultatif, quand tu veux."}</div>
           ${seen && html`<div class="xs muted">${seen}</div>`}</div>
-        ${last && onDay && back.includes(last.date) && html`<${Button} kind="ghost" size="s" label=${`Corriger la pesée ${pastWord(last.date, today) === "hier" ? "d'hier" : `de ${pastWord(last.date, today)}`}`} onClick=${() => onDay(last.date, "poids")}>Corriger<//>`}</div>
+        ${hidden ? html`<${Button} kind="ghost" size="s" onClick=${() => { setEdit(false); setCheck(null); }}>Fermer<//>` : last && onDay && back.includes(last.date) && html`<${Button} kind="ghost" size="s" label=${`Corriger la pesée ${pastWord(last.date, today) === "hier" ? "d'hier" : `de ${pastWord(last.date, today)}`}`} onClick=${() => onDay(last.date, "poids")}>Corriger<//>`}</div>
       <div class="sa-weigh">
         <${NumField} value=${val} onChange=${(/** @type {number} */ v) => { setVal(v); setCheck(null); }} step=${0.1} min=${0} max=${9999} unit="kg" label="Poids" decimals=${1}
-          placeholder="—" onBad=${() => { setVal(null); setCheck(null); }} from=${last ? last.kg : me.goal && typeof me.goal.targetKg === "number" ? me.goal.targetKg : 70} />
+          placeholder="—" onBad=${() => { setVal(null); setCheck(null); }} from=${hidden ? 70 : last ? last.kg : me.goal && typeof me.goal.targetKg === "number" ? me.goal.targetKg : 70} />
         <${Button} icon="check" onClick=${save}>Noter<//>
       </div>
       ${check && html`<${Notice} tone="warn" icon="scale" action=${html`<div class="hstack wrap" style="--gap:8px">
@@ -537,6 +553,7 @@ export function MealsCard({ me, w, plan, coach = null, onPast = null }) {
   const toast = useToast();
   const [text, setText] = useState("");
   const [check, setCheck] = useState(/** @type {MealDoubt|null} */ (null));
+  const [asked, setAsked] = useState(""); // « comme hier » pour lequel « Noter » a été touché sans savoir quel repas
   const again = useShare({ w, me, coach: coach || "", unreached: coachUnreached(store.get()) });
   const said = useFieldSaid(me); // « rien, j'ai vomi » : la conduite, comme partout où l'élève écrit (ELV-02)
   const n = plan.nutrition;
@@ -544,10 +561,23 @@ export function MealsCard({ me, w, plan, coach = null, onPast = null }) {
   const meals = day && Array.isArray(day.meals) ? day.meals : [];
   const sum = n ? mealsSummary(n, meals.length) : null;
   const tz = E.tzOf(me);
+  const redo = E.mealsAgain(w, me.id, Date.now(), { text, typing: true });
+  /** Le même repas, d'un toucher : mêmes mots, mêmes chiffres. @param {import("../../lib/types.js").Meal} m */
+  const redoMeal = m => {
+    const at = Date.now();
+    const token = store.update("Repas noté", x => E.logMeal(x, { clientId: me.id, ...E.mealCopy(m, redo.to) }, at));
+    if (!token) { toast("Repas impossible à noter. Écris-le avec tes mots.", { tone: "danger" }); return; }
+    haptic("ok");
+    setText("");
+    setCheck(null);
+    toast("Repas noté.", { icon: "utensils", undo: () => store.revert(token) });
+  };
   /** @param {boolean} [anyway] noter même sans aliment reconnu */
   const add = (anyway = false) => {
     const t = text.trim();
     if (!t) return;
+    // « Comme hier midi » : un seul repas, il est noté ; plusieurs, ou aucun, c'est dit juste en dessous.
+    if (redo.kind === "comme") { if (redo.sure) redoMeal(redo.list[0].meal); else { haptic("warn"); setAsked(t); } return; }
     if (!anyway) said.check(t);
     const q = mealQuestion(t, !!sum && sum.perMeal !== "rien", anyway);
     if (q) { haptic("warn"); setCheck(q); return; }
@@ -600,6 +630,7 @@ export function MealsCard({ me, w, plan, coach = null, onPast = null }) {
         </div>
         <${MealAsk} q=${pending} onYes=${() => add(true)} />
         ${said.card}
+        ${!pending && html`<${MealAgain} again=${redo} per=${sum ? sum.perMeal : "rien"} today=${plan.date} tz=${tz} asked=${!!asked && asked === text.trim()} onPick=${redoMeal} />`}
         ${onPast && html`<div><button type="button" class="sa-link sh-quiet" onClick=${onPast}><${Icon} name="pencil" size=${16} />Un repas d'hier à noter ou à corriger</button></div>`}
       </div>
     <//>

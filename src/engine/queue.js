@@ -32,6 +32,7 @@ import { alertTitle, alertWhat, alertWhy, clearanceWait, stillTitle, betterTitle
 import { HEALTH_SHORT, flaggedAnswers, needsClearance, talkPending } from "../domain/health.js";
 import { careSessions } from "./care-plan.js";
 import { toldMother, careOf } from "./care.js";
+import { hidesWeight } from "./weight.js";
 import { measuresIn, measureWin, winFact, winSaid, WAIST_DOWN } from "./measures.js";
 import { forfaitUsage, forfaitUsedText, forfaitEndFor } from "./forfait.js";
 import { absenceCharge, receivedOn, sessionCharge } from "./charges.js";
@@ -805,7 +806,7 @@ function sparedIn(world, c, week, zone) {
 /**
  * Réponse au bilan en trois temps : le fait marquant chiffré (avec la victoire citée), la réponse à la difficulté
  * citée, la décision. Deux semaines de suite, jamais la même tournure. La semaine, son compte et ses douleurs : week-said.js. Pas de mot sur le poids si l'objectif n'est
- * pas le poids ou si le corps n'est pas partagé ; même arrondi que l'écran (jamais « remonte » face à « stable »).
+ * pas le poids, si le corps n'est pas partagé ou si l'élève cache son poids ; même arrondi que l'écran (jamais « remonte » face à « stable »).
  * Un signe grave ou une douleur forte dans la semaine passe avant : des nouvelles d'abord, jamais « rien à redire, continue »
  * (RE-07, RE-13). @param {World} world @param {Client} c @param {Checkin} chk @param {number} now
  */
@@ -828,7 +829,7 @@ function bilanDraft(world, c, chk, now) {
   if (prs.length) facts.push(prs.length > 3 ? `${prs.length} records (dont ${recordsList(prs.slice(0, 2))})` : `${recordsWord(prs.length)} (${recordsList(prs)})`);
   const goal = c.goal && c.goal.type;
   const body = (c.consent || /** @type {any} */ ({})).corps !== false && (goal === "perte_de_poids" || goal === "prise_de_muscle");
-  if (body && isNum(m.weightAvg) && isNum(m.weightPrevAvg)) {
+  if (body && !hidesWeight(c) && isNum(m.weightAvg) && isNum(m.weightPrevAvg)) {
     const d = Math.round((m.weightAvg - m.weightPrevAvg) * 10) / 10;
     facts.push(d === 0 ? "poids stable" : `poids ${d > 0 ? "+" : "−"}${num(Math.abs(d), 1)} kg`);
   }

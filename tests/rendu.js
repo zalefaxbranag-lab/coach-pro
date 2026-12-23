@@ -24,6 +24,13 @@ export function rendu(view) {
     if (type === null) return String(props);
     if (typeof type === "function") {
       const id = `${path}<${type.name}`;
+      // Un composant écrit en classe (la barrière d'erreur) : une instance gardée d'un rendu à l'autre.
+      if (type.prototype && typeof type.prototype.render === "function") {
+        const x = kept.get(id) || new type(props, ctx);
+        kept.set(id, x);
+        x.props = props; x.context = ctx; x.setState = () => {};
+        return walk(x.render(props, x.state || {}, ctx), ctx, id);
+      }
       const c = kept.get(id) || { state: {}, setState() {}, forceUpdate() {} };
       kept.set(id, c);
       c.props = props; c.context = ctx; c.__h = [];

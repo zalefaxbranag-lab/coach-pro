@@ -16,10 +16,8 @@ import { pastWord } from "./past-words.js";
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
 
-/** Ces raisons-là : l'app n'invite pas à se mesurer. */
-const NOT_NOW = ["grossesse", "alimentaire", "mineur", "imc"];
 /** Se mesurer se propose-t-il ici ? @param {Client} me @param {Record<string, import("../../lib/types.js").Day>} days @param {string} today */
-export const measuresOffered = (me, days, today) => { const care = E.careOf(me, days, today); return !care || !NOT_NOW.includes(care.kind); };
+export const measuresOffered = (me, days, today) => !E.scaleAside(me, days, today);
 
 /** Qui voit les mensurations : dit là où elles se notent. @param {World} w @param {Client} me @param {string|null} coach */
 export const measuresSeen = (w, me, coach) => (!coach ? "" : !(me.consent && me.consent.corps === true) ? `Rien que pour toi : ${coach} ne voit pas tes mensurations.`

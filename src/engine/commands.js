@@ -20,7 +20,7 @@ import { hash } from "../lib/rng.js";
 import { guardOf } from "./swap.js";
 import { sharedPlan, painAlternative, zonesOf, LIGHT_RULE, CALM_RULE, isDeloadWeek, activityEnd, activeMinutes, TAIL_MS, careZonesOf, HEALTH_RULE, equipmentOf, warmItemIds, logSetCounts, setsWords, warmWord } from "./session.js";
 import { bestsBeforeSet, beatsRecord, mainItemsOf, addBestLog, settleLoads, studentChanges } from "./progression.js";
-import { nutritionFor, nutritionModeOf, isNutritionMode, mealEmpty } from "./nutrition.js";
+import { nutritionFor, nutritionModeOf, isNutritionMode, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
 import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
 import { zoneAu, zoneLe, zoneTon, painListOf, isSeverePain, limitOf, strongPending } from "./readiness.js";
 import { withPains, isSignal, alertToFollow } from "./hurt.js";
@@ -1147,6 +1147,8 @@ export const logMeal = cmd((w, a, now) => {
   if (isNum(kcal)) meal.kcal = Math.round(kcal);
   if (isNum(protein)) meal.protein = Math.round(protein);
   if (text && text !== label) meal.text = text;
+  // Le moment dit à part (« ce midi, comme hier » dicté le soir) : gardé quand l'heure et les mots diraient autre chose.
+  if (Object.prototype.hasOwnProperty.call(MEAL_MOMENTS, a.moment) && mealMoment(meal, tzOf(c)) !== a.moment) meal.moment = a.moment;
   let n = setDay(w, c.id, date, d => ({ ...d, meals: [...arr(d.meals), meal] }));
   // Reste du jour recalculé seulement en mode « macros » avec une cible (K6) : ailleurs, aucun verdict quotidien.
   if (nutritionModeOf(c) === "macros" && date === todayOf(c, now) && isNum(meal.kcal)) {

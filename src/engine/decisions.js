@@ -26,6 +26,7 @@ import { arr, addDecision, addMessage, decisionOf, patchDecision } from "./ops.j
 import { coachTargetsOf } from "./nutrition.js";
 import { coachDecision, coachSees } from "./shared.js";
 import { noRaise } from "./care.js";
+import { studentWhy } from "./proposals.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Decision} Decision */
@@ -537,5 +538,5 @@ export function receiptsFor(world, clientId, now, opts = {}) {
     // cite un poids dont le partage a été coupé depuis.
     .filter(d => by !== "coach" || d.kind !== "journee_recalculee" || coachSees(clientOf(world, clientId), "nutrition"))
     .sort((a, b) => b.at - a.at)
-    .map(d => { const x = by === "coach" ? coachDecision(world, d) : d; return { decision: x, canUndo: canUndo(world, d, now, by), text: x.why }; });
+    .map(d => { const x = by === "coach" ? coachDecision(world, d) : d; return { decision: x, canUndo: canUndo(world, d, now, by), text: by === "coach" ? x.why : studentWhy(d, clientOf(world, clientId)) }; });
 }

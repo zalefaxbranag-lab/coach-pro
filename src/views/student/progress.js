@@ -20,6 +20,7 @@ import { WeighFix } from "./past-day.js";
 import { PhotosSection } from "./progress-photos.js";
 import { setText } from "./session-plan.js";
 import { LossNote } from "./weight-care.js";
+import { HideWeightLink, hiddenText } from "./weight-hide.js";
 import { MyMeasures, measuresOffered } from "./my-measures.js";
 import { useShowPart } from "./show-part.js";
 
@@ -123,7 +124,7 @@ function Progress({ base, mode, me, now }) {
         </div>
         <div class="sa-prog-col">
           <${Regularity} adherence=${adherence} today=${today} streak=${E.regularWeeks(w, me.id, now).now} fromArrival=${fromArrival} />
-          ${!ask && html`<${Weight} me=${me} w=${w} weights=${weights} today=${today} />`}
+          ${!ask && html`<${Weight} me=${me} w=${w} weights=${weights} today=${today} asked=${weigh} />`}
           <${MyMeasures} base=${base} me=${me} w=${w} now=${now} />
           ${ask && measuresOffered(me, days, today) && html`<div class="sh-entry center"><button type="button" class="sa-link sh-quiet" onClick=${() => setWeigh(true)}><${Icon} name="scale" size=${16} />Noter mon poids</button></div>`}
           <${PhotosSection} base=${base} me=${me} w=${w} mode=${mode} />
@@ -271,11 +272,21 @@ function Regularity({ adherence, today, streak, fromArrival = false }) {
 }
 
 /** Poids : pesées et tendance sur 7 jours, sans jugement ; une perte trop rapide est dite ici aussi (weight-care.js).
- * @param {{ me: Client, w: import("../../lib/types.js").World, weights: {date: string, kg?: number, avg7?: number}[], today: string }} p */
-function Weight({ me, w, weights, today }) {
+ * `asked` : la pesée vient d'être demandée (« Noter mon poids »). Après une alerte sur son alimentation, la carte ne vient que comme ça.
+ * @param {{ me: Client, w: import("../../lib/types.js").World, weights: {date: string, kg?: number, avg7?: number}[], today: string, asked?: boolean }} p */
+function Weight({ me, w, weights, today, asked = false }) {
   const has = weights.filter(x => typeof x.kg === "number");
   // Pas de pesée sur Aujourd'hui (poids gardé pour soi, niveau Essentiel) : elle se note ici, sans rien partager (ELV-12).
-  const here = !weighShown(me, E.daysOf(w, me.id), today, !w.coach) ? html`<${WeighCard} me=${me} w=${w} today=${today} coach=${w.coach ? w.coach.firstName : null} />` : null;
+  const all = E.daysOf(w, me.id) || {}, here = !weighShown(me, all, today, !w.coach) && (asked || E.scaleAside(me, all, today) !== "alimentaire") ? html`<${WeighCard} me=${me} w=${w} today=${today} coach=${w.coach ? w.coach.firstName : null} />` : null;
+  // « Cacher mon poids » : ni chiffre, ni courbe, ni objectif. Une perte trop rapide se dit quand même, sans chiffre : la santé passe avant.
+  if (E.hidesWeight(me)) {
+    return html`<section class="section" aria-labelledby="sa-wt-h" data-part="poids">
+      <div class="section-head"><h2 class="h3" id="sa-wt-h">Poids</h2></div>
+      <div class="sc-losswrap"><${LossNote} me=${me} w=${w} today=${today} /></div>
+      ${here && html`<div style="margin-bottom:12px">${here}</div>`}
+      <${Card}><p class="small sub sa-p">Ton poids est caché. ${hiddenText(w, me)}</p><div class="sh-entry"><${HideWeightLink} me=${me} /></div><//>
+    </section>`;
+  }
   if (!has.length) {
     return html`<section class="section" aria-labelledby="sa-wt-h" data-part="poids">
       <div class="section-head"><h2 class="h3" id="sa-wt-h">Poids</h2></div>
@@ -307,6 +318,7 @@ function Weight({ me, w, weights, today }) {
           seriesLabel="Pesée" avgLabel="Tendance 7 jours" /></div>
         <p class="xs muted sa-p">Ta tendance, plus fiable que la pesée du jour : le poids varie d'un matin à l'autre (eau, repas, sommeil).</p>
         <${WeighFix} />
+        <div class="sh-entry"><${HideWeightLink} me=${me} /></div>
       </div>
     <//>
   </section>`;

@@ -4,7 +4,7 @@
 import { html, useMemo, useState } from "../../lib/html.js";
 import { fmtDM, fmtShort, addDays, mondayOf } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed, pct } from "../../lib/format.js";
-import { daysOf, coachDaysOf, programFor, todayOf, exerciseSeries, weightSeries, weeklyAdherence, withoutUnsaid, exercisesOf, recordsOf, metrics, studentAway, sessionsUnseen, stillAhead, unsaidSaid } from "../../engine/index.js";
+import { daysOf, coachDaysOf, programFor, todayOf, exerciseSeries, weightSeries, weeklyAdherence, withoutUnsaid, exercisesOf, recordsOf, metrics, studentAway, sessionsUnseen, stillAhead, unsaidSaid, hidesWeight } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { fmtSec } from "../../domain/program.js"; // une durée se lit comme chez l'élève : « 15 min 31 », jamais « 931 s »
 import { Select, Stat, Empty } from "../../ui/components.js";
@@ -16,6 +16,7 @@ import { MeasuresSection } from "./client-measures.js";
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
 
+const NB = "\u00a0";
 /** @param {string} id */
 const names = id => (getExercise(id) || { name: "Exercice" }).name;
 
@@ -127,6 +128,7 @@ export function TrendsSection({ w, client, now }) {
         : wLast ? html`<div class="card pad flat stack" style="--gap:2px"><span class="mid-num">${fmtKg(/** @type {number} */ (wLast.kg))}</span>
           <span class="xs muted">${`${wLast.date === today ? "Aujourd'hui" : `Le ${fmtDM(wLast.date)}`}${byMe(wLast.date) ? ", notée par toi" : ""}. La courbe s'affiche à la pesée suivante.${away ? " Celles de son téléphone n'arrivent pas ici, en démo." : ""}`}</span></div>`
         : html`<p class="small muted">Pas encore de pesée.</p>`}
+      ${hidesWeight(client) && consent.corps !== false && html`<p class="small sub ca-hides"><${Icon} name="eye-off" size=${16} /><span>${first} cache son poids dans son app${NB}: évite de lui citer un chiffre. Tes réponses prêtes n'en citent aucun.</span></p>`}
     </section>
 
     <${MeasuresSection} w=${w} client=${client} now=${now} />

@@ -23,7 +23,7 @@ import { TopBar, PageHead, AiBadge, Badge, Button, IconButton, LinkButton, TextA
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { dayLabel, frSpace } from "./thread-model.js";
-import { questionCtx, localCtx, answersLocally, answerExtras, alertWorld, placeOf } from "./assistant-ctx.js";
+import { questionCtx, localCtx, sheetFor, answersLocally, answerExtras, alertWorld, placeOf } from "./assistant-ctx.js";
 import { dangerAlreadyShown } from "./thread-composer.js";
 import { coachUnreached, alertLine, notReceivedLine, reachText, alertReachText } from "./coach-reach.js";
 import { askWho, SOLO_ALERT } from "./danger-ask.js";
@@ -175,7 +175,8 @@ export function AssistantView({ base, mode = "demo" }) {
     if (!online || !ctx || (f && (f.care || (f.quick && !toAI)))) { fallback(); return; }
     const ac = new AbortController();
     setPending({ id, ac });
-    const r = await callAI("question", { text: q, ctx }, { signal: ac.signal });
+    const fiche = sheetFor(f, lctx);
+    const r = await callAI("question", { text: q, ctx: fiche ? { ...ctx, fiche } : ctx }, { signal: ac.signal });
     setPending(null);
     if (r.ok && r.result && r.result.danger) {
       halt(r.result.kind || "autre", q);

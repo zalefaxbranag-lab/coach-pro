@@ -13,8 +13,9 @@
  */
 import { targets, parseMeal } from "../domain/nutrition.js";
 import { mealNums } from "../domain/plausible.js";
+import { momentSaid } from "../domain/meal-same.js";
 import { careOf, careWhy, careForCoach } from "./care.js";
-import { lastWeighIn } from "./weight.js";
+import { lastWeighIn, hidesWeight } from "./weight.js";
 import { coachDays, coachSees } from "./shared.js";
 import { joinFr } from "../lib/format.js";
 import { partsIn, fmtDM } from "../lib/dates.js";
@@ -263,8 +264,9 @@ function dayNutrition(client, days, today, opts) {
   else {
     const what = mode === "macros" && target.protein ? `${num(target.kcal, 0)} kcal et ${num(target.protein, 0)} g de protéines par jour` : `${num(target.kcal, 0)} kcal par jour${mode === "calories" ? ", en moyenne sur la semaine" : ""}`;
     // Pas pesé depuis deux mois (P2) : la cible reste, avec la date de la pesée qui l'a donnée.
-    const ref = `${fmtKg(/** @type {number} */ (target.refKg))}${target.refOld ? ` (ta dernière pesée, le ${fmtDM(/** @type {string} */ (target.refDate))})` : ""}`;
-    why = target.byCoach ? (coach ? `Cible fixée par ${coach} : ${what}.` : `Ta cible : ${what}.`) : `Cible calculée pour ${ref} et ton objectif : ${what}.`;
+    // Poids caché dans son app (`hideWeight`) : la cible s'explique sans le citer.
+    const ref = hidesWeight(client) ? "" : `${fmtKg(/** @type {number} */ (target.refKg))}${target.refOld ? ` (ta dernière pesée, le ${fmtDM(/** @type {string} */ (target.refDate))})` : ""}`;
+    why = target.byCoach ? (coach ? `Cible fixée par ${coach} : ${what}.` : `Ta cible : ${what}.`) : ref ? `Cible calculée pour ${ref} et ton objectif : ${what}.` : `Cible calculée d'après tes pesées et ton objectif : ${what}.`;
   }
   const macros = mode === "macros" && !!target;
   /** @type {DayNutrition} */
@@ -339,12 +341,8 @@ export const MEAL_MOMENTS = Object.freeze({ matin: "Matin", midi: "Midi", gouter
  */
 export function mealMoment(meal, tz) {
   if (!meal) return null;
-  const t = flat(`${meal.label || ""} ${meal.text || ""}`);
-  if (/\b(?:petit dej\w*|matin|matinee)\b/.test(t)) return "matin";
-  if (/\b(?:midi|dejeuner|dej)\b/.test(t)) return "midi";
-  if (/\b(?:gouter|collation|en cas|encas)\b/.test(t)) return "gouter";
-  if (/\b(?:soir|diner|souper)\b/.test(t)) return "soir";
-  if (meal.late) return meal.moment || null;
+  const said = momentSaid(flat(`${meal.label || ""} ${meal.text || ""}`)) || meal.moment;
+  if (said || meal.late) return said || null;
   if (!isNum(meal.at)) return null;
   const p = partsIn(meal.at, tz || DEFAULT_TZ);
   const h = p.h + p.mi / 60;

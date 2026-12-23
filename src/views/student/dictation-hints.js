@@ -15,7 +15,7 @@ import { addDays, weekday } from "../../lib/dates.js";
 import { fmtSec } from "../../domain/program.js";
 import { measureOf } from "../../domain/measures.js";
 import { missedText } from "../../ai/fallback.js";
-import { asksBack, wantsMore } from "../../ai/hints.js";
+import { HINT_WHY, asksBack, wantsMore } from "../../ai/hints.js";
 import { getExercise, exerciseByName } from "../../domain/exercises.js";
 import { lacksCount } from "./dictation-text.js";
 import { Button, Notice } from "../../ui/components.js";
@@ -25,12 +25,13 @@ import { ofPast, pastWord } from "./past-words.js";
 import { NB } from "./settings-words.js";
 import { canPickHabits } from "./my-habits.js";
 import { measuresOffered } from "./my-measures.js";
+import { nothingSame } from "./meal-again.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../ai/hints.js").HintSaid} HintSaid */
 /** @typedef {import("./dictation-days.js").ActionDay} ActionDay */
-/** Ce qui a été compris sans se noter : les mots de l'élève, et leur jour (absent : celui du texte). @typedef {{ hint: HintSaid, text: string, day?: ActionDay }} Hinted */
+/** Ce qui a été compris sans se noter : les mots de l'élève, leur jour (absent : celui du texte), et le moment d'un repas. @typedef {{ hint: HintSaid, text: string, day?: ActionDay, moment?: string }} Hinted */
 
 /** Même jour ? @param {{ day?: ActionDay }} a @param {{ day?: ActionDay }} b */
 const sameDay = (a, b) => !a.day || !b.day || a.day.date === b.day.date;
@@ -42,7 +43,7 @@ export { asksBack, wantsMore };
  * @param {{ rejected: readonly any[], actions: readonly any[], heard?: any }} res @returns {Hinted[]}
  */
 export const hintsOf = res => res.rejected.filter(r => r && (r.hint || lacksCount(r)))
-  .map(r => ({ hint: r.hint || /** @type {HintSaid} */ ({ kind: "combien", exercise: cleanText(r.raw.exercise, 80), raw: r.raw }), text: r.raw && typeof r.raw.text === "string" ? r.raw.text : "", ...(r.day ? { day: r.day } : {}) }))
+  .map(r => ({ hint: r.hint || /** @type {HintSaid} */ ({ kind: "combien", exercise: cleanText(r.raw.exercise, 80), raw: r.raw }), text: r.raw && typeof r.raw.text === "string" ? r.raw.text : "", ...(r.day ? { day: r.day } : {}), ...(r.moment ? { moment: r.moment } : {}) }))
   .filter(h => {
     const mine = res.actions.filter(a => sameDay(a, h)), k = h.hint.kind;
     // « Pas de séance, c'était repos », « repos actif, 30 min de marche » : le reste dit déjà tout.
@@ -55,6 +56,7 @@ export const hintsOf = res => res.rejected.filter(r => r && (r.hint || lacksCoun
     if (k === "seance_non" || k === "seance_moitie") return !mine.some(a => a.type === "seance_faite");
     // « Je suis allée à la salle, squat 3 × 8 » : les séries le disent déjà.
     if (k === "seance_oui") return !mine.some(a => a.type === "seance_faite" || a.type === "serie");
+    if (k === "comme") return !mine.some(a => a.type === "repas" && a.from === h.text);
     if (k === "combien") return !mine.some(a => a.type === "serie" && a.exercise === h.hint.exercise);
     if (k === "repas_quoi") return !mine.some(a => a.type === "repas");
     if (k === "moral" || k === "joie" || k === "peur") return !res.heard;
@@ -75,12 +77,18 @@ const SPOKEN_TO = new Set(["moral", "joie", "peur", "ressenti", "aide", "repas_q
  * @returns {{ actions: any[], hints: any[] }}
  */
 export function checkAI(actions, local, read = []) {
-  const hints = local.filter(r => r && r.hint && !SPOKEN_TO.has(r.hint.kind));
+  // « Une quiche, et ce soir pareil » : l'IA a pu noter les deux ; sinon, c'est sa quiche à elle qui revient, avec ses chiffres.
+  const ate = actions.filter(a => a.type === "repas" && !E.sameMealAs(String(a.label))), told = read.filter(a => a && a.type === "repas");
+  const hints = local.filter(r => r && r.hint && !SPOKEN_TO.has(r.hint.kind) && !(r.hint.kind === "comme" && r.raw.meal && ate.length > told.length))
+    .map(r => (r.hint.kind === "comme" && r.raw.meal && ate.length === told.length ? { ...r, raw: { ...r.raw, meal: ate[told.findIndex(a => a.label === r.raw.meal.label)] || r.raw.meal } } : r));
   const wrong = (/** @type {any} */ a) => hints.some(({ hint: h }) => (h.kind === "objectif" && a.type === "habitude" && a.id === h.habit && a.done === true)
     || ((h.kind === "plus_mal" || h.kind === "mieux") && a.type === "forme" && !!a.pain && a.pain.zone === h.zone && a.pain.score === 0)
     || (h.tape === "hauteur" && a.type === "mesure" && a.zone === "taille" && a.cm >= 140)); // « taille 170 » : sa hauteur
   const secret = hints.some(r => r.hint.kind === "regles");
-  const kept = addTape(actions, read).flatMap(a => {
+  // « Ce midi, comme hier » : l'écran retrouve le vrai repas, jamais une ligne « Comme hier » avec des calories devinées.
+  const again = actions.filter(a => a.type === "repas" && E.sameMealAs(String(a.label)));
+  if (again.length && !hints.some(r => r.hint.kind === "comme")) hints.push(...again.map(a => ({ raw: { text: a.label }, why: HINT_WHY, hint: { kind: "comme" } })));
+  const kept = addTape(actions.filter(a => !again.includes(a)), read).flatMap(a => {
     // Ses règles, dites sans demander de prévenir le coach : jamais dans un message qui lui part.
     if (secret && a.type === "note_coach") {
       const text = String(a.text || "").split(/(?<=[.!?])\s+/).filter(t => !/\b(?:r[èe]gles|menstru\w*)\b/i.test(t)).join(" ").trim();
@@ -116,8 +124,9 @@ const howMuch = (n, count) => (count === "eau" ? `${num(n, 2)}${NB}L` : `${num(n
 /**
  * Ce que dit une carte. `go` : une adresse ; `move` : le jour de la séance à déplacer, et le mot du bouton ; `ask` : une question ;
  * `tell` : le dire au coach (`say` : le message, quand les mots dictés ne suffisent pas ; `ring` : le mot du bouton) ; `picks` : des
- * réponses toutes prêtes (ce qui manque à la série, et le mot du bouton) ; `fill` : de quoi saisir le reste soi-même.
- * @typedef {{ icon: string, title: string, text: string, tone?: 'info', go?: { to: string, label: string, icon: string }, move?: { date: string, label: string }, tell?: boolean, say?: string, ring?: string, ask?: boolean, picks?: { label: string, patch: any }[], fill?: { label: string, start: any } }} HintCard
+ * réponses toutes prêtes (ce qui manque à la série, et le mot du bouton) ; `fill` : de quoi saisir le reste soi-même ; `meals` : les repas
+ * à refaire.
+ * @typedef {{ icon: string, title: string, text: string, tone?: 'info', go?: { to: string, label: string, icon: string }, move?: { date: string, label: string }, tell?: boolean, say?: string, ring?: string, ask?: boolean, picks?: { label: string, patch: any }[], fill?: { label: string, start: any }, meals?: import("../../lib/types.js").Meal[] }} HintCard
  */
 /** @typedef {{ w: World, me: Client, coach: string, today: string, now: number, actions: readonly any[], base: string }} HintCtx */
 
@@ -245,6 +254,9 @@ export function hintSaid(said, o) {
     case "ressenti": if (/\d/.test(said.text)) return { icon: "activity", title: "L'app note l'effort : facile, correct ou dur.", text: "Elle te le demande quand tu termines ta séance. Pour une séance dictée, dis « séance faite, c'était dur ».", tell: true };
       return { icon: "activity", title: "Dis-le en terminant ta séance.", text: "L'app te demande si c'était facile, correct ou dur. Pour une séance dictée, dis tout ensemble : « séance faite, c'était dur ».", tell: true };
     case "repas_quoi": return { icon: "utensils", title: `Tu as mangé quoi${NB}?`, text: "Dis-le simplement : « midi : riz, poulet, yaourt ». Un écart aussi se note : c'est un repas comme un autre." };
+    case "comme": return h.again && h.again.list.length
+      ? { icon: "utensils", tone: "info", title: `Le même repas${NB}: lequel${NB}?`, text: "Touche-le, et la ligne est prête.", meals: h.again.list.map(x => x.meal) }
+      : { icon: "utensils", title: h.again && h.again.day ? `${nothingSame(h.again, today)}.` : "Je ne retrouve pas ce repas.", text: "Dis ce que tu as mangé : « midi : riz, poulet, yaourt »." };
     case "moral": return { icon: "heart", title: "Ça arrive à tout le monde.", tell: true,
       text: coach ? `Ça ne se note pas, mais ça compte${NB}: ${coach} peut t'aider si tu le dis.` : "Ça ne se note pas, mais ça compte. Fais court aujourd'hui, ou repose-toi." };
     case "joie": return { icon: "heart", title: "Bien joué.", text: coach ? `Ça ne se note pas, mais ça fera plaisir à ${coach}.` : "Garde ce rythme.", tell: true };
@@ -282,9 +294,9 @@ export function hintSaid(said, o) {
  * Les cartes, dans l'aperçu puis dans le reçu (`done` : les questions n'y ajoutent plus de ligne, elles mènent à leur écran).
  * @param {{ items: Hinted[], w: World, me: Client, base: string, coach: string, now: number, today: string, actions: readonly any[], done?: boolean,
  *   onMove: (date: string) => void, onPain?: (h: Hinted, gone: boolean) => void, onWeigh?: (h: Hinted) => void, onSession?: (h: Hinted) => void,
- *   onCount?: (h: Hinted, serie: any) => void, onFill?: (h: Hinted, start: any) => void }} p
+ *   onCount?: (h: Hinted, serie: any) => void, onFill?: (h: Hinted, start: any) => void, onMeal?: (h: Hinted, meal: import("../../lib/types.js").Meal) => void }} p
  */
-export function HintCards({ items, w, me, base, coach, now, today, actions, done = false, onMove, onPain, onWeigh, onSession, onCount, onFill }) {
+export function HintCards({ items, w, me, base, coach, now, today, actions, done = false, onMove, onPain, onWeigh, onSession, onCount, onFill, onMeal }) {
   const nav = useNav();
   if (!items.length) return null;
   const many = items.length + actions.length > 1;
@@ -304,12 +316,13 @@ export function HintCards({ items, w, me, base, coach, now, today, actions, done
       }
       if (said.ask && k === "poids") acts.push(done || !onWeigh ? html`<${Button} kind="secondary" icon="scale" onClick=${() => nav.go(`${base}/progres`)}>Noter ma pesée<//>`
         : html`<${Button} kind="secondary" icon="check" onClick=${() => onWeigh(h)}>Oui, c'est ma pesée<//>`);
+      if (said.meals && onMeal) acts.push(...said.meals.map(m => html`<${Button} key=${m.id} kind="secondary" icon="repeat" onClick=${() => onMeal(h, m)}>${cleanText(m.label, 70)}<//>`));
       if (said.picks && onCount) acts.push(...said.picks.map(p => html`<${Button} key=${p.label} kind="secondary" onClick=${() => onCount(h, { ...h.hint.raw, ...p.patch })}>${p.label}<//>`));
       if (said.fill && onFill) { const { label, start } = said.fill; acts.push(html`<${Button} kind=${acts.length ? "ghost" : "secondary"} icon="pencil" onClick=${() => onFill(h, start)}>${label}<//>`); }
       if (said.move) { const { date, label } = said.move; acts.push(html`<${Button} kind="secondary" icon="calendar-clock" onClick=${() => onMove(date)}>${label}<//>`); }
       if (said.go) { const { to, label, icon } = said.go; acts.push(html`<${Button} kind="secondary" icon=${icon} onClick=${() => nav.go(to)}>${label}<//>`); }
       if (said.tell && coach) acts.push(html`<${Button} kind=${acts.length ? "ghost" : "secondary"} icon="message-circle" onClick=${() => nav.go(`${base}/fil?texte=${encodeURIComponent(said.say || cap(h.text))}`)}>${said.ring || `Le dire à ${coach}`}<//>`);
-      return html`<${Notice} key=${`${k}${h.hint.zone || ""}${h.hint.count || ""}${h.hint.exercise || ""}${h.hint.tape || ""}${h.hint.tour || ""}${h.day ? h.day.date : ""}`} tone=${said.tone || "neutral"} icon=${said.icon} title=${said.title}
+      return html`<${Notice} key=${`${k}${h.hint.zone || ""}${h.hint.count || ""}${h.hint.exercise || ""}${h.hint.tape || ""}${h.hint.tour || ""}${k === "comme" ? h.text : ""}${h.day ? h.day.date : ""}`} tone=${said.tone || "neutral"} icon=${said.icon} title=${said.title}
         action=${acts.length > 0 && html`<div class="hstack wrap sb-hint-acts" style="--gap:8px">${acts}</div>`}>
         ${many && h.text && html`<span class="sb-hint-said">« ${h.text} »</span> `}${said.text}
       <//>`;

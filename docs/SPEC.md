@@ -270,14 +270,18 @@ Navigation : **Aujourd'hui · Séances · Progrès · {Prénom du coach} · Moi*
 
 - **Aujourd'hui** : une action dominante (« Ta séance : Haut du corps · 45 min · Commencer » / « Repos aujourd'hui.
   Prochaine séance jeudi. »), bilan de forme (3 touches : sommeil, énergie, douleur zone+note, + heures de sommeil),
-  pesée si demandée, repas dictés (complet/expert), habitudes, cycle (si activé), reçus des décisions (« Séance
+  pesée si demandée, repas dictés (complet/expert) ou refaits d'un toucher, habitudes, cycle (si activé), reçus des décisions (« Séance
   décalée à jeudi : tu as raté mardi. Annuler »), dernier mot du coach.
 - **Séance guidée** : bloc par bloc ; valeurs de la dernière fois préremplies ; une touche valide la série ;
   « facile / correct / dur » (essentiel) ou RIR (expert) ; minuteur de repos ; remplacer un exercice (alternatives du
   coach) ; « J'ai mal » (zone + note → adaptation + carte coach) ; supersets/circuits/EMOM/AMRAP/intervalles gérés ;
   fin : récap, records, RPE séance, note au coach (texte/vocal). Rien ne se perd si l'app est fermée en cours.
 - **Voix** : bouton micro « Dis-moi ce que tu as fait » (dictée du clavier iOS dans un champ) → IA → reçus annulables.
-- **Progrès** : charges par exercice, records, assiduité, poids (moyenne 7 j), photos avant/après (privées).
+- **Progrès** : charges par exercice, records, assiduité, poids (moyenne 7 j), mensurations (taille, hanches, poitrine, cuisse, bras :
+  facultatives, notées par l'élève ou par le coach en séance), photos avant/après (privées).
+- **Cacher mon poids** (Moi › Affichage, Progrès, assistant) : ni chiffre ni courbe dans son app ; les pesées restent notées, le coach
+  les voit et sait qu'il ne faut pas les citer. La balance ne se propose pas d'office en cas de grossesse, d'alerte sur l'alimentation,
+  avant 18 ans ou si le poids est déjà bas.
 - **Fil avec le coach** : texte, note vocale (≤ 120 s), photo, réactions ; rattachement à une séance ; assistant
   (questions pratiques dans le cadre du plan, privé, « Transmettre à Léa »).
 - **Bilan de la semaine** (le jour choisi par le coach) : 4 curseurs + victoire + difficulté + photo facultative.

@@ -11,7 +11,7 @@
 import { useState, useRef, useEffect } from "../../lib/html.js";
 import { detectDangerIn, freeTexts, COACH_DANGER_NOTE } from "../../ai/safety.js";
 import { FLAGS, LS_PREFIX } from "../../config.js";
-import { measureParts, clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, freshCheckin, alertCovers, shownName, checkinCareNow, formWords, moveAsk, moveFact, writtenOn, rulesOf, weekGoal, weekDone, stillAhead, unsaidSaid, weekOver, painsWord, bilanPains, deloadWeek, sessionsSaid } from "../../engine/index.js";
+import { measureParts, clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, freshCheckin, alertCovers, shownName, checkinCareNow, formWords, moveAsk, moveFact, writtenOn, rulesOf, weekGoal, weekDone, stillAhead, unsaidSaid, weekOver, painsWord, bilanPains, deloadWeek, sessionsSaid, hidesWeight } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { mondayOf, addDays, fmtLong } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed, joinFr } from "../../lib/format.js";
@@ -185,13 +185,17 @@ export function copilotFacts(w, clientId, now, card) {
     // Une gêne se dit sans sa zone ni sa date : le copilote propose d'en parler, le coach voit le détail dans la fiche.
     if (m.pains.length) facts.push(`${painsWord(m.pains, rulesOf(w, clientId).painThreshold)} signalée cette semaine`);
   }
-  if (consent.corps !== false && Number.isFinite(m.weightAvg)) {
+  if (hidesWeight(c) && consent.corps !== false) facts.push(NO_WEIGHT);
+  else if (consent.corps !== false && Number.isFinite(m.weightAvg)) {
     const d = Number.isFinite(m.weightPrevAvg) ? /** @type {number} */ (m.weightAvg) - /** @type {number} */ (m.weightPrevAvg) : null;
     facts.push(`poids moyen sur 7 jours : ${fmtKg(Math.round(/** @type {number} */ (m.weightAvg) * 10) / 10)}${d !== null ? ` (${signed(Math.round(d * 10) / 10)} kg en une semaine)` : ""}`);
   }
   if (consent.corps !== false && m.measures) facts.push(measuresFact(m.measures, today));
   return trimFacts(facts);
 }
+
+/** L'élève cache son poids dans son app (`hideWeight`) : le brouillon n'en parle pas. */
+const NO_WEIGHT = "A choisi de cacher son poids dans son app : ne citer ni son poids, ni s'il monte ou s'il baisse";
 
 /** « Mensurations de la semaine : tour de taille 82 cm (−1 cm depuis le 1er déc.) » : trois au plus. @param {import("../../lib/types.js").CheckinMetrics["measures"]} list @param {string} to */
 const measuresFact = (list, to) => `Mensurations de la semaine : ${joinFr(measureParts(list, to).slice(0, 3))}`;
@@ -227,11 +231,13 @@ export function bilanFacts(w, chk, c, now) {
   // Observations du moteur pour le coach (`checkin.notes`, ex. apport noté bien sous la cible) : celles sur les repas
   // seulement si l'élève partage sa nutrition.
   const foodShared = !c.consent || c.consent.nutrition !== false;
-  for (const n of checkinNotes(chk)) if (foodShared || !/kcal|apport|repas|calorie|protéine/i.test(n)) facts.push(`À vérifier (observation de l'app pour le coach) : ${cut(n, 150)}`);
+  const mute = hidesWeight(c) && isN(m.weightAvg);
+  if (mute) facts.push(NO_WEIGHT);
+  for (const n of checkinNotes(chk)) if ((foodShared || !/kcal|apport|repas|calorie|protéine/i.test(n)) && !(mute && /poids|prise rapide|perte rapide/i.test(n))) facts.push(`À vérifier (observation de l'app pour le coach) : ${cut(n, 150)}`);
   if (isN(m.planned) && m.planned > 0) facts.push(`Séances de la semaine : ${sessionsSaid(m)}`);
   else if (isN(m.done) && m.done > 0) facts.push(`Séances de la semaine : ${m.done > 1 ? `${m.done} séances faites` : "1 séance faite"}`);
   for (const p of m.prs.slice(0, 2)) facts.push(`Record de la semaine : ${low(p.name)} ${prTxt(p)}`);
-  if (isN(m.weightAvg)) {
+  if (isN(m.weightAvg) && !mute) {
     const d = isN(m.weightPrevAvg) ? Math.round((m.weightAvg - m.weightPrevAvg) * 10) / 10 : null;
     facts.push(`Poids moyen de la semaine : ${fmtKg(Math.round(m.weightAvg * 10) / 10)}${d === null ? "" : d === 0 ? " (stable)" : ` (${signed(d)} kg en une semaine)`}`);
   }

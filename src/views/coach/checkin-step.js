@@ -10,7 +10,7 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtLong, fmtDM, dayName, dayShort, weekday, diffDays, mondayOf, addDays } from "../../lib/dates.js";
 import { num, kg as fmtKg, signed, cap, pluralWord } from "../../lib/format.js";
-import { approveDecision, refuseDecision, draftFor, zoneAu, checkinCareNow, careNotice, checkinDecisions, daysOf, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle, coachWhy, shownName, third, rulesOf, liftedBefore, painWord, stillAhead, unsaidSaid, cmTxt, cmDiff, dateIn } from "../../engine/index.js";
+import { approveDecision, refuseDecision, draftFor, zoneAu, checkinCareNow, careNotice, checkinDecisions, daysOf, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle, coachWhy, shownName, third, rulesOf, liftedBefore, painWord, stillAhead, unsaidSaid, cmTxt, cmDiff, dateIn, hidesWeight } from "../../engine/index.js";
 import { measureOf } from "../../domain/measures.js";
 import { Avatar, Badge, AiBadge, Status, Notice, Stat, Button, IconButton, Skeleton } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
@@ -396,6 +396,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
     ${chk.care && html`<div class="ca-mt12"><${Notice} tone="info" icon="heart" title="Pas de baisse de calories">${chk.care}<//></div>`}
     <section class="ca-ck-sec" aria-labelledby=${`ck-r-${chk.id}`}>
       <h3 class="ca-ck-h" id=${`ck-r-${chk.id}`}>Ta réponse à ${first}</h3>
+      ${hidesWeight(client) && isNum(m.weightAvg) && (client.consent || /** @type {any} */ ({})).corps !== false && html`<p class="small sub ca-hides ca-mb8"><${Icon} name="eye-off" size=${16} /><span>${first} cache son poids dans son app${NB}: la réponse n'en cite aucun chiffre.</span></p>`}
       ${r.recording ? html`<p class="small muted ca-rec-hint"><${Icon} name="mic" />Note vocale en cours, en bas de l'écran.</p>` : r.body}
     </section>`;
 

@@ -44,7 +44,7 @@ const asked = q => ({ ask: `${q} Coche si c'est bien ça.`, yes: `${q} Tu as dit
 export function doubtOf(a, { w, clientId, ctx, numbers }) {
   if (!a) return null;
   const days = E.daysOf(w, clientId);
-  if (a.type === "poids") { const q = weighCheck(a.kg, kgAround(days, a.day && a.day.date ? a.day.date : ctx.date, ctx.date)); return q ? asked(q.msg) : null; }
+  if (a.type === "poids") { const q = weighCheck(a.kg, kgAround(days, a.day && a.day.date ? a.day.date : ctx.date, ctx.date), E.hidesWeight(E.clientOf(w, clientId))); return q ? asked(q.msg) : null; }
   if (a.type === "mesure") {
     const m = measureOf(a.zone), last = m ? E.lastMeasures(days, a.day && a.day.date ? a.day.date : ctx.date)[m.id] : null;
     const q = m ? measureCheck(m, isNum(a.said) ? a.said : a.cm, last ? last.cm : null) : null;

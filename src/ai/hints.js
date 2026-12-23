@@ -23,21 +23,23 @@ import { LIFT } from "./weigh-read.js";
  *   jour ? (`due` : il y en a une à faire ce jour-là) ; `repas_quoi` : « j'ai mangé », sans dire quoi ; `trop_dur` : un exercice qui ne passe pas (`exercise`) ; `ressenti` : « c'était
  *   dur », sans séance ; `moral` : « j'ai pas envie », « j'étais nulle » ; `joie` : « trop contente » ; `peur` ; `question` : « c'est quoi un hip thrust ? » ;
  *   `aide` : « je sais pas quoi dire » ;
+ * - `comme` : « ce midi, comme hier » : un repas déjà noté, que l'écran retrouve (`raw.meal` : celui dit juste avant ; `nth` : combien de
+ *   repas avant lui ; `alone` : ces mots seuls) ;
  * - `combien` : un exercice dit sans son chiffre (« j'ai fait du vélo ») ; il vient des séries refusées (`raw`), pas d'ici.
  * @typedef {'regles'|'seance_non'|'seance_moitie'|'pas_fait'|'kilos'|'poids'|'jeun'|'coucher'|'sieste'|'mesure'|'plus_mal'|'mieux'|'objectif'|'compteur'
- *   |'repos'|'echauffement'|'seance_oui'|'repas_quoi'|'trop_dur'|'ressenti'|'moral'|'joie'|'peur'|'question'|'aide'|'combien'} HintKind
+ *   |'repos'|'echauffement'|'seance_oui'|'repas_quoi'|'trop_dur'|'ressenti'|'moral'|'joie'|'peur'|'question'|'aide'|'combien'|'comme'} HintKind
  */
 /** @typedef {{ kind: HintKind, start: number, end: number }} Hint */
 /**
  * Ce qu'il faut pour le dire à l'écran. `zone` : la zone de « plus mal », de « va mieux » ; `habit`, `n`, `goal` : l'habitude, ce qui a été dit, son but
  * (en pas ou en litres, `count`) ; `kg` : le nombre de kilos dit seul ; `when` : la séance dite est à venir (« demain » : 1 ; un jour de
  * la semaine : son numéro, 1 à 7, lundi d'abord, avec `week`) ; `rpe` : l'effort dit avec « j'ai fini » (2 à 10).
- * @typedef {{ kind: HintKind, zone?: string, count?: 'pas'|'eau', habit?: string, n?: number, goal?: number, kg?: number, when?: number, week?: true, exercise?: string, due?: true, rpe?: number, tape?: import("./tape-read.js").TapeMiss["tape"], tour?: string, raw?: any }} HintSaid
+ * @typedef {{ kind: HintKind, zone?: string, count?: 'pas'|'eau', habit?: string, n?: number, goal?: number, kg?: number, when?: number, week?: true, exercise?: string, due?: true, rpe?: number, tape?: import("./tape-read.js").TapeMiss["tape"], tour?: string, raw?: any, alone?: true, nth?: number, again?: import("../engine/meals-again.js").AgainList }} HintSaid
  */
 /** Ce qui attend une réponse avant d'être noté : le texte n'est pas fini tant qu'elle manque. @param {HintSaid} h */
 export const asksBack = h => h.kind === "plus_mal" || h.kind === "mieux" || (h.kind === "seance_oui" && !!h.due) || (h.kind === "poids" && h.kg !== undefined);
 /** Compris, mais incomplet : une réponse d'un toucher, ou un mot de plus (« j'ai mangé », quoi ?). @param {HintSaid} h */
-export const wantsMore = h => asksBack(h) || h.kind === "combien" || h.kind === "repas_quoi" || h.kind === "coucher" || h.kind === "poids" || h.kind === "kilos" || (h.kind === "mesure" && !h.tape);
+export const wantsMore = h => asksBack(h) || h.kind === "combien" || h.kind === "comme" || h.kind === "repas_quoi" || h.kind === "coucher" || h.kind === "poids" || h.kind === "kilos" || (h.kind === "mesure" && !h.tape);
 /** Raison portée par ces éléments dans `rejected` : ni compris, ni « pas compris ». */
 export const HINT_WHY = "à savoir";
 

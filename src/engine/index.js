@@ -43,11 +43,13 @@ export { formOfDay, modeSaid, hiddenToday, nightSaid, energySaid } from "./coach
 // Habitudes cochées chaque jour : la liste propre, les sept derniers jours, ce qui change.
 export { HABIT_MAX, HABIT_LEN, cleanHabits, habitsOf, habitWeek, habitsUsed, sameHabit } from "./habits.js";
 export { measureLines, lastMeasures, measuresLine, measureParts, hasMeasure, halfCm, cmTxt, cmDiff, dateIn } from "./measures.js";
-export { weightTrend, lastWeighIn, lowWeight, lossNotice, ackLoss } from "./weight.js";
-export { careOf, careForCoach, pregnancyCare, isMother, toldMother, careHushed, saysPregnant, noteSaid, clearSaid, leadPlan } from "./care.js";
+export { weightTrend, lastWeighIn, lowWeight, lossNotice, ackLoss, hidesWeight, hideWeight } from "./weight.js";
+export { careOf, scaleAside, careForCoach, pregnancyCare, isMother, toldMother, careHushed, saysPregnant, noteSaid, clearSaid, leadPlan } from "./care.js";
 export { stillTrue, pruneProposals } from "./proposals.js";
 export { coachCheckin, sharedMetrics } from "./checkin.js";
 export { nutritionFor, coachNutrition, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, careLine, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
+export { mealsAgain, mealCopy } from "./meals-again.js";
+export { flatWords, momentSaid, sameMealAs } from "../domain/meal-same.js";
 export { alertsOf, activeAlertsOf, withdrawable, pressedByMistake, nameable, unnamed, alertWhat, physicalAlertsOf, clearanceWait, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
 export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary, recordsLine, deloadTitle, deloadWeek, decisionTitle } from "./checkin.js";
 export { queue, board, allClear, draftFor, decisionSentence, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS, proposalExpired } from "./queue.js";

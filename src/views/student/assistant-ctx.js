@@ -3,6 +3,7 @@
  * Contexte d'une question à l'assistant (src/ai/README.md §2) : prénoms, niveau, objectif, plan du jour en une
  * phrase, au plus 10 faits courts des 7 derniers jours (séances faites ou manquées, effort ressenti).
  * JAMAIS : nom de famille, âge, santé, douleurs, cycle, poids, repas, notes du coach, paiements, identifiants.
+ * `fiche` (`sheetFor`) : la réponse toute prête la plus proche, pour que l'IA cite les vrais écrans ; tue dès qu'elle dirait l'un de ces sujets.
  * Pur (l'instant arrive en argument).
  */
 import * as E from "../../engine/index.js";
@@ -19,7 +20,7 @@ import { EXERCISES, getExercise } from "../../domain/exercises.js";
 import { talkPending } from "../../domain/health.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
-/** @typedef {{ firstName:string, coachFirstName:string, level:'essentiel'|'complet'|'expert', goal:string, planToday:string, recent:string[] }} QuestionCtx */
+/** @typedef {{ firstName:string, coachFirstName:string, level:'essentiel'|'complet'|'expert', goal:string, planToday:string, recent:string[], fiche?:string }} QuestionCtx */
 
 /** @param {unknown} v @returns {v is number} */
 const isNum = v => typeof v === "number" && Number.isFinite(v);
@@ -158,6 +159,7 @@ function lifeCtx(w, c, plan, now) {
   if (n) x.food = { mode: n.mode, ...(n.target ? { ...(isNum(n.target.kcal) ? { kcal: n.target.kcal } : {}), ...(isNum(n.target.protein) ? { protein: n.target.protein } : {}), byCoach: n.target.byCoach === true } : {}) };
   if (w.coach && typeof w.coach.replyDelay === "string") x.reply = w.coach.replyDelay;
   if (w.coach && coachOnDevice(w)) x.shared = true;
+  if (E.hidesWeight(c)) x.hidden = true;
   return x;
 }
 
@@ -200,6 +202,20 @@ export function localCtx(w, clientId, now) {
   return { ...ctx, ...lifeCtx(w, c, plan, now) };
 }
 
+/** Ce qu'une fiche ne doit pas porter jusqu'à l'IA : une cible, un poids. */
+const PRIVATE_SHEET = /\bkcal\b|\bg de protéines\b|\d ?(?:kg|kilos?)\b/i;
+/**
+ * La réponse toute prête la plus proche, à joindre à la question envoyée à l'IA : elle connaît les écrans et les boutons, l'IA non.
+ * "" quand elle parle de santé, ou quand une raison de prudence, une séance adaptée ou un jour de maladie la colorent : l'IA n'a pas à le savoir.
+ * @param {any} f réponse de `localAnswer` @param {LocalCtx|null} c @returns {string}
+ */
+export function sheetFor(f, c) {
+  if (!f || !c || !f.known || f.care || f.health || f.pain || f.alert || f.other || f.danger) return "";
+  if (c.care || c.born || c.why || c.day === "malade" || c.day === "arret" || (c.avoid && c.avoid.length)) return "";
+  const text = String(f.reply || "").replace(/\s+/g, " ").trim();
+  return !text || PRIVATE_SHEET.test(text) ? "" : text.slice(0, 880);
+}
+
 /**
  * Les écrans où mène le bouton d'une réponse toute prête (`go`). `path` : sous l'espace de l'élève ; `tel` : un numéro à appeler ;
  * `label` : reçoit le prénom du coach ("" en solo) ; `coached`, `solo` : seulement pour cet espace.
@@ -214,6 +230,8 @@ export const PLACES = {
   seances: { path: "/seances", icon: "calendar", label: "Voir mes séances" },
   progres: { path: "/progres", icon: "trending-up", label: "Voir mes progrès" },
   poids: { path: "/progres?voir=poids", icon: "scale", label: "Voir mon poids" },
+  cacher: { path: "/moi?voir=cacher", icon: "eye-off", label: "Cacher mon poids" },
+  montrer: { path: "/moi?voir=cacher", icon: "eye", label: "Afficher mon poids" },
   mesures: { path: "/progres?mesures=1", icon: "ruler", label: "Noter mes mensurations" },
   photos: { path: "/progres?voir=photos", icon: "camera", label: "Voir mes photos" },
   bilan: { path: "/bilan", icon: "clipboard-list", label: "Voir mon bilan" },

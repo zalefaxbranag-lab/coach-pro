@@ -259,7 +259,7 @@ encore vus, passent avant « Julie est en séance ».
 | `answerExam` | `{clientId, zone, answer:'oui'\|'zone'\|'non'\|'erreur'}` | « As-tu pu faire examiner ton genou ? » après une douleur forte (§6) : reprise possible ; à ménager encore (la zone rejoint le profil) ; pas encore ; note fausse. Le coach l'apprend, sauf « non » |
 | `setSick` | `{clientId, sick:boolean}` | malade aujourd'hui (repos, séance non comptée ratée) |
 | `logWeight` | `{clientId, kg, date?}` | pesée |
-| `logMeal` | `{clientId, text?, label?, kcal?, protein?, by?:'eleve'\|'ia', id?, date?}` | repas (texte seul → analyse locale, au plus 10 000 kcal : au-delà, le repas est gardé sans énergie) ; niveaux ≥ Complet : journée recalculée |
+| `logMeal` | `{clientId, text?, label?, kcal?, protein?, by?:'eleve'\|'ia', id?, date?, moment?:'matin'\|'midi'\|'gouter'\|'soir'}` | repas (texte seul → analyse locale, au plus 10 000 kcal : au-delà, le repas est gardé sans énergie) ; niveaux ≥ Complet : journée recalculée ; `moment` : gardé seulement si ses mots et l'heure de saisie en diraient un autre (le déjeuner noté le soir) |
 | `removeMeal` | `{clientId, mealId, date?}` | retire un repas |
 | `setHabit` | `{clientId, habit, done:boolean, date?}` | habitude cochée (doit être dans `client.habits`) |
 | `logCycle` | `{clientId, flow:'aucun'\|'leger'\|'moyen'\|'abondant', feel?:1..3, date?}` | jour de cycle (si activé) |
@@ -597,6 +597,18 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
   et dans **`checkin.notes: string[]`** (nouveau champ facultatif).
 - `logMeal` ne crée une « journée recalculée » qu'en mode `macros` avec une cible.
 
+### Refaire un repas (engine/meals-again.js, domain/meal-same.js)
+
+- `E.mealsAgain(world, clientId, now, { text?, date?, moment?, typing? })` → `{ kind, list, moment, to, day, sure }`, trois repas au plus :
+  `heure` (rien tapé : ceux qui reviennent à ce moment de la journée depuis deux semaines, puis le dernier ; rien si ce repas est déjà
+  noté), `lettres` (trois lettres ou plus : chaque mot tapé commence un mot du repas, sur deux mois), `comme` (« comme hier midi »,
+  « pareil que lundi », « petit déj comme d'habitude », « les restes d'hier »). `sure` : une seule réponse possible, « Noter » suffit.
+  Jamais proposés : un repas noté avec un mot dur envers soi (« j'ai craqué »), ni « pizza d'hier ».
+- `E.sameMealAs(text, { typing? })` lit ces mots ; un aliment en plus (« comme hier avec du pain ») et c'est `null` : un repas comme un
+  autre. `E.mealCopy(meal, moment?)` → de quoi appeler `logMeal` ou `logPastMeal`, mêmes mots, mêmes chiffres.
+- Dictée : la lecture du téléphone rend une carte `comme` (`src/ai/hints.js`), que `views/student/dictation-same.js` change en vraie ligne ;
+  l'IA a pour consigne de laisser ces repas à l'application.
+
 ### Habitudes à cocher (engine/habits.js)
 - `client.habits: string[]` : ce que l'élève coche chaque jour sur son accueil, huit au plus (`E.HABIT_MAX`), soixante caractères chacune.
   Choisies par le coach (fiche, invitation : clé `h` du lien), ou par l'élève sans coach et l'élève invité (sur son téléphone, V1 sans
@@ -666,6 +678,28 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
 - Le coach lit pourquoi (`E.careForCoach`, `nutrition.coachNote`, `checkin.care`), sans rien d'une donnée privée. `checkin.care` ne part
   jamais à l'IA (à ne pas mêler à `notes`).
 - `E.lossNotice(client, days, today)` : « Ton poids baisse vite » à l'élève, seule ou suivie ; `E.ackLoss` : « Compris », une semaine.
+- `E.scaleAside(client, days, today)` → la raison (`grossesse`, `alimentaire`, `mineur`, `imc`) ou `""` : l'app ne propose alors ni de se
+  peser ni de se mesurer. Qui se pèse déjà garde sa carte, sauf après une alerte sur son alimentation ; ce qui est noté reste dans Progrès.
+
+### Cacher son poids (engine/weight.js, `client.hideWeight`)
+- Un choix de l'élève, porté par sa fiche : il suit ses sauvegardes et son espace solo. `E.hideWeight(world, { clientId, hide })` (même monde si
+  rien ne change), `E.hidesWeight(client)`. Aucune pesée n'est effacée, et ce que son coach voit ne change pas.
+- Dans son app : ni chiffre ni courbe (carte Pesée, Progrès, jours passés, question d'une pesée étonnante, phrase de sa cible). Restent la
+  mise en garde d'une perte trop rapide (sans chiffre) et l'export complet, demandé par lui.
+- Ce qu'on lui prépare n'en parle plus : `draftFor` (réponse au bilan), les faits donnés au copilote (`copilotFacts`, `bilanFacts`), et
+  `studentWhy`. Le coach le lit dans la fiche et dans le bilan. Un message déjà envoyé ne se réécrit pas.
+- `studentWhy(decision, client)` (proposals.js) : une stratégie validée par le coach, dite à l'élève dans `receiptsFor` (« Ta cible passe de
+  2 500 à 2 350 kcal par jour. … »). `decision.why`, lui, parle au coach (« Proposition : … », « métabolisme de base », « RPE »).
+
+### Mensurations (engine/measures.js, domain/measures.js)
+- `day.measures = { taille: { cm, at, late?, by? }, hanches, poitrine, cuisse, bras }`, au demi-centimètre ; même partage que le poids.
+- `E.logMeasures(world, { clientId, date?, values, kg?, by? }, now)` : aujourd'hui ou l'un des sept derniers jours ; `null` retire un tour, les
+  autres restent. `by: "coach"` seulement si le corps est partagé ; il ne réécrit jamais ce que l'élève a noté de sa main ce jour-là.
+- `E.measureLines(days)`, `E.lastMeasures(days, date)`, `E.hasMeasure(day)` ; une semaine de bilan : `metrics.measures` ; `E.measuresLine` et
+  `E.measureParts` les écrivent. `E.dateIn(date, autreDate)` ajoute l'année au-delà de dix mois d'écart.
+- `waistShift(days, today)` : la dernière mesure de la taille (14 jours au plus) face à celle prise 10 à 45 jours avant. Un poids stable avec un
+  tour de taille qui baisse d'un centimètre n'est pas un plateau : aucune baisse de calories, et une proposition déjà faite s'en va
+  (`caloriesTrue`, `settleWaist`). `measureWin` donne à la réponse au bilan le tour qui va dans le sens de l'objectif ; les autres, le coach les lit.
 
 ### Un feu vert repris (ELV-07)
 
@@ -710,7 +744,7 @@ Une douleur forte baissée le même jour compte toujours (`readiness.eased`, `ke
 
 ### Une proposition ne survit pas à ses raisons (engine/proposals.js, C09)
 - `E.stillTrue(world, decision, now)` : encore vraie à cet instant ? Calories : poids qui bouge, perte rapide, raison santé, partage coupé,
-  objectif, suivi ou cible changés. Volume : douleur au seuil, séance manquée, maladie, feu vert attendu, reprise, exercice parti ou
+  objectif, suivi ou cible changés, tour de taille qui baisse. Volume : douleur au seuil, séance manquée, maladie, feu vert attendu, reprise, exercice parti ou
   changé. Semaine allégée : semaine passée, élève déjà au repos, règle « jamais ». Suivi en pause : aucune.
 - `E.pruneProposals(world, now, clientId?)` les retire : appelé par `syncWorld`, `setConsent`, `answerHealth`, `updateClient`. Chaque bilan
   refait le calcul de la semaine (une seule proposition de calories et de volume ouverte par élève). `approveDecision` vérifie aussi.

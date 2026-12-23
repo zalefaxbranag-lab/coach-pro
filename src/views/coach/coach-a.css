@@ -497,6 +497,10 @@
 .ca-prop-acts .btn { flex: 1 1 0; min-width: 120px; }
 .ca-kcal { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .ca-kcal svg { width: 16px; height: 16px; color: var(--text-3); flex: none; }
+/* « Julie cache son poids dans son app » : pourquoi la réponse prête n'en parle pas. */
+.ca-hides { display: flex; align-items: flex-start; gap: 7px; margin: 0; }
+.ca-hides.ca-mb8 { margin-bottom: 8px; }
+.ca-hides > svg { flex: none; margin-top: 2px; color: var(--text-3); }
 .ca-rec-hint { display: flex; align-items: center; gap: 6px; margin: 0; }
 .ca-rec-hint svg { width: 16px; height: 16px; flex: none; color: var(--danger); }
 .ca-ck-foot { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 16px 12px; border-top: 1px solid var(--line); background: var(--glass-bar); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); }

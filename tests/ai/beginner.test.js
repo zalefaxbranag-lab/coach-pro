@@ -138,6 +138,9 @@ test("« c'est quoi un hip thrust ? », « comment on fait des pompes ? » : la 
   const r = localAnswer("c'est quoi un hip thrust ?", {});
   assert.match(r.reply, /^Hip thrust\. Le haut du dos sur un banc/);
   assert.deepEqual([r.toCoach, r.known, r.generic], [false, true, undefined]);
+  // Deux noms : les deux, en une phrase chacun.
+  for (const t of ["c'est quoi la différence entre squat et fente ?", "les fentes et le squat c'est pareil ?", "explique moi le squat et la fente"]) assert.match(localAnswer(t, {}).reply, /^(?:Squat|Fentes)[^\n]* : [^\n]+\n(?:Squat|Fentes)[^\n]* : /, t);
+  for (const t of ["je fais squat et presse, c'est quoi le mieux ?", "squat et fentes le même jour ?"]) assert.ok(localAnswer(t, {}).generic, `${t} : une vraie question, pas deux fiches`);
   // Ce qui ne parle pas que du geste garde sa vraie réponse, ou part au coach.
   for (const t of ["comment je fais pour progresser au squat", "comment perdre du ventre", "comment tu vas", "je sais pas quoi faire", "c'est quoi les abdos", "c'est quoi une salade", "c'est quoi la créatine", "c'est quoi le squat et le hip thrust",
     "j'ai mal au genou, comment faire le squat", "je suis enceinte comment faire un squat"]) assert.equal(how(t), null, t);

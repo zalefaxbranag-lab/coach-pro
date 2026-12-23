@@ -28,7 +28,7 @@ import { metrics, plannedIn, sessionsCounted } from "./metrics.js";
 import { baseTargets, coachTargetsOf, nutritionModeOf } from "./nutrition.js";
 import { coachDays, coachSees, whyShared } from "./shared.js";
 import { careOf, careForCoach, noRaise } from "./care.js";
-import { weightTrend, rapidLoss, lastWeighIn, STABLE, STABLE_KEEP } from "./weight.js";
+import { weightTrend, rapidLoss, lastWeighIn, hidesWeight, STABLE, STABLE_KEEP } from "./weight.js";
 import { cmDiff, dateIn, waistShift, WAIST_DOWN } from "./measures.js";
 import { mealNums } from "../domain/plausible.js";
 import { painListOf, longPain } from "./readiness.js";
@@ -187,6 +187,28 @@ function reasonOf(d) {
   if (typeof r === "string") return r;
   const w = String(d.why || "");
   return /^Perte rapide/.test(w) ? "perte" : /^Prise rapide/.test(w) ? "prise" : /en hausse/.test(w) ? "hausse" : /en baisse/.test(w) ? "baisse" : "stable";
+}
+
+/**
+ * Une stratégie que le coach a validée, telle que l'élève la lit (« Ce qui a bougé »). `d.why` parle au coach : « Proposition : 2 500 → 2 350 kcal
+ * par jour, jamais sous 1 810 kcal (métabolisme de base estimé) », « RPE 8,5 ». Poids caché (`hideWeight`) : aucun mot dessus.
+ * @param {Decision} d @param {Client|null|undefined} c @returns {string}
+ */
+export function studentWhy(d, c) {
+  const why = String(d.why || ""), data = d.data || {};
+  if (d.family !== "strategie") return why;
+  if (d.kind !== "calories" || !isNum(data.from) || !isNum(data.to)) {
+    return why.replace(/ \(RPE ([\d,]+)\)/g, c && c.level === "essentiel" ? "" : " (effort $1 sur 10)").replace("charges −10 %", "des charges 10 % plus légères")
+      .replace(/ : on peut ajouter un peu de volume \((.+)\)\.$/, ". Une série de plus\u00a0: $1.");
+  }
+  const reason = reasonOf(d), down = data.to < data.from, hide = hidesWeight(c), muscle = (data.goal || (c && c.goal && c.goal.type)) === "prise_de_muscle";
+  const move = `Ta cible passe de ${num(data.from, 0)} à ${num(data.to, 0)} kcal par jour.`;
+  const so = down ? (reason === "prise" ? "on ralentit doucement" : "un petit ajustement suffit") : reason === "perte" ? "on remonte un peu, pour garder ton énergie et tes muscles"
+    : muscle ? "un peu plus d'énergie, pour prendre du muscle" : "un peu plus d'énergie, pour tenir tes séances";
+  const seen = reason === "perte" ? "Tu perds du poids vite en ce moment" : reason === "prise" ? "Ton poids monte un peu vite" : reason === "hausse" ? "Ton poids remonte depuis deux semaines"
+    : reason === "baisse" ? "Ton poids baisse depuis deux semaines" : muscle ? "Ton poids ne monte pas encore" : "Ton poids ne bouge plus depuis deux semaines";
+  const said = hide ? (down ? "Un petit ajustement, pour continuer d'avancer" : so[0].toUpperCase() + so.slice(1)) : `${seen}\u00a0: ${so}`;
+  return `${move} ${said}.${down ? " Jamais sous ce que ton corps dépense au repos." : ""}`;
 }
 
 /** @param {World} w @param {Client} c @param {Decision} d @param {string} today */

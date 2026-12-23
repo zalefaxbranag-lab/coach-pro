@@ -193,3 +193,16 @@ export function ackLoss(w, a, now) {
   const today = todayOf(c, now);
   return c.lossSeen === today ? w : setClient(w, c.id, x => ({ ...x, lossSeen: today }));
 }
+
+/**
+ * L'élève cache son poids dans son app (« Cacher mon poids ») : ses pesées restent notées, sans chiffre ni courbe à l'écran, et ce que l'app
+ * prépare pour lui écrire n'en cite aucun. Ce que le coach voit ne change pas. @param {Client|null|undefined} c
+ */
+export const hidesWeight = c => !!c && c.hideWeight === true;
+
+/** Cacher son poids, ou l'afficher de nouveau. @param {World} w @param {{ clientId?:string, hide?:boolean }} a @returns {World} */
+export function hideWeight(w, a) {
+  const c = w && a && typeof a.clientId === "string" ? clientOf(w, a.clientId) : null;
+  if (!c || typeof a.hide !== "boolean" || hidesWeight(c) === a.hide) return w;
+  return setClient(w, c.id, x => ({ ...x, hideWeight: a.hide }));
+}

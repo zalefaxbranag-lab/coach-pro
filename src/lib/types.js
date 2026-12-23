@@ -23,7 +23,7 @@
  *   cycle?:{enabled:boolean, regular:boolean, unsure?:boolean, share:'rien'|'phase', showOnHome?:boolean}, tags:string[], weekly:{day:number},
  *   provisionalName?:boolean, endedBy?:'eleve'|'coach', endedAt?:number, coachDays?:number[], equipment?:string[],
  *   pausedUntil?:string, pausedOn?:string, breaks?:{from:string, to:string}[], rules?:ClientRules,
- *   maxes?:Record<string, {kg:number, at:number}>, lossSeen?:string,
+ *   maxes?:Record<string, {kg:number, at:number}>, lossSeen?:string, hideWeight?:boolean,
  *   nextProgram?:{programId:string, startsOn:string, wait?:number},
  *   pastPrograms?:PastProgram[],
  *   tzBefore?:{tz:string, to:number}[],
@@ -42,6 +42,7 @@
  * maxes : max (une répétition) notés par le coach, par exercice, pour les charges en « % du max » ; sans lui, le max est
  *   estimé d'après ses séries (src/engine/max.js).
  * lossSeen : jour où l'élève a lu « Ton poids baisse vite » (« Compris ») : pas redit avant une semaine (engine/weight.js).
+ * hideWeight : l'élève cache son poids dans son app (pesées gardées, aucun chiffre à l'écran ni dans ce qu'on lui prépare).
  * invite.toSend : créée, mais pas encore envoyée (absent : partie, à `sentAt`). invite.by : par où elle est partie.
  * invite.welcome : mot de bienvenue du coach (lien d'invitation). invite.away : son app est sur un autre téléphone, d'où
  *   rien n'arrive en V1 (« Lucas a commencé : démarrer le suivi » ; engine/reach.js, `studentAway`).

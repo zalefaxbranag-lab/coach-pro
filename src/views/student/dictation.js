@@ -36,8 +36,10 @@ import { applyActionsReport } from "./dictation-apply.js";
 import { doubtOf, stillUnread, DoubtLine } from "./dictation-doubt.js";
 import { getExercise } from "../../domain/exercises.js";
 import { measureOf } from "../../domain/measures.js";
-import { allRejected, byKind, unclearLines, lacksCount, mealFigures, showMealNumbers, DUR_MAX, durScale, durField, durFromField, durHint, switchScale, painsLeft, spellNone, wasPain, PAIN_TO_RATE, PAIN_NOT_NOTED } from "./dictation-text.js";
+import { allRejected, byKind, unclearLines, lacksCount, mealSub, showMealNumbers, DUR_MAX, durScale, durField, durFromField, durHint, switchScale, painsLeft, spellNone, wasPain, PAIN_TO_RATE, PAIN_NOT_NOTED } from "./dictation-text.js";
 import { HintCards, asksBack, checkAI, hintsOf, wantsMore } from "./dictation-hints.js";
+import { sameLine, withSame } from "./dictation-same.js";
+import { sameWhen } from "./meal-again.js";
 import { useMoveFlow } from "./move-entry.js";
 import { DictMic, appendSaid } from "./dictation-mic.js";
 import { ctxOn, dated, dayGroups, joinReads, ratesOf, splitDays } from "./dictation-days.js";
@@ -333,7 +335,7 @@ export function DictationView({ base, mode = "demo" }) {
     if (!alive.current) return;
     if (got.some(g => !g || typeof g === "string")) { setPhase("input"); return; }
     let a = joinReads(t, ctx, parts, /** @type {Analysis[]} */ (got), cut.plain && !late);
-    a = solo(a);
+    a = withSame(solo(a), { w: world, me, now: at, today }); // « ce midi, comme hier » : le vrai repas
     // « Aucune douleur » : une douleur déjà notée ne part qu'en la nommant, sur sa ligne.
     const lines = a.actions, each = lines.flatMap(x => spellNone(world, me.id, x, lines, today));
     a = { ...a, actions: each, ...(each.length === lines.length ? {} : { reply: "" }) };
@@ -396,11 +398,13 @@ export function DictationView({ base, mode = "demo" }) {
     if (store.revert(done.token)) { haptic("tick"); toast("Annulé : rien n'est noté.", { icon: "undo-2" }); setDone(null); setPhase("preview"); }
     else toast("Impossible d'annuler : quelque chose a changé depuis.", { tone: "danger" });
   };
-  /** Une ligne de plus, née d'une réponse (« c'est ma pesée », « plus mal du tout ») : cochée, sauf chiffre étonnant. @param {any} raw @param {ActionDay} [day] */
-  const addLine = (raw, day) => {
+  /** Une ligne de plus, née d'une réponse (« c'est ma pesée », « plus mal du tout ») : cochée, sauf chiffre étonnant.
+   * @param {any} raw @param {ActionDay} [day] @param {any} [more] ce que la vérification ne connaît pas (un repas refait) */
+  const addLine = (raw, day, more) => {
     const [ok] = res ? validateActions([raw], /** @type {any} */ (res.ctx)).ok : [];
     if (!res || !ok) return;
-    const a = day ? { ...ok, day } : ok;
+    /** @type {any} */
+    const a = { ...more, ...ok, ...(day ? { day } : {}) };
     haptic("success");
     setRes({ ...res, actions: [...res.actions, a], ...(res.actions.length ? {} : { reply: "" }) });
     setChecked([...checked, !ask(a, res.ctx)]);
@@ -502,11 +506,15 @@ export function DictationView({ base, mode = "demo" }) {
     : html`<${SaidAsk} coach=${coach ? coachName : null} reads=${res.actions.some(x => x.type === "note_coach")} onYes=${takeBorn} onNo=${() => { haptic("tick"); notBorn(); }} />`}</div>` : null;
 
   /** Les cartes « À savoir ». @param {boolean} done */
-  const hintCards = done => html`<${HintCards} items=${done ? hints.filter(h => h.hint.kind !== "combien") : hints} w=${w} me=${me} base=${base} coach=${coachName} now=${now} today=${today} actions=${res ? res.actions : []} done=${done} onMove=${flow.open}
+  const hintCards = done => html`<${HintCards} items=${done ? hints.filter(h => h.hint.kind !== "combien" && h.hint.kind !== "comme") : hints} w=${w} me=${me} base=${base} coach=${coachName} now=${now} today=${today} actions=${res ? res.actions : []} done=${done} onMove=${flow.open}
     onPain=${(/** @type {import("./dictation-hints.js").Hinted} */ h, /** @type {boolean} */ gone) => {
       const zone = h.hint.zone || "";
       if (gone) addLine({ type: "forme", pain: { zone, score: 0, note: h.text } }, h.day);
       else { haptic("tick"); setScore(null); setRating({ zone, said: h.text, ...(h.day ? { day: h.day } : {}) }); }
+    }}
+    onMeal=${done ? undefined : (/** @type {import("./dictation-hints.js").Hinted} */ h, /** @type {import("../../lib/types.js").Meal} */ m) => {
+      const line = sameLine(m, { text: h.text, same: h.hint.again && h.hint.again.day ? `comme ${sameWhen(h.hint.again, today)}` : "", moment: h.moment || (h.hint.again && h.hint.again.to), bare: me.level === "essentiel" });
+      addLine(line, h.day, line);
     }}
     onWeigh=${(/** @type {import("./dictation-hints.js").Hinted} */ h) => addLine({ type: "poids", kg: h.hint.kg }, h.day)}
     onSession=${(/** @type {import("./dictation-hints.js").Hinted} */ h) => addLine({ type: "seance_faite", ...(h.hint.rpe ? { rpe: h.hint.rpe } : {}) }, h.day)}
@@ -522,7 +530,7 @@ export function DictationView({ base, mode = "demo" }) {
     const n = report.applied.length;
     const main = report.applied.some(x => x.link === "seance") ? linkOf("seance", base, coachName) : null;
     const lost = unclearLines(res.rejected.filter(r => !/^pas de coach/.test(r.why) && !lacksCount(r)));
-    const uncounted = hints.filter(h => h.hint.kind === "combien");
+    const uncounted = hints.filter(h => h.hint.kind === "combien" || h.hint.kind === "comme");
     // Douleur forte dictée, pour aujourd'hui ou un jour passé : la conduite, dès le reçu (RE-04). Une carte par jour.
     /** @type {Map<string, { zone: string, score: number, note?: string }[]>} */
     const strong = new Map();
@@ -555,7 +563,7 @@ export function DictationView({ base, mode = "demo" }) {
             const l = look(x.action);
             const go = linkOf(x.link, base, coachName);
             const t = titleOf(x.action, res.ctx);
-            const figures = x.action.type === "repas" ? mealFigures(/** @type {any} */ (x.action), showNums) : "";
+            const figures = x.action.type === "repas" ? mealSub({ .../** @type {any} */ (x.action), same: "" }, showNums) : "";
             const on = /** @type {any} */ (x.action).date;
             const sub = [on && on !== today ? cap(pastWord(on, today)) : "", x.free ? "Hors programme" : x.session || "", figures, go.label].filter(Boolean).join(" · ");
             return html`<${Row} key=${`a${x.index}`} icon=${l.icon} tone=${l.tone} title=${t} sub=${sub}
@@ -568,7 +576,7 @@ export function DictationView({ base, mode = "demo" }) {
           ${report.skipped.map(x => html`<${Row} key=${`s${x.index}`} icon="info" tone="neutral"
             title=${titleOf(x.action, res.ctx)} sub=${x.why} />`)}
           ${toRate.map(p => html`<${Row} key=${`p${p.zone}${p.day ? p.day.date : ""}`} icon="triangle-alert" tone="warn" title=${`Douleur ${E.zoneAu(p.zone)}`} sub=${PAIN_NOT_NOTED} />`)}
-          ${uncounted.map((h, i) => html`<${Row} key=${`c${i}`} icon="info" tone="neutral" title=${h.hint.exercise} sub="Il manquait combien : une durée, ou des répétitions." />`)}
+          ${uncounted.map((h, i) => html`<${Row} key=${`c${i}`} icon="info" tone="neutral" title=${h.hint.exercise || `« ${h.text} »`} sub=${h.hint.kind === "comme" ? "Il manquait lequel : dis ce que tu as mangé." : "Il manquait combien : une durée, ou des répétitions."} />`)}
         <//>
       </section>`}
       ${hintCards(true)}
@@ -636,7 +644,7 @@ export function DictationView({ base, mode = "demo" }) {
                 const canEdit = EDITABLE.has(a.type);
                 const odd = ask(a, res.ctx);
                 const sub = odd ? null : a.type === "note_coach" && coachName ? `Message à ${coachName}`
-                  : a.type === "repas" ? mealFigures(/** @type {any} */ (a), showNums) || (isPast(i) ? "Repas de ce jour-là" : l.where)
+                  : a.type === "repas" ? cap(mealSub(/** @type {any} */ (a), showNums)) || (isPast(i) ? "Repas de ce jour-là" : l.where)
                   : freeAt.has(i) ? (isPast(i) ? "Hors programme" : "Hors programme : ta séance du jour ne change pas")
                   : sessionAt.has(i) ? `${sessionAt.get(i)}${a.type === "seance_faite" && (trial ? trial.past : []).some(p => p.blank && p.name === sessionAt.get(i)) ? ", sans les chiffres" : ""}`
                   : wasPain(w, me.id, a, today) || (isPast(i) ? (a.type === "forme" ? "Forme de ce jour-là" : a.type === "poids" ? "Pesée de ce jour-là" : a.type === "mesure" ? "Mesure de ce jour-là" : "Ce jour-là")

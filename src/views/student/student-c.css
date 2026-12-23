@@ -204,6 +204,9 @@
 .sc-pro svg { width: 16px; height: 16px; flex: none; }
 .sc-set { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap; min-width: 0; }
 .sc-set > .seg { flex: 1 1 290px; max-width: 360px; }
+/* « Cacher mon poids » : le texte et l'interrupteur sur une ligne, à toute largeur. */
+.sc-set-hide { flex-wrap: nowrap; }
+.sc-set-hide > .toggle { flex: none; }
 .sc-set-l { font-weight: 620; font-size: 14.5px; color: var(--text); }
 .sc-set-sep { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 6px; min-height: 44px; }
 .sc-version { text-align: center; font-size: 12.5px; color: var(--text-3); margin: 18px 0 0; }

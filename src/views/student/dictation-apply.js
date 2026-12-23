@@ -150,7 +150,7 @@ export function applyActionsReport(world, ctx, actions, now) {
       }
       case "repas": {
         /** @type {any} */
-        const args = { clientId: client.id, label: a.label, by: "ia", date };
+        const args = { clientId: client.id, label: a.label, by: "ia", date, ...redone(a) };
         if (isNum(a.kcal)) args.kcal = a.kcal;
         if (isNum(a.protein)) args.protein = a.protein;
         // Sans estimation de l'IA, le moteur estime lui-même (niveaux Complet et Expert seulement : aucun chiffre en Essentiel).
@@ -341,6 +341,9 @@ function setsFor(hit, a) {
   return Array.from({ length: intIn(a.sets, 1, 20) ? a.sets : 1 }, () => ({ ...set }));
 }
 
+/** Un repas refait (« ce midi, comme hier ») : ses mots et son origine d'alors, au moment dit. @param {any} a */
+const redone = a => (a.same ? { by: a.by === "ia" ? "ia" : "eleve", ...(a.text ? { text: a.text } : {}), ...(a.moment ? { moment: a.moment } : {}) } : {});
+
 /* ---------------- Un jour passé (VE-12) ---------------- */
 
 /**
@@ -360,7 +363,7 @@ function applyPastOther(w, clientId, date, a, now, said) {
   if (a.type === "repas") {
     const c = E.clientOf(w, clientId);
     /** @type {any} */
-    const args = { clientId, date, label: a.label, by: "ia", ...(a.moment ? { moment: a.moment } : {}) };
+    const args = { clientId, date, label: a.label, by: "ia", ...redone(a), ...(a.moment ? { moment: a.moment } : {}) };
     if (isNum(a.kcal)) args.kcal = a.kcal;
     if (isNum(a.protein)) args.protein = a.protein;
     if (!isNum(a.kcal) && c && c.level !== "essentiel" && typeof a.label === "string") args.text = a.label;

@@ -64,7 +64,9 @@ else { toast(r.error.message); useFallback(); }      // message français, à af
   habits: [{ id /* clé de Day.habits */, label }], zones: ZONE_IDS /* src/domain/zones.js */ }
 /** QuestionCtx */ { firstName, coachFirstName, level, goal /* client.goal.label */,
   planToday /* « Haut du corps : développé couché 4 × 8, rowing 3 × 10 » ou « Repos » */,
-  recent /* string[] ≤ 10 faits courts des 7 derniers jours : « mardi : séance faite, effort 7/10 » */ }
+  recent /* string[] ≤ 10 faits courts des 7 derniers jours : « mardi : séance faite, effort 7/10 » */,
+  fiche? /* ≤ 880 car. : la réponse toute prête la plus proche (`sheetFor`), pour les noms d'écrans et de boutons ; absente dès qu'elle
+            touche à la santé, à un poids ou à une cible, ou qu'une raison de prudence la colore */ }
 /** BrouillonCtx */ { coachFirstName, clientFirstName, facts /* string[] ≤ 12, ≤ 200 car. : « record au squat : 80 kg » */,
   lastMessages /* les 8 derniers au plus : [{ from:'coach'|'eleve', text }] */ }
 ```

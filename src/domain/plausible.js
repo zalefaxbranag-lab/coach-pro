@@ -25,10 +25,10 @@ const isNum = v => typeof v === "number" && Number.isFinite(v);
  * Pesée à faire confirmer avant de la noter (P1-2) : jamais ramenée en silence à 350 kg.
  * - hors de 25 à 350 kg : virgule oubliée ou en trop (« 698 » → 69,8 kg, « 6,98 » → 69,8 kg) proposée, sinon refus ;
  * - écart de plus de 10 % (et de 3 kg) avec la dernière pesée : « 96 kg, vraiment ? Ta dernière pesée : 69,8 kg. ».
- * Rien à demander : null.
- * @param {number} v @param {number|null} lastKg @returns {Doubt|null}
+ * Rien à demander : null. `hidden` : l'élève cache son poids, la question ne redit pas la dernière pesée.
+ * @param {number} v @param {number|null} lastKg @param {boolean} [hidden] @returns {Doubt|null}
  */
-export function weighCheck(v, lastKg) {
+export function weighCheck(v, lastKg, hidden = false) {
   const last = isNum(lastKg) && lastKg >= 25 && lastKg <= 350 ? lastKg : null;
   if (!(v >= 25 && v <= 350)) {
     // Virgule oubliée (698, 7020) ; virgule mal placée (6,98) seulement si la saisie en a une : « 4 » n'est pas « 40 ».
@@ -39,7 +39,7 @@ export function weighCheck(v, lastKg) {
       : { msg: "Indique un poids entre 25 et 350 kg, par exemple 64,5.", fix: null, keep: false };
   }
   if (last !== null && Math.abs(v - last) >= 3 && Math.abs(v - last) / last > 0.1) {
-    return { msg: `${fmtKg(v)}, vraiment\u00a0? Ta dernière pesée\u00a0: ${fmtKg(last)}.`, fix: null, keep: true };
+    return { msg: hidden ? `${fmtKg(v)}, vraiment\u00a0? C'est loin de ta dernière pesée.` : `${fmtKg(v)}, vraiment\u00a0? Ta dernière pesée\u00a0: ${fmtKg(last)}.`, fix: null, keep: true };
   }
   return null;
 }

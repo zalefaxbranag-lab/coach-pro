@@ -12361,6 +12361,181 @@ J("S17", "solo", "Sans coach : « Mes habitudes » dans Moi ; choisies, elles se
   });
 });
 
+J("E126", "élève", "Refaire un repas déjà noté : ce qui revient le soir se note d'un toucher (double toucher : un seul), les premières lettres le retrouvent, « comme samedi midi » aussi ; hier vide : c'est dit, rien d'inventé ; un repas d'hier ; la même chose dictée, au bon moment", { se: true }, async t => {
+  await t.page.clock.install({ time: new Date("2026-12-21T20:00:00+01:00") });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const box = t.page.getByRole("textbox", { name: "Noter un repas", exact: true });
+  const again = t.page.getByRole("button", { name: /^Refaire ce repas/ }).locator("visible=true");
+  const list = (/** @type {string} */ day = "2026-12-21") => t.world((/** @type {any} */ w, /** @type {string} */ d) => ((((w.days.julie || {})[d]) || {}).meals || []).map((/** @type {any} */ m) => [m.label, m.moment || null, m.kcal]), day);
+  const names = async () => (await again.allInnerTexts()).map((/** @type {string} */ x) => x.replace(/[\u00a0\u202f]/g, " ").split("\n")[0]);
+  await t.step("le soir : ses dîners, d'un toucher ; double toucher : un seul repas ; Annuler le retire", async () => {
+    await box.scrollIntoViewIfNeeded();
+    await t.see(/^Refaire d'un toucher$/m);
+    ok((await names()).join(" | ") === "1 pizza | 1 steak haché, purée, salade verte | 3 œufs, salade verte", `proposés : ${await names()}`);
+    await t.shot("ce-qui-revient");
+    await t.page.waitForTimeout(700);
+    const b = await again.first().boundingBox();
+    ok(!!b && b.height >= 44, `bouton de ${b && b.height} px de haut`);
+    for (let i = 0; i < 2; i++) { await t.page.mouse.click(b.x + 60, b.y + b.height / 2); await t.page.waitForTimeout(140); }
+    await t.page.waitForTimeout(500);
+    ok((await list()).length === 1 && (await list())[0][0] === "1 pizza", `repas notés : ${JSON.stringify(await list())}`);
+    ok(await again.count() === 0, "le dîner est noté : plus rien à refaire");
+    await t.shot("note");
+    await t.undoToast();
+    ok((await list()).length === 0, "« Annuler » ne retire pas le repas");
+  });
+  await t.step("les premières lettres, puis « comme samedi midi » : le vrai repas, avec ses chiffres", async () => {
+    await box.fill("rizz");
+    await t.notSee(/^Déjà noté$/m, "un mot de travers ne propose rien");
+    await box.fill("din");
+    await t.see(/^Déjà noté$/m);
+    ok((await names()).join() === "Riz cuit, dinde, légumes", `proposés : ${await names()}`);
+    await t.shot("premieres-lettres");
+    await box.fill("Comme samedi midi");
+    await t.see(/^Comme samedi midi \?$/m);
+    await t.page.waitForTimeout(700);
+    await t.page.locator(".sa-mealadd").getByRole("button", { name: "Noter", exact: true }).click();
+    await t.page.waitForTimeout(400);
+    const [m] = await list();
+    ok(m && m[0] === "Riz cuit, dinde, légumes" && m[2] === 523, `noté : ${JSON.stringify(m)}`);
+    ok(await box.inputValue() === "", "le champ n'est pas vidé");
+  });
+  await t.step("« comme hier », et rien hier : c'est dit, rien n'est noté", async () => {
+    await box.fill("comme hier");
+    await t.see(/^Rien de noté hier soir : écris-le avec tes mots\.$/m);
+    await t.page.waitForTimeout(700);
+    await t.page.locator(".sa-mealadd").getByRole("button", { name: "Noter", exact: true }).click();
+    await t.page.waitForTimeout(400);
+    ok((await list()).length === 1, "un repas « comme hier » a été noté");
+    await t.shot("rien-hier");
+    await box.fill("");
+  });
+  await t.step("un repas d'hier : son moment choisi, ce qui revient à ce moment-là", async () => {
+    await t.tap(/^Un repas d'hier à noter ou à corriger$/);
+    const k = await t.sheetOpen(/./);
+    await t.page.waitForTimeout(700);
+    await k.getByRole("button", { name: /^Midi$/ }).click();
+    await k.getByRole("button", { name: /^Refaire ce repas : Riz cuit, dinde, légumes/ }).waitFor({ state: "visible", timeout: 4000 }).catch(() => { throw new Check("pas de repas à refaire pour hier midi"); });
+    await t.shot("hier");
+    await t.page.waitForTimeout(700);
+    await k.getByRole("button", { name: /^Refaire ce repas : Riz cuit, dinde, légumes/ }).click();
+    await t.page.waitForTimeout(500);
+    const [m] = await list("2026-12-20");
+    ok(m && m[0] === "Riz cuit, dinde, légumes" && m[1] === "midi", `hier : ${JSON.stringify(m)}`);
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
+  });
+  await t.step("dicté : « ce midi comme hier » retrouve le repas d'hier midi ; « ce soir idem » demande lequel", async () => {
+    await dictate(t, "ce midi comme hier, bien dormi");
+    await t.see(/^Midi · comme hier midi$/m);
+    await t.shot("dicte");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Tout noter$/);
+    await t.page.waitForTimeout(500);
+    const got = await list();
+    ok(got.length === 2 && got[1][0] === "Riz cuit, dinde, légumes" && got[1][1] === "midi", `dicté : ${JSON.stringify(got)}`);
+    await dictate(t, "ce soir idem");
+    const card = t.page.locator(".sb-hints .notice").filter({ hasText: nb(/Le même repas : lequel \?/) }).first();
+    await card.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("« ce soir idem » ne demande pas lequel"); });
+    await t.shot("lequel");
+    await t.page.waitForTimeout(700);
+    await card.getByRole("button", { name: /^1 pizza$/ }).click();
+    await t.see(/^Repas : 1 pizza$/m);
+    ok(await card.count() === 0, "la question reste après la réponse");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Tout noter$/);
+    await t.page.waitForTimeout(500);
+    ok((await list()).some((/** @type {any} */ m) => m[0] === "1 pizza"), `dicté : ${JSON.stringify(await list())}`);
+  });
+});
+
+J("E127", "élève", "« Je ne veux plus voir mon poids » : l'assistant y mène, un geste le cache partout ; se peser reste possible, sans jamais relire un chiffre ; Léa garde ses courbes, le sait, et sa réponse au bilan n'en cite aucun", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Antoine");
+  t.aiOff();
+  const pesee = t.page.locator('[data-part="pesee"]'), poids = t.page.locator('[data-part="poids"]');
+  const saved = () => t.world((/** @type {any} */ w) => ({ hide: (w.clients.find((/** @type {any} */ c) => c.id === "antoine") || {}).hideWeight, kg: ((((w.days.antoine || {})["2026-12-21"]) || {}).weight || {}).kg }));
+  /** Aucun poids dans cette partie de l'écran. */
+  const noKg = async (/** @type {any} */ loc, /** @type {string} */ what) => { const x = await textOf(loc); ok(!/\d ?kg\b/.test(x), `${what} : ${x.slice(0, 200)}`); return x; };
+  await t.step("à l'assistant : la réponse tout de suite, et le bouton qui mène au réglage", async () => {
+    await t.see(/Dernière : \d+(,\d)? kg|Pesée du jour/);
+    await t.go("#/eleve/assistant");
+    await t.fill(/question|Écris/i, "je veux plus voir mon poids s'afficher, on peut le cacher ?");
+    await t.tap(/^(Envoyer|Demander)/);
+    await t.see(/touche « Cacher mon poids »/, { timeout: 12000 });
+    ok(t.aiCalls.filter((/** @type {any} */ c) => c.fn === "question").length === 0, "la question est partie à l'IA");
+    await t.shot("reponse");
+    await t.tap(/^Cacher mon poids$/);
+    const row = t.page.locator('[data-part="cacher"]');
+    await onScreen(row, "le réglage « Cacher mon poids »");
+    await t.page.waitForTimeout(700);
+    await row.getByRole("switch", { name: "Cacher mon poids" }).click();
+    await t.toast(/Ton poids est caché dans ton app/);
+    ok((await saved()).hide === true, "le choix n'est pas enregistré");
+    await t.see(/Léa les voit toujours, et sait que tu préfères ne pas les voir/);
+    await t.shot("reglage");
+  });
+  await t.step("Aujourd'hui : caché ; se peser sans relire un chiffre, un nombre de travers se demande sans citer l'ancien", async () => {
+    await t.go("#/eleve");
+    await pesee.scrollIntoViewIfNeeded();
+    await t.see(/Ton poids est caché/);
+    await noKg(pesee, "la carte Pesée dit encore un poids");
+    await t.shot("pesee-cachee");
+    await t.page.waitForTimeout(700);
+    await pesee.getByRole("button", { name: /^(Noter une pesée|Modifier ma pesée du jour)$/ }).click();
+    const box = pesee.getByRole("textbox").first();
+    await box.waitFor({ state: "visible", timeout: 4000 });
+    ok((await plain(await box.inputValue())) === "", `champ prérempli : ${await box.inputValue()}`);
+    await box.fill("30");
+    await t.page.waitForTimeout(700);
+    await pesee.getByRole("button", { name: /^Noter$/ }).click();
+    await t.see(/30 kg, vraiment \? C'est loin de ta dernière pesée/);
+    await t.shot("question");
+    await box.fill("77,9");
+    await t.page.waitForTimeout(300);
+    await pesee.getByRole("button", { name: /^Noter$/ }).click();
+    await t.toast(/Pesée notée\. Ton poids reste caché/);
+    ok((await saved()).kg === 77.9, `pesée enregistrée : ${JSON.stringify(await saved())}`);
+    await noKg(pesee, "la pesée notée se relit");
+  });
+  await t.step("hier et Progrès : ni chiffre ni courbe ; « Afficher mon poids » les rend, « Cacher » les reprend", async () => {
+    await t.go("#/eleve/progres?voir=poids");
+    await poids.scrollIntoViewIfNeeded();
+    ok(/Ton poids est caché/.test(await noKg(poids, "Progrès montre un poids")), "Progrès ne dit pas que c'est caché");
+    ok(await poids.locator("svg.chart, .sa-clip").count() === 0, "la courbe est encore là");
+    await t.shot("progres");
+    await t.tap(/^Afficher mon poids$/, poids);
+    await t.see(/Ta tendance/);
+    ok(await poids.locator(".sa-clip").count() === 1, "la courbe ne revient pas");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Cacher mon poids$/, poids);
+    await t.see(/Ton poids est caché/);
+    await t.go("#/eleve");
+    await t.tap(/^Noter ou corriger hier$/);
+    const k = await t.sheetOpen(/./);
+    await noKg(k.locator(".sh-topics .row, .sh-topics > *").filter({ hasText: "Pesée" }).first(), "la pesée d'hier se relit");
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
+  });
+  await t.step("chez Léa : la courbe reste, avec le mot qui prévient ; la réponse au bilan ne cite plus son poids", async () => {
+    await t.toCoach();
+    await t.go("#/coach/eleve/antoine?tab=programme");
+    const part = t.page.locator('section[aria-label="Poids"]');
+    await part.scrollIntoViewIfNeeded();
+    const x = await textOf(part);
+    ok(/77,9 kg/.test(x) && /Antoine cache son poids dans son app : évite de lui citer un chiffre/.test(x), `fiche : ${x.slice(0, 300)}`);
+    await t.shot("fiche-lea");
+    await t.go("#/coach/bilans?id=chk_antoine_2026-12-14");
+    await t.see(/Antoine cache son poids dans son app : la réponse n'en cite aucun chiffre/);
+    const said = await plain(await t.page.locator("textarea").first().inputValue());
+    // Ses mots à lui, cités entre guillemets, restent (« Le poids ne bouge plus ») ; aucun chiffre de poids ne s'y ajoute.
+    ok(said.length > 20 && !/poids|kg\b/.test(said.replace(/« [^»]* »/g, "").replace(/\d+ × [\d,]+ kg/g, "")), `réponse prête : ${said}`);
+    await t.page.locator(".ca-hides").first().scrollIntoViewIfNeeded();
+    await t.shot("bilan-lea");
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

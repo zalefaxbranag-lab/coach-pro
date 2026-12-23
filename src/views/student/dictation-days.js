@@ -19,7 +19,7 @@
  */
 import { addDays, weekday } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
-import { mealCheck } from "../../engine/index.js";
+import { mealCheck, sameMealAs } from "../../engine/index.js";
 import { painsToRate } from "../../ai/fallback.js";
 import { comingIn } from "../../ai/hints.js";
 import { lacksCount, painNote, painsLeft } from "./dictation-text.js";
@@ -61,8 +61,8 @@ const SAID_MOMENT = { matin: "Ce matin", midi: "Ce midi", gouter: "Au goûter", 
 /** Le dernier de ce jour de semaine avant aujourd'hui (jamais aujourd'hui). @param {string} today @param {number} wd 1..7 */
 const lastWeekday = (today, wd) => addDays(today, -(((weekday(today) - wd + 7) % 7) || 7));
 
-/** Ce qui précède un jour et l'empêche d'en être un : « depuis lundi », « mieux qu'hier », « avant jeudi ». */
-const NOT_A_DAY = /(?:^|[^a-z])(?:(?:on|nous) (?:est|etait|sommes|etions)|depuis|jusqu'a|jusqu'au|jusqu'|comme|avant|apres|des|a partir de|a partir d'|par rapport a|pour|sauf|d'ici|(?:mieux|pire|plus|moins|pareil|autant|meme|difference|differente?)(?: [a-z]+){0,3} (?:que|qu'))\s*(?:le |la |ce |celle d'|celle de |celui d'|celui de )?$/;
+/** Ce qui précède un jour et l'empêche d'en être un : « depuis lundi », « mieux qu'hier », « avant jeudi », « les restes d'hier ». */
+const NOT_A_DAY = /(?:^|[^a-z])(?:restes?(?: (?:de |du |des |d')[a-z' ]{1,30})? ?(?:de |d')|(?:on|nous) (?:est|etait|sommes|etions)|depuis|jusqu'a|jusqu'au|jusqu'|comme|avant|apres|des|a partir de|a partir d'|par rapport a|pour|sauf|d'ici|(?:mieux|pire|plus|moins|pareil|autant|meme|difference|differente?)(?: [a-z]+){0,3} (?:que|qu'))\s*(?:le |la |ce |celle d'|celle de |celui d'|celui de )?$/;
 /** « que je devais faire hier », « prévue lundi », « ratée mercredi » : le jour où elle était prévue, pas celui où elle a été faite. */
 const PLANNED = /(?:^|[^a-z])(?:(?:devais|devait|aurais du|voulais|pensais)(?: la| l')? ?faire|prevue?s?|programmee?s?|ratee?s?|loupee?s?|manquee?s?|sautee?s?)\s*(?:pour )?(?:le )?$/;
 /** « séance de lundi », « nuit d'hier », « repas d'hier soir ». */
@@ -160,7 +160,7 @@ function kindOf(n) {
   if (/\d ?(?:x|×|\*) ?\d/.test(n) || (/\d|\b(?:un|une|deux|trois|quatre|cinq|six|sept|huit|dix|douze|quinze|vingt|trente)\b/.test(n) && /\b(?:series?|reps?|repetitions?|fois|km|kilometres?|metres?|rpe|rir)\b/.test(n))) return "serie";
   if (/\b(?:dormi|sommeil|nuit|insomnies?|fatiguee?s?|creve[a-z]*|epuise[a-z]*|naze|energie|en (?:pleine )?forme|la (?:forme|peche|patate)|mal (?:au|aux|a la|a l'|dans)|douleurs?|gene|courbatures?)\b/.test(n)) return "forme";
   if (/\b(?:seances?|entrainements?|training|muscu|salle|sport|footing|course|couru|velo|natation|nage|marche|yoga)\b/.test(n)) return "seance";
-  if (/\b(?:mange|repas|petit[- ]dej[a-z]*|dejeuner|dejeune|diner|dine|gouter|brunch|collation)\b/.test(n) || mealCheck(n).status === "ok") return "repas";
+  if (/\b(?:mange|repas|petit[- ]dej[a-z]*|dejeuner|dejeune|diner|dine|gouter|brunch|collation)\b/.test(n) || sameMealAs(n) || mealCheck(n).status === "ok") return "repas";
   return "autre";
 }
 /** « Hier rien », « repos », « bonjour » : rien à analyser. */
@@ -297,12 +297,13 @@ export function splitDays(text, o) {
   /* ---------- Assemblage ---------- */
   /** @type {Map<string, DayPart & { last: number }>} */
   const parts = new Map();
-  /** Les mots d'un morceau, sans son jour. @param {{ a: number, b: number, told: boolean }} c */
+  /** Les mots d'un morceau, sans son jour. @param {{ a: number, b: number, told: boolean, kind?: string }} c */
   const saidOf = c => {
     let said = "";
     for (let k = c.a; k < c.b; k++) {
       const m = found.find(q => k >= q.a && k < q.b);
-      if (!m || c.told || m.future) said += k === 0 || map[k] !== map[k - 1] ? src[map[k]] : "";
+      // « Ce midi une quiche, ce soir une soupe » : chaque repas d'aujourd'hui garde son moment.
+      if (!m || c.told || m.future || (m.now && c.kind === "repas")) said += k === 0 || map[k] !== map[k - 1] ? src[map[k]] : "";
       else if (k === m.a) said += " ";
     }
     return said.replace(/\s+/g, " ");
@@ -349,17 +350,18 @@ export function splitDays(text, o) {
 /**
  * Les lignes comprises d'un morceau, avec leur jour. `moment` : « hier soir » vaut pour le premier repas du morceau ; dits
  * chacun à leur moment (`moments` : « hier midi…, hier soir… »), autant de repas que de moments : chacun garde le sien.
- * Une douleur garde les mots de l'élève de ce jour-là, pas ceux d'un autre morceau.
- * @param {import("../../lib/types.js").Action[]} actions @param {DayPart} part @returns {DatedAction[]}
+ * Une douleur garde les mots de l'élève de ce jour-là, pas ceux d'un autre morceau. `again` : la place des repas à retrouver (« comme
+ * samedi ») parmi eux ; ils ont le leur (`momentAt`).
+ * @param {import("../../lib/types.js").Action[]} actions @param {DayPart} part @param {number[]} [again] @returns {DatedAction[]}
  */
-export function withDay(actions, part) {
-  const each = part.moments && part.moments.length === actions.filter(a => a.type === "repas").length ? part.moments.slice() : [];
+export function withDay(actions, part, again = []) {
+  const each = part.moments && part.moments.length === actions.filter(a => a.type === "repas").length + again.length ? part.moments.filter((_, i) => !again.includes(i)) : [];
   let moment = part.moment;
   const day = dayOfPart(part);
   return actions.map(a => {
     /** @type {any} */
     const x = { ...a, day };
-    if (x.type === "repas" && each.length) {
+    if (x.type === "repas" && (each.length || again.length)) {
       const m = each.shift();
       if (m) x.moment = m;
       // « Ce soir » n'a servi qu'à l'analyse : ce repas est d'hier, et son moment se lit à côté.
@@ -389,7 +391,11 @@ export const dated = actions => actions.map(a => (a.day ? { ...a, date: a.day.da
 export function joinReads(text, ctx, parts, reads, plain) {
   if (plain) return { ...reads[0], text, ctx };
   const ai = reads.some(r => r.ai), first = reads.find(r => r.ai) || reads[0], note = reads.map(r => r.note).find(Boolean);
-  return { ...first, text, ctx, ai, reply: "", ...(note ? { note } : {}), parts, actions: parts.flatMap((p, i) => (p.out ? [] : withDay(reads[i].actions, p))), rejected: reads.flatMap((r, i) => r.rejected.map(x => (x.hint || lacksCount(x) ? { ...x, day: dayOfPart(parts[i]) } : x))) };
+  const again = reads.map(r => r.rejected.filter(x => x.hint && x.hint.kind === "comme"));
+  /** Le moment d'un repas à retrouver : le sien, parmi ceux du morceau. @param {any} x @param {number} i */
+  const momentAt = (x, i) => { const p = parts[i], k = again[i].indexOf(x); return k < 0 ? null : (p.moments && p.moments.length > 1 && p.moments[x.hint.nth || 0]) || p.moment || null; };
+  return { ...first, text, ctx, ai, reply: "", ...(note ? { note } : {}), parts, actions: parts.flatMap((p, i) => (p.out ? [] : withDay(reads[i].actions, p, again[i].map(x => x.hint.nth || 0)))),
+    rejected: reads.flatMap((r, i) => r.rejected.map(x => { const m = momentAt(x, i); return x.hint || lacksCount(x) ? { ...x, day: dayOfPart(parts[i]), ...(m ? { moment: m } : {}) } : x; })) };
 }
 
 /**

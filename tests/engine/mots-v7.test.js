@@ -360,7 +360,8 @@ test("ELV-03 bilan : « la tête qui tourne deux fois » : des nouvelles d'abord
     const d = reply(w, chk, now);
     assert.match(d, NEWS, `${hard} → ${d}`);
     assert.match(d, /\b15\b/, d);
-    assert.doesNotMatch(d, CHEER, `${hard} → ${d}`);
+    // Ses mots à elle, cités entre guillemets (« c'est normal de… ? »), ne sont pas ceux du coach.
+    assert.doesNotMatch(d.replace(/«[^»]*»/g, "«…»"), CHEER, `${hard} → ${d}`);
     assert.doesNotMatch(d, /séances? sur|on ne force pas dessus|Rien ne change/, d);
   }
 });

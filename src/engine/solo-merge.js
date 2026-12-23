@@ -115,7 +115,7 @@ export function joinSolo(before, after, now) {
   const kept = cur && !isNum(cur.assignedAt) && since !== n.since ? { ...cur, assignedAt: at(n.since, 4, 0, tzOf(n)) } : cur;
   /** @type {any} */
   const me = { ...n, since };
-  for (const k of ["birthYear", "heightCm", "equipment", "phone"]) if (me[k] === undefined && /** @type {any} */ (o)[k] !== undefined) me[k] = /** @type {any} */ (o)[k];
+  for (const k of ["birthYear", "heightCm", "equipment", "phone", "hideWeight"]) if (me[k] === undefined && /** @type {any} */ (o)[k] !== undefined) me[k] = /** @type {any} */ (o)[k];
   if ((!n.sex || n.sex === "X") && o.sex) me.sex = o.sex;
   if (!(n.cycle && n.cycle.enabled) && o.cycle && o.cycle.enabled) me.cycle = o.cycle;
   if (o.maxes) me.maxes = { ...o.maxes, ...(n.maxes || {}) };

@@ -129,7 +129,7 @@ export interface DicteeInput {
 }
 export interface QuestionInput {
   text: string;
-  ctx: { firstName: string; coachFirstName: string; level: Level; goal?: Json; planToday?: Json; recent?: Json };
+  ctx: { firstName: string; coachFirstName: string; level: Level; goal?: Json; planToday?: Json; recent?: Json; fiche?: string };
 }
 export interface BrouillonInput {
   intent: Intent;
@@ -279,6 +279,8 @@ export function parseInput(fn: Fn, input: unknown): InputResult {
       if (plan !== undefined) ctx.planToday = plan;
       const recent = boundedData(c.recent, 3, 20, 300);
       if (recent !== undefined) ctx.recent = recent;
+      const sheet = para(c.fiche, 900);
+      if (sheet) ctx.fiche = sheet;
       if (ctxTooBig(ctx)) return tooLarge("Contexte trop volumineux.");
       return { ok: true, input: { fn, value: { text: t.text, ctx } } };
     }

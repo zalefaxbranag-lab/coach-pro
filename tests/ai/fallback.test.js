@@ -363,7 +363,8 @@ test("K16 remplacer : alternatives prévues par le coach dans le plan, sinon exe
   assert.match(localAnswer("Je peux faire des pompes à la place du développé couché ?", { ...QCTX, plan: { items: [{ name: "Développé couché", exerciseId: "developpe-couche", alternatives: ["pompes"] }] } }).reply,
     /^Oui : Léa a prévu « Pompes » à la place de « Développé couché »\./);
   assert.match(localAnswer("Je peux sauter le gainage ?", QCTX).reply, /« Retirer cet exercice aujourd'hui »/);
-  assert.match(localAnswer("La machine est prise, je fais quoi ?", QCTX).reply, /^Pendant la séance, touche « Remplacer »/, "pas de « Oui » sans question fermée");
+  assert.match(localAnswer("La machine est prise, je fais quoi ?", QCTX).reply, /« Remplacer », puis « Machine prise »/);
+  assert.doesNotMatch(localAnswer("La machine est prise, je fais quoi ?", QCTX).reply, /^Oui/, "pas de « Oui » sans question fermée");
   const day = localAnswer("Je peux changer le jour de ma séance ?", QCTX);
   assert.deepEqual([day.generic, day.go], [undefined, "seances"], "changer de jour n'est pas changer d'exercice");
   assert.match(day.reply, /tu choisis un autre jour/);
@@ -599,7 +600,8 @@ test("débutante sans IA : premier poids, une règle de départ (jamais une char
   assert.match(r.reply, /bouteille d'eau d'1,5 L/);
   assert.match(r.reply, /Léa ajustera la suite\.$/);
   assert.equal(r.toCoach, false, "elle a sa réponse tout de suite, en pleine séance");
-  for (const q of ["Avec quelle charge je commence ?", "Combien de kg pour les fentes ?", "c'est trop lourd", "Je commence à combien ?"]) assert.match(localAnswer(q, QCTX).reply, /2 à 4 kg/, q);
+  for (const q of ["Avec quelle charge je commence ?", "Combien de kg pour les fentes ?", "Je commence à combien ?"]) assert.match(localAnswer(q, QCTX).reply, /2 à 4 kg/, q);
+  assert.match(localAnswer("c'est trop lourd", QCTX).reply, /^Baisse le poids tout de suite/, "en pleine série : quoi toucher, pas comment choisir");
   for (const q of ["Quel poids idéal pour ma taille ?", "Combien de kilos je peux perdre par semaine ?"]) assert.doesNotMatch(localAnswer(q, QCTX).reply, /2 à 4 kg/, q);
   assert.match(localAnswer("Quel poids prendre ?", { ...QCTX, coachFirstName: "" }).reply, /la suite s'ajustera\.$/);
 });

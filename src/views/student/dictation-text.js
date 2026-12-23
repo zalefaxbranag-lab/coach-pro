@@ -6,7 +6,7 @@
  * Pur, sans navigateur.
  */
 import { cleanText, num } from "../../lib/format.js";
-import { nutritionModeOf, daysOf, painListOf, strongPending, dayWord } from "../../engine/index.js";
+import { MEAL_MOMENTS, nutritionModeOf, daysOf, painListOf, strongPending, dayWord } from "../../engine/index.js";
 import { durationText } from "../../ai/actions.js";
 import { NB } from "./settings-words.js";
 
@@ -224,6 +224,12 @@ export function mealFigures(a, show) {
   if (typeof a.protein === "number" && Number.isFinite(a.protein)) parts.push(`${num(a.protein, 0)} g de protéines`);
   return parts.length ? `${parts.join(" · ")} · ${MEAL_MARGIN}` : "";
 }
+
+/**
+ * Sous un repas de l'aperçu : quand il se note, d'où il vient, ses chiffres (« Midi · comme samedi midi · ≈ 520 kcal »).
+ * @param {{ kcal?: unknown, protein?: unknown, moment?: string, same?: string }} a @param {boolean} show
+ */
+export const mealSub = (a, show) => [a.moment ? /** @type {Record<string, string>} */ (MEAL_MOMENTS)[a.moment] : "", a.same || "", mealFigures(a, show)].filter(Boolean).join(" · ");
 
 /**
  * Chiffres des repas montrés à l'élève ? Selon le mode nutrition (K6, `nutritionModeOf` du moteur) : « calories » et
