@@ -412,3 +412,27 @@ test("careWords : chaque lecture du bilan a une phrase entière, sans « undefin
     assert.deepEqual(checkVocabulary(s).found, [], s);
   }
 });
+
+test("La réponse prête lit la phrase, pas un mot : « plus mal », « le dos au squat », « j'ai mal choisi » ne sont pas une gêne ; une attente s'excuse ; une torsion se met au repos", () => {
+  const w = world(), at = T(TUE, 10);
+  /** @param {string} text */
+  const both = text => {
+    const x = E.sendMessage(w, { clientId: ID, from: "eleve", kind: "texte", text }, at), card = E.queue(x, at + 60000).find(c => c.type === "question" && c.clientId === ID);
+    assert.ok(card, `pas de carte : ${text}`);
+    // Deux tournures : tirées selon l'identifiant de la carte et le jour ; on en relit plusieurs jours de suite.
+    return [0, 1, 2, 3, 4].map(d => sp(E.draftFor(x, /** @type {any} */ (card), at + d * 86400000 + 60000)));
+  };
+  /** @param {string} t @param {RegExp|null} yes @param {RegExp} [no] */
+  const say = (t, yes, no) => { for (const r of both(t)) { if (yes) assert.match(r, yes, `${t} → ${r}`); if (no) assert.doesNotMatch(r, no, `${t} → ${r}`); assert.ok(checkVocabulary(r).ok, r); assert.doesNotMatch(r, /undefined|null|\s{2,}| \./, r); } };
+  for (const t of ["je n'ai plus mal au genou", "mon dos va mieux, je peux reprendre le squat ?", "la douleur a disparu"]) say(t, /Bonne nouvelle|Tant mieux/, /gêne|Bonne question/);
+  for (const t of ["aucune douleur aujourd'hui, tout va bien", "j'ai travaillé la poitrine et le dos", "les genoux peuvent dépasser les pieds au squat ?", "j'ai mal choisi mes horaires, je peux changer ?", "mal à la poitrine ? non, tout va bien"]) say(t, null, /gêne|où tu as mal|rien qui fait mal|fait mal/);
+  for (const t of ["pourquoi tu m'as pas répondu ?", "toujours pas de réponse de ta part", "tu as vu mon message ?", "j'attends ta réponse depuis hier"]) say(t, /[Pp]ardon pour l'attente/, /Bonne question/);
+  say("tu m'as pas répondu et j'ai mal au genou", /^Pardon pour l'attente, Nadia\. Pour ta gêne au genou/);
+  // La zone par son nom, et « dis-moi où » seulement si elle ne l'a pas dit.
+  say("j'ai mal au genou", /gêne au genou/, /où et quand|où tu as mal/);
+  say("je me suis tordu la cheville", /ta cheville au repos|Repos pour ta cheville/, /mouvements sans douleur/);
+  say("je me suis tordu la cheville", /fais-toi examiner aujourd'hui|va te faire examiner aujourd'hui/);
+  say("mon genou a doublé de volume", /se montre à un médecin aujourd'hui/);
+  say("je me suis luxé l'épaule il y a 10 ans, elle tire un peu", /gêne à l'épaule/, /aujourd'hui/);
+  say("j'ai des fourmis dans les mains pendant le développé", /change de position/, /ça fait mal|gêne/);
+});

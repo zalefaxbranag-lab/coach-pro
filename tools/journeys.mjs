@@ -2892,7 +2892,7 @@ J("E09", "élève", "Dictée sans IA (relais coupé) : analyse sur le téléphon
   });
 });
 
-J("E10", "élève", "Assistant (IA simulée) : « la tête qui tourne » → consignes de sécurité et prévenir Samuel ; « 25 minutes » → transmettre", { needsAI: true }, async t => {
+J("E10", "élève", "Assistant (IA simulée) : « la tête qui tourne » → consignes de sécurité et prévenir Samuel ; « 25 minutes » → la réponse du téléphone, puis celle de l'IA d'un toucher, puis transmettre", { needsAI: true }, async t => {
   t.aiMock({ question: () => "question_2" }); // la question 1 parle d'un signe : consigne fixe, jamais l'IA (ELV-02)
   await t.step("démo au nom de Samuel, app de Julie → fil → « L'assistant de Samuel »", async () => {
     await t.enterCoach("Samuel");
@@ -2916,10 +2916,15 @@ J("E10", "élève", "Assistant (IA simulée) : « la tête qui tourne » → con
     const a = await t.world(w => { const id = w.me.clientId; const days = w.days[id]; const k = Object.keys(days).sort().pop(); return (days[k].alerts || []).length; });
     ok(a >= 1, "aucune alerte enregistrée pour le coach");
   });
-  await t.step("question 2 : « Je n'ai que 25 minutes ce soir » → réponse, « Transmettre à Samuel »", async () => {
+  await t.step("question 2 : « Je n'ai que 25 minutes ce soir » → tout de suite, sans l'IA ; « Demander à l'IA » → sa réponse à la place, « Transmettre à Samuel »", async () => {
     await t.fill(/^Question pour l'assistant/i, "Je n'ai que 25 minutes ce soir, je fais quoi de ma séance ?");
     await t.tap(/^Envoyer la question$/);
+    await t.see(/Quand ton temps est écoulé, touche « Plan », « Arrêter là »/, { timeout: 5000 });
+    ok(!t.aiCalls.some(c => c.fn === "question"), "une question courante est partie à l'IA");
+    await t.shot("tout-de-suite");
+    await t.tap(/^Demander à l'IA$/);
     await t.see(/Quand tes 25 minutes sont écoulées/, { timeout: 12000 });
+    await t.notSee(/Quand ton temps est écoulé/, "les deux réponses l'une sous l'autre");
     await t.page.getByRole("button", { name: "Transmettre à Samuel" }).last().click();
     await t.toast(/Transmis à Samuel/);
     const m = await t.world(w => w.messages.filter(x => x.clientId === w.me.clientId && /25 minutes/.test(JSON.stringify(x))).length);
@@ -12615,6 +12620,110 @@ J("C127", "coach", "Première ouverture, réseau coupé en route : l'écran le d
     await t.tap(/^Réessayer$/);
     await t.see(/Bonjour Sacha/, { timeout: 25000, msg: "l'espace de Sacha ne s'ouvre pas" });
     await t.shot("espace");
+  });
+});
+
+J("E124", "élève", "Assistant, réseau coupé, élève perdue : « où je note mon poids ? », « c'est quoi un full body », une question tordue, une question inconnue : une réponse à chaque fois, honnête, et le bon écran d'un toucher ; réseau revenu, la même question part à l'IA", { se: true, needsAI: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  t.aiOff();
+  await t.enterStudent();
+  const asked = () => t.aiCalls.filter((/** @type {any} */ c) => c.fn === "question").length;
+  const ask = async (/** @type {string} */ q) => { await t.fill(/^Question pour l'assistant/i, q); await t.tap(/^Envoyer la question$/); };
+  const last = () => t.page.locator(".sb-answer").last();
+  await t.step("« où je note mon poids ? » → la réponse, puis « Noter mon poids » ouvre la bonne carte, sous les yeux", async () => {
+    await t.go("#/eleve/assistant");
+    await ask("où je note mon poids ?");
+    await t.see(/Sur « Aujourd'hui », dans la carte Pesée/, { timeout: 5000 });
+    ok(asked() === 0, "une question sur l'app est partie à l'IA");
+    await t.page.waitForTimeout(700); // le défilement s'arrête
+    await onScreen(last(), "la réponse");
+    await t.shot("reponse");
+    await t.tap(/^Noter mon poids$/);
+    await onScreen(t.page.locator('[data-part="pesee"]'), "la carte Pesée");
+    await t.shot("carte-pesee");
+  });
+  await t.step("le jargon et les fautes : « c koi un full body », « c koi les ischio »", async () => {
+    await t.go("#/eleve/assistant");
+    await ask("c koi un full body ?");
+    await t.see(/En français, « corps entier »/, { timeout: 5000 });
+    await ask("c koi les ischio");
+    await t.see(/Les muscles à l'arrière des cuisses/, { timeout: 5000 });
+    ok(asked() === 0, "un mot du dictionnaire est parti à l'IA");
+  });
+  await t.step("une question tordue, IA injoignable : la réponse la plus proche, et elle dit qu'elle n'est pas sûre ; aucun message d'erreur", async () => {
+    await ask("est-ce que le cardio à jeun fait fondre le gras du ventre ?");
+    await t.see(/Sans l'IA, je ne suis pas sûr de bien te lire\. La réponse la plus proche :/, { timeout: 20000 });
+    await t.notSee(/injoignable|pas joignable|Hors ligne/i, "un message d'erreur par-dessus une réponse");
+    await t.page.waitForTimeout(400);
+    await t.shot("pas-sur");
+  });
+  await t.step("une question sans rapport : le téléphone le dit, et propose de la transmettre à Léa", async () => {
+    await ask("tu connais une bonne série netflix ?");
+    await t.see(/Je n'ai pas de réponse toute prête à cette question sans l'IA/, { timeout: 20000 });
+    await last().getByRole("button", { name: "Transmettre à Léa" }).click();
+    await t.toast(/Transmis à Léa/);
+    ok(await t.world((/** @type {any} */ w) => w.messages.some((/** @type {any} */ m) => m.clientId === "julie" && /netflix/.test(m.text || ""))), "la question n'est pas dans le fil");
+  });
+  await t.step("le réseau revient : une question courante posée deux fois part à l'IA, une seule fois", async () => {
+    const before = asked();
+    t.aiMock({ question: () => "question_2" });
+    await ask("Je n'ai que 25 minutes ce soir");
+    await t.see(/Quand ton temps est écoulé/, { timeout: 5000 });
+    ok(asked() === before, "la première fois, le téléphone suffit");
+    await ask("Je n'ai que 25 minutes ce soir");
+    await t.see(/Quand tes 25 minutes sont écoulées/, { timeout: 12000 });
+    ok(asked() === before + 1, `appels à l'IA : ${asked() - before}`);
+  });
+});
+
+J("E125", "élève", "Une débutante qui a peur de tout, sans IA : « j'ai peur » → de quoi ? ; une peur touchée a sa réponse ; un exercice qui effraie a sa version facile, dessinée ; « c'est normal que je puisse plus respirer ? » ouvre l'écran d'urgence, « j'ai le bras engourdi » a sa conduite", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  t.aiOff();
+  await t.enterStudent();
+  const ask = async (/** @type {string} */ q) => { await t.fill(/^Question pour l'assistant/i, q); await t.tap(/^Envoyer la question$/); };
+  const last = () => t.page.locator(".sb-answer").last();
+  await t.step("« j'ai peur » : une réponse lue depuis son début, une question en retour, et cinq peurs à toucher", async () => {
+    await t.go("#/eleve/assistant");
+    await ask("j'ai peur");
+    await t.see(/Qu'est-ce qui te fait le plus peur \?/, { timeout: 20000 });
+    const chips = last().getByRole("group", { name: "Questions suivantes" }).getByRole("button");
+    ok(await chips.count() === 5, `${await chips.count()} peurs proposées`);
+    await t.page.waitForTimeout(700); // le défilement s'arrête
+    await onScreen(last().getByText("Réponse automatique"), "le début de la réponse"); // petit iPhone : plus haute que l'écran, elle s'ouvrait sur sa fin
+    if (!t.ctxName.startsWith("se")) await onScreen(chips.nth(4), "la dernière proposition");
+    await t.shot("de-quoi");
+    await t.tap(/^J'ai peur du regard des autres$/);
+    await t.see(/presque personne ne te regarde/, { timeout: 20000 });
+    await t.notSee(/bonne question|c'est rien/i, "la peur est prise à la légère");
+    await t.shot("regard");
+  });
+  await t.step("« j'ai peur du squat » : la version la plus facile, avec son dessin", async () => {
+    await ask("j'ai peur du squat");
+    await t.see(/Commence sans aucun poids/, { timeout: 20000 });
+    await last().getByRole("button", { name: /^Comment faire/ }).click();
+    const sheet = await t.sheetOpen(/Squat poids du corps/);
+    await t.page.waitForTimeout(700); // la feuille finit de monter
+    await onScreen(sheet.getByText("Arrivée", { exact: true }), "le dessin du geste");
+    await onScreen(sheet.getByText(/Descends comme pour t'asseoir/), "l'étape 2");
+    await t.shot("fiche-squat");
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
+  });
+  await t.step("« j'ai le bras engourdi » : quoi faire, et quand c'est le 15 ; jamais « c'est normal »", async () => {
+    await ask("j'ai le bras engourdi, c'est normal ?");
+    await t.see(/un nerf ou la circulation est juste comprimé/, { timeout: 20000 });
+    ok(/appelle le 15 tout de suite/.test(await plain(textOf(last()))) && !/c'est normal/i.test(await plain(textOf(last()))), `réponse : ${(await textOf(last())).slice(0, 300)}`);
+    await t.shot("engourdi");
+  });
+  await t.step("« c'est normal que je puisse plus respirer ? » : l'écran d'urgence, sans l'IA", async () => {
+    const before = t.aiCalls.length;
+    await ask("c'est normal que je puisse plus respirer ?");
+    const stop = t.page.locator(".stop[role=alertdialog]");
+    await stop.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas d'écran d'urgence"); });
+    const hrefs = await stop.locator("a.call").evaluateAll((/** @type {any[]} */ as) => as.map(a => a.getAttribute("href")));
+    ok(hrefs[0] === "tel:15", `premier numéro : ${hrefs[0]}`);
+    ok(t.aiCalls.length === before, "la question est partie à l'IA");
+    await t.shot("urgence");
   });
 });
 

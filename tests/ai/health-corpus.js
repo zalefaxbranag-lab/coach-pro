@@ -924,6 +924,7 @@ export const PROCHE = [
 
 /** Une peur, une question, une précaution : rien n'est arrivé. Ce qu'il faut faire si ça arrive, sans alerte. */
 export const SI = [
+  "j'ai peur que je m'évanouisse", "j'ai peur que je fasse un malaise", "pour pas que je m'évanouisse", "j'ai peur que je puisse plus respirer", "je fais comment pour éviter que je fasse un malaise",
   "et si je saigne pendant la séance, je suis enceinte", "c'est quoi quand on sent plus son bras",
   "j'ai peur de faire un malaise",
   "J'ai peur de faire un malaise pendant la séance de ce soir",

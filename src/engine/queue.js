@@ -18,7 +18,7 @@ import { polite } from "../lib/greet.js";
 import { fmtKg, num } from "./util.js";
 import { hash } from "../lib/rng.js";
 import { scheduleOf, progressOf } from "./agenda.js";
-import { zoneAu, zoneLe, limitOf, painAdvice } from "./readiness.js";
+import { zoneAu, zoneLe, zoneTon, limitOf, painAdvice } from "./readiness.js";
 import { openLog } from "./util.js";
 import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, kn, logsOf, setsOf, countsForAgenda, isNum, isKey, variant, dayKeyOf, endDot, replyHoursOf, awaitingInvite, dayWord } from "./util.js";
 import { getExercise } from "../domain/exercises.js";
@@ -737,8 +737,12 @@ const HARD_EFFORT = ["à l'effort, le souffle est plus court et le cœur bat plu
 const HARD_FEAR = ["on avance à ton rythme, et on regarde ça ensemble avant ta prochaine séance", "dis-moi ce qui t'inquiète le plus, on adapte la séance avec ça en tête"];
 /** Une vraie peur, pas le stress du travail. */
 const FEARS = /\b(?:peur|trouille|flipp\w*|angoiss\w*|honte|decevoir|pas a la hauteur|pas capable)\b/;
-/** Une gêne écrite dans un message. */
-const ACHE = /(?<!pas )\bmal\b|douleur|genou|\bdos\b|epaule|cheville|bless/;
+/** L'élève attend depuis trop longtemps (« pourquoi tu m'as pas répondu ? ») : jamais « Bonne question ». */
+const WAITED = /\b(?:tu |t'|vous )(?:ne |n'|me |m'|nous )*(?:(?:as|a|avez) )?(?:toujours |encore )?(?:pas|jamais|rien) (?:encore |toujours )?(?:repondu|lu|vu mon)\b|\btu (?:ne |me )*repond\w* (?:pas|plus|jamais)\b|\b(?:toujours|encore) (?:pas|aucune?) (?:eu |recu )?(?:de |ta )?(?:reponse|nouvelles?)\b|\bj'attends (?:toujours |encore )?(?:ta|une|de tes|tes) (?:reponse|nouvelles)\b(?! avant)|\b(?:tu as|t'as|as[- ]tu) (?:bien )?(?:vu|lu|recu) mon (?:dernier )?message\b/;
+/** Un coup, une torsion, un gonflement d'aujourd'hui : du repos et du froid, pas « des mouvements sans douleur ». */
+const ACUTE = /\b(?:tord|foul|luxe|demis|deboit|fractur|fele|claque|dechir|casse|enfl|gonfl)\w*|\bde volume\b|\b(?:plus|pas) (?:poser le pied|m'appuyer|marcher)\b/, LONG_AGO = /\b(?:l'an dernier|annee derniere|il y a (?:\w+ )?(?:ans?|annees?|mois)|enfant|ancienne?|vieille|a l'epoque)\b/;
+/** Ce qui ne fait plus mal (« je n'ai plus mal au genou », « mon dos va mieux ») : une bonne nouvelle, pas une gêne. */
+const HEALED = /\bplus (?:du tout )?(?:mal\b(?! (?:que|qu'|quand|au reveil|le soir))|(?:de |aucune )?(?:douleurs?|genes?)\b)|\b(?<!\b(?:si|quand|que|qu') (?:[\w']+ ){0,3})(?:genoux?|dos|epaules?|chevilles?|poignets?|coudes?|hanches?|nuque|je) v(?:a|ont|ais) (?:beaucoup |bien |nettement |deja )?mieux\b|\b(?:douleurs?|genes?) (?:(?:est|a|sont|ont|s'est|se sont|completement|enfin) )*(?:parties?|disparu\w*|finies?|passees?|envolees?)\b/;
 /** « J'ai eu du mal à me motiver », « mal dormi » : pas une douleur. */
 const NOT_PAIN = /\b(?:du mal a|pas mal|mal (?:faire|dormi\w*|mange\w*|organise\w*|gere\w*|recupere\w*|compris|a l'aise))\b/g;
 /** Difficulté sans mot-clé connu. */
@@ -1033,20 +1037,33 @@ function draftText(world, cardLike, now) {
       if (day) {
         const eat = !food ? "" : day.cited ? ` Pour les repas de ${citedDay(day.cited)}, profite : garde des protéines aux autres repas, et on reprend normalement le lendemain.`
           : " Côté repas, garde une source de protéines à chaque repas, c'est le plus important.";
-        const sore = ACHE.test(t.replace(NOT_PAIN, " ")) || (!!worst && worst.read.kind === "gene") ? " Pour ta gêne : rien qui fait mal d'ici là, et dis-moi comment ça évolue." : "";
+        const sore = !!worst && worst.read.kind === "gene" ? " Pour ta gêne : rien qui fait mal d'ici là, et dis-moi comment ça évolue." : "";
         const wish = !day.cited ? "" : /mariage|anniv|fete|soiree/.test(t) ? " Bonne fête !" : /\bnoel\b|reveillon|jour de l'an|nouvel an/.test(t) ? " Bonnes fêtes !" : "";
         const rest = sick ? " Repose-toi bien d'ici là : si ça ne va pas mieux, on attend encore." : "";
         return `${pick(moveReplies(day, first))}${sore}${rest}${eat}${wish}`;
       }
       let hint = "";
       const afraid = !!worst && worst.read.kind === "peur" && FEARS.test(t);
-      const hurt = (!!worst && worst.read.kind === "gene") || (!afraid && ACHE.test(t.replace(NOT_PAIN, " ")));
-      if (hurt) {
+      const late = WAITED.test(t), sorry = `Pardon pour l'attente, ${first}.`;
+      if (worst && worst.read.kind === "gene") {
         // Une gêne : jamais « on en reparle à ta prochaine séance » ; une réponse claire, tout de suite.
         const go = waits ? " Pour ta séance, fais seulement les mouvements sans douleur, et arrête si ça tire." : "";
+        // Engourdi, des fourmis : ce n'est pas une douleur, et « où ça fait mal » ne lui parle pas.
+        if (worst.read.numb) return pick([
+          `${late ? sorry : `Salut ${first}, j'ai bien lu ${many ? "tes messages" : "ton message"}.`} Quand ça s'engourdit : relâche, change de position, et arrête l'exercice si ça ne passe pas. Dis-moi de quel côté, et à quel moment. Si ça dure ou si ça revient souvent, montre-le à un médecin.`,
+          `Merci de me l'avoir dit, ${first}. Relâche et change de position dès que ça s'engourdit. Dis-moi quel exercice le déclenche, je l'adapte. Si ça revient souvent, parles-en à ton médecin.`,
+        ]);
+        // La zone qu'il a nommée, par son nom ; « dis-moi où » seulement s'il ne l'a pas dit.
+        const z = worst.read.zone, au = z ? ` ${zoneAu(z)}` : "", hit = plain(worst.text), read = many ? "tes messages" : "ton message";
+        if (z && /\bde volume\b|\b(?:tres|super|hyper|enormement|vite) (?:gonfl|enfl)\w*|\b(?:gonfl|enfl)\w* (?:vite|beaucoup|enormement|a vue d'oeil)\b/.test(hit)) return `${late ? sorry : `${first}, j'ai bien lu ${read}.`} Un gonflement comme ça se montre à un médecin aujourd'hui. D'ici là, repos pour ${zoneTon(z)}, et du froid dans un linge. Comment c'est, là ?`;
+        if (z && ACUTE.test(hit) && !LONG_AGO.test(hit)) return pick([
+          `${late ? sorry : `${first}, j'ai bien lu ${read}.`} Repos pour ${zoneTon(z)} aujourd'hui, avec du froid dans un linge. Si ça gonfle vite, ou si tu ne peux pas t'en servir, fais-toi examiner aujourd'hui. Comment c'est, là ?`,
+          `Merci de me l'avoir dit tout de suite, ${first}. On laisse ${zoneTon(z)} au repos, et on adapte la suite. Si ça gonfle vite, ou si tu ne peux pas t'en servir, va te faire examiner aujourd'hui. Dis-moi comment ça évolue.`,
+        ]);
+        if (late) return `${sorry} Pour ta gêne${au} : rien qui fait mal, on adapte.${go} Dis-moi ${z ? "" : "où tu as mal, et "}si ça évolue.`;
         return pick([
-          `Salut ${first}, j'ai bien lu ${many ? "tes messages" : "ton message"}. Pour ta gêne, reste sur des mouvements sans douleur, et dis-moi où et quand ça fait mal.${go}`,
-          `Merci de me l'avoir dit, ${first}. Pour la gêne : rien qui fait mal, on adapte.${go} Dis-moi comment ça évolue.`,
+          `Salut ${first}, j'ai bien lu ${read}. Pour ta gêne${au}, reste sur des mouvements sans douleur, et dis-moi ${z ? "" : "où et "}quand ça fait mal.${go}`,
+          `Merci de me l'avoir dit, ${first}. Pour ta gêne${au} : rien qui fait mal, on adapte.${go} Dis-moi comment ça évolue.`,
         ]);
       }
       // Une peur sans aucun signe (« j'ai peur de mal faire ») : l'écouter, pas « Bonne question ». Le stress du travail et les
@@ -1057,6 +1074,15 @@ function draftText(world, cardLike, now) {
       else if (/mes seances|decal|deplac|demain|semaine|planning|horaire/.test(t)) hint = dayHint(world, c);
       else if (food) hint = " Côté repas, garde une source de protéines à chaque repas, c'est le plus important.";
       else if (/fatigu|creve|sommeil|dormi/.test(t)) hint = " Si la fatigue est là, fais ta séance en mode léger : c'est mieux que rien.";
+      if (late) return pick([
+        `${sorry} J'ai bien lu ${many ? "tes messages" : "ton message"}.${hint || " Dis-moi ce qui presse le plus, on s'en occupe d'abord."}${hint ? " Dis-moi si ça te va." : ""}`,
+        `Tu as raison de me relancer, ${first}, et pardon pour l'attente.${hint}${hint ? " Dis-moi si ça te va." : " Je reprends tes questions une par une, maintenant."}`,
+      ]);
+      // Ce qui ne fait plus mal : s'en réjouir, et reprendre léger.
+      if (!hint && !food && HEALED.test(t)) return pick([
+        `Bonne nouvelle, ${first} ! On reprend léger, et on remonte petit à petit. Si ça revient, arrête l'exercice et dis-le-moi.`,
+        `Tant mieux, ${first} ! On remonte en douceur, sans se presser. Au moindre retour, tu me préviens et on adapte.`,
+      ]);
       // Rien à lui proposer : « Dis-moi si ça te va » ne parlerait de rien. Et « Bonne question » ne répond qu'à une question.
       const end = hint ? " Dis-moi si ça te va." : " Je regarde, et je te réponds vite.", asks = /\?/.test(words.join(" "));
       if (many || waits) return pick([

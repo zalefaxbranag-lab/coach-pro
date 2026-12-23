@@ -42,7 +42,7 @@ export const WITH = {
   commentaires: "aime famille",
   comparaison: "debuter",
   compte: "oublie",
-  contacter: "aucune long retard taper",
+  contacter: "long retard taper",
   contention: "garder porte",
   corriger: "aliment balance barre bebe chat chien dejeuner diner dormi energie femme fiche forme haltere mange mari notant pese sommeil",
   coupure: "cuisinant",

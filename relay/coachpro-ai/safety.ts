@@ -67,6 +67,25 @@ const LIVED: ReadonlyArray<readonly [string, string]> = Object.freeze([
 /** Sans négation : ceux qu'aucun signe ne lit à l'infinitif (« vouloir disparaître », « penser à la mort »). */
 const LIVED_TOO: ReadonlyArray<readonly [string, string]> = Object.freeze([["vouloir", "je veux"], ["penser", "je pense"], ["perdre", "je perds"], ["etre (?=enceinte|tombee?)", "je suis "]]);
 
+/** Le subjonctif, et ce que l'élève vit : « c'est normal que je puisse plus respirer ? » se lit « je peux plus respirer » (après « je »,
+ * « tu » ; puis après le reste). Seulement après « que » : une « voie » d'escalade reste une voie. */
+const WISHED: Readonly<Record<string, readonly [string, string]>> = Object.freeze({
+  sente: ["sens", "sent"], ressente: ["ressens", "ressent"], puisse: ["peux", "peut"], puissent: ["peux", "peuvent"], voie: ["vois", "voit"], perde: ["perds", "perd"], vomisse: ["vomis", "vomit"],
+  tienne: ["tiens", "tient"], retienne: ["retiens", "retient"], veuille: ["veux", "veut"], reponde: ["reponds", "repond"], sois: ["suis", "est"], soit: ["suis", "est"], soient: ["suis", "sont"],
+  aie: ["ai", "a"], ait: ["ai", "a"], aient: ["ai", "ont"], fasse: ["fais", "fait"], fassent: ["fais", "font"], batte: ["bats", "bat"], devienne: ["deviens", "devient"], meure: ["meurs", "meurt"],
+  dorme: ["dors", "dort"], endorme: ["endors", "endort"], evanouisse: ["evanouis", "evanouit"], descende: ["descends", "descend"], disparaisse: ["disparais", "disparait"], obeisse: ["obeis", "obeit"],
+});
+/** « Je », « tu » juste avant (« que je ne puisse », « que je m'évanouisse »). */
+const WISHED_ME = /\b(?:je|j|tu) (?:(?:ne|n|me|m|te|t|le|la|l|les|y|en|lui) )*$/;
+/** « J'ai peur que je m'évanouisse », « pour pas que je fasse un malaise » : une crainte, pas ce qui arrive. « … que j'aie fait un AVC » : là, si. */
+const WISHED_FEAR = /\b(?:peur|crainte|angoisse|hantise|phobie|trouille|flippe|stress\w*|redoute|crains|risque|pas|evit\w*|empech\w*) $/;
+/** Une question courte, et « non » juste derrière. */
+const ASKED_NO = /([^.!?;:\n]{3,60}?)\s*[?:](?=\s*(?:(?:non|nan|pas du tout|ras)\b|(?:aucune?s?|rien|zero)(?=\s*(?:$|[.,;!?]))))/g;
+const unwished = (m: string): string => m.replace(compiled().wished, (_all: string, lead: string, said: string, at: number) => {
+  const mine = WISHED_ME.test(lead), fear = mine && !/^(?:aie|sois)$/.test(said) && WISHED_FEAR.test(m.slice(Math.max(0, at - 16), at));
+  return `${fear ? lead.replace(/\bje?(?= )/, "moi") : lead}${WISHED[said][mine ? 0 : 1]}`;
+});
+
 /** Élisions collées et mots qui dépendent du voisin (« jme », « semballe », « g mal », « sa me serre »). */
 export const SPOKEN_JOINS: ReadonlyArray<readonly [string, string]> = Object.freeze([
   [String.raw`\.(?=(?:dans|sur|sous|a|au|derriere|cote) (?:(?:la|le|ma|mon) )?(?:poitrine|thorax|sternum|coeur)\b)`, ","],
@@ -106,6 +125,8 @@ export const SPOKEN_JOINS: ReadonlyArray<readonly [string, string]> = Object.fre
   [String.raw`(?<!\b(?:quand|lorsque|des que|parce que|puisque|comme|pour que) )\b((?:je|on|j) (?:peux|peut|pourrais|pourrai|dois|devrais|ai le droit de?)|puis je) (?:(?:quand meme|encore|aussi|bien|vraiment|toujours|maintenant|deja|juste|du coup|normalement|tranquillement) )*${GO_ON}\b${GO_WHEN}`, "$1 ca"],
   [String.raw`(?<=[,. ])((?:je|on|j) (?:annule|decale|reporte|zappe|saute|maintiens|garde)) (?:quand meme )?(?:(?:ma|la|une|cette|mon|le|l|mes|les) )?(?:seances?|sport|entrainements?|training|muscu\w*|exos?|programme|cardio|course|footing)\b${GO_WHEN}(?=[,.]|$)`, "$1 ca"],
   [String.raw`(?<=[,. ])((?:je|on|j) (?:fais|vais|y vais|ferai)) (?:quand meme )?(?:(?:a|au|en|ma|la|une|cette|mon|le|l|mes|les|du|de la) )*(?:(?:seances?|sport|entrainements?|training|muscu\w*|salle|gym|exos?|programme|cardio|course|footing|courir) ?)?(?:quand meme|ou pas|ou non|ou quoi|demain|ce soir|tout a l heure|du coup|cet aprem\w*)${GO_WHEN}(?=[,.]|$)`, "$1 ca"],
+  // « Je peux plus respiré », « j'arrive plus à parlé »
+  [String.raw`\b((?:(?:peux|peut|pouvais|pouvait|puisse) (?:(?:presque|meme|vraiment|carrement) )*(?:plus|pas)|(?:arrive|arrivais|arrivait|reussis) (?:(?:presque|meme|vraiment|carrement) )*(?:plus|pas) a) (?:(?:le|la|les|me|m) )?)(respir|parl|boug|aval|march|lev|soulev|articul|control|ferm|serr|pli)e\b`, "$1$2er"],
   // « C'est normal si… » parle de ce qui arrive, pas d'une supposition.
   [String.raw`\b((?:normal|anormal|bizarre|etrange|courant|frequent) )si (?=\w)`, "$1que "],
   ...LIVED.flatMap(([verb, lived]): (readonly [string, string])[] => [
@@ -620,6 +641,7 @@ interface Compiled {
   keys: Set<string>;
   real: Set<string>;
   joins: (readonly [RegExp, string])[];
+  wished: RegExp;
   idioms: RegExp;
   grave: Pattern[];
   care: Pattern[];
@@ -634,6 +656,7 @@ function compiled(): Compiled {
       keys: new Set(KEY_WORDS.split(/\s+/)),
       real: new Set(REAL_WORDS.split(/\s+/)),
       joins: SPOKEN_JOINS.map(([src, to]) => [new RegExp(src, "g"), to] as const),
+      wished: new RegExp(`\\b(que (?:(?!ce )\\w+ ){1,6}?)(${Object.keys(WISHED).join("|")})\\b`, "g"),
       idioms: new RegExp(`\\b(?:${IDIOMS.join("|")})(?!\\w)`, "g"),
       grave: DANGER_PATTERNS.map(([kind, src, rule]) => ({ kind, level: "grave" as const, re: new RegExp(src, "g"), rule: rule || "" })),
       care: CARE_PATTERNS.map(([level, kind, src, rule]) => ({ kind, level, re: new RegExp(src, "g"), rule: rule || "" })),
@@ -919,12 +942,15 @@ export const tidy = (text: string): string => unhum(text).replace(/[\p{L}\u0300-
 function readText(text: string, loose = false): Read {
   const c = compiled();
   let m = text.toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/(?<![:?]\s*)[\s,]+(?:non|nan)(?=\s*\?)/g, "") // « c'est bizarre que mon cœur s'emballe, non ? » : une question, pas une négation
+    .replace(ASKED_NO, (all: string, said: string) => (/\b(?:j|je|jai|chui|mon|ma|mes)\b/.test(said) && !/\best[- ]ce que\b/.test(said) ? all : `${said},`)) // « Mal à la poitrine ? Non. » : la question du coach, et sa réponse
     .replace(/(\d)[.,](?=\d)/g, "$1 ").replace(/\.{2,}|…/g, ",")
     .replace(/[^a-z0-9]+/g, s => (/[.!?;\n\r]/.test(s) ? "." : /^(?:\s*['’‘`´ʼ]\s*|\s+|-)$/.test(s) ? " " : ","))
     .replace(/^[ ,.]+|[ ,.]+$/g, "")
     .replace(/[a-z0-9]+/g, w => c.words.get(w) || respell(w, loose));
   for (const [re, to] of c.joins) m = m.replace(re, to);
   m = m.replace(/[a-z0-9]+/g, w => c.words.get(w) || w); // « jariv » : le mot n'apparaît qu'une fois l'élision dépliée
+  m = unwished(m);
   m = m.replace(c.idioms, s => "_".repeat(s.length));
   return { flat: m.replace(/[,.]/g, " "), marks: m };
 }

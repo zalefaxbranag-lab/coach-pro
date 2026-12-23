@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as S from "../../src/ai/safety.js";
 import * as C from "./health-corpus.js";
-import { healthRead, noteRead, painIn, plainText, careSaid, mustCare, isAlarm, worstOf, worstRead, stopFor, IF_MOTHER, MOTHER_DO, OTHER_DO } from "../../src/ai/health-read.js";
+import { healthRead, noteRead, painIn, plainText, careSaid, mustCare, isAlarm, worstOf, worstRead, stopFor, IF_MOTHER, LIMB_DO, MOTHER_DO, OTHER_DO } from "../../src/ai/health-read.js";
 import { painsGone, splitText } from "../../src/ai/pains.js";
 import { localAnswer } from "../../src/ai/fallback.js";
 
@@ -64,6 +64,72 @@ test("un signe grave posé en question reste un signe grave (« …, je peux fai
     assert.ok(s && s.level === "grave" && s.about === "moi", `${ask(t)} → ${JSON.stringify(s)}`);
   }
   for (const ask of [ASKED[0], ASKED[2], ASKED[5]]) for (const t of [...C.RIEN, ...C.DOUTE]) assert.equal(S.detectDanger(ask(t)), null, ask(t));
+});
+
+/** « Je peux plus respirer » → « je puisse plus respirer » : le premier verbe, et ce que devient la phrase après « que ». */
+const SUBJONCTIF = /** @type {Record<string, string>} */ ({ sens: "sente", sent: "sente", peux: "puisse", peut: "puisse", vois: "voie", perds: "perde", vomis: "vomisse", tiens: "tienne", retiens: "retienne", veux: "veuille",
+  suis: "sois", est: "soit", sont: "soient", ai: "aie", a: "ait", ont: "aient", fais: "fasse", fait: "fasse", font: "fassent", répond: "réponde", bat: "batte", devient: "devienne", évanouis: "évanouisse" });
+/** @param {string} t @returns {string|null} */
+function wished(t) {
+  const m = /^((?:je |j'|mon |ma |mes |ça |le |la |les )[^,.!?;]*)(.*)$/i.exec(t.trim());
+  if (!m) return null;
+  const w = m[1].replace(/'/g, "' ").split(" "), i = w.findIndex((x, k) => k > 0 && k < 6 && Object.hasOwn(SUBJONCTIF, x.toLowerCase()));
+  if (i < 0) return null;
+  w[i] = SUBJONCTIF[w[i].toLowerCase()];
+  return `${w.join(" ").replace(/' /g, "'")}${m[2].replace(/[?!.]+\s*$/, "")}`;
+}
+
+test("« c'est normal que je puisse plus respirer ? » : le subjonctif d'une question dit le même signe ; une crainte reste une crainte", () => {
+  const said = [...GRAVE, ...C.TETE, ...C.DOUTE].map(t => ({ t, q: wished(t) })).filter(x => x.q);
+  assert.ok(said.length >= 400, `${said.length} phrases au subjonctif`);
+  for (const [name, read] of /** @type {[string, any][]} */ ([["app", S.readSigns], ...(relay ? [["relais", relay.readSigns]] : [])])) {
+    const lost = [];
+    for (const { t, q } of said) {
+      const was = read(t);
+      for (const ask of [`c'est normal que ${q} ?`, `comment ça se fait que ${q} ?`, `c'est bizarre que ${q}, non ?`]) {
+        const now = read(ask);
+        if (!now || now.about !== "moi" || (was.level === "grave" && now.level !== "grave")) lost.push(`${ask} → ${JSON.stringify(now)} (${JSON.stringify(was)})`);
+      }
+    }
+    assert.ok(lost.length <= 3, `${name} : ${lost.length} perdues\n${lost.slice(0, 12).join("\n")}`);
+  }
+  for (const t of ["c normal ke jpuisse plus respiré", "je peux plus respiré", "j'arrive plus à parlé", "c'est normal que je sente plus mon bras gauche ?", "comment ça se fait que je puisse plus respirer d'un coup ?",
+    "j'ai peur que j'aie fait un AVC", "j'ai peur que je fais une crise cardiaque"]) assert.equal(healthRead(t)?.kind, "danger", t);
+  for (const t of ["j'ai peur que je perde connaissance", "il y a un risque que je m'évanouisse ?", "j'ai peur que mon cœur s'arrête"]) assert.equal(healthRead(t)?.kind, "si", t);
+  for (const t of ["il faut que je sois à jeun ?", "faut que je perde 5 kilos", "la voie d'escalade est dure", "je voudrais que ma séance soit plus courte", "pour que je puisse respirer pendant le squat"]) assert.equal(healthRead(t), null, t);
+});
+
+test("« Mal à la poitrine ? Non » : la question du coach recopiée, et sa réponse, n'ouvrent pas l'écran d'urgence ; « ça va ? Non, … » si", () => {
+  for (const t of ["mal à la poitrine ? non", "Mal à la poitrine ? Non, juste fatiguée", "douleur à la poitrine : non", "malaise ? non", "tu as mal à la poitrine ? non", "douleurs ? aucune", "mal au genou : non", "est-ce que j'ai déjà fait un malaise ? non jamais"]) assert.equal(healthRead(t), null, t);
+  for (const t of ["ça va ? non j'ai mal à la poitrine", "malaise ? non mais j'ai mal à la poitrine", "tout va bien ? pas du tout, j'arrive plus à respirer", "Palpitations : non. Malaise : non. Douleur thoracique : oui", "J'ai mal à la poitrine ? Non mais sérieux ça serre"]) assert.equal(healthRead(t)?.kind, "danger", t);
+  assert.deepEqual(healthRead("mal au genou : rien de grave mais ça tire"), { kind: "gene", zone: "genou" });
+  assert.deepEqual(healthRead("Mal au genou : non. Mal au dos : oui"), { kind: "gene", zone: "bas_dos" });
+});
+
+test("une blessure dite avec sa zone est une gêne à cette zone : tordue, foulée, gonflée, « en vrac », qui lâche ; pas les images", () => {
+  for (const [t, zone] of /** @type {[string, string][]} */ ([["cheville foulée", "cheville"], ["je me suis tordu la cheville", "cheville"], ["je m'suis tordu le genou", "genou"], ["mon genou a doublé de volume", "genou"], ["ma cheville est toute gonflée", "cheville"],
+    ["j'ai les genoux en vrac", "genou"], ["j'ai le dos en compote", "bas_dos"], ["le genou qui se dérobe", "genou"], ["mon genou me lâche dans les escaliers", "genou"], ["j'ai senti mon dos tirer au soulevé, j'ai allégé", "bas_dos"], ["je peux prendre un ibuprofène avant la séance pour mon épaule ?", "epaule"]])) {
+    assert.deepEqual(healthRead(t), { kind: "gene", zone }, t);
+  }
+  for (const t of ["je me suis cassé la tête à comprendre", "il me casse les pieds", "je me suis pas foulé la cheville", "je lâche les épaules en bas du mouvement", "dos nickel", "je dois mettre une genouillère pour mon genou ?", "je me suis tordu de rire"]) assert.equal(healthRead(t), null, t);
+  for (const t of ["j'ai peur de me tordre la cheville", "j'ai peur que mon genou lâche"]) assert.equal(healthRead(t)?.kind, "peur", t);
+});
+
+test("un membre engourdi est une gêne ; un bras qu'on ne sent plus a sa conduite : quand c'est le 15, et quand ça passe en bougeant", () => {
+  for (const t of ["j'ai le bras engourdi", "ma jambe s'endort quand je fais du vélo", "j'ai des fourmis dans les mains pendant le développé", "mes doigts s'engourdissent", "j'ai le pied endormi"]) {
+    assert.equal(healthRead(t)?.kind, "gene", t);
+    const a = localAnswer(t, { firstName: "Julie", coachFirstName: "Léa" });
+    assert.match(String(a.reply), /un nerf ou la circulation.*appelle le 15/s, t);
+    assert.doesNotMatch(String(a.reply), CHEER, t);
+  }
+  assert.doesNotMatch(String(localAnswer("ma jambe s'endort quand je fais du vélo", { firstName: "Julie", coachFirstName: "Léa" }).reply), /Relâche ta prise|les mains/);
+  for (const t of ["j'ai des fourmis dans les jambes, j'ai envie de courir", "je me suis endormie sur le canapé", "la joue engourdie en sortant du dentiste"]) assert.equal(healthRead(t), null, t);
+  for (const t of ["je ne sens plus mon bras", "c'est normal que je sente plus mon bras ?", "ma jambe est sans force", "mon bras ne répond plus"]) {
+    const r = /** @type {any} */ (healthRead(t));
+    assert.equal(r?.kind, "alerte", t);
+    assert.equal(careSaid(r)?.text, LIMB_DO, t);
+  }
+  assert.match(LIMB_DO, /^C'est venu d'un coup.*appelle le 15 tout de suite, même si ça passe\./s);
 });
 
 test("healthRead : une lecture pour chaque liste ; ce qui n'est pas un signe n'alerte ni n'inquiète", () => {

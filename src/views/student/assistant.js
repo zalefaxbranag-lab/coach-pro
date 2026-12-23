@@ -16,6 +16,7 @@ import { uid } from "../../lib/ids.js";
 import { haptic } from "../../lib/haptics.js";
 import { cleanText } from "../../lib/format.js";
 import { calendarKey, fmtTime } from "../../lib/dates.js";
+import { scrollInto } from "../../lib/scroll.js";
 import { callAI, aiAvailable } from "../../ai/relay.js";
 import { localAnswer } from "../../ai/fallback.js";
 import { healthRead, signOf, stopFor } from "../../ai/health-read.js";
@@ -79,13 +80,20 @@ export function AssistantView({ base, mode = "demo" }) {
   const tz = me ? E.tzOf(me) : "Europe/Paris";
   const todayCal = calendarKey(now, tz);
 
+  const atBottom = useRef(true);
   /** @param {boolean} smooth */
   const toBottom = smooth => {
     const el = scroller.current;
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth && !reduced() ? "smooth" : "auto" });
+    atBottom.current = true;
   };
-  const atBottom = useRef(true);
-  useLayoutEffect(() => { toBottom(false); }, []);
+  /** La dernière réponse, en entier ou depuis son début : plus haute que l'écran, la montrer par la fin en cacherait l'essentiel. @param {boolean} smooth */
+  const toLast = smooth => {
+    const el = scroller.current, turn = el ? [...el.querySelectorAll(".sb-turn")].pop() : null, card = turn ? turn.querySelector(".sb-answer") : null;
+    if (el && card && card.getBoundingClientRect().height > el.clientHeight - 24) { atBottom.current = false; scrollInto(card, "start", smooth); }
+    else toBottom(smooth);
+  };
+  useLayoutEffect(() => { toLast(false); }, []);
   // La zone de saisie grandit (texte, avertissement) : on reste collé en bas si on y était.
   useEffect(() => {
     const el = scroller.current;
@@ -108,7 +116,7 @@ export function AssistantView({ base, mode = "demo" }) {
     return SUGGESTIONS.filter(s => answersLocally(localAnswer, s, ctx));
   }, [online, me, count, w, now]);
   const lastA = count ? turns[count - 1].a || "" : "";
-  useEffect(() => { requestAnimationFrame(() => toBottom(true)); }, [count, lastA, pending ? pending.id : ""]);
+  useEffect(() => { requestAnimationFrame(() => toLast(true)); }, [count, lastA, pending ? pending.id : ""]);
   useEffect(() => {
     const ta = /** @type {HTMLTextAreaElement|null} */ (box.current && box.current.querySelector("textarea"));
     if (!ta) return;
