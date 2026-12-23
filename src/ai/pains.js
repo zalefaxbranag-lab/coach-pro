@@ -4,7 +4,7 @@
  * « Douleur à noter ? » (`painsToRate`). Toutes les zones d'une phrase sont lues, jamais seulement la première :
  * « mal au genou et au dos 6 sur 10 » → les deux à 6 ; « genou 7/10 et à l'épaule 3/10 » → chacune la sienne ;
  * « mal au genou et au dos » → deux douleurs sans note, à noter ; « mon genou me fait mal, 8 sur 10 » ; « dos bloqué » ;
- * « je me suis tordu la cheville ».
+ * « je me suis tordu la cheville » ; « impossible de poser le pied ».
  * Travaille sur un texte normalisé (minuscules, sans accents) où la ponctuation est devenue « | » (`splitText`), de même
  * longueur que l'original : les positions rendues sont celles du texte de l'élève. Pur.
  */
@@ -72,10 +72,12 @@ const ZONE_HURTS = String.raw`(?:(?:mon|ma|mes|le|la|les|l')\s?)?${BOTH}(${ZONE}
 const ZONE_SCORE = String.raw`(?:(?:mon|ma|le|la|l'|au|a la|a l')\s?)?(genou|rotule|bas du dos|haut du dos|lombaires|dos|epaule|coude|poignet|hanche|cheville|talon|pied|nuque|cou|tete)\b${SIDE}(?: ?:)?(?: a)? (?=${SCORE})`;
 /** La note d'abord : « 4/10 au genou », « 6 sur 10 à l'épaule droite » (jamais « 3 x 8/10 aux mollets »). */
 const SCORE_ZONE = String.raw`${SCORE} (?:de (?:douleur|gene|mal) )?(?:au|a la|a l'|aux|dans le|dans la)\s?${BOTH}(genoux?|rotule|bas du dos|haut du dos|lombaires|dos|epaules?|coudes?|poignets?|hanches?|chevilles?|talons?|pieds?|nuque|cou|tete)\b`;
+/** Le pied qui ne se pose plus, la jambe qui ne porte plus : « impossible de poser le pied par terre », « je peux plus m'appuyer sur ma cheville ». */
+const STEP_ZONE = String.raw`(?:(?:impossible|incapable)(?: de)?|(?:j'|je )?(?:n'|ne )?(?:arrive|peux|pouvais|arrivais) (?:(?:presque|meme|carrement|vraiment|toujours) )*(?:plus|pas)(?: du tout)?(?: a)?|(?:j'ai )?(?:beaucoup |trop )?du mal a) (?:poser (?:le|mon) |(?:m'|s')?appuyer sur (?:le |la |mon |ma ))(${ZONE})\b(?! (?:sur|dans|derriere|devant|a plat|comme|bien)\b)(?: par terre| au sol| a terre)?`;
 /** Début de phrase : rien que des petits mots avant la zone. */
 const LEAD = /^[\s'-]*(?:(?:et|puis|aussi|j'ai|jai|encore|toujours|un peu|alors|mais|sinon|donc|apres)\s+)*$/;
 
-const HEADS = new RegExp(String.raw`\b(?:${PAIN_THEN_ZONE}|${HURT_ZONE}|${ZONE_HURTS}|${ZONE_SCORE}|${SCORE_ZONE})`, "g");
+const HEADS = new RegExp(String.raw`\b(?:${PAIN_THEN_ZONE}|${HURT_ZONE}|${ZONE_HURTS}|${ZONE_SCORE}|${SCORE_ZONE}|${STEP_ZONE})`, "g");
 /** La note juste après la zone : « 7/10 », « (7/10) », « : 7 sur 10 », « à 7/10 ». */
 const OWN = new RegExp(String.raw`^(?: ?[(:]| a| environ)? ?${SCORE}\)?`);
 /** La note un peu plus loin (« en descendant les escaliers 6/10 »), ou juste après une virgule. */
@@ -111,7 +113,7 @@ export function readPains(s) {
   /** @type {RegExpExecArray|null} */
   let m;
   while ((m = HEADS.exec(s)) !== null) {
-    const [, first, z1, z2, z3, between, how, z4, , lone, z5] = m, early = first ?? lone;
+    const [, first, z1, z2, z3, between, how, z4, , lone, z5, z6] = m, early = first ?? lone;
     const direct = !!z4, lead = s.slice(Math.max(0, m.index - 24), m.index);
     // « Plus mal » se lit dans les deux sens : davantage (« encore plus mal », « plus mal qu'hier », « plus mal au genou 7/10 »)
     // ou plus du tout (« je n'ai plus mal »). Sans rien pour trancher, la douleur n'est pas notée, et l'aperçu dit « pas compris ».
@@ -122,7 +124,7 @@ export function readPains(s) {
     // Ses mots partent avec la douleur : « de plus en plus mal au dos ».
     const start = worse && !z3 ? m.index - (before.length - worse.index) : m.index;
     if (direct && !LEAD.test(s.slice(s.lastIndexOf("|", start) + 1, start))) continue;
-    const zone = zoneOf(z1 || z2 || z3 || z4 || z5);
+    const zone = zoneOf(z1 || z2 || z3 || z4 || z5 || z6);
     if (!zone) continue;
     let pos = m.index + m[0].length;
     const side = new RegExp(`^${SIDE}`).exec(s.slice(pos));

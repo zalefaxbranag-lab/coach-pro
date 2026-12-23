@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "42870f65e5e2";
+const BUILD = "e908ac690e41";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",
@@ -26,6 +26,7 @@ const FILES = [
   "src/ai/faq.js",
   "src/ai/habit-read.js",
   "src/ai/health-read.js",
+  "src/ai/heavy-answers.js",
   "src/ai/heavy-read.js",
   "src/ai/hints.js",
   "src/ai/ladder-read.js",
@@ -89,12 +90,14 @@ const FILES = [
   "src/engine/excused.js",
   "src/engine/fiche.js",
   "src/engine/follow.js",
+  "src/engine/food-talk.js",
   "src/engine/forfait.js",
   "src/engine/formule.js",
   "src/engine/fuseau.js",
   "src/engine/habits.js",
   "src/engine/hard-replies.js",
   "src/engine/health-week.js",
+  "src/engine/heavy-replies.js",
   "src/engine/hier.js",
   "src/engine/hurt.js",
   "src/engine/index.js",
@@ -110,6 +113,7 @@ const FILES = [
   "src/engine/noted-plan.js",
   "src/engine/nutrition.js",
   "src/engine/ops.js",
+  "src/engine/pain-replies.js",
   "src/engine/pains.js",
   "src/engine/pause.js",
   "src/engine/payments.js",

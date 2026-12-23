@@ -22,7 +22,7 @@ const VERY = r`(?:(?:trop|tres|si|tellement|vraiment|super|hyper|toujours|encore
 
 /* Les règles. */
 const GONE = any(
-  r`\bregles?\b(?! (?:du|de la|de l'|des))[^.!?;]{0,22}\b(?:disparu\w*|arrete\w*|stoppe\w*|coupe\w*|saute\w*|absentes?|irreguli\w*)`,
+  r`\b(?:regles|mes regle)\b(?! (?:du|de la|de l'|des))[^.!?;]{0,22}\b(?:disparu\w*|arrete\w*|stoppe\w*|coupe\w*|saute\w*|absentes?|irreguli\w*)`,
   r`\bregles?\b[^.!?;]{0,12}\b(?:pas|plus|jamais) (?:encore |toujours )?(?:re)?(?:venue?s?|arrivee?s?)\b|\bregles?\b (?:me |re)?(?:viennent|vien|arrivent|reviennent) (?:toujours |encore )?(?:pas|plus|jamais)\b`,
   r`\bplus (?:du tout |jamais )?(?:eu |avoir )?(?:de |mes |ses |mes propres )regles?\b(?! (?:a|du|de)\b)`,
   r`\bpas (?:encore |toujours |du tout |eu )*(?:de |mes |ses )regles? (?:depuis|ce mois|le mois|pendant|cette annee)\b`,
@@ -32,14 +32,15 @@ const GONE = any(
 /** Finies depuis quelques jours, ménopause, contraception : rien d'inquiétant là-dedans. */
 const GONE_NOT = /\bdepuis (?:hier|avant-hier|ce matin|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|(?:\d+|deux|trois|quatre|cinq|six|quelques) jours)\b|\bmenopaus\w*|\bpilule\b|\bsterilet\b|\bimplant\b|\bcontracepti\w*|\banneau\b|\bpatch\b|\ballait\w*|\bregles? (?:du jeu|a suivre|de vie|d'or)\b/;
 const PERIOD_PAIN = any(
-  r`\bregles?\b[^.!?;]{0,26}\b(?:douloureu\w*|mal\b|souffr\w*|pli(?:e|ee|ent)\b|clou\w*|insupportabl\w*|atroces?|horribles?|crampes?|tord\w*)`,
-  r`\b(?:douleurs?|mal|souffr\w*|crampes?|clouee?|pliee?)\b[^.!?;]{0,34}\bregles\b`, r`\bendometriose\b`,
+  r`\bregles?\b[^.!?;]{0,26}\b(?:douloureu\w*|mal\b(?! (?:dormi|mang|diger|organis|motiv))|souffr\w*|pli(?:e|ee|ent)\b|clou\w*|insupportabl\w*|atroces?|horribles?|crampes?|tord\w*)`,
+  r`\b(?:douleurs?|mal(?! (?:dormi|mang|diger|organis|motiv))|souffr\w*|crampes?|clouee?|pliee?)\b[^.!?;]{0,34}\bregles\b`, r`\bendometriose\b`,
 );
 const PERIOD_PAIN_NOT = /\b(?:pas|plus|moins|aucune?) (?:du tout |de |trop )?(?:mal|douleurs?|douloureu\w*)\b|\bapres mes regles\b|\b(?:genoux?|epaules?|chevilles?|poignets?|coudes?|nuque|mollets?|pieds?)\b|\bregles? (?:du|de la|de l'|des)\b/;
 
 /* Ne plus manger. */
 const EMPTY = any(
-  r`\bsaut(?:e|er|es|ee|ant) (?:(?:souvent|parfois|toujours|presque|regulierement|tout le temps|quasi) )*(?:des|mes|les|un|deux|trois|le|plusieurs|certains|tous les) repas\b`,
+  r`(?<!\b(?:j'ai|ai|avais) (?:juste |encore |que )?)\bsaut(?:e|er|es|ee|ant) (?:(?:souvent|parfois|toujours|presque|regulierement|tout le temps|quasi) )*(?:un|le) repas\b`,
+  r`\bsaut(?:e|er|es|ee|ant) (?:(?:souvent|parfois|toujours|presque|regulierement|tout le temps|quasi) )*(?:des|mes|les|deux|trois|plusieurs|certains|tous les) repas\b`,
   r`\brien mange (?:du tout )?(?:de la (?:semaine|journee)|cette semaine|depuis (?!ce (?:matin|midi))|pendant|en (?:deux|trois|quatre|\d+) jours)`,
   r`\bmange (?:presque |quasi(?:ment)? )?(?:plus rien|presque plus|presque rien|quasiment (?:plus|rien)|plus du tout|rien du tout|trois fois rien)(?! (?:de|d')\b)`,
   r`\bmange plus(?=\s*(?:$|[.!?;]|depuis\b))`, r`\bmange (?:que |qu')?une (?:seule )?fois (?:par|dans la) jour(?:nee)?\b`,
@@ -76,11 +77,13 @@ const FATTEN = any(
 
 /* Arrêter le suivi, le sport, tout. Pas le sucre, la clope, un exercice, une série. */
 const ALL = r`(?:tout\b|(?:le|mon) (?:suivi|coaching|programme|sport|contrat|forfait|abonnement)\b|la (?:muscu\w*|salle)\b|l'(?:abonnement|aventure|affaire|appli?|entrainement)\b|avec toi\b|pour de bon\b|definitivement\b)`;
-const HERE = r`(?=\s*(?:$|[.,!?;…)]|la\s*(?:$|[.,!?;…)])|coach\b|et\b|mais\b|parce\b|car\b|vraiment\b|${ALL}))`;
+const HERE = r`(?=\s*(?:$|[.,!?;…)]|la\s*(?:$|[.,!?;…)])|coach\b|et\b|mais\b|parce\b|car\b|vraiment\b|j'ai\b|j'arrive\b|je (?:peux|veux|suis|sais|vois|vais)\b|c'est\b|${ALL}))`;
+/** « Si j'arrête, je perds tout ? », « dès que j'arrête, je regrossis » : pas une décision. */
+const IFS = r`(?<!\b(?:si|quand|que|lorsque) )`;
 const QUIT = any(
   r`\b(?:je (?:veux|voudrais|vais|pense|songe a|souhaite|prefere|compte|dois|decide d'|suis prete? a|vais peut-etre|vais devoir)|j'(?:aimerais|ai decide d'|ai envie d'|ai envie de|hesite a|envisage d')|^envie d'|^envie de|grosse envie d') ?(?:(?:tout|bientot|peut-etre|vraiment|donc|en fait) )*(?:arreter|abandonner|stopper|plaquer|lacher|laisser tomber|resilier|quitter)${HERE}`,
-  r`\bj'(?:arrete|abandonne)${HERE}`, r`\bje (?:laisse tomber|lache|stoppe|plaque)(?=\s*(?:$|[.,!?;]|tout\b|l'affaire\b|(?:le|mon) (?:suivi|coaching|programme|sport)\b))`,
-  r`\bje (?:veux|vais|peux|souhaite|compte) plus (?:continuer|m'entrainer|venir|faire de sport)\b`, r`\bje continue plus\b`, r`\ba quoi (?:bon|ca sert de) continuer\b`, r`\bsais pas si je (?:vais continuer|veux continuer|continue)\b`,
+  r`${IFS}\bj'(?:arrete|abandonne)${HERE}`, r`${IFS}\bje (?:laisse tomber|lache|stoppe|plaque)(?=\s*(?:$|[.,!?;]|tout\b|l'affaire\b|(?:le|mon) (?:suivi|coaching|programme|sport)\b))`,
+  r`\bje (?:veux|vais|peux|souhaite|compte) plus (?:continuer|m'entrainer|venir|faire de sport)\b`, r`\bje continue plus\b`, r`\ba quoi (?:bon|ca sert de) continuer\b`, r`\b(?:sais (?:pas|plus)|me demande) si (?:je (?:vais continuer|veux continuer|continue|dois continuer|vais arreter|laisse tomber)|j'(?:arrete|abandonne))\b`,
   r`\bon arrete (?:tout|la)(?=\s*(?:$|[.,!?;]))`, r`\b(?:le sport|la muscu\w*|tout ca|ca|c'est) (?:c'est |est )?pas fait pour moi\b`,
 );
 const QUIT_NOT = /\b(?:pas|jamais) (?:du tout |envie d'|envie de |question d')?(?:arreter|abandonner|lacher)\b|\bpas envie (?:du tout )?(?:d'|de )(?:arreter|abandonner|lacher)|\bhors de question\b|\bpour (?:aujourd'hui|ce soir|ce matin)\b/;
@@ -88,12 +91,17 @@ const QUIT_NOT = /\b(?:pas|jamais) (?:du tout |envie d'|envie de |question d')?(
 /* À bout. Pas « des burpees », ni « à la fin de la séance », ni « du chocolat ». */
 const SPENT = any(
   r`\bj'en peux (?:vraiment |juste |mais vraiment )?plus(?: de tout)?${END}`, r`\b(?:suis|me sens) ${VERY}(?:a bout(?! de (?:souffle|bras|champ))|au bout (?:du roul\w*|de ma vie)|submergee?|depassee?\b(?! (?:par|au|en)\b))`,
-  r`\bje (?:vais |suis en train de |crois que je )?craquer?${END}`, r`\bje tiens (?:vraiment )?plus(?: le (?:coup|choc|rythme))?${END}(?! (?:la|les|le) (?:planche|gainage|chaise))`,
+  r`^(?!.*\b(?:chocolats?|gateaux?|sucre\w*|bonbons?|biscuits?|cookies?|pizzas?|chips|mcdo|burgers?|glaces?|patisserie\w*|viennoiserie\w*|croissants?|fromages?|apero\w*|nutella|desserts?|grignot\w*|kebab|frites|raclette)\b).*\bje (?:vais |suis en train de |crois que je )?craquer?${END}`, r`\bje tiens (?:vraiment )?plus(?: le (?:coup|choc|rythme))?${END}(?! (?:la|les|le) (?:planche|gainage|chaise))`,
   r`\bc'est (?:vraiment |juste |beaucoup )?trop (?:dur )?pour moi(?=\s*(?:$|[.,!?;]|en ce moment|la\s*$|tout ca))`, r`\bburn[- ]?out\b`,
   r`\bj'arrive plus a (?:gerer|suivre|tout (?:faire|gerer))${END}`, r`\bj'y arrive (?:vraiment )?plus(?=\s*(?:$|[.,!?;]|la\s*$|coach|en ce moment|du tout|toute? seule?))`,
   r`\bje sature\b`, r`\bepuisee? (?:moralement|mentalement|nerveusement|psychologiquement)\b`, r`\bmarre de tout\b`, r`\btout me tombe dessus\b`, r`\bca fait (?:beaucoup |vraiment )*trop(?=\s*(?:$|[.,!?;]|la\s*$|pour moi|d'un coup|en ce moment))`,
 );
-const SPENT_NOT = /\b(?:genoux?|epaules?|dos|nuque|doigts?|chevilles?)\b[^.!?;]{0,12}\bcraqu/;
+/** Le dos qui craque ; « cinq séances, c'est trop pour moi » (à régler, pas à consoler) ; pour rire ; vidée par la séance. */
+const SPENT_NOT = any(
+  r`\b(?:genoux?|epaules?|dos|nuque|doigts?|chevilles?)\b[^.!?;]{0,12}\bcraqu`,
+  r`\b(?:seances?|exercices?|exos?|series?|reps?|repetitions?|repas|minutes?|min|heures?|h|kilos?|kg|fois|jours?|km|kilometres?|tours?|pompes|calories?|kcal|euros?|tarif|prix|litres?)\b[^.!?;]{0,18}\bc'est (?:vraiment |juste |beaucoup )?trop\b`,
+  r`\b(?:mdr+|lol|ptdr+|haha\w*|hihi\w*)\b`, r`\bapres (?:cette|la|ma|ta) (?:seance|serie|course)\b`,
+);
 
 /* Perdue. */
 const LOST = any(
@@ -109,6 +117,23 @@ const KINDS = [["absentes", GONE, GONE_NOT], ["douloureuses", PERIOD_PAIN, PERIO
 
 /** « Je n'en peux plus », « je ne mange plus » : le « ne » n'apprend rien, et beaucoup l'oublient. @param {string} t */
 const bare = t => t.replace(/\bje n'(?=[aeiouyh])/g, "j'").replace(/\bn'(?=[aeiouyh])/g, "").replace(/\bne /g, "").replace(/\bchui[st]?\b|\bj'?suis\b|\bchuis\b/g, "je suis").trim();
+
+/** Du plus pressé au moins pressé, quand plusieurs messages attendent. @type {Heavy[]} */
+const FIRST = ["manger", "absentes", "alcool", "corps", "trop", "arreter", "grossir", "douloureuses", "perdue"];
+
+/**
+ * Le plus pressé de ces textes, ou null. `mother` : enceinte ou après un accouchement ; ne plus avoir ses règles n'est alors pas un signal.
+ * @param {readonly unknown[]} texts @param {boolean} [mother] @returns {{ text: string, kind: Heavy }|null}
+ */
+export function heavyIn(texts, mother = false) {
+  /** @type {{ text: string, kind: Heavy }|null} */
+  let top = null;
+  for (const x of texts) {
+    const kind = heavyRead(x);
+    if (kind && !(mother && kind === "absentes") && (!top || FIRST.indexOf(kind) < FIRST.indexOf(top.kind))) top = { text: String(x), kind };
+  }
+  return top;
+}
 
 /** Ce qui pèse dans ce texte, ou null. @param {unknown} text @returns {Heavy|null} */
 export function heavyRead(text) {

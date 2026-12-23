@@ -3,13 +3,18 @@
  * Ce que la santé fait passer avant le reste d'un bilan (RE-07, RE-13) : un signe grave signalé dans la semaine, ou une
  * douleur forte. Le résumé le dit en premier, la réponse toute prête commence par prendre des nouvelles (jamais « rien à
  * redire, continue »), et le copilote ne l'écrit pas. De même quand une réponse du bilan (« J'ai eu la tête qui tourne deux
- * fois ») parle d'un signe (ELV-03, said.js). Pur : tout vient des arguments.
+ * fois ») parle d'un signe (ELV-03, said.js). Sans être un signe, une grossesse annoncée ou ce qui pèse (« j'en peux plus », « je
+ * saute des repas ») se lit d'abord aussi (`checkinTold`). Pur : tout vient des arguments.
  */
 import { activeAlertsOf, alertWhat, clearanceWait } from "./alerts.js";
 import { isSeverePain, zoneAu, zoneTon } from "./readiness.js";
 import { dayWord, endDot, helpWho } from "./util.js";
 import { cap, joinFr } from "../lib/format.js";
-import { newsFirst, saidAlarm, saidDark, saidHarm, bilanNews, bilanNotice } from "./said.js";
+import { newsFirst, saidAlarm, saidDark, saidHarm, bilanNews, bilanNotice, quoted } from "./said.js";
+import { heavyIn } from "../ai/heavy-read.js";
+import { aboutFood, bestSpoken, noCopilot } from "./heavy-replies.js";
+import { birthNews, birthPending } from "./birth-news.js";
+import { toldMother } from "./care.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Day} Day */
@@ -75,4 +80,31 @@ export function careWords(care, c, days, today, odd) {
   const what = alertWhat(/** @type {any} */ (kind)), wait = !!clearanceWait(c, days), now = care.alert.date === today ? "maintenant" : "aujourd'hui";
   return odd ? `${endDot(`Avant ta semaine, ${first} : tu as signalé ${what} ${when}`)} Ça va mieux ?${wait ? " Qu'en dit ton médecin ? D'ici son avis, les séances restent douces." : ""} Si ça recommence, c'est le 15, sans attendre.`
     : `${endDot(`${first}, d'abord toi : tu as signalé ${what} ${when}`)} Comment tu te sens ${now} ?${wait ? " As-tu pu voir un médecin ? D'ici son avis, on garde des séances douces." : ""} Si ça revient, appelle le 15 tout de suite.`;
+}
+
+/* ================= Ce qui pèse, sans être un signe ================= */
+
+/** `text` : la réponse qui le dit, telle qu'écrite.
+ * @typedef {{ kind:'naissance', text:string, news:import("./birth-news.js").BirthNews } | { kind:'lourd', text:string, heavy:import("../ai/heavy-read.js").Heavy }} CheckinTold */
+/**
+ * Ce que ses réponses demandent d'accueillir avant les chiffres : une grossesse qu'il vient d'annoncer, sinon ce qui pèse le plus.
+ * `checkinCareNow` passe avant. @param {{ answers?:any }|null|undefined} chk @param {Client} c @param {string} today @returns {CheckinTold|null}
+ */
+export function checkinTold(chk, c, today) {
+  const a = (chk && chk.answers) || {}, texts = [a.hard, a.win].filter(x => typeof x === "string" && x.trim());
+  if (!texts.length) return null;
+  const born = birthPending(c) ? texts.find(t => birthNews([t], c, today)) : undefined, news = born ? birthNews(texts, c, today) : null;
+  if (born && news) return { kind: "naissance", text: born, news };
+  const hit = heavyIn(texts, !!toldMother(c));
+  return hit && { kind: "lourd", text: hit.text, heavy: hit.kind };
+}
+
+/** Le copilote ne lit ni n'écrit ce bilan : ces mots restent entre l'élève et son coach. @param {CheckinTold|null|undefined} told */
+export const toldQuiet = told => !!told && (told.kind === "naissance" || noCopilot(told.heavy));
+
+/** Ce que l'écran du bilan en dit au coach ; null : la réponse prête suffit. @param {CheckinTold} told @param {Client} c @returns {{ title:string, text:string }|null} */
+export function toldNotice(told, c) {
+  const first = c.firstName || "Ton élève";
+  if (told.kind === "naissance") return { title: `${first} t'annonce ${told.news.kind === "naissance" ? "un accouchement" : "une grossesse"}`, text: "La réponse prête l'accueille d'abord. Ses séances restent douces en attendant l'avis d'un professionnel de santé." };
+  return bestSpoken(told.heavy) ? { title: "Un appel vaudra mieux qu'un message", text: `${first} t'a écrit ${quoted(told.text)}. La réponse prête en parle d'abord${aboutFood(told.heavy) ? ", sans bravo ni chiffre de poids" : ""}.` } : null;
 }

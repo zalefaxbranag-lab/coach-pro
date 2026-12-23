@@ -123,7 +123,7 @@ export const ASKED_MORE = {
 
   /* ——— La semaine, l'argent ——— */
   pausemenage: ["je fais quoi pendant le repos ?", "je peux m'asseoir pendant le repos ?", "je peux ranger pendant les pauses ?"],
-  seancefaite: ["j'ai fait ma séance sans l'app", "séance faite", "séance finie", "j'ai fait ma séance sans l'app", "je peux dire que la séance est faite sans tout rentrer ?"],
+  seancefaite: ["comment noter une séance déjà faite ?", "ma séance est déjà faite", "j'ai fait ma séance sans l'app", "séance faite", "séance finie", "j'ai fait ma séance sans l'app", "je peux dire que la séance est faite sans tout rentrer ?"],
   liste: ["je peux avoir la liste des exercices ?", "la liste des exos du jour", "montre-moi juste la liste"],
   chrono: ["à quoi sert le chrono", "où est le chrono ?", "le chrono se lance tout seul ?", "il y a un minuteur ?"],
   planningvariable: ["mon planning change toutes les semaines", "j'ai des horaires décalés je fais comment ?", "j'ai jamais les mêmes horaires"],

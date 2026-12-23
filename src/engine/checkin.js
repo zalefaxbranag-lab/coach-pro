@@ -22,6 +22,7 @@ import { habitsLine } from "./habits.js";
 import { measuresLine } from "./measures.js";
 import { weekDone, stillAhead, unsaidSaid, painWord } from "./week-said.js";
 import { caloriesProposal, volumeProposal, trainedWeeks } from "./proposals.js";
+import { foodTalk } from "./food-talk.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Program} Program */
@@ -225,7 +226,7 @@ export function autoSummary(client, m, today, long = null, threshold = DEFAULT_R
  * Bilan d'une semaine : chiffres, résumé, propositions. Calcul pur, n'écrit rien.
  * @param {Client} client @param {Program|null} program @param {Record<string, Day>} days @param {string} weekStart  lundi
  * @param {CoachRules} rules @param {number} now
- * @param {{ decisions?:Decision[] }} [opts]
+ * @param {{ decisions?:Decision[], talk?: import("./food-talk.js").FoodTalk|null }} [opts] `talk` : ce qu'il a écrit de ses repas (food-talk.js)
  * @returns {WeeklyCheckin}
  */
 export function weeklyCheckin(client, program, days, weekStart, rules, now, opts = {}) {
@@ -242,7 +243,7 @@ export function weeklyCheckin(client, program, days, weekStart, rules, now, opts
   const due = dueOf(client, week);
   const lvl = client.level || "essentiel";
   // ---- Calories (mode nutrition chiffré choisi par le coach, cible connue, poids partagé avec le coach)
-  const cal = caloriesProposal(client, program, D, to, { week, from, today, trained: m.planned === 0 || m.adherence >= 0.75, decisions });
+  const cal = caloriesProposal(client, program, D, to, { week, from, today, trained: m.planned === 0 || m.adherence >= 0.75, decisions, talk: opts.talk });
   if (cal.proposal) proposals.push(cal.proposal);
   const notes = cal.notes;
   // ---- Semaine allégée (règle du coach)
@@ -382,7 +383,7 @@ export function freshCheckin(w, chk, now) {
   if (!memo) { memo = new Map(); FRESH.set(w, memo); }
   const hit = memo.get(key);
   if (hit) return hit;
-  const wc = weeklyCheckin(c, program, daysOf(w, c.id), chk.week, rulesOf(w, c.id), now, { decisions: w.decisions });
+  const wc = weeklyCheckin(c, program, daysOf(w, c.id), chk.week, rulesOf(w, c.id), now, { decisions: w.decisions, talk: foodTalk(w, c, now) });
   const metrics = withUnsaid(w, c, program, wc.metrics, wc, now), D = coachDays(c, daysOf(w, c.id)), today = todayOf(c, now);
   /** @type {Checkin} */
   const out = { ...chk, metrics, summary: metrics === wc.metrics ? wc.summary : { text: [alertsLine(c, wc.alerts, daysOf(w, c.id), today), autoSummary(c, metrics, today, metrics.pains.length ? longPain(D, today) : null, rulesOf(w, c.id).painThreshold), ...wc.notes].filter(Boolean).join(" "), by: "auto" } };

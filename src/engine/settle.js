@@ -14,6 +14,7 @@
 import { setDay } from "../lib/store.js";
 import { agenda, AGENDA_KINDS } from "./agenda.js";
 import { weeklyCheckin } from "./checkin.js";
+import { foodTalk } from "./food-talk.js";
 import { progressionDecisions, syncAgendaDecisions, proposalDecision } from "./decisions.js";
 import { mainItemsOf, beatsRecord, bestsBeforeSet } from "./progression.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
@@ -182,7 +183,7 @@ function settleProposals(before, w, clientId, from, now) {
     const idOf = (/** @type {string} */ kind) => `dec_${clientId}_${kind}_${chk.week}`;
     const kinds = ["calories", "semaine_allegee", "volume"];
     const decisions = arr(n.decisions).filter(d => d && !kinds.some(k => d.id === idOf(k)));
-    const read = (/** @type {World} */ x) => weeklyCheckin(c, p, daysOf(x, clientId), chk.week, rulesOf(x, clientId), now, { decisions }).proposals;
+    const read = (/** @type {World} */ x) => weeklyCheckin(c, p, daysOf(x, clientId), chk.week, rulesOf(x, clientId), now, { decisions, talk: foodTalk(x, c, now) }).proposals;
     const was = read(before), is = read(n);
     let ids = arr(chk.proposals);
     for (const kind of kinds) {

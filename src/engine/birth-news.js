@@ -47,6 +47,9 @@ export function toldNews(world, c, now) {
   return birthNews(words, c, todayOf(c, now)) || { kind: "grossesse", joy: false };
 }
 
+/** Une nouvelle qui attend encore l'avis d'un professionnel ; dite depuis longtemps, elle n'est plus à accueillir. @param {Client} c */
+export const birthPending = c => !pregnancyCare(c) || talkPending(c.health).includes("grossesse");
+
 /**
  * Les réponses prêtes. `more` : le reste de ses messages attend une réponse. @param {BirthNews} news
  * @param {Client} c @param {string} first @param {boolean} more @returns {string[]}
@@ -54,7 +57,7 @@ export function toldNews(world, c, now) {
 export function birthReplies(news, c, first, more) {
   const born = news.kind === "naissance", hello = news.joy ? `Félicitations ${first} ! Merci de me l'avoir dit.` : `Merci de me l'avoir dit, ${first}.`;
   // Ce que l'app fait vraiment de ses séances : douces tant que « J'en ai parlé » manque, adaptées ensuite.
-  const waits = !pregnancyCare(c) || talkPending(c.health).includes("grossesse"), rest = more ? " J'ai bien lu le reste, on en parle juste après." : "";
+  const waits = birthPending(c), rest = more ? " J'ai bien lu le reste, on en parle juste après." : "";
   if (!waits) return [
     `${hello} Comment tu te sens ? Tes séances sont déjà adaptées. Dis-moi ce que ta sage-femme ou ton médecin en pense, et si un exercice te gêne : on ajuste ensemble.${rest}`,
     `${hello} Comment ça va de ton côté ? Tes séances sont adaptées : si quelque chose te gêne, ou si ta sage-femme ou ton médecin te conseille autre chose, dis-le-moi et on change.${rest}`,

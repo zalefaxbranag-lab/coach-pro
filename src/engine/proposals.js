@@ -28,6 +28,7 @@ import { metrics, plannedIn, sessionsCounted } from "./metrics.js";
 import { baseTargets, coachTargetsOf, nutritionModeOf } from "./nutrition.js";
 import { coachDays, coachSees, whyShared } from "./shared.js";
 import { careOf, careForCoach, noRaise } from "./care.js";
+import { foodTalk, foodTalkLine } from "./food-talk.js";
 import { weightTrend, rapidLoss, lastWeighIn, hidesWeight, STABLE, STABLE_KEEP } from "./weight.js";
 import { cmDiff, dateIn, waistShift, WAIST_DOWN } from "./measures.js";
 import { mealNums } from "../domain/plausible.js";
@@ -80,8 +81,9 @@ export function intakeOf(days, from, to) {
  * Proposition de calories pour la semaine qui finit le jour `to`, avec les données que l'élève partage. `notes` : ce que
  * le coach doit savoir ou demander avant ; `care` : pourquoi aucune baisse n'est proposée (care.js).
  * @param {Client} client @param {Program|null} program @param {Record<string, Day>} all @param {string} to
- * @param {{ week:string, from:string, trained:boolean, decisions:Decision[], today?:string }} o `trained` : assiduité correcte aux
- * séances ; `today` : le jour où on lit (un tour de taille pris depuis la fin de la semaine compte)
+ * @param {{ week:string, from:string, trained:boolean, decisions:Decision[], today?:string, talk?: import("./food-talk.js").FoodTalk|null }} o
+ * `trained` : assiduité correcte aux séances ; `today` : le jour où on lit (un tour de taille pris depuis la fin de la semaine
+ * compte) ; `talk` : il a écrit manger trop peu (food-talk.js)
  * @returns {{ proposal:Proposal|null, notes:string[], care:string }}
  */
 export function caloriesProposal(client, program, all, to, o) {
@@ -92,8 +94,9 @@ export function caloriesProposal(client, program, all, to, o) {
   const goal = client.goal && client.goal.type, first = client.firstName || "ton élève";
   const loss = goal === "perte_de_poids", muscle = goal === "prise_de_muscle";
   // Poids non partagé : la cible et les raisons santé restent lisibles, sans rien dire du poids (careForCoach).
-  const care = careOf(client, days, to);
+  const care = careOf(client, days, to), calm = !!care || !!o.talk; // `calm` : manger moins n'a pas de sens
   if (care && loss) out.care = careForCoach(client, care, days, to);
+  else if (o.talk && loss) out.care = foodTalkLine(client, o.talk);
   if ((care && care.none) || !coachSees(client, "corps")) return out;
   const base = baseTargets(client, days, to, { program });
   if (!base) return out;
@@ -135,7 +138,7 @@ export function caloriesProposal(client, program, all, to, o) {
   const mealsWord = !shared ? `${first} ne partage pas ses repas` : eaten && eaten.days ? `repas notés ${eaten.days} ${eaten.days > 1 ? "jours" : "jour"} sur 7 cette semaine` : "aucun repas noté cette semaine";
   const never = `jamais sous ${num(floor, 0)} kcal (métabolisme de base estimé)`;
   const lower = (/** @type {number} */ by, /** @type {(next:number) => string} */ why, /** @type {string} */ reason, /** @type {string} */ stuck) => {
-    if (care) return; // la phrase « pourquoi » est dans `care`
+    if (calm) return; // la phrase « pourquoi » est dans `out.care`
     // On baisse ce qui est mangé, pas seulement le chiffre écrit : 2 330 kcal en moyenne pour une cible de 2 500,
     // « −150 » donnerait 2 350, plus que maintenant. On part alors de cette moyenne, sans dépasser 300 kcal d'un coup.
     if (known && eaten && eaten.kcalAvg < cur - 50) real = Math.max(eaten.kcalAvg, cur - STEP);
@@ -146,25 +149,25 @@ export function caloriesProposal(client, program, all, to, o) {
   // Le tour de taille dit ce que la balance ne dit pas : s'il baisse, manger moins n'a pas de raison ; sinon, il se dit avec le poids.
   const waist = loss ? waistShift(days, o.today || to) : null, slimmer = !!waist && waist.diff <= -WAIST_DOWN;
   const tape = waist ? `tour de taille ${cmDiff(waist.diff)} depuis le ${dateIn(waist.since, to)}` : "", taped = tape ? `, ${tape},` : "";
-  const heldNote = (/** @type {string} */ lead) => { if (!care) out.notes.push(`${lead} mais ${tape} : ça avance, pas de baisse de calories.`); };
+  const heldNote = (/** @type {string} */ lead) => { if (!calm) out.notes.push(`${lead} mais ${tape} : ça avance, pas de baisse de calories.`); };
   // « Stable » avant une baisse : aucune des deux semaines ne montre encore une perte (elle a peut-être seulement ralenti).
   // Avant une hausse, l'inverse : aucune ne montre une prise.
   if (loss) {
     if (tr.kind === "stable" && tr.last > -STABLE && tr.before > -STABLE && o.trained) {
       if (under && eaten) out.notes.push(`Apport noté bien sous la cible (${num(eaten.kcalAvg, 0)} / ${num(cur, 0)} kcal) : vérifier avec ${first} avant de baisser.`);
       else if (slimmer) heldNote(`Poids stable depuis 2 semaines (${kgs}),`);
-      else if (over) { if (!care) out.notes.push(overNote(`Poids stable depuis 2 semaines (${kgs}),`)); }
+      else if (over) { if (!calm) out.notes.push(overNote(`Poids stable depuis 2 semaines (${kgs}),`)); }
       else {
         if (known) cites.push("nutrition");
         lower(STEP, next => `Poids stable depuis 2 semaines (${kgs})${taped} avec une bonne assiduité${known && eaten ? ` et des repas notés ${eaten.days} jours sur 7 (${num(eaten.kcalAvg, 0)} kcal en moyenne)` : ""}. Proposition : ${step(next)}, ${never}.`, "stable", "Poids stable, mais");
       }
     } else if (tr.kind === "hausse") {
       if (slimmer) heldNote(`Poids en hausse depuis 2 semaines (${kgs}),`);
-      else if (over) { if (!care) out.notes.push(overNote(`Poids en hausse depuis 2 semaines (${kgs}),`)); }
+      else if (over) { if (!calm) out.notes.push(overNote(`Poids en hausse depuis 2 semaines (${kgs}),`)); }
       else if (followed && eaten) {
         cites.push("nutrition");
         lower(STEP, next => `Poids en hausse depuis 2 semaines (${kgs})${taped || ","} avec des repas notés ${eaten.days} jours sur 7 autour de la cible (${num(eaten.kcalAvg, 0)} kcal en moyenne). Proposition : ${step(next)}, ${never}.`, "hausse", "Poids en hausse, mais");
-      } else if (!care) out.notes.push(`Poids en hausse depuis 2 semaines (${kgs}). Avant de toucher aux calories, demande à ${first} comment se passent ses repas (${mealsWord}).`);
+      } else if (!calm) out.notes.push(`Poids en hausse depuis 2 semaines (${kgs}). Avant de toucher aux calories, demande à ${first} comment se passent ses repas (${mealsWord}).`);
     }
   } else if (muscle) {
     if (tr.kind === "baisse") add(cur + STEP, `Poids en baisse depuis 2 semaines (${kgs}) : il manque de l'énergie pour prendre du muscle. Proposition : ${step(cur + STEP)}.`, "baisse");
@@ -211,14 +214,14 @@ export function studentWhy(d, c) {
   return `${move} ${said}.${down ? " Jamais sous ce que ton corps dépense au repos." : ""}`;
 }
 
-/** @param {World} w @param {Client} c @param {Decision} d @param {string} today */
-function caloriesTrue(w, c, d, today) {
+/** @param {World} w @param {Client} c @param {Decision} d @param {string} today @param {number} now */
+function caloriesTrue(w, c, d, today, now) {
   const data = d.data || {};
   if (!isNum(data.from) || !isNum(data.to) || !chiffre(c)) return false;
   if (data.goal && data.goal !== (c.goal && c.goal.type)) return false;
   const days = coachDays(c, daysOf(w, c.id)), down = data.to < data.from, reason = reasonOf(d);
   const care = careOf(c, days, today);
-  if (care && (care.none || down)) return false;
+  if ((care && (care.none || down)) || (down && foodTalk(w, c, now))) return false;
   const base = baseTargets(c, days, today, { program: programFor(w, c.id) });
   if (!base || Math.abs(base.kcal - data.from) > TARGET_SLACK) return false;
   const fast = !!rapidLoss(days, today);
@@ -359,7 +362,7 @@ export function stillTrue(w, d, now) {
   if (c && d.kind === "hausse_charge") return !noRaise(c, daysOf(w, c.id)); // sa séance ne monterait pas la charge
   if (!c || (c.status && c.status !== "actif") || !whyShared(c, d)) return false;
   const today = todayOf(c, now);
-  if (d.kind === "calories") return caloriesTrue(w, c, d, today);
+  if (d.kind === "calories") return caloriesTrue(w, c, d, today, now);
   if (d.kind === "volume") return volumeTrue(w, c, d, today);
   if (d.kind === "semaine_allegee") return deloadTrue(w, c, d, today);
   return true;

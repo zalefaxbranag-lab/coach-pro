@@ -64,6 +64,7 @@ import { newThresholds } from "./seuil.js";
 import { noteSaid, pregnancyCare, careHushed, careSince, talkCovered, talkNotedText } from "./care.js";
 import { signOf } from "../ai/health-read.js";
 import { pruneProposals, supersede, stillTrue } from "./proposals.js";
+import { foodTalk, saysUnderEats } from "./food-talk.js";
 import { repairDoses } from "./dose.js";
 
 /** @typedef {import("../lib/types.js").World} World */
@@ -1268,7 +1269,10 @@ export const sendMessage = cmd((w, a, now) => {
   if (a.from === "coach" && (a.card === "relance" || a.card === "felicitations")) m.card = a.card;
   const n = addMessage(w, m, now);
   // Grossesse ou accouchement récent dit dans un message : prudence sur les calories tout de suite (care.js, VE-07).
-  return a.from === "eleve" && text ? careChanged(noteSaid(n, { clientId: c.id, text }, now), n, c.id, now) : n;
+  // « Je ne mange presque plus rien » : une baisse déjà proposée au coach n'a plus de sens (food-talk.js).
+  if (a.from !== "eleve" || !text) return n;
+  const heardIt = noteSaid(n, { clientId: c.id, text }, now);
+  return saysUnderEats(c, text) ? pruneProposals(heardIt, now, c.id) : careChanged(heardIt, n, c.id, now);
 });
 /** Une raison santé vient d'apparaître : les propositions qui n'ont plus de sens tombent. @param {World} n @param {World} was @param {string} id @param {number} now */
 const careChanged = (n, was, id, now) => (n === was ? n : pruneProposals(n, now, id));
@@ -1378,7 +1382,7 @@ export function prepareCheckin(w, clientId, now, weekArg) {
   // bonne. Un bilan rempli en retard (semaine d'avant) ne refait pas la proposition d'aujourd'hui.
   const latest = week >= cur.week;
   let n = latest ? supersede(w, c.id) : w;
-  const wc = weeklyCheckin(c, program, daysOf(w, c.id), week, rulesOf(w, c.id), now, { decisions: n.decisions });
+  const wc = weeklyCheckin(c, program, daysOf(w, c.id), week, rulesOf(w, c.id), now, { decisions: n.decisions, talk: foodTalk(w, c, now) });
   const ids = [];
   for (const p of latest ? wc.proposals : []) {
     n = proposalDecision(n, c.id, p, week, now);
@@ -1413,12 +1417,14 @@ export const submitCheckin = cmd((w, a, now) => {
   const { archivedAt, ...chk } = was;
   chk.status = "a_valider";
   if (win || hard) n = careChanged(noteSaid(n, { clientId: c.id, text: `${win} . ${hard}` }, now), n, c.id, now);
-  if (!existed) return upsertCheckin(n, /** @type {Checkin} */ ({ ...chk, answers, submittedAt: now })); // chiffres de l'instant
+  // « Je saute des repas » : la baisse de calories proposée avec ce bilan tombe tout de suite (food-talk.js).
+  const send = (/** @type {World} */ x, /** @type {Checkin} */ k) => { const y = upsertCheckin(x, k); return saysUnderEats(c, hard) || saysUnderEats(c, win) ? pruneProposals(y, now, c.id) : y; };
+  if (!existed) return send(n, /** @type {Checkin} */ ({ ...chk, answers, submittedAt: now })); // chiffres de l'instant
   const program = programFor(n, c.id);
-  const wc = weeklyCheckin(c, program, daysOf(n, c.id), week, rulesOf(n, c.id), now, { decisions: n.decisions });
+  const wc = weeklyCheckin(c, program, daysOf(n, c.id), week, rulesOf(n, c.id), now, { decisions: n.decisions, talk: foodTalk(n, c, now) });
   // Réponses modifiées : l'heure du premier envoi reste, la promesse de réponse se compte depuis elle (engine/reply.js, C16).
   const sentAt = was.status === "a_valider" && was.answers && isNum(was.submittedAt) ? was.submittedAt : now;
-  return upsertCheckin(n, /** @type {Checkin} */ ({ ...chk, answers, metrics: wc.metrics, summary: wc.summary, ...(wc.notes.length ? { notes: wc.notes } : {}), submittedAt: sentAt }));
+  return send(n, /** @type {Checkin} */ ({ ...chk, answers, metrics: wc.metrics, summary: wc.summary, ...(wc.notes.length ? { notes: wc.notes } : {}), submittedAt: sentAt }));
 });
 
 export const validateCheckin = cmd((w, a, now) => {

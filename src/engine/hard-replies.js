@@ -1,16 +1,17 @@
 // @ts-check
 /**
- * « Ce qui a été dur » : ce que l'élève écrit dans son bilan, et la réponse prête du coach, à la suite de « Tu m'as écrit « … » : ».
+ * « Ce qui a été dur » : ce que l'élève écrit dans son bilan, et la réponse prête du coach, à la suite de « Tu m'as écrit « … » ».
  * - Un sujet par difficulté courante, le premier lu répond. Rien de sûr : « dis-m'en un peu plus », jamais une réponse à côté.
  * - « Rien », « RAS », « tout allait bien » : aucune difficulté, donc rien à y répondre.
  * - Deux tournures par sujet, une semaine sur deux : la même difficulté deux semaines de suite n'a jamais la même réponse.
  * - Un bouton n'est cité que si cet élève l'a sous la main (`How`) : en présentiel, la séance se fait à deux.
  * - Ni avis médical, ni décision à la place du coach : ce qu'il a validé se dit juste après.
- * Les signes et les peurs sont lus avant, par `healthRead`. Pur : aucune horloge.
+ * Lus avant, ailleurs : les signes et les peurs (`healthRead`), ce qui pèse (`heavyRead`, heavy-replies.js) et les douleurs, dont les
+ * réponses sont dans pain-replies.js. Pur : aucune horloge.
  */
 import { plainAsk } from "./asks-day.js";
 import { lacksTime } from "./short-ask.js";
-import { painIn, plainText } from "../ai/health-read.js";
+import { healthRead, painIn, plainText } from "../ai/health-read.js";
 import { exerciseByName } from "../domain/exercises.js";
 
 /**
@@ -42,6 +43,9 @@ const TOPICS = [
   ["lourdes", /\bjambes? (?:[\w']+ ){0,3}lourde/],
   ["charges", /\b(?:charges?|poids|halteres?|barres?|kilos)\b[^.!?;]{0,24}\b(?:lourd|eleve|dur|haut)\w*|\b(?:trop|plus|tres|bien|super) lourd\w*|\b(?:la|les|ma|mes|des) charges?\b(?! (?:de|au) (?:travail|boulot|taf)| mentale)|\bpoids (?:au|aux|a la|sur|de la|du (?:squat|dev\w*|soulev\w*|rowing|hip\w*)|de travail|utilise\w*)\b/],
   ["stress", /\bstress\w*|\bla pression\b|\bangoiss\w*|\banxi\w*|\bcharge mentale\b|\btout gerer\b|\bgerer tout\b|\bsurmen\w*/],
+  ["silence", /\b(?:tu|vous) (?:me |m'|ne |n'|nous )*(?:(?:as|avez) )?(?:toujours |encore )?(?:pas |jamais |rien |plus )*(?:repond\w*|lis|lu|lisez)\b(?=.*)(?<=\b(?:pas|jamais|rien|plus)\b.*)|\b(?:repond\w*|repons\w*) (?:pas|jamais|plus|tard|trop tard)\b|\bpas (?:eu )?(?:de |ta |votre )?(?:reponses?|nouvelles? de toi)\b|\bsans (?:reponse|nouvelles? de toi)\b|\bpersonne (?:ne |me )*repond\b/],
+  ["deteste", /\b(?:deteste\w*|horreur|hais|supporte (?:pas|plus)|aime (?:pas|plus)(?: du tout| trop)?|j'aime (?:pas|plus))\b(?=.*\b(?:exercices?|exos?|squats?|fentes?|burpees?|gainage|planche|pompes?|tractions?|abdos|cardio|corde|tapis|velo|rameur|jambes?|presse|souleve\w*|hip\w*|developpe\w*|montees?|jumping|mountain|crunch\w*|step\w*|circuit|haltere\w*|machine\w*|elliptique|seance\w*)\b)|\b(?:exercices?|exos?|squats?|fentes?|burpees?|gainage|planche|pompes?|tractions?|abdos|cardio|corde|tapis|velo|rameur|presse|circuit)\b[^.!?;]{0,20}\b(?:je deteste|j'aime (?:pas|plus)|une horreur|j'ai horreur)\b/],
+  ["conjoint", /\b(?:regards?|remarques?|avis|reflexions?|commentaires?|moqueries?|jalousie)\b[^.!?;]{0,14}\b(?:mari|femme|copain|copine|conjointe?|compagnon|compagne|mec|famille|parents?|mere|pere|soeur|frere|collegues?|entourage|proches?|belle[- ]\w+|ex)\b/],
   ["entourage", /\b(?:copain|copine|mari|femme|conjointe?|amie?s?|parents?|mere|pere|famille|collegues?|entourage|proches?|on)\b[^.!?;]{0,20}\b(?:moqu|critiqu|decourag|comprend|soutien|soutenir|juge|tent)\w*|\b(?:soutien|soutenue?|solitude|entourage)\b|\b(?:me sentir|je me sens|etre|toute?) seule?\b(?! a la)/],
   ["regards", /\bregards?\b|\bjug(?:ee?|er|ent)\b|\btimid\w*|\bintimid\w*|\b(?:oser|ose pas|ose jamais|pas ose)\b|\bdevant (?:les autres|tout le monde|des gens|les gens)\b|\bmiroirs?\b|\bvestiaires?\b|\b(?:pas|mal) a l'aise\b|\blegitime\b|\bridicul\w*|\bcomplex\w*|\bse moqu\w*|\b(?:aller|entrer|rester|m'entrainer|entrainer) (?:toute? )?(?:seule? )?(?:a|dans) la (?:salle|muscu)\b|\bseule? (?:a|dans) la salle\b/],
   ["nul", /\bnulle?s?\b(?! part)|\bincapable\b|\bbonne? a rien\b|\bconfiance\b|\bpas a la hauteur\b/],
@@ -68,7 +72,8 @@ const TOPICS = [
   ["regles", /\b(?:mes|les) regles\b(?! (?:du|de|d'))|^regles\b|\bmenstru\w*|\bspm\b|\bmon cycle\b/],
   ["meteo", /\b(?:froid|pluie|pleut|meteo|neige|verglas|hiver)\b|\b(?:mauvais|sale) temps\b|\btemps (?:pourri|de chien|gris|qu'il fait)\b/],
   ["chaud", /\b(?:chaleurs?|chaud|canicule)\b/],
-  ["voyage", /\b(?:voyages?|vacances|deplacements?|hotels?|demenag\w*|decalage horaire|trajets?)\b/],
+  ["voyage", /\b(?:voyages?|vacances|deplacements?|hotels?|demenag\w*|decalage horaire)\b/],
+  ["trajet", /\btrajets?\b|\btransports?\b|\b(?:bouchons?|embouteillages?|se garer|me garer|parking)\b|\b(?:la salle|le club|la gym|c'est|habite|trop) (?:est )?(?:trop |tres |super |un peu )?loin\b|\bloin de (?:chez moi|la salle|tout|la maison)\b|\baller (?:jusqu'a|jusqu'au|jusque|a|au) (?:la |l')?(?:salle|club|gym|muscu\w*|piscine|parc)\b/],
   ["temps", /^(?:(?:trouver|gerer|prendre|avoir|degager|manque|manquer|peu|le|un peu|mon|du|de|assez) )*(?:de |du |le )?temps\b(?! (?:de|sous|mort|en))|\b(?:boulot|taf|job|bureau|reunions?|horaires?|rush|examens?|partiels?|concours|revisions?)\b|\b(?:le|mon|du|au|trop de|beaucoup de|gros|de) travail\b(?! (?:des?|du|sur|technique|de)\b)|^travail\b|\bcharge (?:de|au) (?:travail|boulot|taf)\b|\b(?:semaines?|journees?|mois|planning|agenda) (?:\w+ )?(?:charge|remplie?|blinde|intense)\w*\b|\b(?:rentre\w*|fini\w*|termin\w*|sors|sorti\w*) (?:tres |trop |super |si )?tard\b/],
   ["marche", /\b(?:la|ma|mes) marches?\b(?! d'escalier)|\bmarcher\b|\b(?:mes|les|nombre de|\d[\d ]* ?(?:k )?|mille) ?pas\b(?! (?:de|en))/],
   ["respirer", /\brespir\w*/],
@@ -95,7 +100,8 @@ const TOPICS = [
 const FOOD = ["alcool", "noter", "fetes", "plaisir", "faim", "proteines", "legumes", "repas", "balance", "pesee"];
 
 /**
- * Le sujet de la difficulté : "rien" (aucune, dite telle quelle), "gene" (une gêne, une douleur), un des sujets, ou "" (pas sûr).
+ * Le sujet de la difficulté : "rien" (aucune, dite telle quelle), "gene" (une gêne, une douleur, un membre engourdi), un des sujets, ou
+ * "" (pas sûr).
  * @param {string} text @returns {string}
  */
 export function hardTopic(text) {
@@ -106,7 +112,8 @@ export function hardTopic(text) {
   // « Mon ventre gonflé » : la digestion, plus bas.
   const pain = !/\bventre (?:tout |tres |bien )?gonfle\b|\bballonn/.test(t) && painIn(plainText(text));
   if (pain && pain.zone === "tete") return "tete";
-  if (pain || ((ZONE_NAMED.test(t) || TIRES.test(t)) && !ZONE_ASIDE.test(t))) return "gene";
+  const read = healthRead(text);
+  if (pain || (read && read.kind === "gene") || ((ZONE_NAMED.test(t) || TIRES.test(t)) && !ZONE_ASIDE.test(t))) return "gene";
   const said = t.replace(/\b(?:(?:eu |un peu )?du mal (?:a|avec)|pas (?:toujours )?(?:evident|facile|simple) (?:de |d')?)(?= )/g, " ").replace(/\s+/g, " ").trim();
   const i = TOPICS.findIndex(([, re]) => re.test(said)), hit = i < 0 ? "" : TOPICS[i][0];
   // « J'ai que 20 minutes », « séance trop longue » ; un exercice nommé, et rien d'autre (« les tractions », « le squat et les fentes »).
@@ -141,8 +148,12 @@ const SAYS = {
     : h.solo ? ["les jours chargés, fais les premiers exercices et arrête-toi là : ce qui est fait compte", "une demi-séance vaut mieux que rien : commence par le haut de la liste, et arrête-toi quand il le faut"]
       : ["on fait plus court les jours chargés, et on garde l'essentiel. Dis-moi lesquels", "dis-moi quels jours sont les plus serrés, on s'organise autour"]),
   stress: () => ["ces semaines-là, vise le minimum et ne te mets pas la pression : bouger un peu fait déjà redescendre", "une séance courte et tranquille fait souvent redescendre la pression, et c'est déjà très bien"],
+  silence: () => ["pardon pour ça, je me rattrape. Dis-moi ce qui est resté sans réponse, et je m'en occupe", "tu as raison, et pardon. Redis-moi ce qui attend, je te réponds en premier"],
+  deteste: h => (h.solo ? ["un exercice qu'on déteste, on finit par le sauter. Dis-moi lequel tu ferais plus volontiers, et je te l'échange", "aucun exercice n'est obligatoire : touche « Remplacer » dans ta séance, ou dis-moi ce que tu préfères"] : ["dis-moi lequel tu ferais plus volontiers, on l'échange à la prochaine séance", "aucun exercice n'est obligatoire : on en choisit un autre ensemble"]),
+  conjoint: () => ["ça pèse, je comprends. Tu le fais pour toi. Si tu veux en parler, je suis là", "tu n'as rien à prouver à personne. Écris-moi quand ça te freine, même deux mots"],
+  trajet: h => (h.solo ? ["cale ta séance sur un trajet que tu fais déjà, en rentrant du travail par exemple", "les jours où c'est trop loin, fais-la à la maison : « Remplacer », puis « Pas le matériel »"] : ["on peut se voir plus près, ou à une autre heure : dis-moi ce qui t'arrange", "dis-moi quels jours c'est le plus compliqué, on s'organise autour"]),
   entourage: () => ["je suis là : écris-moi dès que ça coince, même deux mots", "ça pèse, je comprends. Tu le fais pour toi, et je suis là : écris-moi quand ça coince"],
-  regards: () => ["c'est le plus dur au début, et ça passe en quelques semaines : un casque, ton programme, et chacun est pris par le sien", "vise une heure creuse et commence par un exercice que tu connais : on prend vite ses marques"],
+  regards: () => ["c'est le plus dur au début, et ça passe en quelques semaines. Un casque, ton programme, et chacun est pris par le sien", "vise une heure creuse et commence par un exercice que tu connais : on prend vite ses marques"],
   nul: () => ["parle-toi comme tu parlerais à un ami : tu apprends, et chaque séance compte", "personne ne commence en sachant faire. Regarde d'où tu pars : ça avance déjà"],
   ferme: h => (h.solo ? ["salle fermée, séance à la maison : « Remplacer », puis « Pas le matériel », et l'app te propose autre chose", "dans ce cas, déplace-la, ou fais-la à la maison : « Remplacer », puis « Pas le matériel »"] : ["on trouve un autre créneau, dis-moi ce qui t'arrange", "dans ce cas, on se cale un autre jour : dis-moi lequel"]),
   monde: h => (h.solo ? ["machine prise ? Touche « Remplacer », puis « Machine prise » : l'app te propose l'équivalent", "vise une heure creuse, et si ta machine est prise, « Remplacer » te donne le même travail autrement"] : ["on peut viser une heure plus calme, dis-moi ce qui t'arrange", "on changera d'exercice quand une machine est prise, sans attendre"]),
@@ -182,7 +193,7 @@ const SAYS = {
   motivation: () => ["vise juste la séance du jour, pas la semaine entière", "lance-toi pour cinq minutes, sans rien te promettre de plus : souvent, la suite vient toute seule"],
   fatigue: () => ["les jours sans énergie, la séance légère suffit, et on en reparle si ça dure", "garde ta séance mais allège-la, couche-toi plus tôt ce soir-là, et on en reparle si ça continue"],
   reprise: () => ["reprends léger, sans rien rattraper : la forme revient vite", "la première séance, fais-la tranquille : l'important, c'est la deuxième"],
-  rate: h => ["une séance ratée ne se rattrape pas : tu prends juste la suivante", h.solo ? "la prochaine fois qu'un jour coince, déplace la séance au lieu de la sauter : « Pas possible… ? », juste en dessous" : "préviens-moi dès qu'un jour coince, on trouve un autre créneau"],
+  rate: h => ["une séance ratée ne se rattrape pas : tu prends juste la suivante", h.solo ? "la prochaine fois qu'un jour coince, déplace la séance au lieu de la sauter : « Pas possible… ? », juste sous la séance" : "préviens-moi dès qu'un jour coince, on trouve un autre créneau"],
   rythme: h => [h.solo ? "bloque tes créneaux comme des rendez-vous, et si un jour coince, déplace la séance au lieu de la sauter" : "bloque nos créneaux dans ton agenda, et préviens-moi dès qu'un jour coince", "deux séances tenues valent mieux que quatre prévues : dis-moi si le rythme est trop serré"],
   habitudes: () => ["une seule à la fois : garde la plus facile deux semaines, puis ajoute la suivante", "accroche-la à quelque chose que tu fais déjà : c'est comme ça qu'elle tient"],
   programme: () => ["laisse-lui deux semaines : un programme surprend toujours un peu au début", "dis-moi ce qui te plaît le moins dedans, on regarde ça ensemble"],
@@ -199,5 +210,7 @@ const SAYS = {
  * @param {string} topic @param {How} how @returns {[string, string]}
  */
 export const hardSays = (topic, how) => (SAYS[topic] && !(how.careful && FOOD.includes(topic)) ? SAYS[topic](how) : OTHER);
+/** Après ces mots-là, « on garde le même plan » sonnerait faux : la réponse finit sur eux. @param {string} topic */
+export const endsThere = topic => ["silence", "conjoint", "entourage", "moral", "nul", "stress", "deteste", "tout"].includes(topic);
 /** Les sujets, pour les essais. */
 export const HARD_TOPICS = Object.keys(SAYS);

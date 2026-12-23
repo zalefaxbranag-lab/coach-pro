@@ -11,8 +11,10 @@
 import { useState, useRef, useEffect } from "../../lib/html.js";
 import { detectDangerIn, freeTexts, COACH_DANGER_NOTE } from "../../ai/safety.js";
 import { violenceRead } from "../../ai/violence-read.js";
+import { heavyRead } from "../../ai/heavy-read.js";
+import { noCopilot } from "../../engine/heavy-replies.js";
 import { FLAGS, LS_PREFIX } from "../../config.js";
-import { measureParts, clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, freshCheckin, alertCovers, shownName, checkinCareNow, formWords, moveAsk, moveFact, writtenOn, rulesOf, weekGoal, weekDone, stillAhead, unsaidSaid, weekOver, painsWord, bilanPains, deloadWeek, sessionsSaid, hidesWeight } from "../../engine/index.js";
+import { measureParts, clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, freshCheckin, alertCovers, shownName, checkinCareNow, checkinTold, toldQuiet, formWords, moveAsk, moveFact, writtenOn, rulesOf, weekGoal, weekDone, stillAhead, unsaidSaid, weekOver, painsWord, bilanPains, deloadWeek, sessionsSaid, hidesWeight } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { mondayOf, addDays, fmtLong } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed, joinFr } from "../../lib/format.js";
@@ -107,11 +109,15 @@ export function prefetchCopilot(fn, input) {
 /** Nom lisible d'un exercice. @param {string} id */
 export const exName = id => (getExercise(id) || { name: "" }).name || "exercice";
 
+/** Un moment délicat que le copilote ne lit pas. @param {string} text */
+const quietWords = text => { const kind = heavyRead(text); return !!kind && noCopilot(kind); };
+
 /**
  * Derniers échanges écrits du fil, pour le copilote : les messages qui se suivent d'une même personne sont réunis (une
  * ligne chacun, 600 caractères au plus par bloc), puis les 8 derniers blocs. Dix messages d'affilée sans réponse
  * arrivent donc tous, pas seulement les 8 derniers (le relais garde 8 entrées).
- * `skip` : messages laissés de côté (message grave porté par la carte Sécurité, voir `alertAside`).
+ * `skip` : messages laissés de côté (message grave porté par la carte Sécurité, voir `alertAside`). Ce que l'élève confie de ses repas, de
+ * ses règles, de l'alcool ou de son corps ne part jamais non plus, même des jours après (`noCopilot`, heavy-replies.js).
  * @param {World} w @param {string} clientId @param {number} now @param {Set<string>} [skip]
  * @returns {{from:'coach'|'eleve', text:string}[]}
  */
@@ -120,7 +126,8 @@ export function lastMessagesFor(w, clientId, now, skip) {
     .filter(m => m && m.clientId === clientId && (m.from === "coach" || m.from === "eleve") && m.at <= now && typeof m.text === "string" && m.text.trim() && m.kind !== "reaction"
       && !(skip && skip.has(m.id)))
     .sort((a, b) => a.at - b.at)
-    .slice(-40);
+    .slice(-40)
+    .filter(m => m.from === "coach" || !quietWords(m.text));
   /** @type {{from:'coach'|'eleve', text:string}[]} */
   const out = [];
   for (const m of list) {
@@ -298,8 +305,8 @@ export function aiMetrics(m) {
 /** Prépare en avance le brouillon et le résumé d'un bilan. @param {World} w @param {Checkin} chk @param {number} now */
 export function prefetchBilan(w, chk, now) {
   const c = clientOf(w, chk.clientId);
-  // Signe grave ou douleur forte dans la semaine, ou depuis (VC-05) : le coach écrit lui-même (RE-07).
-  if (!c || !autoBilans() || !copilotOn() || checkinCareNow(w, freshCheckin(w, chk, now), now)) return;
+  // Signe grave ou douleur forte dans la semaine, ou depuis (VC-05), grossesse annoncée, « j'en peux plus » : le coach écrit lui-même (RE-07).
+  if (!c || !autoBilans() || !copilotOn() || checkinCareNow(w, freshCheckin(w, chk, now), now) || toldQuiet(checkinTold(chk, c, todayOf(c, now)))) return;
   const q = bilanRequests(w, chk, c, now);
   prefetchCopilot("brouillon", q.draft);
   prefetchCopilot("resume_bilan", q.summary);

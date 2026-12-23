@@ -10,7 +10,7 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtLong, fmtDM, dayName, dayShort, weekday, diffDays, mondayOf, addDays } from "../../lib/dates.js";
 import { num, kg as fmtKg, signed, cap, pluralWord } from "../../lib/format.js";
-import { approveDecision, refuseDecision, draftFor, zoneAu, checkinCareNow, careNotice, checkinDecisions, daysOf, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle, coachWhy, shownName, third, rulesOf, liftedBefore, painWord, stillAhead, unsaidSaid, cmTxt, cmDiff, dateIn, hidesWeight } from "../../engine/index.js";
+import { approveDecision, refuseDecision, draftFor, zoneAu, checkinCareNow, careNotice, checkinTold, toldNotice, toldQuiet, checkinDecisions, daysOf, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle, coachWhy, shownName, third, rulesOf, liftedBefore, painWord, stillAhead, unsaidSaid, cmTxt, cmDiff, dateIn, hidesWeight } from "../../engine/index.js";
 import { measureOf } from "../../domain/measures.js";
 import { Avatar, Badge, AiBadge, Status, Notice, Stat, Button, IconButton, Skeleton } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
@@ -231,6 +231,9 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
   // Signe grave ou douleur forte dans la semaine, ou depuis (VC-05), ou signe dit dans ses réponses : en premier, et ni résumé ni brouillon
   // du copilote (RE-07, ELV-03). La réponse prête prend des nouvelles (`careWords`) : elle reste, même devant un signe grave.
   const care = useMemo(() => { const x = checkinCareNow(w, chk, now); return x && careNotice(x, client, daysOf(w, client.id), today); }, [chk, client, today, w.days, w.cards]);
+  // Une grossesse annoncée, « j'en peux plus », « je saute des repas » : dit en premier aussi, et ces mots ne partent pas à l'IA.
+  const told = useMemo(() => (care ? null : checkinTold(chk, client, today)), [answers, client, today, !!care]), notice = told && toldNotice(told, client);
+  const own = !!care || toldQuiet(told);
   const open = decisions.filter(d => d.status === "proposee" && !proposalExpired(d, today)).length;
   // Décisions validées à cet instant : le brouillon (copilote ou modèle) se réécrit avec, tant que rien n'est tapé. Le
   // modèle du moteur les dit lui-même dans sa 3e phrase (`E.decisionSentence`).
@@ -256,9 +259,9 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
     return onValidate(reply, !!p.ai && !!reply && reply.kind === "texte", answer);
   };
   const r = useReply({
-    w, clientId: client.id, now, intent: "bilan", draft, card, aiAllowed: !care, sendLabel: "Valider et envoyer",
+    w, clientId: client.id, now, intent: "bilan", draft, card, aiAllowed: !own, sendLabel: "Valider et envoyer",
     onSend: validate, placeholder: `Ta réponse à ${first}…`, rows: 4, voice: true,
-    label: `Ta réponse à ${first}`, submit: () => validateNow(), hideDangerNote: blocked, auto, follow: true, ctxKey: decKey, draftKey: bilanKey(chk.id), news: !!care,
+    label: `Ta réponse à ${first}`, submit: () => validateNow(), hideDangerNote: blocked, auto, follow: true, ctxKey: decKey, draftKey: bilanKey(chk.id), news: own,
   });
   // Réponse à la question (même modèle que la carte « Question », brouillon de l'élève repris s'il y en a un).
   const qr = useReply({
@@ -383,7 +386,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
   const facts2 = html`
     <section class="ca-ck-sec" aria-labelledby=${`ck-s-${chk.id}`}>
       <h3 class="ca-ck-h" id=${`ck-s-${chk.id}`}>Résumé</h3>
-      <${SummaryBlock} chk=${chk} input=${summaryIn} first=${first} blocked=${blocked || !!care} auto=${auto} />
+      <${SummaryBlock} chk=${chk} input=${summaryIn} first=${first} blocked=${blocked || own} auto=${auto} />
       ${notes.length > 0 && html`<div class="stack ca-mt12" style="--gap:8px">
         ${notes.map((n, i) => html`<${Notice} key=${i} tone="warn" icon="triangle-alert" title="À vérifier">${n}<//>`)}
       </div>`}
@@ -415,6 +418,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
         </header>
         ${blocked && !care && html`<div class="ca-mt12"><${Notice} tone="danger" icon="shield-alert" title="Signe grave dans ses réponses">${COACH_DANGER_NOTE}<//></div>`}
         ${care && html`<div class="ca-mt12"><${Notice} tone=${care.tone || "danger"} icon=${care.tone === "info" ? "heart" : "shield-alert"} title=${care.title}>${care.text}<//></div>`}
+        ${notice && html`<div class="ca-mt12"><${Notice} tone="info" icon="heart" title=${notice.title}>${notice.text}<//></div>`}
         ${old && html`<div class="ca-mt12"><${Notice} tone="warn" icon="clock" title=${late ? `En retard : semaine du ${fmtDM(chk.week)}` : `Bilan d'il y a ${weeksAgo} semaines`}
           action=${html`<${Button} kind="secondary" icon="inbox" onClick=${() => { if (!(holding && holding())) onArchive(); }}>Archiver sans réponse<//>`}>
           ${`${late ? "" : `Ce bilan porte sur la semaine du ${weekTxt}.`}${ago}${open ? " Vérifie ses propositions avant d'approuver : elles datent de ce bilan." : ""}`.trim()}

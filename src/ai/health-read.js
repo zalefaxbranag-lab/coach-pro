@@ -22,7 +22,7 @@ import { violenceRead } from "./violence-read.js";
  * `mother` : enceinte, ou après un accouchement : la maternité d'abord.
  * @typedef {{ kind: 'danger', danger: DangerKind, past?: true, before?: true, mother?: true }
  *   |{ kind: 'alerte', malaise: boolean, of?: DangerKind, limb?: true, past?: true, before?: true, mother?: true }
- *   |{ kind: 'si', danger: DangerKind, effort?: true, mother?: true }|{ kind: 'gene', zone: string|null, numb?: true }
+ *   |{ kind: 'si', danger: DangerKind, effort?: true, mother?: true }|{ kind: 'gene', zone: string|null, numb?: true, step?: true }
  *   |{ kind: 'proche', danger: DangerKind, grief?: true }|{ kind: 'peur' }|{ kind: 'larmes', mother?: true }
  *   |({ kind: 'violence' } & import("./violence-read.js").Violence)} HealthRead
  */
@@ -85,6 +85,14 @@ const Q_HURT = (() => {
     String.raw`\b(?:ibuprofenes?|dolipranes?|paracetamol|advil|voltarene?|anti-? ?inflammatoires?|spifen|nurofen|baume|pommade|kine)\b(?: [\w']+){0,6} (?:pour|contre|sur|a cause de) (?:le |la |l'|les |mon |ma |mes )?${zone}\b`
   ].join("|"));
 })();
+/** Un pied qu'on ne peut plus poser, une jambe sur laquelle on ne peut plus s'appuyer (`step`) : sans le mot « mal », c'est une
+ * blessure, à montrer le jour même. « Du mal à poser le pied », « je boite » : une gêne. Ni « poser le pied sur le banc », ni « à plat ». */
+const LEG = "(?:pieds?|jambes?|chevilles?|genoux?|talons?|mollets?)";
+const LOAD = String.raw`(?:poser (?:le|mon|ce) (?:pied|talon)(?: (?:droit|gauche))?\b(?! (?:sur|dans|derriere|devant|a plat|comme|bien)\b)|(?:m'|s')?appuyer (?:dessus|sur (?:le|la|mon|ma|ce|cette) ${LEG})\b)`;
+const Q_STEP = new RegExp(String.raw`\b(?:impossible|incapable|(?:arrive|peux|sais) (?:(?:presque|meme|carrement|vraiment|juste|toujours) )*(?:plus|pas)(?: du tout)?)(?: a| de|)? ${LOAD}`);
+const Q_LIMP = new RegExp(String.raw`\b(?:(?:du|trop) mal a|galere a|(?:pouvais|arrivais) (?:plus|pas)(?: a)?|mal (?:quand|des que) je) ?(?:${LOAD}|(?:pose (?:le|mon) pied|m'appuie (?:dessus|sur (?:le|la|mon|ma) ${LEG}))\b)|\bje boit(?:e|ais|ille|illais)\b(?! (?:de|du|a|un|une)\b)|\ben boitant\b`);
+/** « Impossible de poser le pied par terre », « je peux plus m'appuyer sur ma jambe ». @param {string} n texte normalisé (`plainText`) */
+export const cantStep = n => Q_STEP.test(n);
 /** Autres gênes, sans signe d'alerte : ça saigne, ça enfle, un gros bleu. */
 const Q_GENE_MORE = /\b(?:saign\w*|enfl\w*|bleu enorme|hematome|craquements?)\b/;
 /** « Douleur : non », « mal au genou ? non » : la question du coach, et sa réponse. */
@@ -150,14 +158,17 @@ export function painIn(n) {
     if (g.but) return { zone: g.but };
     np = `${np.slice(0, g.start)} ${np.slice(g.end)}`;
   }
+  const lame = Q_STEP.test(np) || Q_LIMP.test(np);
   np = np.replace(Q_NOT_PAIN, " ");
   const named = NAMED_PAIN.find(([, re]) => { const m = re.exec(np); return !!m && !negated(np, m.index); });
   if (named) return { zone: named[0] };
+  // « Je me suis tordu la cheville, impossible de poser le pied » : c'est la cheville.
   const zoneHit = ZONE_WORDS.find(([, re]) => new RegExp(`\\b(?:${re})\\b`).test(np));
   // « J'étends le linge pendant la pause, ça gêne ? » : une permission, tant qu'aucune zone n'est dite.
   if (!zoneHit) np = np.replace(/\bca (?:ne )?gene(?: pas)?(?= ?\?)/g, " ").replace(Q_BADLY, " ");
   const painHit = np.match(Q_PAIN), hindered = np.match(Q_HINDERED);
   const hurt = np.match(Q_HURT), ache = np.match(Q_ACHE);
+  if (lame) return { zone: zoneHit ? zoneHit[0] : null };
   if ((painHit && !negated(np, painHit.index || 0)) || (ache && !negated(np, ache.index || 0)) || (hurt && !negated(np, hurt.index || 0)) || (zoneHit && (/\b(?:mal|tire|tiraille|craque|coince|bloquee?|lance)\b/.test(np) || (hindered && !negated(np, hindered.index || 0))))) {
     return { zone: zoneHit ? zoneHit[0] : null };
   }
@@ -181,7 +192,7 @@ export const strongPain = n => Q_STRONG.test(n);
  * - `si` : rien n'est arrivé (peur, question, précaution : « si je fais un malaise ? ») → quoi faire si ça arrive ; `effort` : une
  *   question sur ce que fait l'effort (« c'est normal d'être essoufflée au cardio ? ») → ce qu'il fait, et quand s'inquiéter ;
  * - `gene` : gêne ou douleur d'une zone, ça gonfle, ça saigne, « c'est grave ? »… → la noter (forme du jour, « J'ai mal ») et
- *   ce qui doit alerter ; jamais le 15 ;
+ *   ce qui doit alerter ; jamais le 15 ; `step` : le pied ne se pose plus → un médecin aujourd'hui ;
  * - `proche` : un signe grave chez quelqu'un d'autre → rien d'alarmant ; « c'est de toi que tu parles ? » ; `grief` : un deuil ou
  *   un proche à l'hôpital, sans question ni conduite ;
  * - `larmes` : quelqu'un qui va mal (« je pleure tous les soirs », « plus goût à rien » ; enceinte ou après une naissance, « je n'y
@@ -246,7 +257,7 @@ function readNow(text, mother) {
   // « J'ai mal au genou et peur de faire un malaise » : la gêne nommée d'abord.
   if (s && s.about === "si" && (s.mother || !(pain && pain.zone))) return { kind: "si", danger: s.kind, ...(s.effort ? { effort: /** @type {const} */ (true) } : {}), ...(s.mother ? { mother: /** @type {const} */ (true) } : {}) };
   if (!s && !(pain && pain.zone) && Q_GRIEF.test(n)) return { kind: "proche", danger: "autre", grief: true };
-  if (pain && !(s && s.about === "proche" && !pain.zone)) return { kind: "gene", zone: pain.zone };
+  if (pain && !(s && s.about === "proche" && !pain.zone)) return { kind: "gene", zone: pain.zone, ...(cantStep(calm) ? { step: /** @type {const} */ (true) } : {}) };
   if (s && s.about === "proche") return { kind: "proche", danger: s.kind, ...(s.grief ? { grief: /** @type {const} */ (true) } : {}) };
   const body = free.replace(Q_NOT_PAIN, " ");
   if (saidIn(body, Q_NUMB) && !Q_NUMB_ELSE.test(body)) return { kind: "gene", zone: null, numb: true };
@@ -343,6 +354,8 @@ export const BREATH_PAST = `Si ça revient${NB}: fais une pause, assieds-toi, et
 export const HEART_DO = `Si ça te gêne maintenant${NB}: arrête l'effort et assieds-toi. Si ton cœur ne se calme pas en quelques minutes, ou s'il y a une douleur dans la poitrine, un malaise ou du mal à respirer, appelle le 15. Même si c'est passé, parles-en à un médecin avant ta prochaine séance.`;
 /** Un autre mot d'alerte (urgences, choc à la tête, « je vais pas bien »), sans malaise dit. */
 export const DOUBT_DO = `Un doute sur ta santé maintenant${NB}? Appelle ton médecin, ou le 15 en cas d'urgence.`;
+/** Le pied ne se pose plus, la jambe ne porte plus : un médecin aujourd'hui, et ce qu'on fait en attendant. */
+export const STEP_DO = "Ne force pas dessus : assieds-toi, jambe surélevée, avec du froid dans un linge 15 à 20 minutes. Un pied ou une jambe qui ne porte plus se montre à un médecin aujourd'hui : fais-toi accompagner. C'est déformé, ou tu ne sens plus ton pied : appelle le 15.";
 /** Un bras, une main ou une jambe qu'on ne sent plus, ou sans force : ce qui est le 15, et ce qui passe en bougeant. */
 export const LIMB_DO = `C'est venu d'un coup, sans raison, ou avec le visage de travers ou du mal à parler${NB}: appelle le 15 tout de suite, même si ça passe. Sinon, change de position et secoue doucement${NB}: coincé, un nerf se réveille en quelques minutes. Si ça ne revient pas, ou si ça recommence, montre-le à un médecin aujourd'hui.`;
 /** Enceinte, ou après un accouchement : un signe à montrer le jour même. */

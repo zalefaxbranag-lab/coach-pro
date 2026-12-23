@@ -20,7 +20,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { cleanText } from "../../lib/format.js";
 import * as E from "../../engine/index.js";
-import { healthRead, noteRead, careSaid, worstOf, worstRead, mustCare, signOf, stopFor, helpLink } from "../../ai/health-read.js";
+import { healthRead, noteRead, careSaid, worstOf, worstRead, mustCare, signOf, stopFor, helpLink, STEP_DO } from "../../ai/health-read.js";
 import { STOP_SCREEN } from "../../ai/safety.js";
 import { isCareZone } from "../../domain/zones.js";
 import { LS_PREFIX } from "../../config.js";
@@ -114,7 +114,7 @@ export function HealthSaid({ me, text, read, link, past = false, more = "", once
     return html`<${Notice} tone="info" icon="hand" title=${zone ? `Une gêne ${E.zoneAu(zone)}${NB}?` : `Une gêne${NB}?`}
       action=${html`<div class="hstack wrap" style="--gap:8px" onClickCapture=${stopEcho}><${Button} kind="secondary" icon="hand" onClick=${() => onPain(zone)}>Noter une douleur<//>
         ${onClose && html`<${Button} kind="ghost" onClick=${close}>Compris<//>`}</div>`}>
-      Note-la dans ta forme du jour${NB}: tes séances en tiennent compte. ${isCareZone(zone) ? GENE_WATCH : GENE_WATCH_ANY}${more ? ` ${more}` : ""}
+      ${r.step ? `${STEP_DO} Puis note-la dans ta forme du jour${NB}: tes séances en tiennent compte.` : `Note-la dans ta forme du jour${NB}: tes séances en tiennent compte. ${isCareZone(zone) ? GENE_WATCH : GENE_WATCH_ANY}`}${more ? ` ${more}` : ""}
     <//>`;
   }
   const c = careSaid(r, E.helpWho(me, E.todayOf(me, Date.now())));

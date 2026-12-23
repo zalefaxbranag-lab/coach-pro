@@ -6,7 +6,7 @@
  * Aucune fonction ne lève d'erreur.
  */
 import { detectDanger, unhum, tidy } from "./safety.js";
-import { healthRead, painIn, strongPain, careSaid, MALAISE_DO, DOUBT_DO } from "./health-read.js";
+import { healthRead, painIn, strongPain, cantStep, careSaid, MALAISE_DO, DOUBT_DO, STEP_DO } from "./health-read.js";
 import { readPains, sortPains, unsurePains, betterPains, painWords, splitText, negated, SIDE, LATER, CIRC } from "./pains.js";
 import { tidied } from "./tidy.js";
 import { spoken, wordValue, numOf, NUM, KILO } from "./spoken.js";
@@ -29,7 +29,8 @@ import { asksPregnancy, pregnancyRead } from "./pregnancy-read.js";
 import { faqAnswer, CAREFUL, EARLY, OVER_PAIN } from "./faq.js";
 import { MOVES } from "./faq-fears.js";
 import { sayWords, wordUsed, wordFor, wordsAsked } from "./define.js";
-import { isHello, redress, plainAsk } from "./faq-read.js";
+import { isHello, redress, plainAsk, topicsOf } from "./faq-read.js";
+import { heavyAnswer } from "./heavy-answers.js";
 import { strangers } from "./faq-words.js";
 import { deNom, formWords } from "../engine/words.js";
 import { num, plural, joinFr, cap, clean, signed } from "../lib/format.js";
@@ -1945,8 +1946,11 @@ export function localAnswer(text, ctx = {}) {
       ...(read.kind === "proche" ? { other: read.danger } : {}) };
   }
   try {
-    const born = pregnancyRead(q, { sex: c.sex, today: c.today });
-    const known = born || asksPregnancy(q) ? pregnantAnswer(coach, born, c.born === "vu", painIn(n)) : topicAnswer(n, c, coach);
+    const born = pregnancyRead(q, { sex: c.sex, today: c.today }), expecting = born || asksPregnancy(q);
+    // Ce qui pèse (« j'en peux plus », « je saute des repas ») : jamais à l'IA. Une douleur dite avec « je veux arrêter » passe d'abord.
+    const hurts = !!painIn(n), heavy = expecting ? null : heavyAnswer(q, { coach, away: c.coachUnreached === true, c, n }, topicsOf(n, coach ? normMap(coach).n : "").map(t => t.id), hurts);
+    if (heavy) return { ...heavy, label, known: true };
+    const known = expecting ? pregnantAnswer(coach, born, c.born === "vu", painIn(n)) : topicAnswer(n, c, coach);
     if (known) {
       // Un mot étranger au sujet change peut-être la question : le téléphone ne passe plus devant l'IA et, sans elle, il le dit.
       const unsure = !!known.by && !known.pain && strangers(known.heard || plainAsk(n, coach ? normMap(coach).n : ""), ...known.by).length > 0;
@@ -2004,7 +2008,10 @@ function topicAnswer(n, c, coach) {
   }
 
   // Une crainte (« peur de me faire mal ») n'est pas une douleur : la même lecture que le fil (`painIn`).
-  const painSaid = painIn(n), ask = { coachPlain: coach ? normMap(coach).n : "", missed: missedText(c, coach) };
+  // Le pied ne se pose plus : ce qu'on fait maintenant, avant toute autre réponse.
+  const painSaid = painIn(n);
+  if (painSaid && cantStep(n)) return { reply: `${STEP_DO} Note-le ensuite sur « Aujourd'hui », dans ta forme du jour (Douleur : Oui)${NB}: tes séances le ménageront.`, toCoach: !!coach, care: true, pain: { zone: painSaid.zone } };
+  const ask = { coachPlain: coach ? normMap(coach).n : "", missed: missedText(c, coach) };
   // « La grippe et mal à la tête », « j'ai une hernie discale », « j'ai noté une douleur par erreur » : ce n'est pas d'abord une gêne à ménager.
   // Une peur dite à côté d'une vraie douleur : la douleur d'abord.
   const beside = painSaid ? faqAnswer(n, c, coach, { ...ask, among: OVER_PAIN }) : null, over = beside && beside.topics.every(t => t === "peurblesse") ? null : beside;

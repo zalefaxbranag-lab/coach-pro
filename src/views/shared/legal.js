@@ -32,6 +32,9 @@ export function Legal() {
           signalée », sans zone ni date), ses réponses au bilan et les derniers messages de leur fil, tels qu'ils sont écrits.
           Jamais : le nom de famille, le numéro de téléphone noté sur la fiche, l'âge, le questionnaire santé, le cycle, les
           photos, les alertes, les notes privées du coach ni les paiements.</li>
+        <li>Un message qui parle d'un signe grave, de violences, de repas sautés, de règles absentes, d'alcool ou de mal-être
+          ne part pas à l'IA quand l'app le reconnaît : la réponse est écrite sur le téléphone. Elle ne reconnaît pas toutes les
+          façons de le dire.</li>
         <li>Les numéros de téléphone notés dans l'app servent à ouvrir l'appel, le SMS ou la conversation WhatsApp, quand tu
           touches le bouton. Celui du coach, noté dans son profil, est dans le lien de ses invitations.</li>
         <li>Quand l'analyse se fait sur ton téléphone, l'app l'indique (« Analysé sur ton téléphone. ») : rien ne part.</li>

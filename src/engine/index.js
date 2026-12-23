@@ -25,7 +25,7 @@ export { byPercent } from "./max.js";
 export { readinessMode, painOf, painsNow, longPain, zoneAu, zoneLe, zoneDu, isSeverePain, severePainWhy, SEVERE_PAIN, PAIN_WATCH } from "./readiness.js";
 export { formGiven, formDone, painAnswered, painToFollow, recoveryToFollow, PAIN_FOLLOW, PAIN_WORSE, AFTER_SICK_SOFT } from "./readiness.js";
 // Plusieurs douleurs le même jour, une par zone (VE-04), et celles qui attendent des nouvelles (VE-01).
-export { weekAlerts, checkinCare, careNotice, careWords } from "./health-week.js";
+export { weekAlerts, checkinCare, careNotice, careWords, checkinTold, toldNotice, toldQuiet } from "./health-week.js";
 export { careNow, checkinCareNow } from "./care-now.js";
 // Ce que l'élève a écrit de sa santé (fil, mot de séance, bilan) : lu comme chez lui, pour les réponses toutes prêtes (ELV-02, ELV-03).
 export { newsFirst, newsReplies, saidAlarm, saidHarm, harmNote, sessionWords, painWords, noCheer } from "./said.js";

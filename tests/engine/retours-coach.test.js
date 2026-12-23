@@ -318,8 +318,8 @@ test("brouillon de bilan : la difficulté citée est introduite par l'élève (�
   // Genou à 6/10 cette semaine-là, « aucune douleur » depuis : ses mots, puis sa note, la même que dans le résumé (V5C-09).
   assert.equal(with2("Le genou a tiré dans les escaliers"), "Tu m'as écrit « Le genou a tiré dans les escaliers ».");
   const other = ["dis-m'en un peu plus, on trouvera une solution ensemble.", "raconte-moi ce qui coince, on cherchera une solution ensemble."];
-  oneOf(with2("Mes horaires :"), other.map(r => `Tu m'as écrit « Mes horaires » : ${r}`));
-  oneOf(with2("Je mange trop le soir ?"), other.map(r => `Tu m'as écrit « Je mange trop le soir ? » : ${r}`));
+  oneOf(with2("Les détails :"), other.map(r => `Tu m'as écrit « Les détails » : ${r}`));
+  oneOf(with2("Tout ça ?"), other.map(r => `Tu m'as écrit « Tout ça ? » : ${r}`));
   // Aucun brouillon de bilan de la démo ne commence plus une phrase par « Pour « … » ».
   for (const k of w.checkins) {
     const t = E.draftFor(w, { type: "bilan", clientId: k.clientId, ref: { checkinId: k.id } }, now);
