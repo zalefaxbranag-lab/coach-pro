@@ -32,9 +32,9 @@ import { isNum, dn, kn, clientOf, daysOf, programFor, todayOf, isKey, DEFAULT_TZ
 /**
  * Cible du jour. `protein` : null si le coach n'a fixé que les calories et qu'elle n'est pas calculable. `refKg`, `refDate` :
  * pesée qui sert au calcul (`refOld` : elle a plus de deux mois, l'élève lit sa date). `rest` : cible d'entretien, sans le
- * déficit de l'objectif (engine/care.js).
+ * déficit de l'objectif (engine/care.js). `about` : arrondie pour le coach, qui ne voit pas le poids (`coachNutrition`).
  * @typedef {{ kcal:number, protein:number|null, floorKcal:number, byCoach:boolean, refKg?:number, refDate?:string,
- *   refOld?:boolean, rest?:boolean }} NutritionTarget
+ *   refOld?:boolean, rest?:boolean, about?:boolean }} NutritionTarget
  */
 /**
  * @typedef {{ mode:NutritionMode, date:string, list:Meal[], meals:number, eaten:{kcal:number, protein:number},
@@ -215,7 +215,8 @@ export function nutritionFor(a, b, c, d) {
 /**
  * La nutrition du jour telle que le coach la voit (VE-10) : la cible, et seulement les repas que l'élève partage (ni ceux
  * d'une période restée privée). Sans la pesée qui sert au calcul, ni `why`, qui la cite et s'adresse à l'élève : le coach
- * lit `coachNote` (care.js) et sa propre phrase de cible.
+ * lit `coachNote` (care.js) et sa propre phrase de cible. Poids pas partagé : la cible calculée est arrondie (`about`), sinon elle le
+ * dirait, à côté de la taille et de l'âge que le coach a notés.
  * @param {World} w @param {string} clientId @param {number} now @returns {DayNutrition|null}
  */
 export function coachNutrition(w, clientId, now) {
@@ -225,6 +226,12 @@ export function coachNutrition(w, clientId, now) {
   const n = { ...all, why: "", target: all.target ? { ...all.target } : null };
   delete n.refKg;
   if (n.target) { delete n.target.refKg; delete n.target.refDate; delete n.target.refOld; }
+  if (n.target && !n.target.byCoach && !coachSees(c, "corps")) {
+    const t = n.target;
+    n.target = { ...t, kcal: Math.round(t.kcal / 100) * 100, protein: t.protein === null ? null : Math.round(t.protein / 20) * 20, floorKcal: Math.floor(t.floorKcal / 100) * 100, about: true };
+    n.kcal = n.target.kcal; n.protein = n.target.protein || 0; n.floorKcal = n.target.floorKcal;
+    if (n.mode === "macros") { n.left = { kcal: Math.max(0, n.kcal - n.eaten.kcal), protein: Math.max(0, n.protein - n.eaten.protein) }; n.over = Math.max(0, n.eaten.kcal - n.kcal); }
+  }
   const seen = coachDays(c, days);
   if (seen === days) return n;
   const list = mealsOf(seen[n.date]), eaten = totalOf(list), macros = n.mode === "macros" && !!n.target;

@@ -174,14 +174,16 @@ export function dropGoalProposals(w, clientId) {
 
 /* ---------------- Dire à l'élève ce qui change ---------------- */
 
-/** Ce que l'élève voit de sa fiche. @typedef {{ format?:Client["format"], coachDays?:number[], level?:Client["level"], goal?:string, habits?:string[] }} SeenFiche */
+/** Ce que l'élève voit de sa fiche. @typedef {{ format?:Client["format"], coachDays?:number[], level?:Client["level"], goal?:string, habits?:string[], body?:{ cm?:number, year?:number, sex?:string } }} SeenFiche */
 /** @param {Client} c @returns {SeenFiche} */
-const seenOf = c => ({ format: formatOf(c), ...(daysWith(c).length ? { coachDays: daysWith(c) } : {}), level: c.level, goal: (c.goal && c.goal.label) || "", habits: habitsOf(c) });
+const seenOf = c => ({ format: formatOf(c), ...(daysWith(c).length ? { coachDays: daysWith(c) } : {}), level: c.level, goal: (c.goal && c.goal.label) || "", habits: habitsOf(c),
+  body: { ...(isNum(c.heightCm) ? { cm: c.heightCm } : {}), ...(isNum(c.birthYear) ? { year: c.birthYear } : {}), ...(c.sex === "F" || c.sex === "M" ? { sex: c.sex } : {}) } });
 const LEVELS = { essentiel: "Essentiel", complet: "Complet", expert: "Expert" }, RANK = { essentiel: 0, complet: 1, expert: 2 };
 
 /**
  * Ce qui change pour l'élève, en une phrase du fil : « Léa a mis à jour ton suivi : tes séances se font maintenant à
- * distance ; ton app passe au niveau Complet (plus de détails). » ; "" si rien ne le concerne (un nom corrigé, un poids visé).
+ * distance ; ton app passe au niveau Complet (plus de détails). » ; "" si rien ne le concerne (un nom corrigé, un poids visé). Un mot
+ * posé avant que la fiche dise taille, âge et sexe n'en dit rien.
  * @param {SeenFiche} was @param {SeenFiche} next @param {string} coach
  */
 export function ficheText(was, next, coach) {
@@ -196,7 +198,21 @@ export function ficheText(was, next, coach) {
   if ((was.goal || "") !== (next.goal || "") && next.goal) parts.push(`ton objectif est maintenant « ${next.goal} »`);
   // Un mot posé avant que les habitudes y soient ne dit rien d'elles.
   if (was.habits && next.habits) parts.push(...habitChanges(was.habits, next.habits));
-  return parts.length ? `${coach} a mis à jour ton suivi : ${parts.join(" ; ")}.` : "";
+  const body = was.body && next.body ? bodyChanges(was.body, next.body) : "";
+  if (body) parts.push(body);
+  return parts.length ? `${coach} a mis à jour ton suivi : ${parts.join(" ; ")}.${body ? ` Ça sert à calculer tes repères : si c'est faux, dis-le à ${coach}.` : ""}` : "";
+}
+
+/**
+ * Taille, année de naissance et sexe notés par le coach : ce sont les données de l'élève, qui doit pouvoir les relire et
+ * dire si l'une est fausse. @param {NonNullable<SeenFiche["body"]>} was @param {NonNullable<SeenFiche["body"]>} next
+ */
+function bodyChanges(was, next) {
+  const now = [], gone = [];
+  if (was.cm !== next.cm) (next.cm ? now : gone).push(next.cm ? `ta taille (${next.cm} cm)` : "ta taille");
+  if (was.year !== next.year) (next.year ? now : gone).push(next.year ? `ton année de naissance (${next.year})` : "ton année de naissance");
+  if (was.sex !== next.sex) (next.sex ? now : gone).push(next.sex ? `ton sexe (${next.sex === "F" ? "femme" : "homme"})` : "ton sexe");
+  return [now.length ? `ta fiche indique ${joinFr(now)}` : "", gone.length ? `ta fiche n'indique plus ${joinFr(gone)}` : ""].filter(Boolean).join(" ; ");
 }
 
 /** Fiche corrigée plusieurs fois à la suite (30 min, rien d'autre dans le fil) : un seul mot, de la première à la dernière. */

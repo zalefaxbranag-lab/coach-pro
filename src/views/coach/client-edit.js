@@ -1,7 +1,7 @@
 // @ts-check
 /* Fiche élève : « Modifier la fiche » (C17). Une feuille courte, enregistrée d'un geste et annulable : prénom, nom, format
-   (à distance, présentiel, hybride et ses jours), téléphone, suivi dans l'app, objectif. Sous chaque choix, ce qu'il change, en mots
-   simples ; en bas, ce que l'enregistrement fera vraiment (programme, cible, fil, lien d'invitation), d'après le moteur :
+   (à distance, présentiel, hybride et ses jours), téléphone, suivi dans l'app, objectif, et de quoi calculer ses calories (taille,
+   année de naissance, sexe). Sous chaque choix, ce qu'il change, en mots simples ; en bas, ce que l'enregistrement fera vraiment (programme, cible, fil, lien d'invitation), d'après le moteur :
    la commande est jouée à blanc sur le monde du moment, la feuille ne promet donc rien d'autre. */
 import { html, useMemo, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
@@ -11,6 +11,8 @@ import { tonMot } from "../../lib/elision.js";
 import { cleanPhone, phoneOf, phoneOk, showPhone } from "../../lib/phone.js";
 import { scrollInto } from "../../lib/scroll.js";
 import { PHONE_ERROR, PhoneField } from "../shared/phone-field.js";
+import { BodyFields, bodyErrors, bodyForm, bodyMissing, bodyPatch } from "../shared/body-fields.js";
+import { readHeight } from "../../domain/body.js";
 import { dayName } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { GOALS } from "../../domain/program.js";
@@ -29,7 +31,7 @@ import { TAP_GUARD_MS } from "./client-status.js";
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").GoalType} GoalType */
 /** @typedef {'distance'|'presentiel'|'hybride'} Format */
-/** Ce que la feuille montre. @typedef {{ first: string, last: string, phone: string, format: Format, days: number[], level: Client["level"], type: GoalType, phrase: string, kg: number|null }} FicheForm */
+/** Ce que la feuille montre. @typedef {{ first: string, last: string, phone: string, format: Format, days: number[], level: Client["level"], type: GoalType, phrase: string, kg: number|null, cm: string, year: string, sex: Client["sex"] }} FicheForm */
 
 /** Ce que devient une séance pas faite sans le coach, selon sa règle. @type {Record<string, string>} */
 const MISSED = { decaler: "est décalée", sauter: "est sautée", rattraper_weekend: "peut se rattraper le week-end" };
@@ -48,7 +50,7 @@ const goalLabelOf = type => (GOALS.find(g => g.id === type) || { label: "" }).la
 export const ficheForm = c => ({
   first: c.provisionalName ? "" : c.firstName || "", last: c.lastName || "", phone: showPhone(phoneOf(c)), format: c.format || "distance",
   days: Array.isArray(c.coachDays) ? c.coachDays : [], level: c.level || "essentiel",
-  type: (c.goal && c.goal.type) || "remise_en_forme", phrase: (c.goal && c.goal.label) || "", kg: c.goal && typeof c.goal.targetKg === "number" ? c.goal.targetKg : null,
+  type: (c.goal && c.goal.type) || "remise_en_forme", phrase: (c.goal && c.goal.label) || "", kg: c.goal && typeof c.goal.targetKg === "number" ? c.goal.targetKg : null, ...bodyForm(c),
 });
 
 /** Le poids visé écrit, ou null (champ vide). @param {FicheForm} f */
@@ -64,8 +66,8 @@ export function startKg(w, c, now) {
   return last ? Math.max(Math.round(last.kg), E.minTargetKg(c)) : 70;
 }
 
-/** Ce qui change vraiment, prêt pour `E.updateClient` ; null : rien à enregistrer. @param {Client} c @param {FicheForm} f */
-export function fichePatch(c, f) {
+/** Ce qui change vraiment, prêt pour `E.updateClient` ; null : rien à enregistrer. @param {Client} c @param {FicheForm} f @param {string} [today] */
+export function fichePatch(c, f, today = "") {
   const was = ficheForm(c), kg = goalKg(f), first = clean(f.first, 40), last = clean(f.last, 60), phone = cleanPhone(f.phone), phrase = clean(f.phrase, 120) || goalLabelOf(f.type);
   /** @type {any} */
   const p = {};
@@ -76,12 +78,14 @@ export function fichePatch(c, f) {
   if (f.format === "hybride" && f.days.join() !== was.days.join()) p.coachDays = f.days.length ? f.days : null;
   if (f.level !== was.level) p.level = f.level;
   if (f.type !== was.type || phrase !== was.phrase || kg !== was.kg) p.goal = { type: f.type, label: phrase, targetKg: kg };
+  Object.assign(p, bodyPatch(c, f, today));
   return Object.keys(p).length ? p : null;
 }
 
-/** Ce qui empêche d'enregistrer, champ par champ (vide : rien). @param {Client} c @param {FicheForm} f */
-export function ficheErrors(c, f) {
-  const min = E.minTargetKg(c), kg = goalKg(f), low = kg !== null && kg < min && kg !== (c.goal && c.goal.targetKg);
+/** Ce qui empêche d'enregistrer, champ par champ (vide : rien). @param {Client} c @param {FicheForm} f @param {string} [today] */
+export function ficheErrors(c, f, today = "") {
+  // Le plus petit poids visé suit la taille écrite juste à côté, pas celle d'avant.
+  const min = E.minTargetKg({ ...c, heightCm: f.cm.trim() ? readHeight(f.cm) || c.heightCm : undefined }), kg = goalKg(f), low = kg !== null && kg < min && kg !== (c.goal && c.goal.targetKg);
   return {
     first: clean(f.first, 40) || c.provisionalName ? "" : "Écris son prénom.",
     phone: phoneOk(f.phone) ? "" : PHONE_ERROR,
@@ -89,6 +93,7 @@ export function ficheErrors(c, f) {
     // Poids pas partagé : le repère, qui vient de sa taille, ne se dit pas.
     kg: !low ? "" : c.consent && c.consent.corps === false ? "Ce poids visé est trop bas : choisis plus haut, ou laisse vide."
       : `${fmtKg(min)} au moins : plus bas, l'app n'affiche pas de poids visé. Tu peux laisser vide.`,
+    ...bodyErrors(f, today),
   };
 }
 
@@ -141,12 +146,22 @@ export function ficheEffects(w, c, patch, now, waiting) {
     const none = sc && sc.mode === "fixe" && next.format === "hybride" ? (next.coachDays || []).filter(d => !(sc.days || []).includes(d)) : [];
     if (none.length) out.push({ icon: "info", text: `Pas de séance ${joinFr(none.map(d => `le ${dayName(d)}`))} dans son programme : pense à changer ses jours, dans « Programme ».` });
   }
-  if (patch.format || patch.level || patch.goal) {
-    const kcal = (/** @type {World} */ x) => { const d = E.nutritionFor(x, c.id, now); return d && d.target ? d.target.kcal : null; };
-    const a = kcal(w), b = kcal(n), fixed = E.coachTargetsOf(c);
+  const body = patch.heightCm !== undefined || patch.birthYear !== undefined || patch.sex !== undefined;
+  if (patch.format || patch.level || patch.goal || body) {
+    // Ce que le coach voit : arrondi si l'élève ne partage pas son poids.
+    const nut = (/** @type {World} */ x) => E.coachNutrition(x, c.id, now), kcal = (/** @type {World} */ x) => { const d = nut(x); return d && d.target ? d.target.kcal : null; };
+    const a = kcal(w), b = kcal(n), fixed = E.coachTargetsOf(c), after = nut(n);
     const same = a && fixed && a === b ? `, ses charges et sa cible de ${num(a, 0)} kcal` : " et ses charges";
-    out.push({ icon: "circle-check", text: `Son programme${same} ne bougent pas.` });
-    if (a && b && a !== b) out.push({ icon: "utensils", text: `Sa cible du jour, calculée d'après l'objectif, passe de ${num(a, 0)} à ${num(b, 0)} kcal.` });
+    if (patch.format || patch.level || patch.goal) out.push({ icon: "circle-check", text: `Son programme${same} ne bougent pas.` });
+    const about = after && after.target && after.target.about ? "environ " : "";
+    if (a && b && a !== b) out.push({ icon: "utensils", text: `Sa cible du jour, calculée ${patch.goal ? "d'après l'objectif" : "avec sa fiche"}, passe de ${about}${num(a, 0)} à ${num(b, 0)} kcal.` });
+    else if (body && !a && b) out.push({ icon: "utensils", text: `Sa cible du jour est maintenant calculée : ${about}${num(b, 0)} kcal.` });
+    else if (body && !b) {
+      // Rien à calculer encore : ce qui manque, ou pourquoi l'app ne vise rien (mineur, grossesse…).
+      const mode = E.nutritionModeOf(next), left = after ? bodyMissing(after.missing) : "";
+      out.push({ icon: "utensils", text: mode !== "calories" && mode !== "macros" ? "Gardé sur sa fiche : ça servira si tu passes son suivi en calories, dans « Nutrition »."
+        : after && after.coachNote ? after.coachNote : left ? `Pour calculer sa cible, il manque encore ${left}${after && after.missing.includes("poids") ? " et une pesée récente" : ""}.` : "Pour calculer sa cible, il manque encore une pesée récente." });
+    }
     const kept = new Set(n.decisions.map(d => d.id)), gone = w.decisions.find(d => d.clientId === c.id && !kept.has(d.id));
     if (gone) out.push({ icon: "circle-x", text: `La proposition « ${E.decisionTitle(gone)} », calculée sur l'ancien objectif, est retirée.` });
   }
@@ -170,7 +185,7 @@ export function EditSheet({ w: live, client: c0, now, waiting, onClose }) {
   const [tried, setTried] = useState(false);
   const set = (/** @type {Partial<FicheForm>} */ p) => { if (!closing) setF(x => ({ ...x, ...p })); };
   const first = clean(f.first, 40) || (!client.provisionalName && client.firstName) || tonMot(w), start = ficheForm(client);
-  const patch = fichePatch(client, f), err = ficheErrors(client, f), bad = Object.values(err).some(Boolean);
+  const today = E.todayOf(client, now), patch = fichePatch(client, f, today), err = ficheErrors(client, f, today), bad = Object.values(err).some(Boolean);
   const key = JSON.stringify(patch);
   const effects = useMemo(() => (bad ? [] : ficheEffects(w, client, patch, now, waiting)), [w, key, bad]);
   const level = LEVEL_INFO.find(l => l.value === f.level), format = FORMATS.find(x => x.value === f.format);
@@ -237,6 +252,10 @@ export function EditSheet({ w: live, client: c0, now, waiting, onClose }) {
         ${(WEIGHT_GOALS.has(f.type) || f.kg !== null) && html`<${Field} label="Poids visé (facultatif)" error=${err.kg || null} hint=${E.studentAway(w, client) && !waiting ? "Gardé sur sa fiche, ici : en démo, il n'arrive pas dans son app." : f.level === "essentiel" ? "Une ligne sur sa courbe de poids. Son app lui propose alors de se peser." : "Une ligne sur sa courbe de poids."}>
           <${Stepper} value=${f.kg} allowEmpty step=${0.5} min=${0} max=${300} decimals=${1} unit="kg" label="Poids visé en kilos" onChange=${(/** @type {number|null} */ v) => set({ kg: v !== null && f.kg === null && v <= 0.5 ? near : v || null })} />
         <//>`}
+      </div>
+      <div class="stack" style="--gap:10px">
+        <div class="stack" style="--gap:2px"><span class="ca-h4">Pour calculer ses calories</span><span class="small sub">Facultatif. ${E.studentAway(w, client) ? "Ces données restent sur cet appareil." : `${cap(first)} lit dans votre fil ce que tu notes ici, et peut te corriger.`}</span></div>
+        <${BodyFields} f=${f} set=${set} today=${today} tried=${tried} />
       </div>
       ${effects.length > 0 && html`<ul class="ca-edit-fx" aria-label="Ce que l'enregistrement change" aria-live="polite">
         ${effects.map(x => html`<li key=${x.text} class="small"><${Icon} name=${x.icon} class="ca-inline" /><span>${x.text}</span></li>`)}

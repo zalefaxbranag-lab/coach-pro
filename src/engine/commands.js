@@ -2931,14 +2931,14 @@ const goalName = type => (GOAL_LIST.find(g => g.id === type) || { label: "Remise
 /**
  * Fiche de l'élève, par le coach : `{ clientId, patch: { … } }`, ou les mêmes champs directement à côté de `clientId`
  * (`{ clientId, nutrition: "macros" }`). Champs : firstName, lastName, level, goal, weekly, habits, tags, timezone,
- * heightCm, format, birthYear, sex, `phone` (numéro, écrit comme on veut ; null ou "" l'efface), `equipment` (matériel : ids de EQUIPMENT, null l'efface), `nutrition` (mode K6 : « aucune » | « habitudes » | « calories » | « macros » ;
+ * heightCm et birthYear (null les efface), format, sex, `phone` (numéro, écrit comme on veut ; null ou "" l'efface), `equipment` (matériel : ids de EQUIPMENT, null l'efface), `nutrition` (mode K6 : « aucune » | « habitudes » | « calories » | « macros » ;
  * null : défaut du niveau), `targets` (cible fixée par le coach : `{ kcal 800–8000, protein 0–500 }`, null l'efface),
  * `coachDays` (hybride : jours 1–7 des séances en présentiel, K8 ; null l'efface). Une valeur invalide : même monde.
  * Ce qui change en route ne réécrit pas le passé (engine/fiche.js) : format, jours avec le coach et niveau valent dès
  * aujourd'hui, les jours d'avant gardent les leurs ; un nouveau prénom passe dans tout ce que l'app a écrit ; un niveau
  * changé garde le suivi des repas tel qu'il était. `goal` : `{ type, label?, targetKg? }`, `targetKg: null` retire le poids
  * visé (absent : gardé si le type ne change pas). `habits` : la liste entière (habits.js : huit au plus, sans doublon). `tell: true`,
- * à côté de `patch` : l'élève lit dans le fil ce qui change pour lui (format, niveau, objectif, habitudes).
+ * à côté de `patch` : l'élève lit dans le fil ce qui change pour lui (format, niveau, objectif, habitudes, taille, âge, sexe).
  */
 export const updateClient = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
@@ -2988,9 +2988,9 @@ export const updateClient = cmd((w, a, now) => {
   }
   if (p.tags !== undefined) { if (!Array.isArray(p.tags)) return w; o.tags = p.tags.map((/** @type {unknown} */ t) => clean(t, 30)).filter(Boolean).slice(0, 12); }
   if (p.timezone !== undefined) { if (!validTz(p.timezone)) return w; o.timezone = p.timezone; }
-  if (p.heightCm !== undefined) { if (!inRange(p.heightCm, 100, 250)) return w; o.heightCm = Math.round(p.heightCm); }
+  if (p.heightCm !== undefined) { if (p.heightCm === null) drop.push("heightCm"); else { if (!inRange(p.heightCm, 100, 250)) return w; o.heightCm = Math.round(p.heightCm); } }
   if (p.format !== undefined) { if (!["distance", "presentiel", "hybride"].includes(p.format)) return w; o.format = p.format; }
-  if (p.birthYear !== undefined) { if (!intIn(p.birthYear, 1920, 2015)) return w; o.birthYear = p.birthYear; }
+  if (p.birthYear !== undefined) { if (p.birthYear === null) drop.push("birthYear"); else { if (!intIn(p.birthYear, 1920, 2015)) return w; o.birthYear = p.birthYear; } }
   if (p.sex !== undefined) { if (!["F", "M", "X"].includes(p.sex)) return w; o.sex = p.sex; }
   // Matériel sous la main (ids de EQUIPMENT ; liste vide : rien, le poids du corps). Dit par l'élève dans « Remplacer ».
   if (p.equipment !== undefined) {
@@ -3034,8 +3034,8 @@ export const updateClient = cmd((w, a, now) => {
   });
   if (o.firstName && o.firstName !== c.firstName) n = renameTexts(n, c.id, c.firstName, o.firstName);
   if (o.goal && c.goal && o.goal.type !== c.goal.type) n = dropGoalProposals(n, c.id);
-  // Objectif, suivi des repas ou cible changés : une proposition de calories faite avec les anciens tombe (C09).
-  if (isNum(now) && (p.goal !== undefined || p.nutrition !== undefined || p.targets !== undefined || p.birthYear !== undefined)) n = pruneProposals(n, now, c.id);
+  // Objectif, suivi des repas, cible, ou ce qui la calcule (taille, âge, sexe) changés : une proposition de calories faite avec les anciens tombe (C09).
+  if (isNum(now) && (p.goal !== undefined || p.nutrition !== undefined || p.targets !== undefined || p.birthYear !== undefined || p.heightCm !== undefined || p.sex !== undefined)) n = pruneProposals(n, now, c.id);
   if (a.tell === true && !awaitingInvite(c, daysOf(w, c.id))) n = tellFiche(n, c, now);
   // D'autres jours avec le coach. Un autre format vaut dès aujourd'hui (C17) : la feuille demande avant si la séance du jour a eu lieu.
   if (p.coachDays !== undefined && !(o.format && o.format !== c.format)) n = keepRdv(w, n, c.id, now);

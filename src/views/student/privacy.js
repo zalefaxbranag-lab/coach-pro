@@ -11,6 +11,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { TOGGLE_SCOPES, consentReceipt, formeSafety, healthSeen, isShared, mealsWhat, privateSummary, scopeOf, seenText, sharedSummary } from "./privacy-scopes.js";
 import { ScopeRow } from "./privacy-rows.js";
+import { bodySaid } from "../shared/body-fields.js";
 import { useDataFiles } from "./settings-files.js";
 import { StillPrivate, useShare } from "./share-ask.js";
 import { NB } from "./settings-words.js";
@@ -46,6 +47,8 @@ export function PrivacyView({ base }) {
   const cycleOn = !!(me.cycle && me.cycle.enabled);
   const showCycle = cycleOn || me.sex !== "M";
   const habits = E.habitsOf(me).length > 0; // elles suivent le partage des repas : c'est écrit partout ici
+  // Taille, âge et sexe notés par le coach (ou apportés par l'élève) : ses données, à relire ici.
+  const fiche = unreached ? "" : bodySaid(me, E.todayOf(me, now));
   const cyclePreview = cycleOn && consent.cycle === "phase" ? E.coachCycleView(w, me.id, now) : null;
 
   /** @param {ScopeId} id @param {boolean|'rien'|'phase'} value */
@@ -105,6 +108,7 @@ export function PrivacyView({ base }) {
 
       <section class="section sc-privacy-foot">
         <p class="sc-hint">Tes données servent uniquement à ton suivi, et tu peux les exporter à tout moment. ${unreached ? "" : `Ce que tu ne partages pas n'apparaît pas chez ${name}, sauf une alerte de santé.`}</p>
+        ${fiche && html`<p class="sc-hint">Sur ta fiche, ${name} voit aussi${NB}: ${fiche}. Ça sert à calculer tes repères. Une erreur${NB}? Dis-le à ${name}.</p>`}
         <p class="sc-hint">Si ${name} le demande, son copilote IA peut résumer ce que tu partages, jamais le reste, pour l'aider à te répondre.</p>
         <${Button} kind="soft" icon="download" onClick=${() => files.save(w, me, "document")}>Exporter mes données<//>
       </section>

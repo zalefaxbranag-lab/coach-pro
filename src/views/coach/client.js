@@ -334,7 +334,7 @@ function Fiche({ w, client, now, base }) {
           <p class="xs muted">Pour l'appeler ou lui écrire d'un geste.</p>
         </div>`}
       <button type="button" class="row" onClick=${openEdit}><span class="tile" aria-hidden="true"><${Icon} name="user" /></span>
-        <span class="grow stack" style="--gap:2px"><span class="title">Modifier la fiche</span><span class="subline">Nom, téléphone, format, suivi dans l'app, objectif.</span></span></button>
+        <span class="grow stack" style="--gap:2px"><span class="title">Modifier la fiche</span><span class="subline">Nom, téléphone, format, suivi dans l'app, objectif, taille, âge.</span></span></button>
       ${(canLogLate || left.length > 0) && html`<button type="button" class="row" onClick=${openLog}><span class="tile" aria-hidden="true"><${Icon} name="users" /></span>
         <span class="grow stack" style="--gap:2px"><span class="title">Séance faite avec moi</span><span class="subline">Aujourd'hui, ou une séance oubliée des deux dernières semaines.</span></span></button>`}
       ${client.invite && html`<button type="button" class="row" onClick=${invite}><span class="tile" aria-hidden="true"><${Icon} name="share-2" /></span>

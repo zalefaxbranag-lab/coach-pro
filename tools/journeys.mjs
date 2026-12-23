@@ -12727,6 +12727,83 @@ J("E125", "élève", "Une débutante qui a peur de tout, sans IA : « j'ai peur 
   });
 });
 
+J("C126", "coach", "« Il manque sa taille » : le coach l'écrit sur place, la cible se calcule sous ses yeux ; l'élève lit ce qui est noté sur sa fiche ; poids pas partagé, la cible du coach est arrondie", { key: true, se: true }, async t => {
+  await liveWorld(t, "2026-12-21T09:30:00+01:00", "#/coach/eleve/nadia?tab=nutrition", ({ E, T, demo }) => {
+    const w = E.addClient(demo(), { id: "nadia", firstName: "Nadia", lastName: "Kaci", level: "complet", goal: { type: "perte_de_poids", label: "Perdre un peu avant l'été" }, timezone: "Europe/Paris", templateId: "tpl-fullbody-debutant", nutrition: "calories", format: "presentiel" }, T("2026-12-14"));
+    return E.acceptInvite(w, { code: w.clients.find((/** @type {any} */ c) => c.id === "nadia").invite.code }, T("2026-12-14", 10));
+  });
+  const field = (/** @type {string} */ name, /** @type {any} */ within = t.page) => within.getByRole("textbox", { name, exact: true });
+  const onFiche = () => t.saved("demo", (/** @type {any} */ w) => { const c = w.clients.find((/** @type {any} */ x) => x.id === "nadia"); return [c.heightCm, c.birthYear, c.sex].join(); });
+  await t.step("« Pas encore de cible » dit ce qui manque, et le bouton l'écrit", async () => {
+    await t.see(/Pas encore de cible : il manque une pesée récente, sa taille, son année de naissance et son sexe\./, { timeout: 15000 });
+    await t.tap(/^Compléter sa fiche$/);
+    await t.page.waitForTimeout(500);
+    await field("Sa taille").fill("1,68");
+    await t.see(/Lu : 168 cm/);
+    await field("Son année de naissance").fill("92");
+    await t.tap(/^Femme$/, t.page.getByRole("group", { name: "Pour le calcul" }));
+    await t.tap(/^Enregistrer$/);
+    await t.see(/Quatre chiffres, par exemple 1992\./, { msg: "« 92 » passe sans un mot" });
+    ok(await onFiche() === ",,X", `une moitié de fiche est enregistrée : ${await onFiche()}`);
+    await field("Son année de naissance").fill("1992");
+    await t.see(/34 ans cette année/);
+    await t.see(/Il manque encore une pesée récente\./);
+    await field("Son poids aujourd'hui").fill("71,5");
+    await t.see(/Cible calculée pour son poids et son objectif : 1 \d{3} kcal par jour\./, { msg: "la cible ne se calcule pas pendant la saisie" });
+    await t.shot("champs");
+  });
+  await t.step("enregistré d'un geste : la cible, et avec quoi elle est calculée ; « Annuler » défait tout", async () => {
+    await t.tap(/^Enregistrer$/);
+    await t.toast(/Fiche de Nadia : 168 cm, 34 ans, femme\. Cible calculée : 1 \d{3} kcal/);
+    await t.see(/Avec sa fiche : 168 cm, 34 ans, femme\./);
+    await t.shot("cible");
+    await t.undoToast();
+    await t.see(/Pas encore de cible : il manque une pesée récente, sa taille/, { msg: "« Annuler » laisse une partie" });
+    await t.tap(/^Compléter sa fiche$/);
+    await t.page.waitForTimeout(500);
+    await field("Sa taille").fill("168");
+    await field("Son année de naissance").fill("1992");
+    await t.tap(/^Femme$/, t.page.getByRole("group", { name: "Pour le calcul" }));
+    await field("Son poids aujourd'hui").fill("71,5");
+    await t.tap(/^Enregistrer$/);
+    await t.see(/Avec sa fiche : 168 cm, 34 ans, femme\./);
+  });
+  await t.step("« Modifier la fiche » : 172 au lieu de 168, ce que ça change est dit avant d'enregistrer", async () => {
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Modifier la fiche$/);
+    await t.sheetOpen();
+    ok(await field("Sa taille", t.sheet()).inputValue() === "168", "la taille notée n'est pas dans la fiche");
+    await field("Sa taille", t.sheet()).fill("172");
+    const fx = t.sheet().locator(".ca-edit-fx");
+    ok(/Sa cible du jour, calculée avec sa fiche, passe de 1 \d{3} à 1 \d{3} kcal\./.test(await plain(textOf(fx))), `effets : ${await plain(textOf(fx))}`);
+    await fx.scrollIntoViewIfNeeded();
+    await t.shot("modifier");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Enregistrer$/, t.sheet());
+    await t.sheetClosed();
+    ok(await onFiche() === "172,1992,F", `fiche : ${await onFiche()}`);
+  });
+  await t.step("chez Nadia : le fil le dit, « Ce que Léa voit » aussi", async () => {
+    await t.pickStudent("Nadia");
+    await t.go("#/eleve/fil");
+    await t.see(/ta fiche indique ta taille \(172 cm\), ton année de naissance \(1992\) et ton sexe \(femme\)\. Ça sert à calculer tes repères : si c'est faux, dis-le à Léa\./);
+    await t.shot("fil");
+    await t.go("#/eleve/confidentialite");
+    await t.see(/Sur ta fiche, Léa voit aussi : 172 cm, 34 ans, femme\./);
+    // Elle ne partage plus son poids.
+    const row = t.page.getByRole("switch", { name: /corps/i }).first();
+    await row.scrollIntoViewIfNeeded();
+    await row.click();
+    await t.toast(/Léa ne voit plus ton poids/);
+  });
+  await t.step("poids pas partagé : le coach lit une cible arrondie, et pourquoi", async () => {
+    await t.toCoach();
+    await t.go("#/coach/eleve/nadia?tab=nutrition");
+    await t.see(/environ 1 \d00 kcal par jour\. Arrondie ici, parce que son poids n'est pas partagé avec toi : son app a le chiffre exact\./, { timeout: 15000, msg: "la cible exacte dit son poids" });
+    await t.shot("arrondie");
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

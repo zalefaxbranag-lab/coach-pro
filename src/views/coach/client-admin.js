@@ -2,13 +2,14 @@
 /* Fiche élève : « Nutrition » (mode de suivi et cible), « Activité » (formule, séances du forfait, paiements ; feuilles
    « Formule et tarif », « Renouveler le forfait », « Ajouter un paiement », « Marquer payé ») et « Notes » privées du coach.
    L'argent se calcule dans le moteur (charges.js, payments.js, forfait.js) et se dit dans money-words.js. */
-import { html, useState } from "../../lib/html.js";
+import { html, useMemo, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, fmtDM, fmtLong, dayKey, diffDays, fmtAgo, isKey } from "../../lib/dates.js";
 import { eur, parseEuros, num, joinFr, plural } from "../../lib/format.js";
-import { cap } from "../../lib/format.js";
-import { editPayment, removePayment, addPayment, takePayment, billOver, renewForfait, syncBilling, awaitingInvite, formulaSince, daysOf, addNote, removeNote, editNote, todayOf, tzOf, coachTzOf, updateClient, nutritionModeOf, coachTargetsOf, nutritionFor, PAY_METHODS, forfaitUsedText, dueItems, payPlan, dueOnArrival, renewPlan, forfaitUnit, forfaitBought, shownName, prepaidOf, strandedOf, prepaidText, agendaFor, countsAlone } from "../../engine/index.js";
+import { cap, parseTyped } from "../../lib/format.js";
+import { weighCheck } from "../../domain/plausible.js";
+import { editPayment, removePayment, addPayment, takePayment, billOver, renewForfait, syncBilling, awaitingInvite, formulaSince, daysOf, addNote, removeNote, editNote, todayOf, tzOf, coachTzOf, updateClient, nutritionModeOf, coachTargetsOf, PAY_METHODS, forfaitUsedText, dueItems, payPlan, dueOnArrival, renewPlan, forfaitUnit, forfaitBought, shownName, prepaidOf, strandedOf, prepaidText, agendaFor, countsAlone } from "../../engine/index.js";
 import { Button, IconButton, Status, ProgressBar, Field, Input, TextArea, Segmented, Choices, Stepper, Notice, List, ToggleRow, Chip, Chips } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
@@ -26,6 +27,8 @@ import { useSheetEnd, MoneyOptions, MoneyRow, KeepRow, PlanRows, spillOn, Uncoun
 import { studentAway, moneyAsks } from "../../engine/index.js";
 import { askedEarly, askedEarlyText, beforeSession, dueSuspended } from "../../engine/index.js";
 import { changeFormula, clientOf, closePack, dueBack, freshFormula, packBilling, packOf, packRest, resumePlan } from "../../engine/index.js";
+import { coachNutrition, coachSees, logMeasures } from "../../engine/index.js";
+import { BodyFields, bodyErrors, bodyForm, bodyPatch, bodySaid } from "../shared/body-fields.js";
 import { willRead } from "./away.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -42,11 +45,15 @@ export const NUTRITION_CHOICES = /** @type {const} */ ([
 
 /** Ce qui manque pour calculer une cible, côté coach. @type {Record<string, string>} */
 const MISSING = { poids: "une pesée récente", taille: "sa taille", "âge": "son année de naissance", sexe: "son sexe" };
+/** « sa taille et son sexe » : ce qui manque au calcul, "" si tout y est. @param {any} nut */
+const missSaid = nut => joinFr(nut && Array.isArray(nut.missing) ? nut.missing.map((/** @type {string} */ k) => MISSING[k] || k) : []);
+/** Ce que la fiche peut porter : le coach le note lui-même (« Compléter sa fiche »). La pesée, elle, vient d'une balance. */
+const ON_FICHE = ["taille", "âge", "sexe"];
 
 /**
  * Phrase de la cible nutrition, côté coach : fixée par toi, calculée (poids et objectif), ou ce qui manque.
  * Jamais de cible inventée : sans cible du moteur, on dit ce qui manque.
- * @param {any} nut résultat de `E.nutritionFor(world, clientId, now)` @param {string} mode
+ * @param {any} nut résultat de `E.coachNutrition(world, clientId, now)` @param {string} mode
  */
 export function targetLine(nut, mode) {
   if (mode !== "calories" && mode !== "macros") return "";
@@ -55,12 +62,53 @@ export function targetLine(nut, mode) {
   const note = nut && nut.coachNote ? ` ${nut.coachNote}` : "";
   if ((!t || !Number.isFinite(t.kcal)) && note) return note.trim();
   if (!t || !Number.isFinite(t.kcal)) {
-    const miss = nut && Array.isArray(nut.missing) ? nut.missing.map((/** @type {string} */ k) => MISSING[k] || k) : [];
-    return miss.length ? `Pas encore de cible : il manque ${joinFr(miss)}. Tu peux aussi la fixer toi-même.` : "Pas encore de cible : fixe-la toi-même.";
+    const miss = missSaid(nut);
+    return miss ? `Pas encore de cible : il manque ${miss}. Tu peux aussi la fixer toi-même.` : "Pas encore de cible : fixe-la toi-même.";
   }
-  const what = mode === "macros" && Number.isFinite(t.protein) && t.protein > 0 ? `${num(t.kcal, 0)} kcal et ${num(t.protein, 0)} g de protéines par jour` : `${num(t.kcal, 0)} kcal par jour`;
+  const what = `${t.about ? "environ " : ""}${mode === "macros" && Number.isFinite(t.protein) && t.protein > 0 ? `${num(t.kcal, 0)} kcal et ${num(t.protein, 0)} g de protéines par jour` : `${num(t.kcal, 0)} kcal par jour`}`;
   // Jamais son poids ici : l'élève ne le partage peut-être pas (VE-10).
-  return `${t.byCoach ? `Cible fixée par toi : ${what}.` : t.rest ? `Cible d'entretien calculée par l'app : ${what}.` : `Cible calculée pour son poids et son objectif : ${what}.`}${note}`;
+  return `${t.byCoach ? `Cible fixée par toi : ${what}.` : t.rest ? `Cible d'entretien calculée par l'app : ${what}.` : `Cible calculée pour son poids et son objectif : ${what}.`}${t.about ? " Arrondie ici, parce que son poids n'est pas partagé avec toi : son app a le chiffre exact." : ""}${note}`;
+}
+
+/**
+ * « Compléter sa fiche », sur place : taille, année de naissance, sexe, et une pesée si elle manque et que l'élève partage son
+ * poids. La cible se calcule pendant qu'on remplit, un geste enregistre tout, et tout s'annule.
+ * @param {{ w: World, client: Client, now: number, first: string, mode: string, missing: string[], onClose: () => void }} props
+ */
+function FicheFill({ w, client, now, first, mode, missing, onClose }) {
+  const toast = useToast(), today = todayOf(client, now);
+  const [f, setF] = useState(() => bodyForm(client));
+  const [kg, setKg] = useState("");
+  const [tried, setTried] = useState(false);
+  const weigh = missing.includes("poids") && coachSees(client, "corps");
+  const n = parseTyped(kg, "kg"), doubt = !weigh || !kg.trim() ? "" : Number.isFinite(n) ? (weighCheck(n, null) || { msg: "" }).msg : "Un poids en kilos, par exemple 64,5.";
+  const err = bodyErrors(f, today), bad = !!(err.cm || err.year || doubt), patch = bodyPatch(client, f, today), any = Object.keys(patch).length > 0 || (weigh && !!kg.trim());
+  /** Tout ce qui est rempli, d'un seul geste. @param {World} x @param {number} t */
+  const apply = (x, t) => {
+    const y = Object.keys(patch).length ? updateClient(x, { clientId: client.id, patch, tell: true }, t) : x;
+    return weigh && kg.trim() && !doubt ? logMeasures(y, { clientId: client.id, values: {}, kg: Math.round(n * 10) / 10, by: "coach" }, t) : y;
+  };
+  const next = useMemo(() => (bad ? w : apply(w, now)), [w, JSON.stringify(patch), kg, bad]), seen = coachNutrition(next, client.id, now), lack = seen && !seen.target && !seen.coachNote ? missSaid(seen) : "";
+  const line = lack ? `Il manque encore ${lack}.` : targetLine(seen, mode);
+  const save = () => {
+    if (bad) { haptic("warn"); setTried(true); return; }
+    const t = Date.now(), token = store.update(`Fiche ${deNom(first)} complétée`, x => apply(x, t));
+    if (!token) { onClose(); return; }
+    haptic("success");
+    onClose();
+    const nut = coachNutrition(store.get(), client.id, t), kcal = nut && nut.target && !nut.target.byCoach ? nut.target : null;
+    toast(`Fiche ${deNom(first)} : ${bodySaid(clientOf(store.get(), client.id), today) || "à jour"}. ${kcal ? `Cible calculée : ${kcal.about ? "environ " : ""}${num(kcal.kcal, 0)} kcal par jour. ` : ""}${willRead(w, client, "", first)}`.trim(), { tone: "ok", undo: () => store.revert(token) });
+  };
+  return html`<div class="stack ca-nut-edit" style="--gap:12px">
+    <${BodyFields} f=${f} set=${(/** @type {any} */ p) => setF(x => ({ ...x, ...p }))} today=${today} tried=${tried} />
+    ${weigh && html`<${Field} label="Son poids aujourd'hui (facultatif)" error=${tried && doubt ? doubt : null} hint=${`En kilos. Sinon, sa cible se calcule à sa prochaine pesée.`}>
+      <${Input} value=${kg} label="Son poids aujourd'hui" inputMode="decimal" maxLength=${12} placeholder="64,5" onInput=${setKg} /><//>`}
+    <p class="small wrap-any" role="status" style="margin:0">${line}</p>
+    <div class="ca-row-acts">
+      <${Button} kind="primary" icon="check" disabled=${!any && !bad} onClick=${save}>Enregistrer<//>
+      <button type="button" class="btn ghost ca-tap" onClick=${onClose}>Annuler</button>
+    </div>
+  </div>`;
 }
 
 /**
@@ -71,10 +119,10 @@ export function NutritionSection({ w, client, now }) {
   const toast = useToast();
   const first = client.firstName || "ton élève";
   const mode = nutritionModeOf(client);
-  const nut = nutritionFor(w, client.id, now);
+  const nut = coachNutrition(w, client.id, now);
   const mine = coachTargetsOf(client);
   const t0 = nut && nut.target;
-  const [edit, setEdit] = useState(false);
+  const [edit, setEdit] = useState(false), [fill, setFill] = useState(false);
   const [kcal, setKcal] = useState(/** @type {number} */ (mine ? mine.kcal : t0 && Number.isFinite(t0.kcal) ? t0.kcal : 2000));
   const [prot, setProt] = useState(/** @type {number} */ (mine && mine.protein ? mine.protein : t0 && Number.isFinite(t0.protein) && t0.protein > 0 ? t0.protein : 120));
   const label = (/** @type {string} */ m) => (NUTRITION_CHOICES.find(c => c.value === m) || NUTRITION_CHOICES[0]).label.toLowerCase();
@@ -100,17 +148,23 @@ export function NutritionSection({ w, client, now }) {
   const numbers = mode === "calories" || mode === "macros";
   const line = targetLine(nut, mode);
   const shared = !client.consent || client.consent.nutrition !== false, away = studentAway(w, client);
+  // Ce qui manque au calcul et que la fiche peut porter : le coach le note ici ; déjà là, il voit avec quoi l'app calcule.
+  const missing = nut && Array.isArray(nut.missing) ? nut.missing : [], gap = missing.some(k => ON_FICHE.includes(k)), none = !(nut && nut.target);
+  const said = !gap && nut && nut.target && !mine ? bodySaid(client, todayOf(client, now)) : "";
   return html`<div class="card pad flat stack" style="--gap:12px">
     <p class="small sub" style="margin:0">${away ? `En démo, ton choix reste ici : il ne change rien sur son téléphone, et les repas ${deNom(first)} n'arrivent pas ici.` : `Ce ${queNom(first)} voit de ses repas dans son app. Tu peux changer quand tu veux.`}</p>
     <${Choices} label="Suivi nutrition" value=${mode} onChange=${setMode} cols=${2}
       options=${NUTRITION_CHOICES.map(c => ({ value: c.value, label: c.label, sub: c.sub, icon: c.icon }))} />
-    ${numbers && !edit && html`<div class="ca-nut-target">
+    ${numbers && !edit && !fill && html`<div class="ca-nut-target">
       <p class="small wrap-any" style="margin:0">${line}</p>
+      ${said && html`<p class="xs muted wrap-any" style="margin:0">Avec sa fiche : ${said}. <button type="button" class="link" onClick=${() => { haptic("tap"); setFill(true); }}>Corriger</button></p>`}
       <div class="ca-row-acts">
+        ${gap && none && html`<${Button} kind="primary" icon="user" onClick=${() => { haptic("tap"); setFill(true); }}>Compléter sa fiche<//>`}
         <${Button} kind="secondary" icon="pencil" onClick=${() => { haptic("tap"); setEdit(true); }}>${mine ? "Changer la cible" : "Fixer la cible"}<//>
         ${mine && html`<button type="button" class="btn ghost ca-tap" onClick=${() => saveTargets(null)}>Laisser l'app calculer</button>`}
       </div>
     </div>`}
+    ${numbers && fill && html`<${FicheFill} w=${w} client=${client} now=${now} first=${first} mode=${mode} missing=${missing} onClose=${() => setFill(false)} />`}
     ${numbers && edit && html`<div class="stack ca-nut-edit" style="--gap:10px">
       <div class="ca-log-f"><span class="small">Calories par jour</span><${Stepper} value=${kcal} onChange=${(/** @type {number} */ v) => setKcal(v)} step=${50} min=${800} max=${8000} unit="kcal" label="Calories par jour" decimals=${0} /></div>
       ${mode === "macros" && html`<div class="ca-log-f"><span class="small">Protéines par jour</span><${Stepper} value=${prot} onChange=${(/** @type {number} */ v) => setProt(v)} step=${5} min=${0} max=${500} unit="g" label="Protéines par jour" decimals=${0} /></div>`}

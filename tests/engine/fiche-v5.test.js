@@ -491,8 +491,8 @@ test("feuille « Modifier la fiche » : rien à enregistrer tant que rien ne cha
   assert.match(V.ficheErrors(c, { ...f, first: " " }).first, /prénom/);
   assert.match(V.ficheErrors(c, { ...f, format: "hybride" }).days, /au moins un jour/);
   assert.equal(V.ficheErrors({ ...c, format: "hybride" }, { ...f, format: "hybride" }).days, "", "déjà hybride sans jours : rien ne bloque une autre correction");
-  assert.match(V.ficheErrors({ ...c, heightCm: 170 }, { ...f, kg: 45 }).kg, /^53,5 kg au moins/);
-  assert.doesNotMatch(V.ficheErrors({ ...c, heightCm: 170, consent: { ...c.consent, corps: false } }, { ...f, kg: 45 }).kg, /\d/, "poids pas partagé : aucun chiffre tiré de sa taille");
+  assert.match(V.ficheErrors({ ...c, heightCm: 170 }, { ...f, cm: "170", kg: 45 }).kg, /^53,5 kg au moins/);
+  assert.doesNotMatch(V.ficheErrors({ ...c, heightCm: 170, consent: { ...c.consent, corps: false } }, { ...f, cm: "170", kg: 45 }).kg, /\d/, "poids pas partagé : aucun chiffre tiré de sa taille");
   const prov = { ...c, firstName: "Nouvel élève", provisionalName: true };
   assert.equal(V.ficheForm(prov).first, "");
   assert.equal(V.ficheErrors(prov, V.ficheForm(prov)).first, "");

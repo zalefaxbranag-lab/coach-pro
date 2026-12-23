@@ -5,19 +5,20 @@
 import { html, useMemo, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
-import { Button, Chip, Chips, Field, Input, Segmented, Stepper } from "../../ui/components.js";
+import { Button, Chip, Chips, Field, Input, Segmented } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { haptic } from "../../lib/haptics.js";
 import { num } from "../../lib/format.js";
 import { GOALS } from "../../domain/program.js";
+import { BodyFields, bodyErrors, bodyForm, bodyPatch } from "../shared/body-fields.js";
 import { LEVEL_NAME, LEVEL_TEXT, NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Level} Level */
 /** @typedef {import("../../lib/types.js").NutritionMode} NutritionMode */
-/** @typedef {{ firstName: string, level: Level, goal: Client["goal"]["type"], meals: NutritionMode, keep: boolean, cm: number|null, year: string, sex: 'F'|'M'|'X' }} ProfileForm */
+/** @typedef {{ firstName: string, level: Level, goal: Client["goal"]["type"], meals: NutritionMode, keep: boolean, cm: string, year: string, sex: 'F'|'M'|'X' }} ProfileForm */
 
 /** Suivi des repas, dit simplement. @type {Record<NutritionMode, { label: string, text: string }>} */
 export const MEALS = {
@@ -32,18 +33,15 @@ const withNumbers = m => m === "calories" || m === "macros";
 /** Ce que l'écran montre au départ. @param {Client} me @returns {ProfileForm} */
 export const formOf = me => ({
   firstName: me.firstName || "", level: me.level, goal: (me.goal && me.goal.type) || "remise_en_forme", meals: E.nutritionModeOf(me), keep: !!E.coachTargetsOf(me),
-  cm: typeof me.heightCm === "number" ? me.heightCm : null, year: typeof me.birthYear === "number" ? String(me.birthYear) : "", sex: me.sex || "X",
+  ...bodyForm(me),
 });
-
-/** Année de naissance lisible, ou null. @param {string} y @returns {number|null} */
-const yearOf = y => { const n = /^\s*(\d{4})\s*$/.exec(y); const v = n ? Number(n[1]) : 0; return v >= 1920 && v <= 2015 ? v : null; };
 
 /**
  * Seulement ce qui change (`E.updateClient`). L'objectif garde sa phrase tant que son type ne change pas ; la cible du coach
  * ne s'efface que si l'élève le demande, ou si elle arrête les chiffres.
- * @param {ProfileForm} f @param {Client} me
+ * @param {ProfileForm} f @param {Client} me @param {string} [today] pour un âge tapé à la place de l'année (« 34 ans »)
  */
-export function patchOf(f, me) {
+export function patchOf(f, me, today = "") {
   const was = formOf(me);
   /** @type {Record<string, any>} */
   const p = {};
@@ -54,12 +52,7 @@ export function patchOf(f, me) {
   // Le mode par défaut dépend du niveau : celui montré à l'écran est enregistré dès que l'un des deux change.
   if (f.meals !== was.meals || (f.level !== was.level && f.meals !== E.nutritionModeOf({ ...me, level: f.level }))) p.nutrition = f.meals;
   if (E.coachTargetsOf(me) && (!f.keep || !withNumbers(f.meals))) p.targets = null;
-  if (withNumbers(f.meals)) {
-    if (typeof f.cm === "number" && f.cm !== was.cm) p.heightCm = f.cm;
-    const y = yearOf(f.year);
-    if (y !== null && String(y) !== was.year) p.birthYear = y;
-    if (f.sex !== was.sex) p.sex = f.sex;
-  }
+  if (withNumbers(f.meals)) Object.assign(p, bodyPatch(me, f, today));
   return p;
 }
 
@@ -69,7 +62,7 @@ export function patchOf(f, me) {
  */
 export function targetLine(w, me, f, now) {
   if (!withNumbers(f.meals)) return "";
-  const p = patchOf(f, me), next = E.clientOf(E.updateClient(w, { clientId: me.id, patch: p }, now), me.id) || me;
+  const p = patchOf(f, me, E.todayOf(me, now)), next = E.clientOf(E.updateClient(w, { clientId: me.id, patch: p }, now), me.id) || me;
   const tf = E.targetFor(next, E.daysOf(w, me.id), E.todayOf(me, now), { program: E.programFor(w, me.id), seen: false, solo: true }), { target, missing, held } = tf;
   // Manger moins n'a pas de sens en ce moment (engine/care.js) : la phrase d'Aujourd'hui, jamais une cible en déficit.
   const careful = E.careLine(tf, f.meals);
@@ -95,13 +88,15 @@ export function SoloProfileSheet({ w, me, onClose }) {
   const [f, setF] = useState(() => formOf(me));
   /** @param {Partial<ProfileForm>} x */
   const set = x => setF(v => ({ ...v, ...x }));
-  const patch = useMemo(() => patchOf(f, me), [f, me]);
+  const today = E.todayOf(me, Date.now()), patch = useMemo(() => patchOf(f, me, today), [f, me, today]);
+  // « Enregistrer » touché avec une faute : elle s'affiche, jamais un bouton gris sans raison.
+  const [tried, setTried] = useState(false);
   const line = useMemo(() => targetLine(w, me, f, Date.now()), [w, me, f]);
   const fixed = E.coachTargetsOf(me);
-  const badYear = f.year.trim() !== "" && yearOf(f.year) === null;
-  const numbers = withNumbers(f.meals);
+  const numbers = withNumbers(f.meals), err = bodyErrors(f, today), bad = numbers && !f.keep && !!(err.cm || err.year);
   const modes = /** @type {NutritionMode[]} */ (["aucune", "habitudes", "calories", ...(E.nutritionModeOf(me) === "macros" || f.level === "expert" ? ["macros"] : [])]);
   const save = () => {
+    if (bad) { haptic("warn"); setTried(true); return; }
     const at = Date.now();
     const token = Object.keys(patch).length ? store.update("Mon profil", x => E.updateClient(x, { clientId: me.id, patch }, at)) : null;
     onClose();
@@ -110,7 +105,7 @@ export function SoloProfileSheet({ w, me, onClose }) {
     toast("Profil enregistré.", { tone: "ok", undo: () => store.revert(token) });
   };
   return html`<${Sheet} open=${true} onClose=${onClose} title="Mon profil" size="full"
-    footer=${html`<${Button} kind="primary" block disabled=${!Object.keys(patch).length || !f.firstName.trim() || (numbers && badYear)} onClick=${save}>Enregistrer<//>`}>
+    footer=${html`<${Button} kind="primary" block disabled=${(!Object.keys(patch).length && !bad) || !f.firstName.trim()} onClick=${save}>Enregistrer<//>`}>
     <div class="stack" style="--gap:20px">
       <${Field} label="Prénom"><${Input} value=${f.firstName} label="Prénom" maxLength=${40} autoComplete="given-name" onInput=${(/** @type {string} */ v) => set({ firstName: v })} /><//>
       <div class="field">
@@ -134,14 +129,7 @@ export function SoloProfileSheet({ w, me, onClose }) {
         <${Segmented} label="Ta cible" value=${f.keep} options=${[{ value: true, label: "La garder" }, { value: false, label: "La recalculer" }]} onChange=${(/** @type {boolean} */ v) => set({ keep: v })} />
         <p class="hint">${num(fixed.kcal, 0)} kcal${NB}: c'est la cible fixée pendant ton suivi.</p>
       </div>`}
-      ${numbers && !f.keep && html`<div class="stack" style="--gap:14px">
-        <div class="field"><span class="label">Ta taille</span>
-          <${Stepper} label="Ta taille en centimètres" value=${f.cm} min=${120} max=${220} step=${1} decimals=${0} unit="cm" allowEmpty=${true} onChange=${(/** @type {number|null} */ v) => set({ cm: v })} /></div>
-        <${Field} label="Ton année de naissance" error=${badYear ? "Quatre chiffres, par exemple 1994." : undefined}>
-          <${Input} value=${f.year} label="Ton année de naissance" inputMode="numeric" maxLength=${4} placeholder="1994" onInput=${(/** @type {string} */ v) => set({ year: v })} /><//>
-        <div class="field"><span class="label">Pour le calcul</span>
-          <${Segmented} label="Pour le calcul" value=${f.sex} options=${[{ value: "F", label: "Femme" }, { value: "M", label: "Homme" }, { value: "X", label: "Ne pas dire" }]} onChange=${(/** @type {any} */ v) => set({ sex: v })} /></div>
-      </div>`}
+      ${numbers && !f.keep && html`<${BodyFields} mine f=${f} set=${set} today=${today} tried=${tried} />`}
       ${line && html`<p class="small" role="status">${line}</p>`}
     </div>
   <//>`;
