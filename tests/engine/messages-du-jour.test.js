@@ -105,6 +105,9 @@ test("deux sujets : chacun a sa réponse, et ce qui reste est annoncé", () => {
   assert.match(reply("julie", "je peux remplacer le riz par des pâtes ? et boire un café avant la séance ?"), /café/);
   const rest = reply("julie", "Séance faite ! Par contre la capitale du Pérou c'est quoi déjà ?");
   assert.match(rest, /Bravo.*(?:je regarde|je te réponds)/);
+  // La question suit la nouvelle dans la même phrase : annoncée aussi. « C'était top, non ? » n'en est pas une, une course a déjà sa réponse.
+  for (const said of every("julie", "je rentre de la salle et je file au lit, je mange avant ou tant pis ?")) assert.match(said, /Pour ta question, je regarde/, said);
+  for (const t of ["séance faite, c'était vraiment top non ?", "On m'a inscrite à un 5 km dans six semaines, c'est jouable avec ce programme ?"]) for (const said of every("julie", t)) assert.doesNotMatch(said, /Pour ta question/, said);
 });
 
 test("« Tu vois mon poids ? » : oui ou non d'abord, d'après ce que l'élève partage vraiment", () => {

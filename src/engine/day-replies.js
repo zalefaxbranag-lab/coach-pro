@@ -689,6 +689,15 @@ export function knownReplies(world, c, texts, now, o) {
   return o.sorry ? [`${o.sorry} ${said}`] : o.after || isTalking(world, c, now) ? [said] : [`Salut ${f} ! ${said}`, `Bonne question, ${f} ! ${said}`];
 }
 
+/** Ces nouvelles-là n'ont pas la réponse à la question qui les suit ; une course ou un poids, si. */
+const PLAIN_NEWS = new Set(["fait", "sportfait", "compterendu", "record", "retour", "bilanfait", "reussite", "recuprog", "aime", "bien", "photo"]);
+/** « Je rentre de la salle, je mange avant de dormir ? » : la question suit la bonne nouvelle dans la même phrase. @param {{ id: string, text: string }} x */
+function hungAsk(x) {
+  if (!PLAIN_NEWS.has(x.id) || !/\?\s*$/.test(x.text)) return "";
+  const end = (x.text.split(/[,;:]\s+|\s(?:et|mais|du coup|donc)\s(?=(?:je|j'|on|est-ce)\b)/i).pop() || "").trim();
+  return end !== x.text.trim() && end.split(/\s+/).length > 3 && !NUDGE.test(readAs(end)) && !/\b(?:non|hein|pas vrai|ou pas)[ ?!.]*$/i.test(end) ? end : "";
+}
+
 /**
  * La réponse à un message de tous les jours, en deux tournures ou plus, ou null. Deux sujets : « Bravo pour ta séance, Julie ! », puis la
  * réponse à sa question ; deux questions : la seconde suit, « Et pour ton paiement, … ». Ce qui reste est annoncé, jamais ignoré.
@@ -706,7 +715,7 @@ export function dayReplies(world, c, texts, now, o) {
   const main = asks[0] || needs[0] || goods[0] || read[0];
   if (!main) return null;
   // Une question qu'on ne reconnaît pas attend une vraie réponse, pas seulement « bravo ».
-  const unread = list.filter(x => !x.topic || !SAYS[x.topic.id]), wonder = unread.some(x => /\?\s*$/.test(x.text) && !NUDGE.test(readAs(x.text))), aside = unread.some(x => x.text.trim().split(/\s+/).length > 5);
+  const unread = list.filter(x => !x.topic || !SAYS[x.topic.id]), hung = hungAsk(main), wonder = !!hung || unread.some(x => /\?\s*$/.test(x.text) && !NUDGE.test(readAs(x.text))), aside = unread.some(x => x.text.trim().split(/\s+/).length > 5);
   if (main.want === "social" && (wonder || aside)) return null;
   /** Tout ce qui est dit de ce sujet : « super la séance ! j'ai adoré les fentes ». @param {{ id: string }} x */
   const whole = x => read.filter(y => y.id === x.id).map(y => y.text).join(" . ");
@@ -727,7 +736,7 @@ export function dayReplies(world, c, texts, now, o) {
   const lead = plus ? LEAD[plus.id](knowing(whole(plus))) : happy ? LEAD[main.id](knowing(whole(main))).replace(/ !$/, ", que de bonnes nouvelles !") : "";
   const second = next ? SAYS[next.id](knowing(whole(next), MUTE)).map(t => `Et pour ${ABOUT[next.id]}, ${down(bare(t))}`) : [], end = bye ? bare(SAYS[(/** @type {any} */ (bye.topic)).id](knowing(bye.text))[1]).replace(/ Repose-toi bien\.$/, "") : "";
   // « Séance faite ! Je dois m'étirer après ? » : la question générale a sa réponse, elle aussi.
-  const told = wonder && o.know ? unread.filter(x => /\?\s*$/.test(x.text)).map(x => /** @type {Knows} */ (o.know)(x.text, factsOf(world, c, now).limits)).find(Boolean) || "" : "";
+  const told = wonder && o.know ? [...unread.filter(x => /\?\s*$/.test(x.text)).map(x => x.text), ...(hung ? [hung] : [])].map(x => /** @type {Knows} */ (o.know)(x, factsOf(world, c, now).limits)).find(Boolean) || "" : "";
   const done = [main, plus, next, happy ? both : null].flatMap(x => (x ? [x.id] : [])), left = read.some(x => x.want !== "social" && !done.some(id => near(id, x.id)));
   return SAYS[main.id](knowing(whole(main), lead ? { ...MUTE, ...(happy ? { bravo: "", glad: "" } : {}) } : o.after ? MUTE : undefined)).map(x => (o.after ? bare(x) : x)).map((t, i) => {
     const said = lead ? `${late ? `${late} ${bare(lead)}` : lead} ${bare(t)}` : !late || t.startsWith(late) ? t : `${late} ${bare(t)}`;
