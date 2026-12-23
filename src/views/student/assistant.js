@@ -197,7 +197,8 @@ export function AssistantView({ base, mode = "demo" }) {
       if (token && store.revert(token)) setText(q);
       return;
     }
-    toast(!r.ok && r.error && r.error.message ? r.error.message : "L'IA n'est pas joignable pour l'instant. Réponse automatique à la place.", { tone: "danger" });
+    // Le téléphone sait répondre : sa réponse suffit, pas de message d'erreur par-dessus. Sauf si l'élève demandait l'IA, ou s'il ne reste rien à lire.
+    if (toAI || !f || f.generic) toast(!r.ok && r.error && r.error.message ? r.error.message : "L'IA n'est pas joignable pour l'instant. Réponse automatique à la place.", { tone: "danger" });
     fallback();
   };
 
@@ -316,7 +317,7 @@ export function AssistantView({ base, mode = "demo" }) {
             pending=${!!pending && pending.id === t.id} onCancel=${() => pending && pending.ac.abort()}
             onForward=${forward} onRetry=${() => ask(t.q, t)} onMore=${online && !questionsOff ? () => ask(t.q, t, true) : null} onOpenThread=${() => nav.go(`${base}/fil`)} busy=${!!pending}
             place=${t.go === "installer" && nav.root !== "/" ? null : placeOf(t.go, coachName)} onGo=${(/** @type {string} */ path) => { haptic("tap"); nav.go(`${base}${path}`); }}
-            onPain=${notePain} onHow=${setHow} onHealth=${() => nav.go(`${base}/sante`)} onAlert=${alertCoach} onWho=${sayWho} unreached=${unreachedHere}
+            onNext=${i === turns.length - 1 && !questionsOff ? ask : null} onPain=${notePain} onHow=${setHow} onHealth=${() => nav.go(`${base}/sante`)} onAlert=${alertCoach} onWho=${sayWho} unreached=${unreachedHere}
             onReach=${unreachedHere ? (/** @type {AssistantTurn} */ turn) => reachAlert(signOf(String(/** @type {any} */ (turn).alert || ""), turn.q)) : null} />`)}
         </div>
       </div>
@@ -351,12 +352,12 @@ export function AssistantView({ base, mode = "demo" }) {
  * le coach d'un malaise : le jour même seulement ; ouvrir le bon écran), « Demander à l'IA » sous une réponse toute prête, la transmission au coach.
  * @param {{ t: AssistantTurn, tz: string, todayCal: string, coachName: string, showDay: boolean, pending: boolean,
  *   busy: boolean, onCancel: () => void, onForward: (t: AssistantTurn) => void, onRetry: () => void, onMore: (() => void)|null, onOpenThread: () => void,
- *   place: ReturnType<typeof placeOf>, onGo: (path: string) => void,
+ *   place: ReturnType<typeof placeOf>, onGo: (path: string) => void, onNext?: ((q: string) => void)|null,
  *   onPain: (t: AssistantTurn) => void, onHow: (id: string) => void, onHealth: () => void, onAlert: ((t: AssistantTurn) => void)|null, onWho: (t: AssistantTurn, mine: boolean) => void, unreached?: boolean,
  *   onReach?: ((t: AssistantTurn) => void)|null }} p
  *   unreached : téléphone d'un élève invité, d'où rien ne part (EQ-15) : « gardé sur ce téléphone », jamais « transmis ».
  */
-function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, onForward, onRetry, onMore, onOpenThread, place, onGo, onPain, onHow, onHealth, onAlert, onWho, unreached = false, onReach = null }) {
+function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, onForward, onRetry, onMore, onOpenThread, place, onGo, onNext = null, onPain, onHow, onHealth, onAlert, onWho, unreached = false, onReach = null }) {
   const day = calendarKey(t.at, tz);
   const x = /** @type {AssistantTurn & { pain?: { zone: string|null }, alert?: string, alertAt?: number }} */ (t);
   const isToday = day === todayCal;
@@ -391,9 +392,11 @@ function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, on
               ${canPain && html`<${Button} kind="secondary" icon="hand" onClick=${() => onPain(t)}>Noter une douleur<//>`}
               ${canHealth && html`<${Button} kind="secondary" icon="heart" onClick=${onHealth}>Mettre à jour ma santé<//>`}
               ${canHow && html`<${Button} kind="secondary" icon="circle-help" onClick=${() => onHow(String(x.how))}>Comment faire${NB}?<//>`}
-              ${place && (place.tel ? html`<${LinkButton} href=${`tel:${place.tel}`} icon=${place.icon}>${place.label}<//>`
+              ${place && (place.tel ? html`<${LinkButton} kind=${place.kind || "secondary"} href=${`tel:${place.tel}`} icon=${place.icon}>${place.label}<//>`
                 : html`<${Button} kind="secondary" icon=${place.icon} onClick=${() => onGo(place.path || "")}>${place.label}<//>`)}
             </div>`}
+            ${onNext && isToday && !busy && Array.isArray(t.next) && t.next.length > 0 && html`<div class="sb-suggest-box"><${Chips} label="Questions suivantes">
+              ${t.next.map(q => html`<${Chip} key=${q} onClick=${() => onNext(q)}>${q}<//>`)}<//></div>`}
             ${askWho && html`<div class="mt12 stack" role="group" aria-label="De qui parles-tu ?" style="--gap:8px"><p class="strong">C'est de toi que tu parles${NB}?</p>
               <div class="hstack wrap" style="--gap:8px"><${Button} kind="secondary" onClick=${() => onWho(t, true)}>${coachName && !unreached ? `Oui, préviens ${coachName}` : "Oui, c'est moi"}<//>
                 <${Button} kind="ghost" onClick=${() => onWho(t, false)}>Non<//></div></div>`}

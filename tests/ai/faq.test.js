@@ -1,10 +1,15 @@
 // Les questions courantes d'une vraie débutante ont leur réponse sur le téléphone, sans IA ni réseau (src/ai/faq-read.js, faq.js).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ASKED, NOT_ASKED } from "./faq-corpus.js";
+import { ASKED as FIRST, NOT_ASKED } from "./faq-corpus.js";
+import { ASKED_MORE } from "./faq-corpus-more.js";
 import { topicsOf, plainAsk, isHello, SOFT } from "../../src/ai/faq-read.js";
 import { TOPIC_IDS, EARLY, OVER_PAIN } from "../../src/ai/faq.js";
 import { localAnswer, askText } from "../../src/ai/fallback.js";
+
+/** Toutes les façons de poser chaque question courante, par sujet. @type {Record<string, string[]>} */
+const ASKED = {};
+for (const [id, list] of [...Object.entries(FIRST), ...Object.entries(ASKED_MORE)]) ASKED[id] = [...(ASKED[id] || []), ...list];
 
 const CTX = { firstName: "Julie", coachFirstName: "Léa", sex: "F", today: "2026-12-21" };
 /** Sa journée et ses réglages, comme le téléphone les donne (assistant-ctx.js). */
@@ -63,7 +68,7 @@ test("ce qui se lit ailleurs passe toujours avant : signe grave, douleur, grosse
 });
 
 test("la peur, la culpabilité et l'envie d'abandonner gardent leurs mots", () => {
-  assert.match(localAnswer("j'ai peur de mal faire", FULL).reply, /peur|doute/i);
+  assert.match(localAnswer("j'ai peur de mal faire", FULL).reply, /Se tromper au début, tout le monde le fait/);
   assert.match(localAnswer("j'ai craqué sur une pizza", FULL).reply, /Un repas ne défait pas/);
   assert.match(localAnswer("je suis nulle", FULL).reply, /ça ne dit rien de ce que tu vaux/);
   for (const id of SOFT) assert.equal(localAnswer(ASKED[id][0], FULL).quick, undefined, `${id} : l'IA d'abord, si elle est là`);
@@ -78,7 +83,7 @@ test("chaque réponse, pour chaque personne : du français simple, court, tutoy�
     n++;
     assert.ok(t.trim().length >= 40 && t.length <= 700, `longueur ${t.length} ${at}`);
     assert.ok(!FORBIDDEN.test(t), `mot médical ${at}`);
-    assert.ok(!/\bvous (?!alt)|\bvotre\b|\bvos (?!messages)|\bRPE\b|\bRIR\b/i.test(t), `ton ${at}`);
+    assert.ok(!/(?<!rendez-)\bvous (?!alt)|\bvotre\b|\bvos (?!messages)|\bRPE\b|\bRIR\b/i.test(t), `ton ${at}`);
     assert.ok(!/\s[,.]/.test(t) && !/[^\s][?!;:]/.test(t) && !/ {2,}/.test(t) && !/\$\{|undefined|NaN|\bnull\b/.test(t), `typographie ${at}`);
     assert.ok(!/[a-zé]\((?:e|ne|se|trice)\)|·e\b/.test(t), `écriture ${at}`);
   }

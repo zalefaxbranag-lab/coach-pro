@@ -38,7 +38,7 @@ const TEARS = any(
   "\\b(?:au )?bout du roul\\w+\\b", "\\b(?:je suis|suis|me sens|sens) (?:\\w+ ){0,2}a bout\\b(?! de souffle)", "\\b(?:j ?|je )(?:n )?en (?:peux|peut|peu) plus\\b(?! (?:du|des|de|quand|a la fin))",
   "\\b(?:n |ne |y |j ?|je )arrive (?:plus|pas) a (?:m occuper|me lever|faire face|gerer (?:le|la|mon|ma|tout))\\b", "\\b(?:j y|je n y|n y|y) arrive (?:plus|pas)(?:$| (?:avec (?:le|la|mon|ma|lui|elle)|toute seule|tout court|du tout))",
   "\\bpas (?:etre )?(?:a la hauteur|une bonne (?:mere|maman))\\b", "\\bmauvaise (?:mere|maman)\\b", "\\bdepress(?:ion|ive)\\b|\\bdeprim\\w*\\b", "\\bbaby ?blues?\\b|\\bbebe blues?\\b", "\\bplus (?:envie|gout) (?:de|a) rien\\b",
-  "\\b(?:me sens|suis) (?:(?:si|tres|trop|tellement|completement|vraiment|toute|toujours|tout le temps|souvent|hyper) )*(?:triste|vide|seule|perdue|submergee|depassee|nulle|desesperee|isolee)\\b(?! (?:avec|dans|a (?:la|ma) (?:salle|maison)))",
+  "\\b(?:me sens|suis) (?:(?:si|tres|trop|tellement|completement|vraiment|toute|toujours|tout le temps|souvent|hyper) )*(?:triste|vide|seule|perdue|submergee|depassee|nulle(?! (?:en (?!tant que|mere|maman|ce moment)|aux? ))|desesperee|isolee)\\b(?! (?:avec|dans|a (?:la|ma) (?:salle|maison)))",
   "\\b(?:je )?(?:ne |n )?(?:ressens|sens|eprouve) rien (?:pour|avec|envers)\\b|\\bn aime pas (?:mon|ma|ce|le) (?:bebe|bb|fils|fille|enfant)\\b",
   "\\b(?:peur|envie|idees?|pensees?|images?) (?:\\w+ )?(?:de |d )?(?:lui faire (?:du )?mal|(?:faire (?:du )?mal a|faire du mal au|secouer|jeter|frapper|blesser) (?:mon|ma|le|la|bebe|bb))\\b",
 );

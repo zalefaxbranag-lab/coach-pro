@@ -527,7 +527,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
       onStopped=${(/** @type {World} */ token, /** @type {string|null} */ _why, /** @type {boolean} */ told) => stopped(token, told)}
       me=${me} w=${w} logId=${log.id} setsDone=${setsDone} warm=${noted > setsDone ? E.warmWord(plan) : null} mode=${mode} />`}
     ${sheet?.kind === "leave" && html`<${LeaveSheet} onClose=${() => setSheet(null)} onKeep=${keep} onCancel=${cancel} />`}
-    ${sheet?.kind === "words" && html`<${WordsSheet} onClose=${() => setSheet(null)} />`}
+    ${sheet?.kind === "words" && html`<${WordsSheet} onClose=${() => setSheet(null)} w=${w} base=${base} />`}
     ${sheet?.kind === "howto" && html`<${HowToSheet} onClose=${() => setSheet(null)} item=${sheet.item} video=${video(sheet.item)} coach=${coachName} />`}
     ${sheet?.kind === "edit" && html`<${EditSetSheet} onClose=${() => setSheet(null)} s=${sheet.s} item=${sheet.item} level=${level}
       title=${`${exName(sheet.s.exerciseId, sheet.item)} · série ${setRank(log, sheet.s)}`}

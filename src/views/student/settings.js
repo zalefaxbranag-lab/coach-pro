@@ -351,7 +351,7 @@ export function StudentSettings({ base, mode }) {
     </section>
 
     <${InstallSheet} open=${installOpen} onClose=${shut(setInstallOpen)} coach=${solo || !coach ? null : coach.firstName} />
-    ${wordsOpen && html`<${WordsSheet} onClose=${() => setWordsOpen(false)} />`}
+    ${wordsOpen && html`<${WordsSheet} onClose=${() => setWordsOpen(false)} w=${w} base=${base} />`}
     ${solo && profileOpen && html`<${SoloProfileSheet} w=${w} me=${me} onClose=${shut(setProfileOpen)} />`}
     ${habitsOpen && canPickHabits(w) && html`<${MyHabits} me=${me} onClose=${() => { setHabitsOpen(false); if (nav.params.habitudes) nav.go(`${base}/moi`, { replace: true }); }} />`}
     ${solo && html`<${ProgramSheet} open=${programsOpen} onClose=${shut(setProgramsOpen)} w=${w} me=${me}

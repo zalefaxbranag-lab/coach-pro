@@ -171,3 +171,35 @@ la place de chaque caractère : la même phrase, ponctuée ou non, donne la mêm
 hauteur, une taille de vêtement, une perte ni un but). « Ajouté 2 kg » n'est jamais la charge. Un aliment n'est jamais pris pour un exercice (« une pomme » n'est pas « Pompes »). Prudence :
 rien d'inventé, négations respectées (« aucune douleur »), le reste est signalé (« une partie n'a pas été comprise »).
 Consignes du modèle en clair : `src/ai/prompts-doc.md`.
+
+## 6. Questions de l'élève : les réponses toutes prêtes
+
+`localAnswer` répond sur le téléphone à environ 430 sujets et 150 mots du sport, sans réseau et sans dépenser d'IA. Une réponse à côté
+est pire que pas de réponse : dans le doute, l'IA d'abord ; sans IA, la réponse la plus proche, et l'app dit qu'elle n'est pas sûre.
+
+| fichier | rôle |
+|---|---|
+| `faq-read.js` | la lecture : `plainAsk` (minuscules, style SMS, prénom du coach → « coach »), `TOPICS` (`[id, motif, sauf?]`), `topicsOf` (une question par phrase, deux sujets au plus) |
+| `faq.js` | les textes (`SAY[id](a)`, `a` = qui demande : coach ou solo, grossesse, prudence, séance du jour…) et `faqAnswer` |
+| `faq-more.js`, `faq-fears.js` | la suite des sujets, motif et texte ensemble (`More`) ; `faq-fears.js` : les peurs d'une débutante, lues en premier |
+| `faq-kit.js` | petits outils communs (`any`, `say`, `tel`, `tell`) |
+| `faq-words.js`, `faq-with.js` | le garde-fou : les mots qu'un sujet connaît. `faq-with.js` est écrit par `node tools/faq-with.mjs` : à relancer après tout changement d'exemple, de motif ou de texte (un test le vérifie) |
+| `define.js`, `../domain/sport-words.js` | « c'est quoi un superset ? » : le dictionnaire, le même que la feuille « Les mots du sport » |
+
+Ordre dans `localAnswer` : signe grave (écran d'arrêt) → conduites fixes de santé (`health-read.js`) → grossesse → douleur (avant une peur dite
+à côté) → un mot du sport → un nom d'exercice → les sujets urgents (`EARLY`) → les autres → sinon `generic`.
+
+Ce que la réponse porte, en plus de `reply` :
+- `quick` : sûre et courte, elle s'affiche tout de suite, sans appeler l'IA (« Demander à l'IA » reste à un toucher ; la même question
+  reposée part à l'IA) ;
+- `unsure` : un mot de la phrase est inconnu du sujet. L'IA passe devant ; sans elle, la réponse est précédée de « je ne suis pas sûr de bien
+  te lire » ;
+- `go` : l'écran où le faire (`PLACES`, `views/student/assistant-ctx.js` ; chaque bouton est testé, `tests/views/assistant-places.test.js`) ;
+- `next` : les questions à toucher ensuite (chacune doit avoir sa réponse) ;
+- `care`, `health` : jamais remplacée par l'IA ; `toCoach` : « Transmettre à {coach} » ; `why` : pourquoi la séance a changé aujourd'hui.
+- `sheetFor` choisit ce qu'on montre à l'IA quand elle prend la suite (`fiche` : la réponse de l'app sur ce sujet, jamais un poids ni une donnée
+  de santé).
+
+Écrire un sujet : ses exemples dans `tests/ai/faq-corpus*.js`, puis le motif, puis le texte. Règles, contrôlées par `tests/ai/faq.test.js` :
+tutoiement, aucun genre supposé, aucun chiffre de calories en dehors de la cible affichée, aucun avis médical, jamais « c'est normal » pour une
+peur du corps, jamais une invitation à se peser pour une personne à ménager (`CAREFUL`), un bouton seulement vers un écran qui existe.

@@ -219,7 +219,8 @@ export function sheetFor(f, c) {
 /**
  * Les écrans où mène le bouton d'une réponse toute prête (`go`). `path` : sous l'espace de l'élève ; `tel` : un numéro à appeler ;
  * `label` : reçoit le prénom du coach ("" en solo) ; `coached`, `solo` : seulement pour cet espace.
- * @type {Record<string, { path?: string, tel?: string, icon: string, label: string | ((coach: string) => string), coached?: true, solo?: true }>}
+ * `kind` : un appel urgent, en rouge.
+ * @type {Record<string, { path?: string, tel?: string, icon: string, label: string | ((coach: string) => string), kind?: "danger", coached?: true, solo?: true }>}
  */
 export const PLACES = {
   aujourdhui: { path: "", icon: "house", label: "Ouvrir Aujourd'hui" },
@@ -246,15 +247,16 @@ export const PLACES = {
   profil: { path: "/moi?voir=profil", icon: "user", label: "Ouvrir mon profil", solo: true },
   programme: { path: "/moi?voir=programme", icon: "clipboard-list", label: "Choisir un programme", solo: true },
   alcool: { tel: "0980980930", icon: "phone", label: "Appeler le 0\u00a0980\u00a0980\u00a0930" },
+  police: { tel: "17", icon: "phone", label: "Appeler le 17", kind: "danger" },
 };
 /**
  * Le bouton d'une réponse, pour cette personne, ou null. @param {unknown} id @param {string} coach prénom, "" en solo
- * @returns {{ path?: string, tel?: string, icon: string, label: string }|null}
+ * @returns {{ path?: string, tel?: string, icon: string, label: string, kind?: "danger" }|null}
  */
 export function placeOf(id, coach) {
   const p = typeof id === "string" && Object.prototype.hasOwnProperty.call(PLACES, id) ? PLACES[id] : null;
   if (!p || (p.coached && !coach) || (p.solo && coach)) return null;
-  return { ...(p.tel ? { tel: p.tel } : { path: p.path || "" }), icon: p.icon, label: typeof p.label === "function" ? p.label(coach) : p.label };
+  return { ...(p.tel ? { tel: p.tel } : { path: p.path || "" }), icon: p.icon, label: typeof p.label === "function" ? p.label(coach) : p.label, ...(p.kind ? { kind: p.kind } : {}) };
 }
 
 /** Question sans rapport : ce que la réponse automatique dit quand elle ne sait pas. */
@@ -283,7 +285,7 @@ export function answersLocally(answer, q, ctx) {
  * @param {any} r réponse de `localAnswer` @returns {{ pain?: { zone: string|null }, alert?: string, other?: string, health?: true, how?: string, go?: string }}
  */
 export function answerExtras(r) {
-  /** @type {{ pain?: { zone: string|null }, alert?: string, other?: string, health?: true, how?: string, go?: string }} */
+  /** @type {{ pain?: { zone: string|null }, alert?: string, other?: string, health?: true, how?: string, go?: string, next?: string[] }} */
   const out = {};
   if (!r || typeof r !== "object" || r.danger) return out;
   if (r.pain && typeof r.pain === "object") {
@@ -295,6 +297,7 @@ export function answerExtras(r) {
   if (r.health === true) out.health = true;
   if (getExercise(r.how)) out.how = r.how;
   if (typeof r.go === "string" && Object.prototype.hasOwnProperty.call(PLACES, r.go)) out.go = r.go;
+  if (Array.isArray(r.next)) { const next = r.next.filter((/** @type {unknown} */ q) => typeof q === "string" && q.length > 2 && q.length <= 60).slice(0, 5); if (next.length) out.next = next; }
   return out;
 }
 

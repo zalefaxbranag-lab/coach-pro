@@ -53,33 +53,8 @@ export const rpeWord = n => effortWord(n);
 /** Essentiel : les cinq mots de l'échelle, enregistrés 2, 4, 6, 8 ou 10. */
 export const RPE_SIMPLE = EFFORT_WORDS.map(e => ({ value: e.value, label: e.word }));
 
-/**
- * « Les mots du sport » (ED-09, EQ-04) : le petit lexique ouvert depuis la séance (« ? »), pour qui débute.
- * @type {ReadonlyArray<{ word: string, text: string }>}
- */
-export const SPORT_WORDS = Object.freeze([
-  { word: "Répétition", text: "Un mouvement fait une fois. Descendre puis remonter, c'est une répétition." },
-  { word: "Série", text: "Plusieurs répétitions à la suite, sans pause. Après une série, tu te reposes." },
-  { word: "3 séries de 10 répétitions", text: "Tu fais le mouvement 10 fois, tu te reposes un peu, et tu recommences : 3 fois en tout." },
-  { word: "Repos", text: "La pause entre deux séries, pour reprendre ton souffle." },
-  { word: "Poids", text: "Ce que tu tiens en main : un haltère, une bouteille d'eau… Il se compte en kilos (kg)." },
-  { word: "Haltère", text: "Un petit poids qui se tient d'une main. Une bouteille d'eau pleine peut le remplacer." },
-  { word: "Échauffement", text: "Quelques minutes de mouvements doux pour préparer ton corps." },
-  { word: "Mobilité", text: "Des mouvements lents pour assouplir tes articulations, sans forcer." },
-  { word: "Gainage", text: "Tenir une position sans bouger, le ventre serré, pour renforcer le milieu du corps." },
-  { word: "Charge", text: "Le poids que tu soulèves : un haltère, une barre, une bouteille d'eau…" },
-  { word: "Fourchette", text: "« 10 à 12 répétitions » : tu en fais au moins 10, et jusqu'à 12 si ça va bien." },
-  { word: "En réserve", text: "Les répétitions que tu pourrais encore faire à la fin d'une série. « 2 en réserve » : tu t'arrêtes quand tu pourrais en faire encore 2." },
-  { word: "Barre", text: "Une longue barre en métal, tenue à deux mains. On peut y ajouter des disques." },
-  { word: "Disque", text: "Un poids rond qu'on glisse au bout d'une barre pour l'alourdir." },
-  { word: "Banc", text: "Un banc de salle de sport, plat et solide, pour t'allonger ou t'appuyer." },
-  { word: "Machine", text: "Un appareil de salle de sport qui guide le mouvement : tu t'assois, tu règles le siège à ta taille, et tu choisis le poids avec une broche glissée dans une pile de plaques." },
-  { word: "Poulie", text: "Une machine avec un câble et une poignée, reliés à une pile de poids : tu choisis le poids avec la broche, puis tu tires la poignée." },
-  { word: "Full body", text: "En français, « corps entier » : une séance qui fait travailler les jambes, le dos, la poitrine et les bras." },
-  { word: "Circuit", text: "Plusieurs exercices faits l'un après l'autre, presque sans pause. Un tour, c'est tous les exercices une fois." },
-  { word: "Séance de reprise", text: "Une séance un peu plus légère après deux semaines ou plus sans séance : moins de poids, une série de moins. Ça remonte ensuite, de séance en séance." },
-  { word: "Séance prudente", text: "Une séance plus douce quand quelque chose fait mal : pas de poids en plus, et les exercices qui sollicitent la zone sont remplacés. Il y a souvent une série de moins par exercice." },
-]);
+/** « Les mots du sport » (ED-09, EQ-04) : le petit lexique ouvert depuis la séance (« ? »), pour qui débute. */
+export { SPORT_WORDS } from "../../domain/sport-words.js";
 
 /**
  * Premiers poids proposés au niveau Essentiel quand rien n'est prévu (EQ-05, ED-11) : « Sans poids » puis de petits

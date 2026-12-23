@@ -89,6 +89,12 @@ const REWRITES = [
   [/\b(?:rameur (?:(?:sur|avec) )?(?:(?:le|un|la) )?)?concept ?2\b(?! ?(?:x|series?|fois)\b)/g, () => "rameur"],
   [/\b(?:etirements? (?:en |de la )?)?figure (?:4|quatre)\b/g, () => "etirement des fessiers"],
   [/\bt2b\b/g, () => "toes to bar"],
+  // « La femme de ménage est venue 2 h » : pas son ménage à elle.
+  [/\b(?:femmes?|hommes?|aides?|agents?|produits?|scene) de menage\b/g, () => "menagere"],
+  // « J'ai promené le chien une heure », « je me suis promenée 2 h » : une marche. « Pas promené le chien » ne dit rien d'autre.
+  [/(?<!\b(?:pas|jamais|plus|rien|peu|pas pu|pas eu le temps de) )\b(?:(?:re)?promenee?s?|baladee?s?|sortie?s?|sorti) (?:avec )?(?:le|la|les|mon|ma|mes|nos|notre) (?:(?:petite?s?|gros|grosse|vieux|vieille) )?(?:chiens?|chiennes?|toutous?|chiots?)\b/g, () => "marche"],
+  [/(?<!\b(?:pas|jamais|plus|rien|peu|pas pu|pas eu le temps de) )\b(?:promenee?s?|baladee?s?) (?:avec )?(?:le |la |les |mon |ma |mes |nos |notre )(?:petite?s? )?(?:bebe|fils|fille|enfants?|petite?s?|gamin\w*|poussette|loulou\w*)\b(?: (?:en|avec (?:la|sa|une)|dans (?:la|sa)) poussette)?(?= [^|.!?]{0,20}\b(?:\d+|une?|deux|trois|vingt|trente|quarante) ?(?:h|heures?|min|minutes?|mn|km|kilometres?)\b)/g, () => "marche"],
+  [/\bje me suis (?:bien |un peu )?(?:promenee?|baladee?)\b(?= [^|.!?]{0,30}\b(?:\d+|une?|deux|trois|vingt|trente|quarante) ?(?:h|heures?|min|minutes?|mn|km|kilometres?)\b)/g, () => "marche"],
   [/(?<![\d/.,-] ?)\b(?:(\d{1,2}) ?(?:x|fois|series? de|tours? de|blocs? de) ?(?:de |du |en )?)?(15 ?[/-] ?15|20 ?\/ ?(?:10|20|40)|30 ?[/-] ?30|30 30|30 ?\/ ?(?:15|60|90)|40 ?\/ ?20|45 ?\/ ?(?:15|30)|60 ?\/ ?(?:30|60))\b(?! ?(?:[/-] ?\d|min|mn|minutes?|h|heures?|km|kg|kilos?)\b)(?: ?(?:s|sec|secondes?)\b)?(?:,? ?(?:x ?|pendant )?(\d{1,2}) ?(?:fois|series?|tours?|reps?|repetitions?|blocs?)\b)?/g, intervals],
   // « 1'30 », « 8' », « 45'' » : des minutes et des secondes, comme sur une fiche.
   [/(?<![\d.,'])(\d{1,2}) ?' ?([0-5]\d)(?: ?(?:''|"|s\b))?(?![\d'"])/g, m => `${m[1]} min ${m[2]}`],

@@ -4,20 +4,22 @@
    faire ? » (dessin et consignes), les mots du sport, corriger une série. */
 import { html, useEffect, useState } from "../../lib/html.js";
 import { cap } from "../../lib/format.js";
+import { useNav } from "../../lib/nav.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import * as E from "../../engine/index.js";
 import { getExercise, isPerHand, EQUIPMENT } from "../../domain/exercises.js";
 import { ZONES, zoneLabel } from "../../domain/zones.js";
 import { healthRead, noteRead, isAlarm, stopFor } from "../../ai/health-read.js";
-import { Button, Chip, LinkButton, Notice, TextArea } from "../../ui/components.js";
+import { Button, Chip, LinkButton, Notice, SearchInput, TextArea } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen, useConfirm } from "../../ui/screen.js";
 import { drawingOf } from "../../domain/beginner.js";
+import { SPORT_WORDS, findWords } from "../../domain/sport-words.js";
 import {
   stepState, stepTitle, planRowSub, painWord, setText, isRecord, planChanges, replaceChoices, noReplaceText, defaultReason, KNEE_PAD,
-  KIT_CHOICES, kitWords, SPORT_WORDS, oddValues, prudentWords, zoneWord,
+  KIT_CHOICES, kitWords, oddValues, prudentWords, zoneWord,
 } from "./session-plan.js";
 import { NumField, FeelPicker, PainScale } from "./session-ui.js";
 import { coachReceives, notReceivedLine, painReachText } from "./coach-reach.js";
@@ -290,13 +292,35 @@ export function LeaveSheet({ onClose, onKeep, onCancel }) {
 
 /* ================= Les mots du sport ================= */
 
-/** Petit lexique (ED-09, EQ-04), ouvert par le « ? » à côté de la cible et depuis l'aperçu de la séance. @param {{ onClose: () => void }} p */
-export function WordsSheet({ onClose }) {
-  return html`<${Sheet} open=${true} onClose=${onClose} title="Les mots du sport"
+/** Ce qu'on demande à l'assistant pour un mot absent du lexique ; une vraie question part telle quelle. @param {string} said */
+export function askAbout(said) {
+  const t = said.trim().replace(/\s+/g, " ").slice(0, 200);
+  return /\?|^(?:comment|pourquoi|combien|quand|quel|est-ce|c'est quoi|qu'est|o[uù] )/i.test(t) ? cap(t) : `C'est quoi « ${t} » ?`;
+}
+
+/**
+ * Petit lexique (ED-09, EQ-04), ouvert par le « ? » à côté de la cible, depuis l'aperçu de la séance et « Moi » : les mots de base,
+ * et une recherche sur tous. Un mot absent part d'un toucher à l'assistant ; questions coupées par le coach : c'est à lui de le dire.
+ * @param {{ onClose: () => void, w: World, base: string }} p
+ */
+export function WordsSheet({ onClose, w, base }) {
+  const nav = useNav();
+  const [said, setSaid] = useState("");
+  const coach = w.coach ? w.coach.firstName : "", off = !!coach && E.rulesOf(w).assistant === "saisies";
+  const found = said.trim() ? findWords(said) : SPORT_WORDS;
+  return html`<${Sheet} open=${true} onClose=${onClose} title="Les mots du sport" size="full"
     footer=${html`<${Button} icon="check" onClick=${onClose}>J'ai compris<//>`}>
-    <dl class="sa-words">
-      ${SPORT_WORDS.map(x => html`<div key=${x.word} class="sa-words-row"><dt class="strong">${x.word}</dt><dd class="small sub">${x.text}</dd></div>`)}
-    </dl>
+    <div class="stack" style="--gap:16px">
+      <${SearchInput} value=${said} onInput=${setSaid} placeholder="Superset, poulie, ischios…" label="Chercher un mot du sport" />
+      ${!said.trim() && html`<p class="small muted">Les mots de base. Tape le tien pour les autres : muscles, matériel, repas.</p>`}
+      ${!found.length && html`<div class="stack" style="--gap:12px">
+        <p class="small sub" role="status">Ce mot n'est pas dans la liste.${off ? ` Demande à ${coach} ce qu'il veut dire.` : ""}</p>
+        ${!off && html`<${Button} kind="soft" block icon="sparkles" onClick=${() => { onClose(); nav.go(`${base}/assistant?q=${encodeURIComponent(askAbout(said))}`); }}>Demander à l'assistant<//>`}
+      </div>`}
+      ${found.length > 0 && html`<dl class="sa-words">
+        ${found.map(x => html`<div key=${x.word} class="sa-words-row"><dt class="strong">${x.word}</dt><dd class="small sub">${x.text}</dd></div>`)}
+      </dl>`}
+    </div>
   <//>`;
 }
 

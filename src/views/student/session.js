@@ -299,7 +299,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
       </div>
     </div>
     ${sheet?.kind === "howto" && html`<${HowToSheet} onClose=${() => setSheet(null)} item=${sheet.item} video=${video(sheet.item)} coach=${coach && mode === "demo" ? coach.firstName : null} />`}
-    ${sheet?.kind === "words" && html`<${WordsSheet} onClose=${() => setSheet(null)} />`}
+    ${sheet?.kind === "words" && html`<${WordsSheet} onClose=${() => setSheet(null)} w=${w} base=${base} />`}
     ${sheet?.kind === "kit" && html`<${KitSheet} onClose=${() => setSheet(null)} me=${me} />`}
     ${sheet?.kind === "ask" && asking && html`<${Sheet} open=${true} onClose=${() => setSheet(null)} title="Avant de commencer"
         footer=${html`<${Button} kind="secondary" block icon="play" class="sa-wrapbtn" onClick=${() => { setSheet(null); start(true); }}>${plan.clearance || plan.talk ? "Commencer en douceur" : spared ? `Commencer en ménageant ${spared}` : plan.mode === "normale" ? "Commencer la séance" : "Commencer en douceur"}<//>`}>

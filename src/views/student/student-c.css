@@ -410,7 +410,7 @@
 /* Taille du texte sur un écran étroit (EN-18) : l'écran entier ne grandit pas sous 320 px utiles, mais les textes à lire
    (consignes, « Comment faire ? », fiches, cartes) grandissent quand même, de ce qui manque (--read-zoom, theme.js). Ils
    passent à la ligne : rien ne déborde. Le plus extérieur seulement (jamais un zoom dans un zoom), hors pieds collants. */
-.screen.text-scale :is(p, li, .sc-first-s, .sa-hero-meta, .sa-hero-focus, .sa-next-line, .subline, .sa-mob-cue, .sa-cue-line, .notice .grow > div):not(:is(p, li, .sc-first-s, .sa-hero-meta, .sa-hero-focus, .sa-next-line, .subline, .sa-mob-cue, .sa-cue-line, .notice .grow > div) *):not(:is(.sc-flow-foot, .sheet-foot, .tabbar) *) { zoom: var(--read-zoom, 1); }
+.screen.text-scale :is(p, li, .sa-words dd, .sc-first-s, .sa-hero-meta, .sa-hero-focus, .sa-next-line, .subline, .sa-mob-cue, .sa-cue-line, .notice .grow > div):not(:is(p, li, .sa-words dd, .sc-first-s, .sa-hero-meta, .sa-hero-focus, .sa-next-line, .subline, .sa-mob-cue, .sa-cue-line, .notice .grow > div) *):not(:is(.sc-flow-foot, .sheet-foot, .tabbar) *) { zoom: var(--read-zoom, 1); }
 
 /* « Mon profil » en solo : tous les objectifs visibles, sans défilement caché */
 .sp-goals .chips { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; }

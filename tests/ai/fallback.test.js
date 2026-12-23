@@ -622,13 +622,13 @@ test("débutante sans IA : manger très peu ou perdre vite → pas sans danger, 
 });
 
 test("débutante sans IA : lexique (série, « 3 × 10–12 », échauffement, effort ressenti…), seulement quand c'est demandé", () => {
-  assert.match(localAnswer("C'est quoi une série ?", QCTX).reply, /^Une répétition, c'est un mouvement complet/);
+  assert.match(localAnswer("C'est quoi une série ?", QCTX).reply, /^Plusieurs répétitions à la suite, sans pause\. [\s\S]*Une répétition, c'est un mouvement fait une fois/);
   assert.match(localAnswer("c'est quoi 3 × 10–12", QCTX).reply, /^« 3 × 10–12 », c'est 3 séries de 10 à 12 répétitions/);
   assert.match(localAnswer("3x10-12 ?", QCTX).reply, /^« 3 × 10–12 »/);
   assert.match(localAnswer("c'est quoi 3 x 10 à 12", QCTX).reply, /^« 3 × 10–12 », c'est 3 séries de 10 à 12 répétitions/);
   assert.match(localAnswer("ça veut dire quoi 4x8 à 60 kg", QCTX).reply, /^« 4 × 8 à 60 kg », c'est 4 séries de 8 répétitions à 60 kg/);
   assert.match(localAnswer("Je dois m'échauffer combien de temps ?", QCTX).reply, /^L'échauffement, ce sont 5 à 10 minutes/);
-  assert.match(localAnswer("c'est quoi un AMRAP", QCTX).reply, /^AMRAP/);
+  assert.match(localAnswer("c'est quoi un AMRAP", QCTX).reply, /le plus de (?:tours|répétitions)/i);
   assert.match(localAnswer("je comprends pas l'effort ressenti", QCTX).reply, /de 1 à 10/);
   assert.match(localAnswer("Combien de repos entre les séries ?", QCTX).reply, /Ça dépend de l'exercice/, "le repos garde sa réponse");
   for (const q of ["j'ai fait 3x10 au squat", "j'ai fini ma série"]) assert.equal(localAnswer(q, QCTX).generic, true, q);
@@ -670,4 +670,13 @@ test("EQ-25 : « j'ai marché 20 minutes » est une marche, pas une marche rapid
   assert.equal(walk && walk.sec, 1200);
   assert.equal(acts("balade de 45 min").find(a => a.type === "serie")?.exerciseId, "marche");
   assert.equal(acts("marche rapide 30 min").find(a => a.type === "serie")?.exerciseId, "marche-rapide");
+});
+
+test("dictée : promener le chien, la poussette, se promener : une marche ; pas quand c'est nié, ni « la femme de ménage »", () => {
+  for (const [t, sec] of /** @type {const} */ ([["promené le chien 1h", 3600], ["j'ai sorti les chiens une heure", 3600], ["je me suis promenée 2h", 7200], ["j'ai promené ma fille en poussette 40 min", 2400]])) {
+    const w = acts(t).find(a => a.type === "serie");
+    assert.deepEqual([w && w.exerciseId, w && w.sec], ["marche", sec], t);
+  }
+  for (const t of ["j'ai pas promené le chien", "sorti la poubelle", "la femme de ménage est venue 2h"]) assert.deepEqual(acts(t).filter(a => a.type === "serie"), [], t);
+  assert.equal(acts("ménage 1h").find(a => a.type === "serie")?.exercise, "Ménage");
 });

@@ -142,6 +142,8 @@ const NO_HURT = String.raw`(?![ ,](?:(?:qui|me|m|se|s|c est|est|etait|a|avait|su
 
 /** Tournures qui parlent de cœur, de poitrine, de souffle ou de malaise sans parler de santé : effacées avant de lire. */
 export const IDIOMS: ReadonlyArray<string> = Object.freeze([
+  // « Le mot max me donne des sueurs froides » : une peur qu'on raconte, pas un signe. « La séance m'a donné des sueurs froides » reste un signe.
+  String.raw`(?:mot|nom|idee|penser|pense|imaginer|chiffres?|appels?|examens?|reunions?|factures?|prix|balance|demain)(?: \w+){0,5} (?<! (?:a|ont|avait|avaient) )(?:donne|donnent|file|filent|colle|collent) (?:deja |vraiment |toujours |encore )?(?:des|les) sueurs? froides?`,
   // Le cœur, au figuré
   String.raw`par coeur|a coeur joie|a contre ?coeur|(?:de|d un) (?:bon|tout|plein|grand|si bon) coeur|de tout (?:mon|son|notre|ton) coeur|(?:du|au) (?:fond|plus profond) (?:du|de mon) coeur|coups? de coeurs?|baume au coeur`,
   String.raw`(?:mis|mettre|mets|met|mettant|mettais) (?:tout )?(?:du|mon|le|tout son|tout mon) coeur(?! (?:a (?:\d|cent|mille|fond|l envers|rude)|dans tous|en (?:vrac|feu)|qui|au bord))|du coeur (?:a|au|aux) (?:l ouvrage|travail|la tache)`,

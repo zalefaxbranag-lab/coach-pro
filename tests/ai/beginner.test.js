@@ -123,7 +123,7 @@ test("le nom d'un exercice de l'app n'ouvre jamais un écran de santé (« Rowin
 test("« c'est quoi un hip thrust ? », « comment on fait des pompes ? » : la fiche de l'app, même sans IA", () => {
   const bad = [];
   // Un muscle seul, un mot du lexique (gainage, mobilité), un nom d'aliment : une autre réponse, voulue.
-  const OTHER = /^(?:abducteurs|adducteurs|mollets|trapezes|abdos|lombaires|banane|ytw allonge|hex bar|bonjour barre|du)$|gainage|mobilit/i;
+  const OTHER = /^(?:abducteurs|adducteurs|mollets|trapezes|abdos|lombaires|banane|ytw allonge|hex bar|bonjour barre|smith machine|du)$|gainage|mobilit/i;
   for (const e of EXERCISES) for (const a of [e.name, ...e.aliases]) for (const t of [`${a}, ça sert à quoi ?`, `montre-moi comment faire ${a} stp`]) {
     const r = localAnswer(t, {}), want = exerciseByName(a);
     if (r.how ? r.how !== (want && want.id) : !OTHER.test(a)) bad.push(`« ${t} » → ${r.how || "rien"}`);

@@ -13,7 +13,7 @@ import { spoken, wordValue, numOf, NUM, KILO } from "./spoken.js";
 import { ladders } from "./ladder-read.js";
 import { cutClauses, cutMeals, cutMoves } from "./run-on.js";
 import { hintsIn, comingDay, crampsIn, reasonsIn, HINT_WHY, wantsMore, feltEffort, talkOf } from "./hints.js";
-import { sportOf, gymTime } from "./sports.js";
+import { CHORES, sportOf, gymTime } from "./sports.js";
 import { readNights, halfNight } from "./nights.js";
 import { readWeighIns, bareWeight } from "./weigh-read.js";
 import { readTape, TAPE_WORDS } from "./tape-read.js";
@@ -26,7 +26,9 @@ import { parseMeal } from "../domain/nutrition.js";
 import { sameMealAs } from "../domain/meal-same.js";
 import { ZONE_IDS } from "../domain/zones.js";
 import { asksPregnancy, pregnancyRead } from "./pregnancy-read.js";
-import { faqAnswer, EARLY, OVER_PAIN } from "./faq.js";
+import { faqAnswer, CAREFUL, EARLY, OVER_PAIN } from "./faq.js";
+import { MOVES } from "./faq-fears.js";
+import { sayWords, wordUsed, wordFor, wordsAsked } from "./define.js";
 import { isHello, redress, plainAsk } from "./faq-read.js";
 import { strangers } from "./faq-words.js";
 import { deNom, formWords } from "../engine/words.js";
@@ -838,7 +840,7 @@ export function localDictee(text, ctx = {}) {
       const core = ws.slice(a, b), at = { a: frag.start, b: frag.start + frag.text.length };
       // « Cours de yoga », « j'ai joué au tennis » : le sport, dit seul.
       const sport = core.length ? sportOf(core.map(w => w.t).join(" ").replace(/ avec .*$/, "")) : null;
-      if (sport) return { name: sport, exId: undefined, itemId: undefined, sure: true, ...at };
+      if (sport) return CHORES.has(sport) ? null : { name: sport, exId: undefined, itemId: undefined, sure: true, ...at };
       if (!core.length || core.length > 8 || !core.every(w => isName(w) || STOP.has(w.t)) || core.some(w => NOT_EXERCISE.has(w.t))) return null;
       const words = core.map(w => w.t).join(" ");
       const ex = exerciseOf(words);
@@ -1619,14 +1621,14 @@ export function sampleImport(now = Date.now()) {
  * `quick` : question courante et courte, le téléphone y répond aussi bien que l'IA : tout de suite, sans l'appeler ;
  * `unsure` : un mot du message n'est expliqué ni par la langue de tous les jours ni par ce qui a été lu : la réponse est peut-être à côté.
  * @typedef {{ reply:string, toCoach:boolean, label:'réponse automatique', known?:true, generic?:true, care?:true, other?:DangerKind,
- *   pain?:{ zone:string|null }, alert?:'malaise', health?:true, danger?:true, kind?:DangerKind, how?:string, go?:string, quick?:true, unsure?:true }} LocalAnswer
+ *   pain?:{ zone:string|null }, alert?:'malaise', health?:true, danger?:true, kind?:DangerKind, how?:string, go?:string, next?:string[], quick?:true, unsure?:true }} LocalAnswer
  */
 
 /**
  * Une réponse toute prête. `health` : proposer d'ouvrir Moi › Santé (grossesse, accouchement récent) ; `by` : les motifs et les mots qui
  * l'ont fait choisir (`strangers`, faq-words.js) ; sans `by`, une lecture à part (douleur, grossesse, privation) : jamais « pas sûr » ;
  * `heard` : la phrase lue, si ce n'est pas tout le message (« je bosse de nuit au tri. Je mange quoi avant ? » : la seconde).
- * @typedef {{ reply:string, toCoach:boolean, pain?:{ zone:string|null }, care?:boolean, health?:boolean, how?:string, go?:string, quick?:boolean, by?:(RegExp|string)[], heard?:string }} Topic
+ * @typedef {{ reply:string, toCoach:boolean, pain?:{ zone:string|null }, care?:boolean, health?:boolean, how?:string, go?:string, next?:string[], quick?:boolean, by?:(RegExp|string)[], heard?:string }} Topic
  */
 
 /** La lecture santé (`healthRead`) et ses textes fixes vivent dans src/ai/health-read.js, partagés avec les écrans et le moteur. */
@@ -1653,7 +1655,7 @@ const Q_REPLACE = /\b(?:rempla\w*|substitu\w*|altern\w*|equivalent\w*|au lieu|a 
 /* Débutants, sans IA (EQ-05, ED-11, EQ-12, EQ-33, ED-28) : réponses fixes, jamais de chiffre de calories ni de charge cible. */
 /** « Peur de me faire mal / de me blesser » : une crainte, pas une douleur (retirée avant de chercher une gêne). */
 /** « Ça remplace un peu ta séance ? », « parler d'autre chose », « il faut autre chose pour la salle ? » : aucun exercice à changer. */
-const Q_NOT_SWAP = /\b(?:ca|elle|il|cela) (?:ne |n')?(?:me |te |la )?(?:remplace|remplacera\w*)\b(?! (?:le|la|les|un|une|l') ?(?:squat|exercice|mouvement|fente|pompe|rowing|tirage|developpe|souleve|presse|curl|gainage|planche))|\brempla\w* (?:pas )?(?:un peu |vraiment )?(?:(?:la|ma|ta|une|les|mes) )?(?:seances?|muscu|sport|repas|viande|coach|dejeuner|diner)\b|\bparler d'autre chose\b|\bautre chose (?:pour|que|de|a (?:manger|apporter|prendre|acheter))\b/;
+const Q_NOT_SWAP = /\b(?:ca|elle|il|cela) (?:ne |n')?(?:me |te |la )?(?:remplace|remplacera\w*)\b(?! (?:le|la|les|un|une|l') ?(?:squat|exercice|mouvement|fente|pompe|rowing|tirage|developpe|souleve|presse|curl|gainage|planche))|\brempla\w* (?:pas )?(?:un peu |vraiment )?(?:(?:la|ma|ta|une|les|mes) )?(?:seances?|muscu|sport|repas|viande|coach|dejeuner|diner)\b|\bau lieu (?:de |des |d')(?:les |mes )?\d|\bparler d'autre chose\b|\bautre chose (?:pour|que|de|a (?:manger|apporter|prendre|acheter))\b/;
 const Q_FEAR_HURT = /\bpeur (?:de |d')?(?:me |te |se )?(?:faire (?:du )?mal|blesser|bless\w*)\b/;
 
 const Q_LOAD = /\b(?:quel|quelle|quels|quelles|avec quel|avec quelle) (?:poids|charges?|kilos?|kg|halteres?)\b|\bcombien de (?:kilos?|kg)\b|\b(?:poids|charge) (?:de depart|de debut|pour (?:commencer|debuter)|a (?:prendre|mettre))\b|\bje (?:commence|prends|mets|demarre) (?:a|avec) combien\b|\bje (?:mets|prends|charge) combien(?: de (?:kg|kilos|poids))?\b(?! d[e'])|\bpremier poids\b|\bc'?est (?:trop )?(?:lourd|leger)\b|\b(?:la charge|le poids|l'haltere) est trop (?:lourd|lourde|leger|legere)\b/;
@@ -1662,7 +1664,7 @@ const Q_BODYWEIGHT = /\b(?:ideal|atteindre|perdre|perdu|maigrir|peser|pese|balan
 const Q_PACE = /\bcombien (?:de )?(?:kilos?|kg)\b.*\b(?:perdre|maigrir|perd)\b|\b(?:perdre|maigrir) combien\b|\brythme (?:de perte|pour (?:perdre|maigrir))\b/;
 const Q_DEFINE = /\b(?:c'?est quoi|c est quoi|qu'?est[- ]ce qu|que veut dire|ca veut dire|veut dire quoi|ca signifie|signifie|definition|(?:je )?(?:ne )?comprends? pas|pas compris|explique)\b/;
 const Q_FOOD = /\b(?:pizzas?|burgers?|mcdo|macdo|kebabs?|tacos|frites|fast ?food|gateaux?|chocolats?|bonbons?|sucreries|biscuits?|glaces?|desserts?|apero|alcool|bieres?|vin|sodas?|coca|chips|resto|restaurant|repas|mange\w*|manger|diner|dejeuner|regime|calories?|kcal|bouffe)\b/;
-const Q_GUILT = /\b(?:gache\w*|foutu|fichu|ruine\w*|craque\w*|craquage|abuse|ecarts?|culpabilis\w*|honte|trop mange|n'importe quoi|pas raisonnable|tout perdu|tout casse)\b/;
+const Q_GUILT = /\b(?:comme si de rien|gache\w*|foutu|fichu|ruine\w*|craque\w*|craquage|abuse|ecarts?|culpabilis\w*|honte|trop mange|n'importe quoi|pas raisonnable|tout perdu|tout casse)\b/;
 const Q_TREAT = /\b(?:pizzas?|burgers?|mcdo|macdo|kebabs?|tacos|frites|fast ?food|gateaux?|chocolats?|bonbons?|sucreries|biscuits?|glaces?|desserts?|apero|alcool|bieres?|vin|sodas?|coca|chips|resto|restaurant)\b/;
 const Q_SELF = new RegExp([
   String.raw`\bje (?:suis|me sens|me trouve) (?:vraiment |tellement |si |super |completement |grave )?(?:nul|nulle|nuls|nulles|naze|incapable|une? (?:merde|catastrophe|cas desespere)|ridicule|bon a rien|bonne a rien|trop (?:gros|grosse|lent|lente|faible|vieux|vieille|nul|nulle))\b`,
@@ -1698,9 +1700,11 @@ const LEXICON = /** @type {[RegExp, string, boolean][]} */ ([
   [/\b(?:superset|super set|bi-?set|a1)\b/, "Un superset, c'est enchaîner deux exercices sans repos entre eux (par exemple A1 puis A2), puis te reposer avant de recommencer.", false],
   [/\bamrap\b/, "AMRAP : le plus de répétitions (ou de tours) possible dans le temps donné, en gardant un mouvement propre.", true],
   [/\bemom\b/, "EMOM : au début de chaque minute, tu fais les répétitions prévues ; le reste de la minute, tu récupères.", true],
-  [/\btempo\b/, "Le tempo, c'est la vitesse du mouvement en secondes : « 3-1-1 », par exemple, c'est 3 s pour descendre, 1 s de pause en bas, 1 s pour remonter.", false],
+  [/\b(?:\d|deux|trois|quatre|cinq) ?(?:s|sec|secondes?)\b.*\b(?:descente|descendre|descend\w*)\b|\b(?:descente|descendre|descend\w*)\b.*\b(?:lente?s?|lentement|(?:en|sur) (?:\d|deux|trois|quatre|cinq) ?(?:s|sec|secondes?))\b/, "Descends lentement : compte « un, deux, trois » dans ta tête pendant la descente, sans te laisser tomber, puis remonte à ta vitesse. Plus c'est lent, plus c'est dur : prends un poids un peu plus léger au début.", true],
+  [/\btempo\b|\b\d ?(?:s|sec|secondes?)\b.*\b(?:montee|remontee|en bas)\b/, "Le tempo, c'est la vitesse du mouvement en secondes : « 3-1-1 », par exemple, c'est 3 s pour descendre, 1 s de pause en bas, 1 s pour remonter.", false],
   [/\b(?:decharge|deload|semaine (?:plus )?(?:allegee?|legere))\b/, "Une semaine de décharge est volontairement plus légère (moins de séries ou de poids) pour récupérer. C'est prévu dans ton programme : ce n'est pas un recul.", true],
   [/\bdrop ?set\b/, "Un drop set : à la fin d'une série, tu baisses le poids et tu continues aussitôt, sans pause.", true],
+  [/\bh\.?i\.?i\.?t\b|\bfractionnes?\b|\btabata\b/, "Des efforts courts et intenses, coupés de repos : par exemple 30 secondes vite, 30 secondes tranquille, pendant dix minutes. C'est bon pour le souffle, mais très fatigant : garde-le pour quand tu auras quelques semaines de séances derrière toi, et deux fois par semaine au plus.", true],
   [/\bcircuit\b/, "Un circuit, c'est enchaîner plusieurs exercices à la suite avec peu ou pas de repos, puis recommencer le tour.", false],
   [/\brepos actif\b/, "Repos actif : un jour sans séance où tu bouges quand même un peu, tranquillement. Marche, vélo doux ou étirements, 20 à 30 minutes, en pouvant parler sans t'essouffler. C'est plus léger qu'une séance, et mieux que rien du tout.", true],
   [/\bgainage\b/, "Le gainage, c'est tenir une position (la planche, par exemple) en serrant le ventre et les fessiers, sans bouger, pendant le temps indiqué.", false],
@@ -1708,6 +1712,8 @@ const LEXICON = /** @type {[RegExp, string, boolean][]} */ ([
 ]);
 
 /** « 3 × 10–12 », « 4x8 à 60 » : la notation expliquée avec les chiffres de la question, ou null. */
+/** La question porte sur la notation : « c'est quoi 3x10 ? », « 4 x 8-12, ça veut dire quoi ? ». */
+const Q_NOTED = /\b(?:c'?est quoi|qu'?est[- ]ce que|(?:ca )?(?:veut|veu) dire(?: quoi)?|signifie(?: quoi)?|definition|explique\w*(?:[- ]moi)?)[ ,:«"]*(?:(?:de|du|les?|un|mon|le|que) )*\d{1,2} ?(?:x|×|\*) ?\d|\d ?(?:x|×|\*) ?\d[^?!]{0,24}?(?:c'?est quoi|(?:ca )?(?:veut|veu) dire quoi|signifie quoi|kesako)/;
 function notationAnswer(/** @type {string} */ n) {
   const m = n.match(/\b(\d{1,2}) ?x ?(\d{1,3})(?: ?(?:-|–|—) ?(\d{1,3}))?(?: (?:a|@) ?(\d{1,3}(?:[.,]\d+)?)( ?(?:kg|kilos?)\b)?)?/);
   if (!m) return null;
@@ -1812,7 +1818,7 @@ const MUSCLE_ONLY = /^(?:abdos?|abdominaux|mollets?|epaules?|biceps|triceps|pecs
 /**
  * L'exercice dont parle une question sur un geste, si elle ne parle que de lui : celui de son programme d'abord (« le squat » : son squat
  * goblet), sinon la bibliothèque. « Comment progresser au squat ? » n'en est pas une, « le squat et la fente ? » non plus.
- * Un débutant qui demande « c'est quoi un squat ? » sans en avoir dans son programme : le mouvement tout nu, pas la barre sur le dos.
+ * Un débutant qui demande « c'est quoi un squat ? » sans en avoir dans son programme : le mouvement tout nu, pas la barre sur le dos ; « une fente ? » : la plus stable, vers l'arrière.
  * @param {string} n texte normalisé @param {AnswerPlanItem[]} items @param {boolean} [novice] @returns {import("../domain/exercises.js").Exercise|null}
  */
 function askedExercise(n, items, novice = false) {
@@ -1823,7 +1829,7 @@ function askedExercise(n, items, novice = false) {
     const left = all.filter(w => !ASKING.has(w) && !(more && ASKING_TOO.has(w))), name = left.join(" ");
     if (!left.length || left.length > 7 || isFood(name) || (MUSCLE_ONLY.test(name) && !/\bcomm?ent\b/.test(n))) continue;
     const mine = items.find(it => { const names = qWords(normMap(String(it.name || "")).n).map(one); return left.every(w => names.includes(one(w))); });
-    const ex = (mine && (getExercise(mine.exerciseId) || exerciseByName(String(mine.name)))) || (novice && /^squats?$/.test(name) && getExercise("squat-pdc")) || exerciseByName(name);
+    const ex = (mine && (getExercise(mine.exerciseId) || exerciseByName(String(mine.name)))) || (novice && /^squats?$/.test(name) && getExercise("squat-pdc")) || (novice && /^fentes?$/.test(name) && getExercise("fentes-arriere")) || exerciseByName(name);
     if (ex) return ex;
   }
   return null;
@@ -1927,7 +1933,9 @@ export function localAnswer(text, ctx = {}) {
   if (read && care) {
     const tell = !coach ? "" : read.kind === "alerte" ? (care.tell && !read.past ? ` Quand ça va mieux, préviens ${coach}.` : ` Dis-le aussi à ${coach}.`)
       : read.kind === "si" ? ` Si ça t'inquiète, parles-en à ${coach}.` : read.kind === "larmes" ? ` Tu peux aussi le dire à ${coach}, si tu en as envie.` : "";
-    return { reply: `${care.text}${tell}`, toCoach: !!coach, label, known: true, care: true, ...(care.tell ? { alert: /** @type {const} */ ("malaise") } : {}),
+    // « Si je mange avant j'ai peur d'être malade, si je mange pas j'ai peur de tomber dans les pommes » : quoi faire, d'abord.
+    const eat = read.kind === "si" && !read.mother && /\bmang\w*\b/.test(n) && /\bavant\b/.test(n) ? `Pour éviter les deux${NB}: un repas une à trois heures avant, ou juste une banane ou un yaourt une heure avant, et de l'eau. ` : "";
+    return { reply: `${eat}${care.text}${tell}`, toCoach: !!coach, label, known: true, care: true, ...(care.tell ? { alert: /** @type {const} */ ("malaise") } : {}),
       ...(read.kind === "proche" ? { other: read.danger } : {}) };
   }
   try {
@@ -1937,7 +1945,7 @@ export function localAnswer(text, ctx = {}) {
       // Un mot étranger au sujet change peut-être la question : le téléphone ne passe plus devant l'IA et, sans elle, il le dit.
       const unsure = !!known.by && !known.pain && strangers(known.heard || plainAsk(n, coach ? normMap(coach).n : ""), ...known.by).length > 0;
       return { reply: known.reply, toCoach: known.toCoach, label, known: true, ...(known.pain ? { pain: known.pain } : {}), ...(known.care ? { care: true } : {}), ...(known.health ? { health: true } : {}), ...(known.how ? { how: known.how } : {}),
-        ...(known.go ? { go: known.go } : {}), ...(known.quick && !known.care && !unsure ? { quick: true } : {}), ...(unsure ? { unsure: true } : {}) };
+        ...(known.go ? { go: known.go } : {}), ...(known.next ? { next: known.next } : {}), ...(known.quick && !known.care && !unsure ? { quick: true } : {}), ...(unsure ? { unsure: true } : {}) };
     }
   } catch { /* réponse générale ci-dessous */ }
   if (!coach) return { reply: "Je n'ai pas de réponse toute prête à cette question sans l'IA. Réessaie un peu plus tard.", toCoach: false, label, generic: true };
@@ -1992,7 +2000,8 @@ function topicAnswer(n, c, coach) {
   // Une crainte (« peur de me faire mal ») n'est pas une douleur : la même lecture que le fil (`painIn`).
   const painSaid = painIn(n), ask = { coachPlain: coach ? normMap(coach).n : "", missed: missedText(c, coach) };
   // « La grippe et mal à la tête », « j'ai une hernie discale », « j'ai noté une douleur par erreur » : ce n'est pas d'abord une gêne à ménager.
-  const over = painSaid ? faqAnswer(n, c, coach, { ...ask, among: OVER_PAIN }) : null;
+  // Une peur dite à côté d'une vraie douleur : la douleur d'abord.
+  const beside = painSaid ? faqAnswer(n, c, coach, { ...ask, among: OVER_PAIN }) : null, over = beside && beside.topics.every(t => t === "peurblesse") ? null : beside;
   if (painSaid && over) {
     // « Ça craque dans mon genou mais j'ai pas mal » : rien à noter.
     const none = over.topics.includes("crac") && /\b(?:pas (?:du tout )?mal|sans douleur|aucune douleur|pas de douleur|pas douloureux|indolore)\b/.test(n);
@@ -2003,6 +2012,8 @@ function topicAnswer(n, c, coach) {
     const zone = painSaid.zone;
     const where = zone ? ZONE_TON[zone] || "la zone" : "la zone";
     const sore = /\bcourbatu/.test(n);
+    // « J'ai mal partout depuis hier » : des courbatures le plus souvent, mais ni « c'est normal », ni un endroit à noter.
+    if (!zone && /\bmal (?:un peu |vraiment |tellement )?(?:de )?partout\b|\bpartout mal\b|\b(?:tout le corps|corps entier)\b/.test(n)) return { reply: `Si tu as bougé plus que d'habitude il y a un jour ou deux, et que ça tire quand tu bouges, ce sont sans doute des courbatures : elles passent en trois à cinq jours. Marche un peu, bois, dors, et laisse ta séance ou allège-la. Avec de la fièvre, des urines très foncées ou un muscle dur et gonflé, appelle un médecin aujourd'hui. Un endroit précis fait plus mal que le reste ? Note-le dans ta forme du jour.${coach ? ` Et dis-le à ${coach}.` : ""}`, toCoach: !!coach, pain: { zone } };
     const parts = [
       sore ? "Les courbatures sont fréquentes après un effort inhabituel et passent en général en quelques jours. Si c'est plutôt une douleur précise, note-la"
         : "Je ne peux pas savoir d'où vient une gêne. Note-la",
@@ -2013,6 +2024,13 @@ function topicAnswer(n, c, coach) {
     parts.push("Pendant l'effort, arrête l'exercice si la douleur augmente. Si elle dure plus de quelques jours, parles-en à un professionnel de santé.");
     return { reply: parts.join(" "), toCoach: !!coach, pain: { zone } };
   }
+
+  // « C'est quoi un full body ? » : le mot, dans le dictionnaire de l'app. Une différence entre deux mots attend les sujets qui en disent plus.
+  const plainN = plainAsk(n, ask.coachPlain), words = wordsAsked(plainN, { careful: CAREFUL.includes(c.care) });
+  if (words && words.length === 1) return { ...sayWords(words), toCoach: false, quick: true };
+  // « Ça veut dire quoi 4 x 8-12 @ 40 kg ? » : la notation demandée elle-même.
+  const noted = Q_NOTED.test(n) ? notationAnswer(n) : null;
+  if (noted) return { reply: noted, toCoach: false, quick: true, by: [Q_DEFINE] };
 
   // Une question courante (l'app, le quotidien) que les réponses plus bas prendraient de travers : « j'ai oublié de noter ma séance »
   // n'est pas une séance ratée. Les autres sujets de faq.js passent en dernier.
@@ -2026,7 +2044,11 @@ function topicAnswer(n, c, coach) {
   const both = twoAsked(n, known, novice);
   if (both) return { reply: `${both.map(ex => `${ex.name} : ${low(plainOf(ex.id) || ex.cue)}`).join("\n")}\nPour voir le geste en dessin, demande-moi l'un des deux.`, toCoach: false, quick: true, by: [...both.map(ex => exOwn(ex)), ASKS_NAME] };
   const first = faqAnswer(n, c, coach, { ...ask, among: EARLY });
-  if (first) return first;
+  // « J'ai peur du soulevé de terre » : sa fiche dessinée, d'un toucher.
+  const feared = first && first.topics.includes("peurexo") ? new RegExp(`\\b${MOVES}\\b`).exec(n) : null;
+  const shy = feared ? askedExercise(`c'est quoi ${feared[0]}`, known, novice) : null;
+  if (first) return shy ? { ...first, how: shy.id } : first;
+  if (words) return { ...sayWords(words), toCoach: false, quick: true };
   /** Question courte : le téléphone y répond mieux que l'IA, qui ne connaît ni les repos du plan, ni les remplacements prévus. */
   const quick = n.split(" ").length <= 16;
 
@@ -2076,7 +2098,7 @@ function topicAnswer(n, c, coach) {
   // 3 bis) Lexique (ED-28, EQ-33) : notation « 3 × 10–12 », série, échauffement, effort ressenti…
   const defining = Q_DEFINE.test(n);
   const notation = notationAnswer(n);
-  if (notation && (defining || /^[\dx ]+(?:a [\d ]+(?:kg)?)?$/.test(n.replace(/[^a-z0-9]+/g, " ").trim()))) return { reply: notation, toCoach: false, quick, by: [Q_DEFINE] };
+  if (notation && (defining || /^[\dx ]+(?:(?:a )?[\d ]+(?:kg|kilos?)?)?$/.test(n.replace(/[^a-z0-9]+/g, " ").trim()))) return { reply: notation, toCoach: false, quick, by: [Q_DEFINE] };
   const terms = LEXICON.filter(([re, , always]) => re.test(n) && (always || defining));
   if (terms.length) return { reply: terms.slice(0, 2).map(([, d]) => d).join(" "), toCoach: false, quick, by: [Q_DEFINE, ...terms.slice(0, 2).map(([re]) => re)] };
 
@@ -2101,7 +2123,11 @@ function topicAnswer(n, c, coach) {
   // 4) Remplacer un exercice : alternatives du coach, sinon exercices proches (faisables avec le matériel d'abord).
   const skipWord = /\b(?:saute\w*|zappe\w*|retire\w*|enleve\w*|supprime\w*|pas faire(?! (?:les deux|tout|ca|autrement|mieux|plus|pareil|comme|expres|semblant)\b))\b/.test(n) && !Q_SESSION.test(n);
   const changeWord = /\bchang\w*/.test(n);
-  if (!replaceWords && !skipWord && !changeWord) return faqAnswer(n, c, coach, ask);
+  if (!replaceWords && !skipWord && !changeWord) {
+    // « Kettlebell ? », un mot seul : ce que c'est.
+    const careful = CAREFUL.includes(c.care), alone = wordFor(plainN) || wordUsed(plainN);
+    return faqAnswer(n, c, coach, ask) || (alone && !(alone.lean && careful) ? { ...sayWords([alone]), toCoach: false, quick: true } : null);
+  }
   const { target, instead } = exercisesIn(n, Array.isArray(c.program) ? [...items, ...c.program.filter(isObj).slice(0, 120)] : items);
   const skip = skipWord && !!target, by = [Q_REPLACE, SWAP_WORDS, exOwn(target), exOwn(instead)];
   if (replaceWords || skip || (changeWord && target)) {
