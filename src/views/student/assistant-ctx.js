@@ -292,7 +292,7 @@ export function answersLocally(answer, q, ctx) {
 
 /**
  * Ce que la réponse automatique propose en plus de son texte, rangé avec l'échange : noter une gêne (`pain`, avec la
- * zone si elle est dite : bouton « Noter une douleur ») ; prévenir le coach d'un malaise (`alert`, contrat K1 :
+ * zone si elle est dite : bouton « Noter une douleur ») ; prévenir le coach d'un malaise ou d'un accident (`alert`, contrat K1 :
  * bouton « Prévenir … ») ; demander de qui il s'agit (`other` : « ma mère a fait un malaise ») ; la fiche d'un exercice (`how` :
  * bouton « Comment faire ? ») ; le bon écran de l'app (`go`, `PLACES`) ; quelqu'un lui fait du mal (`harm`) : les numéros à appeler. Rien pour un message de sécurité (écran d'arrêt).
  * @param {any} r réponse de `localAnswer` @returns {{ pain?: { zone: string|null }, alert?: string, other?: string, health?: true, how?: string, go?: string, harm?: string[] }}

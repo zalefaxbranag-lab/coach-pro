@@ -170,7 +170,7 @@ export function AssistantView({ base, mode = "demo" }) {
     const ctx = questionCtx(store.get(), me.id, t0);
     const lctx = localCtx(store.get(), me.id, t0);
     const f = /** @type {any} */ (localAnswer(q, /** @type {any} */ ({ ...lctx, installed })));
-    // Gêne à noter, malaise à signaler : proposés quelle que soit la réponse (IA ou automatique).
+    // Gêne à noter, malaise ou accident à signaler : proposés quelle que soit la réponse (IA ou automatique).
     const extras = answerExtras(f);
     /** @param {Partial<AssistantTurn>} patch @param {string} label */
     const answer = (patch, label) => {
@@ -235,12 +235,12 @@ export function AssistantView({ base, mode = "demo" }) {
   };
 
   /**
-   * Prévenir le coach d'un malaise (K1) : alerte rangée, séance en cours arrêtée, événement dans le fil. Annulable.
+   * Prévenir le coach d'un malaise ou d'un accident (K1) : alerte rangée, séance en cours arrêtée, événement dans le fil. Annulable.
    * @param {AssistantTurn} turn
    */
   const alertCoach = turn => {
     const t = Date.now();
-    const token = store.update(coach ? `Alerte pour ${coachName}` : "Malaise noté", x => alertWorld(x, me.id, turn, t));
+    const token = store.update(coach ? `Alerte pour ${coachName}` : turn.alert === "autre" ? "Accident noté" : "Malaise noté", x => alertWorld(x, me.id, turn, t));
     if (!token) { toast(coach ? `Impossible de prévenir ${coachName} d'ici. Écris-lui directement.` : "Impossible à noter pour l'instant. Réessaie.", { tone: "danger" }); return; }
     haptic("success");
     if (!coach) { toast(SOLO_ALERT, { tone: "ok", icon: "shield-alert", undo: () => store.revert(token) }); return; }
@@ -416,7 +416,7 @@ function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, on
             </div>`}
             ${(canAlert || canPain || canHealth || canHow || place || call) && html`<div class="sb-answer-acts mt12">
               ${call && html`<${LinkButton} kind="secondary" href=${call.href} icon="phone">${call.label}<//>`}
-              ${canAlert && html`<${Button} kind="danger-soft" icon="shield-alert" onClick=${() => onAlert && onAlert(t)}>${coachName ? `Prévenir ${coachName}` : "Noter ce malaise"}<//>`}
+              ${canAlert && html`<${Button} kind="danger-soft" icon="shield-alert" onClick=${() => onAlert && onAlert(t)}>${coachName ? `Prévenir ${coachName}` : x.alert === "autre" ? "Noter cet accident" : "Noter ce malaise"}<//>`}
               ${canPain && html`<${Button} kind="secondary" icon="hand" onClick=${() => onPain(t)}>Noter une douleur<//>`}
               ${canHealth && html`<${Button} kind="secondary" icon="heart" onClick=${onHealth}>Mettre à jour ma santé<//>`}
               ${canHow && html`<${Button} kind="secondary" icon="circle-help" onClick=${() => onHow(String(x.how))}>Comment faire${NB}?<//>`}

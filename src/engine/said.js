@@ -7,6 +7,7 @@
  */
 import { healthRead, noteRead, isAlarm, mustCare, worstOf, childHelp } from "../ai/health-read.js";
 import { bellyReplies } from "./pain-replies.js";
+import { accidentAsk, accidentNews } from "./accident-replies.js";
 import { activeAlertsOf } from "./alerts.js";
 import { painListOf } from "./readiness.js";
 import { daysOf, logsOf, dayKeyOf, tzOf } from "./util.js";
@@ -80,6 +81,12 @@ export const motherNews = (first, day) => (day ? [
 
 const IF_BACK = "Si ça revient, arrête l'effort et assieds-toi ; si ça ne passe pas en quelques minutes, appelle le 15.";
 
+/** Une hypo, un coup de chaleur ou une crise d'angoisse, craints. @type {Readonly<Record<'hypo'|'chaleur'|'panique', string>>} */
+const FEARED = Object.freeze({
+  hypo: "Si ça t'arrive : arrête l'effort, assieds-toi, et prends du sucre (trois morceaux, ou un petit verre de jus de fruit). Toujours pas bien après 15 minutes : recommence. Tu te sens partir : c'est le 15.",
+  chaleur: "On évite les heures chaudes, et tu bois souvent. Si ça t'arrive : arrête, à l'ombre, de l'eau sur la peau, et bois par petites gorgées. Tête embrouillée ou vomissements : c'est le 15.",
+  panique: "Si ça t'arrive : assieds-toi, et souffle lentement, plus longtemps que tu n'inspires. Ça monte, puis ça redescend. Mal dans la poitrine, ou un doute : c'est le 15.",
+});
 /** Idées noires : la même réponse, écrites dans le fil ou signalées. @param {string} first */
 export const darkNews = first => [
   `${first}, merci de me l'avoir dit. Je suis là. Est-ce que je peux t'appeler maintenant ? Et à tout moment, le 3114 répond, jour et nuit, gratuitement.`,
@@ -153,6 +160,9 @@ export function newsReplies(r, first, who = {}) {
     `Merci de me l'avoir dit, ${first}. Comment tu te sens, là ? Pas de séance tant que ça dure : du repos, et de l'eau par petites gorgées. ${illSee(r)} Donne-moi de tes nouvelles demain.`,
   ];
   if ((r.kind === "danger" || r.kind === "alerte") && r.mother) return motherNews(first, r.kind === "alerte");
+  // Un accident : la question qui compte, pas « ça arrive quand, et ça dure combien de temps ? ».
+  const hurt = accidentNews(r, first);
+  if (hurt) return hurt;
   if (r.kind === "danger") return [
     `${first}, j'ai bien lu ton message. Comment tu te sens maintenant ? Si ça revient, appelle le 15 tout de suite. Avant de reprendre, demande l'avis d'un médecin. Quand est-ce que je peux t'appeler ?`,
     `Bonjour ${first}, je prends de tes nouvelles : ça va mieux ? Si ça recommence, c'est le 15, sans attendre. Vois un médecin avant ta prochaine séance, et dis-moi quand t'appeler.`,
@@ -178,6 +188,10 @@ export function newsReplies(r, first, who = {}) {
     `Merci de me poser la question, ${first}. À l'effort, le cœur bat plus vite et le souffle est plus court : ça doit redescendre quand tu te poses. C'est ce qui se passe pour toi ? Si un jour ça ne redescend pas en quelques minutes, ou si tu as mal dans la poitrine, appelle le 15.`,
     `${first}, tu fais bien de demander. À l'effort, le souffle est plus court et le cœur bat plus vite, puis ça redescend au repos. Raconte-moi : ça t'arrive à quel moment, et ça dure combien de temps ? Si un jour ça ne redescend pas en quelques minutes, appelle le 15.`,
   ];
+  if (r.kind === "si" && r.accident) return [
+    `Je comprends, ${first}, et tu as bien fait de me le dire. Est-ce que ça t'est déjà arrivé ? ${FEARED[r.accident]} Raconte-moi, on en parle avant ta prochaine séance.`,
+    `Merci de m'en parler, ${first}. On avance à ton rythme. ${FEARED[r.accident]} Si ça t'est déjà arrivé, dis-le-moi, et parles-en à ton médecin avant de reprendre.`,
+  ];
   if (r.kind === "si") return [
     `Je comprends, ${first}, et tu as bien fait de me le dire. Est-ce que ça t'est déjà arrivé ? Si un jour ça t'arrive : arrête l'effort, assieds-toi, et appelle le 15 si ça ne passe pas en quelques minutes. On en parle avant ta prochaine séance.`,
     `Merci de m'en parler, ${first}. On avance à ton rythme. Si ça t'est déjà arrivé, vois un médecin avant de reprendre. Et si ça t'arrive pendant l'effort : arrête-toi, assieds-toi, et appelle le 15 si ça ne passe pas en quelques minutes.`,
@@ -200,6 +214,8 @@ export function bilanNews(said, first, odd, who = {}) {
   if (r.kind === "alerte" && r.ill) return `${odd ? `Avant ta semaine, ${first}, je prends de tes nouvelles.` : `${first}, d'abord toi.`} Tu m'as écrit ${q} : ${odd ? "est-ce que ça va mieux ?" : "comment ça va aujourd'hui ?"} Reprends quand tu manges et bois normalement, et en douceur la première fois. ${illSee(r)} Et dis-moi où tu en es.`;
   if (r.mother) return `${odd ? `Avant ta semaine, ${first}, je prends de tes nouvelles.` : `${first}, d'abord toi.`} Tu m'as écrit ${q} : ${odd ? "est-ce que ça va mieux ?" : "comment tu te sens aujourd'hui ?"} Si tu n'as pas encore appelé ta maternité, fais-le ${r.kind === "danger" ? "maintenant" : "aujourd'hui"}, même si c'est passé ; pas de réponse, ou ça empire : le 15. Quand est-ce que je peux t'appeler ?`;
   if (r.kind === "alerte" && r.belly) return `${odd ? `Avant ta semaine, ${first}, je prends de tes nouvelles.` : `${first}, d'abord toi.`} Tu m'as écrit ${q} : ${odd ? "est-ce que ça va mieux ?" : "comment ça va aujourd'hui ?"} Si ton ventre est encore dur ou te fait mal, vois un médecin aujourd'hui, avant toute séance. Très mal d'un coup, ou tu ne tiens pas debout : appelle le 15. Quand est-ce que je peux t'appeler ?`;
+  const hurt = accidentAsk(r, odd);
+  if (hurt) return `${odd ? `Avant ta semaine, ${first}, je prends de tes nouvelles.` : `${first}, d'abord toi.`} Tu m'as écrit ${q} : ${hurt}`;
   const back = r.kind === "danger" ? "Si ça revient, appelle le 15 tout de suite." : IF_BACK;
   return odd ? `Avant ta semaine, ${first}, je prends de tes nouvelles. Tu m'as écrit ${q} : est-ce que ça va mieux ? As-tu pu en parler à un médecin ? ${back} Quand est-ce que je peux t'appeler ?`
     : `${first}, d'abord toi. Tu m'as écrit ${q} : comment tu te sens aujourd'hui ? ${back} Parles-en à un médecin avant ta prochaine séance, et dis-moi quand je peux t'appeler.`;

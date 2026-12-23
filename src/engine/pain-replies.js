@@ -44,6 +44,11 @@ export function painReplies(said, o) {
   ];
   // Le pied qui ne se pose plus, la jambe qui ne porte plus : à montrer le jour même.
   if (r.kind === "gene" && r.step && !old) return [`${read} Quand on ne peut plus s'appuyer dessus, ça se montre à un médecin aujourd'hui. D'ici là, ${z ? `${zoneTon(z)} au repos` : "repos"}, jambe surélevée, et du froid dans un linge. Quelqu'un peut t'emmener ? Tiens-moi au courant.`];
+  // La tête : du calme, ni froid, ni « des mouvements sans douleur ».
+  if (z === "tete" && !old) return [
+    `${read} Pas de séance tant que ta tête te fait mal : du calme, sans écran, et de l'eau. Si c'est venu d'un coup et très fort, après un choc, ou avec de la fièvre, la nuque raide ou du mal à voir : appelle le 15. Ça t'arrive souvent, ou c'est la première fois ?`,
+    `Merci de me l'avoir dit, ${first}. Repos au calme, et ta séance attendra. Si c'est venu d'un coup et très fort, après un choc, ou avec de la fièvre, la nuque raide ou du mal à voir : appelle le 15. Si ça revient à chaque séance, vois un médecin avant de reprendre. Dis-moi comment ça évolue.`,
+  ];
   // Le ventre : ni froid, ni « des mouvements sans douleur ».
   if (!z && !old && bellyAche(hit)) return bellyReplies(hit, first, read);
   if (z && SWOLLEN.test(hit)) return [`${read} Un gonflement comme ça se montre à un médecin aujourd'hui. D'ici là, repos pour ${zoneTon(z)}, et du froid dans un linge. Comment c'est, là ?`];
@@ -89,6 +94,7 @@ export function hurtSays(text) {
   if (LONG_AGO.test(n)) return null;
   if (cantStep(n)) return ["si tu ne peux toujours pas t'appuyer dessus, montre-le à un médecin aujourd'hui, sans attendre notre prochain échange. Si c'est passé, dis-le-moi, et on reprend en douceur", "est-ce que tu peux de nouveau t'appuyer dessus ? Si c'est non, fais-toi examiner aujourd'hui. Si c'est oui, on reprend doucement, et tu me dis au moindre retour"];
   if (read && read.kind === "gene" && !read.zone && bellyAche(n)) return ["tant que ça te fait mal, pas de séance : du repos, et de l'eau par petites gorgées. Si ça dure encore, vois un médecin, et aujourd'hui avec de la fièvre, des vomissements ou un ventre dur", "si ça revient, note ce que tu as mangé et à quel moment ça te prend. Et si ça dure encore, vois un médecin, aujourd'hui même avec de la fièvre ou des vomissements"];
+  if (read && read.kind === "gene" && read.zone === "tete") return ["si ta tête te fait encore mal, pas de séance : du calme et de l'eau. Si ça revient souvent ou à chaque séance, vois un médecin, et le 15 si c'est soudain et très fort", "dis-moi si ça te prend pendant tes séances, ou après. Si oui, vois un médecin avant de forcer. Et si c'est soudain et très fort, appelle le 15"];
   if (SWOLLEN.test(n)) return ["un gonflement comme ça se montre à un médecin, sans attendre. D'ici là, repos pour la zone, et du froid dans un linge", "si c'est encore gonflé, fais-toi examiner aujourd'hui. D'ici là, on laisse la zone au repos"];
   if (ACUTE.test(n)) return ["laisse la zone au repos, avec du froid dans un linge. Si ça gonfle, ou si tu ne peux pas t'en servir, fais-toi examiner sans attendre. Dis-moi comment c'est maintenant", "on adapte la suite. Si c'est toujours gonflé ou bloqué, montre-le à un médecin sans attendre, et dis-moi comment ça évolue"];
   if (read && read.kind === "gene" && read.numb) return ["quand ça s'engourdit, relâche et change de position. Dis-moi de quel côté, et à quel moment. Si ça dure ou si ça revient souvent, montre-le à un médecin", "dis-moi quel exercice le déclenche, je l'adapte. Et si ça revient souvent, parles-en à ton médecin"];

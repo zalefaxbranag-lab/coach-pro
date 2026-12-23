@@ -54,6 +54,7 @@ import { todayFor, careZonesOf, hasShort } from "./session.js";
 import { careWords, checkinTold } from "./health-week.js";
 import { careNow, checkinCareNow } from "./care-now.js";
 import { newsFirst, saidAlarm, saidDark, saidHarm, newsReplies, darkNews, motherNews, fearNews, shameNews, noCheer } from "./said.js";
+import { accidentNews } from "./accident-replies.js";
 import { healthRead, worstOf, mustCare, stopFor, plainText, painIn, cantStep, bellyAche } from "../ai/health-read.js";
 import { heavyIn, heavyRead } from "../ai/heavy-read.js";
 import { heavyReplies, besidePain, aboutFood, bestSpoken, noCopilot, readFirst, HEAVY_WEEK } from "./heavy-replies.js";
@@ -1022,6 +1023,9 @@ function draftText(world, cardLike, now, know) {
         ]);
         // Ses mots parlent d'une grossesse, ou le coach la sait enceinte (E5-05) : la maternité, comme sur l'écran de l'élève.
         if (stopFor(ref.alertKind, ref.note, toldMother(c)) === "maternite") return pick(motherNews(first));
+        // Ses mots racontent un accident (« la barre m'est tombée sur la tête ») : la question qui compte pour celui-là.
+        const hurt = ref.alertKind === "signe" ? null : accidentNews(healthRead(ref.note), first, "j'ai vu ton alerte");
+        if (hurt) return pick(hurt);
         // Le bouton rouge a trois signes (ELV-10) : tant que personne n'a dit lequel, on le demande.
         const which = ref.alertKind !== "signe" ? "" : ref.ask ? " C'était lequel des trois ?" : " Raconte-moi ce que tu as ressenti.";
         return pick([
@@ -1110,6 +1114,7 @@ function draftText(world, cardLike, now, know) {
         const eat = !food || apart.some(x => FOOD_ASK.test(plain(x))) ? "" : day.cited ? ` Pour les repas de ${citedDay(day.cited)}, profite : garde des protéines aux autres repas, et on reprend normalement le lendemain.`
           : " Côté repas, garde une source de protéines à chaque repas, c'est le plus important.";
         const sore = !worst || worst.read.kind !== "gene" ? "" : !worst.read.zone && bellyAche(plainText(worst.text)) ? " D'ici là, repos, et de l'eau par petites gorgées. Si ton ventre ne se calme pas, ou avec de la fièvre, vois un médecin aujourd'hui."
+          : worst.read.zone === "tete" ? " D'ici là, du calme et de l'eau. Si ta tête ne se calme pas, vois un médecin ; et le 15 si c'est soudain et très fort."
           : " Pour ta gêne : rien qui fait mal d'ici là, et dis-moi comment ça évolue.";
         const wish = !day.cited ? "" : /mariage|anniv|fete|soiree/.test(t) ? " Bonne fête !" : /\bnoel\b|reveillon|jour de l'an|nouvel an/.test(t) ? " Bonnes fêtes !" : "";
         const rest = sick ? " Repose-toi bien d'ici là : si ça ne va pas mieux, on attend encore." : "";

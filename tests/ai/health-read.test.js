@@ -28,7 +28,7 @@ function whole(read, who) {
   see(C.PROCHE, s => !!s && s.about === "proche", "quelqu'un d'autre");
   see(C.SI, s => !!s && s.about === "si" && !s.effort, "rien n'est arrivé");
   see(C.EFFORT, s => !!s && s.about === "si" && s.effort === true, "une question sur l'effort");
-  see(C.RIEN, s => !s || (s.about === "proche" && s.grief === true), "rien à signaler");
+  see([...C.RIEN, ...C.ACCIDENT], s => !s || (s.about === "proche" && s.grief === true), "rien à signaler");
   see(C.AVANT, s => !!s && s.level === "grave" && s.before === true, "un autre moment");
   see(C.EN_COURS, s => !!s && !s.before && (s.level === "grave" || !s.past), "en cours");
 }
@@ -145,6 +145,7 @@ test("healthRead : une lecture pour chaque liste ; ce qui n'est pas un signe n'a
   for (const t of C.PROCHE) assert.equal(healthRead(t)?.kind, "proche", t);
   for (const t of C.SI) { const r = healthRead(t); assert.ok(r && r.kind === "si" && !r.effort, `${t} → ${JSON.stringify(r)}`); }
   for (const t of C.EFFORT) { const r = healthRead(t); assert.ok(r && r.kind === "si" && r.effort === true, `${t} → ${JSON.stringify(r)}`); }
+  for (const t of C.ACCIDENT) { const r = healthRead(t); assert.ok(r && r.kind === "alerte" && r.accident && !r.malaise, `${t} → ${JSON.stringify(r)}`); }
   for (const t of C.RIEN) { const r = healthRead(t); assert.ok(!r || r.kind === "gene" || r.kind === "peur" || (r.kind === "proche" && r.grief), `${t} → ${JSON.stringify(r)}`); }
   for (const v of [null, undefined, 42, {}, "", "   "]) assert.equal(healthRead(v), null);
 });
@@ -171,7 +172,10 @@ test("la conduite fixe : toujours là devant un signe, jamais rassurante, avec l
     assert.ok(!/évanouie?\(e\)|·e|\(e\)/.test(all), "jamais de genre supposé");
   }
   // Raconté après coup : ce qu'il faut faire si ça revient, pas « arrête l'effort maintenant ».
-  for (const t of C.TETE_PASSEE) assert.doesNotMatch(careSaid(healthRead(t))?.text || "", /maintenant/, t);
+  // « J'ai fait une hypo », sans dire quand : peut-être à l'instant, le sucre d'abord.
+  for (const t of C.TETE_PASSEE) { const r = healthRead(t); if (r && r.kind === "alerte" && r.accident && !r.past) continue; assert.doesNotMatch(careSaid(r)?.text || "", /maintenant/, t); }
+  assert.match(careSaid(healthRead("j'ai fait une hypo"))?.text || "", /^Prends du sucre maintenant/);
+  assert.match(careSaid(healthRead("j'étais en hypo hier"))?.text || "", /^Si ça revient/);
   // Rien n'est arrivé, ou quelqu'un d'autre : calme, jamais une alerte à envoyer.
   for (const t of [...C.SI, ...C.EFFORT, ...C.PROCHE]) { const c = careSaid(healthRead(t)); assert.ok(c && c.tone === "info" && !c.tell, t); }
 });
@@ -305,7 +309,8 @@ test("une grossesse déjà connue : « je saigne depuis ce matin » suffit ; san
     assert.ok(r && r.kind === "alerte" && !r.malaise && r.mother, `${t} → ${JSON.stringify(r)}`);
     assert.equal(careSaid(r)?.text, MOTHER_DO, t);
   }
-  for (const t of C.ENCEINTE.rien) assert.ok(!isAlarm(healthRead(t, true)), `${t} → ${JSON.stringify(healthRead(t, true))}`);
+  // Un nez qui saigne a son geste à lui (accident-read.js) : jamais la maternité.
+  for (const t of C.ENCEINTE.rien) { const r = healthRead(t, true); assert.ok(!isAlarm(r) || (r && r.kind === "alerte" && r.accident && !r.mother), `${t} → ${JSON.stringify(r)}`); }
 });
 
 test("« et si je saigne pendant la séance, je suis enceinte » : la maternité ; quelqu'un par terre : le 15, et l'accueil de la salle", () => {

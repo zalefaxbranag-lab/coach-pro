@@ -87,7 +87,7 @@ const QUIT = any(
   r`\bje (?:veux|vais|peux|souhaite|compte) plus (?:continuer|m'entrainer|venir|faire de sport)\b`, r`\bje continue plus\b`, r`\ba quoi (?:bon|ca sert de) continuer\b`, r`\b(?:sais (?:pas|plus)|me demande) si (?:je (?:vais continuer|veux continuer|continue|dois continuer|vais arreter|laisse tomber)|j'(?:arrete|abandonne))\b`,
   r`\bon arrete (?:tout|la)(?=\s*(?:$|[.,!?;]))`, r`\b(?:le sport|la muscu\w*|tout ca|ca|c'est) (?:c'est |est )?pas fait pour moi\b`,
 );
-const QUIT_NOT = /\b(?:pas|jamais) (?:du tout |envie d'|envie de |question d')?(?:arreter|abandonner|lacher)\b|\bpas envie (?:du tout )?(?:d'|de )(?:arreter|abandonner|lacher)|\bhors de question\b|\bpour (?:aujourd'hui|ce soir|ce matin)\b/;
+const QUIT_NOT = /\b(?:pas|jamais) (?:du tout |envie d'|envie de |question d')?(?:arreter|abandonner|lacher)\b|\bpas envie (?:du tout )?(?:d'|de )(?:arreter|abandonner|lacher)|\bhors de question\b|\bpour (?:aujourd'hui|ce soir|ce matin)\b|^(?!.*\b(?:suivi|coaching|programme|sport|muscu\w*|salle|seances?|entrainements?|abonnement|contrat|forfait|coach|appli?|application|arret\w* tout|tout arreter|tout lacher|tout abandonner|laisse\w* tomber)\b).*\b(?:fromages?|laitages?|lait|yaourts?|sucres?|sucreries?|pain|pates|riz|viandes?|charcuterie|saucisson|beurre|gluten|feculents?|glucides|gras|chocolats?|bonbons?|gateaux?|chips|pizzas?|mcdo|nutella|desserts?|sodas?|coca|jus|cafe|the|alcool|vin|bieres?|aperos?|cigarettes?|clopes?|fumer|tabac|vapoter|grignot\w*|(?:finir|finis) les assiettes|ecrans?|telephone|la tele|series tele|whey|creatine)\b/;
 
 /* À bout. Pas « des burpees », ni « à la fin de la séance », ni « du chocolat ». */
 const SPENT = any(

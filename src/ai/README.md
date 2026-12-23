@@ -81,12 +81,15 @@ Le relais ne stocke ni ne journalise aucun contenu ; le traitement par le modèl
 - `readSigns(text) → Sign | null` (le plus sérieux) : **la seule lecture des signes** (cœur, poitrine, souffle, malaise, tête qui tourne, vomissements,
   connaissance, idées noires), la même dans le relais (`relay/coachpro-ai/safety.ts` : mêmes tournures, mêmes règles, mêmes phrases
   de test, `tests/ai/health-corpus.js`). `Sign` : `{ level: 'grave'|'malaise'|'doute', kind, about: 'moi'|'proche'|'si', past?,
-  before?, grief?, effort? }` ; `past` : c'est fini ; `before` : raconté après coup (« hier soir ») ; `si` : une crainte ou une question.
+  before?, grief?, effort?, mother?, accident? }` ; `past` : c'est fini ; `before` : raconté après coup (« hier soir ») ; `si` : une crainte ou
+  une question ; `accident` (`Mishap`) : chute sans pouvoir se relever, sang qui ne s'arrête pas, os, allergie, coup de chaleur, étouffement
+  (règles « a- » : le mot ne suffit jamais, `accident()` demande ce qui le rend grave).
 - `detectDanger(text) → { kind:'coeur'|'malaise'|'respiration'|'idees_noires'|'autre' } | null` ; `detectDangerIn(texts[])` : seulement les
   signes graves, pour décider **avant tout appel à l'IA**. Jamais suffisant pour un écran : « j'ai la tête qui tourne » n'est pas un
   signe grave, et a pourtant sa conduite. Un écran où l'élève écrit appelle `healthRead` (§3 bis).
 - `stopScreenFor(kind) → { title, lead, line, steps: string[], numbers: [{ number, label, href }], footer }`
   Danger physique (`coeur`, `malaise`, `respiration`, `autre`) : « Arrête-toi maintenant », boutons 15, 112, SMS 114.
+  Un accident grave a son écran, avec le geste (« Ne bouge pas », « Appuie fort ») : `STOP_SCREEN.accident`, choisi par `kind`.
   `idees_noires` : écran dédié (« Tu n'as pas à garder ça pour toi », aucune mention de séance), boutons 3114 (principal),
   15, 112, SMS 114. `STOP_SCREEN` : le contenu brut (`STOP_SCREEN.distress` pour les idées noires). Texte fixe, jamais IA.
 - `COACH_DANGER_NOTE` : phrase à montrer au coach quand `brouillon`/`resume_bilan` renvoie `danger`.
@@ -135,6 +138,19 @@ douleur, repas, message tout prêt) et par le moteur (`said.js`) pour les répon
   `CALLS` et `CITED` (`health-read.js`). Le 15, le 17 et le 114 ont leur écran.
 - Exemples, à compléter avant de toucher un motif : `tests/ai/hard-moments-corpus.js` (autant de phrases qui ne doivent RIEN déclencher).
 
+### Accidents
+
+- `accident-read.js` : `accidentIn(texte lu) → { id, before?, harm? } | null` : `tete`, `crane`, `nez`, `coupe`, `ecrase`, `os`, `oeil`, `cou`, `barre`,
+  `brulure`, `allergie`, `hypo`, `chaleur`, `panique`, `chute`, `boule`. Ce qui n'attend pas (15) est lu avant, par `safety.js` ; ici, tout le reste.
+  Une vieille histoire, quelqu'un d'autre, une crainte ou une image (« tomber amoureuse », « tu m'as tapé dans l'œil ») : null.
+- `accidentText(hit)` : le geste, au présent (`now`) ou après coup (`after`), et ce qui doit faire appeler le 15. `ACCIDENT_SESSION` : « je peux
+  faire ma séance ? ». `TELL_COACH` : ceux où le coach est prévenu ; pas pour une petite coupure ni un orteil écrasé (une alerte arrête les séances).
+- `healthRead` rend alors `{ kind: 'alerte'|'gene', accident, … }` : une seule conduite partout (`careSaid`), et la réponse prête du coach pose la
+  bonne question (`engine/accident-replies.js`).
+- Écrits à partir de consignes publiques de premiers secours et de santé, relus à plusieurs sources, **sans validation par un professionnel de
+  santé** : à faire relire. Un geste sans source n'est pas donné (« rouler la barre »).
+- Exemples : `tests/ai/accident-read.test.js` (dits, à ne pas lire, craintes, moments).
+
 ## 4. `actions.js` — actions de dictée
 
 - `validateActions(raw, ctx: DicteeCtx) → { ok: Action[], rejected: { raw, why }[] }` : bornes strictes (répétitions
@@ -168,7 +184,7 @@ douleur, repas, message tout prêt) et par le moteur (`said.js`) pour les répon
 | `autoSummary(metrics, answers, firstName)` | `{ text, label }` (3 phrases déterministes) | « résumé automatique » |
 | `templateDraft(intent, ctx: BrouillonCtx, variant?)` | `{ text, label }` | « modèle » |
 | `sampleImport(now?)` | `{ program, lines, unmapped, label }` (programme d'exemple réaliste) | « exemple » |
-| `localAnswer(text, ctx: AnswerCtx)` | `{ reply, toCoach, label, known?:true, generic?:true, pain?:{ zone:string\|null }, alert?:'malaise', how?:string, danger?:true, kind? }` (`known` : vraie réponse, calculée sur le téléphone ; `generic` : excuse, la question n'est pas comprise ; `pain` : proposer de noter la gêne (forme du jour, « J'ai mal »), zone si elle est dite ; `alert:'malaise'` : un mot d'alerte (tête qui tourne, nausée, vision trouble, cœur, souffle…), sa conduite fixe (`careSaid`), proposer de prévenir le coach, jamais automatiquement ; `how` : l'exercice demandé (« c'est quoi un hip thrust ? »), sa fiche « Comment faire ? » s'ouvre d'un toucher ; `danger` : écran d'arrêt, avant tout le reste. `toCoach:true` veut dire « proposer de transmettre » : l'élève transmet d'un geste, jamais automatiquement ; sans prénom de coach, mode solo : `toCoach:false`, rien n'est proposé) | « réponse automatique » |
+| `localAnswer(text, ctx: AnswerCtx)` | `{ reply, toCoach, label, known?:true, generic?:true, pain?:{ zone:string\|null }, alert?:'malaise'|'autre', how?:string, danger?:true, kind? }` (`known` : vraie réponse, calculée sur le téléphone ; `generic` : excuse, la question n'est pas comprise ; `pain` : proposer de noter la gêne (forme du jour, « J'ai mal »), zone si elle est dite ; `alert:'malaise'` : un mot d'alerte (tête qui tourne, nausée, vision trouble, cœur, souffle…), sa conduite fixe (`careSaid`), proposer de prévenir le coach, jamais automatiquement ; `how` : l'exercice demandé (« c'est quoi un hip thrust ? »), sa fiche « Comment faire ? » s'ouvre d'un toucher ; `danger` : écran d'arrêt, avant tout le reste. `toCoach:true` veut dire « proposer de transmettre » : l'élève transmet d'un geste, jamais automatiquement ; sans prénom de coach, mode solo : `toCoach:false`, rien n'est proposé) | « réponse automatique » |
 
 `AnswerCtx` = `QuestionCtx` + champs lus sur le téléphone seulement (jamais envoyés à l'IA), tous facultatifs : `plan: { kind, name, items: [{ name, exerciseId, restSec, alternatives /* ids prévus par le coach */ }] }` (séance du jour, ex. `E.todayFor`), `missed: 'decaler'|'sauter'|'rattraper_weekend'` (règle de séance ratée), `schedule: 'fixe'|'souple'` (rythme du programme), `equipment: string[]` (matériel de l'élève). Sans eux, les réponses restent justes mais générales. Questions reconnues : remplacer ou retirer un exercice, repos entre les séries, séance ratée, gêne ou douleur, malaise à l'effort.
 
@@ -190,7 +206,7 @@ Consignes du modèle en clair : `src/ai/prompts-doc.md`.
 
 ## 6. Questions de l'élève : les réponses toutes prêtes
 
-`localAnswer` répond sur le téléphone à environ 430 sujets et 150 mots du sport, sans réseau et sans dépenser d'IA. Une réponse à côté
+`localAnswer` répond sur le téléphone à environ 450 sujets et 150 mots du sport, sans réseau et sans dépenser d'IA. Une réponse à côté
 est pire que pas de réponse : dans le doute, l'IA d'abord ; sans IA, la réponse la plus proche, et l'app dit qu'elle n'est pas sûre.
 
 | fichier | rôle |

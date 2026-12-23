@@ -166,6 +166,25 @@ test("la carte d'un mot d'alerte : quoi faire, le 15, « Prévenir Léa » ; l'a
   assert.deepEqual(active().slice(before + 1).map(x => x.kind), ["rythme"]);
 });
 
+test("la carte d'un accident : son titre, le geste, et le bon bouton (prévenir, ou noter la zone)", async () => {
+  await onPhone();
+  const head = card("la barre m'est tombée sur la tête"), before = active().length;
+  assert.match(head.text(), /^Un choc à la tête Arrête la séance/);
+  assert.match(head.text(), /Appeler le 15/);
+  assert.deepEqual(buttons(head), ["Prévenir Léa"]);
+  await head.tap("Prévenir Léa");
+  assert.deepEqual(active().slice(before).map(x => x.kind), ["autre"], "un accident, pas un malaise");
+  // Un orteil écrasé ne met pas toutes les séances à l'arrêt : la zone se note, et ses séances la ménagent.
+  /** @type {(string|null)[]} */
+  const zones = [], foot = card("j'ai lâché un disque sur mon orteil", { onPain: (/** @type {string|null} */ z) => zones.push(z) });
+  assert.match(foot.text(), /^Un choc, ou un doigt coincé Si c'est encore coincé/);
+  assert.deepEqual(buttons(foot), ["Noter une douleur"]);
+  await foot.tap("Noter une douleur");
+  assert.deepEqual(zones, ["pied"]);
+  // Au bilan, c'est la semaine passée : la conduite d'après.
+  assert.match(card("je me suis cassé le poignet", { past: true }).text(), /Pas encore d'examen/);
+});
+
 test("la carte se tait devant ce qui n'est pas un signe ; un proche, une crainte, l'effort : calme, sans alerte à envoyer", async () => {
   await onPhone();
   for (const t of C.RIEN) {

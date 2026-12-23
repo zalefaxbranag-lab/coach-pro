@@ -220,6 +220,8 @@ test("ELV-02 : rien à signaler (« ça me serre le cœur de partir ») : ni nou
     const grief = mustCare(healthRead(t));
     assert.equal(!!q.ref.care, grief, t);
     assert.doesNotMatch(sp(q.why), /Prends d'abord de ses nouvelles/, t);
+    const r = healthRead(t);
+    if (r && r.kind === "gene" && r.zone === "tete") { assert.match(sp(E.draftFor(w, q, now)), /Repos au calme[^]*si c'est venu d'un coup[^]* appelle le 15|mal de tête[^]* ta maternité tout de suite, ou le 15|repose-toi d'abord[^]*professionnel de santé/i, t); continue; } // un mal de tête : du repos, et ce qui doit alerter
     assert.doesNotMatch(sp(E.draftFor(w, q, now)), /\b15\b|3114/, t);
   }
 });

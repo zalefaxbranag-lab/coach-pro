@@ -12,8 +12,8 @@ import { stopScreenFor } from "../ai/stop-screen.js";
 /** @typedef {{ tone?: 'ok'|'danger'|'info', icon?: string, duration?: number,
  *   action?: {label: string, onClick: () => any}, undo?: () => any }} ToastOpts */
 /** @typedef {{ title: string, text?: string, confirmLabel?: string, cancelLabel?: string, danger?: boolean }} ConfirmOpts */
-/** « maternite » : enceinte, ou après un accouchement (`stopFor` de src/ai/health-read.js).
- * @typedef {'coeur'|'malaise'|'respiration'|'idees_noires'|'autre'|'maternite'} StopKind */
+/** « maternite » : enceinte, ou après un accouchement ; un accident : l'écran qui dit le geste (`stopFor` de src/ai/health-read.js).
+ * @typedef {'coeur'|'malaise'|'respiration'|'idees_noires'|'autre'|'maternite'|import("../ai/safety.js").Mishap} StopKind */
 /** Où le signe est décrit : "seance" (pendant l'effort, par défaut) ou "repos" (fil, assistant, forme du jour).
  * @typedef {'seance'|'repos'} StopWhere */
 /** Bouton d'urgence touché par erreur (NE-02) : seulement pour l'écran ouvert par le bouton rouge. `onMistake` retire

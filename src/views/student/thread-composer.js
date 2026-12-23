@@ -22,7 +22,7 @@ import { haptic } from "../../lib/haptics.js";
 import { cleanText, cap } from "../../lib/format.js";
 import { fmtClock, fmtDayRel, diffDays } from "../../lib/dates.js";
 import { normalize } from "../../ai/safety.js";
-import { healthRead, stopFor, plainText, bellyAche, STEP_DO, BELLY_DO } from "../../ai/health-read.js";
+import { healthRead, stopFor, plainText, bellyAche, STEP_DO, BELLY_DO, HEAD_DO } from "../../ai/health-read.js";
 import { meanwhile } from "../../ai/heavy-answers.js";
 import { isCareZone } from "../../domain/zones.js";
 import { TextArea, IconButton, Button, Input, Notice, List, Row, Empty } from "../../ui/components.js";
@@ -96,7 +96,7 @@ export function geneText(coach, unreached, delay, photo, zone = null, step = fal
     ? `Démo${NB}: ce message reste sur ce téléphone, ${coach} ne le reçoit pas. Préviens ${coach} toi-même${photo ? " (SMS ou appel)" : ` : « Envoyer à ${coach} », sous ton message`}.`
     : `${coach} a ton message et te répond ${delay || E.REPLY_ASAP}.`;
   if (step) return `${STEP_DO} ${reach} Note-le aussi dans ta forme du jour${NB}: ta séance s'adapte.`;
-  if (belly) return `${BELLY_DO} ${reach}`;
+  if (belly || zone === "tete") return `${belly ? BELLY_DO : HEAD_DO} ${reach}`;
   return `${reach} Note ta gêne dans ta forme du jour, ou avec «${NB}J'ai mal${NB}» pendant la séance${NB}: ta séance s'adapte. ${isCareZone(zone) ? GENE_WATCH : GENE_WATCH_ANY}`;
 }
 

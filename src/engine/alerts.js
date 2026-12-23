@@ -145,10 +145,10 @@ export const betterTitle = (kind, first, date, today) => `${first} : du mieux de
 export const alertWhat = kind => WHAT[kind] || WHAT.autre;
 
 /**
- * Alerte envoyée depuis la conduite d'un mot d'alerte (« la tête qui tourne », puis « Prévenir Léa ») : l'élève a lu quoi faire et
+ * Alerte envoyée depuis la conduite d'un mot d'alerte (« la tête qui tourne ») ou d'un accident, puis « Prévenir Léa » : l'élève a lu quoi faire et
  * quand appeler le 15, mais l'écran des secours ne s'est pas affiché. Ses mots le disent. @param {Alert} a
  */
-export const fromCare = a => a.source === "texte" && a.kind === "malaise" && !!a.note && (healthRead(a.note) || { kind: "" }).kind === "alerte";
+export const fromCare = a => a.source === "texte" && (a.kind === "malaise" || a.kind === "autre") && !!a.note && (healthRead(a.note) || { kind: "" }).kind === "alerte";
 
 /**
  * Pourquoi de la carte : ce qui s'est passé, ce que l'élève a vu, quoi faire. `unsure` : « Je ne sais pas » à « C'était quoi ? » ;

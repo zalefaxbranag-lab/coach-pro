@@ -77,7 +77,8 @@ test("la peur, la culpabilité et l'envie d'abandonner gardent leurs mots", () =
 const FORBIDDEN = /\b(trait(?:er|é|ée|és|ées|ement|ements|ons|ez|ent|e|es)?|soign\w*|guéri\w*|rééduc\w*|diagnost\w*|thérap\w*|patients?|patiente?s?|ordonnances?|prescri\w*|tendinite|entorse|lésion|déchirure|arthrose)\b/i;
 test("chaque réponse, pour chaque personne : du français simple, court, tutoyé, sans jargon ni mot médical", () => {
   let n = 0;
-  for (const [who, c] of Object.entries(WHO)) for (const id of TOPIC_IDS) for (const q of ASKED[id].slice(0, 6)) {
+  // Dix-neuf personnes, tous les sujets : trois questions chacun, sinon ce test dure deux minutes.
+  for (const [who, c] of Object.entries(WHO)) for (const id of TOPIC_IDS) for (const q of ASKED[id].slice(0, 3)) {
     const a = localAnswer(q, c), t = a.reply, at = `${who}, ${q} : « ${t} »`;
     if (a.danger) continue;
     n++;

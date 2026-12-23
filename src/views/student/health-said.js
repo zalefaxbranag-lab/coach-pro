@@ -20,7 +20,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { cleanText } from "../../lib/format.js";
 import * as E from "../../engine/index.js";
-import { healthRead, noteRead, careSaid, worstOf, worstRead, mustCare, signOf, stopFor, helpLink, plainText, bellyAche, STEP_DO, BELLY_DO } from "../../ai/health-read.js";
+import { healthRead, noteRead, careAlert, careSaid, worstOf, worstRead, mustCare, signOf, stopFor, helpLink, plainText, bellyAche, STEP_DO, BELLY_DO, HEAD_DO } from "../../ai/health-read.js";
 import { STOP_SCREEN } from "../../ai/safety.js";
 import { meanwhile, meanwhileCall } from "../../ai/heavy-answers.js";
 import { isCareZone } from "../../domain/zones.js";
@@ -103,7 +103,7 @@ export function HeavySaid({ me, text, before = "", alone = false, onClose = null
  *   past?: boolean, more?: string, once?: string, inThread?: boolean, onPain?: ((zone: string|null) => void)|null, onClose?: (() => void)|null, onAnswer?: ((mine: boolean) => void)|null }} p
  *   read : la lecture, si l'écran l'a déjà ; link : la séance ou le message auquel l'alerte se rattache ; past : l'écran parle du
  *   passé (bilan de la semaine) ; more : une phrase après la conduite (« Léa a ton message… ») ; onPain : ouvrir la note d'une
- *   douleur ; onClose : « Compris » (sinon la carte reste) ; onAnswer : « C'est de toi que tu parles ? » a sa réponse ; once : une
+ *   douleur (une gêne, ou la zone d'un accident) ; onClose : « Compris » (sinon la carte reste) ; onAnswer : « C'est de toi que tu parles ? » a sa réponse ; once : une
  *   page qu'on rouvre (« bilan-2026-12-21 »), où un « Non » reste répondu, et où la carte des violences, une fois lue, ne revient pas ;
  *   inThread : ces mots sont un message du fil (il s'efface)
  */
@@ -131,20 +131,22 @@ export function HealthSaid({ me, text, read, link, past = false, more = "", once
     return html`<${Notice} tone="info" icon="hand" title=${belly ? `Mal au ventre${NB}?` : zone ? `Une gêne ${E.zoneAu(zone)}${NB}?` : `Une gêne${NB}?`}
       action=${html`<div class="hstack wrap" style="--gap:8px" onClickCapture=${stopEcho}><${Button} kind="secondary" icon="hand" onClick=${() => onPain(zone)}>Noter une douleur<//>
         ${onClose && html`<${Button} kind="ghost" onClick=${close}>Compris<//>`}</div>`}>
-      ${belly ? BELLY_DO : r.step ? `${STEP_DO} Puis note-la dans ta forme du jour${NB}: tes séances en tiennent compte.` : `Note-la dans ta forme du jour${NB}: tes séances en tiennent compte. ${isCareZone(zone) ? GENE_WATCH : GENE_WATCH_ANY}`}${more ? ` ${more}` : ""}
+      ${belly ? BELLY_DO : zone === "tete" ? HEAD_DO : r.step ? `${STEP_DO} Puis note-la dans ta forme du jour${NB}: tes séances en tiennent compte.` : `Note-la dans ta forme du jour${NB}: tes séances en tiennent compte. ${isCareZone(zone) ? GENE_WATCH : GENE_WATCH_ANY}`}${more ? ` ${more}` : ""}
     <//>`;
   }
   const c = careSaid(r, E.helpWho(me, E.todayOf(me, Date.now())));
   if (!c) return null;
   const told = toldOf(w, me, text), away = coachUnreached(w);
+  // Un accident sans alerte (« un haltère sur le pied ») : la zone se note, et ses séances la ménagent.
+  const hitZone = onPain && r.kind === "alerte" && r.accident && r.zone && !c.tell && !painNoted(w, me, r.zone) ? r.zone : null;
   if (r.kind === "proche" && !told && once && readIds().includes(saidId(me, text, once))) return null;
   const ask = r.kind === "proche" && !told ? askWho({ me, kind: r.danger, text, coach, reach: !!coach && coachReceives(w), link }) : undefined;
   // Prévenu, mais rien ne part d'ici : le message à envoyer soi-même, déjà écrit.
-  const reach = told && away && coach ? html`<${ReachButtons} coach=${coach} text=${alertReachText(signOf(r.kind === "proche" ? r.danger : "malaise", text), coach, me.firstName)} />` : null;
+  const reach = told && away && coach ? html`<${ReachButtons} coach=${coach} text=${alertReachText(signOf(r.kind === "proche" ? r.danger : careAlert(r), text), coach, me.firstName)} />` : null;
   if (r.kind === "proche" && told) return html`<${Notice} tone="danger" icon="shield-alert" action=${reach && html`<div class="sh-said-acts" onClickCapture=${stopEcho}>${reach}</div>`}>${coach ? alertLine(w, coach) : SOLO_ALERT}<//>`;
-  /** Prévenir le coach (ou noter le malaise) : une alerte avec ses mots, comme dans l'assistant ; elle s'annule. */
+  /** Prévenir le coach (ou noter le malaise, l'accident) : une alerte avec ses mots, comme dans l'assistant ; elle s'annule. */
   const tell = () => {
-    const token = raiseSaid({ me, kind: "malaise", text, link, undoable: true });
+    const token = raiseSaid({ me, kind: careAlert(r), text, link, undoable: true });
     if (!token) { toast(coach ? `Impossible de prévenir ${coach} d'ici. Écris-lui directement.` : "Impossible à noter pour l'instant. Réessaie.", { tone: "danger" }); return; }
     haptic("success");
     toast(coach ? alertLine(store.get(), coach) : SOLO_ALERT, { tone: away ? "info" : "ok", icon: away ? "smartphone" : "shield-alert", undo: () => store.revert(token) });
@@ -161,7 +163,8 @@ export function HealthSaid({ me, text, read, link, past = false, more = "", once
     action=${html`<div class="stack sh-said-acts" style="--gap:8px" onClickCapture=${stopEcho}>${reach}<div class="hstack wrap" style="--gap:8px">
       ${c.call && html`<a class="btn secondary" href="tel:15"><${Icon} name="phone" />Appeler le 15</a>`}
       ${c.listen && html`<a class="btn secondary" href=${STOP_SCREEN.prevention.href}><${Icon} name="phone" />Appeler le ${STOP_SCREEN.prevention.number}</a>`}
-      ${c.tell && !told && html`<${Button} kind="danger-soft" icon="shield-alert" onClick=${tell}>${coach ? `Prévenir ${coach}` : "Noter ce malaise"}<//>`}
+      ${c.tell && !told && html`<${Button} kind="danger-soft" icon="shield-alert" onClick=${tell}>${coach ? `Prévenir ${coach}` : careAlert(r) === "autre" ? "Noter cet accident" : "Noter ce malaise"}<//>`}
+      ${hitZone && html`<${Button} kind="secondary" icon="hand" onClick=${() => onPain && onPain(hitZone)}>Noter une douleur<//>`}
       ${ask && ask.me && html`<${Button} kind="secondary" onClick=${itsMe}>${ask.me.yes}<//><${Button} kind="ghost" onClick=${close}>${ask.me.no}<//>`}
       ${(onClose || kept) && r.kind !== "proche" && html`<${Button} kind="ghost" onClick=${close}>Compris<//>`}
     </div></div>`}>

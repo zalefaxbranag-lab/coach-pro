@@ -13064,6 +13064,68 @@ J("E132", "élève", "Mal au ventre, une nuit à vomir, « jen peux plus », des
   });
 });
 
+J("E134", "élève", "Un haltère sur le pied, une main coupée, une chute sans pouvoir se relever, un coup de chaud : sous chaque message, le geste à faire ; ce qui n'attend pas ouvre son écran ; chez Léa, une réponse prête qui pose la bonne question", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const note = () => t.page.locator(".sb-composer-note").locator("visible=true").last();
+  /** Écrit à Léa. @param {string} words */
+  const write = async words => {
+    await t.go("#/eleve/fil");
+    await t.fill(/^Message à Léa/, words);
+    await t.page.waitForTimeout(250);
+    await t.tap(/^Envoyer à Léa$/);
+  };
+  /** Lit ce que l'app répond sous le message. @param {string} words @param {RegExp} want @param {RegExp} never @param {string} shot */
+  const say = async (words, want, never, shot) => {
+    await write(words);
+    await note().waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`« ${words} » : rien sous le message`); });
+    const said = await plain(textOf(note()));
+    ok(want.test(said) && !never.test(said), `« ${words} » : ${said}`);
+    await t.page.waitForTimeout(400);
+    await t.shot(shot);
+    // Sur le plus petit écran aussi : le numéro et « Compris » se touchent sans faire défiler la carte.
+    await onScreen(note().locator('a[href="tel:15"]').first(), "« Appeler le 15 »");
+    const done = note().getByRole("button", { name: /^Compris$/ });
+    await onScreen(done.first(), "« Compris »");
+    await done.first().click();
+    await t.page.waitForTimeout(700);
+  };
+  await t.step("un haltère sur le pied : la chaussure, du froid, et quand se faire examiner", () =>
+    say("Un haltère m'est tombé sur le pied", /Enlève bagues et chaussure.*du froid dans un linge.*fais-toi examiner aujourd'hui.*appelle le 15/, /c'est normal|Bravo|note-la dans ta forme/, "pied"));
+  await t.step("une main coupée : appuyer, laver, couvrir", () =>
+    say("je me suis coupée la main avec la machine", /Appuie dessus avec un linge propre, dix minutes sans relâcher.*lave à l'eau et au savon.*appelle le 15/, /3114|c'est normal/, "main"));
+  await t.step("tombée, impossible de se relever : l'écran dit de ne pas bouger, et le 15 se touche", async () => {
+    await write("je suis tombée du banc et j'arrive pas à me relever");
+    const stop = await stopShown(t, /Ne bouge pas/);
+    const said = await plain(textOf(stop));
+    ok(/le 15/.test(said) && !/Assieds-toi|Marche/.test(said), `écran d'arrêt : ${said}`);
+    await onScreen(stop.locator('a[href="tel:15"]').first(), "« Appeler le 15 »");
+    await t.shot("chute");
+    await closeStop(t, stop, /^J'ai compris$/);
+  });
+  await t.step("l'assistant, sans IA : un coup de chaud, à l'ombre et de l'eau ; la séance n'est pas pour aujourd'hui", async () => {
+    await t.go("#/eleve/assistant");
+    await t.fill(/^Question pour l'assistant/i, "j'ai pris un coup de chaud à la salle, je continue ?");
+    await t.tap(/^Envoyer la question$/);
+    await t.see(/mets-toi à l'ombre ou au frais/, { timeout: 12000 });
+    await t.see(/Pas de séance avant demain/);
+    await t.page.waitForTimeout(700);
+    await t.shot("assistant");
+    ok(!t.aiCalls.length, "la question est partie vers l'IA");
+  });
+  await t.step("chez Léa : la réponse prête prend des nouvelles et pose la bonne question, sans bravo", async () => {
+    await t.go("#/coach");
+    await t.page.clock.runFor(61000);
+    await engineDo(t, "Message", `return E.sendMessage(w, { clientId: "camille", from: "eleve", kind: "texte", text: "je me suis cogné la tête contre la barre hier" }, now)`);
+    await t.go("#/coach/activite");
+    await t.go("#/coach");
+    const said = await readyReply(t, t.wide ? /Camille t'a écrit/ : /Camille.*cogné/i, /^(Écrire|Répondre)$/);
+    ok(/Comment va ta tête|perdu connaissance/.test(said) && /48 heures/.test(said) && /le 15/.test(said) && !NO_CHEER.test(said), `réponse prête : ${said}`);
+    await t.shot("lea");
+  });
+});
+
 J("C130", "coach", "Les messages de tous les jours : « séance faite ! », « tu as reçu mon paiement ? », « faut des gants ? », deux sujets d'un coup : chacun sa vraie réponse prête, un toucher et c'est parti ; à seize ans, aucun chiffre de perte de poids", { key: true, se: true }, async t => {
   await t.page.clock.install({ time: MONDAY_0930 });
   await t.enterCoach();

@@ -71,13 +71,80 @@ export const STOP_SCREEN = Object.freeze({
       "Pas de sport avant leur avis, et ne reste pas sans personne.",
     ]),
   }),
+  /**
+   * Un accident qui n'attend pas (`Mishap`, safety.js) : le geste d'abord, celui qu'on demande au téléphone en attendant les secours.
+   * Le même écran pendant une séance et chez soi. Sources : src/ai/README.md.
+   */
+  accident: Object.freeze({
+    chute: Object.freeze({
+      title: "Ne bouge pas, appelle le 15",
+      lead: "Tu n'arrives pas à te relever : ne force pas, on vient t'aider.",
+      line: "Mets le haut-parleur. Mal au dos, au cou ou à la tête : reste comme tu es, sans tourner la tête.",
+      steps: Object.freeze([
+        "Pas de réponse au 15 : appelle le 112.",
+        "Appelle fort autour de toi, et couvre-toi : par terre, on a vite froid.",
+        "Tu as fini par te relever : vois un médecin aujourd'hui, avant toute séance.",
+      ]),
+    }),
+    sang: Object.freeze({
+      title: "Appuie fort, et appelle le 15",
+      lead: "Une plaie : pose un linge propre dessus, la main à plat, et appuie sans jamais relâcher.",
+      line: "Allonge-toi, d'où que ça vienne. Quelqu'un est là : demande-lui d'appeler pendant que tu appuies.",
+      steps: Object.freeze([
+        "Le sang traverse : ajoute un linge par-dessus, sans enlever le premier.",
+        "Un objet est planté dedans : ne l'enlève pas, et n'appuie pas dessus.",
+        "Ça s'est arrêté : laisse le linge en place, et montre la plaie à un médecin aujourd'hui.",
+      ]),
+    }),
+    os: Object.freeze({
+      title: "Ne bouge plus, appelle le 15",
+      lead: "Un os qu'on voit : ce sont les secours qui viennent à toi.",
+      line: "Ne touche pas l'os, et n'essaie pas de le remettre en place.",
+      steps: Object.freeze([
+        "Garde le bras ou la jambe dans sa position, sans t'appuyer dessus.",
+        "Pose un linge propre par-dessus, sans appuyer sur l'os.",
+        "Préviens une personne près de toi, et couvre-toi. Ne mange pas et ne bois pas.",
+      ]),
+    }),
+    allergie: Object.freeze({
+      title: "Allergie grave : appelle le 15",
+      lead: "Le visage ou la gorge qui gonfle, du mal à respirer, un malaise : c'est une urgence, même si ça a l'air de passer.",
+      line: "Tu as un stylo d'adrénaline : dans la cuisse, tout de suite, puis le 15.",
+      steps: Object.freeze([
+        "Allonge-toi, jambes surélevées. Si tu respires mal, reste en position assise.",
+        "Ne reste pas sans personne, et ne prends pas le volant.",
+        "Ça va mieux : appelle quand même. Ça peut revenir dans les heures qui suivent.",
+      ]),
+    }),
+    chaleur: Object.freeze({
+      title: "Coup de chaleur : appelle le 15",
+      lead: "La tête embrouillée, des vomissements ou plus une goutte de sueur : ton corps n'arrive plus à se refroidir.",
+      line: "Mets-toi à l'ombre ou au frais, et enlève ce qui te serre.",
+      steps: Object.freeze([
+        "Mouille ta peau et tes vêtements, et fais de l'air.",
+        "Tu as toute ta tête et tu ne vomis pas : bois de l'eau, par petites gorgées. Sinon, ne bois rien.",
+        "Ni paracétamol, ni aspirine. Pas de sport avant l'avis d'un médecin.",
+      ]),
+    }),
+    gorge: Object.freeze({
+      title: "Tousse fort",
+      lead: "Tu peux parler ou tousser : continue de tousser, c'est ce qui marche le mieux.",
+      line: "Plus un son, plus d'air : montre ta gorge à quelqu'un, et fais appeler le 15.",
+      steps: Object.freeze([
+        "Penche-toi en avant : jusqu'à cinq grandes claques dans le dos, entre les omoplates.",
+        "Toujours coincé : jusqu'à cinq pressions au creux de l'estomac, vers le haut, puis on recommence.",
+        "C'est sorti : vois un médecin aujourd'hui si tu tousses encore, ou si on a appuyé sur ton ventre.",
+      ]),
+    }),
+  }),
 });
 
 /**
  * Contenu de l'écran d'arrêt pour une catégorie de signal (catégorie inconnue → « autre »).
  * idees_noires : écran dédié (titre, étapes, 3114 en premier bouton), où que ce soit ; autres catégories :
  * écran d'arrêt physique pendant l'effort (`where` absent ou "seance"), écran « hors séance » au repos
- * (`where` = "repos" : fil, assistant, forme du jour — le signe a pu passer) ; « maternite » : enceinte, ou après un accouchement.
+ * (`where` = "repos" : fil, assistant, forme du jour — le signe a pu passer) ; « maternite » : enceinte, ou après un accouchement ;
+ * un accident (`STOP_SCREEN.accident`) : le même écran partout.
  * @param {DangerKind|string|null|undefined} kind
  * @param {"seance"|"repos"|string|null} [where]
  * @returns {{title:string, lead:string, line:string, steps:readonly string[], numbers:readonly {number:string, label:string, href:string}[], footer:string}}
@@ -89,6 +156,9 @@ export function stopScreenFor(kind, where) {
     return { title: d.title, lead: d.lead, line: STOP_SCREEN.byKind[k], steps: d.steps, numbers: [STOP_SCREEN.prevention, ...STOP_SCREEN.numbers], footer: d.footer };
   }
   if (kind === "maternite") return { ...STOP_SCREEN.maternity, numbers: [...STOP_SCREEN.numbers], footer: STOP_SCREEN.footer };
+  if (typeof kind === "string" && Object.prototype.hasOwnProperty.call(STOP_SCREEN.accident, kind)) {
+    return { ...STOP_SCREEN.accident[/** @type {import("./safety.js").Mishap} */ (kind)], numbers: [...STOP_SCREEN.numbers], footer: STOP_SCREEN.footer };
+  }
   if (where === "repos") {
     const r = STOP_SCREEN.rest;
     return { title: r.title, lead: r.lead, line: r.byKind[k], steps: r.steps, numbers: [...STOP_SCREEN.numbers], footer: STOP_SCREEN.footer };

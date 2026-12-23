@@ -308,3 +308,9 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-composer.noted > .sb-composer-in { width: 100%; min-height: 0; }
 .sb-composer.noted > .sb-composer-in > * { flex: none; }
 .sb-composer.noted > .sb-composer-in > .sb-composer-note { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; border-radius: 16px; }
+/* « Appeler le 15 » et « Compris » restent en vue sur un petit écran : le texte défile derrière eux. */
+.sb-composer.noted .sb-composer-note .notice > .grow > .mt4:last-child { --under: var(--surface-2); position: sticky; bottom: 0; margin-bottom: -10px; padding: 6px 0 10px; background: linear-gradient(var(--under), var(--under)), var(--surface); }
+.sb-composer.noted .sb-composer-note .notice.info > .grow > .mt4:last-child { --under: var(--info-bg); }
+.sb-composer.noted .sb-composer-note .notice.danger > .grow > .mt4:last-child { --under: var(--danger-bg); }
+.sb-composer.noted .sb-composer-note .notice.warn > .grow > .mt4:last-child { --under: var(--warn-bg); }
+@container screen (max-width: 350px) { .sb-composer.noted .sb-composer-note .notice > svg { display: none; } } /* 28 px de plus : les deux boutons sur une ligne */

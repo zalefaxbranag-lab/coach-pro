@@ -440,7 +440,7 @@ button.row:active, a.row:active { background: var(--surface-3); }
 
 /* ---------- Écran d'arrêt (sécurité) ---------- */
 .stop { position: absolute; inset: 0; z-index: 100; background: #7A0E16; color: #fff; display: flex; flex-direction: column; padding: calc(var(--safe-t) + 28px) 24px calc(var(--safe-b) + 24px); gap: 16px; overflow-y: auto; }
-.stop .h1 { color: #fff; }
+.stop .h1 { color: #fff; text-wrap: balance; }
 .stop > :not(.spacer) { flex-shrink: 0; } /* petit écran : on fait défiler, on n'écrase jamais un numéro d'urgence */
 .stop p { margin: 0; font-size: 17px; line-height: 1.45; }
 .stop .call { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 64px; border-radius: 18px; background: #fff; color: #7A0E16; font-weight: 800; font-size: 20px; text-decoration: none; }

@@ -304,5 +304,6 @@ test("NE-08 une seule lecture : le 15 pour les mots d'alerte, une réponse calme
   const belly = geneText("Léa", false, "", false, null, false, true);
   assert.match(belly, /^Pas de séance tant que ton ventre te fait mal.*Léa a ton message et te répond/);
   assert.doesNotMatch(belly, /J'ai mal|gonfle|ta séance s'adapte/);
-  assert.match(geneText("Léa", false, "", false, "tete"), /la douleur augmente ou ne passe pas/);
+  // La tête : du calme et de l'eau, et quand appeler le 15.
+  assert.match(geneText("Léa", false, "", false, "tete"), /^Pas de séance tant que ta tête te fait mal.*appelle le 15.*Léa a ton message et te répond/);
 });

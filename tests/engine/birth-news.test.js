@@ -30,6 +30,19 @@ test("la réponse prête accueille la nouvelle ; « Félicitations » seulement 
   }
 });
 
+test("une douleur dite dans la même phrase n'est pas oubliée ; un mal de tête se dit le jour même", () => {
+  for (const [t, want] of /** @type {[string, RegExp][]} */ ([["je suis enceinte et j'ai mal à la tête", /mal de tête[^.]*aujourd'hui[^.]*vois trouble : ta maternité tout de suite, ou le 15/], ["je suis enceinte et j'ai mal au genou", /ta douleur[^.]*laisse tout exercice qui la réveille/],
+    ["J'ai accouché il y a 3 semaines et j'ai une migraine", /mal de tête[^.]*aujourd'hui[^.]*le 15/]])) {
+    const now = T(0, 10), w = writes(demo, t, now), all = ready(w, now + 60000);
+    assert.ok(all.some(r => want.test(r.replace(/[\u00a0\u202f]/g, " "))), `${t} → ${all.join(" | ")}`);
+    // Ses séances déjà adaptées (« J'en ai parlé ») : la douleur compte tout autant.
+    const c = /** @type {any} */ (w.clients.find(x => x.id === "julie")), news = /** @type {any} */ (birthNews([t], c, DAY));
+    const seen = { ...c, health: { flags: ["grossesse"], clearedAt: "2026-12-20" }, care: undefined };
+    for (const r of birthReplies(news, seen, "Julie", false)) assert.match(r.replace(/[\u00a0\u202f]/g, " "), want, r);
+  }
+  assert.ok(ready(writes(demo, "Je suis enceinte", T(0, 10)), T(0, 11)).every(r => !/douleur|mal de tête/.test(r)));
+});
+
 test("le copilote n'écrit pas cette réponse, et la carte porte la nouvelle", () => {
   const now = T(0, 10), w = writes(demo, "Je suis enceinte ! Je peux décaler ma séance à jeudi ?", now), seen = cards(w, now + 60000).filter(c => c.ref && c.ref.news);
   assert.ok(seen.length);

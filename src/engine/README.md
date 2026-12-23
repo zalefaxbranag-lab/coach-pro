@@ -393,6 +393,9 @@ d'une douleur ou un bilan qui parle de cœur, de poitrine, de souffle, de malais
   aucune baisse de calories proposée (`proposals.js`, `weeklyCheckin`, `settle.js`), et `foodTalkLine` dit pourquoi au coach ;
 - ce qui n'a été dit qu'à l'assistant ne se devine jamais ici (`care.js`, `priv`).
 
+**Accidents** (`accident-replies.js` ; lecture : `healthRead().accident`) : `accidentNews(r, prénom, vu)` → deux tournures ou null, au fil et sur la
+carte d'alerte ; `accidentAsk(r)` au bilan. Deux questions (« tu as pu poser le pied ? »), la suite, et le 15 quand il faut : jamais un avis.
+
 **Messages de tous les jours** (`day-topics.js` : la lecture ; `day-replies.js` : les réponses). « Séance faite ! », « tu as reçu mon
 paiement ? », « je peux décaler ? », « bof » : environ 100 sujets, deux dans un même message ont chacun leur phrase. Une réponse ne dit que
 ce que l'app sait (`factsOf` : séance notée, record, somme due, prochaine séance, cible, partage, avis médical attendu) ; un élève à ménager

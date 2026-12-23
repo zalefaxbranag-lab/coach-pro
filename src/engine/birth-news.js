@@ -5,6 +5,7 @@
  * Aucun conseil de santé : la sage-femme ou le médecin d'abord, et ce que l'app fait déjà de ses séances, pour que le coach ne
  * promette rien d'autre. Lu par la file (queue.js) après les signes et les nouvelles à prendre (said.js), qui passent avant.
  */
+import { healthRead } from "../ai/health-read.js";
 import { pregnancyRead } from "../ai/pregnancy-read.js";
 import { talkPending } from "../domain/health.js";
 import { pregnancyCare } from "./care.js";
@@ -13,7 +14,7 @@ import { todayOf } from "./util.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
-/** @typedef {{ kind: 'grossesse'|'naissance', joy: boolean }} BirthNews */
+/** `ache` : la même personne dit aussi où elle a mal (« je suis enceinte et j'ai mal à la tête »). @typedef {{ kind: 'grossesse'|'naissance', joy: boolean, ache?: string }} BirthNews */
 
 /** Des mots heureux, ou les émojis qui vont avec. */
 const JOY = /\b(?:heureu(?:x|ses?)|contente?s?|ravie?s?|joie|excitee?|trop bien|trop cool|(?:super|bonne|belle|grande) nouvelle)\b/i, HEARTS = /[🎉🥳😍🥰❤💕💖😊🤩🎊👶🍼]/u;
@@ -31,8 +32,8 @@ export const asksAside = words => ASIDE.test(bare(words));
 export function birthNews(words, c, today) {
   const kind = words.map(t => pregnancyRead(t, { sex: c.sex, today })).find(Boolean);
   if (!kind) return null;
-  const all = bare(words);
-  return { kind, joy: (JOY.test(all) || HEARTS.test(all)) && !HEAVY.test(all) };
+  const all = bare(words), hurt = words.map(t => healthRead(t)).find(r => r && r.kind === "gene" && r.zone);
+  return { kind, joy: (JOY.test(all) || HEARTS.test(all)) && !HEAVY.test(all), ...(hurt && hurt.kind === "gene" && hurt.zone ? { ache: hurt.zone } : {}) };
 }
 
 /** Écart au plus entre la phrase retenue (`health.said`) et le message qui l'a dite. */
@@ -58,13 +59,17 @@ export function birthReplies(news, c, first, more) {
   const born = news.kind === "naissance", hello = news.joy ? `Félicitations ${first} ! Merci de me l'avoir dit.` : `Merci de me l'avoir dit, ${first}.`;
   // Ce que l'app fait vraiment de ses séances : douces tant que « J'en ai parlé » manque, adaptées ensuite.
   const waits = birthPending(c), rest = more ? " J'ai bien lu le reste, on en parle juste après." : "";
+  // Une douleur dite dans la même phrase ne se perd pas ; un mal de tête, enceinte ou après une naissance, se dit le jour même.
+  const strong = "s'il devient fort, ou si tu vois trouble : ta maternité tout de suite, ou le 15", hurt = "laisse tout exercice qui la réveille";
+  const far = !news.ache ? "" : news.ache === "tete" ? ` Pour ton mal de tête, appelle ta sage-femme ou ton médecin aujourd'hui ; ${strong}.` : ` Parle aussi de ta douleur à ta sage-femme ou à ton médecin, et ${hurt}.`;
   if (!waits) return [
-    `${hello} Comment tu te sens ? Tes séances sont déjà adaptées. Dis-moi ce que ta sage-femme ou ton médecin en pense, et si un exercice te gêne : on ajuste ensemble.${rest}`,
-    `${hello} Comment ça va de ton côté ? Tes séances sont adaptées : si quelque chose te gêne, ou si ta sage-femme ou ton médecin te conseille autre chose, dis-le-moi et on change.${rest}`,
+    `${hello} Comment tu te sens ? Tes séances sont déjà adaptées. Dis-moi ce que ta sage-femme ou ton médecin en pense, et si un exercice te gêne : on ajuste ensemble.${far}${rest}`,
+    `${hello} Comment ça va de ton côté ? Tes séances sont adaptées : si quelque chose te gêne, ou si ta sage-femme ou ton médecin te conseille autre chose, dis-le-moi et on change.${far}${rest}`,
   ];
+  const near = !news.ache ? "" : news.ache === "tete" ? ` Et parle-lui de ton mal de tête aujourd'hui ; ${strong}.` : ` Parle-lui aussi de ta douleur, et ${hurt}.`;
   const ask = born ? "La reprise se décide avec ta sage-femme ou ton médecin" : "Demande à ta sage-femme ou à ton médecin ce que tu peux faire";
   return [
-    `${hello} Comment tu te sens ? ${ask} : d'ici là, tes séances restent douces (marche et mobilité), et on construit la suite ensemble.${rest}`,
-    `${hello} Comment ça va de ton côté ? ${ask}. En attendant, on garde de la marche et de la mobilité, sans charge. Dis-moi quand tu en as parlé, et on adapte tout ensemble.${rest}`,
+    `${hello} Comment tu te sens ? ${ask}${near ? `.${near} D'ici là,` : " : d'ici là,"} tes séances restent douces (marche et mobilité), et on construit la suite ensemble.${rest}`,
+    `${hello} Comment ça va de ton côté ? ${ask}.${near} En attendant, on garde de la marche et de la mobilité, sans charge. Dis-moi quand tu en as parlé, et on adapte tout ensemble.${rest}`,
   ];
 }

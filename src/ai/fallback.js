@@ -6,10 +6,11 @@
  * Aucune fonction ne lève d'erreur.
  */
 import { detectDanger, unhum, tidy, elide, apostrophes } from "./safety.js";
-import { healthRead, painIn, strongPain, cantStep, bellyAche, careSaid, MALAISE_DO, DOUBT_DO, STEP_DO, BELLY_DO } from "./health-read.js";
-import { readPains, sortPains, unsurePains, betterPains, painWords, splitText, negated, SIDE, LATER, CIRC } from "./pains.js";
+import { healthRead, painIn, strongPain, cantStep, bellyAche, careAlert, careSaid, MALAISE_DO, DOUBT_DO, STEP_DO, BELLY_DO, HEAD_DO } from "./health-read.js";
+import { ACCIDENT_SESSION } from "./accident-read.js";
+import { headaches, readPains, sortPains, unsurePains, betterPains, painWords, splitText, negated, SIDE, LATER, CIRC } from "./pains.js";
 import { tidied } from "./tidy.js";
-import { spoken, wordValue, numOf, NUM, KILO } from "./spoken.js";
+import { spoken, splice, wordValue, numOf, NUM, KILO } from "./spoken.js";
 import { ladders } from "./ladder-read.js";
 import { cutClauses, cutMeals, cutMoves } from "./run-on.js";
 import { hintsIn, comingDay, crampsIn, reasonsIn, HINT_WHY, wantsMore, feltEffort, talkOf } from "./hints.js";
@@ -385,7 +386,8 @@ export function localDictee(text, ctx = {}) {
     /** Le dernier exercice de ces mots porte-t-il une charge ? Ni un sport, ni un effort continu, ni un exercice qui se tient. @param {string} t */
     const carries = t => { const words = lastMove(t, day); return words !== null && !sportOf(words) && !/^(?:endurance|nage|tenue)$/.test(kind(words)); };
     const coachName = normMap(clean(c.coachFirstName, 40)).n.replace(/[^a-z' -]/g, "").trim();
-    const { n, map, ends } = ladders(spoken(tidied(normMap(src), coachName)), { before: t => namesMove(t, day), at: at0, kind });
+    const typed = tidied(normMap(src), coachName);
+    const { n, map, ends } = ladders(spoken(splice(typed, headaches(typed.n))), { before: t => namesMove(t, day), at: at0, kind });
     // « R.P.E. 8 », « r p e 8 » → « rpe », à longueur égale (les positions restent celles du texte d'origine).
     let s = n.replace(/\br\.? ?p\.? ?e\.?(?= |\d|$)/g, m => "rpe".padEnd(m.length, " "))
       .replace(/(\d),(?=\d)/g, "$1.").replace(/[\n;!?]|\.(?!\d)|,|[+&](?= ?[a-z]| (?!\d{1,3}(?:\.\d{1,2})? ?(?:kg|kilos?)\b)\d)/g, "|");
@@ -1623,7 +1625,7 @@ export function sampleImport(now = Date.now()) {
  * `harm` : quelqu'un lui fait du mal, les numéros à proposer ; la réponse ne part ni à l'IA, ni au coach ;
  * `unsure` : un mot du message n'est expliqué ni par la langue de tous les jours ni par ce qui a été lu : la réponse est peut-être à côté.
  * @typedef {{ reply:string, toCoach:boolean, label:'réponse automatique', known?:true, generic?:true, care?:true, other?:DangerKind,
- *   pain?:{ zone:string|null }, alert?:'malaise', health?:true, danger?:true, kind?:DangerKind, how?:string, go?:string, next?:string[], quick?:true, unsure?:true, harm?:string[] }} LocalAnswer
+ *   pain?:{ zone:string|null }, alert?:'malaise'|'autre', health?:true, danger?:true, kind?:DangerKind, how?:string, go?:string, next?:string[], quick?:true, unsure?:true, harm?:string[] }} LocalAnswer
  */
 
 /**
@@ -1648,7 +1650,7 @@ const joinOu = items => (items.length <= 1 ? items.join("") : `${items.slice(0, 
 const Q_MISS = /\b(?:rate\w*|(?<!\b(?:me|te|nous|vous|lui|leur|le|un|du|au) )manque\w*|loupe\w*|zappe\w*|oublie\w*(?! (?:tes|ton|ta|toutes?|tous|ca|tout ce)\b)|saute\w*|annule\w*|pas (?:pu|eu le temps|reussi))\b/;
 const Q_SESSION = /\b(?:seances?|entrainements?|sport|salle)\b/;
 /** « Loupé mardi et jeudi, je fais les deux samedi ? », « la séance que je n'ai pas faite hier » : une séance ratée, sans le mot ou dit autrement. */
-const Q_MISSED_DAY = /\b(?:loupe\w*|zappe\w*|rate\w*)\b(?!.*\b(?:repas|mang\w*|dejeuner|diner|gouter|pesees?|bus|train|avion|rendez-vous|rdv|reveil|examen|partiel)\b).*\b(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|hier|avant-hier)\b|\bseances?\b.*\bpas (?:pu (?:la )?)?(?:faite?s?|faire)\b/;
+const Q_MISSED_DAY = /^(?!.*\b(?:coche|valide|note|marque)\w*\b.*\b(?:alors que|sauf que|mais)\b.*\bpas fait).*(?:\b(?:loupe\w*|zappe\w*|rate\w*)\b(?!.*\b(?:repas|mang\w*|dejeuner|diner|gouter|pesees?|bus|train|avion|rendez-vous|rdv|reveil|examen|partiel)\b).*\b(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|hier|avant-hier)\b|\bseances?\b.*\bpas (?:pu (?:la )?)?(?:faite?s?|faire)\b)/;
 const Q_REST = /\bcombien de temps entre\b(?!.*\b(?:seances?|entrainements?|repas|manger)\b)|\bentre (?:les|deux|chaque|mes|2) series\b|\b(?:temps|duree|minutes?|min|secondes?|sec) (?:de |d')(?:repos|pause|recup\w*)\b|\b(?:combien|quel\w*|long\w*|court\w*|assez|trop|peu|faut|dois|oblig\w*|sauter?|raccourcir)\b(?:(?!\b(?:jours?|nuits?|semaines?)\b).)*\b(?:repos|me reposer|se reposer|pause|recup(?:eration|erer)?)\b|\b(?:repos|pause|recup(?:eration)?)\b.*\b(?:combien|assez|trop (?:long\w*|court\w*)|series?|chrono)\b|^(?:le |les |mon |mes )?(?:temps de )?(?:repos|pause|recup\w*)$/;
 /** Le repos d'un autre genre : un jour sans séance, un dossier à récupérer, le « repos actif ». */
 const Q_NOT_REST = /\b(?:jours? (?:de|sans) (?:repos|seance)|repos actif|excel|fichier|tableau|archives?|donnees|photos?|compte|volant|boulot|lundis?|mardis?|mercredis?|jeudis?|vendredis?|samedis?|dimanches?)\b/;
@@ -1657,10 +1659,10 @@ const Q_REPLACE = /\b(?:rempla\w*|substitu\w*|altern\w*|equivalent\w*|au lieu|a 
 /* Débutants, sans IA (EQ-05, ED-11, EQ-12, EQ-33, ED-28) : réponses fixes, jamais de chiffre de calories ni de charge cible. */
 /** « Peur de me faire mal / de me blesser » : une crainte, pas une douleur (retirée avant de chercher une gêne). */
 /** « Ça remplace un peu ta séance ? », « parler d'autre chose », « il faut autre chose pour la salle ? » : aucun exercice à changer. */
-const Q_NOT_SWAP = /\b(?:ca|elle|il|cela) (?:ne |n')?(?:me |te |la )?(?:remplace|remplacera\w*)\b(?! (?:le|la|les|un|une|l') ?(?:squat|exercice|mouvement|fente|pompe|rowing|tirage|developpe|souleve|presse|curl|gainage|planche))|\brempla\w* (?:pas )?(?:un peu |vraiment )?(?:(?:la|ma|ta|une|les|mes) )?(?:seances?|muscu|sport|repas|viande|coach|dejeuner|diner)\b|\bau lieu (?:de |des |d')(?:les |mes )?\d|\bparler d'autre chose\b|\bautre chose (?:pour|que|de|a (?:manger|apporter|prendre|acheter))\b/;
+const Q_NOT_SWAP = /\b(?:ca|elle|il|cela) (?:ne |n')?(?:me |te |la )?(?:remplace|remplacera\w*)\b(?! (?:le|la|les|un|une|l') ?(?:squat|exercice|mouvement|fente|pompe|rowing|tirage|developpe|souleve|presse|curl|gainage|planche))|\brempla\w* (?:pas )?(?:un peu |vraiment )?(?:(?:la|ma|ta|une|les|mes) )?(?:seances?|muscu|sport|repas|viande|coach|dejeuner|diner)\b|\bau lieu (?:de |des |d')(?:les |mes )?\d|\bparler d'autre chose\b|\bautre chose (?:pour|que|de|a (?:manger|apporter|prendre|acheter))\b|\ba la place (?:du |de la |de l'|des |de |d')(?:chips|cacahuetes|gateaux?|pain|riz|pates|sucre|beurre|creme|lait|fromages?|viande|poulet|poisson|oeufs?|chocolat|bonbons?|soda|coca|jus|cafe|vin|biere|dessert|mayo\w*|huile)\b/;
 const Q_FEAR_HURT = /\bpeur (?:de |d')?(?:me |te |se )?(?:faire (?:du )?mal|blesser|bless\w*)\b/;
 
-const Q_LOAD = /\b(?:quel|quelle|quels|quelles|avec quel|avec quelle) (?:poids|charges?|kilos?|kg|halteres?)\b|\bcombien de (?:kilos?|kg)\b|\b(?:poids|charge) (?:de depart|de debut|pour (?:commencer|debuter)|a (?:prendre|mettre))\b|\bje (?:commence|prends|mets|demarre) (?:a|avec) combien\b|\bje (?:mets|prends|charge) combien(?: de (?:kg|kilos|poids))?\b(?! d[e'])|\bpremier poids\b|\bc'?est (?:trop )?(?:lourd|leger)\b|\b(?:la charge|le poids|l'haltere) est trop (?:lourd|lourde|leger|legere)\b/;
+const Q_LOAD = /\b(?:quel|quelle|quels|quelles|avec quel|avec quelle) (?:poids|charges?|kilos?|kg|halteres?)\b|\bcombien de (?:kilos?|kg)\b|\b(?:poids|charge) (?:de depart|de debut|pour (?:commencer|debuter)|a (?:prendre|mettre))\b|\bje (?:commence|prends|mets|demarre) (?:a|avec) combien\b|\bje (?:mets|prends|charge) combien(?: de (?:kg|kilos|poids))?\b(?! d[e'])|\bpremier poids\b|\b(?:halteres?|poids|kettlebells?) de combien\b|\bde combien\b.*\bhalteres?\b|\bc'?est (?:trop )?(?:lourd|leger)\b|\b(?:la charge|le poids|l'haltere) est trop (?:lourd|lourde|leger|legere)\b/;
 /** Poids du corps, pas charge d'un exercice. */
 const Q_BODYWEIGHT = /\b(?:ideal|atteindre|perdre|perdu|maigrir|peser|pese|balance|corporel|imc|taille|grossi\w*)\b/;
 const Q_PACE = new RegExp([
@@ -1917,6 +1919,8 @@ export function askText(q, coach = "") {
   return isHello(raw, line(coach)) ? raw : redress(elide(line(tidy(q))));
 }
 
+/** « Je peux faire ma séance quand même ? », « je viens ce soir ? » : à côté d'un accident. */
+const ASKS_GO = /\b(?:peux|puis|dois|faut|pourrai\w*|devrais|risque|vais|possible)\b.*\b(?:seances?|entrain\w*|sport|salle|venir|courir|reprendre|continuer|muscu|exercices?|cours)\b.*(?:\?|$)|\b(?:seance|sport|entrainement)\b.*\b(?:quand meme|ou pas|possible)\b|\bje (?:continue|reprends|viens|fais (?:quand meme )?(?:ma|la) seance)\b.*\?/;
 /** Un proche, il y a des années : ce n'est pas une urgence. */
 const LONG_AGO = /\b(?:a|vers|avant|des) (?:ses |l'age de )?(?:\d\d|trente|quarante|cinquante|soixante|septante|quatre[- ]vingt|nonante)(?:[- ]et)?(?:[- ][a-z]+){0,2}? ans\b|\b(?:mort|morte|decede\w*)\b|\bil y a (?:\d+|un|deux|trois|quatre|cinq|six|huit|dix|vingt|quelques|des) ans\b|\bquand (?:j'etais|il avait|elle avait)\b|\ben (?:19|20)\d\d\b/;
 const CHECKUP = new Set(["avismedecin"]);
@@ -1960,11 +1964,13 @@ export function localAnswer(text, ctx = {}) {
     }
   }
   if (read && care) {
-    const tell = !coach ? "" : read.kind === "alerte" ? (care.tell && !read.past ? ` Quand ça va mieux, préviens ${coach}.` : ` Dis-le aussi à ${coach}.`)
+    const tell = !coach ? "" : read.kind === "alerte" ? (care.tell && !read.past ? ` ${read.accident ? "Dès que tu peux" : "Quand ça va mieux"}, préviens ${coach}.` : ` Dis-le aussi à ${coach}.`)
       : read.kind === "si" ? ` Si ça t'inquiète, parles-en à ${coach}.` : read.kind === "larmes" ? ` Tu peux aussi le dire à ${coach}, si tu en as envie.` : "";
     // « Si je mange avant j'ai peur d'être malade, si je mange pas j'ai peur de tomber dans les pommes » : quoi faire, d'abord.
     const eat = read.kind === "si" && !read.mother && /\bmang\w*\b/.test(n) && /\bavant\b/.test(n) ? `Pour éviter les deux${NB}: un repas une à trois heures avant, ou juste une banane ou un yaourt une heure avant, et de l'eau. ` : "";
-    return { reply: `${eat}${care.text}${tell}`, toCoach: !!coach, label, known: true, care: true, ...(care.tell ? { alert: /** @type {const} */ ("malaise") } : {}),
+    // « Je me suis coupé le doigt, je peux faire ma séance ? » : la réponse à sa question aussi, si la conduite ne la donne pas déjà.
+    const go = read.kind === "alerte" && read.accident && ASKS_GO.test(n) && !/pas de (?:séance|reprise)/i.test(care.text) ? ` ${ACCIDENT_SESSION[read.accident]}` : "";
+    return { reply: `${eat}${care.text}${go}${tell}`, toCoach: !!coach, label, known: true, care: true, ...(care.tell ? { alert: careAlert(read) } : read.kind === "alerte" && read.accident && read.zone ? { pain: { zone: read.zone } } : {}),
       ...(read.kind === "proche" ? { other: read.danger } : {}) };
   }
   try {
@@ -2010,7 +2016,8 @@ const pregnantAnswer = (coach, born, seen = false, pain = null) => {
   const what = !born ? `Si c'est ton cas, note-le dans Moi${NB}› Santé${NB}: l'app en tient compte.`
     : seen ? `L'app en tient déjà compte${NB}: tes séances sont adaptées, et elle ne te propose pas de manger moins.`
     : `D'ici là, tes séances restent douces, et l'app ne te propose pas de manger moins. Mets aussi à jour Moi${NB}› Santé.`;
-  return { reply: `${who} d'abord à ta sage-femme ou à ton médecin ce que tu peux faire${pain ? ", et parle-lui de cette douleur" : ""}. ${pain ? "Note-la aussi ici, pour ménager la zone. " : ""}${what}${coach ? ` Dis-le à ${coach} si tu veux, pour adapter tes séances.` : ""}`,
+  const head = !!pain && pain.zone === "tete";
+  return { reply: `${who} d'abord à ta sage-femme ou à ton médecin ce que tu peux faire${head ? ", et parle-lui de ce mal de tête aujourd'hui. S'il devient fort, ne passe pas, ou si tu vois trouble : ta maternité tout de suite, ou le 15" : pain ? ", et parle-lui de cette douleur" : ""}. ${pain && !head ? "Note-la aussi ici, pour ménager la zone. " : ""}${what}${coach ? ` Dis-le à ${coach} si tu veux, pour adapter tes séances.` : ""}`,
     toCoach: !!coach, care: true, health: true, ...(pain ? { pain } : {}) };
 };
 
@@ -2065,6 +2072,8 @@ function topicAnswer(n, c, coach) {
     const zone = none || over.topics.includes("corriger") || (over.topics.includes("malade") && painSaid.zone === "tete") ? null : painSaid.zone;
     return zone ? { ...over, reply: `${over.reply} Note aussi où tu as mal : tes séances ménageront ${ZONE_TON[zone] || "la zone"}.`, pain: { zone } } : over;
   }
+  // La tête ne se « ménage » pas : du calme, et ce qui se montre.
+  if (painSaid && painSaid.zone === "tete") return { reply: `${HEAD_DO} Pour que tes séances en tiennent compte, note-le dans ta forme du jour, sur « Aujourd'hui » (Douleur : Oui, Tête).`, toCoach: !!coach, care: true, pain: { zone: "tete" } };
   if (painSaid) {
     const zone = painSaid.zone;
     const where = zone ? ZONE_TON[zone] || "la zone" : "la zone";
@@ -2102,7 +2111,7 @@ function topicAnswer(n, c, coach) {
   const sheetOf = (ex, quick) => ({ reply: `${ex.name}. ${plainOf(ex.id) || ex.cue}\nLe geste en dessin, l'erreur à éviter et à quoi ça sert : touche « Comment faire ? ».`, toCoach: false, how: ex.id, quick, by: [exOwn(ex), Q_HOW, ASKS_NAME] });
   // « C'est quoi un hip thrust, j'ose pas demander » : le nom demandé passe avant le reste de la phrase.
   // « Burpees sans saut, ça sert à quoi ? » : un nom d'exercice entier passe avant un sujet qui lirait un de ses mots.
-  const novice = c.level === "essentiel", named = namedExercise(n, known, novice) || askedExercise(n, known, novice);
+  const novice = c.level === "essentiel", named = /\bpas nager\b/.test(n) ? null : namedExercise(n, known, novice) || askedExercise(n, known, novice);
   if (named) return sheetOf(named, true);
   const both = twoAsked(n, known, novice);
   if (both) return { reply: `${both.map(ex => `${ex.name} : ${low(plainOf(ex.id) || ex.cue)}`).join("\n")}\nPour voir le geste en dessin, demande-moi l'un des deux.`, toCoach: false, quick: true, by: [...both.map(ex => exOwn(ex)), ASKS_NAME] };

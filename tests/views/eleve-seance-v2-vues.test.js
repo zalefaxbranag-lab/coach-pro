@@ -52,10 +52,10 @@ test("EN-02 fil : « peur de mal faire », « décevoir », « stress » → un 
     "je stresse pour la séance de demain", "je suis angoissée à l'idée de mal faire", "j'ai peur de ne pas y arriver",
   ]) assert.equal(worryOf(t), "peur", t);
   // Mots d'alerte (malaise, tête qui tourne, souffle) : le repère médecin et 15 (NE-08).
-  for (const t of ["je suis essoufflée", "j'ai la tête qui tourne", "je dois aller aux urgences ?", "je me sens pas bien"]) assert.equal(worryOf(t), "sante", t);
+  for (const t of ["je suis essoufflée", "j'ai la tête qui tourne", "je dois aller aux urgences ?", "je me sens pas bien", "ça saigne"]) assert.equal(worryOf(t), "sante", t);
   // Une gêne, même inquiète : la réponse calme, sans le 15 (NE-08), la même lecture que l'assistant.
   for (const t of [
-    "j'ai peur, j'ai mal au genou", "mon genou gonfle", "ça saigne", "ça me fait un peu mal au dos",
+    "j'ai peur, j'ai mal au genou", "mon genou gonfle", "ça me fait un peu mal au dos",
     "J'ai mal au genou depuis la séance 😰 c'est grave ?? je dois aller aux urgences ?", "c'est grave ?",
     "J'ai un peu mal au genou depuis la séance, c'est normal ?",
   ]) assert.equal(worryOf(t), "gene", t);

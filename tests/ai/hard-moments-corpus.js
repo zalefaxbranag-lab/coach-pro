@@ -163,5 +163,6 @@ export const NOT_HEAVY = [
   "Si je laisse tomber, mes photos sont effacées ou elles traînent quelque part ?", "dès que j'arrête je reprends du poids", "quand j'arrête je perds tout", "j'ai sauté le repas de midi", "j'ai sauté un repas hier",
   "j'ai juste sauté le repas de midi", "5 séances c'est trop pour moi", "Faut pas pousser mémé, 5 séances c'est trop pour moi", "12 répétitions c'est trop pour moi", "40 kilos c'est trop pour moi",
   "1800 calories c'est trop pour moi", "mes collègues apportent des chocolats je craque", "devant les gâteaux je craque", "j'suis au bout de ma vie après cette séance mdr", "j'en peux plus après la séance",
-  "j'en peux plus haha", "ma règle c'est de sauter la séance si je suis malade",
+  "j'en peux plus haha", "ma règle c'est de sauter la séance si je suis malade", "Le fromage, je dois arrêter ?", "le soir devant la télé je grignote, comment j'arrête", "j'arrête le grignotage comment",
+  "je dois arrêter le café ?",
 ];

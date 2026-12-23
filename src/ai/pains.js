@@ -23,7 +23,7 @@ export const ZONE_WORDS = [
   ["genou", String.raw`genoux|genou|rotules?`],
   ["mollet", String.raw`mollets?`],
   ["cheville", String.raw`chevilles?|tendon d'?achille|achille`],
-  ["pied", String.raw`pieds?|talons?|voute plantaire`],
+  ["pied", String.raw`pieds?|talons?|orteils?|voute plantaire`],
   ["tete", String.raw`tete|crane`],
 ];
 const ZONE = ZONE_WORDS.map(([, re]) => re).join("|");
@@ -64,6 +64,14 @@ const OTHER = String.raw`(?:${PREP}?(?:avant-bras|bras|jambes?|cuisses?|fesses?|
 
 /** Un mot de douleur, puis la zone : « mal au genou », « douleur 6/10 à l'épaule », « entorse de la cheville », « je souffre du dos », « une pointe au genou ». */
 const PAIN_THEN_ZONE = String.raw`(?:(?:(?:ca )?(?:commence|recommence|continue) (?:a|de) (?:me )?(?:re)?faire )?(?:un peu |tres |trop |grave |super |vraiment )?mal|douleurs?|genes?|douloureux|douloureuses?|entorse|foulure|tendinite|claquage|elongation|contracture|crampes?|(?:je )?souffr(?:e|ais|ait)|pointes?(?: de douleur)?(?= (?:au|aux|a la|a l'|dans)\b))(?: ?:)?(?: ${SCORE})? ${OTHER}${PREP}?${BOTH}(${ZONE})\b`;
+/** Une migraine, avec ou sans son « grosse ». Ni « migraineuse », ni « ça me donne la migraine », ni « un cachet contre la migraine ». */
+const MIGRAINE = /(?<!\b(?:donn\w*|refil\w*|pour|contre) (?:(?:la|une|les|mes|ma|des) )?)(?:(\b(?:pas|plus|jamais|aucune?|sans|zero)(?: eu)?) (?:de |d')?)?(?:\b(?:la|une?|ma|mes|des|les|de|debuts? de|crises? de|grosses?|petites?|fortes?|horribles?|violentes?|sales?|enormes?|vilaines?|legeres?|bonnes?|vraies?|super|sacrees?) )*\bmigraines?\b/g;
+/** Où une migraine est dite, et ce que ça veut dire : « j'ai la migraine » se lit « j'ai mal à la tête », « pas de migraine », « pas de douleur à la tête ».
+ * @param {string} n texte normalisé @returns {{ start: number, end: number, by: string }[]} */
+export const headaches = n => (n.includes("migraine") ? [...n.matchAll(MIGRAINE)].map(m => ({ start: m.index, end: m.index + m[0].length, by: !m[1] ? "mal a la tete" : / eu$/.test(m[1]) ? "pas eu de douleur a la tete" : "pas de douleur a la tete" })) : []);
+/** Le même texte, la migraine dite comme un mal de tête. @param {string} n texte normalisé */
+export const asHeadache = n => headaches(n).reverse().reduce((t, c) => t.slice(0, c.start) + c.by + t.slice(c.end), n);
+
 /** Un geste qui blesse, puis la zone : « je me suis tordu la cheville », « bloqué le dos ». */
 const HURT_ZONE = String.raw`(?:(?:je )?me suis (?:encore |bien |un peu |legerement )?)?(?:tordu|cogne|coince|bloque|foule|claque|dechire|blesse|froisse|luxe|deboite|pete)(?:e|es|s)? ${PREP}?${BOTH}(${ZONE})\b`;
 /** La zone d'abord : « mon genou me fait mal », « le dos bloqué », « genou qui craque », « mon dos ne va pas mieux », « le genou, ça va pas ». */
