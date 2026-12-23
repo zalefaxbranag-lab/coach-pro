@@ -62,12 +62,12 @@ export const SIDE = String.raw`(?: (?:(?:du |de )?cote |a )?(?:droite?s?|gauches
 /** Un endroit sans zone à lui (« mal au bras et au coude ») : il ne cache pas la zone dite juste après. */
 const OTHER = String.raw`(?:${PREP}?(?:avant-bras|bras|jambes?|cuisses?|fesses?|ventre|cotes?|mains?|doigts?|orteils?|muscles?|pecs|pectoraux|biceps|triceps|quadriceps)(?: droite?| gauche)?(?: et|\|| puis) )?`;
 
-/** Un mot de douleur, puis la zone : « mal au genou », « douleur 6/10 à l'épaule », « entorse de la cheville ». */
-const PAIN_THEN_ZONE = String.raw`(?:(?:un peu |tres |trop |grave |super |vraiment )?mal|douleurs?|genes?|douloureux|douloureuses?|entorse|foulure|tendinite|claquage|elongation|contracture|crampes?)(?: ?:)?(?: ${SCORE})? ${OTHER}${PREP}?${BOTH}(${ZONE})\b`;
+/** Un mot de douleur, puis la zone : « mal au genou », « douleur 6/10 à l'épaule », « entorse de la cheville », « je souffre du dos », « une pointe au genou ». */
+const PAIN_THEN_ZONE = String.raw`(?:(?:(?:ca )?(?:commence|recommence|continue) (?:a|de) (?:me )?(?:re)?faire )?(?:un peu |tres |trop |grave |super |vraiment )?mal|douleurs?|genes?|douloureux|douloureuses?|entorse|foulure|tendinite|claquage|elongation|contracture|crampes?|(?:je )?souffr(?:e|ais|ait)|pointes?(?: de douleur)?(?= (?:au|aux|a la|a l'|dans)\b))(?: ?:)?(?: ${SCORE})? ${OTHER}${PREP}?${BOTH}(${ZONE})\b`;
 /** Un geste qui blesse, puis la zone : « je me suis tordu la cheville », « bloqué le dos ». */
 const HURT_ZONE = String.raw`(?:(?:je )?me suis (?:encore |bien |un peu |legerement )?)?(?:tordu|cogne|coince|bloque|foule|claque|dechire|blesse|froisse|luxe|deboite|pete)(?:e|es|s)? ${PREP}?${BOTH}(${ZONE})\b`;
 /** La zone d'abord : « mon genou me fait mal », « le dos bloqué », « genou qui craque », « mon dos ne va pas mieux », « le genou, ça va pas ». */
-const ZONE_HURTS = String.raw`(?:(?:mon|ma|mes|le|la|les|l')\s?)?${BOTH}(${ZONE})\b${SIDE}(?: qui)?(?: (?:me |m')?(?:fait|fais|font|faisait|faisaient|fesait)((?: [a-z]+){0,4}) mal\b| (?:est |sont |etait |etaient )?((?:tres |un peu |trop |tout |toute |encore |toujours |assez |vraiment |pas |(?:encore |beaucoup |bien |de plus en )?plus )?)(?:douloureux|douloureuses?|bloquee?s?|coincee?s?|gonflee?s?|enflee?s?)\b| (?:me |m')(?:lance|lancent|tire|tirent|tiraille|tiraillent|brule|brulent|gene|genent)\b| (?:qui )?(?:craque|craquent|coince|coincent|lance|tiraille|gonfle|enfle)\b| (?:ne |n')?(?:va|vont) (?:toujours |vraiment |encore )?pas (?:tres |trop |vraiment |du tout )?(?:bien|mieux|fort|top)\b| ?\|? ?ca va (?:toujours |vraiment )?pas(?: (?:tres |trop |vraiment |du tout )?(?:bien|mieux|fort|top))?\b)`;
+const ZONE_HURTS = String.raw`(?:(?:mon|ma|mes|le|la|les|l')\s?)?${BOTH}(${ZONE})\b${SIDE}(?: qui)?(?: (?:me |m')?(?:fait|fais|font|faisait|faisaient|fesait)((?: [a-z]+){0,4}) (?:mal|souffrir)\b| (?:est |sont |etait |etaient )?((?:tres |un peu |trop |tout |toute |encore |toujours |assez |vraiment |pas |(?:encore |beaucoup |bien |de plus en )?plus )?)(?:douloureux|douloureuses?|bloquee?s?|coincee?s?|gonflee?s?|enflee?s?|sensibles?|raides?)\b| (?:me |m')(?:lance|lancent|tire|tirent|tiraille|tiraillent|brule|brulent|gene|genent)\b| (?:qui )?(?:craque|craquent|coince|coincent|lance|tiraille|gonfle|enfle)\b| (?:ne |n')?(?:va|vont) (?:toujours |vraiment |encore )?pas (?:tres |trop |vraiment |du tout )?(?:bien|mieux|fort|top)\b| ?\|? ?ca va (?:toujours |vraiment )?pas(?: (?:tres |trop |vraiment |du tout )?(?:bien|mieux|fort|top))?\b)`;
 /** La zone et sa note, en début de phrase : « genou 9 sur 10 ». Pas « mollets 3/10 » (trois séries de 10 ?). */
 const ZONE_SCORE = String.raw`(?:(?:mon|ma|le|la|l'|au|a la|a l')\s?)?(genou|rotule|bas du dos|haut du dos|lombaires|dos|epaule|coude|poignet|hanche|cheville|talon|pied|nuque|cou|tete)\b${SIDE}(?: ?:)?(?: a)? (?=${SCORE})`;
 /** La note d'abord : « 4/10 au genou », « 6 sur 10 à l'épaule droite » (jamais « 3 x 8/10 aux mollets »). */
@@ -162,8 +162,10 @@ export function readPains(s) {
 /** Une zone, avec son article et son côté : « au genou droit », « à la hanche ». */
 const AT = String.raw`${PREP}?${BOTH}(?:${ZONE})\b${SIDE}`;
 const AND_AT = String.raw`(?:(?: ?\| ?| )(?:ni|et|ou)(?: mal)? ${AT})*`;
-/** « Mal dormi », « mal mangé » : pas une douleur. */
-const NOT_HURT = String.raw`(?! (?:dormi|mange|fait|compris|lu|vu|entendu|choisi|calcule|note|dit|ecrit|regle|joue|respire|place|positionne|vecu|pris|de (?!${ZONE})|d'))`;
+/** « Mal dormi », « mal compté », « mal placé mes pieds » : mal fait, pas mal quelque part. Ce qui suit « mal », sans accents. */
+export const ILL_DONE = String.raw`(?:dormi|mang|compris|lu|vu(?! que\b)|entendu|choisi|dit|ecrit|vecu|pris|saisi|gere|fini|rempli|suivi|appris|garde|mis|tenu|fait|joue|(?:calcul|compt|not|regl|plac|positionn|tap|rentr|execut|commenc|coch|estim|evalu|interpret|expliqu|formul|rang|mesur|pes|prepar|organis|programm|planifi|utilis|ajust|enregistr|valid|cliqu|appuy|dos|charg))e?e?s?\b`;
+/** Pas une douleur non plus : « mal respiré », « du mal d'… ». */
+const NOT_HURT = String.raw`(?! (?:${ILL_DONE}|respire|de (?!${ZONE})|d'))`;
 /** Une phrase qui s'arrête là, ou un moment : « j'ai pas mal », « pas mal pendant la séance » (jamais « j'ai pas mal de courbatures »). */
 const STOPS = String.raw`(?= ?(?:$|\|)| (?:nulle part|du tout|aujourd'hui|ce (?:matin|soir|midi)|cette (?:fois|nuit)|pendant|apres|quand|en|a part|sauf|hormis)\b)`;
 /** Pas « … au ventre », un endroit sans zone à lui : ce n'est pas « nulle part ». */

@@ -58,7 +58,7 @@ function forceWeeks() {
       ses(name("A"), "Squat · développé couché", [warm(), blk("series", {}, [it("squat", main(0, 180)), it("developpe-couche", main(0, 180)), it("rowing-barre", R(side, [6, 8], { rir: 2, restSec: 120 }))]),
         blk("series", {}, [it("gainage-planche", { sets: side, sec: 45, restSec: 60 })])]),
       ses(name("B"), "Soulevé de terre · développé militaire", [warm(), blk("series", {}, [it("souleve-de-terre", main(0, 180)), it("developpe-militaire", main(0, 150)), it("tractions", R(side, [5, 8], { rir: 2, restSec: 150 }))]),
-        blk("series", {}, [it("gainage-lateral", { sets: side, sec: 30, restSec: 45 })])]),
+        blk("series", {}, [it("gainage-lateral", { sets: side, sec: 30, restSec: 45, note: PAR_COTE })])]),
       ses(name("C"), "Squat plus léger · développé couché", [warm(), blk("series", {}, [it("squat", main(-10, 150)), it("developpe-couche", main(-5, 150)), it("hip-thrust", R(side, [6, 8], { rir: 2, restSec: 120 }))]),
         blk("series", {}, [it("dips", R(side, [6, 10], { rir: 2, restSec: 90 }))])]),
     ];
@@ -463,7 +463,7 @@ export const TEMPLATES = [
         blk("circuit", { rounds: 3, restSec: 45 }, [
           it("dead-bug", R(1, [10, 10], { note: PAR_COTE })),
           it("gainage-lateral", { sec: 30, note: PAR_COTE }),
-          it("crunch-velo", R(1, [16, 16])),
+          it("crunch-velo", R(1, [16, 16], { note: "En tout : un côté, puis l'autre." })),
         ]),
       ], "Note ton nombre de tours : la prochaine fois, essaie d'en faire un de plus."),
       ses("Intervalles et marche", "Cardio", [

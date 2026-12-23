@@ -43,6 +43,8 @@ const MAX_Q = 1500;
 export const SUGGESTIONS = Object.freeze(["Comment marche l'app ?", "Quel poids prendre pour commencer ?", "Je mange quoi avant ma séance ?", "Je peux remplacer le squat ?", "Je n'ai pas pu faire ma séance, je fais quoi ?", "Je ressens une gêne au genou"]);
 /** Devant une réponse toute prête dont le téléphone n'est pas sûr (`unsure`, fallback.js), quand l'IA ne peut pas la relire. */
 const UNSURE = "Sans l'IA, je ne suis pas sûr de bien te lire. La réponse la plus proche :";
+/** La même, quand la panne vient d'être dite. */
+const UNSURE_DOWN = "Je ne suis pas sûr de bien te lire. La réponse la plus proche :";
 /** Réponse fixe (jamais générée) quand le relais signale un danger que l'analyse locale n'avait pas vu. */
 const SAFE_REPLY = "Ce que tu décris peut être sérieux : je ne peux pas te répondre là-dessus. Si tu te sens mal maintenant, appelle le 15 ou le 112.";
 const reduced = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
@@ -172,7 +174,8 @@ export function AssistantView({ base, mode = "demo" }) {
       const safety = patch.label === "message de sécurité"; // rien d'autre à côté d'un message de sécurité
       store.update(label, x => setAssistant(x, me.id, id, /** @type {any} */ (safety ? patch : { ...patch, ...extras })), { undoable: false });
     };
-    const fallback = () => {
+    /** @param {string} [why] pourquoi l'IA n'a pas répondu, dit en tête de la réponse */
+    const fallback = why => {
       if (f && f.danger) {
         halt(f.kind || "autre", q);
         answer({ a: SAFE_REPLY, label: "message de sécurité", ai: false, toCoach: !!coach }, "Message de sécurité");
@@ -181,7 +184,7 @@ export function AssistantView({ base, mode = "demo" }) {
       // `toCoach` veut dire « proposer de transmettre » : rien ne part sans le geste de l'élève (« Transmettre à … »).
       const said = f && typeof f.reply === "string" && f.reply.trim() ? f.reply : "Je ne peux pas te répondre pour le moment.";
       // Un mot que cette réponse n'explique pas : le téléphone le dit, au lieu de répondre à côté avec assurance.
-      const a = f && f.unsure && !f.care ? `${UNSURE}\n${said}` : said;
+      const a = [why, f && f.unsure && !f.care && (why ? UNSURE_DOWN : UNSURE), said].filter(Boolean).join("\n");
       answer({ a, label: (f && f.label) || "réponse automatique", ai: false, toCoach: !!coach && !!f && f.toCoach === true, more: online && !!ctx && !(f && f.care && !f.unsure) ? true : undefined }, "Réponse automatique");
     };
     if (!online || !ctx || (f && (f.care || (f.quick && !toAI)))) { fallback(); return; }
@@ -205,9 +208,9 @@ export function AssistantView({ base, mode = "demo" }) {
       if (token && store.revert(token)) setText(q);
       return;
     }
-    // Le téléphone sait répondre : sa réponse suffit, pas de message d'erreur par-dessus. Sauf si l'élève demandait l'IA, ou s'il ne reste rien à lire.
-    if (toAI || !f || f.generic) toast(!r.ok && r.error && r.error.message ? r.error.message : "L'IA n'est pas joignable pour l'instant. Réponse automatique à la place.", { tone: "danger" });
-    fallback();
+    // Le téléphone sait répondre : sa réponse suffit. L'élève demandait l'IA, ou il ne reste rien à lire : la panne se dit en tête
+    // de la réponse, pas dans un message posé par-dessus (petit écran, grands textes : il la cachait).
+    fallback(toAI || !f || f.generic ? (!r.ok && r.error && r.error.message) || "L'IA n'est pas joignable pour l'instant." : "");
   };
 
   /** @param {AssistantTurn} turn */

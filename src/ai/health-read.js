@@ -11,7 +11,7 @@
  * Léger et pur : ni catalogue d'exercices, ni réseau, ni monde.
  */
 import { readSigns, normalize, tidy, IDIOMS, CONTEXT } from "./safety.js";
-import { negated, painsGone, splitText, ZONE_WORDS } from "./pains.js";
+import { ILL_DONE, negated, painsGone, splitText, ZONE_WORDS } from "./pains.js";
 import { lowRead } from "./low-read.js";
 import { pregnancyRead } from "./pregnancy-read.js";
 
@@ -32,7 +32,20 @@ const NB = "\u00a0";
 /** Minuscules, sans accents, ponctuation gardée. @param {string} t */
 export const plainText = t => t.toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").replace(/[’`´]/g, "'").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
 
-const Q_PAIN = /\b(?:genes?|douleurs?|douloureu\w*|bless\w*|courbatu\w*|tendin\w*|entorse|foulure|luxation|claquage|elongation|contracture|crampes?|gonfl\w*|sciatique|lumbago|lombalgie|tour de reins|torticolis|hernies?|periostite|aponevrosite|(?:froiss\w*|claque|dechire|tire) (?:un|le|mon) (?:muscle|tendon))\b|\b(?:fait|fais|font|fasse|fassent) mal\b|\bmal (?:a|au|aux|dans|partout|quand|en|sous|derriere|devant)\b|\bj'?ai mal\b(?! (?:dormi|mange|fait|compris|lu|vu|entendu|choisi|calcule|note|dit|ecrit|regle|joue)\b)/;
+const Q_PAIN = new RegExp(String.raw`\b(?:genes?|douleurs?|douloureu\w*|bless\w*|courbatu\w*|tendin\w*|entorse|foulure|luxation|claquage|elongation|contracture|crampes?|gonfl\w*|sciatique|lumbago|lombalgie|tour de reins|torticolis|hernies?|periostite|aponevrosite|(?:froiss\w*|claque|dechire|tire) (?:un|le|mon) (?:muscle|tendon))\b|\b(?:fait|fais|font|fasse|fassent) mal\b|\bmal (?:a|au|aux|dans|partout|quand|en|sous|derriere|devant)\b|\bj'?ai mal\b(?! ${ILL_DONE})`);
+/** Ce qui se glisse devant « mal » : « trop », « encore », « un peu »… Ni « pas », ni « plus » seul : « j'ai plus mal » se lit dans les deux sens. */
+const HOW_BAD = "(?:(?:(?:de plus en|encore|beaucoup|bien|vraiment|tellement|un peu) plus|un (?:tout )?(?:petit )?peu|des fois|tout le temps|quand meme|d'un coup|tout a coup|du coup|super|hyper|mega|ultra|giga|trop|tres|vraiment|encore|toujours|tellement|si|aussi|autant|deja|legerement|assez|plutot|meme|carrement|grave|vachement|drolement|sacrement|extremement|horriblement|affreusement|atrocement|terriblement|enormement|serieusement|franchement|souvent|parfois|constamment|soudain|direct|genre|bien|la|re|eu) )*";
+/** « J'ai trop mal », « ça commence à faire mal », « ça fait un mal de chien », « ça me lance », « plus mal qu'hier » : la même chose que « j'ai mal ». */
+const Q_ACHE = new RegExp([
+  String.raw`\bj(?:'| | ' ?)?(?:ai|avais) ${HOW_BAD}(?:re)?mal\b(?! ${ILL_DONE})`,
+  String.raw`\b(?:re)?(?:fait|font|fasse|fassent|faisait|faisaient|fesait) ${HOW_BAD}mal\b(?! ${ILL_DONE})`,
+  String.raw`\b(?:me |m'|m |ca |sa )(?:re)?fais ${HOW_BAD}mal\b(?! ${ILL_DONE})`,
+  String.raw`\b(?:re)?(?:commenc|continu|fini)\w* (?:a|de|par) (?:avoir|(?:me |m')?(?:re)?faire) ${HOW_BAD}mal\b`,
+  // « Un mal fou à finir » : une difficulté.
+  String.raw`\bun mal (?:de (?:chien|dingue|fou|ouf|malade|tous les diables)|fou|terrible|atroce|horrible|affreux|monstre)\b(?! (?:a|pour) [a-z']+(?:er|ir|re|oir)\b)`,
+  String.raw`\bca (?:me |m')(?:lance|elance)\b(?! (?:un|une|des|le|la|dans)\b)`, String.raw`\belancements?\b`,
+  String.raw`\b(?:me |m')(?:fait|fais|font|faisait) ${HOW_BAD}souffrir\b`, String.raw`\bplus mal (?=qu'|que )`
+].join("|"));
 /** Des douleurs qui portent un nom, et leur zone. @type {[string, RegExp][]} */
 const NAMED_PAIN = [["bas_dos", /\b(?:sciatique|lumbago|lombalgie|tour de reins|hernies?(?: discales?)?)\b/], ["nuque", /\btorticolis\b/], ["mollet", /\bperiostite\b/], ["pied", /\baponevrosite\b/]];
 /** « G mal o do » : les fautes les plus courantes d'une douleur dite en vitesse, dépliées. @param {string} n */
@@ -41,7 +54,7 @@ const spelled = n => n.replace(/\bg(?= (?:pas |plus |tres |trop |super |encore |
 /** Peur de se faire mal, de mal faire, de se blesser : une crainte, pas une douleur (retirée avant de chercher une gêne). */
 const Q_FEAR_HARM = /\b(?:peur|crainte|angoisse|stresse?) (?:de |d'|d )?(?:ne pas |pas )?(?:me |te |se |m'|t'|s'|m |t |s )?(?:(?:re)?faire (?:du )?mal|mal faire|avoir (?:encore |de nouveau )?mal|(?:re)?(?:blesser|bloquer|coincer|casser|dechirer|claquer)|bless\w*|faire une erreur)\b|\b(?:peur|crainte|angoisse) que (?:mon|ma|mes|le|la|les|ca) ?(?:genoux?|dos|epaules?|chevilles?|poignets?|coudes?|hanches?|corps)? (?:ne )?(?:me )?(?:lache|se (?:re)?bloque|craque|se derobe|casse|se coince|fasse (?:du )?mal|refasse mal)\w*|\bet si je (?:me |m')(?:(?:re)?fais mal|(?:re)?(?:blesse|bloque|coince|casse|dechire|claque))\b|\bet si je (?:le |la |les )?fais mal(?= ?[?.!]*$)|\b(?:veux|voudrais|veut) pas (?:me |m'|m |te |t'|t )?(?:faire (?:du )?mal|blesser)\b/g;
 /** « du mal à suivre » (difficulté), « pas mal », « mal dormi », « mal à l'aise », « j'ai craqué (sur une pizza) », « mes douleurs ont disparu » : pas une douleur. */
-const Q_NOT_PAIN = /\b(?:(?:ca|cela|sport|seances?|tard|cafe|ecrans?) (?:ne |n')?(?:peut |va |risque de )?gene(?:r|nt)? (?:pas |pour )?(?:le |la |mon |ton )?(?:sommeil|digestion|nuit)|fai(?:s|t|re) (?:tres |trop |tout |encore |toujours )?mal (?:le |la |les |l'|mon |ma |mes |cet |cette |ce |ces )?(?:exercices?|exos?|mouvements?|gestes?|series?|seances?|choses|squats?|pompes?|fentes?)|(?:douches?|vestiaires?|miroirs?|regards?|photos?|balance|legging|short)\b[^.!?]{0,40}\bca me gene|(?:douches?|vestiaires?|miroirs?|regards?|photos?|balance|leggings?|shorts?|brassieres?|musique|bruit|odeurs?|sueur|transpiration|cheveux|lunettes|monde|foule|gens|mecs?|autres) (?:ne |n')?(?:me |m')gene(?:nt|rait|raient)?|gonfl(?:er|e|ez|es|ant) (?:bien |d'abord |un peu )?(?:(?:le|la|les|mon|ma|mes|ton|ta|tes) )?(?:ventre|poitrine|torse|abdomen|joues|poumons|ballon|pneus?|matelas)|gonfler (?:(?:le|la|les|mon|ma|mes) )?(?:pecs?|pectoraux|muscles?|bras|biceps|fessiers?|epaules)|(?:me|nous) gonfl(?:e|es|ent|ez|ait)(?! (?:le|la|les|au|aux|un|une)\b)|gonflee?s? a bloc|ca (?:me |m')?gene(?:rait)? (?:un peu |beaucoup |trop |vraiment )?(?:qu'(?:on|il|elle|ils|elles)|que (?:les (?:gens|autres)|tout le monde|quelqu'un|tu|coach|on))\b|fai(?:re|s|t|rais|rait) (?:du )?mal (?:a|au|aux) (?:mon |ton |son |notre |le |la |l'|mes |les )?(?:bebe|enfants?|foetus|gens|autres|quelqu'un|personne)\b|ca (?:me |m')?gene(?:rait)? (?:\w+ ){0,3}(?=d'etre\b|de (?:parler|dire|demander|montrer|venir|manger|me (?:changer|montrer|deshabiller)|le dire|lui|vous|te|poser)\b)|(?:suis|etais|serais|me sens) (?:\w+ )?gene (?=de |d'|devant |avec (?:les|des|elle|lui)\b)|du mal a|fait mal (?:de (?!partout|derriere|tous|chaque)|d'|au (?:portefeuille|porte-?monnaie|budget|moral|compte)|a l'(?:ego|orgueil|ame))|(?:pleine?s?|bondee?s?|bourree?s?) a craquer|bless\w* (?:dans )?(?:(?:mon|a l'|l') ?)?(?:ego|orgueil|amour[- ]propre)|pas mal|mal dans (?:ma|sa) peau|mal dans mes baskets|sen(?:s|tais) (?:\w+ )?mal dans (?:ma tete|ma vie|mon corps)|mal faire|mal fait|mal dormi|mal compris|mal explique|mal au coeur|mal a l'? ?aise|je craque|(?:j'?ai|on a) (?:(?:un peu|trop|encore|carrement|tout|beaucoup) )*craque(?! (?:de|du|au|mon|le|la)\b)|(?:douleurs?|genes?|courbatures?) (?:\w+ ){0,2}(?:s'?est|se sont|a|ont|est|sont) (?:\w+ )?(?:evanoui\w*|disparu\w*|parties?|passees?|envolees?))\b/g;
+const Q_NOT_PAIN = new RegExp(String.raw`\b(?:(?:ca|cela|sport|seances?|tard|cafe|ecrans?) (?:ne |n')?(?:peut |va |risque de )?gene(?:r|nt)? (?:pas |pour )?(?:le |la |mon |ton )?(?:sommeil|digestion|nuit)|fai(?:s|t|re) ${HOW_BAD}mal (?:(?:tous |toutes )?(?:le |la |les |l'|mon |ma |mes |cet |cette |ce |ces ))?(?:exercices?|exos?|mouvements?|gestes?|series?|seances?|choses|squats?|pompes?|fentes?|gainages?|tractions?|burpees?|etirements?|echauffements?)|je (?:le |la |les )(?:re)?fais (?:toujours |encore |tout |tres |trop |super |un peu |hyper )*mal|(?:douches?|vestiaires?|miroirs?|regards?|photos?|balance|legging|short)\b[^.!?]{0,40}\bca me gene|(?:douches?|vestiaires?|miroirs?|regards?|photos?|balance|leggings?|shorts?|brassieres?|musique|bruit|odeurs?|sueur|transpiration|cheveux|lunettes|monde|foule|gens|mecs?|autres) (?:ne |n')?(?:me |m')gene(?:nt|rait|raient)?|gonfl(?:er|e|ez|es|ant) (?:bien |d'abord |un peu )?(?:(?:le|la|les|mon|ma|mes|ton|ta|tes) )?(?:ventre|poitrine|torse|abdomen|joues|poumons|ballon|pneus?|matelas)|gonfler (?:(?:le|la|les|mon|ma|mes) )?(?:pecs?|pectoraux|muscles?|bras|biceps|fessiers?|epaules)|(?:me|nous) gonfl(?:e|es|ent|ez|ait)(?! (?:le|la|les|au|aux|un|une)\b)|gonflee?s? a bloc|ca (?:me |m')?gene(?:rait)? (?:un peu |beaucoup |trop |vraiment )?(?:qu'(?:on|il|elle|ils|elles)|que (?:les (?:gens|autres)|tout le monde|quelqu'un|tu|coach|on))\b|fai(?:re|s|t|rais|rait) (?:du )?mal (?:a|au|aux) (?:mon |ton |son |notre |le |la |l'|mes |les )?(?:bebe|enfants?|foetus|gens|autres|quelqu'un|personne)\b|ca (?:me |m')?gene(?:rait)? (?:\w+ ){0,3}(?=d'etre\b|de (?:parler|dire|demander|montrer|venir|manger|me (?:changer|montrer|deshabiller)|le dire|lui|vous|te|poser)\b)|(?:suis|etais|serais|me sens) (?:\w+ )?gene (?=de |d'|devant |avec (?:les|des|elle|lui)\b)|du mal a|(?:trop|tellement|tant|beaucoup|enormement|moins|plus|peu) de mal a(?! (?:la|l')\b)|fait mal (?:de (?!partout|derriere|tous|chaque)|d'|au (?:portefeuille|porte-?monnaie|budget|moral|compte)|a l'(?:ego|orgueil|ame))|(?:pleine?s?|bondee?s?|bourree?s?) a craquer|bless\w* (?:dans )?(?:(?:mon|a l'|l') ?)?(?:ego|orgueil|amour[- ]propre)|pas mal|mal dans (?:ma|sa) peau|mal dans mes baskets|sen(?:s|tais) (?:\w+ )?mal dans (?:ma tete|ma vie|mon corps)|mal faire|mal ${ILL_DONE}|mal au coeur|mal a l'? ?aise|je craque|(?:j'?ai|on a) (?:(?:un peu|trop|encore|carrement|tout|beaucoup) )*craque(?! (?:de|du|au|mon|le|la)\b)|(?:douleurs?|genes?|courbatures?) (?:\w+ ){0,2}(?:s'?est|se sont|a|ont|est|sont) (?:\w+ )?(?:evanoui\w*|disparu\w*|parties?|passees?|envolees?))\b`, "g");
 /** « Je suis gênée à l'épaule », « gêné par mon genou » : le corps. « Gênée par mon ventre », « à l'idée de… » : la pudeur. */
 const Q_HINDERED = /\bgenee?s? (?:un peu |encore |toujours )?(?:(?:au|aux|a la|a mon|a ma|a mes|dans (?:le|la|les|mon|ma|mes)|sur (?:le|la|mon|ma)) |a l'(?!idee)|par (?:le |la |les |l'|mon |ma |mes |une? )?(?:vieux |vieille )?(?:genoux?|dos|epaules?|chevilles?|poignets?|coudes?|hanches?|nuque|cou|pieds?|mollets?|tendons?)\b)/;
 /** Une blessure dite avec sa zone : « je me suis tordu la cheville », « genou en vrac », « il a doublé de volume », « mon genou se dérobe »,
@@ -55,6 +68,15 @@ const Q_HURT = (() => {
     String.raw`\b${zone} (?:[\w']+ ){0,4}(?:double|triple)\w* de volume\b`,
     String.raw`\b${joint} (?:(?:droite?|gauche|qui|me|m'a|a|ont) )*(?:se derob\w*|lach(?:e|ent|es?|ee)\b)`,
     String.raw`\bsenti\w* (?:(?:un truc|quelque chose) )?${my}${joint} (?:se )?(?:tirer|craquer|lacher|bloquer|coincer|partir|pincer|lancer)\b`,
+    // « Je souffre du dos », « une pointe au genou », « aïe mon dos », « mon genou va pas bien ».
+    String.raw`\bsouffr(?:e|ais|es|ait) ${HOW_BAD}(?:du|de la|de l'|des|de|au|aux|a la|a l') ?(?:mon |ma |mes )?${zone}\b`,
+    String.raw`\b(?:pointes?|decharges?) (?:de douleur )?(?:au|aux|a la|a l'|dans|sous|derriere|sur) ?(?:le |la |l'|les |mon |ma |mes )?${zone}\b`,
+    String.raw`(?<!j')\b(?:aie|ouille|ouch)\b[ ,!.]*(?:(?:le|la|les|mon|ma|mes|au|aux) |l'|a la |a l')?${zone}\b`,
+    String.raw`(?<!\b(?:gard|rest|tien|teni|dois|faut)[\w']* (?:[\w']+ ){0,3})\b${joint} (?:(?:droite?|gauche|est|sont|qui|reste|restent|encore|toujours|tout|toute|tres|trop|un peu|super|hyper|assez|deja) )*(?:sensibles?|raides?)\b`,
+    String.raw`\b${joint} (?:(?:droite?|gauche|ne|n'|il|elle) ?)*(?:va|vont) (?:vraiment |toujours |encore )?(?:pas|plus) (?:bien|fort|tres bien|super|top|du tout|mieux)\b`,
+    String.raw`\b(?:genoux?|chevilles?|dos|nuque|cou|poignets?|coudes?|hanches?) (?:(?:droite?|gauche|qui|me|est|sont) )*(?:(?:chauffe|brule|elance)(?:nt)?|en feu)\b`,
+    String.raw`\b(?:ca |qui )(?:me )?(?:chauffe|brule|pique|elance|lance) (?:un peu |beaucoup |vraiment )?(?:au|aux|a la|a l'|dans|sous|derriere|sur) ?(?:le |la |l'|les |mon |ma |mes )?${joint}\b`,
+    String.raw`\b(?:soucis?|problemes?|pb|bobos?) (?:au|aux|a la|a l'|dans (?:le|la|les|mon|ma)|avec (?:le|la|mon|ma|mes)|sur (?:le|la|mon|ma)) ?${joint}\b`,
     String.raw`\b(?:ibuprofenes?|dolipranes?|paracetamol|advil|voltarene?|anti-? ?inflammatoires?|spifen|nurofen|baume|pommade|kine)\b(?: [\w']+){0,6} (?:pour|contre|sur|a cause de) (?:le |la |l'|les |mon |ma |mes )?${zone}\b`
   ].join("|"));
 })();
@@ -130,12 +152,16 @@ export function painIn(n) {
   // « J'étends le linge pendant la pause, ça gêne ? » : une permission, tant qu'aucune zone n'est dite.
   if (!zoneHit) np = np.replace(/\bca (?:ne )?gene(?: pas)?(?= ?\?)/g, " ");
   const painHit = np.match(Q_PAIN), hindered = np.match(Q_HINDERED);
-  const hurt = np.match(Q_HURT);
-  if ((painHit && !negated(np, painHit.index || 0)) || (hurt && !negated(np, hurt.index || 0)) || (zoneHit && (/\b(?:mal|tire|tiraille|craque|coince|bloquee?|lance)\b/.test(np) || (hindered && !negated(np, hindered.index || 0))))) {
+  const hurt = np.match(Q_HURT), ache = np.match(Q_ACHE);
+  if ((painHit && !negated(np, painHit.index || 0)) || (ache && !negated(np, ache.index || 0)) || (hurt && !negated(np, hurt.index || 0)) || (zoneHit && (/\b(?:mal|tire|tiraille|craque|coince|bloquee?|lance)\b/.test(np) || (hindered && !negated(np, hindered.index || 0))))) {
     return { zone: zoneHit ? zoneHit[0] : null };
   }
   return null;
 }
+
+const Q_STRONG = /\b(?:trop|tres|super|hyper|mega|ultra|giga|tellement|vachement|extremement|horriblement|affreusement|atrocement|terriblement|enormement|de plus en plus|encore plus) mal\b|\bmal (?:de (?:chien|dingue|fou|ouf|malade|tous les diables)|fou|atroce|horrible|affreux|terrible)\b|\b(?:douleurs?|genes?) (?:[\w']+ ){0,2}(?:fortes?|vives?|intenses?|aigues?|horribles?|atroces?|terribles?|insupportables?|violentes?)\b|\b(?:grosses?|fortes?|vives?|horribles?|atroces?) douleurs?\b|\b(?:pleure|hurle|crie)\w* de douleur\b/;
+/** « J'ai trop mal », « une douleur vive », « ça fait un mal de chien » : on arrête d'abord, on note ensuite. @param {string} n texte normalisé (`plainText`) */
+export const strongPain = n => Q_STRONG.test(n);
 
 /* ═══════════════════════ La lecture ═══════════════════════ */
 

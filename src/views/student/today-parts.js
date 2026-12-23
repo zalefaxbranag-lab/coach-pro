@@ -388,6 +388,17 @@ export function WeighCard({ me, w, today, coach = null, back = [], onDay }) {
     setEdit(false);
     toast(hidden ? "Pesée notée. Ton poids reste caché." : `Pesée notée : ${fmtKg(v)}.`, { icon: "scale", undo: () => store.revert(token) });
   };
+  /** Notée par erreur : elle s'enlève aussi le jour même, pas seulement tant que « Annuler » est là. */
+  const drop = () => {
+    const token = store.update("Pesée retirée", x => E.setPastWeight(x, { clientId: me.id, date: today, kg: null }, Date.now()));
+    if (!token) { toast("Pesée non retirée.", { tone: "danger" }); return; }
+    const prev = lastWeigh(days, addDays(today, -1));
+    haptic("ok");
+    setCheck(null);
+    setVal(hidden || !prev ? null : prev.kg);
+    setEdit(false);
+    toast("Pesée du jour retirée.", { icon: "scale", undo: () => store.revert(token) });
+  };
   const save = () => {
     if (typeof val !== "number" || !Number.isFinite(val)) { toast("Indique ton poids en kg, par exemple 64,5.", { tone: "danger" }); return; }
     // La pesée d'avant celle d'aujourd'hui (on la corrige peut-être) : c'est elle qui sert de repère.
@@ -424,7 +435,7 @@ export function WeighCard({ me, w, today, coach = null, back = [], onDay }) {
       <div class="hstack"><span class="tile" aria-hidden="true"><${Icon} name="scale" /></span>
         <div class="grow"><div class="strong">Pesée</div><div class="xs muted">${hidden ? "Une fois notée, elle ne s'affiche plus." : last ? `Dernière : ${fmtKg(last.kg)}${last.date < today && diffDays(last.date, today) <= 7 ? `, ${pastWord(last.date, today)}` : ""}` : "Facultatif, quand tu veux."}</div>
           ${seen && html`<div class="xs muted">${seen}</div>`}</div>
-        ${hidden ? html`<${Button} kind="ghost" size="s" onClick=${() => { setEdit(false); setCheck(null); }}>Fermer<//>` : last && onDay && back.includes(last.date) && html`<${Button} kind="ghost" size="s" label=${`Corriger la pesée ${pastWord(last.date, today) === "hier" ? "d'hier" : `de ${pastWord(last.date, today)}`}`} onClick=${() => onDay(last.date, "poids")}>Corriger<//>`}</div>
+        ${hidden || cur ? html`<${Button} kind="ghost" size="s" onClick=${() => { setEdit(false); setCheck(null); }}>Fermer<//>` : last && onDay && back.includes(last.date) && html`<${Button} kind="ghost" size="s" label=${`Corriger la pesée ${pastWord(last.date, today) === "hier" ? "d'hier" : `de ${pastWord(last.date, today)}`}`} onClick=${() => onDay(last.date, "poids")}>Corriger<//>`}</div>
       <div class="sa-weigh">
         <${NumField} value=${val} onChange=${(/** @type {number} */ v) => { setVal(v); setCheck(null); }} step=${0.1} min=${0} max=${9999} unit="kg" label="Poids" decimals=${1}
           placeholder="—" onBad=${() => { setVal(null); setCheck(null); }} from=${hidden ? 70 : last ? last.kg : me.goal && typeof me.goal.targetKg === "number" ? me.goal.targetKg : 70} />
@@ -437,6 +448,7 @@ export function WeighCard({ me, w, today, coach = null, back = [], onDay }) {
         </div>`}>
         <span role="alert">${check.msg}</span>
       <//>`}
+      ${cur && html`<div><button type="button" class="sa-link sh-quiet" onClick=${drop}><${Icon} name="trash-2" size=${16} />Retirer cette pesée</button></div>`}
     </div>
   <//>`;
 }

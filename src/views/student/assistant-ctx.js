@@ -160,6 +160,9 @@ function lifeCtx(w, c, plan, now) {
   if (w.coach && typeof w.coach.replyDelay === "string") x.reply = w.coach.replyDelay;
   if (w.coach && coachOnDevice(w)) x.shared = true;
   if (E.hidesWeight(c)) x.hidden = true;
+  // Une pesée à corriger : celle du jour se change sur sa carte, une plus ancienne (sept jours au plus) dans Progrès.
+  const weigh = E.lastWeighIn(days, today);
+  x.weighed = !weigh ? "" : weigh.date === today ? "jour" : weigh.date >= addDays(today, -7) ? "avant" : "";
   return x;
 }
 

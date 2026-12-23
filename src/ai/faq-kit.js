@@ -18,3 +18,15 @@ export const say = (...parts) => parts.filter(Boolean).join(" ");
 export const tel = n => n.replace(/ /g, "\u00a0");
 /** « Dis-le à Léa », ou rien en solo. @param {Who} a @param {string} text */
 export const tell = (a, text) => (a.coach ? text : "");
+/**
+ * Où se corrige une pesée, sur les vrais boutons : celle du jour sur sa carte, une plus ancienne sous la courbe de Progrès (poids caché :
+ * plus de courbe, donc par le jour, dans Séances). `s` : le même endroit en quelques mots, pour le milieu d'une phrase.
+ * @param {Who} a @returns {{ t: string, s: string, go: string }}
+ */
+export const fixWeigh = a => {
+  const { weigh, weighed, hidden } = a.c, home = weigh === undefined || weigh === "today", card = home ? "sur « Aujourd'hui », dans la carte Pesée" : "dans Progrès, sous « Poids »";
+  const old = hidden ? "dans Séances, « Noter ou corriger un jour passé »" : "dans Progrès, sous la courbe de ton poids, « Corriger une pesée »";
+  if (weighed === "jour") return { t: `Celle d'aujourd'hui : ${card}, touche « Modifier » ; tu changes le chiffre, ou tu la retires. Une plus ancienne : ${old}, jusqu'à sept jours en arrière.`, s: `${card}, avec « Modifier »`, go: home ? "pesee" : "poids" };
+  if (weighed === "") return { t: `Une pesée se corrige pendant sept jours, et je n'en vois aucune sur cette période. Note celle d'aujourd'hui, ${card} : c'est elle qui comptera.`, s: old, go: home ? "pesee" : "poids" };
+  return { t: hidden ? "Dans Séances, touche « Noter ou corriger un jour passé », choisis le jour, puis sa pesée. Tu peux revenir jusqu'à sept jours en arrière." : "Dans Progrès, sous la courbe de ton poids, touche « Corriger une pesée ». Tu peux revenir jusqu'à sept jours en arrière.", s: old, go: hidden ? "seances" : "poids" };
+};

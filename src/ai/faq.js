@@ -12,6 +12,7 @@ import { deNom } from "../lib/elision.js";
 import { cap, joinFr, num } from "../lib/format.js";
 import { APP_NAME } from "../config.js";
 import { parseMeal } from "../domain/nutrition.js";
+import { fixWeigh } from "./faq-kit.js";
 import { MORE } from "./faq-more.js";
 import { motifOf, plainAsk, SOFT, topicsOf } from "./faq-read.js";
 import { WITH } from "./faq-with.js";
@@ -32,7 +33,7 @@ import { WITH } from "./faq-with.js";
  *   goal : son objectif, tel que sa fiche le dit ; why : pourquoi la séance du jour est différente (`modeWhy` du plan) ; newborn : c'est un accouchement récent, pas une grossesse ; shared : démo sur l'appareil du coach ; installed : ouverte depuis l'écran d'accueil ; hidden : poids caché dans son app.
  * @typedef {{ day?: 'seance'|'faite'|'repos'|'malade'|'arret'|'pause'|'aucun', minutes?: number, perWeek?: number, ahead?: Ahead[], care?: string,
  *   food?: { mode: string, kcal?: number, protein?: number, byCoach?: boolean }, seen?: Record<string, boolean>, weigh?: 'today'|'progres'|'lien', cycle?: boolean,
- *   canHabits?: boolean, hasHabits?: boolean, reply?: string, raise?: 'auto'|'coach', goal?: string, why?: string, newborn?: boolean, shared?: boolean, installed?: boolean, hidden?: boolean }} FaqCtx
+ *   canHabits?: boolean, hasHabits?: boolean, reply?: string, raise?: 'auto'|'coach', goal?: string, why?: string, newborn?: boolean, shared?: boolean, installed?: boolean, hidden?: boolean, weighed?: 'jour'|'avant'|'' }} FaqCtx
  */
 /**
  * Qui demande, et ce que l'app en sait. `s` : la question, prête à lire.
@@ -159,23 +160,29 @@ const SAY = {
   prix: a => (a.coach ? { t: `L'app ne te demande aucun paiement. Pour le tarif de ton suivi, une facture ou un remboursement, vois ça directement avec ${a.coach}.`, toCoach: true }
     : { t: "L'app ne te demande aucun paiement, et aucune carte bancaire." }),
   profil: a => (a.coach && /\b(?:prenom|nom|photo)\b/.test(a.s) ? { t: `C'est ${a.coach} qui tient ta fiche : dis-lui le prénom et le nom à y mettre.`, toCoach: true }
-    : a.coach && /\b(?:age|naissance)\b/.test(a.s) ? { t: `C'est ${a.coach} qui tient ta fiche : dis-lui ton année de naissance, elle sert seulement à calculer un repère pour tes repas.`, toCoach: true }
+    : a.coach && /\b(?:age|naissance|sexe|homme|femme|garcon|fille)\b/.test(a.s) ? { t: `C'est ${a.coach} qui tient ta fiche : dis-lui ce qu'il faut y écrire. Ton année de naissance et ton sexe servent seulement à calculer un repère pour tes repas.`, toCoach: true }
     : a.coach ? { t: `Ton objectif et ton niveau, c'est ${a.coach} qui les tient à jour : dis-lui ce qui a changé, ton programme suivra.`, toCoach: true }
+    : /\b(?:age|naissance|sexe|homme|femme|garcon|fille)\b/.test(a.s) ? { t: "Dans Moi, « Mon profil » : ton année de naissance et ton sexe s'y changent quand le suivi des repas est en calories ou en macros. Ils servent seulement à calculer un repère.", go: "profil" }
     : { t: "Dans Moi, « Mon profil » : ton prénom, ton niveau, ton objectif et le suivi de tes repas se changent là.", go: "profil" }),
-  donnetaille: a => (a.coach ? { t: `Ta taille sert seulement à calculer un repère pour tes repas. Dis-la à ${a.coach}, qui la notera sur ta fiche.`, toCoach: true }
-    : { t: "Ta taille sert seulement à calculer un repère pour tes repas : elle se note dans Moi, « Mon profil », quand le suivi des repas est en calories.", go: "profil" }),
+  donnetaille: a => {
+    // « Ma taille » sans plus : peut-être son tour de taille. Pas quand se mesurer est déconseillé (`careful`).
+    const waist = /\btaille\b/.test(a.s) && !/\b(?:cm|centimetres?|metres?|hauteur|debout)\b/.test(a.s) && !a.careful ? "Ton tour de taille, lui, se note dans Progrès, sous « Mensurations »." : "", kilos = /\bmon poids\b/.test(a.s) && !a.careful ? "Ton poids : sur « Aujourd'hui », dans la carte Pesée." : "";
+    return a.coach ? { t: say(`Ta taille debout, en centimètres : dis-la à ${a.coach}, qui la note sur ta fiche. Elle sert seulement à calculer un repère pour tes repas.`, waist, kilos), toCoach: true, ...(waist ? { go: "mesures" } : {}) }
+      : { t: say("Ta taille debout, en centimètres, se note dans Moi, « Mon profil », quand le suivi des repas est en calories ou en macros. Elle sert seulement à calculer un repère.", waist, kilos), go: "profil" };
+  },
   oubli: () => ({ t: "Rien n'est perdu. Dans Séances, touche « Noter ou corriger un jour passé » : tu choisis le jour, jusqu'à sept jours en arrière, puis ce que tu as fait.", go: "seances" }),
-  corriger: a => (/\bpoids (?:du|de la|de l'|de mon|de ma) (?:bebe|petite?|fils|fille|chat|chien|mari|femme)\b|\ba la place du mien\b|\b(?:kilos?|kg)\b.*\b(?:ma|la) fiche\b|\b(?:ma|la) fiche\b.*\b(?:kilos?|kg)\b/.test(a.s) ? { t: "Ça arrive souvent, et ça se change en deux gestes : dans Progrès, sous la courbe de ton poids, touche « Corriger une pesée ». Tu peux revenir jusqu'à sept jours en arrière.", go: "poids" }
+  corriger: a => (!a.careful && /\b(?:mensurations?|mes mesures|mesures?|tours? de)\b/.test(a.s) ? { t: "Dans Progrès, sous « Mensurations », touche « Noter », choisis le même jour en haut de la feuille et écris le bon chiffre : il remplace l'ancien. Tu peux revenir jusqu'à sept jours en arrière.", go: "mesures" }
+    : /\bpoids (?:du|de la|de l'|de mon|de ma) (?:bebe|petite?|fils|fille|chat|chien|mari|femme)\b|\ba la place du mien\b|\b(?:kilos?|kg)\b.*\b(?:ma|la) fiche\b|\b(?:ma|la) fiche\b.*\b(?:kilos?|kg)\b/.test(a.s) ? { t: `Ça arrive souvent, et ça se change en deux gestes. ${fixWeigh(a).t}`, go: fixWeigh(a).go }
     // « Terminer » touché trop tôt : ce qui manque se note encore, exercice par exercice.
     : /\btermin\w*\b/.test(a.s) && /\b(?:expres|erreur|vouloir|trop (?:vite|tot))\b/.test(a.s) ? { t: "Rien n'est perdu, ce que tu as fait est gardé. Dans Séances, ouvre cette séance : sous chaque exercice pas encore noté, « Je l'ai fait aussi » l'ajoute, et une série se corrige d'un toucher. Finis tranquillement, et note au fur et à mesure.", go: "seances" }
     // Une séance de trop (un enfant a joué avec le téléphone).
     : /\b(?:valide|note|coche|lance|fait)\w* (?:\w+ ){0,3}seances?\b/.test(a.s) ? { t: "Oui. Dans Séances, ouvre la séance de trop. Notée après coup, elle s'enlève en bas, avec « Retirer cette séance ». Sinon, touche chaque série, puis « Supprimer ». Juste après une erreur, « Annuler » s'affiche aussi quelques secondes.", go: "seances" }
-    : /\bpoids\b/.test(a.s) && !/\b(?:mon poids|pesees?|pese\w*|balance)\b/.test(a.s) ? { t: "Oui. Le poids d'un exercice : touche la série, pendant la séance ou plus tard dans Séances, sous « Historique ». Ton poids sur la balance : dans Progrès, « Corriger une pesée ». Jusqu'à sept jours en arrière.", go: "seances" }
-    : /\b(?:pesees?|pese\w*|poids|balance)\b/.test(a.s) && !/\b(?:series?|seance|haltere|barre|exercice)\b/.test(a.s) ? { t: "Oui. Dans Progrès, sous la courbe de ton poids, touche « Corriger une pesée ». Tu peux revenir jusqu'à sept jours en arrière.", go: "poids" }
+    : /\bpoids\b/.test(a.s) && !/\b(?:mon poids|pesees?|pese\w*|balance)\b/.test(a.s) ? { t: `Oui. Le poids d'un exercice : touche la série, pendant la séance ou plus tard dans Séances, sous « Historique ». Ton poids sur la balance : ${fixWeigh(a).s}. Jusqu'à sept jours en arrière.`, go: "seances" }
+    : /\b(?:pesees?|pese\w*|poids|balance)\b/.test(a.s) && !/\b(?:series?|seance|haltere|barre|exercice)\b/.test(a.s) ? { t: `Oui. ${fixWeigh(a).t}`, go: fixWeigh(a).go }
     : /\b(?:repas|mange\w*|aliment\w*|dejeuner|diner)\b/.test(a.s) ? { t: "Oui. Sur « Aujourd'hui », dans Repas, retire celui qui ne va pas avec la corbeille et note-le de nouveau. Pour la veille, touche « Un repas d'hier à noter ou à corriger ».", go: a.c.food ? "repas" : undefined }
     : /\b(?:douleurs?|sommeil|forme|energie|dormi)\b/.test(a.all) ? { t: "Oui. Ouvre ta forme du jour : tout ce que tu y as mis se change, et une douleur notée par erreur se retire.", go: "forme" }
     : /\brecords?\b/.test(a.s) ? { t: "Oui. Dans Séances, sous « Historique », ouvre la séance de ce jour-là, touche la série et change le chiffre : ton record se recalcule tout seul. C'est possible jusqu'à sept jours en arrière.", go: "seances" }
-    : { t: "Oui, tout se corrige, jusqu'à sept jours en arrière. Une série : touche-la, pendant la séance ou plus tard dans Séances, sous « Historique ». Une pesée : dans Progrès. Un repas ou ta forme : sur « Aujourd'hui ». Juste après avoir noté, « Annuler » s'affiche aussi.", go: "seances" }),
+    : { t: `Oui, tout se corrige, jusqu'à sept jours en arrière. Une série : touche-la, pendant la séance ou plus tard dans Séances, sous « Historique ». Une pesée : ${fixWeigh(a).s}. Un repas ou ta forme : sur « Aujourd'hui ». Juste après avoir noté, « Annuler » s'affiche aussi.`, go: "seances" }),
   jours: a => {
     const one = ahead(a)[0], once = `Pour décaler une seule séance, touche-la dans Séances, puis ${cant(one ? one.word : "")}.`;
     return a.c.schedule === "souple" ? { t: "Ton programme n'a pas de jours fixes : fais tes séances les jours qui t'arrangent, elles se suivent dans l'ordre. Laisse si possible un jour de repos entre deux.", go: "seances" }
@@ -302,7 +309,8 @@ const SAY = {
   motivation: () => ({ t: "Ça arrive à tout le monde. Fais un marché avec toi : seulement l'échauffement et le premier exercice. Si l'envie ne vient pas, tu t'arrêtes là et ça compte. Et si tu es vraiment à plat, repose-toi : ta séance t'attendra.", go: "aujourdhui" }),
 
   /* ——— Le corps ——— */
-  mesurer: a => (!a.careful && /\bou (?:est-ce que )?(?:je|on|les|ca)\b.*\b(?:mets?|note\w*|ecri\w*|rentre\w*|marque\w*|entre\w*|met)\b/.test(a.all) ? { t: "Dans Progrès, sous « Mensurations », touche « Noter ». Tu choisis le jour en haut de la feuille : aujourd'hui, hier, ou jusqu'à sept jours en arrière.", go: "mesures" }
+  mesurer: a => (!a.careful && /\b(?:faux|fausses?|trompe\w*|erreur|corrig\w*|modif\w*|pas (?:le |la |les )?bon(?:ne)?s?)\b/.test(a.all) ? { t: "Dans Progrès, sous « Mensurations », touche « Noter », choisis le même jour en haut de la feuille et écris le bon chiffre : il remplace l'ancien. Tu peux revenir jusqu'à sept jours en arrière.", go: "mesures" }
+    : !a.careful && /\bou (?:est-ce que )?(?:je|on|les|ca)\b.*\b(?:mets?|note\w*|ecri\w*|rentre\w*|marque\w*|entre\w*|met)\b/.test(a.all) ? { t: "Dans Progrès, sous « Mensurations », touche « Noter ». Tu choisis le jour en haut de la feuille : aujourd'hui, hier, ou jusqu'à sept jours en arrière.", go: "mesures" }
     : a.careful ? { t: "Rien ne t'oblige à te mesurer, et en ce moment mieux vaut ne pas s'arrêter à un chiffre : regarde plutôt ton énergie et ce que tu arrives à faire. Si la question te préoccupe, parles-en à un professionnel de santé." }
     : { t: "Un mètre de couture à même la peau, sans serrer. La taille : à hauteur du nombril, ventre relâché. Les hanches : au plus large des fesses, pieds joints. Une fois par mois suffit, au même moment de la journée. Pas de mètre ? Une ficelle, puis une règle.", go: "mesures" }),
   peser: a => (/\b(?:pas|besoin|acheter|faut) (?:de |d'une |la |une )?balance\b/.test(a.s) && !a.careful ? { t: "Pas besoin de balance : la pesée est facultative. Un mètre de couture une fois par mois, un pantalon qui serre moins, plus d'énergie, des exercices qui deviennent plus faciles : ça dit aussi bien que ça avance.", go: "progres" }

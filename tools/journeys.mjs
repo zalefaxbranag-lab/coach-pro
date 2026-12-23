@@ -12715,6 +12715,20 @@ J("E125", "élève", "Une débutante qui a peur de tout, sans IA : « j'ai peur 
     ok(/appelle le 15 tout de suite/.test(await plain(textOf(last()))) && !/c'est normal/i.test(await plain(textOf(last()))), `réponse : ${(await textOf(last())).slice(0, 300)}`);
     await t.shot("engourdi");
   });
+  await t.step("une question sans réponse toute prête, IA en panne : la raison en tête de la réponse, aucun message posé dessus ; « Demander à l'IA » le redit", async () => {
+    await ask("j'ai fait n'importe quoi ce weekend, j'ai trop bu");
+    await t.see(/L'IA n'est pas joignable pour l'instant\.\s+Je n'ai pas de réponse toute prête à cette question/, { timeout: 20000 });
+    await t.page.waitForTimeout(700);
+    ok(await t.page.locator(".toasts .toast").count() === 0, "un message rouge cache la réponse");
+    await onScreen(last().getByText("Réponse automatique"), "le début de la réponse");
+    await onScreen(last().getByRole("button", { name: /^Transmettre à Léa$/ }), "« Transmettre à Léa »");
+    await t.shot("ia-en-panne");
+    await ask("c'est quoi les ischios ?");
+    await t.see(/arrière des cuisses/, { timeout: 20000 });
+    ok(!/joignable/.test(await textOf(last())), "le téléphone sait répondre : la panne n'a rien à faire là");
+    await last().getByRole("button", { name: /^Demander à l'IA$/ }).click();
+    await t.see(/L'IA n'est pas joignable pour l'instant\.\s+Les muscles à l'arrière des cuisses/, { timeout: 20000, msg: "« Demander à l'IA » ne dit pas pourquoi rien ne change" });
+  });
   await t.step("« c'est normal que je puisse plus respirer ? » : l'écran d'urgence, sans l'IA", async () => {
     const before = t.aiCalls.length;
     await ask("c'est normal que je puisse plus respirer ?");

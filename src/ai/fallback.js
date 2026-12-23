@@ -6,7 +6,7 @@
  * Aucune fonction ne lève d'erreur.
  */
 import { detectDanger, unhum, tidy } from "./safety.js";
-import { healthRead, painIn, careSaid, MALAISE_DO, DOUBT_DO } from "./health-read.js";
+import { healthRead, painIn, strongPain, careSaid, MALAISE_DO, DOUBT_DO } from "./health-read.js";
 import { readPains, sortPains, unsurePains, betterPains, painWords, splitText, negated, SIDE, LATER, CIRC } from "./pains.js";
 import { tidied } from "./tidy.js";
 import { spoken, wordValue, numOf, NUM, KILO } from "./spoken.js";
@@ -2014,12 +2014,18 @@ function topicAnswer(n, c, coach) {
     const sore = /\bcourbatu/.test(n);
     // « J'ai mal partout depuis hier » : des courbatures le plus souvent, mais ni « c'est normal », ni un endroit à noter.
     if (!zone && /\bmal (?:un peu |vraiment |tellement )?(?:de )?partout\b|\bpartout mal\b|\b(?:tout le corps|corps entier)\b/.test(n)) return { reply: `Si tu as bougé plus que d'habitude il y a un jour ou deux, et que ça tire quand tu bouges, ce sont sans doute des courbatures : elles passent en trois à cinq jours. Marche un peu, bois, dors, et laisse ta séance ou allège-la. Avec de la fièvre, des urines très foncées ou un muscle dur et gonflé, appelle un médecin aujourd'hui. Un endroit précis fait plus mal que le reste ? Note-le dans ta forme du jour.${coach ? ` Et dis-le à ${coach}.` : ""}`, toCoach: !!coach, pain: { zone } };
-    const parts = [
-      sore ? "Les courbatures sont fréquentes après un effort inhabituel et passent en général en quelques jours. Si c'est plutôt une douleur précise, note-la"
-        : "Je ne peux pas savoir d'où vient une gêne. Note-la",
-    ];
-    parts[0] += " : sur « Aujourd'hui », dans ta forme du jour (Douleur : Oui), ou avec « J'ai mal » pendant la séance.";
-    parts.push(`Si elle est forte, ta séance s'adapte pour ménager ${where}${coach && c.coachUnreached !== true ? ` et ${coach} est au courant` : ""}.`);
+    const known = coach && c.coachUnreached !== true ? ` et ${coach} est au courant` : "";
+    if (!sore && strongPain(n)) return {
+      reply: `Arrête l'exercice et pose-toi. Note ensuite où tu as mal : « J'ai mal » pendant la séance, ou ta forme du jour sur « Aujourd'hui » (Douleur : Oui). Ta séance s'adapte pour ménager ${where}${known}. Ça gonfle, ça bloque, ou tu ne peux plus t'appuyer dessus : montre-le à un médecin aujourd'hui. Une douleur insupportable : appelle le 15.`,
+      toCoach: !!coach, care: true, pain: { zone },
+    };
+    // Des courbatures : ce qui les fait passer, et ce qui n'en est pas.
+    if (sore) return {
+      reply: `Les courbatures viennent d'un effort inhabituel et passent en trois à cinq jours. Marche un peu, bois, dors, et allège ta séance si ça tire trop. Un endroit précis fait mal ? Ce n'est plus la même chose : note-le sur « Aujourd'hui », dans ta forme du jour (Douleur : Oui), et ta séance ménagera ${where}. Un muscle dur et gonflé, ou des urines très foncées : appelle un médecin aujourd'hui.`,
+      toCoach: !!coach, pain: { zone },
+    };
+    const parts = ["Je ne peux pas savoir d'où vient une gêne. Note-la : sur « Aujourd'hui », dans ta forme du jour (Douleur : Oui), ou avec « J'ai mal » pendant la séance."];
+    parts.push(`Si elle est forte, ta séance s'adapte pour ménager ${where}${known}.`);
     if (replaceWords) parts.push(`Pendant la séance, « Remplacer » puis « Gêne ou douleur » écarte les exercices qui sollicitent ${where}.`);
     parts.push("Pendant l'effort, arrête l'exercice si la douleur augmente. Si elle dure plus de quelques jours, parles-en à un professionnel de santé.");
     return { reply: parts.join(" "), toCoach: !!coach, pain: { zone } };

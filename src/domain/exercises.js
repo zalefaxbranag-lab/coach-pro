@@ -134,7 +134,7 @@ export const EXERCISES = [
   E("souleve-de-terre", "Soulevé de terre", "bas", "charniere", ["barre"], ["bas_dos", "hanche", "ischios", "genou", "haut_dos", "poignet"], ["sdt-trap-bar", "sdt-roumain", "hip-thrust"],
     { a: ["sdt", "deadlift", "souleve de terre barre", "souleve de terre conventionnel"], cue: "Barre contre les tibias, dos neutre, pousse le sol." }),
   E("sdt-roumain", "Soulevé de terre roumain", "bas", "charniere", ["barre"], ["ischios", "bas_dos", "hanche", "haut_dos", "poignet"], ["sdt-roumain-halteres", "leg-curl", "hip-thrust"],
-    { a: ["rdl", "romanian deadlift", "sdt roumain", "souleve de terre jambes tendues", "sdt jambes tendues"], cue: "Fesses vers l'arrière, barre près des jambes, dos neutre." }),
+    { a: ["rdl", "romanian deadlift", "sdt roumain", "souleve de terre jambes tendues", "sdt jambes tendues", "souleve de terre jambes raides", "sdt jambes raides", "deadlift jambes tendues", "stiff leg deadlift"], cue: "Fesses vers l'arrière, barre près des jambes, dos neutre." }),
   E("sdt-roumain-halteres", "Soulevé de terre roumain haltères", "bas", "charniere", ["halteres"], ["ischios", "bas_dos", "hanche"], ["sdt-roumain", "hip-thrust", "leg-curl"],
     { a: ["rdl halteres", "sdt roumain halteres", "souleve de terre halteres"], inc: 2, cue: "Haltères le long des cuisses, recule les hanches." }),
   E("sdt-sumo", "Soulevé de terre sumo", "bas", "charniere", ["barre"], ["hanche", "bas_dos", "genou", "ischios", "haut_dos", "poignet"], ["souleve-de-terre", "sdt-trap-bar", "leg-curl"],

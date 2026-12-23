@@ -54,7 +54,7 @@ import { todayFor, careZonesOf } from "./session.js";
 import { careWords } from "./health-week.js";
 import { careNow, checkinCareNow } from "./care-now.js";
 import { newsFirst, saidAlarm, saidDark, newsReplies, darkNews, motherNews, fearNews, noCheer } from "./said.js";
-import { healthRead, worstOf, mustCare, stopFor } from "../ai/health-read.js";
+import { healthRead, worstOf, mustCare, stopFor, strongPain } from "../ai/health-read.js";
 import { asksAside, birthNews, birthReplies, toldNews } from "./birth-news.js";
 import { moveAsk, moveReplies, dayHint, citedDay, isSick, sickReplies, gymShut } from "./move-ask.js";
 import { bilanOpen, bilanPains, leftLine, painAsk, weekFact, weekOver, SAME_PLAN, FRESH_START, PAIN_NEXT, sameHurt } from "./week-said.js";
@@ -1059,6 +1059,16 @@ function draftText(world, cardLike, now) {
         if (z && ACUTE.test(hit) && !LONG_AGO.test(hit)) return pick([
           `${late ? sorry : `${first}, j'ai bien lu ${read}.`} Repos pour ${zoneTon(z)} aujourd'hui, avec du froid dans un linge. Si ça gonfle vite, ou si tu ne peux pas t'en servir, fais-toi examiner aujourd'hui. Comment c'est, là ?`,
           `Merci de me l'avoir dit tout de suite, ${first}. On laisse ${zoneTon(z)} au repos, et on adapte la suite. Si ça gonfle vite, ou si tu ne peux pas t'en servir, va te faire examiner aujourd'hui. Dis-moi comment ça évolue.`,
+        ]);
+        // Des courbatures (« mal partout depuis hier ») : ce qui les fait passer, pas « dis-moi où ».
+        if (!z && /\bcourbatu|\bpartout\b|\btout le corps\b/.test(hit)) return pick([
+          `${late ? sorry : `Salut ${first}, j'ai bien lu ${read}.`} Des muscles qui tirent un jour ou deux après la séance, ce sont des courbatures : ça passe en trois à cinq jours. Marche un peu, bois, dors.${waits ? " Ta séance : commence léger, et si ça tire trop, on la décale." : ""} Un muscle dur et gonflé, ou des urines très foncées : un médecin aujourd'hui.`,
+          `Merci de me l'avoir dit, ${first}. Si ça tire partout, un jour ou deux après l'effort, ce sont des courbatures, et ça passe en trois à cinq jours.${waits ? " Ta séance, tu la fais léger, ou on la décale." : " Marche un peu, bois, dors."} Un muscle dur et gonflé, ou des urines très foncées : un médecin aujourd'hui.`,
+        ]);
+        // « J'ai trop mal » : on arrête d'abord. Pas une vieille histoire.
+        if (strongPain(hit) && !LONG_AGO.test(hit)) return pick([
+          `${late ? sorry : `${first}, j'ai bien lu ${read}.`} Arrête ce qui te fait mal, et repos pour ${z ? zoneTon(z) : "la zone"} aujourd'hui. Si ça gonfle, si ça bloque, ou si tu ne peux plus t'en servir, fais-toi examiner aujourd'hui. Dis-moi ${z ? "" : "où, et "}depuis quand ça fait mal.`,
+          `Merci de me l'avoir dit tout de suite, ${first}. On laisse ${z ? zoneTon(z) : "la zone"} au repos, et on adapte la suite. Si ça gonfle, si ça bloque, ou si tu ne peux plus t'en servir, va te faire examiner aujourd'hui. ${z ? "Comment c'est, là ?" : "Où est-ce que ça fait mal, et depuis quand ?"}`,
         ]);
         if (late) return `${sorry} Pour ta gêne${au} : rien qui fait mal, on adapte.${go} Dis-moi ${z ? "" : "où tu as mal, et "}si ça évolue.`;
         return pick([
