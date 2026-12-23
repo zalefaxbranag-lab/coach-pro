@@ -61,9 +61,9 @@ const STOP_HERE = "quand ton temps est écoulé, touche « Plan », « Arrêter 
 function temps(a) {
   const { day, brief, canShort, going, minutes } = a.c;
   if (going) return { t: `Continue dans l'ordre, sans raccourcir les repos ni changer les poids, et ${STOP_HERE}`, go: "aujourdhui" };
-  if (brief) return { t: say(`Fais la version courte : l'échauffement, puis trois exercices au plus, ${brief} minutes en tout. Elle compte comme ta séance du jour.`, "Elle est juste sous « Commencer », et tu peux encore changer d'avis avant de partir.", a.coach && !a.away && `${a.coach} verra que c'est la version courte.`), go: "courte" };
+  if (brief) return { t: say(`Fais la version courte : l'échauffement, puis l'essentiel de ta séance, ${brief} minutes en tout. Elle compte comme ta séance du jour.`, "Elle est juste sous « Commencer », et tu peux encore changer d'avis avant de partir.", a.coach && !a.away && `${a.coach} verra que c'est la version courte.`), go: "courte" };
   if (day === "seance" && typeof minutes === "number" && minutes <= 25) return { t: `Ta séance d'aujourd'hui tient en ${minutes} minutes. Commence, fais les exercices dans l'ordre, et ${STOP_HERE}`, go: "aujourdhui" };
-  if (canShort) return { t: say("Les jours où le temps manque, touche « Version courte », juste sous « Commencer » : l'échauffement, puis trois exercices au plus, 20 minutes maximum. Elle compte comme ta séance.", "Et si même ça, c'est trop, « Pas possible aujourd'hui ? » la met un autre jour."), go: day === "seance" ? "aujourdhui" : "seances" };
+  if (canShort) return { t: say("Les jours où le temps manque, touche « Version courte », juste sous « Commencer » : l'échauffement, puis l'essentiel de la séance, 20 minutes maximum. Elle compte comme ta séance.", "Et si même ça, c'est trop, « Pas possible aujourd'hui ? » la met un autre jour."), go: day === "seance" ? "aujourdhui" : "seances" };
   const later = !!day && day !== "seance"; // repos, séance faite, malade : rien à commencer là
   return { t: `${later ? "Le jour de ta séance, fais" : "Commence et fais"} les exercices dans l'ordre, sans raccourcir les repos ni changer les poids. Et ${STOP_HERE} Vingt minutes valent bien mieux que rien.`, go: later ? "seances" : "aujourdhui" };
 }

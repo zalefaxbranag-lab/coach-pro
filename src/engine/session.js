@@ -17,7 +17,7 @@ import { isSignal } from "./hurt.js";
 import { examsOf, strongPains } from "./exam.js";
 import { equipmentAlternative, zoneSafeAlternative, painAlternative, missingGear, guardOf, isLoaded, notCalm } from "./swap.js";
 import { itemHistory, nextTarget, historyHold, afterStrong, careHold, PRUDENT_HOLD, targetHelp } from "./progression.js";
-import { doseFor, shortItem, calmBlock, builtMinutes } from "./dose.js";
+import { doseFor, shortItem, shortBlock, TIMED, calmBlock, builtMinutes } from "./dose.js";
 import { repriseOf, repriseWhy } from "./reprise.js";
 import { nutritionFor, nutritionModeOf } from "./nutrition.js";
 import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf, daysOf, programFor, rulesOf, todayOf, ageAt, rulesKey, carriedLog, inPersonOn, LIVE_MS, dn, kn, mondayDn, sessionOfLog, tzOf } from "./util.js";
@@ -153,13 +153,29 @@ export function planCounts(plan) {
   const items = plan && Array.isArray(plan.items) ? plan.items : [];
   const main = items.filter(it => !isWarmBlock(it.blockType));
   const warmIt = items.filter(it => isWarmBlock(it.blockType));
-  const full = (/** @type {PlanItem} */ it) => it.sets.length > 0 && it.done >= it.sets.length;
+  // « Max de tours » : aucune série prévue ; l'exercice est fait dès son premier tour.
+  const full = (/** @type {PlanItem} */ it) => (it.sets.length > 0 ? it.done >= it.sets.length : it.blockType === "amrap" && it.done > 0);
   return {
     exercises: main.length, exercisesDone: main.filter(full).length, exercisesTouched: main.filter(it => it.done > 0).length,
     ids: main.map(it => it.itemId), sets: plan ? plan.setsPlanned : 0, setsDone: plan ? plan.setsDone : 0,
     warm: plan && (plan.express || warmIt.length) ? warmWord(plan) : null, warmDone: warmIt.every(full),
     warmTouched: warmIt.some(it => it.done > 0), moves: warmIt.length, movesDone: warmIt.filter(full).length,
   };
+}
+
+/**
+ * Blocs « max de tours » d'un plan : leurs tours ne sont pas des séries prévues, ils se comptent à part. Sans ça, trois tours de circuit
+ * disaient « série 12 sur 12 », barre pleine, avec neuf séries de gainage devant soi. `sets` : séries notées dans ces blocs ; `laps` :
+ * tours complets ; `only` : la séance n'a rien d'autre. Null sans un tel bloc.
+ * @param {{ items: { itemId?: string, blockType: string, sets: unknown[], done: number }[], setsPlanned: number, log?: SessionLog|null }|null|undefined} plan
+ * @returns {{ sets: number, laps: number, only: boolean }|null}
+ */
+export function lapsOf(plan) {
+  const on = plan ? plan.items.filter(it => it.blockType === "amrap") : [];
+  if (!plan || !on.length) return null;
+  const ids = new Set(on.map(it => it.itemId)), log = plan.log;
+  const sets = log ? setsOf(log).filter(s => ids.has(s.itemId)).length : on.reduce((t, it) => t + it.done, 0);
+  return { sets, laps: Math.min(...on.map(it => it.done)), only: !(plan.setsPlanned > 0) };
 }
 
 /**
@@ -333,26 +349,42 @@ function sparedText(text, spare, kit) {
 export const zonesOf = exId => { const e = getExercise(exId); return e ? e.zones : []; };
 
 /**
- * Lignes de la séance que le plan du jour garde : toutes, ou pour une séance courte (express, version découverte)
- * l'échauffement (premier bloc de mobilité) et les `EXPRESS_EXERCISES` premiers exercices des blocs de séries (sans
- * compter un exercice qui serait retiré, comme `buildPlan`).
- * @param {Session} session @param {boolean} short @returns {Item[]}
+ * Un bloc au chrono (AMRAP, « Chaque minute », intervalles) peut-il tenir lieu d'exercices dans la version courte ? Faute de temps
+ * (`asked`), oui : quand il ouvre la séance, il en est le cœur, et « Intervalles » en version courte n'est pas la marche de la fin.
+ * Après une pause ou pour une première séance, non (on reprend en douceur), sauf s'il n'y a rien d'autre à faire.
+ * @param {Session|null|undefined} session @param {boolean} asked
  */
-function keptItems(session, short) {
+const timedOk = (session, asked) => asked || !((session && session.blocks) || []).some(b => !!b && COUNTED.has(b.type) && (b.items || []).length > 0);
+/** Les blocs qui se comptent en séries. */
+const COUNTED = new Set(["series", "superset", "circuit"]);
+/**
+ * Ce qu'une séance courte garde d'un bloc : « warm » (le premier bloc de mobilité, l'échauffement), « some » (ses premiers exercices,
+ * tant qu'il reste de la place), « whole » (un bloc au chrono qui ouvre la séance, entier, `shortBlock` : la séance est faite), "" (rien).
+ * @param {Block} b @param {{ warm: boolean, budget: number, timed: boolean }} s
+ */
+const shortPart = (b, { warm, budget, timed }) => (b.type === "mobilite" ? (warm ? "" : "warm") : budget <= 0 ? "" : COUNTED.has(b.type) ? "some" : timed && budget === EXPRESS_EXERCISES && TIMED.has(b.type) ? "whole" : "");
+/**
+ * Lignes de la séance que le plan du jour garde : toutes, ou pour une séance courte (express, version découverte, version courte)
+ * l'échauffement et les `EXPRESS_EXERCISES` premiers exercices des blocs de séries, ou son bloc au chrono (sans compter un
+ * exercice qui serait retiré, comme `buildPlan`).
+ * @param {Session} session @param {boolean} short @param {boolean} timed `timedOk` @returns {Item[]}
+ */
+function keptItems(session, short, timed) {
   /** @type {Item[]} */
   const out = [];
   let budget = short ? EXPRESS_EXERCISES : Infinity, warm = false;
   for (const b of session.blocks || []) {
     if (!b) continue;
-    const warmup = short && b.type === "mobilite" && !warm;
-    if (short && !warmup && !["series", "superset", "circuit"].includes(b.type)) continue;
-    if (warmup) warm = true;
+    const part = short ? shortPart(b, { warm, budget, timed }) : "some";
+    if (!part) continue;
+    if (part === "warm") warm = true;
     for (const it of b.items || []) {
       if (!it || typeof it.id !== "string") continue;
-      if (budget <= 0 && !warmup) break;
+      if (budget <= 0 && part === "some") break;
       out.push(it);
-      if (!warmup) budget--;
+      if (part === "some") budget--;
     }
+    if (part === "whole") budget = 0;
   }
   return out;
 }
@@ -562,12 +594,13 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   else if (ag.today.kind === "seance" && ag.today.sessionId) session = sessionOf(program, ag.today.sessionId);
   // Séance express : celle proposée par l'agenda, et une fois commencée, celle notée dans son journal (elle reste
   // express jusqu'au bout : jamais 20 min annoncées puis la séance entière).
-  // `asked` : l'élève l'a voulue courte, faute de temps (« Peu de temps ? », `shortVersion`), pour n'importe quelle séance.
+  // `asked` : l'élève l'a voulue courte, faute de temps (`shortVersion`), pour n'importe quelle séance.
   const planned20 = !opts.sessionId && !!ag.today.express, asked = log ? !!log.short : !!opts.short && !planned20;
   const express = log ? !!log.express : asked || planned20;
   // Exercices que la séance garde aujourd'hui (tous, ou ceux de la version courte), et zones qu'ils sollicitent : la séance
   // est jugée telle qu'elle sera faite (VE-03), aucun remplaçant n'ajoutant une zone douloureuse.
-  const kept = session ? keptItems(session, express) : [];
+  const timed = timedOk(session, asked);
+  const kept = session ? keptItems(session, express, timed) : [];
   const zonesUsed = new Set();
   for (const it of kept) for (const z of zonesOf(it.exerciseId)) zonesUsed.add(z);
   // Douleurs fortes d'un jour d'avant dont l'élève n'a pas donné de nouvelles (VE-01) : leur zone reste ménagée d'office.
@@ -658,7 +691,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   // découverte) : seulement ceux qu'elle garde aujourd'hui, pas ceux laissés de côté (EN-11 : le pont fessier, gardé
   // pour la séance entière, peut remplacer le squat goblet de la version découverte).
   const taken = new Set();
-  const planned = short === express ? kept : session ? keptItems(session, short) : [];
+  const planned = short === express ? kept : session ? keptItems(session, short, timed) : [];
   for (const it of planned) if (it.exerciseId) taken.add(it.exerciseId);
   for (const s of logSubs) if (s && s.to) taken.add(s.to);
   // Remplaçants placés dans le plan du jour (séance courte : une ligne de plus, venue après un retrait, ne double jamais
@@ -701,7 +734,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   /** Variante choisie d'avance (séance courte), si elle est encore libre. @param {string} id */
   const preChosen = id => { const a = chosen.get(id); return a && !taken.has(a.ex.id) ? a : null; };
   // Express (reprise après une pause) : la mobilité du début est gardée (5 min pour se dérouiller), puis
-  // EXPRESS_EXERCISES exercices principaux, 2 séries chacun.
+  // EXPRESS_EXERCISES exercices principaux, 2 séries chacun ; ou le bloc au chrono qui ouvre la séance (`shortPart`).
   let budget = short ? EXPRESS_EXERCISES : Infinity;
   let warm = false;
   // Exercices remplacés, et retirés, pour ce qui fait mal : la phrase du mode ne dit « remplacés » que si c'est vrai.
@@ -711,14 +744,14 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   if (session && mode !== "repos") {
     for (const written of session.blocks || []) {
       if (!written) continue;
-      const warmup = short && written.type === "mobilite" && !warm;
-      if (short && !warmup && !["series", "superset", "circuit"].includes(written.type)) continue;
+      const part = short ? shortPart(written, { warm, budget, timed }) : "some", warmup = part === "warm", whole = part === "whole";
+      if (!part) continue;
       if (warmup) warm = true;
       if (mode === "legere" && written.type !== "mobilite") continue;
       // Grossesse, ou séance prudente (douleur, fatigue, reprise) : des tours à son rythme, jamais « le plus de tours possible ». Un
       // bloc déjà commencé garde sa forme : ses tours notés s'y lisent.
       const unhurried = pregnant || (mode === "prudente" && !(written.items || []).some(it => it && noted.has(it.id)));
-      const b = unhurried ? calmBlock(written) : written;
+      const core = whole ? shortBlock(written) : written, b = unhurried ? calmBlock(core) : core;
       /** @type {PlanBlock} */
       const pb = { id: b.id, type: b.type, items: [] };
       if (warmup) pb.warmup = true;
@@ -728,7 +761,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
       if (b.text) pb.text = b.type === "texte" && (spareZones.length || care.length || kit) ? sparedText(b.text, [...spare, ...care.map(zone => ({ zone }))], kit) : b.text;
       for (const it of b.items || []) {
         if (!it || typeof it.id !== "string") continue;
-        if (budget <= 0 && !warmup) break;
+        if (budget <= 0 && part === "some") break;
         let exId = it.exerciseId, name = it.name || "Exercice";
         /** @type {PlanItem["sub"]} */
         let sub;
@@ -801,7 +834,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         // Prescription de base, ou celle de l'exercice de remplacement (la sienne s'il se mesure autrement, S-P2-9)
         /** @type {Item} */
         const own = !sub ? it : ex ? replacementItem(it, ex, b) : { ...it, exerciseId: exId, name, kg: undefined };
-        const presc = short ? shortItem(own) : own, shorter = presc !== own && presc.sec !== own.sec;
+        const presc = short && !whole ? shortItem(own) : own, shorter = presc !== own && presc.sec !== own.sec;
         const help = targetHelp(client, D, it, sub ? null : it.id, exId, today, today, program);
         const target = nextTarget(shorter ? [] : hist, presc, R, { exercise: ex || null, hold, ask, same: !!since, coachName: coach || undefined, block: b.type, level: client.level, help });
         let n = plannedSets(b, presc);
@@ -811,7 +844,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         // au plus : elle les garde (EN-04, le texte du mode le dit, voir plus bas). Un « max de tours » devenu des tours à son
         // rythme (`calmBlock`) est déjà compté au plus juste ; un long effort unique devenu deux séries de mobilité les garde.
         if (((mode === "prudente" && !short) || deload) && b === written && (presc === it || plannedSets(b, it) !== 1)) n = Math.max(n ? 1 : 0, n - 1);
-        if (short) n = Math.min(n, 2);
+        if (short && !whole) n = Math.min(n, 2);
         let kg = target.kg;
         if (deload && isNum(kg)) kg = round05(kg * 0.9);
         /** @type {PlanSet[]} */
@@ -849,8 +882,9 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         if (isNum(presc.rir)) pi.rir = mode === "prudente" ? presc.rir + 1 : presc.rir;
         pb.items.push(pi);
         followed.set(pi, presc);
-        if (!warmup) budget--;
+        if (part === "some") budget--;
       }
+      if (whole && pb.items.length) budget = 0;
       // Une ligne toute simple pour des intervalles devenus de la mobilité (jamais « 8 × 30 s / 1 min » au-dessus d'un
       // chat-vache), et pour un superset ou un circuit dont il ne reste qu'un exercice (« enchaîne les exercices » serait faux).
       const calm = b.type === "intervalles" && pb.items.length > 0 && pb.items.every(x => { const e = x.sub ? getExercise(x.exerciseId) : null; return !!e && e.region === "mobilite"; });
@@ -889,8 +923,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   // Version découverte (CB-13) : la toute première séance d'un élève Essentiel ; sinon l'express d'après une pause.
   const discovery = short && !asked && !!ag.today.discovery;
   if (short && !log && session) {
-    const main = items.filter(it => it.blockType !== "mobilite").length;
-    const what = `5 min pour te dérouiller, puis ${main > 1 ? `${main} exercices` : "un exercice"}, ${minutes} min en tout.`;
+    const what = `5 min pour te dérouiller, puis ${coreSaid({ items, blocks })}, ${minutes} min en tout.`;
     why = asked ? `Version courte : ${what}` : discovery ? `Ta première séance, en version découverte : ${what} La séance entière viendra la fois suivante.` : `Tu as fait une pause : on reprend en douceur. ${what}`;
   }
   if (opts.sessionId && !log) { kind = "seance"; why = session ? `Séance choisie : ${session.name}${asked && short ? ", en version courte" : ""}.` : why; }
@@ -949,11 +982,21 @@ export function todayFor(world, clientId, now, opts = {}) {
   return todayPlan(c, programFor(world, clientId), daysOf(world, clientId), rulesOf(world, clientId), now, { ...opts, decisions: world.decisions, coachName, solo: !world.coach });
 }
 
+/**
+ * Le cœur d'une séance courte, après l'échauffement : « 3 exercices », « un exercice », « 6 intervalles », « un circuit de 12 min ».
+ * @param {{ items: PlanItem[], blocks: PlanBlock[] }} plan
+ */
+export function coreSaid(plan) {
+  const b = plan.blocks.find(x => TIMED.has(x.type) && x.items.length > 0), n = plan.items.filter(it => it.blockType !== "mobilite").length;
+  if (b && b.type === "intervalles") { const r = Math.max(...b.items.map(it => it.sets.length)); return r > 1 ? `${r} intervalles` : "un intervalle"; }
+  return b && isNum(b.minutes) ? `un circuit de ${b.minutes} min` : n > 1 ? `${n} exercices` : "un exercice";
+}
+
 /** Ce que la version courte doit faire gagner, au moins, pour être proposée (minutes). */
 const SHORT_GAIN = 10;
 /**
- * « Peu de temps ? » : la séance du jour (ou `sessionId`) en version courte, à commencer telle quelle (`startSession`, `short`) :
- * l'échauffement, les `EXPRESS_EXERCISES` premiers exercices, deux séries chacun. Sinon null : séance déjà commencée, déjà courte,
+ * « Version courte » : la séance du jour (ou `sessionId`), faute de temps, à commencer telle quelle (`startSession`, `short`) :
+ * l'échauffement, puis les `EXPRESS_EXERCISES` premiers exercices, deux séries chacun, ou le bloc au chrono qui l'ouvre. Sinon null : séance déjà commencée, déjà courte,
  * légère, trop brève pour y gagner dix minutes, rendez-vous avec le coach (sa durée se décide à deux), ou pas permise par le coach.
  * @param {World} world @param {string} clientId @param {number} now @param {{sessionId?:string, mode?:Mode}} [opts]
  * @returns {TodayPlan|null}
@@ -963,7 +1006,7 @@ export function shortVersion(world, clientId, now, opts = {}) {
   if (!c || !full || !mayShorten(world, c) || full.kind !== "seance" || !full.sessionId || full.log || full.express || (full.mode !== "normale" && full.mode !== "prudente")) return null;
   if (!opts.sessionId && inPersonOn(c, full.date)) return null;
   const s = todayFor(world, clientId, now, { sessionId: opts.sessionId, mode: opts.mode, short: true });
-  return s && s.short && s.setsPlanned > 0 && (full.minutes || 0) - (s.minutes || 0) >= SHORT_GAIN ? s : null;
+  return s && s.short && s.items.some(it => !isWarmBlock(it.blockType)) && (full.minutes || 0) - (s.minutes || 0) >= SHORT_GAIN ? s : null;
 }
 /** Le coach le permet (`CoachRules.short`) ; sans coach, toujours. @param {World} world @param {Client} c */
 const mayShorten = (world, c) => !world.coach || rulesOf(world, c.id).short;
@@ -978,9 +1021,10 @@ export function hasShort(world, clientId) {
  * frontière de 4 h (`date` = jour où elle a commencé, à passer aux commandes). Sinon null.
  * @param {World} world @param {string} clientId @param {number} now
  * `setsDone`, `setsPlanned` : séries de travail ; `warmDone`, `warmPlanned` : séries de l'échauffement ou de la mobilité,
- * dites à part (`warm` : leur mot), comme partout (`setCounts`, `liveWords`).
+ * dites à part (`warm` : leur mot), comme partout (`setCounts`, `liveWords`) ; `laps` : ses tours (`lapsOf`), `part` : la part de son
+ * temps déjà passée.
  * @returns {{ log:SessionLog, date:string, setsDone:number, setsPlanned:number, warmDone:number, warmPlanned:number,
- *   warm:string, name:string, startedAt:number }|null}
+ *   warm:string, laps:{ sets:number, laps:number, only:boolean }|null, part:number, name:string, startedAt:number }|null}
  */
 export function sessionInProgress(world, clientId, now) {
   const c = clientOf(world, clientId);
@@ -994,20 +1038,30 @@ export function sessionInProgress(world, clientId, now) {
   const plan = todayFor(world, clientId, now);
   const sc = logSetCounts(world, clientId, log); // séries de travail, l'échauffement et la mobilité à part
   const warmPlanned = plan ? plan.items.filter(it => isWarmBlock(it.blockType)).reduce((t, it) => t + it.sets.length, 0) : 0;
+  const laps = lapsOf(plan), counted = sc.work - (laps ? laps.sets : 0); // séries prévues déjà notées, sans les tours au chrono
   return {
-    log, date: f.date, setsDone: sc.work, setsPlanned: plan ? Math.max(plan.setsPlanned, sc.work) : sc.work,
+    log, date: f.date, setsDone: sc.work, setsPlanned: plan ? Math.max(plan.setsPlanned, counted) : sc.work, laps, part: timePart(plan, now),
     warmDone: sc.warm, warmPlanned: Math.max(warmPlanned, sc.warm), warm: warmWord(log), name: log.name, startedAt: log.startedAt,
   };
 }
 
+/** Part du temps prévu déjà passée (0 à 1), temps actif : l'avancement d'une séance qui n'est qu'un chrono. @param {TodayPlan|null} plan @param {number} now */
+export const timePart = (plan, now) => (plan && plan.log && isNum(plan.minutes) && plan.minutes > 0 ? Math.max(0, Math.min(1, activeMs(plan.log, now, PAUSE_MS) / (plan.minutes * 60000))) : 0);
+
 /**
  * Avancement d'une séance en cours, en mots et en part (0 à 1), pour le coach : les séries de travail (« 2 séries sur
  * 6 »), comme l'en-tête de l'élève ; une séance sans séries de travail (journée légère : marche et mobilité) le dit
- * ainsi (« mobilité en cours »), jamais « 0 série sur 0 ».
- * @param {{ setsDone: number, setsPlanned: number, warmDone: number, warmPlanned: number, warm: string }} live
+ * ainsi (« mobilité en cours »), jamais « 0 série sur 0 » ; les tours d'un circuit au chrono, à part (« 3 tours, 2 séries sur 9 »).
+ * @param {{ setsDone: number, setsPlanned: number, warmDone: number, warmPlanned: number, warm: string, laps?: { sets: number, laps: number, only: boolean }|null, part?: number }} live
  * @returns {{ text: string, value: number }}
  */
 export function liveWords(live) {
+  const l = live.laps;
+  if (l) {
+    const tours = l.laps ? plural(l.laps, "tour") : "", own = Math.max(0, live.setsDone - l.sets);
+    if (l.only) return { text: tours || "circuit au chrono en cours", value: live.part || 0 };
+    return { text: [tours, doneOf(own, live.setsPlanned, "série")].filter(Boolean).join(", "), value: Math.min(1, own / live.setsPlanned) };
+  }
   if (live.setsPlanned > 0 || live.setsDone > 0 || !live.warmPlanned) {
     return { text: doneOf(live.setsDone, live.setsPlanned, "série"), value: live.setsPlanned ? Math.min(1, live.setsDone / live.setsPlanned) : 0 };
   }

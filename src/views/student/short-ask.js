@@ -1,6 +1,6 @@
 // @ts-check
 /* Version courte, faute de temps (moteur : `E.shortVersion`, puis `startSession` avec `short`) : l'échauffement et les trois premiers
-   exercices, deux séries au plus. Trois entrées, un seul effet :
+   exercices, deux séries au plus, ou le bloc au chrono qui ouvre la séance. Trois entrées, un seul effet :
    - sous « Commencer », sur la carte du jour (`ShortAsk`) ;
    - dans « Pas possible aujourd'hui ? », au moment où l'on allait renoncer (`ShortOffer`) ;
    - dans l'aperçu de la séance, le choix « En entier / Courte » (`ShortPick`), réversible jusqu'à « C'est parti ». Il se lit dans
@@ -9,7 +9,6 @@
 import { html } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
-import { plural } from "../../lib/format.js";
 import * as E from "../../engine/index.js";
 import { Button, Segmented } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -22,8 +21,8 @@ import { NB } from "./settings-words.js";
 /** Adresse de l'aperçu ; `id` : une séance choisie dans Séances. @param {string} base @param {boolean} short @param {string} [id] */
 export const previewPath = (base, short, id) => `${base}/seance/${id ? encodeURIComponent(id) : "aujourdhui"}${short ? "?court=1" : ""}`;
 
-/** « l'échauffement, puis 3 exercices » @param {TodayPlan} s */
-const whatIn = s => `l'échauffement, puis ${plural(s.items.filter(it => it.blockType !== "mobilite").length, "exercice")}`;
+/** « l'échauffement, puis 3 exercices, deux séries au plus », « l'échauffement, puis 6 intervalles » @param {TodayPlan} s */
+const whatIn = s => `l'échauffement, puis ${E.coreSaid(s)}${s.blocks.some(b => ["series", "superset", "circuit"].includes(b.type) && b.items.length > 0) ? ", deux séries au plus" : ""}`;
 
 /**
  * « Version courte : 20 min », sous « Commencer ». Rien quand il n'y en a pas aujourd'hui.
@@ -61,6 +60,6 @@ export function ShortPick({ full, brief, on, seenBy, onPick }) {
   return html`<div class="stack" style="--gap:8px">
     <${Segmented} label="Durée de la séance" value=${on} onChange=${onPick}
       options=${[{ value: false, label: `En entier · ${full.minutes} min` }, { value: true, label: `Courte · ${brief.minutes} min` }]} />
-    <p class="small sub sa-p" aria-live="polite">${on ? `Peu de temps${NB}: ${whatIn(brief)}, deux séries au plus. Elle compte comme ta séance du jour.${seenBy ? ` ${seenBy} verra que c'est la version courte.` : ""}` : ""}</p>
+    <p class="small sub sa-p" aria-live="polite">${on ? `Peu de temps${NB}: ${whatIn(brief)}. Elle compte comme ta séance du jour.${seenBy ? ` ${seenBy} verra que c'est la version courte.` : ""}` : ""}</p>
   </div>`;
 }

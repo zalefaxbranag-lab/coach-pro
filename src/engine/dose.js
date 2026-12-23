@@ -104,6 +104,27 @@ export function shortItem(it) {
   return { ...it, ...(slow ? { restSec: SHORT_REST } : {}), ...(long ? (isNum(it.sec) ? { sec: SHORT_SEC } : { m: roundM(SHORT_SEC * pace, pace) }) : {}) };
 }
 
+/** Les blocs au chrono : leur durée se compte en minutes ou en tours, pas en séries. */
+export const TIMED = new Set(["amrap", "emom", "intervalles"]);
+/** Dans une séance courte, un bloc au chrono tient en douze minutes (une de plus pour s'installer, comme `blockSec`). */
+const SHORT_BLOCK = 12;
+/**
+ * Un bloc au chrono dans une séance courte : le même, en douze minutes au plus (moins de minutes, ou moins d'intervalles, aussi longs).
+ * Même objet s'il n'y a rien à raccourcir. @param {Block} b @returns {Block}
+ */
+export function shortBlock(b) {
+  if (!TIMED.has(b.type) || blockSec(b) <= (SHORT_BLOCK + 1) * 60) return b;
+  if (b.type !== "intervalles") {
+    const per = b.type === "emom" ? Math.max(1, (b.items || []).length) : 1; // « Chaque minute » : des tours entiers
+    return { ...b, minutes: Math.max(per, Math.floor(SHORT_BLOCK / per) * per) };
+  }
+  const { minutes: _m, ...rest } = b, it = (b.items || [])[0], n = isNum(b.rounds) && b.rounds >= 1 ? Math.round(b.rounds) : it && isNum(it.sets) && it.sets >= 1 ? Math.round(it.sets) : 6;
+  const sec = (/** @type {number} */ r) => blockSec(/** @type {Block} */ ({ ...rest, rounds: r }));
+  let r = n;
+  while (r > 1 && sec(r) > (SHORT_BLOCK + 1) * 60) r--;
+  return r < n ? /** @type {Block} */ ({ ...rest, rounds: r }) : b;
+}
+
 /**
  * « Le plus de tours possible » devient des tours à son rythme, avec une minute pour souffler, dans le même temps (grossesse,
  * séance prudente : jamais contre la montre). Tout autre bloc : le même objet. @param {Block} b @returns {Block}

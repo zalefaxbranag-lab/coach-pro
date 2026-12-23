@@ -7,7 +7,7 @@ import { easierFor } from "../../domain/beginner.js";
 import { noHarder } from "../../domain/effort.js";
 import { PREGNANCY_RULE } from "../../domain/pregnancy.js";
 import { SOFT } from "../../engine/swap.js";
-import { cap, num } from "../../lib/format.js";
+import { cap, num, plural } from "../../lib/format.js";
 import { fmtDuration } from "../../lib/dates.js";
 import { isRecordSet, doneOf, weekDone, blockLabel, canFinishSession, zonesTon, lightSpares, zoneLe, painListOf, EFFORT_WORDS, effortWord, replacementItem } from "../../engine/index.js";
 import * as E from "../../engine/index.js";
@@ -230,7 +230,9 @@ export function lowerFirst(x) {
  * début) tant qu'il n'est pas fini et qu'aucune série d'exercice n'est notée. `setsDone` : séries de travail notées. `opts.at` : l'exercice à l'écran
  * (en séance) ; son rang est dit tel quel, même si l'élève est passée au suivant sans finir (« exercice 2 sur 3 », pas
  * « exercice 1 sur 3 » sur le deuxième exercice). Sinon la série en cours (« série 7 sur 18 »).
- * @param {TodayPlan} plan @param {number} setsDone @param {boolean} essentiel @param {{ warmup?: boolean, at?: string }} [opts]
+ * Un circuit « max de tours » n'a pas de séries prévues : à l'écran (`opts.laps`), l'en-tête le nomme ; ses tours ne font pas avancer le
+ * compte des séries (`E.lapsOf`). Une séance qui n'a que lui avance avec son temps (`opts.part`, `E.timePart`).
+ * @param {TodayPlan} plan @param {number} setsDone @param {boolean} essentiel @param {{ warmup?: boolean, at?: string, laps?: boolean, part?: number }} [opts]
  * @returns {{ text: string, value: number, label: string }}
  */
 export function progressWords(plan, setsDone, essentiel, opts = {}) {
@@ -244,13 +246,19 @@ export function progressWords(plan, setsDone, essentiel, opts = {}) {
     const did = warm.reduce((t, it) => t + Math.min(it.done, it.sets.length), 0);
     return { text: ec.warm, value: all ? did / all : 0, label: ec.warm === "mobilité" ? "Mobilité faite" : "Échauffement fait" };
   }
+  const laps = E.lapsOf(plan);
+  if (laps && laps.only) return { text: warming ? /** @type {string} */ (ec.warm) : laps.laps ? plural(laps.laps, "tour") : "max de tours", value: opts.part || 0, label: "Temps passé" };
+  if (laps && opts.laps) {
+    const own = Math.max(0, setsDone - laps.sets);
+    return { text: "max de tours", ...(essentiel ? { value: ec.done / ec.total, label: "Exercices faits" } : { value: Math.min(1, own / plan.setsPlanned), label: "Séries faites" }) };
+  }
   if (essentiel && ec.total > 0) {
     const pos = opts.at ? ec.ids.indexOf(opts.at) + 1 : 0;
     return { text: warming ? /** @type {string} */ (ec.warm) : `exercice ${pos > 0 ? pos : Math.min(ec.done + 1, ec.total)} sur ${ec.total}`, value: ec.done / ec.total, label: "Exercices faits" };
   }
   // Séries de travail seulement (`setsPlanned`, `setsDone` du moteur) : « série 1 sur 15 », pas « sur 18 ».
-  const planned = Math.max(plan ? plan.setsPlanned : 0, setsDone, 1);
-  return { text: warming ? /** @type {string} */ (ec.warm) : `série ${Math.min(setsDone + 1, planned)} sur ${planned}`, value: setsDone / planned, label: "Séries faites" };
+  const own = Math.max(0, setsDone - (laps ? laps.sets : 0)), planned = Math.max(plan ? plan.setsPlanned : 0, own, 1);
+  return { text: warming ? /** @type {string} */ (ec.warm) : `série ${Math.min(own + 1, planned)} sur ${planned}`, value: own / planned, label: "Séries faites" };
 }
 
 /**
@@ -594,7 +602,7 @@ export function stepCounts(step) {
 
 /**
  * Sous-titre d'une étape dans le plan : « 1 série sur 4 », « 2 mouvements sur 3 » (mobilité), « Passée » (close sans rien
- * noter : jamais « Fait » à côté de « 0 série sur 3 »).
+ * noter : jamais « Fait » à côté de « 0 série sur 3 ») ; « max de tours » : ses tours, pas des séries.
  * @param {Step} step @param {string} state  état de `stepState`
  */
 export function planRowSub(step, state) {
@@ -604,6 +612,10 @@ export function planRowSub(step, state) {
   if (step.kind === "mobilite") {
     const ok = step.items.filter(it => it.sets.length > 0 && it.done >= it.sets.length).length;
     return doneOf(ok, step.items.length, "mouvement");
+  }
+  if (step.kind === "amrap") {
+    const laps = amrapRounds(step.items);
+    return laps ? plural(laps, "tour complet", "tours complets") : c.logged ? "Quelques répétitions notées" : "Aucun tour noté";
   }
   // Ligne changée d'exercice après des séries (douleur en cours de route, EQ-03) : le nouvel exercice compte depuis 0,
   // les séries de l'ancien sont dites à part, jamais comptées pour lui.

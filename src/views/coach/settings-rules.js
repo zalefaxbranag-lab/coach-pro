@@ -48,7 +48,7 @@ export function ruleTexts(r, word) {
       ? "Après deux semaines ou plus sans séance, la première séance reprend les charges d'avant, sans les monter."
       : "Après deux semaines ou plus sans séance, la première semaine est allégée : une série de moins, charges −10 % (−20 % après quatre semaines, −30 % après huit). Elles remontent ensuite de séance en séance. Une charge que tu choisis passe toujours telle quelle.",
     short: r.short
-      ? `Peu de temps ? ${cap(the)} peut faire sa séance du jour en 20 min au plus : l'échauffement, puis les trois premiers exercices, deux séries au plus. Elle compte, et tu la vois « en version courte ». Une charge ne monte que si toutes les séries prévues sont faites.`
+      ? `Peu de temps ? ${cap(the)} peut faire sa séance du jour en 20 min au plus : l'échauffement, puis les trois premiers exercices en deux séries, ou le circuit au chrono qui l'ouvre. Elle compte, et tu la vois « en version courte ». Une charge ne monte que si toutes les séries prévues sont faites.`
       : `Pas de version courte : ${the} fait la séance entière, ou l'arrête en route. Seule la reprise après une pause reste plus courte, en Essentiel.`,
     pain: `À partir de ${r.painThreshold}/10, la séance passe en mode prudent et l'exercice qui sollicite la zone est remplacé par ton alternative (sinon retiré). Tu reçois une carte Sécurité. Un seuil changé ne vaut que pour la suite.`,
     assistant: r.assistant === "saisies"

@@ -501,7 +501,7 @@ export const startSession = cmd((w, a, now) => {
   const program = /** @type {Program} */ (programFor(w, c.id));
   const days = daysOf(w, c.id);
   const R = rulesOf(w, c.id);
-  const base = { decisions: w.decisions, coachName: w.coach ? w.coach.firstName : undefined, solo: !w.coach, short: a.short === true }; // `short` : « Peu de temps ? »
+  const base = { decisions: w.decisions, coachName: w.coach ? w.coach.firstName : undefined, solo: !w.coach, short: a.short === true && (!w.coach || R.short) }; // `short` : version courte, faute de temps, si le coach la permet
   let plan = sharedPlan(c, program, days, R, now, { ...base, sessionId: a.sessionId, mode: a.mode });
   // Deuxième séance de la journée (K10) : la suivante du programme, pas celle déjà faite.
   const again = !a.sessionId && !!plan.log && plan.log.status !== "en_cours";

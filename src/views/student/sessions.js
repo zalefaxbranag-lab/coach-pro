@@ -335,7 +335,7 @@ function freeLine(f, today) {
 }
 
 /**
- * Une ligne d'historique : « Hier · 42 min · 15 séries + mobilité » / « arrêtée en route » / « pas terminée » (restée
+ * Une ligne d'historique : « Hier · 42 min · 15 séries + mobilité » / « version courte » / « arrêtée en route » / « pas terminée » (restée
  * ouverte un jour passé). Durée : le temps actif ; notée par le coach, ou après coup, elle n'est pas connue : qui l'a notée
  * (`by`, V5C-06). Séries de travail, la mobilité à part (`E.sessionList`, NE-06).
  * @param {HistEntry} h @param {string} today @param {string} [by] `E.notedBy`
@@ -343,7 +343,7 @@ function freeLine(f, today) {
 export function histLine(h, today, by = "") {
   const when = diffDays(h.date, today) <= 6 ? cap(fmtDayRel(h.date, today)) : fmtShort(h.date);
   const status = h.log.status === "en_cours" ? (h.date < today ? "pas terminée" : "en cours") : h.log.status === "abandonnee" ? "arrêtée en route" : "";
-  return [when, status, by || (h.minutes ? fmtDuration(h.minutes) : ""), E.setsWords({ work: h.sets, warm: h.warm || 0 }, E.warmWord(h.log))].filter(Boolean).join(" · ");
+  return [when, status, h.log.short ? "version courte" : "", by || (h.minutes ? fmtDuration(h.minutes) : ""), E.setsWords({ work: h.sets, warm: h.warm || 0 }, E.warmWord(h.log))].filter(Boolean).join(" · ");
 }
 
 /**

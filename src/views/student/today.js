@@ -400,7 +400,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
   if (plan.inProgress && plan.log) {
     const done = (plan.log.sets || []).length;
     // Essentiel : l'avancement en exercices (« exercice 2 sur 8 »), pas en séries (« série 1 sur 18 », ED-26).
-    const pw = progressWords(plan, plan.setsDone, essentiel); // séries de travail, sans l'échauffement (NE-06)
+    const pw = progressWords(plan, plan.setsDone, essentiel, { part: E.timePart(plan, now) }); // séries de travail, sans l'échauffement (NE-06)
     const since = openSince(plan.log.startedAt, now, E.tzOf(me));
     return html`<${Card} hero pad="l" class="sa-hero">
       <div class="stack" style="--gap:10px">

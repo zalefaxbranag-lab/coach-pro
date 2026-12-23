@@ -10,9 +10,9 @@ import { arr } from "./ops.js";
 
 export { ENGINE_VERSION, DEFAULT_RULES, DEFAULT_TZ, normRules, rulesOf, clientOf, daysOf, programFor, programOfLog, todayOf, tzOf, coachTzOf, dayWord, secTxt, roundSec, replyHoursOf, awaitingInvite, inviteToSend, countsForAgenda, inPersonOn, endDot, helpWho } from "./util.js";
 export { agenda, scheduleOf, AGENDA_KINDS, weekdayName, progressOf, moveAt, aJour, deJour } from "./agenda.js";
-export { todayPlan, todayFor, shortVersion, hasShort, sessionInProgress, alternativeFor, replacementItem, zonesOf, activeMs, activeMinutes, activityEnd, lastActivity, PAUSE_MS, TAIL_MS, equipmentOf, unfinishedSessions } from "./session.js";
+export { todayPlan, todayFor, shortVersion, hasShort, coreSaid, sessionInProgress, alternativeFor, replacementItem, zonesOf, activeMs, activeMinutes, activityEnd, lastActivity, PAUSE_MS, TAIL_MS, equipmentOf, unfinishedSessions } from "./session.js";
 // Ce qui compte dans une séance (NE-06, NE-07) : une seule règle, l'échauffement et la mobilité à part.
-export { isWarmBlock, warmItemIds, warmWord, setCounts, logSetCounts, planCounts, sessionCounts, exercisesWords, planWords, setsWords, liveWords } from "./session.js";
+export { isWarmBlock, warmItemIds, warmWord, setCounts, logSetCounts, planCounts, lapsOf, timePart, sessionCounts, exercisesWords, planWords, setsWords, liveWords } from "./session.js";
 // Libellés de blocs par niveau (S-P2-3) : EMOM et AMRAP en mots hors Expert. Définis avec les programmes.
 export { blockLabel, describeBlock } from "../domain/program.js";
 // La dose d'un remplaçant (même temps d'effort, jamais plus que son bloc), et la durée d'une séance construite (ELV-01).

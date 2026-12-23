@@ -2919,12 +2919,15 @@ J("E10", "élève", "Assistant (IA simulée) : « la tête qui tourne » → con
   await t.step("question 2 : « Je n'ai que 25 minutes ce soir » → tout de suite, sans l'IA ; « Demander à l'IA » → sa réponse à la place, « Transmettre à Samuel »", async () => {
     await t.fill(/^Question pour l'assistant/i, "Je n'ai que 25 minutes ce soir, je fais quoi de ma séance ?");
     await t.tap(/^Envoyer la question$/);
-    await t.see(/Quand ton temps est écoulé, touche « Plan », « Arrêter là »/, { timeout: 5000 });
+    // Un malaise vient d'être signalé : la version courte est expliquée, jamais poussée ce jour-là.
+    const quick = /Les jours où le temps manque, touche « Version courte »/;
+    await t.notSee(/Fais la version courte/, "après « la tête qui tourne », l'assistant pousse à s'entraîner");
+    await t.see(quick, { timeout: 5000 });
     ok(!t.aiCalls.some(c => c.fn === "question"), "une question courante est partie à l'IA");
     await t.shot("tout-de-suite");
     await t.tap(/^Demander à l'IA$/);
     await t.see(/Quand tes 25 minutes sont écoulées/, { timeout: 12000 });
-    await t.notSee(/Quand ton temps est écoulé/, "les deux réponses l'une sous l'autre");
+    await t.notSee(quick, "les deux réponses l'une sous l'autre");
     await t.page.getByRole("button", { name: "Transmettre à Samuel" }).last().click();
     await t.toast(/Transmis à Samuel/);
     const m = await t.world(w => w.messages.filter(x => x.clientId === w.me.clientId && /25 minutes/.test(JSON.stringify(x))).length);
@@ -12668,7 +12671,7 @@ J("E124", "élève", "Assistant, réseau coupé, élève perdue : « où je note
     const before = asked();
     t.aiMock({ question: () => "question_2" });
     await ask("Je n'ai que 25 minutes ce soir");
-    await t.see(/Quand ton temps est écoulé/, { timeout: 5000 });
+    await t.see(/Fais la version courte\s: l'échauffement, puis l'essentiel de ta séance, 20 minutes en tout/, { timeout: 5000 });
     ok(asked() === before, "la première fois, le téléphone suffit");
     await ask("Je n'ai que 25 minutes ce soir");
     await t.see(/Quand tes 25 minutes sont écoulées/, { timeout: 12000 });
@@ -13096,6 +13099,147 @@ J("C130", "coach", "Les messages de tous les jours : « séance faite ! », « t
     const said = await readyReply(t, t.wide ? /Inès t'a écrit/ : /Inès.*kilos/i, /^(Écrire|Répondre)$/);
     ok(!/\d+(?:[.,]\d+)? ?(?:à \d+ )?(?:kg|kilos?)/.test(said), `un chiffre pour une élève de seize ans : ${said}`);
     await t.shot("seize-ans");
+  });
+});
+
+J("E129", "élève", "« J'ai que 20 minutes » : la version courte sous « Commencer » ou dans « Pas possible aujourd'hui ? », son contenu dit avant de partir ; finie, elle compte, et Léa voit que c'était la courte ; un circuit au chrono garde son chrono", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  const pick = (/** @type {RegExp} */ re) => t.page.getByRole("group", { name: "Durée de la séance" }).getByRole("button", { name: re });
+  await t.step("Aujourd'hui : « Version courte : 20 min », juste sous « Commencer »", async () => {
+    const ask = t.btn(/^Version courte\s: 20 min$/);
+    await ask.first().waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de version courte sous « Commencer »"); });
+    await onScreen(ask.first(), "« Version courte »");
+    await t.shot("accueil");
+  });
+  await t.step("« Pas possible aujourd'hui ? » : la version courte passe avant le choix d'un autre jour", async () => {
+    await t.tap(/^Pas possible aujourd'hui/);
+    const offer = t.sheet().getByRole("button", { name: /Juste peu de temps/ });
+    await offer.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("la feuille ne propose pas la version courte"); });
+    await t.page.waitForTimeout(700);
+    await onScreen(offer, "« Juste peu de temps ? »");
+    await t.shot("pas-possible");
+    await offer.click();
+    await t.see(/Ta séance du jour/);
+    ok(await pick(/^Courte/).getAttribute("aria-pressed") === "true", "« Courte » n'est pas choisie d'avance");
+  });
+  await t.step("l'aperçu dit ce qu'elle contient ; « En entier » et « Courte » se comparent ; un rechargement garde le choix", async () => {
+    await t.see(/Peu de temps\s: l'échauffement, puis 3 exercices, deux séries au plus\. Elle compte comme ta séance du jour\. Léa verra que c'est la version courte\./);
+    await onScreen(t.btn(/^C'est parti$/), "« C'est parti »");
+    await t.shot("apercu");
+    await pick(/^En entier/).click();
+    await t.notSee(/Peu de temps/);
+    await t.see(/5 exercices/);
+    await t.page.waitForTimeout(400);
+    await pick(/^Courte/).click();
+    await t.see(/3 exercices \+ échauffement/);
+    await t.reload("demo");
+    await t.see(/Peu de temps\s: l'échauffement/, { timeout: 25000, msg: "le rechargement a rendu la séance entière" });
+  });
+  await t.step("elle se fait comme les autres, et compte dans la semaine", async () => {
+    await t.tap(/^C'est parti$/);
+    await t.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la séance ne démarre pas"); });
+    await runAllSteps(t);
+    await t.tap(/^Terminer la séance$/, ".sa-dock");
+    await t.page.getByRole("group", { name: "Effort ressenti" }).getByRole("button").nth(1).click();
+    await t.tap(/^Enregistrer la séance$/);
+    await t.see(/Séance enregistrée/);
+    await t.idle("demo");
+    const got = await t.world((/** @type {any} */ w) => { const l = (w.days.julie["2026-12-21"].sessions || []).at(-1); return { short: l.short, status: l.status, n: l.sets.length }; });
+    ok(got.short === true && got.status === "faite" && got.n === 9, `séance notée : ${JSON.stringify(got)}`);
+    await t.shot("faite");
+  });
+  await t.step("Séances : l'historique la nomme, sa feuille aussi", async () => {
+    await t.go("#/eleve/seances");
+    const row = t.btn(/Aujourd'hui · version courte/);
+    await row.first().waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("l'historique ne dit pas « version courte »"); });
+    await row.first().evaluate((/** @type {Element} */ e) => e.scrollIntoView({ block: "center" }));
+    await t.page.waitForTimeout(300);
+    await row.first().click();
+    await t.sheetOpen(/Séance B/);
+    ok(/Version courte/.test(await plain(textOf(t.sheet()))), "la feuille ne dit pas « Version courte »");
+    await t.page.waitForTimeout(500);
+    await t.shot("historique");
+    await t.tap(/^Fermer$/, t.sheet());
+    await t.sheetClosed();
+  });
+  await t.step("Léa : « Version courte, faute de temps » sur la fiche de Julie", async () => {
+    await t.go("#/coach");
+    await t.openClient("Julie");
+    await t.ficheTab("Aujourd'hui");
+    await t.see(/Version courte, faute de temps/);
+    await t.shot("lea");
+  });
+  await t.step("Inès : son circuit au chrono reste, en 12 minutes ; pas trois exercices de gainage à la place", async () => {
+    await t.go("#/eleve");
+    await t.pickStudent("Inès");
+    await t.tap(/^Version courte\s: 20 min$/);
+    await t.see(/Peu de temps\s: l'échauffement, puis un circuit de 12 min\. Elle compte/);
+    await t.page.waitForTimeout(300);
+    await t.shot("circuit");
+    await t.tap(/^C'est parti$/);
+    await t.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la séance ne démarre pas"); });
+    await t.tap(/^Tout cocher$/, ".sa-step");
+    await t.page.waitForTimeout(300);
+    await t.page.locator(".sa-step").getByRole("button", { name: /^Suivant/ }).first().click();
+    await t.see(/Le plus de tours possible/);
+    await t.see(/pendant 12 min/);
+    ok(/max de tours/.test(await plain(textOf(t.page.locator(".sa-head-sub")))), "l'en-tête compte des séries qui n'existent pas");
+    await t.shot("circuit-chrono");
+  });
+});
+
+J("C128", "coach", "Version courte : Léa la refuse à Julie, puis à tout le monde, puis la permet de nouveau ; l'élève ne voit jamais un bouton refusé, et la réponse prête au manque de temps ne la promet plus", { key: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  t.aiOff();
+  /** @param {string} name @param {boolean} on @param {string} why */
+  const student = async (name, on, why) => {
+    await t.go("#/eleve");
+    await t.pickStudent(name);
+    await t.see(/^Commencer$/m);
+    ok((await t.btn(/^Version courte/).count() > 0) === on, why);
+  };
+  await t.step("fiche de Julie : « Version courte » → Non, pour elle seulement", async () => {
+    await t.openClient("Julie");
+    await t.ficheTab("Programme");
+    const seg = t.page.getByRole("group", { name: "Version courte pour Julie" });
+    await seg.getByRole("button", { name: "Non" }).evaluate((/** @type {Element} */ e) => e.scrollIntoView({ block: "center" }));
+    await t.page.waitForTimeout(300);
+    await seg.getByRole("button", { name: "Non" }).click();
+    await t.toast(/Pas de version courte pour Julie/);
+    await t.see(/Pas de version courte\s: la séance entière, ou arrêtée en route\. Pour Julie seulement \(tes règles\s: permise\)/);
+    await t.shot("julie");
+    await student("Julie", false, "Julie voit encore « Version courte »");
+    await student("Lucas", true, "Lucas a perdu la version courte");
+  });
+  await t.step("« J'ai que 20 minutes » de Julie : la réponse prête ne promet pas un bouton qu'elle n'a pas", async () => {
+    await t.page.clock.runFor(61000);
+    await engineDo(t, "Message", "return E.sendMessage(w, { clientId: 'julie', from: 'eleve', kind: 'texte', text: \"j'ai que 20 minutes ce soir, je fais quoi ?\" }, now)");
+    await t.go("#/coach");
+    const said = await readyReply(t, t.wide ? /Julie t'a écrit/ : /Julie.*20 minutes/i, /^(Écrire|Répondre)$/);
+    ok(!/version courte/i.test(said) && /ordre|arrête-toi quand il le faut/.test(said), `réponse prête : ${said}`);
+    await t.shot("reponse");
+    if (!t.wide) { await t.tap(/^Fermer$/, t.sheet()); await t.sheetClosed(); }
+  });
+  await t.step("« Ma façon de coacher » → Non : plus pour personne ; « Permise » : de nouveau, sauf Julie", async () => {
+    await t.go("#/coach/moi");
+    const seg = t.page.getByRole("group", { name: "Version courte", exact: true });
+    await seg.getByRole("button", { name: "Non" }).evaluate((/** @type {Element} */ e) => e.scrollIntoView({ block: "center" }));
+    await t.page.waitForTimeout(300);
+    await seg.getByRole("button", { name: "Non" }).click();
+    await t.toast(/Plus de version courte/);
+    await t.see(/Pas de version courte\s: l'élève fait la séance entière, ou l'arrête en route/);
+    await student("Lucas", false, "Lucas voit encore « Version courte »");
+    await t.go("#/coach/moi");
+    await seg.getByRole("button", { name: "Permise" }).evaluate((/** @type {Element} */ e) => e.scrollIntoView({ block: "center" }));
+    await t.page.waitForTimeout(300);
+    await seg.getByRole("button", { name: "Permise" }).click();
+    await t.toast(/Version courte permise/);
+    await t.see(/les trois premiers exercices en deux séries, ou le circuit au chrono/);
+    await t.shot("regle");
+    await student("Lucas", true, "« Permise » ne rend pas la version courte à Lucas");
+    await student("Julie", false, "« Permise » pour tous a effacé le refus fait à Julie");
   });
 });
 

@@ -451,6 +451,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   const pw = progressWords(plan, setsDone, essentiel, {
     ...(step ? { warmup: E.isWarmBlock(step.block.type) || !!step.block.warmup || step.block.id.startsWith("express-") } : {}),
     ...(step && step.kind === "series" && step.items[0] ? { at: step.items[0].itemId } : {}),
+    laps: !!step && step.kind === "amrap", part: E.timePart(plan, now),
   });
   const where = pw.text;
   const ratio = Math.max(0, Math.min(1, pw.value));

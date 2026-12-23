@@ -410,7 +410,11 @@ Un message qui a levé une alerte ne se retire pas. Toujours lire le fil par `sh
 
 **Version courte** (`dose.js`, `short-ask.js`, règle `short`) : la séance du jour en 20 minutes au plus, à la demande (`startSession({ short: true })`,
 `log.short`). Elle compte dans la semaine, ne déclenche aucune hausse, et le coach la voit comme telle ; il peut l'interdire à tous ou à un élève.
-`hasShort`, `shortVersion` : seulement si elle fait gagner au moins dix minutes.
+`hasShort`, `shortVersion` : seulement si elle fait gagner au moins dix minutes. Elle garde l'échauffement, puis trois exercices en deux séries, ou le
+bloc au chrono (tours, intervalles) qui ouvre la séance, ramené à 12 minutes (`shortBlock`) ; `coreSaid(plan)` le dit en mots.
+
+**Tours au chrono** (`lapsOf`, `timePart`) : les tours d'un « max de tours » ne sont pas des séries prévues ; ils se comptent à part (« 3 tours,
+2 séries sur 9 »). Une séance qui n'a que ce bloc avance avec son temps.
 
 **Traiter une carte** : `resolveCard(world, cardId, actionId, now, payload?) → World` (monde inchangé si la carte
 n'est pas dans la file ou si l'action ne s'applique pas).

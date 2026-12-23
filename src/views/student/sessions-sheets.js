@@ -171,7 +171,7 @@ export function HistorySheet({ me, w, entry, mode, base, now, onClose, onComplet
   return html`<${Sheet} open=${true} onClose=${onClose} title=${entry.name || "Séance"} footer=${footer}>
     <div class="stack" style="--gap:14px">
       <div class="small sub">${fmtLong(entry.date)}${when}</div>
-      <div class="hstack wrap" style="--gap:6px">${status}${modeBadge(log.mode)}</div>
+      <div class="hstack wrap" style="--gap:6px">${status}${log.short && html`<${Status} tone="info" icon="timer" label="Version courte" />`}${modeBadge(log.mode)}</div>
       ${!blank && html`<div class="sa-recap tnum" role="list">
         ${entry.minutes && html`<span role="listitem"><b>${fmtDuration(entry.minutes)}</b><small>durée</small></span>`}
         ${entry.sets > 0 || !entry.warm
