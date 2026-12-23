@@ -151,7 +151,7 @@ function auditInPage(src) {
   }
   const text = root.innerText || "";
   for (const line of text.split("\n")) if (SUSP.test(line)) out.suspicious.push(line.trim().slice(0, 140));
-  out.crash = /Un souci sur cet écran/.test(text) || !!document.querySelector(".crash");
+  out.crash = /Un souci sur cet écran/.test(text) || !!document.querySelector(".crash:not(.late)"); // `.late` : un écran pas encore téléchargé (ui/lazy.js)
   out.overflow = [...new Set(out.overflow)].slice(0, 8);
   out.suspicious = [...new Set(out.suspicious)].slice(0, 8);
   return out;
@@ -12536,6 +12536,88 @@ J("E127", "élève", "« Je ne veux plus voir mon poids » : l'assistant y mène
   });
 });
 
+/**
+ * Des fichiers de l'app qui arrivent tard, ou pas du tout (peu de réseau à la première ouverture). `re` : leurs adresses ; `ms` : retard, ou
+ * null pour les couper. Renvoie de quoi rétablir le réseau.
+ */
+async function slowFiles(t, re, ms) {
+  const url = u => re.test(u.pathname);
+  const late = async route => {
+    if (ms === null) return route.abort("internetdisconnected").catch(() => {});
+    await new Promise(r => setTimeout(r, ms));
+    return route.continue().catch(() => {});
+  };
+  if (ms === null) t.rec.cut = new RegExp(`${re.source}|dynamically imported module|\\[morceau:|\\[personnaliser\\]`);
+  await t.ctx.route(url, late);
+  return () => t.ctx.unroute(url, late);
+}
+
+J("E128", "élève", "Le lien de Léa ouvert avec une barre de réseau : l'accueil d'Emma s'affiche tout de suite, dit que l'app se télécharge, puis l'invitation s'ouvre", { se: true, key: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  let link = "";
+  await t.step("Léa invite Emma", async () => {
+    await t.enterCoach();
+    link = (await makeInvite(t, "Emma")).link;
+  });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.step("le mot d'accueil est là avant l'app : son prénom, le nom de Léa ; la phrase d'attente attend quatre secondes", async () => {
+    await slowFiles(s, /views\/(?:shared\/invite-link|student\/room)\.js$/, 6500);
+    await s.page.goto(link);
+    await s.see(/Bonjour Emma/, { timeout: 3000 });
+    await s.see(/Voici l'invitation de Léa Martin\. Ton espace s'ouvre\./);
+    const wait = s.page.locator(".boot-hello .boot-wait");
+    const shown = () => wait.evaluate(el => Number(getComputedStyle(el).opacity));
+    ok(await shown() === 0, "la phrase d'attente s'affiche trop tôt");
+    await s.page.waitForFunction(() => { const el = document.querySelector(".boot-hello .boot-wait"); return !!el && Number(getComputedStyle(el).opacity) === 1; }, null, { timeout: 9000 }).catch(() => { throw new Check("la phrase d'attente ne vient pas"); });
+    await onScreen(wait, "la phrase d'attente");
+    ok(/L'app se télécharge\. Ensuite, elle s'ouvre même sans réseau\./.test(await textOf(wait)), "ce n'est pas la bonne phrase");
+    await s.shot("mot-d-accueil");
+  });
+  await s.step("l'invitation s'ouvre, sans repasser par un logo seul", async () => {
+    const bare = s.page.waitForFunction(() => { const b = document.querySelector(".boot"); return !!b && !b.classList.contains("boot-hello"); }, null, { timeout: 15000, polling: 50 }).then(() => Date.now(), () => 0);
+    await s.see(/Léa t'invite sur Élan/, { timeout: 20000 });
+    const at = Date.now(), logo = await Promise.race([bare, new Promise(r => setTimeout(() => r(0), 200))]);
+    ok(!logo || at - logo < 700, "un logo muet s'intercale entre le mot d'accueil et l'invitation");
+    await joinFlow(s, { coach: "Léa", first: "Emma" });
+    await s.shot("invitation");
+  });
+});
+
+J("C127", "coach", "Première ouverture, réseau coupé en route : l'écran le dit et « Réessayer » suffit ; une feuille pas encore arrivée s'ouvre quand même", { se: true, key: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  let back = async () => {};
+  await t.step("« J'ai une sauvegarde de mon suivi », touché trop tôt : la feuille s'ouvre, puis se remplit", async () => {
+    back = await slowFiles(t, /views\/shared\/transfer-ui\.js$/, 3000);
+    await t.open("#/");
+    await t.tap(/^J'ai une sauvegarde de mon suivi$/);
+    const k = await t.sheetOpen(/^Retrouver mon suivi$/);
+    ok(/Un instant, ça se télécharge/.test(await textOf(k)), "la feuille ne dit pas qu'elle arrive");
+    await k.getByRole("button", { name: nb(/fichier/i) }).first().waitFor({ state: "visible", timeout: 9000 }).catch(() => { throw new Check("la feuille ne se remplit pas"); });
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
+    await back();
+  });
+  await t.step("le réseau coupe au moment d'entrer : ce n'est ni un écran vide, ni une erreur obscure", async () => {
+    await t.page.goto("about:blank"); // une vraie première ouverture : rien n'est déjà en mémoire
+    back = await slowFiles(t, /views\/(?:coach\/room|shared\/spaces|coach\/shell)\.js$/, null);
+    await t.open("#/");
+    await t.tap(/^Je suis coach/);
+    const k = await t.sheetOpen(/^Ta démo à ton nom$/);
+    await t.fill(/^Prénom/, "Sacha", k);
+    await t.tap(/^Entrer, Sacha$/, k);
+    await t.see(/Cet écran n'est pas encore arrivé/, { timeout: 15000 });
+    await t.see(/Rien n'est perdu/);
+    await t.shot("reseau-coupe");
+  });
+  await t.step("le réseau revient : « Réessayer » ouvre l'espace, au nom choisi", async () => {
+    await back();
+    await t.tap(/^Réessayer$/);
+    await t.see(/Bonjour Sacha/, { timeout: 25000, msg: "l'espace de Sacha ne s'ouvre pas" });
+    await t.shot("espace");
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };
@@ -12577,6 +12659,7 @@ function watch(page, rec, tag = "") {
     const txt = m.text();
     const loc = m.location() || {};
     if (/^Failed to load resource/.test(txt) && (!loc.url || RELAY.test(loc.url) || !/^http:\/\/127\.0\.0\.1/.test(loc.url))) return;
+    if (rec.cut && (rec.cut.test(loc.url || "") || rec.cut.test(txt))) return; // fichiers que le parcours coupe lui-même (`slowFiles`)
     rec.errors.push({ step: rec.current, text: `${tag}${txt.slice(0, 500)}` });
   });
 }

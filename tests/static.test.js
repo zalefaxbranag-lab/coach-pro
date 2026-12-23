@@ -18,12 +18,13 @@ test("sw.js est à jour (liste des fichiers et empreinte)", () => {
   assert.equal(current, next, "lance : node tools/sw-manifest.mjs");
 });
 
-test("index.html précharge tous les modules de l'app, app.js en premier", () => {
-  const { indexCurrent, indexNext } = render();
+test("index.html précharge les modules de l'accueil, app.js en premier ; chunks.js connaît le reste", () => {
+  const { indexCurrent, indexNext, chunksCurrent, chunksNext } = render();
   assert.equal(indexCurrent, indexNext, "lance : node tools/sw-manifest.mjs");
+  assert.equal(chunksCurrent, chunksNext, "lance : node tools/sw-manifest.mjs");
   const links = [...indexCurrent.matchAll(/<link rel="modulepreload" href="([^"]+)">/g)].map(m => m[1]);
   assert.equal(links[0], "src/app.js");
-  assert.ok(links.length > 100, `${links.length} modules préchargés seulement`);
+  assert.ok(links.length > 20, `${links.length} modules préchargés seulement`);
   assert.ok(links.includes("vendor/preact.mjs"));
   assert.ok(!links.includes("src/lib/types.js"), "types.js n'a que des types JSDoc : inutile de le précharger");
   const cached = new Set(listFiles());

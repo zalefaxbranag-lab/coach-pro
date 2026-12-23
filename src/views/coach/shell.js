@@ -6,6 +6,7 @@ import { useNav } from "../../lib/nav.js";
 import { useWorld } from "../../lib/store.js";
 import { initials, cap } from "../../lib/format.js";
 import { ErrorBoundary, SideNav, TabBar, Empty } from "../../ui/components.js";
+import { lazy } from "../../ui/lazy.js";
 import { useCoachBadges } from "./badges.js";
 import { QueueView } from "./queue.js";
 import { ClientsView } from "./clients.js";
@@ -14,11 +15,12 @@ import { CheckinFlow } from "./checkin.js";
 import { AutopilotView } from "./autopilot.js";
 import { ProgramsView } from "./programs.js";
 import { ProgramEditor } from "./editor.js";
-import { ImportView } from "./import.js";
 import { AssignView } from "./assign.js";
 import { ActivityView } from "./activity.js";
 import { CoachSettings } from "./settings.js";
 import { InviteView } from "./invite.js";
+
+const ImportView = lazy("importer", () => import("./import.js"), m => m.ImportView);
 
 /** Plusieurs élèves : « élèves », « clients », « athlètes ». @param {string|undefined} word */
 export const wordPlural = word => `${word || "élève"}s`;

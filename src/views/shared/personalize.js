@@ -1,15 +1,15 @@
 // @ts-check
 /* « Ta démo à ton nom » : en 10 secondes, prénom, nom et couleur du coach. La démo est régénérée à ce nom. */
-import { html, useEffect, useSeeded } from "../../lib/html.js";
+import { html, useEffect, useSeeded, useState } from "../../lib/html.js";
 import { ACCENTS, DEFAULT_ACCENT } from "../../config.js";
 import { clean, initials } from "../../lib/format.js";
 import { logError } from "../../lib/store.js";
-import { deNom } from "../../engine/words.js";
+import { deNom } from "../../lib/elision.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Button, Field, Input } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { applyAccent, isHex } from "../../ui/theme.js";
-import { demoProfile, saveDemoProfile, makeDemo } from "./spaces.js";
+import { demoProfile, saveDemoProfile } from "./kept.js";
 import { useToast } from "../../ui/screen.js";
 import { haptic } from "../../lib/haptics.js";
 
@@ -22,6 +22,13 @@ export function PersonalizeSheet({ open, onClose, onDone, title = "Ta démo à t
   const [busy, setBusy] = useSeeded(open, () => false);
   // Aperçu en direct de la couleur ; on revient à la couleur d'avant si on ferme sans valider.
   useEffect(() => { if (open) applyAccent(color); }, [open, color]);
+  // Première ouverture avec peu de réseau : la fabrique de démo arrive après l'accueil (ui/lazy.js) ; le bouton dit ce qu'on attend.
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!busy) { setLate(false); return undefined; }
+    const t = setTimeout(() => setLate(true), 2000);
+    return () => clearTimeout(t);
+  }, [busy]);
   const close = () => { applyAccent(demoProfile()?.color || DEFAULT_ACCENT); onClose(); };
   const name = `${clean(first, 30) || "Léa"} ${clean(last, 30) || (clean(first, 30) ? "" : "Martin")}`.trim();
   const go = async () => {
@@ -29,8 +36,12 @@ export function PersonalizeSheet({ open, onClose, onDone, title = "Ta démo à t
     setBusy(true);
     const f = clean(first, 30);
     saveDemoProfile(f ? { firstName: f, lastName: clean(last, 30), color } : null);
+    /** @type {typeof import("./spaces.js")} */
+    let spaces;
+    // Pas venue (réseau coupé) : l'espace coach s'ouvre quand même et le dit, avec « Réessayer » ; il fera la démo au nom choisi.
+    try { spaces = await import("./spaces.js"); } catch (e) { logError("personnaliser", e); onDone(); return; }
     try {
-      await makeDemo();
+      await spaces.makeDemo();
       haptic("success");
       onDone();
     } catch (e) {
@@ -40,7 +51,7 @@ export function PersonalizeSheet({ open, onClose, onDone, title = "Ta démo à t
     }
   };
   return html`<${Sheet} open=${open} onClose=${close} title=${title}
-    footer=${html`<${Button} kind="primary" size="l" block loading=${busy} icon="arrow-right" onClick=${go}>${first.trim() ? `Entrer, ${clean(first, 30)}` : "Entrer avec Léa Martin"}<//>`}>
+    footer=${html`<${Button} kind="primary" size="l" block loading=${busy} icon="arrow-right" onClick=${go}>${late ? "Ça se télécharge…" : first.trim() ? `Entrer, ${clean(first, 30)}` : "Entrer avec Léa Martin"}<//>`}>
     <div class="stack" style="--gap:16px">
       <p class="sub" style="margin:0">Ton prénom et ta couleur : tes 18 élèves fictifs te parlent à ton nom et leur app prend tes couleurs.</p>
       <div class="grid2">

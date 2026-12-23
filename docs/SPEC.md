@@ -64,6 +64,12 @@ L'architecture de la V1 doit les rendre faciles (moteur pur, données par élèv
   pour de petits réglages seulement.
 - État : un « monde » (§3) par espace de noms (`demo`, `solo`) en mémoire, persisté (écriture regroupée 300 ms,
   atomique). **Mises à jour immuables uniquement** via les fonctions de `src/lib/store.js` (§2.2).
+- **Première ouverture avec peu de réseau** : l'accueil ne charge que ce qu'il affiche (40 modules, ~115 Ko ; `tests/ui/lazy.test.js` le garde) ;
+  les espaces, l'assistant, la dictée, l'import et la feuille « Retrouver mon suivi » sont des morceaux chargés à la demande
+  (`lazy("nom", () => import("…"), m => m.X)`, `src/ui/lazy.js`), puis tous derrière, sans qu'on les demande (`warm`). Un écran pas encore
+  arrivé montre l'attente ; s'il ne vient pas, il le dit, avec « Réessayer ». `tools/sw-manifest.mjs` écrit la liste des fichiers de
+  chaque morceau (`src/ui/chunks.js`), demandés tous ensemble. À la première visite, le service worker ne s'installe qu'après, sans rien
+  télécharger deux fois.
 - Routage par hash dans l'app principale ; en mode présentation, chaque volet a sa propre navigation (contexte `Nav`).
 - Relais IA : fonction Supabase Edge `coachpro-ai` (Deno), sans état, sans base de données (§8).
 
@@ -74,12 +80,12 @@ index.html  manifest.webmanifest  sw.js  styles.css  icons/  fonts/  vendor/
 src/config.js                 constantes (APP_NAME, VERSION, RELAY_URL, drapeaux)
 src/app.js                    démarrage, barrière d'erreur, thème, routes, SW
 src/lib/  html.js dates.js rng.js format.js ids.js idb.js store.js nav.js csv.js audio.js haptics.js
-src/ui/   components.js icons.js charts.js sheet.js toast.js
+src/ui/   components.js icons.js charts.js sheet.js toast.js lazy.js (morceaux) boot-view.js (attente) chunks.js (écrit par l'outil)
 src/domain/ exercises.js zones.js program.js templates.js health.js nutrition.js
 src/engine/ index.js agenda.js session.js progression.js readiness.js metrics.js checkin.js queue.js decisions.js autopilot.js
 src/demo/ personas.js simulate.js live.js
 src/ai/   relay.js actions.js fallback.js prompts-doc.md
-src/views/shared/ entry.js presentation.js demo-bar.js legal.js
+src/views/shared/ entry.js presentation.js demo-bar.js legal.js kept.js (ce qui est rangé ici, léger) spaces.js (ouvrir un espace)
 src/views/coach/  shell.js queue.js clients.js client.js checkin.js autopilot.js programs.js editor.js import.js assign.js activity.js settings.js
 src/views/student/ shell.js today.js readiness.js session.js progress.js thread.js assistant.js privacy.js cycle.js health.js weekly.js onboarding.js settings.js
 relay/coachpro-ai/index.ts    fonction Edge (Deno)

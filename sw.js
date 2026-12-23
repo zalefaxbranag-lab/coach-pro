@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "48c330323e70";
+const BUILD = "0bb89172c829";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",
@@ -37,6 +37,7 @@ const FILES = [
   "src/ai/safety.js",
   "src/ai/spoken.js",
   "src/ai/sports.js",
+  "src/ai/stop-screen.js",
   "src/ai/tape-read.js",
   "src/ai/tidy.js",
   "src/ai/weigh-read.js",
@@ -128,6 +129,7 @@ const FILES = [
   "src/engine/shared.js",
   "src/engine/silence.js",
   "src/engine/solde.js",
+  "src/engine/solo-count.js",
   "src/engine/solo-merge.js",
   "src/engine/state.js",
   "src/engine/subjects.js",
@@ -141,6 +143,7 @@ const FILES = [
   "src/lib/busy.js",
   "src/lib/csv.js",
   "src/lib/dates.js",
+  "src/lib/device.js",
   "src/lib/elision.js",
   "src/lib/format.js",
   "src/lib/greet.js",
@@ -157,10 +160,13 @@ const FILES = [
   "src/lib/update.js",
   "src/theme-early.js",
   "src/ui/app-overlays.js",
+  "src/ui/boot-view.js",
   "src/ui/charts.js",
+  "src/ui/chunks.js",
   "src/ui/components.js",
   "src/ui/icon-data.js",
   "src/ui/icons.js",
+  "src/ui/lazy.js",
   "src/ui/qr.js",
   "src/ui/reveal.js",
   "src/ui/screen.js",
@@ -236,6 +242,7 @@ const FILES = [
   "src/views/coach/queue-reply.js",
   "src/views/coach/queue.js",
   "src/views/coach/reply-move.js",
+  "src/views/coach/room.js",
   "src/views/coach/sets-rows.js",
   "src/views/coach/settings-backup.js",
   "src/views/coach/settings-pricing.js",
@@ -249,7 +256,9 @@ const FILES = [
   "src/views/shared/demo-bar.js",
   "src/views/shared/entry.js",
   "src/views/shared/habits-edit.js",
+  "src/views/shared/invite-hello.js",
   "src/views/shared/invite-link.js",
+  "src/views/shared/kept.js",
   "src/views/shared/legal.js",
   "src/views/shared/live-controls.js",
   "src/views/shared/measures-sheet.js",
@@ -276,6 +285,7 @@ const FILES = [
   "src/views/student/dictation-days.js",
   "src/views/student/dictation-doubt.js",
   "src/views/student/dictation-hints.js",
+  "src/views/student/dictation-kept.js",
   "src/views/student/dictation-mic.js",
   "src/views/student/dictation-same.js",
   "src/views/student/dictation-text.js",
@@ -310,6 +320,7 @@ const FILES = [
   "src/views/student/progress.js",
   "src/views/student/reach-sheet.js",
   "src/views/student/readiness.js",
+  "src/views/student/room.js",
   "src/views/student/session-blocks.js",
   "src/views/student/session-end.js",
   "src/views/student/session-plan.js",
@@ -361,7 +372,9 @@ self.addEventListener("install", event => {
 });
 async function precache() {
   const cache = await caches.open(CACHE);
-  await cache.addAll(FILES.map(f => new Request(f, { cache: "reload" })));
+  // « no-cache » : chaque fichier est revérifié auprès du serveur (jamais une vieille version), mais ce que la page vient de télécharger
+  // n'est pas téléchargé une deuxième fois (réponse 304).
+  await cache.addAll(FILES.map(f => new Request(f, { cache: "no-cache" })));
 }
 
 self.addEventListener("activate", event => {

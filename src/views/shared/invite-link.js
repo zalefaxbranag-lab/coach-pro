@@ -34,7 +34,9 @@ import * as E from "../../engine/index.js";
 import { getTemplate } from "../../domain/templates.js";
 import { GOALS } from "../../domain/program.js";
 import { HABIT_IDEAS } from "../../domain/habits.js";
-import { saveDemoProfile, Boot } from "./spaces.js";
+import { saveDemoProfile } from "./spaces.js";
+import { InviteHello } from "./invite-hello.js";
+import { ready } from "../../ui/lazy.js";
 import { EQUIP_PRESETS, equipmentOf, presetOf, withEquipment } from "../student/onboarding-solo.js";
 import { clearJoinDraft } from "../student/join-draft.js";
 import { Button, Empty } from "../../ui/components.js";
@@ -488,7 +490,9 @@ export function InviteLanding() {
     if (!inv) { setState("bad"); return; }
     let alive = true;
     landInvite(inv)
-      .then(r => {
+      .then(async r => {
+        // L'app de l'élève se télécharge encore : le mot d'accueil reste jusqu'à ce qu'elle soit là.
+        if (r.kind === "open") await ready("eleve");
         if (!alive) return;
         if (r.kind === "open") nav.go("/eleve", { replace: true });
         else if (r.kind === "ask") { setAsk({ inv, keep: r.keep }); setState("ask"); }
@@ -497,7 +501,7 @@ export function InviteLanding() {
       .catch(e => { logError("invitation", e); if (alive) setState(unsavedError(e) ? "unsaved" : "error"); });
     return () => { alive = false; };
   }, []);
-  if (state === "loading") return html`<${Boot} />`;
+  if (state === "loading") return html`<${InviteHello} />`;
   if (state === "ask" && ask) {
     const t = replaceTexts(ask.inv);
     const replace = async () => {

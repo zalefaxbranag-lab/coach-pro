@@ -15,12 +15,20 @@ import { Button, Segmented, Notice } from "../../ui/components.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { themePref, setThemePref, applyAccent } from "../../ui/theme.js";
 import { haptic } from "../../lib/haptics.js";
-import { deNom } from "../../engine/words.js";
-import { demoProfile, soloAccent, storedSpaces, linkStudent, lastSpace, soloDoor, soloSpace, Boot } from "./spaces.js";
+import { deNom } from "../../lib/elision.js";
+import { isIosHomeApp } from "../../lib/device.js";
+import { lazy, Missing } from "../../ui/lazy.js";
+import { Boot } from "../../ui/boot-view.js";
+import { Sheet } from "../../ui/sheet.js";
+import { demoProfile, soloAccent, storedSpaces, linkStudent, lastSpace, soloDoor, soloSpace } from "./kept.js";
 import { PersonalizeSheet } from "./personalize.js";
 import { useWindowWidth } from "./window.js";
-import { isIosHomeApp } from "./transfer.js";
-import { PasteSheet } from "./transfer-ui.js";
+
+/** Touchée avant d'être arrivée (peu de réseau) : la feuille s'ouvre quand même, et le dit. @param {{ open: boolean, onClose: () => void, failed: boolean }} props */
+const PasteWait = ({ open, onClose, failed }) => html`<${Sheet} open=${open} onClose=${onClose} title="Retrouver mon suivi">
+  ${failed ? html`<${Missing} />` : html`<p class="sub" role="status">Un instant, ça se télécharge…</p>`}
+<//>`;
+const PasteSheet = lazy("coller", () => import("./transfer-ui.js"), m => m.PasteSheet, PasteWait, { ownFail: true });
 
 /** L'app a-t-elle démarré sur l'accueil ? Lu une fois, au chargement de la page. */
 const BOOT_HOME = /^#?\/?$/.test(typeof location !== "undefined" ? location.hash || "" : "");

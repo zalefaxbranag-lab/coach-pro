@@ -518,7 +518,15 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -1
 @media print { body { overflow: visible; height: auto; } .screen { height: auto; overflow: visible; } .scroll { overflow: visible; } .tabbar, .sidebar, .topbar { display: none !important; } }
 
 /* ---------- Démarrage, logo ---------- */
-.boot { height: 100%; display: grid; place-items: center; background: var(--bg); }
+.boot { height: 100%; display: grid; place-items: center; background: var(--bg); position: relative; }
+/* Première ouverture avec peu de réseau : au bout de quatre secondes, on dit ce qui se passe. */
+.boot-wait { position: absolute; left: 24px; right: 24px; top: calc(50% + 56px); margin: 0 auto; max-width: 300px; text-align: center; text-wrap: balance; font-size: 15px; line-height: 1.45; color: var(--text-2); opacity: 0; animation: boot-wait .4s 4s both; }
+@keyframes boot-wait { to { opacity: 1; } }
+/* Un lien d'invitation : le mot d'accueil, tout de suite. */
+.boot-in { display: grid; justify-items: center; gap: 12px; padding: 24px; max-width: 380px; text-align: center; text-wrap: balance; }
+.boot-in .app-logo { margin-bottom: 8px; }
+.boot-in .sub { margin: 0; }
+.boot-in .boot-wait { position: static; margin: 4px 0 0; }
 .boot .app-logo { animation: breathe 1.4s var(--ease) infinite; }
 @keyframes breathe { 50% { transform: scale(.94); opacity: .8; } }
 .app-logo { width: 56px; height: 56px; border-radius: 18px; background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 80%, white), var(--accent) 55%, var(--accent-deep, color-mix(in srgb, var(--accent) 78%, black))); color: var(--accent-ink); display: grid; place-items: center; font-family: var(--font-display); font-weight: 820; font-size: 30px; letter-spacing: -.04em; line-height: 1; padding-bottom: 3px; box-shadow: 0 12px 30px color-mix(in srgb, var(--accent) 32%, transparent); flex: none; user-select: none; }

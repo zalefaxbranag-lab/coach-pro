@@ -10,15 +10,16 @@ import { ErrorBoundary } from "./ui/components.js";
 import { Screen } from "./ui/screen.js";
 import { Entry } from "./views/shared/entry.js";
 import { Legal } from "./views/shared/legal.js";
-import { Presentation } from "./views/shared/presentation.js";
-import { DemoTop, TrialTop } from "./views/shared/demo-bar.js";
-import { Space, DemoAge, rememberSpace } from "./views/shared/spaces.js";
-import { CoachShell } from "./views/coach/shell.js";
-import { StudentShell } from "./views/student/shell.js";
-import { SoloOnboarding } from "./views/student/onboarding.js";
-import { InviteLanding } from "./views/shared/invite-link.js";
+import { rememberSpace } from "./views/shared/kept.js";
+import { InviteHello } from "./views/shared/invite-hello.js";
+import { lazy, partsOf, warm } from "./ui/lazy.js";
 import { registerSW } from "./lib/update.js";
 import { TabGuard, usePassive, installAppAlerts } from "./ui/app-overlays.js";
+
+const CoachRoom = lazy("coach", () => import("./views/coach/room.js"), m => m.CoachRoom);
+const StudentRoom = lazy("eleve", () => import("./views/student/room.js"), m => m.StudentRoom);
+const InviteLanding = lazy("rejoindre", () => import("./views/shared/invite-link.js"), m => m.InviteLanding, InviteHello);
+const Presentation = lazy("presentation", () => import("./views/shared/presentation.js"), m => m.Presentation);
 
 /** @param {HTMLElement} root */
 export function start(root) {
@@ -27,7 +28,12 @@ export function start(root) {
   installErrorLog();
   installAppAlerts();
   render(html`<${HashNav} root="/"><${App} /><//>`, root);
-  registerSW();
+  // Première visite : tout le réseau va d'abord à ce qui s'affiche, puis au reste de l'app ; le hors-ligne s'installe après. Aux
+  // suivantes, le service worker passe en premier : c'est lui qui applique une mise à jour au démarrage.
+  const known = "serviceWorker" in navigator && !!navigator.serviceWorker.controller;
+  if (known) registerSW();
+  const first = partsOf(location.hash), late = new Promise(r => setTimeout(r, 60000)); // un téléchargement qui ne finit pas ne bloque pas le hors-ligne
+  setTimeout(() => { Promise.race([warm(first.length ? first : ["coach", "eleve"]), late]).then(() => { if (!known) registerSW(); }); }, 60);
 }
 
 /** Routes qui affichent un espace : un seul onglet l'écrit à la fois (src/lib/store.js). */
@@ -53,25 +59,11 @@ function Router() {
   else if (seg === "presentation") content = html`<${Presentation} />`;
   else if (seg === "rejoindre") content = html`<${Screen} noTabs class="text-scale"><${InviteLanding} /><//>`;
   else if (seg === "coach") {
-    content = html`<${Space} ns="demo"><${Screen}>
-      <${DemoTop} where="coach" />
-      <${DemoAge} where="coach" />
-      <div class="space-body"><${CoachShell} base="/coach" /></div>
-    <//><//>`;
+    content = html`<${CoachRoom} />`;
   } else if (seg === "eleve") {
-    // text-scale : taille du texte choisie par l'élève (Moi → Affichage, ED-13), espaces élève seulement.
-    content = html`<${Space} ns="demo"><${Screen} class="text-scale">
-      <${DemoTop} where="eleve" />
-      <${DemoAge} where="eleve" />
-      <div class="space-body"><${StudentShell} base="/eleve" mode="demo" /></div>
-    <//><//>`;
+    content = html`<${StudentRoom} />`;
   } else if (seg === "solo") {
-    content = html`<${Space} ns="solo" fallback=${html`<${Screen} noTabs class="text-scale"><${SoloOnboarding} base="/solo" /><//>`}>
-      <${Screen} class="text-scale">
-        <${TrialTop} />
-        <div class="space-body"><${StudentShell} base="/solo" mode="solo" /></div>
-      <//>
-    <//>`;
+    content = html`<${StudentRoom} solo />`;
   } else {
     content = html`<${Redirect} to="/" />`;
   }

@@ -22,6 +22,7 @@ import { FEARS, MOVES } from "../../src/ai/faq-fears.js";
 import { getExercise } from "../../src/domain/exercises.js";
 import { ASKED } from "../ai/faq-corpus.js";
 import { ASKED_MORE } from "../ai/faq-corpus-more.js";
+import { ready } from "../../src/ui/lazy.js";
 import { rendu } from "../rendu.js";
 
 /** @typedef {import("../../src/lib/types.js").World} World */
@@ -44,6 +45,7 @@ async function screenOf(w, id, base, path) {
 const OPENS = { mesures: /Noter mes mensurations|Jour des mesures/, habitudes: /Mes habitudes/, profil: /Mon profil/, programme: /Changer de programme|Choisir un programme/ };
 
 test("chaque bouton d'une réponse ouvre un écran qui existe, sur la partie promise", async () => {
+  for (const part of ["assistant", "dictee"]) await ready(part); // chargés à la demande dans l'app (ui/lazy.js)
   const home = { coach: sp((await screenOf(BASE, "julie", "/eleve", "")).text()), solo: sp((await screenOf(ALONE, ALONE.me.clientId, "/solo", "")).text()) };
   for (const [id, p] of Object.entries(PLACES)) {
     assert.ok(Object.prototype.hasOwnProperty.call(ICONS, p.icon), `${id} : icône ${p.icon}`);
@@ -59,6 +61,7 @@ test("chaque bouton d'une réponse ouvre un écran qui existe, sur la partie pro
       const part = /[?&]voir=([a-z]+)/.exec(path), text = sp(v.text());
       // En mode présentation (cette navigation-ci), rien à installer : la feuille ne s'ouvre pas, et l'assistant n'en montre pas le bouton.
       if (id === "installer") continue;
+      assert.doesNotMatch(text, /Chargement/, `${id} : l'écran lui-même, pas son attente`);
       if (OPENS[id]) assert.match(text, OPENS[id], `${id} ${coach || "seul"} : la feuille s'ouvre`);
       else if (part) assert.equal(v.nodes(n => n.props["data-part"] === part[1]).length, 1, `${id} ${coach || "seul"} : ${part[1]} est sur l'écran`);
       else if (path) assert.notEqual(text, coach ? home.coach : home.solo, `${id} : ${path} n'est pas une adresse connue`);

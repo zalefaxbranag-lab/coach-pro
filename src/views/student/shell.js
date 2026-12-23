@@ -7,6 +7,7 @@ import { useNav } from "../../lib/nav.js";
 import { useWorld } from "../../lib/store.js";
 import { ErrorBoundary, SideNav, TabBar, Empty } from "../../ui/components.js";
 import { useLeaveToasts } from "../../ui/screen.js";
+import { lazy } from "../../ui/lazy.js";
 import { initials } from "../../lib/format.js";
 import { TodayView } from "./today.js";
 import { ReadinessView } from "./readiness.js";
@@ -14,14 +15,16 @@ import { SessionsView } from "./sessions.js";
 import { SessionRunner } from "./session.js";
 import { ProgressView } from "./progress.js";
 import { ThreadView } from "./thread.js";
-import { AssistantView } from "./assistant.js";
 import { WeeklyView } from "./weekly.js";
 import { StudentSettings, EndedView } from "./settings.js";
 import { PrivacyView } from "./privacy.js";
 import { CycleView } from "./cycle.js";
 import { HealthView } from "./health.js";
-import { DictationView } from "./dictation.js";
 import { JoinFlow } from "./onboarding.js";
+
+/* Les réponses toutes prêtes et la lecture d'une dictée pèsent lourd : à part du reste (ui/lazy.js). */
+const AssistantView = lazy("assistant", () => import("./assistant.js"), m => m.AssistantView);
+const DictationView = lazy("dictee", () => import("./dictation.js"), m => m.DictationView);
 
 /** @param {{ base: string, mode: 'demo'|'solo' }} props */
 export function StudentShell({ base, mode }) {

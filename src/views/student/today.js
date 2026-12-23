@@ -32,7 +32,7 @@ import { coachReceives, coachUnreached, awareLine, alertLine, painDayText } from
 import { TellCoach } from "./reach-sheet.js";
 import { painsToTell } from "./severe-steps.js";
 import { NB } from "./settings-words.js";
-import { pendingDictationText, dropDictation } from "./dictation.js";
+import { pendingDictationText, dropDictation } from "./dictation-kept.js";
 import { LiveFollow, usePresenting } from "../shared/live-controls.js";
 import { MoveAsk, useMoveFlow } from "./move-entry.js";
 import { usePastFlow } from "./past-day.js";

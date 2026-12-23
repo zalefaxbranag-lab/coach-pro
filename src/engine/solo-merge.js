@@ -16,7 +16,7 @@ import { arr } from "./ops.js";
 import { breaksOf, MAX_BREAKS } from "./pause.js";
 import { leaveProgram, MAX_PAST } from "./program-back.js";
 import { scheduleOf } from "./agenda.js";
-import { at, countsForAgenda, hasCounted, isKey, isNum, logDays, logsOf, programStart, shift, todayOf, tzOf } from "./util.js";
+import { at, countsForAgenda, isKey, isNum, logDays, logsOf, programStart, shift, todayOf, tzOf } from "./util.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -148,10 +148,4 @@ export function joinSolo(before, after, now) {
   return out;
 }
 
-/** Séances qui comptent dans l'historique d'un espace solo (ce qui serait perdu, ou réuni). @param {World|null|undefined} w */
-export function soloSessions(w) {
-  const me = meOf(w), days = (me && w && w.days && w.days[me.id]) || {};
-  let n = 0;
-  for (const k in days) if (hasCounted(days[k])) n += logsOf(days[k]).filter(countsForAgenda).length;
-  return n;
-}
+export { soloSessions } from "./solo-count.js";

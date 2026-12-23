@@ -89,6 +89,8 @@ valeur), `TextArea` (grandit avec son texte, jusqu'à 40 % de l'écran), `Select
 large). `screen.js` : `useToast()`, `useConfirm()`, `useStopScreen()`. `charts.js` : `Sparkline`, `LineChart`
 (points, moyenne, objectif, infobulle, tableau accessible), `BarChart`, `WeekDots`. `icons.js` : `Icon({name})` —
 liste des noms dans `src/ui/icon-data.js` (lucide). `haptic('tap'|'tick'|'success'|'warn')` sur les gestes clés.
+`lazy.js` : `lazy("nom", () => import("…"), m => m.Ecran)` pour un écran lourd ; dans un test, `await ready("nom")` avant de le rendre.
+Rien de l'accueil (`entry.js`, `kept.js`, `ui/`, `lib/`) n'importe le moteur, la démo ou `src/ai/`.
 `src/lib/audio.js` : `canRecord()`, `startRecording({maxSec, onTick})` → `{stop(), cancel()}` ; `putBlob`/`getBlob`
 (store) pour garder le son ; `urlFor(blob)`/`release(url)` pour le lire.
 

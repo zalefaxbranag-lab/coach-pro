@@ -11,8 +11,11 @@ import { store, useWorld } from "../../lib/store.js";
 import { Screen } from "../../ui/screen.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Button, ErrorBoundary } from "../../ui/components.js";
-import { StudentShell } from "../student/shell.js";
+import { lazy } from "../../ui/lazy.js";
 import { pickStudent } from "../shared/demo-bar.js";
+
+/** L'app élève ne sert au coach que dans cet aperçu : à part de son espace (ui/lazy.js). */
+const StudentShell = lazy("apercu", () => import("../student/shell.js"), m => m.StudentShell);
 
 /**
  * @param {{ open: boolean, clientId: string, who: string, onClose: () => void }} props who : prénom, ou « ton élève »

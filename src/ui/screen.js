@@ -7,7 +7,7 @@ import { Icon } from "./icons.js";
 import { Sheet } from "./sheet.js";
 import { haptic } from "../lib/haptics.js";
 import { oneDot } from "../lib/format.js";
-import { stopScreenFor } from "../ai/safety.js";
+import { stopScreenFor } from "../ai/stop-screen.js";
 
 /** @typedef {{ tone?: 'ok'|'danger'|'info', icon?: string, duration?: number,
  *   action?: {label: string, onClick: () => any}, undo?: () => any }} ToastOpts */

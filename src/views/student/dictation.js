@@ -42,13 +42,13 @@ import { sameLine, withSame } from "./dictation-same.js";
 import { sameWhen } from "./meal-again.js";
 import { useMoveFlow } from "./move-entry.js";
 import { DictMic, appendSaid } from "./dictation-mic.js";
+import { DRAFT_MAX as MAX, draftSaid, keep, keptOf, readDraft, writeDraft } from "./dictation-kept.js";
 import { ctxOn, dated, dayGroups, joinReads, ratesOf, splitDays } from "./dictation-days.js";
 import { DayAsk, DayHead } from "./dictation-day-ui.js";
 import { ofPast, pastWord } from "./past-words.js";
 import { frSpace } from "./thread-model.js";
 import { PainScale } from "./session-ui.js";
 import { painWord } from "./session-plan.js";
-import { LS_PREFIX } from "../../config.js";
 import { coachUnreached, awareLine, painDayText } from "./coach-reach.js";
 import { TellCoach } from "./reach-sheet.js";
 import { askWho } from "./danger-ask.js";
@@ -74,7 +74,6 @@ import { SaidAsk, SaidNotice } from "./weight-care.js";
 /** Morceaux lus par l'IA dans une même dictée, au plus (un appel par jour dit) ; au-delà, l'analyse du téléphone. */
 const MAX_CALLS = 4;
 
-const MAX = 2000;
 const PLACEHOLDER = "Squat 3 séries de 8 à 60 kg, bien dormi, midi : riz poulet";
 /** Texte honnête quand le texte part à l'IA (K17). */
 const AI_NOTE = "Le texte passe par l'IA d'Anthropic (États-Unis), qui peut le garder jusqu'à 30 jours sans s'en servir pour apprendre. Rien n'est noté sans ton accord.";
@@ -82,58 +81,8 @@ const LOCAL_NOTE = "Analysé sur ton téléphone. Rien n'est noté sans ton acco
 /** Lignes modifiables dans l'aperçu. */
 const EDITABLE = new Set(["serie", "poids", "mesure", "repas"]);
 
-/* ---------- Brouillon (EQ-10) : partir sans « Tout noter » ne perd rien ---------- */
-/** L'aperçu en cours (texte, analyse, cases), gardé en mémoire le temps de la visite : revenir le retrouve tel quel,
- * sans rappeler l'IA. `said` : quand le texte a été dit. @type {{ clientId: string, text: string, res: Analysis|null, checked: boolean[], at: number, said: number }|null} */
-let KEPT = null;
-/** Le texte seul survit aussi à la fermeture de l'app (iOS la ferme souvent) : clé `elan1.dictee-brouillon.<élève>`. */
-const DRAFT_TTL = 18 * 3600 * 1000;
-/** @param {string} clientId @returns {string} */
-function readDraft(clientId) {
-  try {
-    const v = JSON.parse(localStorage.getItem(`${LS_PREFIX}dictee-brouillon.${clientId}`) || "null");
-    return v && typeof v.text === "string" && typeof v.at === "number" && Date.now() - v.at < DRAFT_TTL ? v.text.slice(0, MAX) : "";
-  } catch { return ""; }
-}
-/** Quand le texte gardé a été dit (0 : aucun). « Bien dormi » écrit hier soir parle d'hier (VE-12). @param {string} clientId @returns {number} */
-function draftSaid(clientId) {
-  try { const v = JSON.parse(localStorage.getItem(`${LS_PREFIX}dictee-brouillon.${clientId}`) || "null"); return v && readDraft(clientId) ? (typeof v.said === "number" ? v.said : v.at) : 0; } catch { return 0; }
-}
-/** @param {string} clientId @param {string} text @param {number} [said] */
-function writeDraft(clientId, text, said = Date.now()) {
-  try {
-    if (text.trim()) localStorage.setItem(`${LS_PREFIX}dictee-brouillon.${clientId}`, JSON.stringify({ text: text.slice(0, MAX), at: Date.now(), said }));
-    else localStorage.removeItem(`${LS_PREFIX}dictee-brouillon.${clientId}`);
-  } catch { /* stockage plein ou interdit : le brouillon reste en mémoire */ }
-}
-/** Une dictée analysée mais pas notée attend-elle cet élève ? (pour l'accueil) @param {string} clientId */
-export function pendingDictation(clientId) {
-  return !!(KEPT && KEPT.clientId === clientId && KEPT.res && Date.now() - KEPT.at < DRAFT_TTL) || !!readDraft(clientId);
-}
-/**
- * Le texte dicté qui attend cet élève (analysé ou non, jamais noté) : l'aperçu de la visite, sinon le brouillon du
- * téléphone ; "" s'il n'y en a pas. Aujourd'hui le rappelle (« Ta dictée n'est pas encore notée »).
- * @param {string} clientId @returns {string}
- */
-export function pendingDictationText(clientId) {
-  if (KEPT && KEPT.clientId === clientId && Date.now() - KEPT.at < DRAFT_TTL && KEPT.text.trim()) return KEPT.text;
-  return readDraft(clientId);
-}
-/**
- * Écarter la dictée qui attend (depuis Aujourd'hui) : l'aperçu gardé et le brouillon du téléphone. Rien n'avait été
- * noté, rien ne l'est. Renvoie de quoi la remettre (le « Annuler » du toast).
- * @param {string} clientId @returns {() => void}
- */
-export function dropDictation(clientId) {
-  const kept = KEPT && KEPT.clientId === clientId ? KEPT : null;
-  const text = pendingDictationText(clientId), said = kept ? kept.said : draftSaid(clientId);
-  if (kept) KEPT = null;
-  writeDraft(clientId, "");
-  return () => {
-    if (kept) KEPT = { ...kept, at: Date.now() };
-    if (text) writeDraft(clientId, text, said || undefined);
-  };
-}
+export { pendingDictation, pendingDictationText, dropDictation } from "./dictation-kept.js";
+
 /** Une réponse qui dit « c'est noté » avant « Tout noter » ment (ancienne version du relais) : texte par défaut. */
 const SAYS_SAVED = /\b(?:c[’']est|j[’']ai|tout est|bien) (?:bien |tout )?(?:not[ée]e?s?|enregistr[ée]e?s?)(?![a-zà-ÿ])/i;
 
@@ -188,7 +137,7 @@ export function DictationView({ base, mode = "demo" }) {
   const who = coach ? `L'assistant ${E.deNom(coachName)}` : "Ton assistant";
   const showNums = showMealNumbers(me);
   // Brouillon : l'aperçu laissé en route (même élève, même visite), sinon le texte gardé sur le téléphone.
-  const kept = useMemo(() => (me && KEPT && KEPT.clientId === me.id && Date.now() - KEPT.at < DRAFT_TTL ? KEPT : null), []);
+  const kept = useMemo(() => (me ? keptOf(me.id) : null), []);
   const [text, setText] = useState(() => (kept ? kept.text : me ? readDraft(me.id) : ""));
   const [restored, setRestored] = useState(() => !!(kept ? kept.text : me && readDraft(me.id)));
   /** Le texte retrouvé et l'heure où il a été dit : tel quel, il parle encore de ce jour-là (VE-12). */
@@ -223,9 +172,9 @@ export function DictationView({ base, mode = "demo" }) {
   // Le brouillon suit la saisie et l'aperçu ; il disparaît une fois noté (ou effacé).
   useEffect(() => {
     if (!me || phase === "busy") return;
-    if (phase === "done" || spent || !text.trim()) { KEPT = null; writeDraft(me.id, phase === "done" || spent ? "" : text); return; }
+    if (phase === "done" || spent || !text.trim()) { keep(null); writeDraft(me.id, phase === "done" || spent ? "" : text); return; }
     const said = text === origin.current.text ? origin.current.said : Date.now();
-    KEPT = { clientId: me.id, text, res: phase === "preview" ? res : null, checked: phase === "preview" ? checked : [], at: Date.now(), said };
+    keep({ clientId: me.id, text, res: phase === "preview" ? res : null, checked: phase === "preview" ? checked : [], at: Date.now(), said });
     writeDraft(me.id, text, said);
   }, [me && me.id, text, res, checked, phase, spent]);
   // Chaque étape (saisie, aperçu, reçu) commence en haut : le même cadre défilant sert aux trois.
@@ -409,7 +358,7 @@ export function DictationView({ base, mode = "demo" }) {
     setRes({ ...res, actions: [...res.actions, a], ...(res.actions.length ? {} : { reply: "" }) });
     setChecked([...checked, !ask(a, res.ctx)]);
   };
-  const restart = () => { origin.current = { text: "", said: Date.now() }; setAsking(null); setText(""); setRes(null); setDone(null); setChecked([]); setEdit(null); setFill(null); setPhase("input"); KEPT = null; writeDraft(me.id, ""); };
+  const restart = () => { origin.current = { text: "", said: Date.now() }; setAsking(null); setText(""); setRes(null); setDone(null); setChecked([]); setEdit(null); setFill(null); setPhase("input"); keep(null); writeDraft(me.id, ""); };
   /**
    * Douleur notée depuis l'aperçu : une ligne « forme » de plus, cochée, sur le circuit de « J'ai mal ». Demandée par
    * « Tout noter » (EQ-11) : la douleur suivante sans note, s'il y en a une, sinon tout est noté.
