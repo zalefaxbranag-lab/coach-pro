@@ -67,7 +67,7 @@ export function meanwhile(text, o = {}) {
 
 /** Les sujets des questions courantes qui répondent mieux, parce que la phrase en dit plus. @type {Partial<Record<Heavy, string[]>>} */
 const KEEP = {
-  douloureuses: ["maladie"], manger: ["peurmanger", "seprive", "repassaute"], alcool: ["alcoolaide"], arreter: ["arreter"], trop: ["burnout"], perdue: ["chinois", "nulinfo"],
+  douloureuses: ["maladie"], manger: ["peurmanger", "seprive", "repassaute"], alcool: ["alcoolaide"], arreter: ["arreter"], trop: ["burnout"], perdue: ["chinois", "nulinfo", "partiel"],
   grossir: ["peurmanger", "peurgrossir", "yoyo"],
 };
 

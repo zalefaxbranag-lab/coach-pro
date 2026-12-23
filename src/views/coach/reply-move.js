@@ -13,6 +13,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { MoveSheet } from "../shared/move-sheet.js";
 import { useHold } from "./queue-data.js";
+import { useKnow } from "./know.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -24,7 +25,8 @@ const quand = (k, today) => (k === today ? "aujourd'hui" : jour(k));
 
 /**
  * Le modèle d'une question et, si l'élève demande à changer un jour, le geste qui le fait. `draft` et `key` vont à `useReply`
- * (`follow`, `ctxKey`) : tant que le coach n'a rien tapé, son texte suit l'agenda. `body` se place sous la question, `sheet`
+ * (`follow`, `ctxKey`) : tant que le coach n'a rien tapé, son texte suit l'agenda, et la réponse à une question générale dès qu'elle est
+ * chargée (`useKnow`). `body` se place sous la question, `sheet`
  * à côté de la feuille (jamais dedans). `off` : autre carte qu'une question, le modèle donné reste.
  * @param {{ w: World, card: Card|null, now: number, draft?: string }} o
  * @returns {{ draft: string, key: string, body: any, sheet: any }}
@@ -35,8 +37,9 @@ export function useAskedDay({ w, card, now, draft: given }) {
   const q = card && card.type === "question" ? card : null;
   const minute = Math.floor(now / 60000);
   const ask = useMemo(() => (q ? moveAsk(w, q, now) : null), [w, q && q.id, minute]);
-  const key = ask ? [ask.state, ask.from, ask.to, ask.today].join(" ") : "";
-  const draft = useMemo(() => (q ? draftFor(w, q, now) : given || ""), [q && q.id, key, given]);
+  const know = useKnow(!!q);
+  const key = ask ? [ask.state, ask.from, ask.to, ask.today].join(" ") : know ? "sait" : "";
+  const draft = useMemo(() => (q ? draftFor(w, q, now, know || undefined) : given || ""), [q && q.id, key, given, !!know]);
   // Double toucher : « Déplacer » laisse sa place à « Remettre », sous le même doigt.
   const hold = useHold(key, { atMount: false });
   const out = { draft, key, body: /** @type {any} */ (null), sheet: /** @type {any} */ (null) };

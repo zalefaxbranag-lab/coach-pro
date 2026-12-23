@@ -99,7 +99,8 @@ const HEAD = /^ ?(?:(?:et|mais|car|parce que|parce qu'|comme|vu que|puisque|le|a
 const BREAK = /[.!?;,:()]|\b(?:mais|donc|du coup|alors|sinon|par contre|en revanche)\b|\bet (?=(?:je|j'|on|tu)\b)/;
 /** « Je la fais samedi », « on peut faire ça lundi ? », « je peux venir samedi ? », « je préfère samedi » : un souhait, sans « décaler ». */
 const WISH = new RegExp("\\bla (?:fais|fait|ferai|ferais|ferait|faire|mets|met|mettre|mettrai|cale|caler|passe|passer|place|placer|rattrape\\w*)\\b[^?]{0,18}$"
-  + "|\\b(?:je|on|tu|peux|peut|pourrais|pourrait|pourrai|voudrais|aimerais|veux|prefere|prefererais|vais|compte|pense|possible de|moyen de) (?:fais|fait|ferai|ferais|ferait|faire|mets|met|mettre|cale|caler|passe|passer|place|placer|rattrape\\w*) (?:ca|cela|(?:ma|la|cette|notre) seance)\\b[^?]{0,18}$"
+  + "|\\b(?:je|on|tu|peux|peut|pourrais|pourrait|pourrai|voudrais|aimerais|veux|prefere|prefererais|vais|compte|pense|possible de|moyen de) (?:me |nous |m'|te )?(?:fais|fait|ferai|ferais|ferait|faire|mets|met|mettre|cale|caler|bouge|bouger|passe|passer|place|placer|rattrape\\w*) (?:ca|cela|(?:ma|la|cette|notre) seance)\\b[^?]{0,18}$"
+  + "|\\b(?:mets|cale|bouge|place|passe)[- ](?:moi|nous) (?:ma|la|cette|notre) seance\\b[^?]{0,18}$"
   + "|\\b(?:peux|peut|pourrais|pourrait|possible de|moyen de|voudrais|aimerais|prefere\\w*|veux) (?:plutot |bien )?(?:venir|passer|se voir|nous voir|m'entrainer|s'entrainer)\\b(?!.*\\b(?:payer|regler|chercher|recuperer|prendre|rendre|deposer)\\b)[^?]{0,18}$|\\bprefere\\w* (?:le |plutot |bien )*$|\\bfinalement,? je (?:peux|viens|pourrai)(?: venir)? $"
   + "|\\b(?:(?:je|on) (?:reprends?|recommence|reviens)|(?:peux|peut|pourrais|pourrait|possible de|vais|compte|pense|aimerais|voudrais) (?:reprendre|recommencer|revenir))(?: (?:les|mes|la|ma) (?:seances?|entrainements?|sport))?(?: (?:plutot|doucement))? $");
 /** « Je peux samedi ? », « dispo samedi », « on se voit samedi ? » : seulement quand on parle déjà d'une séance. */
@@ -442,8 +443,9 @@ export function dayHint(world, c) {
 
 /** « Je suis malade », « j'ai de la fièvre » : l'élève, pas son enfant ; pas « je ne suis plus malade ». */
 const SICK = new RegExp("\\b(?:suis|sens|tombe|reste) (?!(?:pas|plus|jamais|moins)\\b)(?:\\w+ ){0,2}(?:malade|grippee?|fievreu\\w+)\\b|\\b(?:cloue|coince)e? au lit\\b"
+  + "|\\bdiarrhee\\b|\\bvomissements?\\b|\\bvomi (?:toute|cette|ce|hier|tout|deux|trois|plusieurs)\\b|\\bintoxication alimentaire\\b"
   + "|\\b(?:j'ai|avec) (?:(?:de la|la|une|le|un|un peu de|encore|toujours|chope|attrape|bien|beaucoup de|gros|grosse|\\d\\d(?:[.,]\\d)?(?: de)?) )*(?:fievre|grippe|gastro\\w*|angine|covid|bronchite|creve|rhume|sinusite|otite)\\b"
-  + "|^(?:(?:salut|coucou|bonjour|bonsoir|hello|coach|desolee?)[ ,!.]*)*(?:encore |toujours |bien )?malade\\b|\\bj'ai vomi\\b");
+  + "|^(?:(?:salut|coucou|bonjour|bonsoir|hello|coach|desolee?)[ ,!.]*)*(?:encore |toujours |bien )?malade\\b|\\bj'ai vomi\\b|\\b(?:pris|attrape|chope) (?:un coup de )?froid\\b|\\battrape la creve\\b|\\bpatraque\\b|\\bpositi(?:f|ve) au covid\\b|\\bcovid positi(?:f|ve)\\b|\\b(?:chope|attrape) (?:un|une) (?:virus|microbe|saloperie|truc)\\b");
 /** L'élève dit-il qu'il est malade, dans un de ses messages en attente ? @param {string[]} texts */
 export const isSick = texts => texts.some(x => SICK.test(plainAsk(x)));
 /** La salle est fermée : « l'alternative prévue dans ta séance » ne répond à rien. @param {string[]} texts */

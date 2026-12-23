@@ -10,6 +10,7 @@ import { isZone, isCareZone } from "../domain/zones.js";
 import { HEALTH_IDS, isFlagged, clearanceIds, jointWhere, talkIds, talkPending } from "../domain/health.js";
 import { PREGNANCY_RULE } from "../domain/pregnancy.js";
 import { parseMeal } from "../domain/nutrition.js";
+import { apostrophes } from "../ai/safety.js";
 import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopyDetail, fmtSec, fmtDist, GOALS as GOAL_LIST } from "../domain/program.js";
 import { getTemplate } from "../domain/templates.js";
 import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach as storeSetCoach } from "../lib/store.js";
@@ -1136,7 +1137,7 @@ export const logMeal = cmd((w, a, now) => {
   if (kcal === undefined && text) {
     // Chiffres estimés depuis le texte ; le libellé reste les mots de l'élève (« pizza entière », pas « 1 pizza », EQ-24).
     // Aucun repas ne dépasse `MEAL_MAX` : des mots mal lus gardent leur texte, jamais une énergie absurde (VE-11).
-    const p = parseMeal(text);
+    const p = parseMeal(apostrophes(text));
     if (p && p.kcal <= MEAL_MAX) { kcal = p.kcal; protein = Math.min(1000, p.protein); }
   }
   if (!label) label = clean(text, 160);

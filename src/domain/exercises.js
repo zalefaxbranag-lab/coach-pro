@@ -1001,6 +1001,26 @@ export function exerciseByName(name) {
   return undefined;
 }
 
+/** Des mots de tous les jours à une lettre d'un exercice : « super » (superman), « salade » (balade), « l'écart » (écarté), « le plan » (planche). */
+const EVERYDAY = new Set(tokens(`accès avion concept rame ramer rager rageur râleur rumeur arche balai malade manche marc match matcher mâche mâcher salade arrière basse base braise
+  brosse crasse grasse datation notation nuage bûche bûcher boucher boucherie bikini ciseau blanche flanche gain lainage plan plancher plane plante plant bord borde corne coude mordre tordre bourse
+  cour cours courbe courge courte couvrir mourir ourse brunch butte butter carte écart chaîne chasse chaire coiffer collet molle cross dent feinte fonte menthe mente pente rente tente vente dresse
+  paresse pèse presser pressé pressée preste tresse périmé steppe stopper face pige pignon gobelet goulet linge longe lange moulin nord piston pistou point ponte pomme rompre pull super trac tract trait équilibrer appli`));
+/**
+ * Un exercice nommé dans une phrase adressée à quelqu'un, pas dans la liste d'une séance : même lecture que `exerciseByName`,
+ * sans les mots de tous les jours qui lui ressemblent (« super », « salade », « carte ») ni « les courses », « une chaise ».
+ * Le premier mot doit être celui de l'exercice : « ça marche pas », « selle vélo » ne le nomment pas.
+ * @param {string} words
+ * @returns {Exercise|undefined}
+ */
+export function exerciseSaid(words) {
+  if (/(?:^| )(?:(?:les|des|mes) courses|une chaise)$/.test(normText(words))) return undefined;
+  const ex = exerciseByName(words), e = ex && BY_ENTRY.get(ex.id);
+  if (!e || (tokens(words).some(w => EVERYDAY.has(w)) && linkDoubt(words, e.ex.id))) return undefined;
+  const first = expandAbbr(tokens(normText(words.replace(/^[ld]'/i, "")).split(" ")[0]));
+  return e.texts.some(t => !t.weak && first.some(w => t.toks.some(tw => wordScore(w, tw) > 0))) ? ex : undefined;
+}
+
 /**
  * Garde-fou de `exerciseByName` : ce que le nom précise (matériel, poids du corps, sans matériel) et que la
  * correspondance n'a pas lu mot pour mot doit convenir à l'exercice trouvé.

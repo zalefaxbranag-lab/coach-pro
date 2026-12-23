@@ -1,13 +1,13 @@
 // @ts-check
 /**
  * Une gêne, une douleur, une blessure : ce que le coach répond dans le fil et au bilan, en réponse prête qu'il relit avant d'envoyer.
- * - Du plus pressé au moins pressé : le pied qui ne se pose plus, un gonflement net (un médecin aujourd'hui), une torsion ou un coup
- *   (repos et froid), « j'ai trop mal » (on arrête d'abord), un membre engourdi, des courbatures, une gêne ordinaire.
+ * - Du plus pressé au moins pressé : le pied qui ne se pose plus, le ventre (repos, et ce qui se montre le jour même), un gonflement
+ *   net (un médecin aujourd'hui), une torsion ou un coup (repos et froid), « j'ai trop mal » (on arrête d'abord), un membre engourdi, des courbatures, une gêne ordinaire.
  * - La zone par son nom si elle est dite ; « dis-moi où » seulement si elle ne l'est pas.
  * - Aucun avis sur la cause, jamais « c'est normal », jamais « on en reparle à ta prochaine séance ».
  * La lecture vient de `healthRead` (src/ai/health-read.js). Pur.
  */
-import { cantStep, healthRead, plainText, strongPain } from "../ai/health-read.js";
+import { bellyAche, cantStep, healthRead, plainText, strongPain } from "../ai/health-read.js";
 import { zoneAu, zoneTon } from "./readiness.js";
 
 /** @typedef {import("./said.js").Said} Said */
@@ -18,6 +18,14 @@ const ACUTE = /\b(?:tord|foul|luxe|demis|deboit|fractur|fele|claque|dechir|casse
 /** Une vieille histoire. */
 const LONG_AGO = /\b(?:l'an dernier|annee derniere|il y a (?:\w+ )?(?:ans?|annees?|mois)|enfant|ancienne?|vieille|a l'epoque)\b/;
 const SORE_ALL = /\bcourbatu|\bpartout\b|\btout le corps\b/;
+
+/** Mal au ventre : repos, et ce qui se montre le jour même. @param {string} hit texte normalisé (`plainText`) @param {string} first @param {string} [read] la première phrase, si elle est déjà écrite @returns {string[]} */
+export const bellyReplies = (hit, first, read = `${first}, j'ai bien lu ton message.`) => (strongPain(hit) || /\bventre (?:\w+ ){0,3}(?:dur|tendu)\b/.test(hit) ? [
+  `${read} Une douleur comme ça au ventre, ça se montre à un médecin aujourd'hui. Très mal d'un coup, ou tu ne tiens pas debout : appelle le 15. Dis-moi comment c'est, là, et depuis quand.`,
+] : [
+  `${read} Pas de séance tant que ton ventre te fait mal : repos, et de l'eau par petites gorgées. S'il est dur, si tu vomis, si tu as de la fièvre ou si ça ne se calme pas, vois un médecin aujourd'hui. Depuis quand ça dure ?`,
+  `Merci de me l'avoir dit, ${first}. Repos tant que ton ventre te fait mal, et de l'eau par petites gorgées : ta séance attendra. S'il est dur, si tu vomis, si tu as de la fièvre ou si ça ne se calme pas, vois un médecin aujourd'hui. Dis-moi comment ça évolue.`,
+]);
 
 /**
  * Les réponses à un message, au choix (la file en prend une).
@@ -36,6 +44,8 @@ export function painReplies(said, o) {
   ];
   // Le pied qui ne se pose plus, la jambe qui ne porte plus : à montrer le jour même.
   if (r.kind === "gene" && r.step && !old) return [`${read} Quand on ne peut plus s'appuyer dessus, ça se montre à un médecin aujourd'hui. D'ici là, ${z ? `${zoneTon(z)} au repos` : "repos"}, jambe surélevée, et du froid dans un linge. Quelqu'un peut t'emmener ? Tiens-moi au courant.`];
+  // Le ventre : ni froid, ni « des mouvements sans douleur ».
+  if (!z && !old && bellyAche(hit)) return bellyReplies(hit, first, read);
   if (z && SWOLLEN.test(hit)) return [`${read} Un gonflement comme ça se montre à un médecin aujourd'hui. D'ici là, repos pour ${zoneTon(z)}, et du froid dans un linge. Comment c'est, là ?`];
   if (ACUTE.test(hit) && !old) return z ? [
     `${read} Repos pour ${zoneTon(z)} aujourd'hui, avec du froid dans un linge. Si ça gonfle vite, ou si tu ne peux pas t'en servir, fais-toi examiner aujourd'hui. Comment c'est, là ?`,
@@ -78,6 +88,7 @@ export function hurtSays(text) {
   const n = plainText(text), read = healthRead(text);
   if (LONG_AGO.test(n)) return null;
   if (cantStep(n)) return ["si tu ne peux toujours pas t'appuyer dessus, montre-le à un médecin aujourd'hui, sans attendre notre prochain échange. Si c'est passé, dis-le-moi, et on reprend en douceur", "est-ce que tu peux de nouveau t'appuyer dessus ? Si c'est non, fais-toi examiner aujourd'hui. Si c'est oui, on reprend doucement, et tu me dis au moindre retour"];
+  if (read && read.kind === "gene" && !read.zone && bellyAche(n)) return ["tant que ça te fait mal, pas de séance : du repos, et de l'eau par petites gorgées. Si ça dure encore, vois un médecin, et aujourd'hui avec de la fièvre, des vomissements ou un ventre dur", "si ça revient, note ce que tu as mangé et à quel moment ça te prend. Et si ça dure encore, vois un médecin, aujourd'hui même avec de la fièvre ou des vomissements"];
   if (SWOLLEN.test(n)) return ["un gonflement comme ça se montre à un médecin, sans attendre. D'ici là, repos pour la zone, et du froid dans un linge", "si c'est encore gonflé, fais-toi examiner aujourd'hui. D'ici là, on laisse la zone au repos"];
   if (ACUTE.test(n)) return ["laisse la zone au repos, avec du froid dans un linge. Si ça gonfle, ou si tu ne peux pas t'en servir, fais-toi examiner sans attendre. Dis-moi comment c'est maintenant", "on adapte la suite. Si c'est toujours gonflé ou bloqué, montre-le à un médecin sans attendre, et dis-moi comment ça évolue"];
   if (read && read.kind === "gene" && read.numb) return ["quand ça s'engourdit, relâche et change de position. Dis-moi de quel côté, et à quel moment. Si ça dure ou si ça revient souvent, montre-le à un médecin", "dis-moi quel exercice le déclenche, je l'adapte. Et si ça revient souvent, parles-en à ton médecin"];

@@ -5,8 +5,8 @@
  * « exemple », « réponse automatique »). Prudence d'abord : mieux vaut ne rien reconnaître que se tromper.
  * Aucune fonction ne lève d'erreur.
  */
-import { detectDanger, unhum, tidy } from "./safety.js";
-import { healthRead, painIn, strongPain, cantStep, careSaid, MALAISE_DO, DOUBT_DO, STEP_DO } from "./health-read.js";
+import { detectDanger, unhum, tidy, elide, apostrophes } from "./safety.js";
+import { healthRead, painIn, strongPain, cantStep, bellyAche, careSaid, MALAISE_DO, DOUBT_DO, STEP_DO, BELLY_DO } from "./health-read.js";
 import { readPains, sortPains, unsurePains, betterPains, painWords, splitText, negated, SIDE, LATER, CIRC } from "./pains.js";
 import { tidied } from "./tidy.js";
 import { spoken, wordValue, numOf, NUM, KILO } from "./spoken.js";
@@ -367,7 +367,7 @@ export function painsToRate(text, zones) {
 export function localDictee(text, ctx = {}) {
   const label = /** @type {'analyse locale'} */ ("analyse locale");
   try {
-    const src = typeof text === "string" ? text.slice(0, 2000) : "";
+    const src = typeof text === "string" ? apostrophes(text.slice(0, 2000)) : "";
     const danger = detectDanger(src);
     if (danger) return { actions: [], reply: "", label, danger: true, kind: danger.kind };
     const c = isObj(ctx) ? /** @type {DicteeCtx} */ (ctx) : {};
@@ -1630,7 +1630,7 @@ export function sampleImport(now = Date.now()) {
  * Une réponse toute prête. `health` : proposer d'ouvrir Moi › Santé (grossesse, accouchement récent) ; `by` : les motifs et les mots qui
  * l'ont fait choisir (`strangers`, faq-words.js) ; sans `by`, une lecture à part (douleur, grossesse, privation) : jamais « pas sûr » ;
  * `heard` : la phrase lue, si ce n'est pas tout le message (« je bosse de nuit au tri. Je mange quoi avant ? » : la seconde).
- * @typedef {{ reply:string, toCoach:boolean, pain?:{ zone:string|null }, care?:boolean, health?:boolean, how?:string, go?:string, next?:string[], quick?:boolean, by?:(RegExp|string)[], heard?:string }} Topic
+ * @typedef {{ reply:string, toCoach:boolean, pain?:{ zone:string|null }, care?:boolean, health?:boolean, how?:string, go?:string, next?:string[], quick?:boolean, by?:(RegExp|string)[], heard?:string, topics?:string[], src?:'mot'|'repos' }} Topic
  */
 
 /** La lecture santé (`healthRead`) et ses textes fixes vivent dans src/ai/health-read.js, partagés avec les écrans et le moteur. */
@@ -1663,7 +1663,29 @@ const Q_FEAR_HURT = /\bpeur (?:de |d')?(?:me |te |se )?(?:faire (?:du )?mal|bles
 const Q_LOAD = /\b(?:quel|quelle|quels|quelles|avec quel|avec quelle) (?:poids|charges?|kilos?|kg|halteres?)\b|\bcombien de (?:kilos?|kg)\b|\b(?:poids|charge) (?:de depart|de debut|pour (?:commencer|debuter)|a (?:prendre|mettre))\b|\bje (?:commence|prends|mets|demarre) (?:a|avec) combien\b|\bje (?:mets|prends|charge) combien(?: de (?:kg|kilos|poids))?\b(?! d[e'])|\bpremier poids\b|\bc'?est (?:trop )?(?:lourd|leger)\b|\b(?:la charge|le poids|l'haltere) est trop (?:lourd|lourde|leger|legere)\b/;
 /** Poids du corps, pas charge d'un exercice. */
 const Q_BODYWEIGHT = /\b(?:ideal|atteindre|perdre|perdu|maigrir|peser|pese|balance|corporel|imc|taille|grossi\w*)\b/;
-const Q_PACE = /\bcombien (?:de )?(?:kilos?|kg)\b.*\b(?:perdre|maigrir|perd)\b|\b(?:perdre|maigrir) combien\b|\brythme (?:de perte|pour (?:perdre|maigrir))\b/;
+const Q_PACE = new RegExp([
+  String.raw`\bcombien (?:de )?(?:kilos?|kg)\b.*\b(?:perdre|maigrir|perd)\b`, String.raw`\b(?:perdre|maigrir) combien\b`, String.raw`\brythme (?:de perte|pour (?:perdre|maigrir))\b`,
+  String.raw`\b(?:en|au bout de) combien de (?:temps|jours|semaines|mois)\b.*\b(?:maigri\w*|(?:perdre|perds?|perdrai\w*)\b.*\b(?:kilos?|kg|poids))\b`,
+  String.raw`\bcombien de (?:temps|jours|semaines|mois) (?:il )?(?:me )?(?:(?:faut|faudra|faudrait)(?: il)? )?(?:pour|avant de) (?:maigrir|perdre\b.*\b(?:kilos?|kg|poids))\b`,
+  String.raw`\b(?:perdre|perds?|maigrir de) (?:(?:\d+(?:[.,]\d+)?|un|deux|trois) ?(?:kilos?|kg)|\d{3} ?(?:g|grammes)) (?:par|la|en une|chaque) (?:semaine|mois)\b`,
+].join("|"));
+/** Ce qui se dit autour sans changer la question. */
+const PACE_WORDS = "perdre perds perd maigrir perte poids kilos moyenne rythme maximum sante ete vacances mariage noel";
+const PACE = "Un rythme sûr, c'est environ 0,5 à 1 kg par semaine", TOO_FAST = "plus vite, tu perds aussi du muscle et de l'énergie";
+/** « Combien par mois ? », « en combien de temps 5 kilos ? », « 2 kg par semaine, c'est trop ? » : le même repère, dans l'unité de la question. @param {string} n */
+function paceSaid(n) {
+  const rate = n.match(/\b(\d+(?:[.,]\d+)?|un|deux|trois) ?(kilos?|kg|g|grammes) (?:par|la|en une|chaque) (semaine|mois)\b/);
+  if (rate) {
+    const perWeek = (NUM_WORDS[rate[1]] || Number(rate[1].replace(",", "."))) / (rate[2][0] === "g" ? 1000 : 1) / (rate[3] === "mois" ? 4.3 : 1);
+    return perWeek > 1.05 ? `C'est trop rapide. ${PACE}${NB}: ${TOO_FAST}, et on reprend souvent tout après.` : `C'est un rythme sûr, tant que tu manges à ta faim et que tu dors bien. Reste sous 1 kg par semaine${NB}: ${TOO_FAST}.`;
+  }
+  const kg = Number(((n.match(/\b(\d+(?:[.,]\d+)?) ?(?:kilos?|kg)\b/) || [])[1] || "").replace(",", "."));
+  if (/\bcombien de (?:temps|jours|semaines|mois)\b/.test(n) && kg >= 1 && kg <= 60) {
+    const weeks = kg * 2 <= 13, low = weeks ? Math.round(kg) : Math.max(1, Math.round(kg / 4.3)), high = weeks ? Math.round(kg * 2) : Math.round((kg * 2) / 4.3);
+    return `Pour ${num(kg)} ${kg >= 2 ? "kilos" : "kilo"}, compte ${low} à ${high} ${weeks ? "semaines" : "mois"}. ${PACE}${NB}: ${TOO_FAST}.`;
+  }
+  return `${PACE}${/\bmois\b/.test(n) ? ", soit 2 à 4 kilos par mois" : ""}${NB}: ${TOO_FAST}.`;
+}
 const Q_DEFINE = /\b(?:c'?est quoi|c est quoi|qu'?est[- ]ce qu|que veut dire|ca veut dire|veut dire quoi|ca signifie|signifie|definition|(?:je )?(?:ne )?comprends? pas|pas compris|explique)\b/;
 const Q_FOOD = /\b(?:pizzas?|burgers?|mcdo|macdo|kebabs?|tacos|frites|fast ?food|gateaux?|chocolats?|bonbons?|sucreries|biscuits?|glaces?|desserts?|apero|alcool|bieres?|vin|sodas?|coca|chips|resto|restaurant|repas|mange\w*|manger|diner|dejeuner|regime|calories?|kcal|bouffe)\b/;
 const Q_GUILT = /\b(?:comme si de rien|gache\w*|foutu|fichu|ruine\w*|craque\w*|craquage|abuse|ecarts?|culpabilis\w*|honte|trop mange|n'importe quoi|pas raisonnable|tout perdu|tout casse)\b/;
@@ -1892,7 +1914,7 @@ export function missedText(c, coach) {
  */
 export function askText(q, coach = "") {
   const line = (/** @type {string} */ t) => normMap(t).n.replace(/\s+/g, " ").trim(), raw = line(q);
-  return isHello(raw, line(coach)) ? raw : redress(line(tidy(q)));
+  return isHello(raw, line(coach)) ? raw : redress(elide(line(tidy(q))));
 }
 
 /** Un proche, il y a des années : ce n'est pas une urgence. */
@@ -1964,6 +1986,19 @@ export function localAnswer(text, ctx = {}) {
 }
 
 /**
+ * La réponse à une question générale, sans rien savoir de qui la pose, et seulement si elle est sûre : ni santé, ni gêne, ni mot étranger au
+ * sujet. Pour la réponse prête du coach (coach-know.js), qui choisit ce qu'il en garde : `topics` (faq.js), ou `src` (« mot », « repos »).
+ * @param {string} text @returns {Topic|null}
+ */
+export function plainAnswer(text) {
+  const n = askText(String(text || "").slice(0, 600));
+  if (!n || painIn(n) || asksPregnancy(text)) return null;
+  const known = topicAnswer(n, {}, "");
+  if (!known || !known.quick || known.care || known.health || known.pain || known.toCoach) return null;
+  return known.by && strangers(known.heard || plainAsk(n, ""), ...known.by).length ? null : known;
+}
+
+/**
  * Grossesse ou accouchement récent (VE-07) : un conseil fixe et prudent, à qui en parler, et où le dire pour que l'app en
  * tienne compte. Rien sur ce qu'il faudrait manger ou faire, et jamais l'IA (`care`) : elle n'en sait pas plus qu'une sage-femme.
  * `born` : l'élève l'a dit de sa propre grossesse, ou de son accouchement ; null, une question générale : rien n'est retenu.
@@ -1999,18 +2034,27 @@ function topicAnswer(n, c, coach) {
 
   // 1) Gêne ou douleur : jamais d'avis sur la cause ; la noter (forme du jour, « J'ai mal ») et se ménager.
   // 0) Manger très peu, jeûner, perdre vite : jamais sans le dire (EQ-12). Aucun chiffre de calories.
+  // Élève à ménager (grossesse, moins de 18 ans, repas difficiles, poids déjà bas) : pas même un « rythme sûr ».
+  const kept = CAREFUL.includes(c.care) || c.newborn === true, pros = c.care === "grossesse" || c.newborn === true ? "à ta sage-femme ou à ton médecin" : "à un professionnel de santé";
+  if (kept && riskyDiet(n)) {
+    return { reply: `Manger aussi peu, ou vouloir perdre vite, n'est pas sans danger${NB}: fatigue, carences, malaise pendant l'effort. En ce moment, mieux vaut ne pas chercher à perdre du poids${NB}: mange à ta faim, et parles-en ${pros}.`, toCoach: !!coach };
+  }
+  if (kept && Q_PACE.test(n)) {
+    return { reply: `En ce moment, mieux vaut ne pas chercher à perdre du poids${NB}: pense à bouger, à dormir et à manger à ta faim. Si la question te préoccupe, parles-en ${pros}.`, toCoach: false, quick: true, topics: ["perdre"], by: [Q_PACE, PACE_WORDS] };
+  }
   if (riskyDiet(n)) {
     const reply = "Manger aussi peu, ou vouloir perdre aussi vite, n'est pas sans danger : fatigue, perte de muscle, carences, malaise pendant l'effort. Un rythme sûr, c'est environ 0,5 à 1 kg par semaine. Ne descends pas aussi bas sans avis médical.";
     return { reply: coach ? `${reply} Parles-en à ${coach}, qui adaptera ton plan avec toi.` : reply, toCoach: !!coach };
   }
   if (Q_PACE.test(n)) {
-    return { reply: `Un rythme sûr, c'est environ 0,5 à 1 kg par semaine : plus vite, tu perds aussi du muscle et de l'énergie.${coach ? ` Ton objectif précis, c'est ${coach} qui le fixe avec toi.` : ""}`, toCoach: !!coach };
+    return { reply: `${paceSaid(n)}${coach ? ` Ton objectif précis, c'est ${coach} qui le fixe avec toi.` : ""}`, toCoach: false, quick: true, topics: ["perdre"], by: [Q_PACE, PACE_WORDS] };
   }
 
   // Une crainte (« peur de me faire mal ») n'est pas une douleur : la même lecture que le fil (`painIn`).
   // Le pied ne se pose plus : ce qu'on fait maintenant, avant toute autre réponse.
   const painSaid = painIn(n);
   if (painSaid && cantStep(n)) return { reply: `${STEP_DO} Note-le ensuite sur « Aujourd'hui », dans ta forme du jour (Douleur : Oui)${NB}: tes séances le ménageront.`, toCoach: !!coach, care: true, pain: { zone: painSaid.zone } };
+  if (painSaid && !painSaid.zone && bellyAche(n)) return { reply: `${BELLY_DO} Pour que tes séances en tiennent compte, note-le dans ta forme du jour, sur « Aujourd'hui » (Douleur : Oui, Abdos).`, toCoach: !!coach, care: true, pain: { zone: "abdos" } };
   const ask = { coachPlain: coach ? normMap(coach).n : "", missed: missedText(c, coach) };
   // « La grippe et mal à la tête », « j'ai une hernie discale », « j'ai noté une douleur par erreur » : ce n'est pas d'abord une gêne à ménager.
   // Une peur dite à côté d'une vraie douleur : la douleur d'abord.
@@ -2046,10 +2090,10 @@ function topicAnswer(n, c, coach) {
 
   // « C'est quoi un full body ? » : le mot, dans le dictionnaire de l'app. Une différence entre deux mots attend les sujets qui en disent plus.
   const plainN = plainAsk(n, ask.coachPlain), words = wordsAsked(plainN, { careful: CAREFUL.includes(c.care) });
-  if (words && words.length === 1) return { ...sayWords(words), toCoach: false, quick: true };
+  if (words && words.length === 1) return { ...sayWords(words), toCoach: false, quick: true, src: "mot" };
   // « Ça veut dire quoi 4 x 8-12 @ 40 kg ? » : la notation demandée elle-même.
   const noted = Q_NOTED.test(n) ? notationAnswer(n) : null;
-  if (noted) return { reply: noted, toCoach: false, quick: true, by: [Q_DEFINE] };
+  if (noted) return { reply: noted, toCoach: false, quick: true, by: [Q_DEFINE], src: "mot" };
 
   // Une question courante (l'app, le quotidien) que les réponses plus bas prendraient de travers : « j'ai oublié de noter ma séance »
   // n'est pas une séance ratée. Les autres sujets de faq.js passent en dernier.
@@ -2067,7 +2111,7 @@ function topicAnswer(n, c, coach) {
   const feared = first && first.topics.includes("peurexo") ? new RegExp(`\\b${MOVES}\\b`).exec(n) : null;
   const shy = feared ? askedExercise(`c'est quoi ${feared[0]}`, known, novice) : null;
   if (first) return shy ? { ...first, how: shy.id } : first;
-  if (words) return { ...sayWords(words), toCoach: false, quick: true };
+  if (words) return { ...sayWords(words), toCoach: false, quick: true, src: "mot" };
   /** Question courte : le téléphone y répond mieux que l'IA, qui ne connaît ni les repos du plan, ni les remplacements prévus. */
   const quick = n.split(" ").length <= 16;
 
@@ -2110,16 +2154,16 @@ function topicAnswer(n, c, coach) {
     }
     return {
       reply: `Ça dépend de l'exercice. Repères : 2 à 3 min sur les gros exercices lourds (squat, soulevé de terre, développé couché), 1 à 2 min sur les autres, 30 s à 1 min pour le gainage et les circuits. Pendant la séance, le repos prévu${coach ? ` par ${coach}` : ""} s'affiche après chaque série ; tu peux ajouter ou retirer 15 secondes. Repars quand ton souffle est revenu.`,
-      toCoach: false, quick, by,
+      toCoach: false, quick, by, src: "repos",
     };
   }
 
   // 3 bis) Lexique (ED-28, EQ-33) : notation « 3 × 10–12 », série, échauffement, effort ressenti…
   const defining = Q_DEFINE.test(n);
   const notation = notationAnswer(n);
-  if (notation && (defining || /^[\dx ]+(?:(?:a )?[\d ]+(?:kg|kilos?)?)?$/.test(n.replace(/[^a-z0-9]+/g, " ").trim()))) return { reply: notation, toCoach: false, quick, by: [Q_DEFINE] };
+  if (notation && (defining || /^[\dx ]+(?:(?:a )?[\d ]+(?:kg|kilos?)?)?$/.test(n.replace(/[^a-z0-9]+/g, " ").trim()))) return { reply: notation, toCoach: false, quick, by: [Q_DEFINE], src: "mot" };
   const terms = LEXICON.filter(([re, , always]) => re.test(n) && (always || defining));
-  if (terms.length) return { reply: terms.slice(0, 2).map(([, d]) => d).join(" "), toCoach: false, quick, by: [Q_DEFINE, ...terms.slice(0, 2).map(([re]) => re)] };
+  if (terms.length) return { reply: terms.slice(0, 2).map(([, d]) => d).join(" "), toCoach: false, quick, by: [Q_DEFINE, ...terms.slice(0, 2).map(([re]) => re)], src: "mot" };
 
   // 3 bis-2) « C'est quoi un hip thrust ? », « comment on fait des pompes ? » : la fiche de l'app, ouverte d'un toucher (`how`).
   const shown = askedExercise(n, known, c.level === "essentiel");

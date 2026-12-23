@@ -9,7 +9,7 @@
  * Pur. Phrases d'essai : tests/ai/violence-read.test.js (une phrase mal lue s'y ajoute d'abord).
  */
 import { flat } from "./pregnancy-read.js";
-import { tidy } from "./safety.js";
+import { tidy, elided } from "./safety.js";
 
 /**
  * `now` : en ce moment même ; `other` : c'est quelqu'un d'autre (« ma sœur se fait battre ») ; `home` : un parent (le 119, avant
@@ -113,7 +113,7 @@ function figured(t, from, to) {
 /** Ce texte dit-il que quelqu'un lui fait du mal, ou fait du mal à un proche ? @param {unknown} text @returns {Violence|null} */
 export function violenceRead(text) {
   if (typeof text !== "string") return null;
-  const t = flat(tidy(text.slice(0, 1500)));
+  const t = flat(elided(tidy(text.slice(0, 1500))));
   if (!KEY.test(t)) return null;
   const now = NOW.test(t) ? { now: /** @type {const} */ (true) } : {};
   if (YOU.test(t)) return { ...now, you: true, sport: true };

@@ -12,6 +12,7 @@
  * donnée de cycle n'entre ici.
  */
 import { targets, parseMeal } from "../domain/nutrition.js";
+import { apostrophes } from "../ai/safety.js";
 import { mealNums } from "../domain/plausible.js";
 import { momentSaid } from "../domain/meal-same.js";
 import { careOf, careWhy, careForCoach } from "./care.js";
@@ -317,7 +318,7 @@ export function mealCheck(text) {
   const raw = typeof text === "string" ? text.slice(0, 1000) : "";
   const t = flat(raw);
   const feeling = FEELING.test(t) || SAD_EMOJI.test(raw);
-  if (FOOD_EMOJI.test(raw) || parseMeal(raw)) return { status: "ok", feeling };
+  if (FOOD_EMOJI.test(raw) || parseMeal(apostrophes(raw))) return { status: "ok", feeling };
   return { status: noWords(t) ? "vide" : "inconnu", feeling };
 }
 

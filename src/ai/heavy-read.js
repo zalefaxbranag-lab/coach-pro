@@ -47,7 +47,7 @@ const EMPTY = any(
   r`\barrive (?:plus|pas) a (?:manger|avaler)(?=\s*(?:$|[.,!?;]|en ce moment|depuis|quoi que|correctement|normalement|quand|rien)\b|\s*$|[.,!?;])`,
   r`\b(?:plus|pas) (?:du tout )?d'appetit\b|\bperdu (?:l'|mon )appetit\b|\bappetit coupe\b`,
   r`\b(?:prive|empeche|evite|arrete|refuse|force a (?:pas|rien)) (?:de |d')?manger(?=\s*(?:$|[.,!?;]|en ce moment|depuis|pour (?:maigrir|perdre)|quand)|\s*$)`,
-  r`\bm'affame\w*|\bme prive (?:tout le temps|beaucoup|trop|de tout|sans arret)\b|\bme prive(?=\s*(?:$|[.,!?;]))`,
+  r`\bm'affame\w*|\bme prive (?:tout le temps|toute la (?:journee|semaine)|beaucoup|trop|de tout|sans arret)\b|\bme prive(?=\s*(?:$|[.,!?;]))`,
   r`\bose (?:plus|pas) manger\b|\bmanger me (?:degoute|stresse|angoisse|fait peur)\b`, r`\bcrises?\b.*\b(?:me prive|je saute|je jeune)\b`,
 );
 

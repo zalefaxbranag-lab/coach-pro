@@ -379,6 +379,39 @@ d'une douleur ou un bilan qui parle de cœur, de poitrine, de souffle, de malais
 - bilan : `checkinCare` → `{ kind: "dit", said }` (après un signe signalé, avant une douleur forte) ; la file, le parcours des bilans et
   le bandeau de l'accueil le mettent devant (« Julie parle de sa santé : à lire d'abord »).
 
+**Moments délicats** (`heavy-replies.js`, `said.js`, `pain-replies.js`, `birth-news.js`, `food-talk.js` ; lecture : `heavyRead`,
+`violenceRead`, `healthRead`, dans `src/ai/`). Violences, repas sautés, règles absentes ou douloureuses, alcool, dégoût de son corps,
+« j'en peux plus », « je veux arrêter », perdu dans l'app, un pied qui ne se pose plus, mal au ventre, une grossesse annoncée :
+- le fil et le bilan ont chacun leur réponse, avec le bon numéro selon l'âge et le sexe connus (`helpWho`) ; jamais « Bravo », « Bonne
+  question », ni un genre supposé. Le ventre n'est ni un muscle ni une articulation (`bellyReplies` : repos, et ce qui se montre le jour même) ;
+- **au bilan, lus d'abord** : `ref.care` (santé, violences, un pied qui ne se pose plus) ou `ref.told` (« mérite un vrai mot » : larmes,
+  naissance, `readFirst`) ; `ref.careIds` sur la carte groupée ; `checkinTold` → `toldNotice` dans l'écran du bilan ;
+- **rien ne part au copilote** (`noCopilot`, `quietWords`, `dangerIn` côté vues), personne n'est prévenu à la place de l'élève ;
+- `foodTalk(w, c, now)` : a écrit ne plus manger, ou ne plus avoir ses règles, il y a moins de 21 jours (fil et bilans, jamais l'assistant) :
+  aucune baisse de calories proposée (`proposals.js`, `weeklyCheckin`, `settle.js`), et `foodTalkLine` dit pourquoi au coach ;
+- ce qui n'a été dit qu'à l'assistant ne se devine jamais ici (`care.js`, `priv`).
+
+**Messages de tous les jours** (`day-topics.js` : la lecture ; `day-replies.js` : les réponses). « Séance faite ! », « tu as reçu mon
+paiement ? », « je peux décaler ? », « bof » : environ 100 sujets, deux dans un même message ont chacun leur phrase. Une réponse ne dit que
+ce que l'app sait (`factsOf` : séance notée, record, somme due, prochaine séance, cible, partage, avis médical attendu) ; un élève à ménager
+ne reçoit ni kilos ni repas à surveiller, et n'est jamais poussé à l'effort. Ordre dans `draftFor` (`case "question"`) : des nouvelles
+d'abord → naissance → moments délicats → malade → sujets du jour → jour à déplacer (`move-ask.js`) → gêne → peur → manque de temps
+(`short-ask.js`) → questions générales → repli honnête (« je regarde »). Le 4e paramètre `know` (facultatif) apporte ces réponses générales
+(`src/ai/coach-know.js`) : trop lourdes pour le moteur, les vues les chargent à part (`views/coach/know.js`). Un sujet nouveau : ses exemples dans
+`tests/engine/day-corpus.js` ; lu à tort, il est pire que « je regarde ».
+
+**Difficulté d'un bilan** (`hard-replies.js`) : `hardTopic(texte)` → un sujet, « rien », « gene » ou "" ; `hardSays(sujet, { solo, short, careful })`
+→ deux tournures, alternées d'une semaine à l'autre. Un geste cité existe dans l'app de CET élève (`solo` : il s'entraîne avec l'app ; `short` : version
+courte permise).
+
+**Retirer un message** (`unsend.js`) : `unsendState(w, m, by)` dit ce qui est possible ; `unsend`, `unsendAll` (message groupé) tant que l'autre ne l'a
+pas ouvert, et ce qu'il avait réglé revient (carte, bilan, relance) ; `hideMessage` l'efface du téléphone de l'élève, le coach garde le sien.
+Un message qui a levé une alerte ne se retire pas. Toujours lire le fil par `shownMessages`.
+
+**Version courte** (`dose.js`, `short-ask.js`, règle `short`) : la séance du jour en 20 minutes au plus, à la demande (`startSession({ short: true })`,
+`log.short`). Elle compte dans la semaine, ne déclenche aucune hausse, et le coach la voit comme telle ; il peut l'interdire à tous ou à un élève.
+`hasShort`, `shortVersion` : seulement si elle fait gagner au moins dix minutes.
+
 **Traiter une carte** : `resolveCard(world, cardId, actionId, now, payload?) → World` (monde inchangé si la carte
 n'est pas dans la file ou si l'action ne s'applique pas).
 - `repondre` : `payload {text?} | {blobId, sec}` (+ `ai?`) → message du coach (requis) ; carte faite.
@@ -391,7 +424,7 @@ n'est pas dans la file ou si l'action ne s'applique pas).
 - `ouvrir`, `une_par_une` : ne changent rien (navigation de l'UI ; la vue déplie les séances en présentiel avec `opts.split`).
 - `pas_la` : séances en présentiel qui n'ont pas eu lieu (K8).
 
-**Brouillons** : `draftFor(world, card, now) → string` pour `repondre`, `relancer`, `feliciter` (personnel, varié,
+**Brouillons** : `draftFor(world, card, now, know?) → string` pour `repondre`, `relancer`, `feliciter` (personnel, varié,
 jamais générique). Pour la réponse à un bilan : `draftFor(world, {type:'bilan', clientId, ref:{checkinId}}, now)`, en
 **trois phrases** : (1) le fait marquant chiffré, avec la victoire citée (« Belle semaine, Inès : 3 séances sur 3, et
 « Je dors mieux » : ça fait plaisir. ») ; (2) la réponse à la difficulté, introduite par l'élève (« Tu m'as écrit « Le

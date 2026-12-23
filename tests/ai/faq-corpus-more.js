@@ -169,6 +169,7 @@ export const ASKED_MORE = {
   heurecreuse: ["il y a moins de monde à quelle heure ?", "quand est-ce que la salle est vide ?", "c'est quoi les heures creuses à la salle ?"],
   hygiene: ["je dois nettoyer la machine après ?", "les machines sont sales", "il faut mettre une serviette sur la machine ?"],
   miroirs: ["les miroirs de la salle me gênent", "je supporte pas de me voir dans le miroir", "il y a des miroirs partout j'aime pas"],
+  ballonne: ["je suis ballonnée", "j'ai le ventre gonflé", "mon ventre a gonflé après le repas", "je suis constipée", "je digère mal", "j'ai des remontées acides"],
   gaz: ["j'ai des gaz pendant les abdos", "j'ai pété pendant la séance la honte", "ça fait des gaz les exercices ?"],
   alliance: ["je dois enlever mon alliance ?", "je peux garder mes bagues ?", "faut enlever ses bijoux pour la muscu ?"],
   ongles: ["j'ai des faux ongles je fais comment ?", "je peux faire de la muscu avec des ongles longs ?", "mes ongles me gênent pour tenir la barre"],

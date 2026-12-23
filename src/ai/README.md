@@ -115,9 +115,23 @@ douleur, repas, message tout prêt) et par le moteur (`said.js`) pour les répon
   trouvé. `tidy(text)` rend le texte nettoyé aux autres lecteurs (`health-read`, `low-read`, `pregnancy-read`, l'assistant). Un nouveau signe : ajouter
   ses mots à `KEY_WORDS` ; un vrai mot pris pour lui : l'ajouter à `REAL_WORDS`. `tests/ai/tolerant-read.test.js` fait plus de 18 000 fautes et mesure
   ce qui se perd (moins de 5 %) et ce qui s'invente.
+- **Sans apostrophe** (« jen peux plus », « ça moppresse », « il minterdit de sortir ») : `elide(t)` la remet avant toute lecture (`ELIDED`, une
+  liste de débuts de mots, jamais une règle générale : « jarret », « laide » et « José » restent entiers), et `apostrophes(texte)` la remet dans un
+  texte montré à l'écran. Branché dans `readSigns`, `tidy`, `plainText`, `violenceRead`, `plain` (moteur), `askText`, `localDictee`.
+- **Un ventre dur** ne renvoie à la maternité que si une grossesse est dite ou connue ; sinon, la conduite du ventre (`BELLY_DO`).
 - Une tournure figurée (`IDIOMS`) efface ses mots avant la lecture : elle ne doit jamais taire un vrai signe. « Ça me serre le cœur quand je
   pense à lui » (`FELT`) n'est pas « … quand je respire », « …, à gauche » (`BODILY`) ; « séance poitrine » n'est pas « la poitrine me serre »
   (`NO_HURT`). À chaque ajout, essayer aussi les vraies phrases qui lui ressemblent.
+
+### Violences et moments délicats
+
+- `violence-read.js` : `violenceRead(text) → { now?, other?, home?, sport?, you? } | null`. Lu avant toute gêne ; `careSaid` rend les numéros
+  (`numbers` : 3919, 116 006, 119 ou 17 selon l'âge et le sexe), **jamais** une alerte au coach ni un envoi à l'IA (`callAI` refuse sans réseau,
+  `KEPT_MESSAGE`). Le téléphone peut être lu par quelqu'un d'autre : rien sur l'accueil, et l'échange s'efface.
+- `heavy-read.js` : `heavyRead(text)` → `manger`, `absentes`, `douloureuses`, `alcool`, `corps`, `grossir`, `arreter`, `trop`, `perdue` ou null. Le même
+  lecteur pour l'assistant (`heavy-answers.js`) et le coach (`engine/heavy-replies.js`). `meanwhile(text)` : ce qui aide en attendant la réponse du
+  coach, sous le message envoyé.
+- Exemples, à compléter avant de toucher un motif : `tests/ai/hard-moments-corpus.js` (autant de phrases qui ne doivent RIEN déclencher).
 
 ## 4. `actions.js` — actions de dictée
 
@@ -184,9 +198,11 @@ est pire que pas de réponse : dans le doute, l'IA d'abord ; sans IA, la répons
 | `faq-more.js`, `faq-fears.js` | la suite des sujets, motif et texte ensemble (`More`) ; `faq-fears.js` : les peurs d'une débutante, lues en premier |
 | `faq-kit.js` | petits outils communs (`any`, `say`, `tel`, `tell`) |
 | `faq-words.js`, `faq-with.js` | le garde-fou : les mots qu'un sujet connaît. `faq-with.js` est écrit par `node tools/faq-with.mjs` : à relancer après tout changement d'exemple, de motif ou de texte (un test le vérifie) |
+| `coach-know.js` | les mêmes réponses, dites par le coach dans une réponse prête du fil (`COACH_KNOWS` : la liste des sujets permis) ; chargé à part, jamais par le moteur |
 | `define.js`, `../domain/sport-words.js` | « c'est quoi un superset ? » : le dictionnaire, le même que la feuille « Les mots du sport » |
 
-Ordre dans `localAnswer` : signe grave (écran d'arrêt) → conduites fixes de santé (`health-read.js`) → grossesse → douleur (avant une peur dite
+Ordre dans `localAnswer` : signe grave (écran d'arrêt) → conduites fixes de santé (`health-read.js`) et violences → grossesse → moments délicats
+(`heavy-answers.js`) → douleur (avant une peur dite
 à côté) → un mot du sport → un nom d'exercice → les sujets urgents (`EARLY`) → les autres → sinon `generic`.
 
 Ce que la réponse porte, en plus de `reply` :

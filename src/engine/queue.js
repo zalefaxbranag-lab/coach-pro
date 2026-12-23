@@ -53,13 +53,15 @@ import { beforeSession } from "./payments.js";
 import { todayFor, careZonesOf, hasShort } from "./session.js";
 import { careWords, checkinTold } from "./health-week.js";
 import { careNow, checkinCareNow } from "./care-now.js";
-import { newsFirst, saidAlarm, saidDark, saidHarm, newsReplies, darkNews, motherNews, fearNews, noCheer } from "./said.js";
-import { healthRead, worstOf, mustCare, stopFor, plainText, painIn } from "../ai/health-read.js";
+import { newsFirst, saidAlarm, saidDark, saidHarm, newsReplies, darkNews, motherNews, fearNews, shameNews, noCheer } from "./said.js";
+import { healthRead, worstOf, mustCare, stopFor, plainText, painIn, cantStep, bellyAche } from "../ai/health-read.js";
 import { heavyIn, heavyRead } from "../ai/heavy-read.js";
 import { heavyReplies, besidePain, aboutFood, bestSpoken, noCopilot, readFirst, HEAVY_WEEK } from "./heavy-replies.js";
 import { asksAside, birthNews, birthReplies, toldNews } from "./birth-news.js";
-import { moveAsk, moveReplies, dayHint, citedDay, isSick, sickReplies, gymShut } from "./move-ask.js";
+import { moveAsk, moveReplies, dayHint, citedDay, isSick, sickReplies } from "./move-ask.js";
 import { lacksTime, shortReplies } from "./short-ask.js";
+import { dayReplies, knownReplies } from "./day-replies.js";
+import { notAMove } from "./day-topics.js";
 import { hardTopic, hardSays, endsThere } from "./hard-replies.js";
 import { painReplies, hurtSays, HARD_PAIN, HARD_SPARED } from "./pain-replies.js";
 import { bilanOpen, bilanPains, leftLine, painAsk, weekFact, weekOver, SAME_PLAN, FRESH_START, PAIN_NEXT, sameHurt } from "./week-said.js";
@@ -363,8 +365,10 @@ function cardsFor(world, c, now, msgsBy) {
     if (Array.isArray(m.prs) && m.prs.length) bits.push(plural(m.prs.length, "record"));
     const nProp = arr(chk.proposals).filter(id => props.some(d => d.id === id)).length;
     const sub = /** @type {any} */ (chk).submittedAt;
-    const ill = chk.answers ? newsFirst([chk.answers.win, chk.answers.hard], toldMother(c)) : null, sick = saidAlarm(ill) || saidHarm(ill);
-    const told = sick ? null : checkinTold(chk, c, today), first = !!told && (told.kind === "naissance" || readFirst(told.heavy)); // « j'en peux plus », une grossesse annoncée
+    const wrote = chk.answers ? [chk.answers.win, chk.answers.hard] : [], ill = wrote.length ? newsFirst(wrote, toldMother(c)) : null;
+    const sick = saidAlarm(ill) || saidHarm(ill) || wrote.some(t => !!t && cantStep(plainText(String(t)))); // un pied qui ne se pose plus : à voir le jour même
+    const told = sick ? null : checkinTold(chk, c, today), tears = !!ill && ill.read.kind === "larmes";
+    const first = tears || (!!told && (told.kind === "naissance" || readFirst(told.heavy))); // « je pleure tous les soirs », « j'en peux plus », une grossesse annoncée
     const ans = !chk.answers ? "Pas encore de réponses." : sick ? "Ses réponses parlent de sa santé : à lire d'abord." : first ? "Ses réponses méritent un vrai mot : à lire d'abord." : "Réponses reçues.";
     out.push(card(c, "bilan", `c-bilan-${chk.id}`, `Bilan ${deNom(first)} à valider`,
       `Semaine du ${fmtDM(chk.week)} : ${bits.join(", ") || "rien de noté"}.${nProp ? ` ${nProp > 1 ? `${nProp} propositions` : "Une proposition"} à valider.` : ""} ${ans}`,
@@ -731,6 +735,7 @@ const HARD_EFFORT = ["à l'effort, le souffle est plus court et le cœur bat plu
 /** Une peur sans aucun signe (« peur de mal faire les squats ») : jamais « on ne force pas dessus ». */
 const HARD_FEAR = ["on avance à ton rythme, et on regarde ça ensemble avant ta prochaine séance", "dis-moi ce qui t'inquiète le plus, on adapte la séance avec ça en tête"];
 /** Une vraie peur, pas le stress du travail. */
+const AFRAID = /\b(?:peur|trouille|flipp\w*|angoiss\w*|decevoir|pas a la hauteur|pas capable)\b/;
 const FEARS = /\b(?:peur|trouille|flipp\w*|angoiss\w*|honte|decevoir|pas a la hauteur|pas capable)\b/;
 /** L'élève attend depuis trop longtemps (« pourquoi tu m'as pas répondu ? ») : jamais « Bonne question ». */
 const WAITED = /\b(?:tu |t'|vous )(?:ne |n'|me |m'|nous )*(?:(?:as|a|avez) )?(?:toujours |encore )?(?:pas|jamais|rien) (?:encore |toujours )?(?:repondu|lu|vu mon)\b|\btu (?:ne |me )*repond\w* (?:pas|plus|jamais)\b|\b(?:toujours|encore) (?:pas|aucune?) (?:eu |recu )?(?:de |ta )?(?:reponse|nouvelles?)\b|\bj'attends (?:toujours |encore )?(?:ta|une|de tes|tes) (?:reponse|nouvelles)\b(?! avant)|\b(?:tu as|t'as|as[- ]tu) (?:bien )?(?:vu|lu|recu) mon (?:dernier )?message\b/;
@@ -933,10 +938,12 @@ function bilanDraft(world, c, chk, now) {
 
 /**
  * Brouillon déterministe pour répondre, relancer ou féliciter (à afficher avec l'étiquette « modèle »).
- * Bilan : `draftFor(world, {type:'bilan', clientId, ref:{checkinId}}, now)`.
- * @param {World} world @param {{type:string, clientId:string, id?:string, ref?:any}} cardLike @param {number} now @returns {string}
+ * Bilan : `draftFor(world, {type:'bilan', clientId, ref:{checkinId}}, now)`. `know` : ce que l'écran sait répondre à une question générale
+ * (ai/coach-know.js, trop lourd pour le moteur) ; sans lui, « je regarde, et je te réponds vite ».
+ * @param {World} world @param {{type:string, clientId:string, id?:string, ref?:any}} cardLike @param {number} now
+ * @param {import("./day-replies.js").Knows} [know] @returns {string}
  */
-export const draftFor = (world, cardLike, now) => polite(draftText(world, cardLike, now));
+export const draftFor = (world, cardLike, now, know) => polite(draftText(world, cardLike, now, know));
 
 /** Ce qui pèse dans ces messages. « Je suis malade, j'en peux plus » : le repos répond déjà. @param {string[]} words @param {Client} c */
 function heavyOf(words, c) {
@@ -952,8 +959,8 @@ function awaitsToday(world, c, now) {
   return !!plan && plan.kind === "seance";
 }
 
-/** @param {World} world @param {{type:string, clientId:string, id?:string, ref?:any}} cardLike @param {number} now @returns {string} */
-function draftText(world, cardLike, now) {
+/** @param {World} world @param {{type:string, clientId:string, id?:string, ref?:any}} cardLike @param {number} now @param {import("./day-replies.js").Knows} [know] @returns {string} */
+function draftText(world, cardLike, now, know) {
   const c = cardLike && clientOf(world, cardLike.clientId);
   if (!c) return "";
   const first = c.firstName || "";
@@ -1069,10 +1076,16 @@ function draftText(world, cardLike, now) {
       // « Je suis malade » : le repos d'abord. Un jour plus tard déjà demandé garde sa réponse, avec un mot de plus.
       const later = !!day && !!day.to && day.to > day.today && !["there", "past", "clear", "hour"].includes(day.state);
       if (sick && !later && !(day && day.state === "made")) return pick(sickReplies(first));
+      // Les messages de tous les jours (day-replies.js) : « séance faite ! », « on se voit à quelle heure demain ? », « tu as reçu mon
+      // paiement ? ». Un jour cité sans vouloir déplacer une séance n'est pas une demande de changement.
+      const everyday = () => dayReplies(world, c, words, now, { first, sorry: late ? sorry : "", know });
+      const aside = !sick && !worst && notAMove(words) ? everyday() : null;
+      if (aside) return pick(aside);
       if (day) {
         const eat = !food ? "" : day.cited ? ` Pour les repas de ${citedDay(day.cited)}, profite : garde des protéines aux autres repas, et on reprend normalement le lendemain.`
           : " Côté repas, garde une source de protéines à chaque repas, c'est le plus important.";
-        const sore = !!worst && worst.read.kind === "gene" ? " Pour ta gêne : rien qui fait mal d'ici là, et dis-moi comment ça évolue." : "";
+        const sore = !worst || worst.read.kind !== "gene" ? "" : !worst.read.zone && bellyAche(plainText(worst.text)) ? " D'ici là, repos, et de l'eau par petites gorgées. Si ton ventre ne se calme pas, ou avec de la fièvre, vois un médecin aujourd'hui."
+          : " Pour ta gêne : rien qui fait mal d'ici là, et dis-moi comment ça évolue.";
         const wish = !day.cited ? "" : /mariage|anniv|fete|soiree/.test(t) ? " Bonne fête !" : /\bnoel\b|reveillon|jour de l'an|nouvel an/.test(t) ? " Bonnes fêtes !" : "";
         const rest = sick ? " Repose-toi bien d'ici là : si ça ne va pas mieux, on attend encore." : "";
         return `${pick(moveReplies(day, first))}${sore}${rest}${eat}${wish}`;
@@ -1084,14 +1097,22 @@ function draftText(world, cardLike, now) {
       if (heavy && !day) return pick(heavyReplies(heavy.kind, first, { today: awaitsToday(world, c, now), sorry: late ? sorry : "" }));
       // Une peur sans aucun signe (« j'ai peur de mal faire ») : l'écouter, pas « Bonne question ». Le stress du travail et les
       // questions de jours ont leurs réponses plus bas.
-      if (afraid && !/decal|deplac|repouss|report|horaire/.test(t)) return pick(fearNews(first));
+      // La honte seule : « j'ai mis 85 au lieu de 58, c'est la honte » attend d'abord sa vraie réponse.
+      const ashamed = afraid && !AFRAID.test(t), plainly = ashamed ? everyday() : null;
+      if (plainly) return pick(plainly);
+      if (afraid && !/decal|deplac|repouss|report|horaire/.test(t)) return ashamed ? `${pick(shameNews(first))}${/\?/.test(words.join(" ")) ? " Et pour ta question, je regarde et je te réponds vite." : ""}` : pick(fearNews(first));
       // Le temps qui manque : la version courte, si son app la propose à cet instant (short-ask.js).
       const short = lacksTime(words) ? shortReplies(world, c.id, first, words, now, late ? sorry : "") : null;
       if (short) return pick(short);
-      if (/rempla|machine|exercice|materiel|salle/.test(t) && !gymShut(words)) hint = " Tu peux prendre l'alternative prévue dans ta séance, elle travaille les mêmes muscles.";
-      // Une question de jours : ce que cet élève peut vraiment faire (son app, ses jours libres, ou son coach).
-      else if (/mes seances|decal|deplac|demain|semaine|planning|horaire/.test(t)) hint = dayHint(world, c);
-      else if (food) hint = " Côté repas, garde une source de protéines à chaque repas, c'est le plus important.";
+      const known = sick ? null : everyday();
+      if (known) return pick(known);
+      // Une question générale (« Je dois mettre des gants ? ») : la réponse que l'écran sait donner (ai/coach-know.js), pas « je regarde ».
+      const told = sick || afraid ? null : knownReplies(world, c, words, now, { first, sorry: late ? sorry : "", know });
+      if (told) return pick(told);
+      // Une question de jours : ce que cet élève peut vraiment faire (son app, ses jours libres, ou son coach). « Demain », « la semaine »
+      // tout seuls n'en sont pas une, « machine » ou « salle » non plus : un conseil à côté est pire que rien.
+      if (/mes seances|decal|deplac|planning|horaire/.test(t) || (/demain|semaine/.test(t) && /\b(?:peux|pourrai|peut) (?:pas|plus)\b|\b(?:pas|plus) (?:possible|dispo\w*|libre)\b|\bempech/.test(t))) hint = dayHint(world, c);
+      else if (/proteine|mes repas|je mange/.test(t)) hint = " Côté repas, garde une source de protéines à chaque repas, c'est le plus important.";
       else if (/fatigu|creve|sommeil|dormi/.test(t)) hint = " Si la fatigue est là, fais ta séance en mode léger : c'est mieux que rien.";
       if (late) return pick([
         `${sorry} J'ai bien lu ${many ? "tes messages" : "ton message"}.${hint || " Dis-moi ce qui presse le plus, on s'en occupe d'abord."}${hint ? " Dis-moi si ça te va." : ""}`,
@@ -1108,10 +1129,12 @@ function draftText(world, cardLike, now) {
         `Salut ${first}, j'ai bien lu tes messages.${hint}${end}`,
         `Merci pour tes messages, ${first}.${hint} Je reprends tes questions une par une juste après.`,
       ]);
-      return pick([
-        `Salut ${first}, merci pour ton message.${hint} Je te réponds plus en détail ce soir.`,
-        `${asks ? `Bonne question, ${first} !` : `Bien reçu, ${first}.`}${hint}${end}`,
-        `Merci ${first}.${hint} On en reparle à ta prochaine séance si tu veux.`,
+      return pick(asks ? [
+        `Bonne question, ${first} !${hint}${end}`,
+        `Salut ${first}, merci pour ta question.${hint}${hint ? " Dis-moi si ça te va." : " Je vérifie, et je te dis ça très vite."}`,
+      ] : [
+        `Bien reçu, ${first}, merci de me le dire.${hint}${hint ? " Dis-moi si ça te va." : " Je reviens vers toi très vite."}`,
+        `Merci pour ton message, ${first}.${hint}${hint ? " Dis-moi si ça te va." : " Dis-m'en un peu plus, et on voit ça ensemble."}`,
       ]);
     }
     case "decrochage": {

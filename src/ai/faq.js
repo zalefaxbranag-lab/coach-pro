@@ -108,6 +108,8 @@ const bedtime = s => {
   const m = /\bcouche\w* (?:a|vers) (\d+) ?h/.exec(s), h = m && Number(m[1]) < 24 ? (Number(m[1]) + 16) % 24 : -1;
   return h < 0 ? "" : ` : si tu te couches à ${m ? m[1] : ""} h, vers ${h === 0 ? "minuit" : `${h} h`}`;
 };
+/** « J'ai pris un kilo depuis hier » : d'un jour à l'autre, c'est de l'eau, pas « la vie change ». */
+const SINCE_DAYS = /\bdepuis (?:hier|avant[- ]hier|ce matin|(?:deux|trois|quatre|cinq|six|[2-6]) jours?|(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)|[lc]e week[- ]?end)\b/;
 /** Un numéro ne se coupe pas en fin de ligne. */
 const TEL = "0 980 980 930".replace(/ /g, "\u00a0");
 
@@ -302,6 +304,7 @@ const SAY = {
   tropmuscle: () => ({ t: "Aucun risque de te réveiller avec trop de muscle : ça demande des années d'entraînement et de repas faits pour ça. Les premiers mois, tu gagnes surtout en force, en tonus et en aisance. Et si un jour ça va trop loin à ton goût, il suffit de lever le pied." }),
   transpirer: () => ({ t: "Transpirer sert à te rafraîchir, rien de plus : beaucoup ou presque pas, ça dépend de toi, de la chaleur et de l'effort, pas de la qualité de ta séance. Prends une serviette et bois un peu d'eau entre les séries." }),
   cardio: a => ({ t: a.wait ? "La marche tranquille convient presque toujours. Pour le reste, demande d'abord à un professionnel de santé ce que tu peux faire en ce moment."
+    : /\b(?:souffle|endurance)\b/.test(a.s) && !/\bcardio\b/.test(a.s) ? "Pour gagner en souffle : marche rapide, vélo ou course, deux ou trois fois par semaine, à une allure où tu peux encore parler. Commence par vingt minutes, et ajoute un peu chaque semaine. Souvent, tu souffles déjà moins en deux à quatre semaines."
     : say("Ce n'est pas obligatoire pour progresser, mais c'est bon pour le cœur et le souffle : marche rapide, vélo ou course, deux ou trois fois par semaine. Fais-le un autre jour ou après la séance, et commence doucement.", a.coach && `Si tu en ajoutes beaucoup, dis-le à ${a.coach}.`) }),
   age: a => {
     const m = /\b(\d\d) ans\b/.exec(a.s), n = m ? Number(m[1]) : 0;
@@ -328,7 +331,7 @@ const SAY = {
   peser: a => (/\b(?:pas|besoin|acheter|faut) (?:de |d'une |la |une )?balance\b/.test(a.s) && !a.careful ? { t: "Pas besoin de balance : la pesée est facultative. Un mètre de couture une fois par mois, un pantalon qui serre moins, plus d'énergie, des exercices qui deviennent plus faciles : ça dit aussi bien que ça avance.", go: "progres" }
     : a.careful ? { t: say("Rien ne t'oblige à te peser, et en ce moment mieux vaut ne pas s'arrêter à un chiffre.", a.care === "grossesse" ? "Ta sage-femme ou ton médecin s'en occupe." : "Si la question te préoccupe, parles-en à un professionnel de santé.") }
     : { t: "Une à trois fois par semaine suffit, au réveil, à jeun, après les toilettes. Le poids bouge d'un jour à l'autre (eau, repas, sel) : regarde la tendance, pas le chiffre du jour. Le chiffre te stresse ? Laisse la balance, c'est facultatif, ou cache ton poids dans Moi, sous « Affichage ».", go: a.c.weigh === "today" ? "pesee" : "poids" }),
-  poidsmonte: a => (!a.careful && (kilosIn(a.s) >= 3 || /\bdepuis\b/.test(a.s)) ? { t: say("Ça arrive souvent quand la vie change : d'autres repas, moins de marche, du stress. Rien n'est joué. Tes séances, dix minutes de marche de plus par jour et des repas réguliers inversent doucement la tendance, sans régime et sans rien t'interdire.", a.coach && `Raconte à ${a.coach} ce qui a changé, ton programme en tiendra compte.`), go: "poids", toCoach: true }
+  poidsmonte: a => (!a.careful && (kilosIn(a.s) >= 3 || (/\bdepuis\b/.test(a.s) && !SINCE_DAYS.test(a.s))) ? { t: say("Ça arrive souvent quand la vie change : d'autres repas, moins de marche, du stress. Rien n'est joué. Tes séances, dix minutes de marche de plus par jour et des repas réguliers inversent doucement la tendance, sans régime et sans rien t'interdire.", a.coach && `Raconte à ${a.coach} ce qui a changé, ton programme en tiendra compte.`), go: "poids", toCoach: true }
     : a.careful ? { t: say("Un poids qui bouge n'est pas un échec.", a.expecting ? "Enceinte, il monte, et c'est ta sage-femme ou ton médecin qui le suit." : "Ne saute pas de repas pour compenser.", a.coach ? `Si ça t'inquiète, parles-en à un professionnel de santé, et à ${a.coach} si tu veux.` : "Si ça t'inquiète, parles-en à un professionnel de santé.") }
     : { t: say(`D'un jour à l'autre, un ou deux kilos de plus, c'est surtout de l'eau : un repas salé ou tardif, une séance dure${a.c.sex === "M" ? "" : ", le cycle"}. Ce n'est pas du gras. Regarde la tendance sur deux ou trois semaines, et ne saute pas de repas pour compenser.`, a.coach && `Si elle monte vraiment, ${a.coach} ajustera avec toi.`), go: "poids" }),
   poidsfixe: a => (a.careful ? { t: "Regarde plutôt ton énergie, ton sommeil et ce que tu arrives à faire en séance : c'est ce qui compte en ce moment. Ne mange pas moins de toi-même. Si le poids te préoccupe, parles-en à un professionnel de santé." }

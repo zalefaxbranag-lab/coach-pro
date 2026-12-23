@@ -1,9 +1,10 @@
 // Tests de la bibliothèque d'exercices (node:test).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { EXERCISES, EQUIPMENT, getExercise, searchExercises, exerciseByName, gearIn, alternativesFor, normText, defaultPrescription, exercisesFor, isPerHand, isFeasible, feasibleAlternative, suggestExercise, exercisesNamed, linkDoubt, GEAR_FILTERS, SPARE_FILTERS } from "../../src/domain/exercises.js";
+import { EXERCISES, EQUIPMENT, getExercise, searchExercises, exerciseByName, gearIn, alternativesFor, normText, defaultPrescription, exercisesFor, isPerHand, isFeasible, feasibleAlternative, suggestExercise, exercisesNamed, exerciseSaid, linkDoubt, GEAR_FILTERS, SPARE_FILTERS } from "../../src/domain/exercises.js";
 import { ZONE_IDS, ZONES, zoneLabel, isZone } from "../../src/domain/zones.js";
 import { howTo, HOWTO_IDS } from "../../src/domain/howto.js";
+import { exerciseIn } from "../../src/engine/hard-replies.js";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -473,4 +474,13 @@ test("recherche « débutant », « facile », « doux » : des exercices simple
   // sans le mot, rien ne change
   assert.equal(searchExercises("pompes")[0]?.id, "pompes");
   assert.equal(searchExercises("squat")[0]?.id, "squat");
+});
+
+test("exerciseSaid : un exercice nommé dans une phrase, pas un mot de tous les jours à une lettre près", () => {
+  for (const [said, id] of [["squat goblet", "squat-goblet"], ["fentes", "fentes-marchees"], ["développé couché", "developpe-couche"], ["tirage vertical", "tirage-vertical"], ["pompes", "pompes"], ["planche", "gainage-planche"], ["presse", "presse-cuisses"], ["vélo", "velo"], ["hip thrust", "hip-thrust"], ["soulevé de terre roumain", "sdt-roumain"]])
+    assert.equal(exerciseSaid(said)?.id, id, said);
+  for (const said of ["super", "salade", "écart", "plan", "carte", "les courses", "une chaise", "ça marche pas", "selle vélo", "match", "nuage", "pente"]) assert.equal(exerciseSaid(said), undefined, said);
+  // Dans la phrase entière : le premier exercice nommé, ou rien.
+  for (const [said, id] of [["trop dur les fentes", "fentes-marchees"], ["les pompes et le gainage", "pompes"], ["j'ai fait la presse a cuisses", "presse-cuisses"]]) assert.equal(exerciseIn(said)?.id, id, said);
+  for (const said of ["c'etait super dur", "j'ai fait les courses", "mon plan de la semaine", "une salade et du pain", "le match etait long"]) assert.equal(exerciseIn(said), null, said);
 });

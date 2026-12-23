@@ -6,6 +6,7 @@
  * à côté, et le copilote n'écrit pas (`ref.care`) : textes fixes, que le coach relit. Pur : tout vient des arguments.
  */
 import { healthRead, noteRead, isAlarm, mustCare, worstOf, childHelp } from "../ai/health-read.js";
+import { bellyReplies } from "./pain-replies.js";
 import { activeAlertsOf } from "./alerts.js";
 import { painListOf } from "./readiness.js";
 import { daysOf, logsOf, dayKeyOf, tzOf } from "./util.js";
@@ -91,6 +92,12 @@ export const fearNews = first => [
   `Merci de me le dire, ${first}. Je suis là pour ça : dis-moi ce qui t'inquiète le plus, on le regarde ensemble avant ta prochaine séance.`,
 ];
 
+/** La honte (« j'ai honte de ma lenteur ») : pas « qu'est-ce qui te fait peur ? ». @param {string} first */
+export const shameNews = first => [
+  `Merci de me le dire, ${first}. Avec moi, tu n'as à avoir honte de rien : tout le monde est passé par là. On avance à ton rythme.`,
+  `Je comprends, ${first}, et tu as bien fait de m'en parler. Je ne suis pas là pour juger, je suis là pour t'aider. Dis-moi ce qui te gêne le plus, et on s'arrange.`,
+];
+
 /**
  * Quelqu'un fait du mal à l'élève : le croire, savoir s'il y a danger, à qui parler, comment se joindre sans risque. Jamais « ta séance
  * d'abord », ni « va porter plainte », ni une promesse de secret (un mineur en danger se signale). `you` : l'élève parle d'un geste du
@@ -121,6 +128,10 @@ export function harmNote(v, who = {}) {
     text: `Crois ses mots, sans juger, et ne contacte pas l'autre personne. ${v.other ? "" : "Reste bref : son téléphone est peut-être lu. "}${v.other ? "Pour un enfant, appelle le 119 : il te dira quoi faire. " : child ? `${known ? "Moins de 18 ans" : "Avant 18 ans"} : appelle le 119, il te dira quoi faire. ` : ""}Le 3919 te conseille aussi, jour et nuit ; en danger immédiat, le 17.` };
 }
 
+/** Malade : ce qui se montre à quelqu'un, et à qui. @param {HealthRead & { kind: 'alerte' }} r */
+const illSee = r => (r.mother ? "Si tu ne gardes ni l'eau ni les repas, avec de la fièvre ou mal au ventre, ou si ça dure, appelle ta sage-femme ou ta maternité aujourd'hui. Tu ne tiens plus debout : le 15."
+  : "Si tu ne gardes pas l'eau, s'il y a du sang ou une forte fièvre, ou si ça dure plus de deux jours, vois un médecin. Tu ne tiens plus debout : appelle le 15.");
+
 /**
  * Réponse à un message qui parle de santé, deux tournures : comment ça va, quoi faire si ça revient (la conduite que l'app a
  * montrée à l'élève), quand s'appeler. Jamais une phrase d'exercice ni d'organisation.
@@ -136,6 +147,11 @@ export function newsReplies(r, first, who = {}) {
       `Je suis là, ${first}, et tu as bien fait de me le dire. Tes séances attendront. Est-ce que tu as pu en parler ${who.replace(", aujourd'hui si tu peux", "")} ? Si c'est trop dur, appelle le 3114, à toute heure. Et dis-moi quand je peux t'appeler.`,
     ];
   }
+  // Une gastro, une nuit à vomir : malade, pas un malaise à l'effort.
+  if (r.kind === "alerte" && r.ill) return [
+    `Repose-toi, ${first}, et bois souvent, par petites gorgées : ta séance attendra. ${illSee(r)} Comment tu te sens, là ?`,
+    `Merci de me l'avoir dit, ${first}. Comment tu te sens, là ? Pas de séance tant que ça dure : du repos, et de l'eau par petites gorgées. ${illSee(r)} Donne-moi de tes nouvelles demain.`,
+  ];
   if ((r.kind === "danger" || r.kind === "alerte") && r.mother) return motherNews(first, r.kind === "alerte");
   if (r.kind === "danger") return [
     `${first}, j'ai bien lu ton message. Comment tu te sens maintenant ? Si ça revient, appelle le 15 tout de suite. Avant de reprendre, demande l'avis d'un médecin. Quand est-ce que je peux t'appeler ?`,
@@ -145,6 +161,7 @@ export function newsReplies(r, first, who = {}) {
     `${first}, j'ai bien lu ton message. Comment tu te sens maintenant ? ${IF_BACK} Dis-moi quand je peux t'appeler : on en parle avant ta prochaine séance.`,
     `Bonjour ${first}, merci de me l'avoir dit. Est-ce que ça va mieux ? La séance peut attendre. ${IF_BACK} Quand est-ce que je peux t'appeler ?`,
   ];
+  if (r.kind === "alerte" && r.belly) return bellyReplies("ventre dur", first);
   if (r.kind === "alerte") return [
     `${first}, j'ai bien lu ton message. Comment tu te sens maintenant ? Raconte-moi : ça arrive quand, et ça dure combien de temps ? Si ça ne passe pas en quelques minutes, appelle le 15. Et au moindre doute, parles-en à un médecin avant ta prochaine séance.`,
     `Merci de me l'avoir dit, ${first}. Comment ça va aujourd'hui ? ${IF_BACK} Parles-en aussi à un médecin, et dis-moi quand je peux t'appeler.`,
@@ -180,7 +197,9 @@ export function bilanNews(said, first, odd, who = {}) {
   const r = said.read, q = quoted(said.text);
   if (saidDark(said)) return `${first}, avant tout : comment tu vas ? Ce que tu m'as écrit compte pour moi. Dis-moi quand je peux t'appeler. Et à tout moment, le 3114 répond, jour et nuit, gratuitement.`;
   if (r.kind !== "danger" && r.kind !== "alerte") return newsReplies(r, first, who)[odd ? 1 : 0];
+  if (r.kind === "alerte" && r.ill) return `${odd ? `Avant ta semaine, ${first}, je prends de tes nouvelles.` : `${first}, d'abord toi.`} Tu m'as écrit ${q} : ${odd ? "est-ce que ça va mieux ?" : "comment ça va aujourd'hui ?"} Reprends quand tu manges et bois normalement, et en douceur la première fois. ${illSee(r)} Et dis-moi où tu en es.`;
   if (r.mother) return `${odd ? `Avant ta semaine, ${first}, je prends de tes nouvelles.` : `${first}, d'abord toi.`} Tu m'as écrit ${q} : ${odd ? "est-ce que ça va mieux ?" : "comment tu te sens aujourd'hui ?"} Si tu n'as pas encore appelé ta maternité, fais-le ${r.kind === "danger" ? "maintenant" : "aujourd'hui"}, même si c'est passé ; pas de réponse, ou ça empire : le 15. Quand est-ce que je peux t'appeler ?`;
+  if (r.kind === "alerte" && r.belly) return `${odd ? `Avant ta semaine, ${first}, je prends de tes nouvelles.` : `${first}, d'abord toi.`} Tu m'as écrit ${q} : ${odd ? "est-ce que ça va mieux ?" : "comment ça va aujourd'hui ?"} Si ton ventre est encore dur ou te fait mal, vois un médecin aujourd'hui, avant toute séance. Très mal d'un coup, ou tu ne tiens pas debout : appelle le 15. Quand est-ce que je peux t'appeler ?`;
   const back = r.kind === "danger" ? "Si ça revient, appelle le 15 tout de suite." : IF_BACK;
   return odd ? `Avant ta semaine, ${first}, je prends de tes nouvelles. Tu m'as écrit ${q} : est-ce que ça va mieux ? As-tu pu en parler à un médecin ? ${back} Quand est-ce que je peux t'appeler ?`
     : `${first}, d'abord toi. Tu m'as écrit ${q} : comment tu te sens aujourd'hui ? ${back} Parles-en à un médecin avant ta prochaine séance, et dis-moi quand je peux t'appeler.`;

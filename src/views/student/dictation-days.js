@@ -21,6 +21,7 @@ import { addDays, weekday } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
 import { mealCheck, sameMealAs } from "../../engine/index.js";
 import { painsToRate } from "../../ai/fallback.js";
+import { apostrophes } from "../../ai/safety.js";
 import { comingIn } from "../../ai/hints.js";
 import { lacksCount, painNote, painsLeft } from "./dictation-text.js";
 
@@ -174,7 +175,7 @@ const SLEEP_SAID = /\b(?:dormi|sommeil|nuit|insomnies?)\b/;
  * @returns {{ plain: boolean, parts: DayPart[] }}
  */
 export function splitDays(text, o) {
-  const src = String(text || "");
+  const src = apostrophes(String(text || ""));
   const { today, from } = o, hour = typeof o.hour === "number" ? o.hour : 12;
   const { n, map } = foldMap(src);
   // Ce qui est dit au coach garde ses mots (« dis à mon coach que je serai absente lundi »).

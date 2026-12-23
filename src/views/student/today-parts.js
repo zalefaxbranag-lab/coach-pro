@@ -11,6 +11,7 @@ import { addDays, diffDays, fmtAgo, fmtDuration, fmtTime, isKey } from "../../li
 import * as E from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { parseMeal } from "../../domain/nutrition.js";
+import { apostrophes } from "../../ai/safety.js";
 import { mealAsk, mealNums, weighCheck } from "../../domain/plausible.js";
 import { Button, Card, IconButton, Input, Notice, ProgressBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -544,7 +545,7 @@ export const NO_GUILT = "Un repas ne gâche rien. On continue.";
 export function mealQuestion(text, numbers, anyway) {
   const { status } = E.mealCheck(text);
   if (status === "vide" || (status === "inconnu" && !anyway)) return { text, status };
-  const read = numbers && !anyway ? parseMeal(text) : null, q = read ? mealAsk(read.kcal) : null;
+  const read = numbers && !anyway ? parseMeal(apostrophes(text)) : null, q = read ? mealAsk(read.kcal) : null;
   return read && q ? { text, status: "kcal", msg: q.msg, yes: q.keep ? `Oui, ${num(read.kcal, 0)} kcal` : "Noter sans les calories" } : null;
 }
 /** Cette question, sous le champ du repas. @param {{ q: MealDoubt|null, onYes: () => void }} p */

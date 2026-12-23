@@ -5,10 +5,10 @@
  * revenir au coach : rien n'est encore déplacé. Même chose pour « oui » quand il vient de proposer un seul jour.
  * La file, l'état d'un élève et la lecture des demandes (move-ask.js) s'en servent.
  */
-import { unhum } from "../ai/safety.js";
+import { unhum, elided } from "../ai/safety.js";
 
-/** Sans accents, en minuscules, apostrophes droites, espaces simples. @param {unknown} s */
-export const plain = s => String(s ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[\u2019\u02bc]/g, "'").replace(/\s+/g, " ");
+/** Sans accents, en minuscules, apostrophes droites (oubliées : remises), espaces simples. @param {unknown} s */
+export const plain = s => elided(String(s ?? "")).replace(/\s+/g, " ");
 /** Le même, sans ses « euh », « du coup », « en fait » : « euh je peux, euh, samedi ? ». @param {unknown} s */
 export const plainAsk = s => plain(unhum(String(s ?? ""))).trim();
 

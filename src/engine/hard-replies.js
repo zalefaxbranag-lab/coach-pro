@@ -12,7 +12,7 @@
 import { plainAsk } from "./asks-day.js";
 import { lacksTime } from "./short-ask.js";
 import { healthRead, painIn, plainText } from "../ai/health-read.js";
-import { exerciseByName } from "../domain/exercises.js";
+import { exerciseSaid } from "../domain/exercises.js";
 
 /**
  * Ce qui change la réponse. `solo` : il s'entraîne sans son coach à côté, avec les boutons de son app ; `short` : la version courte
@@ -37,11 +37,11 @@ const NOTHING = new RegExp("^(?:(?:euh|bah|ben|bon|alors|non|franchement|honnete
 
 /** Le sujet d'une difficulté, dans l'ordre. Le plus précis d'abord : « le stress au travail » avant « le travail ». @type {[string, RegExp][]} */
 const TOPICS = [
-  ["repos", /\btemps de (?:repos|recup\w*|pause)\b|\b(?:repos|recup\w*|pauses?) (?:entre|trop|plus|tres|un peu|assez)\b|\bminuteur\b/],
+  ["repos", /\btemps de (?:repos|recup\w*|pause)\b|\benchain\w*\b.{0,16}\b(?:exercices?|exos?|series?)\b|\b(?:repos|recup\w*|pauses?) (?:entre|trop|plus|tres|un peu|assez)\b|\bminuteur\b/],
   ["choisir", /\b(?:quel(?:le)?s?|bon(?:ne)?s?|choisir|trouver|savoir|mettre|doser)\b[^.!?;]{0,20}\b(?:poids|charges?)\b|\bbarre a vide\b/],
   ["materiel", /\b(?:manque\w*|pas|plus|sans) (?:de |d')?(?:assez de |bon )?(?:materiel|equipement|halteres?|barre|machines?|bandes?|elastiques?|banc|poids a la maison)\b/],
   ["lourdes", /\bjambes? (?:[\w']+ ){0,3}lourde/],
-  ["charges", /\b(?:charges?|poids|halteres?|barres?|kilos)\b[^.!?;]{0,24}\b(?:lourd|eleve|dur|haut)\w*|\b(?:trop|plus|tres|bien|super) lourd\w*|\b(?:la|les|ma|mes|des) charges?\b(?! (?:de|au) (?:travail|boulot|taf)| mentale)|\bpoids (?:au|aux|a la|sur|de la|du (?:squat|dev\w*|soulev\w*|rowing|hip\w*)|de travail|utilise\w*)\b/],
+  ["charges", /\bpoids du sac\b|\b(?:charges?|poids|halteres?|barres?|kilos)\b[^.!?;]{0,24}\b(?:lourd|eleve|dur|haut)\w*|\b(?:trop|plus|tres|bien|super) lourd\w*|\b(?:la|les|ma|mes|des) charges?\b(?! (?:de|au) (?:travail|boulot|taf)| mentale)|\bpoids (?:au|aux|a la|sur|de la|du (?:squat|dev\w*|soulev\w*|rowing|hip\w*)|de travail|utilise\w*)\b/],
   ["stress", /\bstress\w*|\bla pression\b|\bangoiss\w*|\banxi\w*|\bcharge mentale\b|\btout gerer\b|\bgerer tout\b|\bsurmen\w*/],
   ["silence", /\b(?:tu|vous) (?:me |m'|ne |n'|nous )*(?:(?:as|avez) )?(?:toujours |encore )?(?:pas |jamais |rien |plus )*(?:repond\w*|lis|lu|lisez)\b(?=.*)(?<=\b(?:pas|jamais|rien|plus)\b.*)|\b(?:repond\w*|repons\w*) (?:pas|jamais|plus|tard|trop tard)\b|\bpas (?:eu )?(?:de |ta |votre )?(?:reponses?|nouvelles? de toi)\b|\bsans (?:reponse|nouvelles? de toi)\b|\bpersonne (?:ne |me )*repond\b/],
   ["deteste", /\b(?:deteste\w*|horreur|hais|supporte (?:pas|plus)|aime (?:pas|plus)(?: du tout| trop)?|j'aime (?:pas|plus))\b(?=.*\b(?:exercices?|exos?|squats?|fentes?|burpees?|gainage|planche|pompes?|tractions?|abdos|cardio|corde|tapis|velo|rameur|jambes?|presse|souleve\w*|hip\w*|developpe\w*|montees?|jumping|mountain|crunch\w*|step\w*|circuit|haltere\w*|machine\w*|elliptique|seance\w*)\b)|\b(?:exercices?|exos?|squats?|fentes?|burpees?|gainage|planche|pompes?|tractions?|abdos|cardio|corde|tapis|velo|rameur|presse|circuit)\b[^.!?;]{0,20}\b(?:je deteste|j'aime (?:pas|plus)|une horreur|j'ai horreur)\b/],
@@ -50,43 +50,47 @@ const TOPICS = [
   ["regards", /\bregards?\b|\bjug(?:ee?|er|ent)\b|\btimid\w*|\bintimid\w*|\b(?:oser|ose pas|ose jamais|pas ose)\b|\bdevant (?:les autres|tout le monde|des gens|les gens)\b|\bmiroirs?\b|\bvestiaires?\b|\b(?:pas|mal) a l'aise\b|\blegitime\b|\bridicul\w*|\bcomplex\w*|\bse moqu\w*|\b(?:aller|entrer|rester|m'entrainer|entrainer) (?:toute? )?(?:seule? )?(?:a|dans) la (?:salle|muscu)\b|\bseule? (?:a|dans) la salle\b/],
   ["nul", /\bnulle?s?\b(?! part)|\bincapable\b|\bbonne? a rien\b|\bconfiance\b|\bpas a la hauteur\b/],
   ["ferme", /\b(?:salle|club|box|gym|piscine)\b[^.!?;]{0,14}\bferme\w*/],
-  ["monde", /(?<!\btout le )\bmonde\b|\bbondee?s?\b|\baffluence\b|\bheures? de pointe\b|\battendre\b|\b(?:la|les) (?:files?|queue)\b|\bmachines?\b[^.!?;]{0,24}\b(?:prises?|occupee?s?|libres?|squattee?s?|dispo\w*)\b/],
+  ["monde", /\b(?:pas|plus) de place\b|(?<!\btout le )\bmonde\b|\bbondee?s?\b|\baffluence\b|\bheures? de pointe\b|\battendre\b|\b(?:la|les) (?:files?|queue)\b|\bmachines?\b[^.!?;]{0,24}\b(?:prises?|occupee?s?|libres?|squattee?s?|dispo\w*)\b/],
   ["alcool", /\balcools?\b|\bapero\w*|\b(?:vins?|bieres?|cocktails?)\b|\bverres?\b(?! d'eau)/],
   ["noter", /\b(?:noter|peser|compter|suivre|calculer|remplir|saisir|ecrire|rentrer|penser a)\b[^.!?;]{0,24}\b(?:repas|aliments?|calories?|macros?|mang\w*|nourriture|proteines?|tout)\b|\b(?:calories?|macros?)\b/],
   ["fetes", /\brestau\w*|\brestos?\b|\bfetes?\b|\bnoel\b|\bnouvel an\b|\breveillon\w*|\banniv\w*|\bmariages?\b|\bbaptemes?\b|\bsoirees?\b|\binvit\w*|\brepas (?:de|en|avec la) famille\b|\bfast[- ]?foods?\b|\bmcdo\b|\braclettes?\b/],
-  ["plaisir", /\brepas\b[^.!?;]{0,12}\bweek\w*|\bweek\w*[^.!?;]{0,24}\b(?:manger|repas|alimentation|ecarts?)\b|\becarts?\b|\bcheat\w*/],
-  ["faim", /\bfaim\b|\bfringales?\b|\bgrignot\w*|\bsucre\w*|\bchocolats?\b|\bgateaux?\b|\bbonbons?\b|\bcraqu\w*|\bgourmand\w*|\btentations?\b|\bresister\b|\benvies? (?:de (?:sucre|manger|grignoter|chocolat|sale)|alimentaires?)\b/],
+  ["plaisir", /\bcraqu\w*\b.{0,20}\b(?:pizzas?|burgers?|kebabs?|frites|raclettes?|tacos|chips)\b|\brepas\b[^.!?;]{0,12}\bweek\w*|\bweek\w*[^.!?;]{0,24}\b(?:manger|repas|alimentation|ecarts?)\b|\becarts?\b|\bcheat\w*/],
+  ["faim", /\bdeficit\b|\bfaim\b|\bfringales?\b|\bgrignot\w*|\bsucre\w*|\bchocolats?\b|\bgateaux?\b|\bbonbons?\b|\bcraqu\w*|\bgourmand\w*|\btentations?\b|\bresister\b|\benvies? (?:de (?:sucre|manger|grignoter|chocolat|sale)|alimentaires?)\b/],
   ["proteines", /\bprot(?:eines?|s|e|es)?\b/],
   ["eau", /\b(?:boire|hydrat\w*|gourde)\b|\bd'eau\b|\bl'eau\b/],
   ["legumes", /\blegumes?\b|\bfruits?\b/],
-  ["digestion", /\bdigestion\b|\bdigerer\b|\bballonn\w*|\bventre (?:tout |tres |bien )?gonfle\b|\btransit\b/],
+  ["constipe", /\bconstip\w*/],
+  ["digestion", /\bdigestion\b|\bdiger\w*|\bballonn\w*|\b(?:ventre|bide|estomac)\b.{0,16}\b(?:gonfl|enfl)\w*|\btransit\b|\b(?:des|mes|les) gaz\b|\bremontees? acides?\b/],
   ["repas", /\brepas\b|\bmanger\b|\bmange\b|\bcuisin\w*|\baliment\w*|\bnutrition\w*|\b(?:le |mon |un )regime\b|\bdiete\b|\bmenus?\b|\bles courses\b|\bdejeuners?\b|\bdiners?\b|\bpetits?[- ]dej\w*|\bcantine\b|\bgamelles?\b/],
   ["pesee", /\b(?:me peser|pesees?)\b/],
   ["tabac", /\bfumer\b|\bclopes?\b|\bcigarettes?\b|\btabac\b|\bnicotine\b|\bvap(?:er|ot\w*|e)\b/],
   ["oubli", /\boubli\w*/],
   ["assis", /\bassise?s?\b|\bteletravail\b|\bsedentar\w*/],
+  ["insomnie", /\b(?:dors|dormi|dormir|dort|nuits?)\b.{0,24}\b(?:[1-4]|une|deux|trois|quatre) ?h(?:eures?)?\b(?! (?:du matin|de plus|de moins|avant|apres))|\b(?:[1-4]|deux|trois|quatre) ?h(?:eures?)? (?:de sommeil|par nuit|la nuit|chaque nuit)\b|\binsomni\w*|\bdors (?:plus|presque (?:pas|plus))\b|\bpas dormi de la semaine\b/],
   ["sommeil", /\breveils? (?:la |en pleine |dans la |les |de )?nuits?\b|\breveillee? (?:la|les|chaque|toutes les) nuits?\b|\bsommeils?\b|\binsomni\w*|\bnuits?\b|\bdormir?\b|\bdors\b|\bendormir\b|\b(?:me |se )?coucher\b|\bcouchee? tard\b/],
-  ["matin", /\b(?:lever|reveiller|reveils?|levee?s?|se leve|me leve)\b|\b(?:le|du|les) matins?\b|\b(?:trop |si |plus )?tot\b/],
+  ["demenage", /\bdemenag\w*|\bcartons\b/],
+  ["matin", /\b(?:lever|reveiller|reveils?|levee?s?|se leve|me leve)\b|(?<!\bfroid )\b(?:le|du|les) matins?\b|\b(?:trop |si |plus )?tot\b/],
   ["famille", /\b(?:enfants?|gosses?|gamins?|bebe|fils|filles?|famille|mari|femme|conjointe?|copaine?|copine|parents?|mere|pere)\b/],
   ["malade", /\bmalades?\b|\bgrippe\w*|\brhume\b|\bgastro\w*|\bcovid\b|\bfievre\b|\bangine\b|\bbronchite\b|\bsinusite\b|\botite\b/],
   ["regles", /\b(?:mes|les) regles\b(?! (?:du|de|d'))|^regles\b|\bmenstru\w*|\bspm\b|\bmon cycle\b/],
   ["meteo", /\b(?:froid|pluie|pleut|meteo|neige|verglas|hiver)\b|\b(?:mauvais|sale) temps\b|\btemps (?:pourri|de chien|gris|qu'il fait)\b/],
   ["chaud", /\b(?:chaleurs?|chaud|canicule)\b/],
-  ["voyage", /\b(?:voyages?|vacances|deplacements?|hotels?|demenag\w*|decalage horaire)\b/],
-  ["trajet", /\btrajets?\b|\btransports?\b|\b(?:bouchons?|embouteillages?|se garer|me garer|parking)\b|\b(?:la salle|le club|la gym|c'est|habite|trop) (?:est )?(?:trop |tres |super |un peu )?loin\b|\bloin de (?:chez moi|la salle|tout|la maison)\b|\baller (?:jusqu'a|jusqu'au|jusque|a|au) (?:la |l')?(?:salle|club|gym|muscu\w*|piscine|parc)\b/],
+  ["voyage", /\b(?:voyages?|vacances|deplacements?|hotels?|decalage horaire)\b/],
+  ["panne", /\b(?:voiture|scooter|moto|velo) (?:\w+ )?en panne\b|\b(?:une?|la|les|des) (?:panne|greves?)\b/],
+  ["trajet", /\btrajets?\b|\btransports?\b|^(?:la|le|les|une?) (?:route|metro|bus|tram|train|rer|voiture)[ .!]*$|\b(?:bouchons?|embouteillages?|se garer|me garer|parking)\b|\b(?:la salle|le club|la gym|c'est|habite|trop) (?:est )?(?:trop |tres |super |un peu )?loin\b|\bloin de (?:chez moi|la salle|tout|la maison)\b|\baller (?:jusqu'a|jusqu'au|jusque|a|au) (?:la |l')?(?:salle|club|gym|muscu\w*|piscine|parc)\b/],
   ["temps", /^(?:(?:trouver|gerer|prendre|avoir|degager|manque|manquer|peu|le|un peu|mon|du|de|assez) )*(?:de |du |le )?temps\b(?! (?:de|sous|mort|en))|\b(?:boulot|taf|job|bureau|reunions?|horaires?|rush|examens?|partiels?|concours|revisions?)\b|\b(?:le|mon|du|au|trop de|beaucoup de|gros|de) travail\b(?! (?:des?|du|sur|technique|de)\b)|^travail\b|\bcharge (?:de|au) (?:travail|boulot|taf)\b|\b(?:semaines?|journees?|mois|planning|agenda) (?:\w+ )?(?:charge|remplie?|blinde|intense)\w*\b|\b(?:rentre\w*|fini\w*|termin\w*|sors|sorti\w*) (?:tres |trop |super |si )?tard\b/],
   ["marche", /\b(?:la|ma|mes) marches?\b(?! d'escalier)|\bmarcher\b|\b(?:mes|les|nombre de|\d[\d ]* ?(?:k )?|mille) ?pas\b(?! (?:de|en))/],
   ["respirer", /\brespir\w*/],
   ["cardio", /\bcardio\b|\b(?:rythme|frequence) cardiaque\b|\bsouffle\b|\bessouffl\w*|\bcourse\b|\bcourir\b|\bfooting\b|\bjogging\b|\bvelo\b|\brameur\b|\belliptique\b|\btapis\b|\bhiit\b|\bfractionne\w*|\bintervalles?\b|\bendurance\b|\bnager\b|\bnatation\b/],
-  ["etirements", /\betir\w*|\bsouplesse\b|\bmobilite\b|\bassoupl\w*|\bechauff\w*|\bstretching\b/],
-  ["technique", /\btechniques?\b|\bpostures?\b|\bpositions?\b|\bplacements?\b|\bgestes?\b|\bmouvements?\b|\bexecution\b|\bcompren(?:dre|ds|d) (?:pas |rien )?(?:a |aux? )?(?:les?|la|l'|un|comment|mes|exercices?)(?!\w)|\bamplitude\b|\bcoordination\b|\bl'equilibre\b|\bmal (?:faire|placee?|positionnee?)\b|\bdos (?:droit|plat|rond)\b|\bsentir (?:le|la|les|mes|bien|travailler)\b/],
+  ["etirements", /\betir\w*|\btoucher (?:mes|les) (?:pieds?|orteils?)\b|\bsouplesse\b|\bmobilite\b|\bassoupl\w*|\bechauff\w*|\bstretching\b/],
+  ["technique", /\btechniques?\b|\bregl(?:er|ages?)\b.{0,14}\b(?:machines?|sieges?|banc|poulies?|presse)\b|\bpostures?\b|\bpositions?\b|\bplacements?\b|\bgestes?\b|\bmouvements?\b|\bexecution\b|\bcompren(?:dre|ds|d) (?:pas |rien )?(?:a |aux? )?(?:les?|la|l'|un|comment|mes|exercices?)(?!\w)|\bamplitude\b|\bcoordination\b|\bl'equilibre\b|\bmal (?:faire|placee?|positionnee?)\b|\bdos (?:droit|plat|rond)\b|\bsentir (?:le|la|les|mes|bien|travailler)\b/],
   ["finir", /\bdernieres? (?:serie|repetition|rep)s?\b|\bfinir (?:la |les |mes |ma |une |toutes? (?:les |mes ))?(?:series?|repetitions?|reps?)\b|\btenir (?:toutes )?(?:les|mes) (?:series|repetitions)\b|\bseries? (?:longues?|de (?:12|15|20))\b|\b(?:trois|quatre|cinq|[345]) series\b/],
   ["bout", /\b(?:finir|terminer|tenir|aller au bout de) (?:la |ma |les |mes |une |toute la |une )?(?:\w+ )?(?:seances?|entrainements?)\b|\baller (?:jusqu')?au bout\b/],
-  ["balance", /\bpoids\b|\bbalance\b|\b(?:pris|perdu|perdre|prendre|reprendre|repris) (?:un|deux|trois|\d+|des|quelques|du|les)? ?(?:kilos?|kg|poids)\b|\bles kilos\b|\b(?:pas|rien) (?:encore )?perdu\b|\bstagn\w*|\bplateau\b|\b(?:bouge|descend|baisse)(?:nt)? (?:plus|pas)\b|\bmaigrir\b|\bperdre (?:du|des|mon|le)\b/],
+  ["balance", /\bpoids\b(?! du corps)|\bbalance\b|\b(?:pris|perdu|perdre|prendre|reprendre|repris) (?:un|deux|trois|\d+|des|quelques|du|les)? ?(?:kilos?|kg|poids)\b|\bles kilos\b|\b(?:pas|rien) (?:encore )?perdu\b|\bstagn\w*|\bplateau\b|\b(?:bouge|descend|baisse)(?:nt)? (?:plus|pas)\b|\bmaigrir\b|\bperdre (?:du|des|mon|le)\b/],
   ["progres", /\bprogres\w*|\bevolu\w*|\bresultats?\b|\brecords?\b|\baugmenter\b|\bpas de changements?\b|\bpatien(?:ce|ter)\b/],
   ["moral", /\bmoral\b|\bdeprim\w*|\bcafard\b|\bblues\b|\btristes?\b|\bdemoralis\w*|\bdecourag\w*|\b(?:dispute\w*|rupture|separation|divorce)\b/],
   ["motivation", /motiv|\benvie\b|\bflemme\b|\bcourage\b|\bvolonte\b|\bm'y (?:re)?mettre\b|\bprocrastin\w*|\blass\w*|\bennui\w*|\bmarre\b|\b(?:me |m')?forcer\b/],
-  ["fatigue", /\bfatigu\w*|\bcrevee?s?\b|\bepuis\w*|\blessivee?\b|\benergie\b|\bnaze\b|\ba plat\b|\bk\.?o\.?\b|\bh\.?s\.?\b/],
+  ["fatigue", /\bfatigu\w*|\bcrevee?s?\b|\bepuis\w*|\blessivee?\b|\benergie\b|\bnaze\b|\ba plat\b(?! (?:ventre|dos|sur)\b)|\bk\.?o\.?\b|\bh\.?s\.?\b/],
   ["reprise", /\b(?:reprendre|reprise|recommencer|m'y remettre)\b/],
   ["rate", /\brat(?:e|ee|er|ees|es)\b|\bmanqu(?:e|ee|er|ees|es)\b(?! (?:de|d'))|\bsaut(?:e|ee|er|ees)\b|\bloup\w*|\bretard\b|\brattrap\w*|\bfait (?:que |qu')(?:une|deux|1|2) seances?\b/],
   ["rythme", /\bregul\w*|\brythme\b|\borganis\w*|\bdiscipline\b|\bassidu\w*|\bconstan\w*|\bm'y tenir\b|\bplanning\b|\broutine\b|\bplacer (?:les|mes) seances\b|\btenir\b|\blacher\b|\bcontinuer\b/],
@@ -97,7 +101,7 @@ const TOPICS = [
   ["tout", /^(?:un peu |quasi(?:ment)? |presque |absolument )?(?:tout|tout le reste|l'ensemble|(?:toute )?la semaine(?: entiere)?)[ .!]*$/],
 ];
 /** Ce qui se mange ou se pèse : rien de tout fait à quelqu'un pour qui l'app est prudente. */
-const FOOD = ["alcool", "noter", "fetes", "plaisir", "faim", "proteines", "legumes", "repas", "balance", "pesee"];
+const FOOD = ["alcool", "constipe", "noter", "fetes", "plaisir", "faim", "proteines", "legumes", "repas", "balance", "pesee"];
 
 /**
  * Le sujet de la difficulté : "rien" (aucune, dite telle quelle), "gene" (une gêne, une douleur, un membre engourdi), un des sujets, ou
@@ -107,10 +111,10 @@ const FOOD = ["alcool", "noter", "fetes", "plaisir", "faim", "proteines", "legum
 export function hardTopic(text) {
   const t = plainAsk(text);
   if (!/[a-z0-9]/.test(t) || NOTHING.test(t)) return "rien";
-  if (/\bcourbatur|\bmal (?:partout|aux muscles)\b|\bjambes?\b.*\blendemains?\b/.test(t)) return "courbatures";
+  if (/\bcourbatur|\bmal (?:partout|aux muscles)\b|\bjambes?\b.*\blendemains?\b|\bescaliers?\b.*\b(?:apres|lendemains?)\b/.test(t)) return "courbatures";
   if (/\bcrampes?\b/.test(t) && !/\b(?:regles?|ventre|estomac)\b/.test(t)) return "crampes";
-  // « Mon ventre gonflé » : la digestion, plus bas.
-  const pain = !/\bventre (?:tout |tres |bien )?gonfle\b|\bballonn/.test(t) && painIn(plainText(text));
+  // « Mon ventre gonflé » n'est pas une douleur (`painIn`) : la digestion, plus bas.
+  const pain = painIn(plainText(text));
   if (pain && pain.zone === "tete") return "tete";
   const read = healthRead(text);
   if (pain || (read && read.kind === "gene") || ((ZONE_NAMED.test(t) || TIRES.test(t)) && !ZONE_ASIDE.test(t))) return "gene";
@@ -125,11 +129,13 @@ export function hardTopic(text) {
   return hit;
 }
 /** Le premier exercice nommé (« les burpees, je déteste », « tenir longtemps la planche ») : un article, puis un à quatre mots, ou le texte entier. @param {string} said */
-function exerciseIn(said) {
+export function exerciseIn(said) {
   const words = said.replace(/[^a-z0-9' -]+/g, " ").trim().split(/\s+/);
   for (let i = 0; i < words.length; i++) {
-    if (i && !/^(?:le|la|les|l'.*|mes|des|aux?|en|un|une)$/.test(words[i - 1])) continue;
-    for (let n = 4; n > 0; n--) { const ex = i + n <= words.length && words[i].length > 2 && exerciseByName(words.slice(i, i + n).join(" ")); if (ex) return ex; }
+    if (words[i].length < 3 || (i && !/^(?:le|la|les|l'.*|mes|des|du|de|aux?|en|un|une|et|ou|puis|fini|faire|fait|pour|\d+)$/.test(words[i - 1]))) continue;
+    // « J'ai fait les courses » : pas de la course à pied.
+    if (words[i] === "courses" && words[i + 1] !== "a") continue;
+    for (let n = Math.min(4, words.length - i); n > 0; n--) { const ex = exerciseSaid(words.slice(i, i + n).join(" ")); if (ex) return ex; }
   }
   return null;
 }
@@ -151,6 +157,8 @@ const SAYS = {
   silence: () => ["pardon pour ça, je me rattrape. Dis-moi ce qui est resté sans réponse, et je m'en occupe", "tu as raison, et pardon. Redis-moi ce qui attend, je te réponds en premier"],
   deteste: h => (h.solo ? ["un exercice qu'on déteste, on finit par le sauter. Dis-moi lequel tu ferais plus volontiers, et je te l'échange", "aucun exercice n'est obligatoire : touche « Remplacer » dans ta séance, ou dis-moi ce que tu préfères"] : ["dis-moi lequel tu ferais plus volontiers, on l'échange à la prochaine séance", "aucun exercice n'est obligatoire : on en choisit un autre ensemble"]),
   conjoint: () => ["ça pèse, je comprends. Tu le fais pour toi. Si tu veux en parler, je suis là", "tu n'as rien à prouver à personne. Écris-moi quand ça te freine, même deux mots"],
+  constipe: () => ["bois un peu plus, ajoute des légumes et des fruits petit à petit, et marche chaque jour. Si ça dure, parles-en à ton pharmacien ou à ton médecin", "de l'eau, des légumes, du pain complet et une marche par jour : ça relance souvent. Si ça dure plus d'une semaine, vois ton pharmacien ou ton médecin"],
+  panne: h => (h.solo ? ["ces jours-là, fais-la à la maison : « Remplacer », puis « Pas le matériel », et l'app te propose autre chose", "dans ce cas, déplace-la, ou fais-la à la maison : « Remplacer », puis « Pas le matériel »"] : ["on trouve un autre créneau, dis-moi ce qui t'arrange", "dans ce cas, on se cale un autre jour : dis-moi lequel"]),
   trajet: h => (h.solo ? ["cale ta séance sur un trajet que tu fais déjà, en rentrant du travail par exemple", "les jours où c'est trop loin, fais-la à la maison : « Remplacer », puis « Pas le matériel »"] : ["on peut se voir plus près, ou à une autre heure : dis-moi ce qui t'arrange", "dis-moi quels jours c'est le plus compliqué, on s'organise autour"]),
   entourage: () => ["je suis là : écris-moi dès que ça coince, même deux mots", "ça pèse, je comprends. Tu le fais pour toi, et je suis là : écris-moi quand ça coince"],
   regards: () => ["c'est le plus dur au début, et ça passe en quelques semaines. Un casque, ton programme, et chacun est pris par le sien", "vise une heure creuse et commence par un exercice que tu connais : on prend vite ses marques"],
@@ -171,7 +179,9 @@ const SAYS = {
   assis: () => ["lève-toi deux minutes toutes les heures, et passe tes appels en marchant : ça change la journée", "coupe la journée en deux avec dix minutes de marche, ton dos te dira merci"],
   eau: () => ["garde une gourde à côté de toi, et bois un verre à chaque repas", "un verre au réveil, un à chaque repas : tu y es presque sans y penser"],
   repas: () => ["fais tourner trois repas simples : une protéine, des légumes, un féculent", "prépare un ou deux repas d'avance le dimanche, la semaine devient plus facile"],
+  insomnie: () => ["avec aussi peu de sommeil, on lève le pied : des séances courtes et légères, rien de dur. Et si ça dure, parles-en à ton médecin", "sans dormir, le corps ne récupère pas : vise léger cette semaine, et dis-moi ce qui te réveille. Si ça dure, vois ton médecin"],
   sommeil: () => ["évite la séance tardive et les écrans le soir, et on en reparle si ça dure", "après une mauvaise nuit, la séance légère suffit, et on en reparle si ça continue"],
+  demenage: () => ["porter des cartons, c'est déjà une séance : fais-toi aider pour les plus lourds, et reprends simplement à la suivante", "ces semaines-là, garde une ou deux séances courtes, et rien à rattraper après"],
   matin: () => ["prépare tes affaires la veille : le matin, tu n'as plus qu'à partir", "si le matin coince trop, change de moment : midi ou le soir, ça compte autant"],
   famille: h => ["la famille d'abord, bien sûr : une séance déplacée vaut mieux qu'une séance sautée", h.short ? "ces jours-là, la version courte fait l'affaire : 20 minutes au plus, juste sous « Commencer »" : "ces jours-là, fais ce que tu peux, même dix minutes : ça garde le fil"],
   malade: () => ["rien n'est perdu en quelques jours : reprends léger, et dis-moi comment tu te sens après", "la première séance de reprise, fais-la tranquille : la forme revient vite"],
@@ -211,6 +221,6 @@ const SAYS = {
  */
 export const hardSays = (topic, how) => (SAYS[topic] && !(how.careful && FOOD.includes(topic)) ? SAYS[topic](how) : OTHER);
 /** Après ces mots-là, « on garde le même plan » sonnerait faux : la réponse finit sur eux. @param {string} topic */
-export const endsThere = topic => ["silence", "conjoint", "entourage", "moral", "nul", "stress", "deteste", "tout"].includes(topic);
+export const endsThere = topic => ["silence", "conjoint", "entourage", "moral", "nul", "stress", "deteste", "tout", "insomnie"].includes(topic);
 /** Les sujets, pour les essais. */
 export const HARD_TOPICS = Object.keys(SAYS);

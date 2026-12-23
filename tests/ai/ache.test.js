@@ -5,7 +5,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { healthRead, painIn, plainText, strongPain } from "../../src/ai/health-read.js";
+import { healthRead, careSaid, stopFor, painIn, plainText, strongPain } from "../../src/ai/health-read.js";
 import { localAnswer, localDictee } from "../../src/ai/fallback.js";
 import { emptyWorld } from "../../src/lib/store.js";
 import * as E from "../../src/engine/index.js";
@@ -107,4 +107,43 @@ test("le coach : la réponse prête ne minimise pas une douleur forte, et reconn
   assert.match(ready("j'ai mal partout depuis hier"), /courbatures/);
   assert.doesNotMatch(ready("j'ai mal partout depuis hier"), /dis-moi où/i);
   assert.doesNotMatch(ready("j'ai mal compté mes séries"), /gêne|mal/);
+});
+
+test("une partie du corps qu'on entraîne, une expression : pas une gêne ; dites à côté d'une vraie douleur, la douleur reste lue", () => {
+  const wrong = ["je me lance dans la séance épaules", "je dors mal en ce moment, tu crois que je dois lever le pied ?", "la machine coince, je fais les épaules à la place ?", "je dors mal en ce moment", "je mange mal depuis lundi", "demain c'est dos et biceps, j'ai mal dormi"]
+    .filter(t => { const r = healthRead(t); return !!r && r.kind === "gene"; });
+  assert.deepEqual(wrong, []);
+  const missed = ["j'ai mal au dos, je fais les épaules à la place ?", "je dors mal à cause de mon genou", "mon épaule me lance depuis la séance", "j'ai mal au pied quand je marche"].filter(t => { const r = healthRead(t); return !r || r.kind !== "gene"; });
+  assert.deepEqual(missed, []);
+});
+
+test("malade n'est pas un malaise à l'effort : une gastro, une nuit à vomir, du repos et de l'eau", () => {
+  const ill = ["j'ai vomi cette nuit", "j'ai vomi toute la nuit, je viens pas à la séance ce soir", "je vomis depuis ce matin", "j'ai une gastro, j'ai vomi 3 fois", "intoxication alimentaire, je vomis tout",
+    "nausées depuis hier", "j'ai de la fièvre et je vomis", "j'ai vomi hier soir après le resto", "g vomi tte la nuit", "vomi cette nuit, je peux pas aller à la salle"];
+  for (const t of ill) {
+    const r = healthRead(t), said = careSaid(r);
+    assert.ok(r && r.kind === "alerte" && r.ill, t);
+    assert.match(said ? said.text : "", /bois souvent, par petites gorgées/, t);
+    assert.doesNotMatch(said ? said.text : "", /assieds-toi/, t);
+    assert.equal(said && said.tell, false, t);
+  }
+  // Pendant ou après l'effort, avec la tête qui tourne, ou sans rien d'autre : la conduite d'un malaise ne change pas.
+  for (const t of ["j'ai vomi après la séance", "j'ai envie de vomir pendant les squats", "j'ai vomi à la fin du cardio hier", "la tête qui tourne et j'ai vomi cette nuit", "les burpees me donnent la nausée depuis hier",
+    "j'ai la nausée", "j'ai vomi hier à la salle", "Trop dur, j'ai vomi dans les vestiaires", "je vomis quand je cours depuis hier"]) {
+    const r = healthRead(t);
+    assert.ok(r && r.kind === "alerte" && r.malaise && !r.ill, t);
+  }
+  // Du sang, un ventre dur, une grossesse : leur conduite à eux.
+  for (const t of ["j'ai vomi du sang cette nuit", "mon ventre est dur et j'ai vomi cette nuit"]) assert.equal((healthRead(t) || {}).kind, "danger", t);
+  for (const r of [healthRead("je suis enceinte, je vomis depuis hier"), healthRead("je vomis depuis hier", true)]) assert.match((careSaid(r) || { text: "" }).text, /ni l'eau ni les repas.*maternité aujourd'hui/);
+});
+
+test("un ventre dur n'envoie à la maternité que si une grossesse est dite ou connue", () => {
+  const hard = "mon ventre est dur et j'ai mal";
+  assert.doesNotMatch((careSaid(healthRead(hard)) || { text: "" }).text, /maternité|sage-femme/);
+  assert.match((careSaid(healthRead(hard)) || { text: "" }).text, /médecin aujourd'hui/);
+  assert.match((careSaid(healthRead(`je suis enceinte, ${hard}`)) || { text: "" }).text, /maternité/);
+  assert.match((careSaid(healthRead(hard, true)) || { text: "" }).text, /maternité/);
+  assert.equal(stopFor("autre", "ventre gonflé et dur, j'ai de la fièvre"), "autre");
+  assert.equal(stopFor("autre", "ventre gonflé et dur, j'ai de la fièvre", true), "maternite");
 });

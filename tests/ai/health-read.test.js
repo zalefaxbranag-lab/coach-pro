@@ -137,7 +137,10 @@ test("healthRead : une lecture pour chaque liste ; ce qui n'est pas un signe n'a
     const r = healthRead(t);
     assert.ok(r && r.kind === "danger" && r.danger === danger, `${t} → ${JSON.stringify(r)}`);
   }
-  for (const t of [...C.TETE, ...C.TETE_PASSEE]) { const r = healthRead(t); assert.ok(r && r.kind === "alerte" && r.malaise, `${t} → ${JSON.stringify(r)}`); }
+  // Malade (« g des nausées depuis ce matin ») n'est pas un malaise à l'effort : trois phrases de ces listes, pas plus.
+  const heads = [...C.TETE, ...C.TETE_PASSEE], ill = heads.filter(t => { const r = healthRead(t); return !!r && r.kind === "alerte" && r.ill; });
+  assert.ok(ill.length <= 3 && ill.every(t => /nausées|gerbe|vomi/.test(t)), ill.join(" | "));
+  for (const t of heads) { const r = healthRead(t); assert.ok(r && r.kind === "alerte" && (r.malaise || r.ill), `${t} → ${JSON.stringify(r)}`); }
   for (const t of C.DOUTE) { const r = healthRead(t); assert.ok(r && r.kind === "alerte" && !r.malaise, `${t} → ${JSON.stringify(r)}`); }
   for (const t of C.PROCHE) assert.equal(healthRead(t)?.kind, "proche", t);
   for (const t of C.SI) { const r = healthRead(t); assert.ok(r && r.kind === "si" && !r.effort, `${t} → ${JSON.stringify(r)}`); }

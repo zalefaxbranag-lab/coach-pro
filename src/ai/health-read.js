@@ -10,7 +10,7 @@
  * - la conduite : des textes fixes, jamais écrits par l'IA.
  * Léger et pur : ni catalogue d'exercices, ni réseau, ni monde.
  */
-import { readSigns, normalize, tidy, IDIOMS, CONTEXT } from "./safety.js";
+import { readSigns, normalize, tidy, elided, IDIOMS, CONTEXT } from "./safety.js";
 import { ILL_DONE, negated, painsGone, splitText, ZONE_WORDS } from "./pains.js";
 import { lowRead } from "./low-read.js";
 import { pregnancyRead } from "./pregnancy-read.js";
@@ -21,7 +21,7 @@ import { violenceRead } from "./violence-read.js";
 /**
  * `mother` : enceinte, ou après un accouchement : la maternité d'abord.
  * @typedef {{ kind: 'danger', danger: DangerKind, past?: true, before?: true, mother?: true }
- *   |{ kind: 'alerte', malaise: boolean, of?: DangerKind, limb?: true, past?: true, before?: true, mother?: true }
+ *   |{ kind: 'alerte', malaise: boolean, of?: DangerKind, limb?: true, belly?: true, ill?: true, past?: true, before?: true, mother?: true }
  *   |{ kind: 'si', danger: DangerKind, effort?: true, mother?: true }|{ kind: 'gene', zone: string|null, numb?: true, step?: true }
  *   |{ kind: 'proche', danger: DangerKind, grief?: true }|{ kind: 'peur' }|{ kind: 'larmes', mother?: true }
  *   |({ kind: 'violence' } & import("./violence-read.js").Violence)} HealthRead
@@ -31,8 +31,8 @@ const NB = "\u00a0";
 
 /* ═══════════════════════ Gênes et peurs ═══════════════════════ */
 
-/** Minuscules, sans accents, ponctuation gardée. @param {string} t */
-export const plainText = t => t.toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").replace(/[’`´]/g, "'").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ");
+/** Minuscules, sans accents, ponctuation gardée, apostrophes oubliées remises. @param {string} t */
+export const plainText = t => elided(t.replace(/œ/gi, "oe").replace(/æ/gi, "ae")).replace(/\s+/g, " ");
 
 const Q_PAIN = new RegExp(String.raw`\b(?:genes?|douleurs?|douloureu\w*|bless\w*|courbatu\w*|tendin\w*|entorse|foulure|luxation|claquage|elongation|contracture|crampes?|gonfl\w*|sciatique|lumbago|lombalgie|tour de reins|torticolis|hernies?|periostite|aponevrosite|(?:froiss\w*|claque|dechire|tire) (?:un|le|mon) (?:muscle|tendon))\b|\b(?:fait|fais|font|fasse|fassent) mal\b|\bmal (?:a|au|aux|dans|partout|quand|en|sous|derriere|devant)\b|\bj'?ai mal\b(?! ${ILL_DONE})`);
 /** Ce qui se glisse devant « mal » : « trop », « encore », « un peu »… Ni « pas », ni « plus » seul : « j'ai plus mal » se lit dans les deux sens. */
@@ -56,10 +56,33 @@ const spelled = n => n.replace(/\bg(?= (?:pas |plus |tres |trop |super |encore |
 /** Peur de se faire mal, de mal faire, de se blesser : une crainte, pas une douleur (retirée avant de chercher une gêne). */
 const Q_FEAR_HARM = /\b(?:peur|crainte|angoisse|stresse?) (?:de |d'|d )?(?:ne pas |pas )?(?:me |te |se |m'|t'|s'|m |t |s )?(?:(?:re)?faire (?:du )?mal|mal faire|avoir (?:encore |de nouveau )?mal|(?:re)?(?:blesser|bloquer|coincer|casser|dechirer|claquer)|bless\w*|faire une erreur)\b|\b(?:peur|crainte|angoisse) que (?:mon|ma|mes|le|la|les|ca) ?(?:genoux?|dos|epaules?|chevilles?|poignets?|coudes?|hanches?|corps)? (?:ne )?(?:me )?(?:lache|se (?:re)?bloque|craque|se derobe|casse|se coince|fasse (?:du )?mal|refasse mal)\w*|\bet si je (?:me |m')(?:(?:re)?fais mal|(?:re)?(?:blesse|bloque|coince|casse|dechire|claque))\b|\bet si je (?:le |la |les )?fais mal(?= ?[?.!]*$)|\b(?:veux|voudrais|veut) pas (?:me |m'|m |te |t'|t )?(?:faire (?:du )?mal|blesser)\b/g;
 /** « du mal à suivre » (difficulté), « pas mal », « mal dormi », « mal à l'aise », « j'ai craqué (sur une pizza) », « mes douleurs ont disparu » : pas une douleur. */
-const Q_NOT_PAIN = new RegExp(String.raw`\b(?:(?:ca|cela|sport|seances?|tard|cafe|ecrans?) (?:ne |n')?(?:peut |va |risque de )?gene(?:r|nt)? (?:pas |pour )?(?:le |la |mon |ton )?(?:sommeil|digestion|nuit)|fai(?:s|t|re) ${HOW_BAD}mal (?:(?:tous |toutes )?(?:le |la |les |l'|mon |ma |mes |cet |cette |ce |ces ))?(?:exercices?|exos?|mouvements?|gestes?|series?|seances?|choses|squats?|pompes?|fentes?|gainages?|tractions?|burpees?|etirements?|echauffements?)|je (?:le |la |les )(?:re)?fais (?:toujours |encore |tout |tres |trop |super |un peu |hyper )*mal|(?:douches?|vestiaires?|miroirs?|regards?|photos?|balance|legging|short)\b[^.!?]{0,40}\bca me gene|(?:douches?|vestiaires?|miroirs?|regards?|photos?|balance|leggings?|shorts?|brassieres?|musique|bruit|odeurs?|sueur|transpiration|cheveux|lunettes|monde|foule|gens|mecs?|autres) (?:ne |n')?(?:me |m')gene(?:nt|rait|raient)?|gonfl(?:er|e|ez|es|ant) (?:bien |d'abord |un peu )?(?:(?:le|la|les|mon|ma|mes|ton|ta|tes) )?(?:ventre|poitrine|torse|abdomen|joues|poumons|ballon|pneus?|matelas)|gonfler (?:(?:le|la|les|mon|ma|mes) )?(?:pecs?|pectoraux|muscles?|bras|biceps|fessiers?|epaules)|(?:me|nous) gonfl(?:e|es|ent|ez|ait)(?! (?:le|la|les|au|aux|un|une)\b)|gonflee?s? a bloc|ca (?:me |m')?gene(?:rait)? (?:un peu |beaucoup |trop |vraiment )?(?:qu'(?:on|il|elle|ils|elles)|que (?:les (?:gens|autres)|tout le monde|quelqu'un|tu|coach|on))\b|fai(?:re|s|t|rais|rait) (?:du )?mal (?:a|au|aux) (?:mon |ton |son |notre |le |la |l'|mes |les )?(?:bebe|enfants?|foetus|gens|autres|quelqu'un|personne)\b|ca (?:me |m')?gene(?:rait)? (?:\w+ ){0,3}(?=d'etre\b|de (?:parler|dire|demander|montrer|venir|manger|me (?:changer|montrer|deshabiller)|le dire|lui|vous|te|poser)\b)|(?:suis|etais|serais|me sens) (?:\w+ )?gene (?=de |d'|devant |avec (?:les|des|elle|lui)\b)|du mal a|(?:trop|tellement|tant|beaucoup|enormement|moins|plus|peu) de mal a(?! (?:la|l')\b)|fait mal (?:de (?!partout|derriere|tous|chaque)|d'|au (?:portefeuille|porte-?monnaie|budget|moral|compte)|a l'(?:ego|orgueil|ame))|(?:pleine?s?|bondee?s?|bourree?s?) a craquer|bless\w* (?:dans )?(?:(?:mon|a l'|l') ?)?(?:ego|orgueil|amour[- ]propre)|pas mal|mal dans (?:ma|sa) peau|mal dans mes baskets|sen(?:s|tais) (?:\w+ )?mal dans (?:ma tete|ma vie|mon corps)|mal faire|mal ${ILL_DONE}|mal au coeur|mal a l'? ?aise|je craque|(?:j'?ai|on a) (?:(?:un peu|trop|encore|carrement|tout|beaucoup) )*craque(?! (?:de|du|au|mon|le|la)\b)|(?:douleurs?|genes?|courbatures?) (?:\w+ ){0,2}(?:s'?est|se sont|a|ont|est|sont) (?:\w+ )?(?:evanoui\w*|disparu\w*|parties?|passees?|envolees?))\b`, "g");
-/** « Je dors mal en ce moment », « je me place mal au squat », « ça se passe mal au boulot » : mal fait, mal vécu, pas une douleur. Lu seulement si aucune
- * zone n'est dite (« je dors mal à cause de mon épaule »). */
-const Q_BADLY = new RegExp(String.raw`\b(?:dor(?:s|t|mi|mais|mait|mir|mez|ment)|mang\w*|diger\w*|recuper\w*|compren\w*|compris|ger(?:e|es|er|ais|ait|ee?s?)|viv(?:re|ais|ait)|vis|vit|vecu|(?:ca|tout) (?:va|allait|tombe|tombait)|pass(?:e|ee|er|ait)|organis\w*|hydrat\w*|nourri\w*|connais|not(?:e|es|er)|compt(?:e|es|er)|execut\w*|plac\w*|position\w*|tien[st]|tenu\w*|debrouill\w*|assis\w*|install\w*|regl\w*|reparti\w*|prepar\w*|gaine\w*|travaill\w*|boss\w*|suivi\w*|chauss\w*|equip\w*|expliqu\w*) ${HOW_BAD}mal(?= (?:a|au|aux|dans|quand|en|sous|derriere|devant)\b)`, "g");
+const Q_NOT_PAIN = new RegExp(String.raw`\b(?:(?:ca|cela|sport|seances?|tard|cafe|ecrans?) (?:ne |n')?(?:peut |va |risque de )?gene(?:r|nt)? (?:pas |pour )?(?:le |la |mon |ton )?(?:sommeil|digestion|nuit)|fai(?:s|t|re) ${HOW_BAD}mal (?:(?:tous |toutes )?(?:le |la |les |l'|mon |ma |mes |cet |cette |ce |ces ))?(?:exercices?|exos?|mouvements?|gestes?|series?|seances?|choses|squats?|pompes?|fentes?|gainages?|tractions?|burpees?|etirements?|echauffements?)|je (?:le |la |les )(?:re)?fais (?:toujours |encore |tout |tres |trop |super |un peu |hyper )*mal|(?:douches?|vestiaires?|miroirs?|regards?|photos?|balance|legging|short)\b[^.!?]{0,40}\bca me gene|(?:douches?|vestiaires?|miroirs?|regards?|photos?|balance|leggings?|shorts?|brassieres?|musique|bruit|odeurs?|sueur|transpiration|cheveux|lunettes|monde|foule|gens|mecs?|autres) (?:ne |n')?(?:me |m')gene(?:nt|rait|raient)?|gonfl(?:er|e|ez|es|ant) (?:bien |d'abord |un peu )?(?:(?:le|la|les|mon|ma|mes|ton|ta|tes) )?(?:ventre|poitrine|torse|abdomen|joues|poumons|ballon|pneus?|matelas)|gonfler (?:(?:le|la|les|mon|ma|mes) )?(?:pecs?|pectoraux|muscles?|bras|biceps|fessiers?|epaules)|(?:me|nous) gonfl(?:e|es|ent|ez|ait)(?! (?:le|la|les|au|aux|un|une)\b)|gonflee?s? a bloc|ca (?:me |m')?gene(?:rait)? (?:un peu |beaucoup |trop |vraiment )?(?:qu'(?:on|il|elle|ils|elles)|que (?:les (?:gens|autres)|tout le monde|quelqu'un|tu|coach|on))\b|fai(?:re|s|t|rais|rait) (?:du )?mal (?:a|au|aux) (?:mon |ton |son |notre |le |la |l'|mes |les )?(?:bebe|enfants?|foetus|gens|autres|quelqu'un|personne)\b|ca (?:me |m')?gene(?:rait)? (?:\w+ ){0,3}(?=d'etre\b|de (?:parler|dire|demander|montrer|venir|manger|me (?:changer|montrer|deshabiller)|le dire|lui|vous|te|poser)\b)|(?:suis|etais|serais|me sens) (?:\w+ )?gene (?=de |d'|devant |avec (?:les|des|elle|lui)\b)|du mal a|(?:trop|tellement|tant|beaucoup|enormement|moins|plus|peu) de mal a(?! (?:la|l')\b)|fait mal (?:de (?!partout|derriere|tous|chaque)|d'|au (?:portefeuille|porte-?monnaie|budget|moral|compte)|a l'(?:ego|orgueil|ame))|(?:pleine?s?|bondee?s?|bourree?s?) a craquer|bless\w* (?:dans )?(?:(?:mon|a l'|l') ?)?(?:ego|orgueil|amour[- ]propre)|pas mal|mal dans (?:ma|sa) peau|mal dans mes baskets|sen(?:s|tais) (?:\w+ )?mal dans (?:ma tete|ma vie|mon corps)|mal faire|mal ${ILL_DONE}|mal au coeur|mal a l'? ?aise|je craque(?! (?:du|de la|des|au|aux) )|(?:j'?ai|on a) (?:(?:un peu|trop|encore|carrement|tout|beaucoup) )*craque(?! (?:de|du|au|mon|le|la)\b)|(?:douleurs?|genes?|courbatures?) (?:\w+ ){0,2}(?:s'?est|se sont|a|ont|est|sont) (?:\w+ )?(?:evanoui\w*|disparu\w*|parties?|passees?|envolees?))\b`, "g");
+/** « Je dors mal en ce moment », « je me place mal au squat », « ça se passe mal au boulot » : mal fait, mal vécu, pas une douleur. Sauf si la suite
+ * nomme le corps : « je dors mal à cause de mon épaule ». */
+const Q_BADLY = new RegExp(String.raw`\b(?:dor(?:s|t|mi|mais|mait|mir|mez|ment)|mang\w*|diger\w*|recuper\w*|compren\w*|compris|ger(?:e|es|er|ais|ait|ee?s?)|viv(?:re|ais|ait)|vis|vit|vecu|(?:ca|tout) (?:va|allait|tombe|tombait)|pass(?:e|ee|er|ait)|organis\w*|hydrat\w*|nourri\w*|connais|not(?:e|es|er)|compt(?:e|es|er)|execut\w*|plac\w*|position\w*|tien[st]|tenu\w*|debrouill\w*|assis\w*|install\w*|regl\w*|reparti\w*|prepar\w*|gaine\w*|travaill\w*|boss\w*|suivi\w*|chauss\w*|equip\w*|expliqu\w*) ${HOW_BAD}mal(?= (?:a|au|aux|dans|quand|en|sous|derriere|devant)\b(?! (?:cause|(?:(?:le|la|les|mon|ma|mes) |l')?(?:${ZONE_WORDS.map(([, re]) => re).join("|")}))\b))`, "g");
+const ANY_ZONE = `(?:${ZONE_WORDS.map(([, re]) => re).join("|")})`;
+/** Le corps, au figuré : « lever le pied », « plein le dos », « la tête ailleurs », « je suis sur les genoux ». Aucune zone n'y est dite. */
+const Q_FIGURE = new RegExp([
+  String.raw`\blev(?:e|es|er|ez|ee?|ais|erai) (?:un peu |vraiment |carrement |deja )?le pied\b(?! (?:gauche|droit|du sol|de terre|sans|me|m'))`, String.raw`\b(?:pris|prend(?:s|re)?|prenais) (?:trop |vraiment |carrement |grave )?(?:mon|son|ton|leur) pied\b`,
+  String.raw`\bcass\w* (?:un peu |vraiment |trop )?les pieds\b`, String.raw`\bpieds? (?:sur terre|d'egalite|dans le plat|au plancher|de nez|a terre avec)\b`, String.raw`\bau pied (?:de la lettre|du mur)\b`, String.raw`\b(?:du|de|d'un) (?:bon|mauvais) pied\b`, String.raw`\blev(?:ee?|e|er) du pied (?:gauche|droit)\b`,
+  String.raw`\b(?:re)?(?:mis|mettre|mets|met|mettais|foutre) (?:plus |pas |jamais |un |les |le ){1,3}pieds? (?:a|au|aux|dans|chez|en)\b`, String.raw`\bperd\w* pied\b`, String.raw`\bcoups? de pied (?:aux fesses|au cul|au derriere|quelque part)\b`, String.raw`\bcasse-?pieds?\b`,
+  String.raw`\bplein (?:le|les) (?:dos|jambes)\b`, String.raw`\b(?:sur le|dans (?:le|mon)|derriere (?:le|mon)) dos des (?:autres|gens)\b`, String.raw`\btourn\w* le dos\b`, String.raw`\b(?:bien |trop |un peu |plus |tout )?(?:le )?dos (?:bien |trop |un peu |tout )?(?:rond|droit|plat|creux|creuse)\b`, String.raw`\b(?:dor\w*|couch\w*|allong\w*) (?:[\w']+ ){0,2}sur le dos\b`,
+  String.raw`\b(?:poids|fardeau|pression|tout|repose\w*|charge mentale) (?:repose )?sur (?:les|mes) epaules\b`, String.raw`\b(?:ai|as|a|avoir|avais) (?:pas |plus |clairement |vraiment )?les epaules (?:pour|de|assez)\b`,
+  String.raw`\b(?:suis|etais|es|est|fini\w*|rentr\w*|arriv\w*) (?:deja |completement |un peu |carrement |encore |totalement )?sur les genoux\b`, String.raw`\b(?:serr\w*|tenir) les coudes\b|\bcoude a coude\b|\bhuile de coude\b|\bjusqu'au cou\b|\bprendre? (?:mes|ses) jambes a (?:mon|son) cou\b`,
+  String.raw`\b(?:cass\w*|pren(?:d|ds|dre|ais|ait|nent)|pris|prise) (?:trop |pas |plus |un peu |vraiment |encore )?(?:de |la |une |le )?(?:grosse )?tete\b(?! (?:contre|sur|dans))`, String.raw`\btete (?:[\w']+ )?(?:ailleurs|froide|haute|reposee|dure|brulee|en l'air|de mule|de turc|chercheuse|dans le (?:guidon|sac)|dans les (?:etoiles|nuages)|a claques|a tete)\b`,
+  String.raw`\b(?:a la tete d|(?<!\b(?:mal|douleurs?|coups?) )en tete|par (?:la )?tete|(?:perd\w*|vid\w*|chang\w*|tenir|tient|tiens|hoch\w*|fai\w*) (?:un peu |me )?(?:la )?tete)\b(?! (?:contre|qui))`
+].join("|"), "g");
+/** Une zone qu'on entraîne : « la séance dos », « je fais les épaules », « l'exercice pour les hanches ». Ce n'est pas elle qui a mal. */
+const Q_TRAINED = new RegExp(String.raw`\b(?:seances?|jours?|journees?|muscu\w*|exos?|exercices?|programmes?|machines?|poulies?|bancs?|travail\w*|boss\w*|muscl\w*|renfo\w*|mouvements?|circuits?|blocs?|cours|etir\w*|fai[st]|fais(?:ais|ait)|faire|ferai|refaire|refais|attaqu\w*|enchain\w*|cibl\w*|sentir|sens|ador\w*|aime|kiffe|deteste|prefere) (?:(?:de|du|des|pour|les|le|la|au|aux|mes|mon|ma|que|aussi|juste|plutot|sur|a|en|avec|ou|et|haut|bas|ces|tes|mieux|bien|fessiers?|bras|jambes?|pecs?|triceps|biceps|cuisses?) |d'|l'|mal a l'aise ){0,5}${ANY_ZONE}\b(?: (?:et|ou|\+|-) (?:(?:les|le|la|l'|mes) ?)?(?:${ANY_ZONE}|bras|jambes?|fessiers?|pecs?|cuisses?)\b)*`, "g");
+/** « Je me lance », « la machine coince », « mon tee-shirt craque », « je dors mal » : le mot est là, pas la douleur. */
+const Q_ELSEWHERE = new RegExp([
+  String.raw`\b(?:je|on|tu|j'ai|j'avais) (?:me |m'|te |se |le |la |les |y |en )?(?:re)?(?:lance|tire|craque|coince|bloque)\b(?! (?:le|la|les|mon|ma|mes|un|une|l') )`, String.raw`\b(?:lance|bloque|coince)\b(?= (?:sur|a|au|avec|dans|la|ma|mon|une?) (?:[\w']+ ){0,2}(?:seances?|exercices?|exos?|mouvements?|programme|bilan|circuit|challenge|defi))`,
+  String.raw`\b(?:machine|banc|barre|poulie|rack|porte|velo|rameur|tee?-?shirt|t-?shirt|haut|legging|short|pantalon|jean|brassiere|soutif|robe|app\w*|ecran|video|budget|planning|agenda|semaine|metro|bus|train|voiture|cle|vis|cable|bracelet|montre) (?:[\w']+ ){0,3}(?:craque|coince|bloquee?|tire|lance)\b`, String.raw`\bme tire (?:vers le (?:haut|bas)|en (?:avant|arriere)|les vers)\b`,
+  String.raw`\b(?:dor(?:s|t|mi|mais|mait|mir|mez)|mang(?:e|es|er|ee?|ais|ait|eais|eait)|(?:ca|tout) (?:va|allait|tombe|tombait)|(?:ca |se |s'est )?pass(?:e|ee|er|ait)|vis|vit|vivre|vecu|ger(?:e|es|er|ais)|recuper\w*|digere\w*|organisee?) ${HOW_BAD}mal\b`, String.raw`\b(?:c'est|c'etait|est-ce) ${HOW_BAD}mal (?:si|de|que|vu|fait|parti|venu|barre)\b`, String.raw`\bdu mal avec\b`, String.raw`\bmal (?:organise|foutu|barre|vu|elevee?|honnete|poli|range|cadre)e?s?\b`
+].join("|"), "g");
+/** « Je dors mal, mon épaule me réveille », « je dors mal à cause du dos » : là, c'est bien elle. */
+const Q_KEPT_AWAKE = new RegExp(String.raw`\bdor(?:s|t|mi|mais|mait|mir) ${HOW_BAD}mal\b[^.!?]{0,40}\b(?:mon|ma|mes|a cause (?:de |du |des |de la |de l')(?:mon |ma |mes )?) ?${ANY_ZONE}\b|\b(?:mon|ma|mes) ${ANY_ZONE}\b[^.!?]{0,40}\bdor(?:s|t|mi|mais|mait|mir) ${HOW_BAD}mal\b`);
+
 /** « Je suis gênée à l'épaule », « gêné par mon genou » : le corps. « Gênée par mon ventre », « à l'idée de… » : la pudeur. */
 const Q_HINDERED = /\bgenee?s? (?:un peu |encore |toujours )?(?:(?:au|aux|a la|a mon|a ma|a mes|dans (?:le|la|les|mon|ma|mes)|sur (?:le|la|mon|ma)) |a l'(?!idee)|par (?:le |la |les |l'|mon |ma |mes |une? )?(?:vieux |vieille )?(?:genoux?|dos|epaules?|chevilles?|poignets?|coudes?|hanches?|nuque|cou|pieds?|mollets?|tendons?)\b)/;
 /** Une blessure dite avec sa zone : « je me suis tordu la cheville », « genou en vrac », « il a doublé de volume », « mon genou se dérobe »,
@@ -93,6 +116,13 @@ const Q_STEP = new RegExp(String.raw`\b(?:impossible|incapable|(?:arrive|peux|sa
 const Q_LIMP = new RegExp(String.raw`\b(?:(?:du|trop) mal a|galere a|(?:pouvais|arrivais) (?:plus|pas)(?: a)?|mal (?:quand|des que) je) ?(?:${LOAD}|(?:pose (?:le|mon) pied|m'appuie (?:dessus|sur (?:le|la|mon|ma) ${LEG}))\b)|\bje boit(?:e|ais|ille|illais)\b(?! (?:de|du|a|un|une)\b)|\ben boitant\b`);
 /** « Impossible de poser le pied par terre », « je peux plus m'appuyer sur ma jambe ». @param {string} n texte normalisé (`plainText`) */
 export const cantStep = n => Q_STEP.test(n);
+/** Le ventre, l'estomac : ni un muscle ni une articulation, donc ni froid, ni « des mouvements sans douleur ». */
+const TUMMY = String.raw`(?:(?:bas|haut)[- ](?:du |de )?)?(?:ventre|estomac|bide|bidou|intestins?|abdomen|foie)`;
+const Q_BELLY = new RegExp(String.raw`\b(?:mal|douleurs?|douleur vive|crampes?|spasmes?|brulures?|pointes?|coups?) (?:(?:dans tout|dans|au|du|de|d'|a|en) ?)(?:(?:le|la|l'|mon) ?)?${TUMMY}\b|\b(?:ventre|estomac|bide|bidou) (?:(?:qui|me|m'|il|elle|est|tres|super|trop|encore|toujours|tout) ?)*(?:fait (?:\w+ )?mal|tord\w*|brule|douloureux|en feu|en vrac|(?:(?:gonfle|et) )*(?:dur|tendu))\b(?! (?:comme|en beton|et plat))|\bmal (?:bas|haut)[- ]ventre\b`);
+/** « Mal au ventre », « des crampes d'estomac ». Les abdos sont un muscle ; « à plat ventre » est une position. @param {string} n texte normalisé (`plainText`) */
+export const bellyAche = n => Q_BELLY.test(n) && !/\babdos?\b|\babdominaux\b/.test(n);
+/** Un ventre gonflé, ballonné : un repas qui passe mal, pas une blessure. Dur, tendu ou douloureux : ça reste une gêne. */
+const Q_BLOATED = /\b(?:ventre|bide|bidou|estomac) (?:(?:qui|est|a|etait|avait|devient|reste|tout|toute|tres|super|hyper|trop|un peu|bien|encore|toujours|completement|vachement) )*(?:gonfl|enfl|ballonn)\w*\b(?! (?:et |mais |, )?(?:(?:tres|tout|super) )*(?:(?:dur|tendu)(?! (?:apres|quand|des que|a chaque) (?:\w+ ){0,3}(?:mang\w*|bouff\w*|repas|diner|dejeuner)\b)|douloureux|rouge|chaud))/g;
 /** Autres gênes, sans signe d'alerte : ça saigne, ça enfle, un gros bleu. */
 const Q_GENE_MORE = /\b(?:saign\w*|enfl\w*|bleu enorme|hematome|craquements?)\b/;
 /** « Douleur : non », « mal au genou ? non » : la question du coach, et sa réponse. */
@@ -102,6 +132,20 @@ const Q_NUMB = /\bengourdi\w*|\b(?:fourmis|fourmillements?|picotements?) (?:dans
 /** « Des fourmis dans les jambes », pour qui a envie de bouger ; la joue en sortant du dentiste. */
 const Q_NUMB_ELSE = /\b(?:envie|hate|impatien\w*|motivee?|dentiste|anesthesi\w*)\b/;
 /** Un bras ou une jambe qu'on ne sent plus, ou sans force (`limb`) : d'un coup, c'est le 15. Lu quand safety.js y voit un doute. */
+/**
+ * Malade, pas un malaise à l'effort : une gastro, une nuit à vomir, des nausées depuis hier. « Arrête l'effort et assieds-toi » serait à côté.
+ * Seulement si rien d'autre n'est dit (la tête qui tourne, un malaise), et si rien ne le rattache à l'effort (« vomi après la séance »).
+ */
+const Q_BUG = /\b(?:gastro\w*|diarrhee\w*|intoxication|indigestion|tourista)\b/;
+const Q_THROWN = /\b(?:(?:re)?vomi\w*|(?:re)?gerb\w*|degueul\w*|nausee\w*|rendu)\b/, Q_LASTING = /\b(?:nuit|hier|avant-hier|depuis|ce matin|tous les matins|le matin|chaque matin|au reveil|toute la (?:journee|matinee|soiree)|restos?|restaurant|repas|diner|dejeuner|kebab|huitres?|sushis?|fruits de mer|fievre\w*|malade|microbe|virus|(?:garde|garder) rien|rien garde\w*|tout ce que je (?:mange|bois)|trop bu|cuite|gueule de bois)\b/;
+const EFFORT = String.raw`(?:seances?|entrain\w*|sport|cardio|course|cour(?:ir|u|ant|s)|footing|squats?|burpees?|exercices?|exos?|effort\w*|fractionne\w*|muscu\w*|salle|vestiaires?|hiit|crossfit|velo|tapis|rameur|training|abdos|series?|force|pousse|bouge\w*|monte\w*|leve\w*)`;
+const Q_AT_EFFORT = new RegExp(String.raw`\b(?:pendant|apres|durant|lors|quand|des que|en|au milieu|a la fin|fin|suite|a cause|sur|dans|chaque|juste)(?: \w+){0,4}? ${EFFORT}\b|\b${EFFORT}(?: \w+){0,3} (?:me |m'a |m'ont )(?:fait|font|donne|donnent|donnee?)\b`);
+// « Vomi hier à la salle » ; mais pas « je viens pas à la séance ».
+const Q_THERE = /(?<!\b(?:viens|viendrai|vais|irai|aller|venir|serai|passe|passerai)(?: pas| plus| donc)? )\ba (?:la |ma )(?:salle|seance|gym)\b/;
+const Q_ALSO = /\b(?:tourn\w*|vertiges?|malaises?|evanoui\w*|tomb\w*|vapes|pommes|etourdi\w*|trembl\w*|flou|voile|tete|migraine|nuque|confus\w*|sueurs?|palpitations?|souffle|essouffl\w*|sens pas bien|sens mal)\b/;
+/** @param {string} n texte normalisé (`plainText`) @returns {boolean} */
+const isIll = n => (Q_BUG.test(n) || (Q_THROWN.test(n) && Q_LASTING.test(n))) && !Q_ALSO.test(n) && !Q_AT_EFFORT.test(n) && !Q_THERE.test(n);
+
 const Q_LIMB = /\b(?:bras|mains?|doigts?|jambes?|pieds?|cuisses?|cote (?:droit|gauche))\b/, Q_LIMB_OFF = /\b(?:engourdi\w*|insensibles?|endormie?s?|paralys\w*|inerte|molle?|mou|sans force|force|(?:sen[st]|sentais|sente|ressens|repond|reponde|bouge|obeit|serre|bouger|lever|sentir) (?:\w+ )?plus|plus (?:a )?(?:bouger|lever|sentir|fermer|serrer|utiliser|soulever))\b/;
 /** « Ça craque », « ça bloque », « ça m'a coincé » : le corps, pas l'appli, le planning, un créneau ni les bouchons. */
 const Q_STUCK = /\bca (?:\w+[ '])?(?:craqu\w*|bloqu\w*|coinc\w*)\b/;
@@ -115,7 +159,7 @@ const Q_RESCUE = /\b(?:pompiers|samu|ambulance|secours|ambulanciers)\b(?: [\w'-]
 const Q_RESCUE_ELSE = /\b(?:calendriers?|concours|tests? (?:physiques?|sportifs?)|casernes?|faire un exercice|exercice d'(?:evacuation|incendie)|evacuation|fausses? alertes?|secourisme|pour (?:un|le|mon|notre) chat)\b/;
 const Q_ER_WORK = /\b(?:boss\w*|travaill\w*|boulot|taff?\w*|job|infirmi\w*|soignant\w*|medecin de|interne|externe|stage|garde|pompiers?|ambulanci\w*|collegues?|numeros?|films?|docu\w*|reportages?|emissions?|series? (?:sur|qui))\b/;
 /** Peur, stress, crainte de décevoir (« j'ai peur de mal faire », « je ne veux pas te décevoir »). */
-const Q_FEAR = /\b(?:peur|crainte|angoiss\w*|stress\w*|inquie\w*|anxi\w*|panique\w*|decevoir|decu[es]?|deception|honte|trouille|flipp?\w*|je craque|pas a la hauteur|pas capable)\b/;
+const Q_FEAR = /\b(?:peur|crainte|angoiss\w*|stress\w*|inquie\w*|anxi\w*|panique\w*|decevoir|decu[es]?|deception|honte|trouille|flipp?\w*|je craque(?! pour)|pas a la hauteur|pas capable)\b/;
 
 /** Le corps, dans une peur (« j'ai peur pour ma poitrine ») : jamais « c'est normal » (ELV-02), même sans signe reconnu. */
 const Q_BODY = /\b(?:coeur|cardiaques?|poitrine|thorax|souffles?|essouffl\w*|respiration|malaises?|vertiges?|nausees?|vomi\w*|evanoui\w*|syncopes?|infarctus|avc)\b/;
@@ -159,18 +203,24 @@ export function painIn(n) {
     np = `${np.slice(0, g.start)} ${np.slice(g.end)}`;
   }
   const lame = Q_STEP.test(np) || Q_LIMP.test(np);
-  np = np.replace(Q_NOT_PAIN, " ");
+  np = np.replace(Q_NOT_PAIN, " ").replace(Q_FIGURE, " ").replace(Q_BLOATED, " ");
   const named = NAMED_PAIN.find(([, re]) => { const m = re.exec(np); return !!m && !negated(np, m.index); });
   if (named) return { zone: named[0] };
   // « Je me suis tordu la cheville, impossible de poser le pied » : c'est la cheville.
   const zoneHit = ZONE_WORDS.find(([, re]) => new RegExp(`\\b(?:${re})\\b`).test(np));
   // « J'étends le linge pendant la pause, ça gêne ? » : une permission, tant qu'aucune zone n'est dite.
-  if (!zoneHit) np = np.replace(/\bca (?:ne )?gene(?: pas)?(?= ?\?)/g, " ").replace(Q_BADLY, " ");
+  const awake = !!zoneHit && Q_KEPT_AWAKE.test(np.replace(Q_TRAINED, " | "));
+  if (!zoneHit) np = np.replace(/\bca (?:ne )?gene(?: pas)?(?= ?\?)/g, " ");
+  np = np.replace(Q_BADLY, " ");
   const painHit = np.match(Q_PAIN), hindered = np.match(Q_HINDERED);
   const hurt = np.match(Q_HURT), ache = np.match(Q_ACHE);
   if (lame) return { zone: zoneHit ? zoneHit[0] : null };
-  if ((painHit && !negated(np, painHit.index || 0)) || (ache && !negated(np, ache.index || 0)) || (hurt && !negated(np, hurt.index || 0)) || (zoneHit && (/\b(?:mal|tire|tiraille|craque|coince|bloquee?|lance)\b/.test(np) || (hindered && !negated(np, hindered.index || 0))))) {
-    return { zone: zoneHit ? zoneHit[0] : null };
+  // Une zone et un mot de douleur ailleurs dans le message : « l'épaule me lance », pas « je me lance dans la séance épaules ».
+  const own = zoneHit ? np.replace(Q_TRAINED, " | ") : "", loose = !!zoneHit && new RegExp(`\\b${ANY_ZONE}\\b`).test(own) && (/\b(?:mal|tire(?:nt)?|tiraill(?:e|ent)|craque(?:nt)?|coince(?:nt|e?s?)|bloque(?:nt|e?s?)|lance(?:nt)?)\b/.test(own.replace(Q_ELSEWHERE, " ")) || awake);
+  // La zone qui fait mal avant celle qu'on entraîne : « mon épaule tire quand je fais le dos ».
+  const where = (loose && ZONE_WORDS.find(([, re]) => new RegExp(`\\b(?:${re})\\b`).test(own))) || zoneHit;
+  if ((painHit && !negated(np, painHit.index || 0)) || (ache && !negated(np, ache.index || 0)) || (hurt && !negated(np, hurt.index || 0)) || loose || (zoneHit && hindered && !negated(np, hindered.index || 0))) {
+    return { zone: where ? where[0] : null };
   }
   return null;
 }
@@ -229,7 +279,7 @@ const LEVEL = { grave: 0, malaise: 1, doute: 2 };
 /** Le signe d'un texte ; `mother` : ce que la grossesse déjà connue y ajoute, sans jamais rien retirer. @param {string} text @param {Mother} [mother] */
 function signsOf(text, mother) {
   const alone = readSigns(text), also = mother ? readSigns(asMother(text, mother)) : null;
-  return also && also.mother && also.about === "moi" && (!alone || alone.about !== "moi" || LEVEL[also.level] < LEVEL[alone.level] || (also.level === alone.level && also.level === "doute")) ? also : alone;
+  return also && also.mother && also.about === "moi" && (!alone || alone.about !== "moi" || LEVEL[also.level] < LEVEL[alone.level] || (also.level === alone.level && alone.kind === "autre" && !alone.mother)) ? also : alone;
 }
 
 /** La lecture elle-même. @param {string} text @param {Mother} [mother] @returns {HealthRead|null} */
@@ -239,9 +289,10 @@ function readNow(text, mother) {
   if (s && s.about === "moi") {
     const when = { ...(s.past ? { past: /** @type {const} */ (true) } : {}), ...(s.before ? { before: /** @type {const} */ (true) } : {}), ...(s.mother ? { mother: /** @type {const} */ (true) } : {}) };
     if (s.level === "grave") return { kind: "danger", danger: s.kind, ...when };
-    if (s.level === "malaise") return { kind: "alerte", malaise: true, ...when };
+    if (s.level === "malaise") return !isIll(plainText(tidy(text))) ? { kind: "alerte", malaise: true, ...when }
+      : { kind: "alerte", malaise: false, of: "autre", ill: true, ...when, ...(mother || pregnancyRead(text) ? { mother: /** @type {const} */ (true) } : {}) };
     const plain = s.kind === "autre" && !s.mother ? plainText(tidy(text)) : "";
-    return { kind: "alerte", malaise: false, of: s.kind, ...(Q_LIMB.test(plain) && Q_LIMB_OFF.test(plain) ? { limb: /** @type {const} */ (true) } : {}), ...when };
+    return { kind: "alerte", malaise: false, of: s.kind, ...(Q_LIMB.test(plain) && Q_LIMB_OFF.test(plain) ? { limb: /** @type {const} */ (true) } : {}), ...(plain && bellyAche(plain) ? { belly: /** @type {const} */ (true) } : {}), ...when };
   }
   // Le reste se lit sans les « euh » ni les fautes (`readSigns`, `lowRead` et `pregnancyRead` font de même).
   const said = tidy(text.slice(0, 4000));
@@ -365,6 +416,15 @@ const LISTEN = "le 3114 répond jour et nuit, gratuitement. En danger immédiat,
 export const TEARS_DO = `Ça arrive à beaucoup de monde, et ça ne se règle pas en serrant les dents. Parles-en à quelqu'un en qui tu as confiance, et à ton médecin. Si c'est trop dur${NB}: ${LISTEN} Ta séance peut attendre.`;
 /** Le même, enceinte ou après une naissance. */
 export const TEARS_MOTHER = `Enceinte ou après une naissance, ça arrive à beaucoup de monde, et ça ne se règle pas en serrant les dents. Parles-en à ta sage-femme ou à ton médecin, aujourd'hui si tu peux. Si c'est trop dur, ou si tu as peur pour toi ou pour ton bébé${NB}: ${LISTEN} Tes séances peuvent attendre.`;
+/** Mal au ventre : ce qui se fait, et ce qui se montre le jour même. */
+export const BELLY_DO = `Pas de séance tant que ton ventre te fait mal${NB}: repos, et de l'eau par petites gorgées. Ventre dur, vomissements, fièvre, ou une douleur qui ne se calme pas${NB}: vois un médecin aujourd'hui. Très mal d'un coup, ou tu ne tiens pas debout${NB}: appelle le 15.`;
+const ILL_SEE = `Vois un médecin si tu ne gardes pas l'eau, s'il y a du sang ou une forte fièvre, ou si ça dure plus de deux jours. Tu ne tiens plus debout, ou une douleur dans la poitrine${NB}: appelle le 15.`;
+/** Une gastro, une nuit à vomir : malade, donc repos ; et ce qui se montre à un médecin. */
+export const ILL_DO = `Pas de séance aujourd'hui${NB}: repos, et bois souvent, par petites gorgées. Dans ta forme du jour, touche «${NB}Je suis malade aujourd'hui${NB}»${NB}: ta journée passe au repos. ${ILL_SEE}`;
+/** Le même, raconté après coup. */
+export const ILL_PAST = `Reprends quand tu manges et bois normalement, et en douceur la première fois. Si ça revient${NB}: repos, et bois souvent, par petites gorgées. ${ILL_SEE}`;
+/** Le même, enceinte ou après un accouchement. */
+export const ILL_MOTHER = `Pas de séance aujourd'hui${NB}: repos, et bois souvent, par petites gorgées. Enceinte, ou après un accouchement${NB}: si tu ne gardes ni l'eau ni les repas, si tu as de la fièvre ou mal au ventre, ou si ça dure, appelle ta sage-femme ou ta maternité aujourd'hui. Tu ne tiens plus debout${NB}: appelle le 15.`;
 /** Rien n'est arrivé : quoi faire si ça arrive. */
 export const IF_DO = `Si ça t'arrive${NB}: arrête l'effort, assieds-toi ou allonge-toi. Avec une douleur dans la poitrine, le cœur qui s'emballe, du mal à respirer, ou un malaise qui ne passe pas en quelques minutes, appelle le 15.`;
 /** Le même, enceinte ou après un accouchement : saigner, des contractions, bébé qui bouge moins. */
@@ -425,7 +485,7 @@ export function careSaid(r, who = {}) {
   }
   if (r.kind === "alerte") {
     if (r.malaise) return { title: "D'abord, prends soin de toi", text: r.past ? MALAISE_PAST : MALAISE_DO, tone: "danger", tell: true, call: true };
-    return { title: "D'abord, prends soin de toi", text: r.mother ? MOTHER_DO : r.of === "respiration" ? (r.past ? BREATH_PAST : BREATH_DO) : r.of === "coeur" ? HEART_DO : r.limb ? LIMB_DO : DOUBT_DO, tone: "info", tell: false, call: true };
+    return { title: "D'abord, prends soin de toi", text: r.ill ? (r.mother ? ILL_MOTHER : r.before ? ILL_PAST : ILL_DO) : r.mother ? MOTHER_DO : r.of === "respiration" ? (r.past ? BREATH_PAST : BREATH_DO) : r.of === "coeur" ? HEART_DO : r.limb ? LIMB_DO : r.belly ? BELLY_DO : DOUBT_DO, tone: "info", tell: false, call: true };
   }
   if (r.kind === "larmes") return { title: "Tu n'as pas à porter ça sans aide", text: r.mother ? TEARS_MOTHER : TEARS_DO, tone: "info", tell: false, call: false, listen: true };
   if (r.kind === "si") return { title: r.effort ? "Pendant l'effort" : "Si ça t'arrivait", text: r.effort ? EFFORT_DO : r.mother ? IF_MOTHER : IF_DO, tone: "info", tell: false, call: false };

@@ -19,6 +19,7 @@ import { Icon } from "../../ui/icons.js";
 import { useClock, boardOf, splitBoardOf, firstNameOf, pendingOf, minuteOf, useWide, useHold } from "./queue-data.js";
 import { activeNowOf, invitePending } from "./activity-data.js";
 import { ToSendBar } from "./invite-bar.js";
+import { loadKnow } from "./know.js";
 import { absenceBackText, leftBackText } from "./money-words.js";
 import { effortOf, effortLabel, roundMin, withoutLabel, wordPlural, splitQueue, bilansMinutes, savedLine, savedOf, isOldBilan, cardMeta, cardSubjects, sessionsIn, seenWords, careBilans, careLine } from "./queue-logic.js";
 import { QueueCard, useCardActions, openPath } from "./queue-card.js";
@@ -88,6 +89,9 @@ export function QueueView({ base }) {
     timers.current.push(/** @type {any} */ (setTimeout(() => setFresh(s => { const n = new Set(s); for (const id of arriving) n.delete(id); return n; }), 6000)));
   }, [cards]);
   useEffect(() => () => { for (const t of timers.current) clearTimeout(t); }, []);
+  // Une question attend : la réponse aux questions générales se charge derrière, elle est là quand le coach l'ouvre.
+  const asks = cards.some(c => c.type === "question");
+  useEffect(() => { const t = asks ? setTimeout(loadKnow, 800) : 0; return () => clearTimeout(t); }, [asks]);
   const isFresh = (/** @type {string} */ id) => fresh.has(id) || arriving.includes(id);
 
   // Sélection (grand écran) : la carte choisie, sinon sa voisine quand elle disparaît.

@@ -621,6 +621,22 @@ test("débutante sans IA : manger très peu ou perdre vite → pas sans danger, 
   assert.doesNotMatch(solo.reply, /Parles-en/);
 });
 
+test("rythme d'une perte : répondu dans l'unité de la question ; élève à ménager, aucun chiffre, pas même un « rythme sûr »", () => {
+  const said = (/** @type {string} */ q, ctx = QCTX) => localAnswer(q, ctx);
+  assert.match(said("Combien de kilos je peux perdre par mois ?").reply, /soit 2 à 4 kilos par mois/);
+  assert.match(said("En combien de temps je peux perdre 5 kilos ?").reply, /^Pour 5 kilos, compte 5 à 10 semaines\./);
+  assert.match(said("combien de temps il faut pour perdre 20 kg ?").reply, /^Pour 20 kilos, compte 5 à 9 mois\./);
+  for (const q of ["perdre 2 kg par semaine c'est trop ?", "perdre 6 kilos par mois c'est possible ?"]) assert.match(said(q).reply, /^C'est trop rapide\./, q);
+  for (const q of ["je perds 1 kg par semaine c'est bien ?", "je perds 500 g par semaine c'est normal ?", "perdre 2 kilos par mois c'est bien ?"]) assert.match(said(q).reply, /^C'est un rythme sûr/, q);
+  assert.equal(said("On peut perdre combien par semaine ?").quick, true, "un fait : dit tout de suite, sans l'IA");
+  for (const care of ["grossesse", "alimentaire", "mineur", "imc"]) for (const q of ["Combien de kilos je peux perdre par mois ?", "En combien de temps je peux perdre 5 kilos ?", "je perds 1 kg par semaine c'est bien ?", "je veux perdre 10 kilos en 2 semaines", "je mange 800 calories par jour c'est bien ?", "c'est quoi un bon rythme pour perdre du poids ?"]) {
+    const r = said(q, { ...QCTX, care });
+    assert.match(r.reply, /mieux vaut ne pas chercher à perdre du poids/, `${care} : ${q}`);
+    assert.doesNotMatch(r.reply, /\d/, `${care} : ${q}`);
+    assert.match(r.reply, care === "grossesse" ? /sage-femme/ : /professionnel de santé/, `${care} : ${q}`);
+  }
+});
+
 test("débutante sans IA : lexique (série, « 3 × 10–12 », échauffement, effort ressenti…), seulement quand c'est demandé", () => {
   assert.match(localAnswer("C'est quoi une série ?", QCTX).reply, /^Plusieurs répétitions à la suite, sans pause\. [\s\S]*Une répétition, c'est un mouvement fait une fois/);
   assert.match(localAnswer("c'est quoi 3 × 10–12", QCTX).reply, /^« 3 × 10–12 », c'est 3 séries de 10 à 12 répétitions/);

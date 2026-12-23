@@ -261,7 +261,7 @@ export function isAck(t) {
   if (typeof t !== "string") return false;
   const s = t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z\s]/g, " ").replace(/\s+/g, " ").trim();
   if (!s) return true;
-  return /^(merci( beaucoup| bien| a toi| encore)?( coach)?|ok( merci)?|okay|d accord( merci)?|top( merci)?|super( merci)?|parfait( merci)?|genial|cool|ca marche( merci)?|yes|oui|bien recu|recu|nickel|bonne soiree|bonne journee|a demain|merci pour tout)( [a-z]+)?$/.test(s) && s.split(" ").length <= 4;
+  return /^(merci( beaucoup| bien| a toi| encore)?( coach)?|ok( merci)?|okay|d accord( merci)?|top( merci)?|super( merci)?|parfait( merci)?|genial|cool|ca marche( merci)?|yes|oui|bien recu|recu|nickel|bonne soiree|bonne journee|a demain|merci pour tout|(ok )?ca (marche|roule|me va)|lol|mdr|ptdr|(ha)+h?|(hi)+|compris|entendu|c est note|note|pas de (souci|probleme)s?|ok (ca marche|compris|entendu|pas de souci))( [a-z]+)?$/.test(s) && s.split(" ").length <= 5;
 }
 
 /**

@@ -86,6 +86,51 @@ const unwished = (m: string): string => m.replace(compiled().wished, (_all: stri
   return `${fear ? lead.replace(/\bje?(?= )/, "moi") : lead}${WISHED[said][mine ? 0 : 1]}`;
 });
 
+/**
+ * L'apostrophe oubliée, remise : « j en peux plus », « jarrive plus à manger », « ça moppresse », « il minterdit de sortir ». Sur un clavier
+ * de téléphone, beaucoup ne la mettent jamais. Seulement devant des mots qu'on ne confond pas : « ma », « jarret », « laide », « quelle »,
+ * « dune », « José », « 100 m en 15 s », « taille M ou L » restent tels quels. Rejouée sur un texte déjà remis, elle n'y change rien.
+ */
+const ELIDED: ReadonlyArray<readonly [RegExp, string]> = Object.freeze([
+  // La lettre seule, devant une voyelle : jamais une unité, ni une taille, ni la « séance C euh » d'une dictée.
+  [/(?<![a-z'\d])(?<!\bvitamine )(j(?! a(?:pres|vant)\b)|n|(?<!\d )[mtsl]|c(?! a\b)|d(?! et\b)|qu|jusqu|lorsqu|puisqu|quelqu) (?=[aeiouyh])(?!et\b)(?!(?<!d )ou\b)(?!(?:e+u+h+|h+e+u+|h+u+m+|h+e+m+)\b)/g, "$1'"],
+  [/\bj(ai|avais|avait|aurais|aurai|en|y|arriv\w+|aim\w+|ador\w+|etais|etouff\w*|osais|oserai|attend\w*|abandonn\w*|arret(?:e|er|ais|ait|era\w*)|allais|irai\w*|ecri\w*|evit\w*|hesit\w*|habit\w*|hais|essa[iy]\w*|esper\w*|oubli\w*|envoi\w*|entend\w*|utilis\w*|urin\w*|apprend\w*|avoue|annul\w*|ajout\w*|achet\w*|appel\w*|augment\w*|apport\w*|avanc\w*|echou\w*|angoisse|enlev\w*|ouvr\w*|ose(?= (?:pas|plus|meme|jamais|a peine)\b))\b/g, "j'$1"],
+  [/\bn(ai|avais|avait|est|etait|etais|en|y|importe|arriv\w+|aim\w+|ose|existe)\b/g, "n'$1"],
+  [/\bm(en|y(?! ?(?:fitness|prot|body|gym|coach|whey|w))|empech\w*|interdi\w*|enferm\w*|insult\w*|humili\w*|etrangl\w*|etouff\w*|oppress\w*|ecras\w*|ecroul\w*|evanoui\w*|affam\w*|ennui\w*|ennuy\w*|angoiss\w*|enerv\w*|inquiet\w*|appliqu\w*|excus\w*|oblig\w*|aid(?:e|er|es|ez|ent|ait|era)|attend\w*|appel\w*|envoi\w*|envoy\w*|ecri(?:s|t|re|ra|vez|vent|vais|vait)|expliqu\w*|accroch\w*|endor\w*|entrain\w*|arret\w*|amus\w*|inscri\w*|etir\w*|habitu\w*|abonn\w*|agress\w*|attrap\w*|embrass\w*|epuis\w*|effondr\w*|aimait|occup\w*|organis\w*|encourag\w*|etonn\w*|absent\w*|allong\w*|asseoir|assoir|ouvr\w*|habill\w*|appuy\w*|appui\w*|echapp\w*)\b/g, "m'$1"],
+  [/\bt((?<!\b(?:un|le|en|des|gros) t)as(?= (?:pas|vu|recu|eu|lu|fait|dit|une?|des|le|la|mes|mon|ma|encore|deja|bien|raison|oublie|toujours|tout)\b)|aim\w+|inquiet\w*|appel\w*|envoi\w*|envoy\w*|ecri(?:s|t|re|ra|vez|vent|vais|vait)|aid(?:e|er)|entends|en|y|embet\w*|ennui\w*|attend\w*|expliqu\w*|occup\w*|avais|aurais|etais|annonc\w*|excus\w*|arret\w*)\b/g, "t'$1"],
+  [/\bs(est|etait|ils?|(?<!\b(?:je|j'?me|me|m|tu|te) s)en|y|arret\w*|appel\w*|amelior\w*|aggrav\w*|excus\w*|agi(?:t|ssait)|enerv\w*|ennui\w*|entrain\w*|inscri\w*|occup\w*|endor\w*|affich\w*|enregistr\w*|allum\w*|eteint|ouvr\w*|install\w*|adapt\w*|emball\w*|evanoui\w*|effondr\w*|ecroul\w*|affol\w*|etouff\w*|accelere\w*|etir\w*|engourdi\w*|habill\w*)\b/g, "s'$1"],
+  [/\bc(est|etait|etais)\b/g, "c'$1"],
+  [/\bl(app|appli\w*|escaliers?|escalade|echelle|alcool|endometriose|exos?|exercices?|amour|envie|echauffement|entrainements?|eau|assistant|halteres?|hopital|examen|aise|aprem|apres-midi|epaule|estomac|hiver|ete|appetit|energie|air|idee|heure|horaire|hotel|objectif|ordre|infirmiere?|ecole|enfer|ensemble|essentiel|ecran|elastique|ascenseur|affaire|abonnement|angoisse|anxiete|anorexie|insomnie|uterus|autre|argent|adresse|oeil|oreille|osteo\w*|ambulance|accident|operation|irm|ai|impression|interet|odeur|asthme|abces|equilibre|endurance|effort|erreur|etirements?|article|avant-bras|articulation|aisselle|omoplate|orteil|ongle|intestin|infection|inflammation|accouchement|allaitement|echographie|urgence|annee|etat|etape|etage|etranger|exterieur|interieur|inverse|inscription|intensite|imc|info|iphone|ipad|appareil|attention|ambiance|amplitude|arret|accueil|icone|arthrose|hypertension|avis|echec|avance|ia|huile|orthographe|enlev\w*|ecris|age|avocat|avoine|amande|oeuf|equitation|escrime|athletisme|aviron|aquagym|aquabike|aquafit\w*|aerobic|elliptique|halterophilie|oranges?|ananas|abricots?|aubergines?|epinards?|endives?|epeautre|agneau|anchois|arachides?|agave|erable|epices?|emmental|asperges?|artichauts?|oignons?|ail)\b/g, "l'$1"],
+  [/\bd(energie|appetit|abord|alcool|arret\w*|abandonn\w*|y|en|envie\w*|eau|halteres?|aller|ici|habitudes?|apres|exercices?|exos?|un|avoir|etre|accord|app|appli\w*|angoisse|endurance|entrainements?|hier|autres?|argent|essayer|ecouter|eviter|endometriose|hydratation|inscription|abonnement|horaires?|heures?|adapter|attendre|oublier|arriver|air|objectifs?|asthme|escalade|escaliers?|ecrasement|oppression|adieux?|urgence|echauffement|erreurs?|effort|equilibre|epaule|etirements?|infos?|intensite|insomnies?|idees?|uriner|urine|accueil|ozempic|echouer|augmenter|orthographe|amandes?|huile|olives?|affilee|avis|arthrose|avance|oeufs?|hypertension|avocat|avoine|abdos|equitation|escrime|athletisme|aviron|aquagym|aquabike|aquafit\w*|aerobic|elliptique|halterophilie|oranges?|ananas|abricots?|aubergines?|epinards?|endives?|epeautre|agneau|anchois|arachides?|agave|erable|epices?|emmental|asperges?|artichauts?|oignons?|ail)\b/g, "d'$1"],
+  [/\bqu(ils?|on|une?|en|a|au|avec|apres|aujourd'hui|avant|y|hier|est(?= ?-?ce\b))\b/g, "qu'$1"],
+  [/\b(jusqu|lorsqu|puisqu|quelqu)(au?x?|en|ici|ou|une?|ils?|on|elles?)\b/g, "$1'$2"], [/\baujourd ?hui\b/g, "aujourd'hui"],
+  // « Il ma frappée », « tu mas dit », « je tai payé », « tu tes trompée », « ils mont tabassé ».
+  [/\b(il|elle|ca|cela|on|qui|ne) ([mt])a\b/g, "$1 $2'a"], [/\bda cote\b/g, "d'a cote"], [/\bna (?=(?:pas|plus|jamais|rien)\b)/g, "n'a "], [/(?<!\b(?:la|une|ma|cette|grande|petite|belle|haute|chaque|aucune) )\bdune\b(?= [a-z])/g, "d'une"], [/\btu ([ml])as\b/g, "tu $1'as"], [/\btu tes\b/g, "tu t'es"], [/^tes (?=(?:ou|dispo\w*|la|sure?|qui|libre|occupee?|serieu\w*|une?|le)\b)/g, "t'es "], [/\bje tai\b/g, "je t'ai"],
+  [/\bma (?=(?:tuee?|fait|fallu|dit|pince|mise?|prise?|lachee?|aidee?|allongee?|parle|regardee?|cassee?|videe?|achevee?|epuisee?|fatiguee?|manque|coupee?|plu|saoulee?|appris|obligee?|forcee?|motivee?|rassuree?|touchee?|frappee?|trouvee?)\b)/g, "m'a "],
+  [/\bmont (?=(?:[a-z]+ )?(?:[a-z]+(?:e|ee|es|ees)|dit|fait|vu|vue|pris|prise|mis|mise)\b)(?!blanc)/g, "m'ont "],
+]);
+/** En minuscules, sans accents, apostrophes droites. */
+export function elide(t: string): string {
+  let s = t;
+  for (const [re, by] of ELIDED) s = s.replace(re, by);
+  return s;
+}
+/** Un texte tel que tapé : minuscules, sans accents, apostrophes droites, et celles qui manquent. */
+export const elided = (text: string): string => elide(text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['’‘`´ʼ]/g, "'"));
+
+/** Le même texte, accents et majuscules gardés, avec ses apostrophes : « Jai pas dormi » → « J'ai pas dormi ». */
+export function apostrophes(text: string): string {
+  const raw = [...text.normalize("NFC")], low = raw.map(c => { const b = c.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); return /['’‘`´ʼ]/.test(b) ? "'" : b.length === 1 ? b : "\u0001"; }).join(""), read = elide(low);
+  if (read === low) return text;
+  // Les deux textes ne diffèrent que par des apostrophes : ajoutée, ou à la place d'une espace.
+  let out = "", i = 0;
+  for (const c of read) {
+    if (c === low[i]) out += raw[i++];
+    else if (c === "'") { out += "'"; if (low[i] === " ") i++; } else return text;
+  }
+  return out;
+}
+
 /** Élisions collées et mots qui dépendent du voisin (« jme », « semballe », « g mal », « sa me serre »). */
 export const SPOKEN_JOINS: ReadonlyArray<readonly [string, string]> = Object.freeze([
   [String.raw`\.(?=(?:dans|sur|sous|a|au|derriere|cote) (?:(?:la|le|ma|mon) )?(?:poitrine|thorax|sternum|coeur)\b)`, ","],
@@ -933,7 +978,7 @@ export function unhum(text: string, bare = false): string {
 }
 
 /** Le texte sans ces mots, et chaque mot à une lettre près remis d'aplomb : de quoi lire « mal au gneou ». */
-export const tidy = (text: string): string => unhum(text).replace(/[\p{L}\u0300-\u036f]+/gu, w => { const n = normalize(w), to = respell(n); return to === n ? w : to; });
+export const tidy = (text: string): string => unhum(text).replace(/[\p{L}\u0300-\u036f]+/gu, w => { const n = normalize(w), to = respell(n); return to === n || elide(n) !== n ? w : to; }); // « quon » : une apostrophe oubliée, pas « quoi »
 
 /**
  * Le texte tel qu'on l'entend : sans accents, mots parlés dépliés (« jme » → « je me »), figuré effacé (« ça me serre le
@@ -941,7 +986,7 @@ export const tidy = (text: string): string => unhum(text).replace(/[\p{L}\u0300-
  */
 function readText(text: string, loose = false): Read {
   const c = compiled();
-  let m = text.toLowerCase().replace(/œ/g, "oe").replace(/æ/g, "ae").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  let m = elided(text.replace(/œ/gi, "oe").replace(/æ/gi, "ae"))
     .replace(/(?<![:?]\s*)[\s,]+(?:non|nan)(?=\s*\?)/g, "") // « c'est bizarre que mon cœur s'emballe, non ? » : une question, pas une négation
     .replace(ASKED_NO, (all: string, said: string) => (/\b(?:j|je|jai|chui|mon|ma|mes)\b/.test(said) && !/\best[- ]ce que\b/.test(said) ? all : `${said},`)) // « Mal à la poitrine ? Non. » : la question du coach, et sa réponse
     .replace(/(\d)[.,](?=\d)/g, "$1 ").replace(/\.{2,}|…/g, ",")
@@ -1161,7 +1206,8 @@ function signOf(p: Pattern, level: Sign["level"], about: Sign["about"] | "presqu
   const lead = `${s.marked.slice(s.marked.lastIndexOf(",") + 1).replace(/^.* (?:et|mais|puis|alors|donc) (?=(?:je?|ca|mon|ma|la|le|j) )/, "")}${t.flat.slice(at, end)}`;
   const told = other || about === "presque" || (!now && (c.gone.test(t.flat) || (c.told.test(`${lead}${s.after}`) && (/\b(?:eu|avais|avait)\b/.test(lead) || !c.present.test(lead)))));
   return { level, kind: p.kind, about: about === "presque" ? "moi" : about, ...(told ? { past: true } : {}), ...(other ? { before: true } : {}),
-    ...(about === "proche" && c.grief.test(s.all) ? { grief: true } : {}), ...(/^m-|^ventre$/.test(p.rule) ? { mother: true } : {}) };
+    ...(about === "proche" && c.grief.test(s.all) ? { grief: true } : {}), // Un ventre dur : la maternité seulement si une grossesse est dite ou connue (« enceinte » devant le texte, `asMother`).
+    ...(p.rule.startsWith("m-") || (p.rule === "ventre" && (c.carry.test(t.flat) || c.birth.test(t.flat))) ? { mother: true } : {}) };
 }
 
 /** Du plus sérieux au moins sérieux. */
