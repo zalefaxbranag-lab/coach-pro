@@ -20,7 +20,7 @@ import { hash } from "../lib/rng.js";
 import { scheduleOf, progressOf } from "./agenda.js";
 import { zoneAu, zoneLe, zoneTon, limitOf, painAdvice } from "./readiness.js";
 import { openLog } from "./util.js";
-import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, kn, logsOf, setsOf, countsForAgenda, isNum, isKey, variant, dayKeyOf, endDot, replyHoursOf, awaitingInvite, dayWord } from "./util.js";
+import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, kn, logsOf, setsOf, countsForAgenda, isNum, isKey, variant, dayKeyOf, endDot, replyHoursOf, awaitingInvite, dayWord, helpWho } from "./util.js";
 import { getExercise } from "../domain/exercises.js";
 import { regularWeeks, clientState, openMessages, openProposals, isAck } from "./state.js";
 import { deNom, deJour, lateTxt, latesTxt, momentTxt, whenTxt, setTxt, low, exName } from "./words.js";
@@ -50,13 +50,15 @@ import { LEFT_ACTS, leftCard } from "./left-open.js";
 import { prepaidOf, prepaidText } from "./solde.js";
 import { askedEarly, askedEarlyText } from "./solde.js";
 import { beforeSession } from "./payments.js";
-import { todayFor, careZonesOf } from "./session.js";
+import { todayFor, careZonesOf, hasShort } from "./session.js";
 import { careWords } from "./health-week.js";
 import { careNow, checkinCareNow } from "./care-now.js";
-import { newsFirst, saidAlarm, saidDark, newsReplies, darkNews, motherNews, fearNews, noCheer } from "./said.js";
+import { newsFirst, saidAlarm, saidDark, saidHarm, newsReplies, darkNews, motherNews, fearNews, noCheer } from "./said.js";
 import { healthRead, worstOf, mustCare, stopFor, strongPain } from "../ai/health-read.js";
 import { asksAside, birthNews, birthReplies, toldNews } from "./birth-news.js";
 import { moveAsk, moveReplies, dayHint, citedDay, isSick, sickReplies, gymShut } from "./move-ask.js";
+import { lacksTime, shortReplies } from "./short-ask.js";
+import { hardTopic, hardSays } from "./hard-replies.js";
 import { bilanOpen, bilanPains, leftLine, painAsk, weekFact, weekOver, SAME_PLAN, FRESH_START, PAIN_NEXT, sameHurt } from "./week-said.js";
 
 export { proposalExpired } from "./state.js";
@@ -329,7 +331,7 @@ function cardsFor(world, c, now, msgsBy) {
   // alerte encore active est porté par la carte Sécurité (rang 1, sans « Plus tard » ni « Pas besoin de réponse ») : il ne
   // fait pas, en plus, une question ; retirée par l'élève, l'alerte rend le message à la file.
   const pending = openMessages(msgsBy.get(c.id) || [], now, alertCovers(world, c));
-  const said = newsFirst(pending.map(m => m.text), toldMother(c)), alarm = saidAlarm(said); // ce qu'ils disent de sa santé (ELV-02)
+  const said = newsFirst(pending.map(m => m.text), toldMother(c)), alarm = saidAlarm(said) || saidHarm(said); // ce qu'ils disent de sa santé (ELV-02)
   if (pending.length) {
     const f = pending[0], l = pending[pending.length - 1];
     const kind = pending.some(m => m.kind === "texte") ? "texte" : f.kind;
@@ -357,7 +359,7 @@ function cardsFor(world, c, now, msgsBy) {
     if (Array.isArray(m.prs) && m.prs.length) bits.push(plural(m.prs.length, "record"));
     const nProp = arr(chk.proposals).filter(id => props.some(d => d.id === id)).length;
     const sub = /** @type {any} */ (chk).submittedAt;
-    const sick = !!chk.answers && saidAlarm(newsFirst([chk.answers.win, chk.answers.hard], toldMother(c)));
+    const ill = chk.answers ? newsFirst([chk.answers.win, chk.answers.hard], toldMother(c)) : null, sick = saidAlarm(ill) || saidHarm(ill);
     const ans = !chk.answers ? "Pas encore de réponses." : sick ? "Ses réponses parlent de sa santé : à lire d'abord." : "Réponses reçues.";
     out.push(card(c, "bilan", `c-bilan-${chk.id}`, `Bilan ${deNom(first)} à valider`,
       `Semaine du ${fmtDM(chk.week)} : ${bits.join(", ") || "rien de noté"}.${nProp ? ` ${nProp > 1 ? `${nProp} propositions` : "Une proposition"} à valider.` : ""} ${ans}`,
@@ -710,23 +712,12 @@ export const allClear = (world, now) => board(world, now).clear;
 
 /* ================= Brouillons (modèles de phrases) ================= */
 
-/**
- * Réponses à une difficulté citée par l'élève (mots-clés → deux tournures, une semaine sur deux : la même difficulté deux
- * semaines de suite n'a jamais la même réponse), après « Tu m'as écrit « … » : ». Troisième élément : les tournures quand
- * le coach a validé un ajustement (repris juste après par `decisionSentence`) ; « {adj} » y devient « on ajuste une
- * seule chose ».
- */
-const HARD_REPLIES = /** @type {[RegExp, string[], string[]?][]} */ ([
-  [/genou|dos|epaule|hanche|cheville|poignet|nuque|mollet|douleur|mal |tire|gene/, ["on garde des exercices qui ménagent la zone, et dis-moi tout de suite si la gêne revient", "j'ai gardé des exercices qui ménagent la zone, préviens-moi si ça tire encore"]],
-  [/poids|balance|stagne|plateau|bouge plus/, ["c'est fréquent à ce stade, et on ne change pas tout pour autant", "la balance bouge par paliers, c'est la tendance sur le mois qui compte"], ["c'est fréquent à ce stade, {adj}", "la balance bouge par paliers, et {adj}"]],
-  [/temps|charge|boulot|travail|deplacement/, ["la version express de 20 minutes suffit les jours chargés", "les jours chargés, la séance express de 20 minutes fait très bien l'affaire"]],
-  [/repas|week|grignot|faim|sucre/, ["garde un repas plaisir et des protéines aux autres repas, sans culpabiliser", "un repas plus copieux ne fait pas la semaine, vise des protéines aux autres repas"]],
-  [/reveil|sommeil|nuit|dors|dormi|fatigue|creve/, ["évite la séance tardive et les écrans le soir, et on en reparle si ça dure", "les soirs de mauvaise nuit, la séance légère suffit, et on en reparle si ça continue"]],
-  [/motiv|envie|moral/, ["vise juste la séance du jour, pas la semaine entière", "pense seulement à la prochaine séance, le reste suivra"]],
-  [/courbature/, ["marche un peu le lendemain, ça passe plus vite", "c'est normal en début de cycle, et ça diminue vite avec la régularité"]],
-]);
-/** La balance qui ne bouge pas. */
-const HARD_SCALE = HARD_REPLIES[1];
+/** Une gêne, quand des exercices ont changé pour elle. Les autres difficultés : hard-replies.js. */
+const HARD_SPARED = ["on garde des exercices qui ménagent la zone, et dis-moi tout de suite si la gêne revient", "j'ai gardé des exercices qui ménagent la zone, préviens-moi si ça tire encore"];
+/** Prudence sur l'alimentation ou le poids (`careOf`) : ni conseil de repas, ni un mot sur la balance. */
+const CARE_FOOD = ["grossesse", "alimentaire", "mineur", "imc"];
+/** La balance qui ne bouge pas, quand le coach a validé un ajustement, repris juste après (`decisionSentence`) : « {adj} » devient « on ajuste une seule chose ». */
+const HARD_SCALE_ADJ = ["c'est fréquent à ce stade, {adj}", "la balance bouge par paliers, et {adj}"];
 /** Une gêne citée sans qu'aucun exercice n'ait changé pour elle (`sparedIn`) : ne pas dire qu'ils la ménagent (VE-14). */
 const HARD_PAIN = ["garde les mouvements sans douleur, et dis-moi tout de suite si la gêne revient", "on ne force pas dessus, préviens-moi si ça tire encore"];
 /** Une crainte (« j'ai eu peur de faire un malaise ») : rien n'est arrivé, mais elle s'écoute, et on dit quoi faire (ELV-03). */
@@ -743,10 +734,6 @@ const WAITED = /\b(?:tu |t'|vous )(?:ne |n'|me |m'|nous )*(?:(?:as|a|avez) )?(?:
 const ACUTE = /\b(?:tord|foul|luxe|demis|deboit|fractur|fele|claque|dechir|casse|enfl|gonfl)\w*|\bde volume\b|\b(?:plus|pas) (?:poser le pied|m'appuyer|marcher)\b/, LONG_AGO = /\b(?:l'an dernier|annee derniere|il y a (?:\w+ )?(?:ans?|annees?|mois)|enfant|ancienne?|vieille|a l'epoque)\b/;
 /** Ce qui ne fait plus mal (« je n'ai plus mal au genou », « mon dos va mieux ») : une bonne nouvelle, pas une gêne. */
 const HEALED = /\bplus (?:du tout )?(?:mal\b(?! (?:que|qu'|quand|au reveil|le soir))|(?:de |aucune )?(?:douleurs?|genes?)\b)|\b(?<!\b(?:si|quand|que|qu') (?:[\w']+ ){0,3})(?:genoux?|dos|epaules?|chevilles?|poignets?|coudes?|hanches?|nuque|je) v(?:a|ont|ais) (?:beaucoup |bien |nettement |deja )?mieux\b|\b(?:douleurs?|genes?) (?:(?:est|a|sont|ont|s'est|se sont|completement|enfin) )*(?:parties?|disparu\w*|finies?|passees?|envolees?)\b/;
-/** « J'ai eu du mal à me motiver », « mal dormi » : pas une douleur. */
-const NOT_PAIN = /\b(?:du mal a|pas mal|mal (?:faire|dormi\w*|mange\w*|organise\w*|gere\w*|recupere\w*|compris|a l'aise))\b/g;
-/** Difficulté sans mot-clé connu. */
-const HARD_OTHER = ["dis-m'en un peu plus, on trouvera une solution ensemble", "raconte-moi ce qui coince, on cherchera une solution ensemble"];
 /** Sans accents, en minuscules (pour les mots-clés). @param {string} s */
 const plain = s => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 /** Citation sans ponctuation finale (point, deux-points, virgule…). @param {string} s */
@@ -831,7 +818,7 @@ function bilanDraft(world, c, chk, now) {
   const prs = Array.isArray(m.prs) && !care ? m.prs : [];
   // Chaque record cité jusqu'à 3, jamais un nombre avec un seul exemple (NC-09, même règle que `recordsLine`).
   if (prs.length) facts.push(prs.length > 3 ? `${prs.length} records (dont ${recordsList(prs.slice(0, 2))})` : `${recordsWord(prs.length)} (${recordsList(prs)})`);
-  const goal = c.goal && c.goal.type;
+  const goal = c.goal && c.goal.type, topic = an && an.hard ? hardTopic(an.hard) : ""; // de quoi parle la difficulté citée
   const body = (c.consent || /** @type {any} */ ({})).corps !== false && (goal === "perte_de_poids" || goal === "prise_de_muscle");
   if (body && !hidesWeight(c) && isNum(m.weightAvg) && isNum(m.weightPrevAvg)) {
     const d = Math.round((m.weightAvg - m.weightPrevAvg) * 10) / 10;
@@ -842,7 +829,7 @@ function bilanDraft(world, c, chk, now) {
   const tours = chk.status === "a_valider" ? measuresIn(coachDaysOf(world, c.id), chk.week, today) : m.measures;
   const tape = body && !care && tours && !careOf(c, daysOf(world, c.id), today) ? measureWin(tours, goal) : null;
   // « Le poids ne bouge plus » : ce tour-là est la réponse (plus bas), pas un chiffre de plus dans la liste.
-  const proof = !!tape && Math.abs(tape.diff) >= WAIST_DOWN && !!an && !!an.hard && !decisionParts(world, chk).length && HARD_REPLIES.find(([re]) => re.test(plain(/** @type {string} */ (an.hard)))) === HARD_SCALE;
+  const proof = !!tape && Math.abs(tape.diff) >= WAIST_DOWN && !!an && !!an.hard && !decisionParts(world, chk).length && topic === "balance";
   if (tape && !proof) facts.push(winFact(tape, today));
   const fear = an && an.hard ? newsFirst([an.hard]) : null, scared = !!fear && fear.read.kind === "si";
   // Une douleur que le coach a reçue, dans la semaine ou depuis : ni fête, ni « rien ne change » (V5C-09).
@@ -860,7 +847,8 @@ function bilanDraft(world, c, chk, now) {
   const waits = !adjusts.length && openProposals(world, c, today).length > 0;
   // 2. La réponse à la difficulté citée (ou ce que montrent les chiffres)
   let s2 = "";
-  const hard = an && an.hard ? an.hard : "";
+  // « Rien », « RAS » : aucune difficulté, donc rien à y répondre.
+  const hard = an && an.hard && topic !== "rien" ? an.hard : "";
   if (care) {
     const days = daysOf(world, c.id), out = [careWords(care, c, days, today, Math.abs(wk) % 2 === 1)];
     // La santé mentale : rien d'autre dans ce message. Sinon la semaine, en une phrase, puis ce que le coach a validé.
@@ -870,7 +858,7 @@ function bilanDraft(world, c, chk, now) {
       const said = m.done > 0 ? facts : facts.filter(x => !/séance/.test(x));
       if (care.kind !== "dit") {
         if (said.length) out.push(`Pour ${name || "ta semaine"} : ${joinFr(said)}.`);
-        const talk = hard && !HARD_REPLIES[0][0].test(plain(hard).replace(NOT_PAIN, " ")) ? quote(hard) : "", read = [qw, talk].filter(Boolean);
+        const talk = hard && topic !== "gene" ? quote(hard) : "", read = [qw, talk].filter(Boolean);
         if (read.length) out.push(`J'ai bien lu ${joinFr(read)}${talk || (win && mustCare(healthRead(win))) ? ", on en parle ensemble" : ""}.`);
       } else if (saidDark(care.said) || !saidAlarm(care.said)) return out[0]; // idées noires, un proche qui va mal, un deuil : rien d'autre
       // L'avis d'un médecin est attendu : ses séances restent douces, une charge qui change n'a pas encore de sens.
@@ -885,15 +873,17 @@ function bilanDraft(world, c, chk, now) {
   if (fear && scared) s2 = `Tu m'as écrit ${quote(hard)} : ${pickW(fear.read.kind === "si" && fear.read.effort ? HARD_EFFORT : HARD_IF)}.${hurts ? ` ${ask}` : ""}`;
   else if (hard) {
     const ph = plain(hard), read = healthRead(hard), afraid = !!read && read.kind === "peur" && FEARS.test(ph);
-    const hit = afraid ? undefined : HARD_REPLIES.find(([re], i) => re.test(i ? ph : ph.replace(NOT_PAIN, " "))); // 0 : une gêne
+    const sore1 = !afraid && topic === "gene";
     // Gêne notée dans la semaine : la zone par son nom (« qui ménagent le genou »), si c'est bien d'elle que l'élève parle.
     const pz = (Array.isArray(m.pains) ? m.pains : []).filter((/** @type {any} */ p) => sameHurt(ph, [p])).reduce((/** @type {any} */ a, /** @type {any} */ b) => (a && a.score >= b.score ? a : b), null);
     const spared = pz ? sparedIn(world, c, chk.week, pz.zone) : careZonesOf(c).some(z => sameHurt(ph, [{ zone: z }]));
-    const said = hit ? (adjusts.length && hit[2] ? pickW(hit[2]).replace("{adj}", adj) : pickW(hit === HARD_REPLIES[0] && !spared ? HARD_PAIN : hit[1])) : pickW(afraid ? HARD_FEAR : HARD_OTHER);
-    const reply = proof && hit === HARD_SCALE ? pickW([`la balance ne dit pas tout, ${winSaid(tape, today)}`, `${winSaid(tape, today)}, ça avance même si la balance ne le montre pas encore`])
+    const kind = careOf(c, daysOf(world, c.id), today), how = { solo: c.format !== "presentiel", short: hasShort(world, c.id), careful: !!kind && CARE_FOOD.includes(kind.kind) };
+    const said = afraid ? pickW(HARD_FEAR) : sore1 ? pickW(spared ? HARD_SPARED : HARD_PAIN)
+      : topic === "balance" && adjusts.length && !how.careful ? pickW(HARD_SCALE_ADJ).replace("{adj}", adj) : pickW(hardSays(topic, how));
+    const reply = proof ? pickW([`la balance ne dit pas tout, ${winSaid(tape, today)}`, `${winSaid(tape, today)}, ça avance même si la balance ne le montre pas encore`])
       : said.replace("la zone", pz ? zoneLe(pz.zone) : "la zone");
     // La citation introduite par l'élève lui-même : correct quel que soit le texte cité.
-    s2 = ask && hit === HARD_REPLIES[0] && sameHurt(ph, sore) ? `Tu m'as écrit ${quote(hard)}. ${ask}` : `${hurts ? `${ask} ` : ""}Tu m'as écrit ${quote(hard)} : ${reply}.`;
+    s2 = ask && sore1 && sameHurt(ph, sore) ? `Tu m'as écrit ${quote(hard)}. ${ask}` : `${hurts ? `${ask} ` : ""}Tu m'as écrit ${quote(hard)} : ${reply}.`;
   } else if (ask) s2 = ask;
   else if (Array.isArray(m.pains) && m.pains.length) {
     const p = m.pains.reduce((/** @type {any} */ a, /** @type {any} */ b) => (b.score > a.score ? b : a));
@@ -989,7 +979,7 @@ function draftText(world, cardLike, now) {
       const z = ref.zone ? zoneLe(ref.zone) : "la zone";
       // Sa note parle aussi d'un signe : des nouvelles d'abord, le genou ensuite (ELV-02).
       const unwell = ref.care ? newsFirst([ref.note], toldMother(c)) : null;
-      if (unwell) return `${pick(newsReplies(unwell.read, first))}${saidDark(unwell) || !ref.zone || ref.zone === "tete" ? "" : ` Et pour ${z}, rien qui fait mal d'ici là.`}`;
+      if (unwell) return `${pick(newsReplies(unwell.read, first, helpWho(c, todayOf(c, now))))}${saidDark(unwell) || !ref.zone || ref.zone === "tete" ? "" : ` Et pour ${z}, rien qui fait mal d'ici là.`}`;
       const sub = Array.isArray(ref.subs) && ref.subs.find((/** @type {any} */ s) => s.to);
       const subTxt = sub ? ` L'exercice de remplacement (${low(exName(sub.to))}) ménage ${z}.` : "";
       if (ref.kind === "douleur_longue" || (ref.long && !ref.severe && !ref.over)) {
@@ -1020,8 +1010,8 @@ function draftText(world, cardLike, now) {
       const ids = new Set(arr(ref.messageIds)), sent = arr(world.messages).filter(m => m && ids.has(m.id) && typeof m.text === "string").map(m => String(m.text));
       const words = sent.length ? sent : String(ref.allText || ref.excerpt || "").split(" / "), mum = toldMother(c), said = newsFirst(words, mum), worst = said || worstOf(words, mum);
       if (said) {
-        const rest = !saidDark(said) && words.some(x => x.trim() && x !== said.text && !isAck(x) && !mustCare(healthRead(x, mum)));
-        return `${pick(newsReplies(said.read, first))}${rest ? " J'ai bien lu le reste, on en parle juste après." : ""}`;
+        const rest = !saidDark(said) && !saidHarm(said) && words.some(x => x.trim() && x !== said.text && !isAck(x) && !mustCare(healthRead(x, mum)));
+        return `${pick(newsReplies(said.read, first, helpWho(c, todayOf(c, now))))}${rest ? " J'ai bien lu le reste, on en parle juste après." : ""}`;
       }
       // Une grossesse, un accouchement récent (E5-05) : ni « Bonne question », ni félicitations d'office.
       const news = birthNews(words, c, todayOf(c, now));
@@ -1079,6 +1069,9 @@ function draftText(world, cardLike, now) {
       // Une peur sans aucun signe (« j'ai peur de mal faire ») : l'écouter, pas « Bonne question ». Le stress du travail et les
       // questions de jours ont leurs réponses plus bas.
       if (afraid && !/decal|deplac|repouss|report|horaire/.test(t)) return pick(fearNews(first));
+      // Le temps qui manque : la version courte, si son app la propose à cet instant (short-ask.js).
+      const short = lacksTime(words) ? shortReplies(world, c.id, first, words, now, late ? sorry : "") : null;
+      if (short) return pick(short);
       if (/rempla|machine|exercice|materiel|salle/.test(t) && !gymShut(words)) hint = " Tu peux prendre l'alternative prévue dans ta séance, elle travaille les mêmes muscles.";
       // Une question de jours : ce que cet élève peut vraiment faire (son app, ses jours libres, ou son coach).
       else if (/mes seances|decal|deplac|demain|semaine|planning|horaire/.test(t)) hint = dayHint(world, c);

@@ -691,6 +691,11 @@ export function setAssistant(w, clientId, id, patch) {
   if (!list.some(t => t.id === id)) return w;
   return { ...w, assistant: { ...all, [clientId]: list.map(t => (t.id === id ? { ...t, ...patch } : t)) } };
 }
+/** Efface un échange avec l'assistant, ou tous (sans `id`). @param {World} w @param {string} clientId @param {string} [id] */
+export function dropAssistant(w, clientId, id) {
+  const all = w.assistant || {}, list = all[clientId] || [], kept = id ? list.filter(t => t.id !== id) : [];
+  return kept.length === list.length ? w : { ...w, assistant: { ...all, [clientId]: kept } };
+}
 /** @param {World} w @param {Partial<import("./types.js").Coach>} patch */
 export const setCoach = (w, patch) => ({ ...w, coach: w.coach ? { ...w.coach, ...patch } : w.coach });
 
@@ -699,6 +704,17 @@ export const setCoach = (w, patch) => ({ ...w, coach: w.coach ? { ...w.coach, ..
 export async function putBlob(blob) { const id = uid("b"); await idbSet("blobs", `${ns}:${id}`, blob); return id; }
 /** @param {string} id @returns {Promise<Blob|undefined>} */
 export const getBlob = id => /** @type {Promise<Blob|undefined>} */ (idbGet("blobs", `${ns}:${id}`));
+/** Efface un fichier que plus rien ne cite (message retiré). @param {string} id @param {string} [n] l'espace @returns {Promise<void>} */
+export async function dropBlob(id, n = ns) { try { await idbDel("blobs", `${n}:${id}`); } catch (e) { logError("idb-blobs", e); } }
+/** Le fichier d'un message retiré (photo, note vocale) : effacé une fois « Annuler » passé, si plus rien ne le cite. @param {string|undefined} id */
+export function forgetBlob(id) {
+  if (!id) return;
+  const n = ns, t = setTimeout(() => {
+    if (ns !== n || !world || world.messages.some(m => m.blobId === id) || world.checkins.some(k => k.reply && k.reply.blobId === id)) return;
+    void dropBlob(id, n);
+  }, 15000);
+  if (typeof t === "object" && t && "unref" in t) /** @type {any} */ (t).unref(); // hors navigateur (tests) : n'empêche pas de finir
+}
 /** Supprime tous les fichiers d'un espace (monde recréé ou effacé). @param {'demo'|'solo'} n */
 export async function clearBlobs(n) {
   try {

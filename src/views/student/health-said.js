@@ -8,6 +8,8 @@
  *   élève invité (rien n'en part) : SMS et WhatsApp, message déjà écrit, comme dans l'assistant.
  * - Quelqu'un d'autre : « C'est de toi que tu parles ? » ; « Oui » suit le chemin d'un signe grave (alerte, écran d'arrêt).
  * - Signe grave : l'écran d'arrêt l'a dit ; la carte reste après lui.
+ * - Quelqu'un lui fait du mal : le 17, le 114, le 3919 ou le 116 006, le 119 ; aucune alerte, et rien sur l'accueil (un autre peut
+ *   regarder le téléphone).
  * - Des larmes, plus de forces, enceinte ou après une naissance : à qui le dire, et « Appeler le 3114 ».
  * - Gêne d'une zone : où la noter et ce qui doit alerter, jamais le 15 (seulement si l'écran donne `onPain`).
  * « Alerte envoyée » se lit dans le monde, jamais dans l'écran : annulée ou retirée, la carte ne le dit plus.
@@ -18,7 +20,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { cleanText } from "../../lib/format.js";
 import * as E from "../../engine/index.js";
-import { healthRead, noteRead, careSaid, worstOf, worstRead, mustCare, signOf, stopFor } from "../../ai/health-read.js";
+import { healthRead, noteRead, careSaid, worstOf, worstRead, mustCare, signOf, stopFor, helpLink } from "../../ai/health-read.js";
 import { STOP_SCREEN } from "../../ai/safety.js";
 import { isCareZone } from "../../domain/zones.js";
 import { LS_PREFIX } from "../../config.js";
@@ -73,15 +75,24 @@ const painNoted = (w, me, zone) => { const day = E.daysOf(w, me.id)[E.todayOf(me
  */
 export const saidDone = (w, me, text, read) => (read.kind === "gene" ? painNoted(w, me, read.zone) : toldOf(w, me, text));
 
+/** Les numéros d'aide, chacun à un toucher ; le premier en rouge s'il y a danger maintenant (le 17). @param {{ numbers: string[] }} p */
+export const HelpNumbers = ({ numbers }) => html`<div class="hstack wrap" style="--gap:8px">${numbers.map((n, i) => { const go = helpLink(n);
+  return go && html`<a key=${n} class=${`btn ${n === "17" && i === 0 ? "danger" : "secondary"}`} href=${go.href}><${Icon} name=${n === "114" ? "message-circle" : "phone"} />${go.label}</a>`; })}</div>`;
+/** Une conduite en plusieurs lignes : la première, les numéros tout de suite après (petit écran : ils ne sont jamais sous le pli), puis le reste. @param {{ text: string, acts: any, more?: string[] }} p */
+export function HelpLines({ text, acts, more = [] }) {
+  const [lead, ...rest] = [...text.split("\n"), ...more].filter(Boolean);
+  return html`<div class="sb-help"><p>${lead}</p>${acts}${rest.map(p => html`<p key=${p}>${p}</p>`)}</div>`;
+}
+
 /**
  * @param {{ me: import("../../lib/types.js").Client, text: string, read?: HealthRead|null, link?: import("./danger-ask.js").AlertLink,
- *   past?: boolean, more?: string, once?: string, onPain?: ((zone: string|null) => void)|null, onClose?: (() => void)|null, onAnswer?: ((mine: boolean) => void)|null }} p
+ *   past?: boolean, more?: string, once?: string, inThread?: boolean, onPain?: ((zone: string|null) => void)|null, onClose?: (() => void)|null, onAnswer?: ((mine: boolean) => void)|null }} p
  *   read : la lecture, si l'écran l'a déjà ; link : la séance ou le message auquel l'alerte se rattache ; past : l'écran parle du
  *   passé (bilan de la semaine) ; more : une phrase après la conduite (« Léa a ton message… ») ; onPain : ouvrir la note d'une
  *   douleur ; onClose : « Compris » (sinon la carte reste) ; onAnswer : « C'est de toi que tu parles ? » a sa réponse ; once : une
- *   page qu'on rouvre (« bilan-2026-12-21 »), où un « Non » reste répondu
+ *   page qu'on rouvre (« bilan-2026-12-21 »), où un « Non » reste répondu ; inThread : ces mots sont un message du fil (il s'efface)
  */
-export function HealthSaid({ me, text, read, link, past = false, more = "", once = "", onPain = null, onClose = null, onAnswer = null }) {
+export function HealthSaid({ me, text, read, link, past = false, more = "", once = "", inThread = false, onPain = null, onClose = null, onAnswer = null }) {
   const w = useWorld();
   const toast = useToast();
   const stop = useStopScreen();
@@ -106,7 +117,7 @@ export function HealthSaid({ me, text, read, link, past = false, more = "", once
       Note-la dans ta forme du jour${NB}: tes séances en tiennent compte. ${isCareZone(zone) ? GENE_WATCH : GENE_WATCH_ANY}${more ? ` ${more}` : ""}
     <//>`;
   }
-  const c = careSaid(r);
+  const c = careSaid(r, E.helpWho(me, E.todayOf(me, Date.now())));
   if (!c) return null;
   const told = toldOf(w, me, text), away = coachUnreached(w);
   if (r.kind === "proche" && !told && once && readIds().includes(saidId(me, text, once))) return null;
@@ -128,7 +139,8 @@ export function HealthSaid({ me, text, read, link, past = false, more = "", once
     stop(stopFor(r.danger, text, E.isMother(me)), "repos");
     if (onAnswer) onAnswer(true);
   };
-  return html`<${Notice} tone=${c.tone} icon=${c.tone === "danger" ? "shield-alert" : r.kind === "proche" ? "circle-help" : c.listen ? "heart" : "info"} title=${c.title}
+  const numbers = c.numbers ? html`<${HelpNumbers} numbers=${c.numbers} />` : null;
+  return html`<${Notice} tone=${c.tone} icon=${c.tone === "danger" ? "shield-alert" : r.kind === "proche" ? "circle-help" : c.listen || c.harm ? "heart" : "info"} title=${c.title}
     action=${html`<div class="stack sh-said-acts" style="--gap:8px" onClickCapture=${stopEcho}>${reach}<div class="hstack wrap" style="--gap:8px">
       ${c.call && html`<a class="btn secondary" href="tel:15"><${Icon} name="phone" />Appeler le 15</a>`}
       ${c.listen && html`<a class="btn secondary" href=${STOP_SCREEN.prevention.href}><${Icon} name="phone" />Appeler le ${STOP_SCREEN.prevention.number}</a>`}
@@ -136,7 +148,7 @@ export function HealthSaid({ me, text, read, link, past = false, more = "", once
       ${ask && ask.me && html`<${Button} kind="secondary" onClick=${itsMe}>${ask.me.yes}<//><${Button} kind="ghost" onClick=${close}>${ask.me.no}<//>`}
       ${onClose && r.kind !== "proche" && html`<${Button} kind="ghost" onClick=${close}>Compris<//>`}
     </div></div>`}>
-    ${c.text}${ask && ask.me && ask.me.note ? ` ${ask.me.note}` : ""}${told ? ` ${coach ? alertLine(w, coach) : SOLO_ALERT}` : ""}${more ? ` ${more}` : ""}
+    ${c.harm ? "" : c.text}${ask && ask.me && ask.me.note ? ` ${ask.me.note}` : ""}${told ? ` ${coach ? alertLine(w, coach) : SOLO_ALERT}` : ""}${c.harm ? html`<${HelpLines} text=${c.text} more=${[`L'app ne prévient personne à ta place.${more ? ` ${more}` : ""}`, inThread ? `Quelqu'un regarde ton téléphone${NB}? Touche ton message pour l'effacer d'ici.` : ""]} acts=${numbers} />` : more ? ` ${more}` : ""}
   <//>`;
 }
 
@@ -199,7 +211,8 @@ export function SessionSaid({ base, me, w, log }) {
 /**
  * Sur Aujourd'hui, au-dessus de la carte du jour : un mot d'aujourd'hui parle d'un signe (« la tête qui tourne à la fin »,
  * « arrêtée, j'ai vomi », la note d'une douleur). La conduite passe avant « Commencer » et « Séance faite ». Rien une fois
- * l'alerte envoyée : sa carte parle ; ni pour une gêne : « Séance faite » dit où la noter.
+ * l'alerte envoyée : sa carte parle ; ni pour une gêne : « Séance faite » dit où la noter ; ni pour des violences : l'accueil est
+ * l'écran qu'un autre peut voir.
  * @param {{ base: string, me: import("../../lib/types.js").Client, w: import("../../lib/types.js").World, date: string }} p
  */
 export function SaidToday({ base, me, w, date }) {
@@ -207,5 +220,5 @@ export function SaidToday({ base, me, w, date }) {
   if (!day || E.activeAlertsOf(day).length) return null;
   const note = worstOf(E.painWords(day), E.isMother(me)), logs = Array.isArray(day.sessions) ? day.sessions : [];
   const hits = [...logs.map(l => (l && l.status !== "en_cours" ? sessionSaid(w, me.id, l) : null)), note ? { ...note, link: {} } : null];
-  return html`<${SaidCard} base=${base} me=${me} hits=${/** @type {Said[]} */ (hits.filter(h => !!h && mustCare(h.read)))} />`;
+  return html`<${SaidCard} base=${base} me=${me} hits=${/** @type {Said[]} */ (hits.filter(h => !!h && mustCare(h.read) && h.read.kind !== "violence"))} />`;
 }

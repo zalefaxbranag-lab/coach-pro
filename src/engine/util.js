@@ -30,6 +30,7 @@ export const DEFAULT_RULES = Object.freeze({
   assistant: "saisies_questions",
   autoProgression: true,
   reprise: "douceur",
+  short: true, // « Version courte » permise les jours où le temps manque (`shortVersion`)
 });
 
 /* ---------------- Nombres ---------------- */
@@ -79,6 +80,7 @@ function normalize(r, d) {
     assistant: ASSIST.includes(r.assistant) ? r.assistant : d.assistant,
     autoProgression: typeof r.autoProgression === "boolean" ? r.autoProgression : d.autoProgression,
     reprise: REPRISE.includes(r.reprise) ? r.reprise : d.reprise,
+    short: typeof r.short === "boolean" ? r.short : d.short,
   };
 }
 /** Clé texte des règles (mémo). @type {WeakMap<object, string>} */
@@ -136,7 +138,7 @@ export function roundSec(sec, how = "near") {
 }
 /**
  * Règles du coach du monde. Avec un élève : ses règles à lui passent devant celles du coach (CP-31 : seuil de douleur,
- * montée des charges, séance manquée, fixés par le coach dans la fiche de l'élève).
+ * montée des charges, séance manquée, version courte, fixés par le coach dans la fiche de l'élève).
  * @param {World} w @param {string} [clientId] @returns {CoachRules}
  */
 export const rulesOf = (w, clientId) => {
@@ -159,7 +161,8 @@ export function clientRules(base, c) {
   if (isNum(o.painThreshold) && o.painThreshold >= 1 && o.painThreshold <= 10) out.painThreshold = Math.round(o.painThreshold);
   if (typeof o.autoProgression === "boolean") out.autoProgression = o.autoProgression;
   if (MISSED.includes(o.missed)) out.missed = o.missed;
-  const res = out.painThreshold === base.painThreshold && out.autoProgression === base.autoProgression && out.missed === base.missed ? base : out;
+  if (typeof o.short === "boolean") out.short = o.short;
+  const res = out.painThreshold === base.painThreshold && out.autoProgression === base.autoProgression && out.missed === base.missed && out.short === base.short ? base : out;
   NORM.set(res, res);
   OWN.set(o, { base, out: res });
   return res;
@@ -175,6 +178,7 @@ export function cleanClientRules(o) {
   if (isNum(o.painThreshold) && o.painThreshold >= 1 && o.painThreshold <= 10) r.painThreshold = Math.round(o.painThreshold);
   if (typeof o.autoProgression === "boolean") r.autoProgression = o.autoProgression;
   if (MISSED.includes(o.missed)) r.missed = o.missed;
+  if (typeof o.short === "boolean") r.short = o.short;
   return Object.keys(r).length ? r : null;
 }
 
@@ -361,6 +365,8 @@ export function dayWord(key, ref) {
 /** Âge d'un élève à une date (35 ans si l'année de naissance manque). @param {Client} c @param {string} key */
 export const ageAt = (c, key) => (c && isNum(c.birthYear) && c.birthYear > 1900 ? ageOfYear(c.birthYear, key) : 35);
 export { ageOfYear };
+/** À qui l'on parle, pour le bon numéro d'aide : son sexe, et son âge s'il est connu. @param {{ sex?: string, birthYear?: number }|null|undefined} c @param {string} today */
+export const helpWho = (c, today) => ({ sex: (c && c.sex) || null, ...(c && isNum(c.birthYear) && c.birthYear > 1900 ? { age: ageOfYear(c.birthYear, today) } : {}) });
 
 /** @type {Map<string, number|null>} */
 const dayBase = new Map();

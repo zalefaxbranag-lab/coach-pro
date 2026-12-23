@@ -7,9 +7,9 @@
  */
 import { activeAlertsOf, alertWhat, clearanceWait } from "./alerts.js";
 import { isSeverePain, zoneAu, zoneTon } from "./readiness.js";
-import { dayWord, endDot } from "./util.js";
+import { dayWord, endDot, helpWho } from "./util.js";
 import { cap, joinFr } from "../lib/format.js";
-import { newsFirst, saidAlarm, saidDark, bilanNews, bilanNotice } from "./said.js";
+import { newsFirst, saidAlarm, saidDark, saidHarm, bilanNews, bilanNotice } from "./said.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Day} Day */
@@ -33,14 +33,15 @@ export function alertsLine(c, alerts, days, today) {
 /** `dit` : une réponse du bilan (« Une victoire », « Ce qui a été dur ») parle d'un signe, ou de quelqu'un qui va mal.
  * @typedef {{ kind:'alerte', alert:WeekAlert } | { kind:'douleur', pain:{ zone:string, score:number, date:string, note?:string } } | { kind:'dit', said:import("./said.js").Said }} CheckinCare */
 /**
- * Ce qui passe avant le reste dans ce bilan : des idées noires écrites, le dernier signe grave signalé, sinon un signe dit dans ses
- * réponses, sinon la plus forte des douleurs fortes, sinon quelqu'un de son entourage qui va mal ; null : rien.
+ * Ce qui passe avant le reste dans ce bilan : des idées noires ou des violences écrites, le dernier signe grave signalé, sinon un signe
+ * dit dans ses réponses, ou quelqu'un qui va mal (« je pleure tous les soirs »), sinon la plus forte des douleurs fortes, sinon quelqu'un
+ * de son entourage qui va mal ; null : rien.
  * @param {{ alerts?:WeekAlert[], metrics?:any, answers?:any }|null|undefined} chk @param {import("../ai/health-read.js").Mother} [mother] son coach la sait enceinte (`toldMother`) @returns {CheckinCare|null}
  */
 export function checkinCare(chk, mother) {
   const alerts = (chk && chk.alerts) || [], a = (chk && chk.answers) || {}, said = newsFirst([a.win, a.hard], mother);
-  if (alerts.length && !(said && saidDark(said))) return { kind: "alerte", alert: alerts[alerts.length - 1] };
-  if (said && saidAlarm(said)) return { kind: "dit", said };
+  if (alerts.length && !(said && (saidDark(said) || saidHarm(said)))) return { kind: "alerte", alert: alerts[alerts.length - 1] };
+  if (said && (saidAlarm(said) || saidHarm(said) || said.read.kind === "larmes")) return { kind: "dit", said };
   const pains = (chk && chk.metrics && Array.isArray(chk.metrics.pains) ? chk.metrics.pains : []).filter((/** @type {any} */ p) => p && isSeverePain(p.score, p.note));
   if (pains.length) return { kind: "douleur", pain: pains.reduce((/** @type {any} */ x, /** @type {any} */ b) => (b.score > x.score ? b : x)) };
   return said && said.read.kind === "proche" ? { kind: "dit", said } : null;
@@ -51,7 +52,7 @@ export function checkinCare(chk, mother) {
  * @returns {{ title:string, text:string, tone?:'danger'|'info' }}
  */
 export function careNotice(care, c, days, today) {
-  if (care.kind === "dit") return bilanNotice(care.said);
+  if (care.kind === "dit") return bilanNotice(care.said, helpWho(c, today));
   const first = "Prends de ses nouvelles avant de parler du reste : la réponse prête commence par là.";
   if (care.kind === "douleur") return { title: `Douleur forte ${zoneAu(care.pain.zone)} (${care.pain.score}/10), ${dayWord(care.pain.date, today)}`, text: first };
   const wait = care.alert.kind !== "idees_noires" && !!clearanceWait(c, days);
@@ -63,7 +64,7 @@ export function careNotice(care, c, days, today) {
  */
 export function careWords(care, c, days, today, odd) {
   const first = c.firstName || "";
-  if (care.kind === "dit") return bilanNews(care.said, first, odd);
+  if (care.kind === "dit") return bilanNews(care.said, first, odd, helpWho(c, today));
   if (care.kind === "douleur") {
     const p = care.pain, when = dayWord(p.date, today), rest = p.zone === "tete" ? "pas d'effort" : "on ne force pas dessus";
     return odd ? `${endDot(`Avant ta semaine, ${first}, je reviens sur ${zoneTon(p.zone)} : tu as noté ${p.score}/10 ${when}`)} As-tu pu te faire examiner ? D'ici là, ${rest}.`

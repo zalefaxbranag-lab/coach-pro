@@ -32,7 +32,7 @@ export { weighIns, rapidLoss } from "./weight.js";
  */
 /**
  * @typedef {{ from:string, to:string, planned:number, done:number, adherence:number, missed:string[], sessions:number,
- *   abandoned:number, byCoach:number, sets:number, tonnage:number, tonnagePrev:number,
+ *   abandoned:number, short?:number, byCoach:number, sets:number, tonnage:number, tonnagePrev:number,
  *   prs:{date:string, exerciseId:string, name:string, kg?:number, reps?:number, sec?:number}[],
  *   weightAvg?:number, weightPrevAvg?:number, weightSlope?:number, weightLast?:number, weighIns:number,
  *   readinessAvg?:number, formHalf?:import("../lib/types.js").FormHalf, readinessDays:number,
@@ -42,7 +42,8 @@ export { weighIns, rapidLoss } from "./weight.js";
  * done, sessions : séances qui comptent (`countsForAgenda`) : terminées, ou arrêtées en route avec au moins une série
  * notée (VE-13). Un seul compte partout : l'agenda, l'élève, la file, la fiche et le bilan. Une séance arrêtée à 14 séries
  * sur 17 a été faite : dire « 0 sur 3 » à qui s'est entraîné trois fois est faux, et décourage. abandoned : combien, parmi
- * elles, se sont arrêtées avant la fin ; le bilan le dit à côté, le coach ne perd pas l'information.
+ * elles, se sont arrêtées avant la fin ; le bilan le dit à côté, le coach ne perd pas l'information. short : combien l'élève a
+ * faites en version courte, faute de temps (`shortVersion`) : dit de même.
  * deload / prevDeload : une séance de semaine allégée dans la période / dans la période d'avant (le volume se compare
  * alors à une semaine plus légère, ou l'est lui-même).
  * prs : au plus un record par exercice (sa meilleure série de la période), dans l'ordre des dates, les PRS_MAX plus
@@ -290,7 +291,7 @@ export function metrics(client, days, from, to, opts = {}) {
   const showForm = !coachView || consent.forme !== false;
   const showFood = !coachView || consent.nutrition !== false;
   const { planned, missed } = plannedIn(client, opts.program || null, all, from, to, opts.today, { begun: opts.begun === true });
-  let done = 0, abandoned = 0, byCoach = 0, sets = 0, tonnage = 0, loggedDays = 0, mealsDays = 0, readinessDays = 0, freeSets = 0;
+  let done = 0, abandoned = 0, short = 0, byCoach = 0, sets = 0, tonnage = 0, loggedDays = 0, mealsDays = 0, readinessDays = 0, freeSets = 0;
   /** @type {Map<string, Metrics["prs"][number]>} */
   const bestPr = new Map();
   /** @type {Metrics["pains"]} */
@@ -313,6 +314,7 @@ export function metrics(client, days, from, to, opts = {}) {
         if (l.status !== "faite") abandoned++;
         else if (isNum(l.rpe) && l.rpe >= 1 && l.rpe <= 10) rpes.push(l.rpe);
         if (l.by === "coach") byCoach++;
+        if (l.short === true) short++;
       }
       if (l.deload === true) deload = true;
       // Séries de travail : sans l'échauffement ni la mobilité (`setCounts`, NE-06), comme la fin de séance et le fil.
@@ -365,6 +367,7 @@ export function metrics(client, days, from, to, opts = {}) {
     sets, tonnage: Math.round(tonnage), tonnagePrev: Math.round(tonnagePrev), prs, weighIns: 0, readinessDays, pains,
     loggedDays, mealsDays: showFood ? mealsDays : 0, lastActivityAt: lastAt || null, freeSets,
   };
+  if (short) m.short = short;
   if (deload) m.deload = true;
   if (prevDeload) m.prevDeload = true;
   if (showBody) {

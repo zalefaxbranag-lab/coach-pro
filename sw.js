@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "6e0d804438c8";
+const BUILD = "42870f65e5e2";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",
@@ -26,6 +26,7 @@ const FILES = [
   "src/ai/faq.js",
   "src/ai/habit-read.js",
   "src/ai/health-read.js",
+  "src/ai/heavy-read.js",
   "src/ai/hints.js",
   "src/ai/ladder-read.js",
   "src/ai/low-read.js",
@@ -40,6 +41,7 @@ const FILES = [
   "src/ai/stop-screen.js",
   "src/ai/tape-read.js",
   "src/ai/tidy.js",
+  "src/ai/violence-read.js",
   "src/ai/weigh-read.js",
   "src/app.js",
   "src/boot.js",
@@ -91,6 +93,7 @@ const FILES = [
   "src/engine/formule.js",
   "src/engine/fuseau.js",
   "src/engine/habits.js",
+  "src/engine/hard-replies.js",
   "src/engine/health-week.js",
   "src/engine/hier.js",
   "src/engine/hurt.js",
@@ -128,6 +131,7 @@ const FILES = [
   "src/engine/settle.js",
   "src/engine/seuil.js",
   "src/engine/shared.js",
+  "src/engine/short-ask.js",
   "src/engine/silence.js",
   "src/engine/solde.js",
   "src/engine/solo-count.js",
@@ -135,6 +139,7 @@ const FILES = [
   "src/engine/state.js",
   "src/engine/subjects.js",
   "src/engine/swap.js",
+  "src/engine/unsend.js",
   "src/engine/util.js",
   "src/engine/week-said.js",
   "src/engine/weight.js",
@@ -251,6 +256,7 @@ const FILES = [
   "src/views/coach/settings-rules.js",
   "src/views/coach/settings.js",
   "src/views/coach/shell.js",
+  "src/views/coach/thread-unsend.js",
   "src/views/shared/backup-file.js",
   "src/views/shared/backup-ui.js",
   "src/views/shared/body-fields.js",
@@ -339,6 +345,7 @@ const FILES = [
   "src/views/student/severe-steps.js",
   "src/views/student/share-ask.js",
   "src/views/student/shell.js",
+  "src/views/student/short-ask.js",
   "src/views/student/show-part.js",
   "src/views/student/solo-profile.js",
   "src/views/student/student-a.css",
@@ -346,6 +353,7 @@ const FILES = [
   "src/views/student/student-c.css",
   "src/views/student/talk-words.js",
   "src/views/student/thread-composer.js",
+  "src/views/student/thread-erase.js",
   "src/views/student/thread-model.js",
   "src/views/student/thread-voice.js",
   "src/views/student/thread.js",

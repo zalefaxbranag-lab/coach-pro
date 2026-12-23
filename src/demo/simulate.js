@@ -52,7 +52,7 @@ export const deMois = m => (/^[aeiouyéèêh]/i.test(m) ? `d'${m}` : `de ${m}`);
 
 /** Questions d'élèves et réponses du coach (tutoiement, phrases courtes). */
 const TALK = [
-  ["Je pars en déplacement jeudi et vendredi, je fais comment pour mes séances ?", "Pas de souci : fais-les à ton retour, l'app décale toute seule. Si tu as 20 minutes à l'hôtel, la version express suffit."],
+  ["Je pars en déplacement jeudi et vendredi, je fais comment pour mes séances ?", "Pas de souci : fais-les à ton retour, l'app décale toute seule. Si tu as 20 minutes à l'hôtel, touche « Version courte »."],
   ["J'ai eu des courbatures pendant trois jours après la dernière séance, c'est normal ?", "Oui, c'est normal au début, ça passe en deux ou trois semaines. Marche un peu les jours de repos, ça aide."],
   ["La salle est fermée demain, je peux faire la séance à la maison ?", "Oui : prends les alternatives proposées dans la séance et garde le même nombre de séries."],
   ["Combien de temps de repos entre les séries ?", "Une minute trente à deux minutes sur les gros exercices, une minute sur le reste. Le minuteur de la séance te guide."],

@@ -16,7 +16,7 @@ import { SCOPES } from "./privacy-scopes.js";
 import { equipLabel } from "./onboarding-solo.js";
 import { LEVEL_NAME, LEVEL_TEXT } from "./settings-words.js";
 import { coachOnDevice } from "../../engine/reach.js";
-import { beforeSession, tzOf } from "../../engine/index.js";
+import { beforeSession, tzOf, shownMessages } from "../../engine/index.js";
 import { MARK, buildDocument, buildFile, mediaOf, mediaText } from "../shared/backup-file.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -57,7 +57,7 @@ export function myDataExport(w, clientId, now, files = false) {
     programme: programs.find(p => p.id === c.programId) || null,
     anciensProgrammes: programs.filter(p => p.id !== c.programId),
     journees: (w.days && w.days[clientId]) || {},
-    messages: w.messages.filter(m => m.clientId === clientId),
+    messages: shownMessages(w.messages).filter(m => m.clientId === clientId),
     bilans: w.checkins.filter(k => k.clientId === clientId),
     assistant: (w.assistant && w.assistant[clientId]) || [],
     decisions: w.decisions.filter(d => d.clientId === clientId),
@@ -253,7 +253,7 @@ export function myDataHtml(w, clientId, now, tz, load = null) {
 
   // Messages (dans l'ordre), bilans, assistant
   const who = (/** @type {string} */ from) => (from === "coach" ? coachName || "Coach" : from === "eleve" ? "Toi" : APP_NAME);
-  const msgs = w.messages.filter(m => m.clientId === clientId && m.kind !== "reaction").sort((a, b) => a.at - b.at).map(m => {
+  const msgs = shownMessages(w.messages).filter(m => m.clientId === clientId && m.kind !== "reaction").sort((a, b) => a.at - b.at).map(m => {
     const text = m.kind === "vocal" ? `(note vocale${m.sec ? `, ${m.sec} s` : ""})${m.text ? ` ${m.text}` : ""}` : m.kind === "photo" ? `(photo)${m.text ? ` ${m.text}` : ""}` : m.text || "";
     return [`${dayText(dayKey(m.at, tz))}<br><span class="muted">${esc(fmtTime(m.at, tz))}</span>`, esc(who(m.from)), esc(text)];
   });

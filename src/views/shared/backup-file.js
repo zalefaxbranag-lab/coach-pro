@@ -37,7 +37,8 @@ const POSES = /** @type {Record<string, string>} */ ({ face: "Face", profil: "Pr
 
 /**
  * Photos et notes vocales citées par un monde : photos de progrès, photos et vocaux du fil, réponses vocales aux bilans.
- * Une seule fois chacune, les plus récentes d'abord. `clientId` : seulement celles de cet élève. Tout autre fichier cité
+ * Une seule fois chacune, les plus récentes d'abord. `clientId` : seulement celles de cet élève, sans les messages qu'il a effacés de
+ * son téléphone. Tout autre fichier cité
  * dans une journée compte aussi (`blobIdsOf`) : rien ne se perd parce qu'on ne sait pas le nommer. Pur.
  * @param {World} w @param {string} [clientId] @returns {Media[]}
  */
@@ -51,7 +52,7 @@ export function mediaOf(w, clientId) {
     if (clientId && cid !== clientId) continue;
     for (const [k, d] of Object.entries(days || {})) for (const p of d && Array.isArray(d.photos) ? d.photos : []) if (p) add(p.blobId, "photo", p.at, k, POSES[p.pose] || "");
   }
-  for (const m of (w && w.messages) || []) if (m && m.blobId && (!clientId || m.clientId === clientId)) add(m.blobId, m.kind === "photo" ? "photo" : "vocal", m.at, "");
+  for (const m of (w && w.messages) || []) if (m && m.blobId && (!clientId || (m.clientId === clientId && !m.hiddenAt))) add(m.blobId, m.kind === "photo" ? "photo" : "vocal", m.at, "");
   for (const c of (w && w.checkins) || []) if (c && c.reply && c.reply.blobId && (!clientId || c.clientId === clientId)) add(c.reply.blobId, "vocal", c.validatedAt, "");
   const days = (w && w.days) || {};
   for (const id of blobIdsOf(clientId ? { ...w, days: { [clientId]: days[clientId] || {} } } : w)) add(id, "photo", 0, "");

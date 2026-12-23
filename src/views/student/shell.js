@@ -71,7 +71,7 @@ export function StudentShell({ base, mode }) {
   else if (a === "sante") { tab = "moi"; view = html`<${HealthView} ...${p} />`; }
   else view = html`<${GoTo} to=${base} />`;
   const coach = w.coach;
-  const unread = coach ? w.messages.filter(m => m.clientId === me.id && m.from === "coach" && !m.seenAt).length : 0;
+  const unread = coach ? w.messages.filter(m => m.clientId === me.id && m.from === "coach" && !m.seenAt && !m.hiddenAt).length : 0;
   const tabs = [
     { id: "today", label: "Aujourd'hui", icon: "house" },
     { id: "seances", label: "Séances", icon: "dumbbell" },

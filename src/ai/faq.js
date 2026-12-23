@@ -26,12 +26,12 @@ import { WITH } from "./faq-with.js";
  */
 /**
  * Ce que les réponses toutes prêtes savent en plus, sur le téléphone seulement (assistant-ctx.js). Tout est facultatif : sans un champ, la réponse reste générale.
- *   day : sa journée ; minutes : la durée de la séance du jour ; perWeek : séances par semaine de son programme ; ahead : ses séances à venir (`Ahead`) ;
+ *   day : sa journée ; minutes : la durée de la séance du jour ; brief : celle de sa version courte, si elle en a une aujourd'hui ; canShort : le bouton « Version courte » existe pour ses séances ; going : une séance est commencée ; perWeek : séances par semaine de son programme ; ahead : ses séances à venir (`Ahead`) ;
  *   care : raison de prudence (`E.careOf`) ; food : son suivi des repas et sa cible si l'app en affiche une ; seen : ce que son coach voit ;
  *   weigh : où se note le poids (carte du jour, Progrès, ou le lien « Noter mon poids » de Progrès) ; cycle : « Mon cycle » existe pour cette personne ;
  *   canHabits, hasHabits : choisit-elle ses habitudes, en a-t-elle ; reply : délai de réponse annoncé par le coach ; raise : les hausses se valident-elles ;
  *   goal : son objectif, tel que sa fiche le dit ; why : pourquoi la séance du jour est différente (`modeWhy` du plan) ; newborn : c'est un accouchement récent, pas une grossesse ; shared : démo sur l'appareil du coach ; installed : ouverte depuis l'écran d'accueil ; hidden : poids caché dans son app.
- * @typedef {{ day?: 'seance'|'faite'|'repos'|'malade'|'arret'|'pause'|'aucun', minutes?: number, perWeek?: number, ahead?: Ahead[], care?: string,
+ * @typedef {{ day?: 'seance'|'faite'|'repos'|'malade'|'arret'|'pause'|'aucun', minutes?: number, brief?: number, canShort?: boolean, going?: boolean, perWeek?: number, ahead?: Ahead[], care?: string,
  *   food?: { mode: string, kcal?: number, protein?: number, byCoach?: boolean }, seen?: Record<string, boolean>, weigh?: 'today'|'progres'|'lien', cycle?: boolean,
  *   canHabits?: boolean, hasHabits?: boolean, reply?: string, raise?: 'auto'|'coach', goal?: string, why?: string, newborn?: boolean, shared?: boolean, installed?: boolean, hidden?: boolean, weighed?: 'jour'|'avant'|'' }} FaqCtx
  */
@@ -55,6 +55,18 @@ const ahead = a => (Array.isArray(a.c.ahead) ? a.c.ahead.filter((/** @type {any}
 const cant = word => `« Pas possible ${word || "aujourd'hui"} ? »`;
 /** La prochaine séance, en une phrase, ou "". @param {Who} a */
 const nextLine = a => { const x = ahead(a).find(d => d.word !== "aujourd'hui"); return x ? `Ta prochaine séance est ${x.word}.` : ""; };
+/** « Plan », « Arrêter là », « Plus le temps » : s'arrêter en route. */
+const STOP_HERE = "quand ton temps est écoulé, touche « Plan », « Arrêter là », puis « Plus le temps » : ce que tu as fait est noté et compte.";
+/** Le temps qui manque : la version courte si elle existe pour lui, avec sa durée ; sinon, comment s'arrêter en route. @param {Who} a @returns {Said} */
+function temps(a) {
+  const { day, brief, canShort, going, minutes } = a.c;
+  if (going) return { t: `Continue dans l'ordre, sans raccourcir les repos ni changer les poids, et ${STOP_HERE}`, go: "aujourdhui" };
+  if (brief) return { t: say(`Fais la version courte : l'échauffement, puis trois exercices au plus, ${brief} minutes en tout. Elle compte comme ta séance du jour.`, "Elle est juste sous « Commencer », et tu peux encore changer d'avis avant de partir.", a.coach && !a.away && `${a.coach} verra que c'est la version courte.`), go: "courte" };
+  if (day === "seance" && typeof minutes === "number" && minutes <= 25) return { t: `Ta séance d'aujourd'hui tient en ${minutes} minutes. Commence, fais les exercices dans l'ordre, et ${STOP_HERE}`, go: "aujourdhui" };
+  if (canShort) return { t: say("Les jours où le temps manque, touche « Version courte », juste sous « Commencer » : l'échauffement, puis trois exercices au plus, 20 minutes maximum. Elle compte comme ta séance.", "Et si même ça, c'est trop, « Pas possible aujourd'hui ? » la met un autre jour."), go: day === "seance" ? "aujourdhui" : "seances" };
+  const later = !!day && day !== "seance"; // repos, séance faite, malade : rien à commencer là
+  return { t: `${later ? "Le jour de ta séance, fais" : "Commence et fais"} les exercices dans l'ordre, sans raccourcir les repos ni changer les poids. Et ${STOP_HERE} Vingt minutes valent bien mieux que rien.`, go: later ? "seances" : "aujourdhui" };
+}
 const WEEK = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
 const DAY = `(aujourd'hui|ce soir|ce matin|ce midi|cet apres-midi|maintenant|apres-demain|apres demain|demain|${WEEK.join("|")})`;
 /** Un jour dit dans la question, comme l'app l'écrit : « demain » plutôt que « mardi » un lundi. @param {string|undefined} said @param {unknown} today */
@@ -265,7 +277,7 @@ const SAY = {
     : { t: say(isNum(a.c.perWeek) && a.c.perWeek > 0 ? `Ton programme en prévoit ${num(a.c.perWeek, 0)} par semaine.` : "Deux ou trois par semaine suffisent largement pour commencer.", "Le plus important, c'est de tenir : deux séances chaque semaine font mieux que cinq une semaine sur deux."), go: "seances" }),
   pasgrave: a => ({ t: `Non, ce n'est pas grave : une séance de moins ne change rien à tes progrès. ${a.missed.replace(/^Pas de souci\. /, "")}`, go: "aujourdhui" }),
   duree: a => ({ t: say(a.c.day === "seance" && isNum(a.c.minutes) ? `Celle d'aujourd'hui dure environ ${num(a.c.minutes, 0)} min, repos compris.` : "Le plus souvent entre 30 et 60 minutes, repos compris : la durée de chaque séance est écrite à côté d'elle, dans Séances.", "Prends ton temps les premières fois, c'est plus long quand on découvre."), go: "seances" }),
-  temps: () => ({ t: "Commence et fais les exercices dans l'ordre, sans raccourcir les repos ni changer les poids. Quand ton temps est écoulé, touche « Plan », « Arrêter là », puis « Plus le temps » : ce que tu as fait est noté et compte. Vingt minutes valent bien mieux que rien.", go: "aujourdhui" }),
+  temps: a => temps(a),
   introuvable: a => ({ t: say("Touche « Comment faire ? » sous le nom de l'exercice : le dessin te montre à quoi ça ressemble. Pour l'endroit, demande à l'accueil ou à quelqu'un qui s'entraîne : tout le monde l'a fait un jour.", "Vraiment introuvable ? « Remplacer », puis « Pas le matériel », te propose autre chose."), go: a.c.day === "seance" ? "aujourdhui" : undefined }),
   machine: a => ({ t: say("Regarde d'abord l'étiquette collée sur l'appareil : le dessin montre la position et les réglages. Mets le plus petit poids, fais deux ou trois répétitions, et ajuste le siège si ça coince.", "Un doute ? Demande à l'accueil de la salle, c'est leur métier.", a.coach && `Tu peux aussi envoyer une photo de l'appareil à ${a.coach}.`) }),
   comparaison: a => ({ t: say("Les deux font progresser. Une machine guide le mouvement : c'est rassurant pour débuter. Les haltères et la barre demandent plus d'équilibre et font travailler plus de muscles à la fois.", a.coach ? `Suis ce que ${a.coach} a prévu` : "Suis ce que ton programme prévoit", "; pendant la séance, « Remplacer » propose autre chose si un exercice te bloque.") }),

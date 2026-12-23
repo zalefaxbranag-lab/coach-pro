@@ -97,11 +97,11 @@ export function modeWords(plan) {
 /**
  * Fin d'une séance adaptée (EN-17) : ce que l'élève a fait de bien, jamais un « choix » qu'il n'a pas fait.
  * « Tu as écouté ton genou : bravo. » (douleur du jour) ; sinon « Séance prudente : bravo d'avoir écouté ton corps. ».
- * « » pour une séance normale.
+ * Version courte : elle compte, et c'est dit. « » pour une séance normale entière.
  * @param {TodayPlan} plan
  */
 export function endModeLine(plan) {
-  if (plan.mode !== "prudente" && plan.mode !== "legere") return "";
+  if (plan.mode !== "prudente" && plan.mode !== "legere") return plan.short ? "Version courte : elle compte, et le rythme est gardé. Bravo." : "";
   if (plan.modeBy === "reprise") return "Séance de reprise faite : c'est reparti, bravo.";
   if (plan.mode === "prudente" && sparedWords(plan)) return `Tu as écouté ${sparedWords(plan)} : bravo.`;
   return `Séance ${plan.mode === "prudente" ? "prudente" : "légère"} : bravo d'avoir écouté ton corps.`;
@@ -278,12 +278,13 @@ export function sessionsDoneText(done, planned, ahead) {
 /**
  * Petit titre d'une séance proposée : les mêmes mots sur la carte d'Aujourd'hui et dans l'aperçu (P2-3). « Première
  * séance · version découverte » (CB-13, sauf séance choisie), « Ta première séance, quand tu veux » (rien encore fait),
- * « Version express », « Séance en plus, si tu veux », « Séance choisie », sinon `fallback`.
- * @param {{ express?: boolean, optional?: boolean, discovery?: boolean, clearance?: boolean, talk?: boolean }} plan
+ * « Version courte » (à sa demande), « Version express », « Séance en plus, si tu veux », « Séance choisie », sinon `fallback`.
+ * @param {{ express?: boolean, optional?: boolean, discovery?: boolean, short?: boolean, clearance?: boolean, talk?: boolean }} plan
  * @param {{ first: boolean, chosen?: boolean, fallback: string }} o
  */
 export function sessionEyebrow(plan, { first, chosen, fallback }) {
   if (plan.discovery && !chosen) return "Première séance · version découverte";
+  if (plan.short) return "Version courte";
   // Feu vert attendu, ou « en parler avant » : jamais « quand tu veux » (EN-09).
   if (first) return plan.clearance || plan.talk ? "Ta première séance, en douceur" : "Ta première séance, quand tu veux";
   if (plan.express) return "Version express";

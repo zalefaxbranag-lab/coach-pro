@@ -24,7 +24,7 @@ import { hurtIn, itemsOf, keptWords, restOf, rowsOf, sessionShown, stopWords, wi
 import { LeftLive, LeftNote, leftCostText, leftOn } from "./log-left.js"; // commencée par l'élève, pas terminée (V5C-05)
 import { notedLines, programsOn, todayUnnoted } from "../../engine/index.js"; // la séance d'un jour arrêté se note quand même (VC-04)
 import { fmtSec } from "../../domain/program.js";
-import { TAP_GUARD_MS } from "./client-status.js";
+import { TAP_GUARD_MS, SHORT_SAID } from "./client-status.js";
 import { useHold } from "./queue-data.js";
 import { asSeenBy, nothingLine, keepUnits, deNom, endDot, LEVEL_LABEL } from "./queue-logic.js";
 import { daysOf, pausesOf, programFor, unnotedOpen } from "../../engine/index.js"; // séances d'avant une pause ou la fin (RC-08)
@@ -70,7 +70,7 @@ export function LiveSession({ w, client, now, limit = 6 }) {
     </div>
     <div class="stack mt8" style="--gap:6px">
       <${ProgressBar} value=${lw.value} tone="ok" label=${lw.text} />
-      <span class="xs tnum sub">${lw.text}</span>
+      <span class="xs tnum sub">${lw.text}${live.log.short ? ` · ${SHORT_SAID}` : ""}</span>
     </div>
     ${sets.length > 0 && html`<ol class="ca-sets" aria-label="Dernières séries">
       ${sets.map(s => {
@@ -111,6 +111,7 @@ function DoneRecap({ w, log, client, onOpen }) {
       ${tonnage > 0 && html`<span class="ca-pill tnum"><${Icon} name="dumbbell" />${num(Math.round(tonnage), 0)} kg soulevés</span>`}
       ${Number.isFinite(log.rpe) && html`<span class="ca-pill tnum"><${Icon} name="activity" />Effort ${log.rpe}/10 · ${effortWord(log.rpe)}</span>`}
       ${log.by === "coach" && html`<span class="ca-pill"><${Icon} name="users" />En présentiel</span>`}
+      ${log.short && html`<span class="ca-pill"><${Icon} name="timer" />${cap(SHORT_SAID)}</span>`}
       ${log.reprise && html`<span class="ca-pill"><${Icon} name="circle-play" />Reprise après ${breakWords(log.reprise.days)}</span>`}
     </div>
     ${prs.length > 0 && html`<p class="small mt8"><${Badge} tone="ok" icon="trophy">${prs.length > 1 ? `${prs.length} records` : "Record"}<//> ${cap(recordsList(prs))}</p>`}
@@ -126,11 +127,11 @@ const FormLine = ({ icon, label, tone }) => html`<span class=${`ca-form${tone ? 
 export const NotShared = ({ text }) => html`<${Notice} icon="lock">${text}<//>`;
 
 /**
- * Version courte d'une séance (moteur : `discovery`, `express`), dite pareil dans « Aujourd'hui » et dans la semaine.
+ * Version courte d'une séance (moteur : `discovery`, `short`, `express`), dite pareil dans « Aujourd'hui » et dans la semaine.
  * La durée n'est pas répétée ici : « Aujourd'hui » la donne, calculée par le moteur.
- * @param {{ discovery?: boolean, express?: boolean }} x
+ * @param {{ discovery?: boolean, short?: boolean, express?: boolean }} x
  */
-export const shortWords = x => (x.discovery ? "version découverte (1re séance)" : x.express ? "version express (reprise en douceur)" : "");
+export const shortWords = x => (x.discovery ? "version découverte (1re séance)" : x.short ? SHORT_SAID : x.express ? "version express (reprise en douceur)" : "");
 
 /**
  * Ce qui attend un invité à son arrivée, d'après le moteur (`firstSessionPreview` : même calcul que l'agenda). Version

@@ -113,16 +113,17 @@ const dayOnly = (date, today) => fmtDayRel(date, today).replace(/ dernier$/, "")
 /**
  * `onSent({ token, text, ref, undoable })` : jeton du store (pour « Annuler l'envoi »), texte et séance rattachée (repris
  * si on annule) ; `undoable: false` pour un message qui a levé une alerte (il est parti, l'alerte aussi).
- * `restore` : brouillon à remettre dans la zone (après une annulation), `n` change à chaque demande.
+ * `restore` : brouillon à remettre dans la zone (après une annulation), `n` change à chaque demande. `gone` : message qui vient de
+ * quitter ce téléphone, la carte qui en parle s'en va aussi.
  * `delay` : délai de réponse annoncé par le coach (« sous 24 h en semaine »), vide sinon ; `onAsk(texte)` : poser le
  * texte à l'assistant (question pratique). `unreached` : téléphone d'un élève invité (EQ-15), le coach ne reçoit rien
  * d'ici : jamais « {coach} te répond … », mais « préviens-le toi-même ».
  * @param {{ clientId: string, coachName: string, today: string, sessions: RecentSession[], prefill?: string,
  *   onSent: (sent: { token: any, text: string, ref: SessionRef|null, undoable?: boolean }) => void,
- *   restore?: { text: string, ref: SessionRef|null, n: number }|null, delay?: string, onAsk?: ((text: string) => void)|null,
+ *   restore?: { text: string, ref: SessionRef|null, n: number }|null, gone?: string|null, delay?: string, onAsk?: ((text: string) => void)|null,
  *   unreached?: boolean, base: string }} p
  */
-export function Composer({ clientId, coachName, today, sessions, prefill = "", onSent, restore = null, delay = "", onAsk = null, unreached = false, base }) {
+export function Composer({ clientId, coachName, today, sessions, prefill = "", onSent, restore = null, gone = null, delay = "", onAsk = null, unreached = false, base }) {
   const toast = useToast();
   const stop = useStopScreen();
   const [text, setText] = useState(() => cleanText(prefill, 4000));
@@ -173,6 +174,7 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
     if (restore.ref) setRef(restore.ref);
     requestAnimationFrame(() => focusText());
   }, [restore && restore.n]);
+  useEffect(() => { if (gone) setCare(x => (x && x.id === gone ? null : x)); }, [gone]);
 
   const focusText = () => { const ta = box.current && box.current.querySelector("textarea"); if (ta) /** @type {HTMLTextAreaElement} */ (ta).focus(); };
 
@@ -334,7 +336,7 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
   return html`<div class=${showCare ? "sb-composer noted" : "sb-composer"}>
     <div class="sb-composer-in">
       ${showCare && care && care.kind === "sante" && me && html`<div class="sb-composer-note" role="status"><${HealthSaid} key=${care.id} me=${me}
-        text=${care.text} link=${{ msgId: care.id, quoted: true }} onClose=${() => setCare(null)}
+        text=${care.text} link=${{ msgId: care.id, quoted: true }} inThread onClose=${() => setCare(null)}
         more=${unreached ? `Démo${NB}: ce message reste sur ce téléphone, ${coachName} ne le reçoit pas. Préviens ${coachName} toi-même (SMS ou appel).` : `${coachName} te répond ${delay || E.REPLY_ASAP}.`} /></div>`}
       ${showCare && care && care.kind === "grossesse" && me && saidElsewhere(me) && html`<div class="sb-composer-note" role="status"><${SaidNotice} me=${me} base=${base} coach=${coachName} onNo=${() => setCare(null)}
         more=${unreached ? `Démo${NB}: ce message reste sur ce téléphone, ${coachName} ne le reçoit pas.` : `${coachName} te répond ${delay || E.REPLY_ASAP}.`} /></div>`}

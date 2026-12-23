@@ -20,7 +20,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { deNom, groupBy, queNom } from "./queue-logic.js";
-import { TAP_GUARD_MS } from "./client-status.js";
+import { TAP_GUARD_MS, SHORT_SAID } from "./client-status.js";
 import { SessionMoney } from "./money-parts.js";
 import { keptText } from "./money-words.js";
 import { willRead } from "./away.js";
@@ -137,7 +137,7 @@ export function SessionSheet({ w: live, clientId, date, logId, now, onClose, onW
 /** Jour, durée et effort d'une séance. @param {{ client: Client, date: string, log: SessionLog, now: number }} p */
 function Facts({ client, date, log, now }) {
   const today = todayOf(client, now), min = log.endedAt && log.startedAt && log.by !== "coach" ? activeMinutes(log) : null;
-  return html`<p class="small sub" style="margin:0">${cap(dayWords(date, today))}${diffDays(date, today) < 7 ? ` (${fmtShort(date)})` : ""}${min ? ` · ${fmtDuration(min)}` : ""}${log.status === "abandonnee" ? " · arrêtée en route" : ""}</p>`;
+  return html`<p class="small sub" style="margin:0">${cap(dayWords(date, today))}${diffDays(date, today) < 7 ? ` (${fmtShort(date)})` : ""}${min ? ` · ${fmtDuration(min)}` : ""}${log.short ? ` · ${SHORT_SAID}` : ""}${log.status === "abandonnee" ? " · arrêtée en route" : ""}</p>`;
 }
 
 /** @typedef {{ w: World, client: Client, date: string, log: SessionLog, now: number, onClose: () => void, finish: (say: () => void) => void, done: boolean }} SheetProps */
@@ -291,7 +291,7 @@ export function PastSessions({ w, client, now, onOpen }) {
   return html`<${Collapsible} title="Séances passées" count=${list.length}>
     <ul class="list plain ca-past">
       ${list.slice(0, show).map(s => {
-        const mine = s.log.by === "coach", what = [s.log.status === "en_cours" ? "pas finie" : s.log.status === "abandonnee" ? "arrêtée en route" : "", s.sets ? plural(s.sets, "série") : "", typeof s.log.rpe === "number" ? `effort ${s.log.rpe}/10` : "", mine ? "avec toi" : ""].filter(Boolean).join(" · ");
+        const mine = s.log.by === "coach", what = [s.log.status === "en_cours" ? "pas finie" : s.log.status === "abandonnee" ? "arrêtée en route" : "", s.log.short ? "version courte" : "", s.sets ? plural(s.sets, "série") : "", typeof s.log.rpe === "number" ? `effort ${s.log.rpe}/10` : "", mine ? "avec toi" : ""].filter(Boolean).join(" · ");
         return html`<li key=${s.log.id}><button type="button" class="row" onClick=${() => { haptic("tap"); onOpen(s.date, s.log.id); }}
             aria-label=${`${s.name || "Séance"}, ${dayWords(s.date, today)}${mine ? ", avec toi" : ""} : ouvrir`}>
           <span class=${`tile${mine ? "" : " neutral"}`} aria-hidden="true"><${Icon} name=${mine ? "users" : "dumbbell"} /></span>

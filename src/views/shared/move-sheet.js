@@ -68,11 +68,12 @@ export function dayChoices(ag, from, list, origin) {
 
 /**
  * Feuille « Déplacer la séance ». Côté élève, sur un téléphone invité (le coach ne reçoit rien d'ici), elle le dit ;
- * `tellAfter` : la vue ouvre juste après le message déjà écrit pour le coach. `onUndo` : « Annuler » du toast.
+ * `tellAfter` : la vue ouvre juste après le message déjà écrit pour le coach. `onUndo` : « Annuler » du toast. `top` : ce que
+ * l'élève peut faire sans changer de jour (la version courte de sa séance).
  * @param {{ w: World, clientId: string, from: string, now: number, by: 'eleve'|'coach', onClose: () => void, onDone?: (to: string) => void,
- *   tellAfter?: boolean, onUndo?: () => void }} props
+ *   tellAfter?: boolean, onUndo?: () => void, top?: any }} props
  */
-export function MoveSheet({ w, clientId, from, now, by, onClose, onDone, tellAfter, onUndo }) {
+export function MoveSheet({ w, clientId, from, now, by, onClose, onDone, tellAfter, onUndo, top }) {
   const toast = useToast();
   const minute = Math.floor(now / 60000);
   const opt = useMemo(() => moveOptions(w, clientId, from, now, by), [w, clientId, from, by, minute]);
@@ -116,6 +117,7 @@ export function MoveSheet({ w, clientId, from, now, by, onClose, onDone, tellAft
   return html`<${Sheet} open=${true} onClose=${onClose} title="Déplacer la séance"
       footer=${html`<${Button} kind="secondary" block onClick=${onClose}>Annuler<//>`}>
     <div class="stack mv-sheet" style="--gap:12px">
+      ${top}
       <p class="small sub" style="margin:0">
         <span class="strong">${name}</span>, prévue ${dayWord(from, today)}${origin ? ` (déplacée ${deJour(origin, today)})` : ""}. Choisis le jour où ${by === "coach" ? `${first} la fera` : "tu la feras"}.
       </p>

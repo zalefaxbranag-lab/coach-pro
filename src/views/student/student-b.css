@@ -82,6 +82,8 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-picker button { width: 44px; height: 44px; border-radius: 50%; border: 0; background: transparent; font-size: 22px; line-height: 1; display: grid; place-items: center; transition: transform 120ms var(--ease), background var(--dur); }
 .sb-picker button:hover, .sb-picker button[aria-pressed="true"] { background: var(--accent-soft); }
 .sb-picker button:active { transform: scale(.88); }
+.sb-picker .sb-picker-del { color: var(--text-3); border-left: 1px solid var(--line); border-radius: 0 22px 22px 0; }
+.sb-picker-del svg { width: 19px; height: 19px; }
 .sb-react-btn { flex: none; width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: var(--text-3); display: grid; place-items: center; opacity: 0; pointer-events: none; transition: opacity var(--dur), background var(--dur); align-self: flex-start; margin-top: 0; }
 .sb-row.last .sb-react-btn { align-self: center; }
 .sb-react-btn svg { width: 19px; height: 19px; }
@@ -163,6 +165,8 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-turn { display: flex; flex-direction: column; }
 .sb-answer { margin: 8px 0 4px; width: min(92%, 560px); align-self: flex-start; border-top-left-radius: 8px; }
 .sb-answer-t { margin-top: 10px; font-size: 15px; line-height: 1.5; color: var(--text); overflow-wrap: anywhere; }
+.sb-help { display: grid; gap: 8px; line-height: 1.42; } .sb-help p { margin: 0; }
+.sb-ai-erase { min-height: 40px; margin: -4px -6px -8px; justify-self: start; align-self: flex-start; font-size: 13.5px; }
 .sb-fwd-ghost { display: flex; flex-wrap: wrap; row-gap: 10px; margin-inline: -13px; }
 .sb-sent-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
 /* Gestes proposés sous une réponse (prévenir le coach d'un malaise, noter une douleur). */

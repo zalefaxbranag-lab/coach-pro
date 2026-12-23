@@ -35,6 +35,7 @@ import { NB } from "./settings-words.js";
 import { pendingDictationText, dropDictation } from "./dictation-kept.js";
 import { LiveFollow, usePresenting } from "../shared/live-controls.js";
 import { MoveAsk, useMoveFlow } from "./move-entry.js";
+import { ShortAsk } from "./short-ask.js";
 import { usePastFlow } from "./past-day.js";
 import { useShowPart } from "./show-part.js";
 import { FIRST_OFFER_TITLE, firstOfferLine, midWeekLine, planCount, shortWords, clearanceLine, planOn } from "./first-offer.js";
@@ -87,7 +88,7 @@ export function TodayView({ base, mode }) {
   const showMeals = !!plan.nutrition;
   // Pastille du cycle : seulement si l'élève l'a demandée (K13), jamais sur l'écran projeté du mode présentation.
   const cyc = cycleChipOn(me, presenting) ? E.cycleInfo(me, days, today) : null;
-  const coachMsgs = coach ? w.messages.filter(m => m.clientId === me.id && m.from === "coach" && m.kind !== "reaction" && m.at <= now) : [];
+  const coachMsgs = coach ? w.messages.filter(m => m.clientId === me.id && m.from === "coach" && m.kind !== "reaction" && m.at <= now && !m.hiddenAt) : [];
   const lastMsg = coachMsgs.length ? coachMsgs.reduce((a, b) => (b.at >= a.at ? b : a)) : null;
   const unread = coachMsgs.filter(m => !m.seenAt).length;
   const bilan = bilanDue(w, me, today);
@@ -138,7 +139,7 @@ export function TodayView({ base, mode }) {
               <${Icon} name="chevron-right" class="muted" />
             </div>
           <//>`}
-          ${coach && lastMsg && html`<${CoachWord} base=${base} coach=${coach} msg=${lastMsg} unread=${unread} now=${now} clientId=${me.id} />`}
+          ${coach && lastMsg && html`<${CoachWord} base=${base} coach=${coach} msg=${lastMsg} unread=${unread} now=${now} clientId=${me.id} quiet=${E.quietWord(w, lastMsg)} />`}
           <${DictateEntry} base=${base} me=${me} meals=${showMeals} />
           ${past.days.length > 0 && html`<div class="sh-entry center"><button type="button" class="sa-link sh-quiet" onClick=${() => past.openDay(past.days[0])}><${Icon} name="pencil" size=${16} />Noter ou corriger hier</button></div>`}
         </div>
@@ -287,8 +288,8 @@ function markShown(clientId, key) {
   } catch { /* stockage refusé : « Nouveau » reviendra à la prochaine ouverture */ }
 }
 
-/** Dernier message du coach. @param {{ base: string, coach: Coach, msg: Message, unread: number, now: number, clientId: string }} p */
-function CoachWord({ base, coach, msg, unread, now, clientId }) {
+/** Dernier message du coach. `quiet` : il répond à des mots qu'un autre ne doit pas lire ici. @param {{ base: string, coach: Coach, msg: Message, unread: number, now: number, clientId: string, quiet?: boolean }} p */
+function CoachWord({ base, coach, msg, unread, now, clientId, quiet = false }) {
   const nav = useNav();
   // « Nouveau » tant que ce mot s'affiche pour la première fois ici ; le fil garde son « non lu » jusqu'à la lecture.
   const key = `${msg.id}@${msg.at}`;
@@ -296,7 +297,7 @@ function CoachWord({ base, coach, msg, unread, now, clientId }) {
   if (!(key in first.current)) first.current[key] = !shownBefore(clientId, key);
   useEffect(() => { if (unread > 0) markShown(clientId, key); }, [clientId, key, unread > 0]);
   const fresh = unread > 0 && first.current[key];
-  const text = msg.kind === "vocal" ? `Note vocale${msg.sec ? ` · ${msg.sec} s` : ""}` : msg.kind === "photo" ? "Photo" : msg.text || "Message";
+  const text = quiet ? "Ouvre votre fil pour le lire." : msg.kind === "vocal" ? `Note vocale${msg.sec ? ` · ${msg.sec} s` : ""}` : msg.kind === "photo" ? "Photo" : msg.text || "Message";
   // Réponse à un bilan : lequel (« Bilan du 14 déc. »), souvent lu la semaine d'après (V5C-08).
   const about = msg.ref && msg.ref.type === "bilan" && msg.ref.label && msg.ref.label !== "Bilan" ? msg.ref.label : "";
   return html`<${Card} onClick=${() => nav.go(`${base}/fil`)} label=${`Le mot ${E.deNom(coach.firstName)}${fresh ? ", nouveau" : ""}${about ? `, ${about}` : ""} : ${text}`}>
@@ -547,7 +548,8 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove }) {
         ${special && html`<p class="small sa-hero-why sa-p">${plan.why}</p>`}
         ${midWeek && html`<p class="small sa-hero-why sa-p">${midWeek}</p>`}
         <${Button} kind="inverse" size="l" block icon="play" onClick=${go}>Commencer<//>
-        <${MoveAsk} w=${w} me=${me} date=${plan.date} now=${now} hasCoach=${hasCoach} onOpen=${onMove} />
+        <div class="sa-hero-or"><${ShortAsk} w=${w} me=${me} now=${now} base=${base} />
+          <${MoveAsk} w=${w} me=${me} date=${plan.date} now=${now} hasCoach=${hasCoach} onOpen=${onMove} /></div>
       </div>
     <//>`;
   }

@@ -8,9 +8,9 @@ import { clientOf, daysOf, programFor, rulesOf, todayOf, isNum, awaitingInvite }
 import { nextStartOf } from "./pause.js";
 import { arr } from "./ops.js";
 
-export { ENGINE_VERSION, DEFAULT_RULES, DEFAULT_TZ, normRules, rulesOf, clientOf, daysOf, programFor, programOfLog, todayOf, tzOf, coachTzOf, dayWord, secTxt, roundSec, replyHoursOf, awaitingInvite, inviteToSend, countsForAgenda, inPersonOn, endDot } from "./util.js";
+export { ENGINE_VERSION, DEFAULT_RULES, DEFAULT_TZ, normRules, rulesOf, clientOf, daysOf, programFor, programOfLog, todayOf, tzOf, coachTzOf, dayWord, secTxt, roundSec, replyHoursOf, awaitingInvite, inviteToSend, countsForAgenda, inPersonOn, endDot, helpWho } from "./util.js";
 export { agenda, scheduleOf, AGENDA_KINDS, weekdayName, progressOf, moveAt, aJour, deJour } from "./agenda.js";
-export { todayPlan, todayFor, sessionInProgress, alternativeFor, replacementItem, zonesOf, activeMs, activeMinutes, activityEnd, lastActivity, PAUSE_MS, TAIL_MS, equipmentOf, unfinishedSessions } from "./session.js";
+export { todayPlan, todayFor, shortVersion, hasShort, sessionInProgress, alternativeFor, replacementItem, zonesOf, activeMs, activeMinutes, activityEnd, lastActivity, PAUSE_MS, TAIL_MS, equipmentOf, unfinishedSessions } from "./session.js";
 // Ce qui compte dans une séance (NE-06, NE-07) : une seule règle, l'échauffement et la mobilité à part.
 export { isWarmBlock, warmItemIds, warmWord, setCounts, logSetCounts, planCounts, sessionCounts, exercisesWords, planWords, setsWords, liveWords } from "./session.js";
 // Libellés de blocs par niveau (S-P2-3) : EMOM et AMRAP en mots hors Expert. Définis avec les programmes.
@@ -28,7 +28,7 @@ export { formGiven, formDone, painAnswered, painToFollow, recoveryToFollow, PAIN
 export { weekAlerts, checkinCare, careNotice, careWords } from "./health-week.js";
 export { careNow, checkinCareNow } from "./care-now.js";
 // Ce que l'élève a écrit de sa santé (fil, mot de séance, bilan) : lu comme chez lui, pour les réponses toutes prêtes (ELV-02, ELV-03).
-export { newsFirst, newsReplies, saidAlarm, sessionWords, painWords, noCheer } from "./said.js";
+export { newsFirst, newsReplies, saidAlarm, saidHarm, harmNote, sessionWords, painWords, noCheer } from "./said.js";
 export { excusedBy } from "./excused.js";
 export { painListOf, painOn, painSaid, painsToFollow, strongPending, STRONG_DAYS, painAdvice, painsAu, zoneTon, zonesTon, askedText, severeText, lightSpares } from "./readiness.js";
 export { withPains, isSignal, alertToFollow } from "./hurt.js";
@@ -96,6 +96,7 @@ export { aloneSince, withCoachSince, minTargetKg, renameIn } from "./fiche.js";
 export { ficheAt, sessionOfLog, programOn } from "./util.js";
 // Séance notée par le coach, retirée ou corrigée (C17) : `removeSession`, `fixSession` ; son argent : charges.js.
 export { coachSession } from "./retrait.js";
+export { unsend, unsendAll, unsendState, unseenCopies, hideMessage, shownMessages, quietWord } from "./unsend.js";
 // Délai de réponse annoncé par le coach (C16) : le même dans le fil, le bilan envoyé et la carte « Question ».
 export { replyWords, replyPromise, replyHours, replyDeadline, sameDayReply, REPLY_ASAP } from "./reply.js";
 // Paiements corrigés ou supprimés, modes de règlement, notes privées modifiées (fiche élève, Activité).

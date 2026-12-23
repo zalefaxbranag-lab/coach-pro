@@ -28,6 +28,8 @@ import { unnotedNote, stillUnnoted, uncountedNote, uncountedAlone } from "./mone
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
 
+/** Version courte choisie par l'élève, faute de temps (`log.short`) : les mêmes mots partout chez le coach. */
+export const SHORT_SAID = "version courte, faute de temps";
 /**
  * Après un geste qui change le suivi (pause, reprise), le temps pendant lequel un second toucher involontaire (60 à
  * 300 ms) est absorbé : il ne tombe jamais sur ce qui apparaît dessous.

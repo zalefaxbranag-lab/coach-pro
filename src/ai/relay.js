@@ -3,10 +3,12 @@
  * Client IA du navigateur : un seul point d'entrée, `callAI`, qui ne rejette jamais.
  * Le relais (relay/coachpro-ai) fixe le modèle, les consignes, les schémas et les limites : l'app n'envoie que des données.
  * Un signal grave est détecté ici AVANT tout réseau (même contrôle que le relais) : `{ ok:true, result:{ danger:true, kind } }`.
+ * Des mots qui disent des violences restent sur le téléphone : refus ici aussi, sans réseau (`KEPT_MESSAGE`).
  * Rien n'est stocké ni journalisé (ni question, ni réponse).
  */
 import { RELAY_URL, FLAGS } from "../config.js";
 import { detectDangerIn, freeTexts } from "./safety.js";
+import { violenceRead } from "./violence-read.js";
 
 /** @typedef {import("./safety.js").DangerKind} DangerKind */
 /** @typedef {'import'|'dictee'|'question'|'brouillon'|'resume_bilan'} AIFn */
@@ -53,6 +55,8 @@ export const SLOW_MESSAGE = "L'IA met trop de temps à répondre. Réessaie dans
 export const SLOW_IMPORT_MESSAGE = "L'IA met trop de temps à lire ce document. Réessaie, ou importe-le en plusieurs parties.";
 /** Relais injoignable alors que le téléphone est en ligne (code `offline`) : pas de « Pas de connexion » mensonger. */
 export const UNREACHABLE_MESSAGE = "L'IA n'est pas joignable pour l'instant.";
+/** Quelqu'un fait du mal à l'élève : ces mots ne partent pas à l'IA (code `refused`). */
+export const KEPT_MESSAGE = "Ces mots restent sur ce téléphone : l'IA ne les reçoit pas.";
 /** Annulation par l'utilisateur (code `upstream`, `aborted:true`) : rien à afficher. */
 export const ABORT_MESSAGE = "Demande annulée.";
 
@@ -187,8 +191,9 @@ export async function callAI(fn, input, opts = {}) {
 async function call(fn, input, opts) {
   if (typeof fn !== "string" || !AI_FNS.includes(/** @type {AIFn} */ (fn))) return fail("bad_request", "Fonction d'IA inconnue.");
   const f = /** @type {AIFn} */ (fn);
-  const danger = detectDangerIn(freeTexts(f, input));
+  const free = freeTexts(f, input), danger = detectDangerIn(free);
   if (danger) return { ok: true, result: { danger: true, kind: danger.kind } };
+  if (f !== "import" && free.some(t => violenceRead(t))) return fail("refused", KEPT_MESSAGE);
   const signal = opts.signal;
   if (signal && signal.aborted) return aborted();
   if (!FLAGS.ai || Date.now() < offUntil) return fail("not_configured");

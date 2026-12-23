@@ -5,7 +5,7 @@
  * réponses toutes prêtes du coach (NE-08, VE-14, ELV-02, ELV-03). Aucun écran ne lit les mots de son côté.
  * - les signes (cœur, poitrine, souffle, malaise, tête qui tourne, vomissements, connaissance), de qui l'on parle et quand :
  *   src/ai/safety.js (`readSigns`), la même lecture que le relais ;
- * - les gênes, les douleurs d'une zone et les peurs : ici ;
+ * - les gênes, les douleurs d'une zone et les peurs : ici ; quelqu'un qui va mal : low-read.js ; à qui l'on fait du mal : violence-read.js ;
  * - la note d'une douleur : `noteRead`, avec sa zone ;
  * - la conduite : des textes fixes, jamais écrits par l'IA.
  * Léger et pur : ni catalogue d'exercices, ni réseau, ni monde.
@@ -14,6 +14,7 @@ import { readSigns, normalize, tidy, IDIOMS, CONTEXT } from "./safety.js";
 import { ILL_DONE, negated, painsGone, splitText, ZONE_WORDS } from "./pains.js";
 import { lowRead } from "./low-read.js";
 import { pregnancyRead } from "./pregnancy-read.js";
+import { violenceRead } from "./violence-read.js";
 
 /** @typedef {import("./safety.js").DangerKind} DangerKind */
 /** Ce que l'app sait déjà : enceinte (ou : l'un des deux, sans savoir lequel), `"ne"` : un accouchement récent. @typedef {boolean|"ne"} Mother */
@@ -22,7 +23,8 @@ import { pregnancyRead } from "./pregnancy-read.js";
  * @typedef {{ kind: 'danger', danger: DangerKind, past?: true, before?: true, mother?: true }
  *   |{ kind: 'alerte', malaise: boolean, of?: DangerKind, limb?: true, past?: true, before?: true, mother?: true }
  *   |{ kind: 'si', danger: DangerKind, effort?: true, mother?: true }|{ kind: 'gene', zone: string|null, numb?: true }
- *   |{ kind: 'proche', danger: DangerKind, grief?: true }|{ kind: 'peur' }|{ kind: 'larmes', mother?: true }} HealthRead
+ *   |{ kind: 'proche', danger: DangerKind, grief?: true }|{ kind: 'peur' }|{ kind: 'larmes', mother?: true }
+ *   |({ kind: 'violence' } & import("./violence-read.js").Violence)} HealthRead
  */
 
 const NB = "\u00a0";
@@ -55,6 +57,9 @@ const spelled = n => n.replace(/\bg(?= (?:pas |plus |tres |trop |super |encore |
 const Q_FEAR_HARM = /\b(?:peur|crainte|angoisse|stresse?) (?:de |d'|d )?(?:ne pas |pas )?(?:me |te |se |m'|t'|s'|m |t |s )?(?:(?:re)?faire (?:du )?mal|mal faire|avoir (?:encore |de nouveau )?mal|(?:re)?(?:blesser|bloquer|coincer|casser|dechirer|claquer)|bless\w*|faire une erreur)\b|\b(?:peur|crainte|angoisse) que (?:mon|ma|mes|le|la|les|ca) ?(?:genoux?|dos|epaules?|chevilles?|poignets?|coudes?|hanches?|corps)? (?:ne )?(?:me )?(?:lache|se (?:re)?bloque|craque|se derobe|casse|se coince|fasse (?:du )?mal|refasse mal)\w*|\bet si je (?:me |m')(?:(?:re)?fais mal|(?:re)?(?:blesse|bloque|coince|casse|dechire|claque))\b|\bet si je (?:le |la |les )?fais mal(?= ?[?.!]*$)|\b(?:veux|voudrais|veut) pas (?:me |m'|m |te |t'|t )?(?:faire (?:du )?mal|blesser)\b/g;
 /** « du mal à suivre » (difficulté), « pas mal », « mal dormi », « mal à l'aise », « j'ai craqué (sur une pizza) », « mes douleurs ont disparu » : pas une douleur. */
 const Q_NOT_PAIN = new RegExp(String.raw`\b(?:(?:ca|cela|sport|seances?|tard|cafe|ecrans?) (?:ne |n')?(?:peut |va |risque de )?gene(?:r|nt)? (?:pas |pour )?(?:le |la |mon |ton )?(?:sommeil|digestion|nuit)|fai(?:s|t|re) ${HOW_BAD}mal (?:(?:tous |toutes )?(?:le |la |les |l'|mon |ma |mes |cet |cette |ce |ces ))?(?:exercices?|exos?|mouvements?|gestes?|series?|seances?|choses|squats?|pompes?|fentes?|gainages?|tractions?|burpees?|etirements?|echauffements?)|je (?:le |la |les )(?:re)?fais (?:toujours |encore |tout |tres |trop |super |un peu |hyper )*mal|(?:douches?|vestiaires?|miroirs?|regards?|photos?|balance|legging|short)\b[^.!?]{0,40}\bca me gene|(?:douches?|vestiaires?|miroirs?|regards?|photos?|balance|leggings?|shorts?|brassieres?|musique|bruit|odeurs?|sueur|transpiration|cheveux|lunettes|monde|foule|gens|mecs?|autres) (?:ne |n')?(?:me |m')gene(?:nt|rait|raient)?|gonfl(?:er|e|ez|es|ant) (?:bien |d'abord |un peu )?(?:(?:le|la|les|mon|ma|mes|ton|ta|tes) )?(?:ventre|poitrine|torse|abdomen|joues|poumons|ballon|pneus?|matelas)|gonfler (?:(?:le|la|les|mon|ma|mes) )?(?:pecs?|pectoraux|muscles?|bras|biceps|fessiers?|epaules)|(?:me|nous) gonfl(?:e|es|ent|ez|ait)(?! (?:le|la|les|au|aux|un|une)\b)|gonflee?s? a bloc|ca (?:me |m')?gene(?:rait)? (?:un peu |beaucoup |trop |vraiment )?(?:qu'(?:on|il|elle|ils|elles)|que (?:les (?:gens|autres)|tout le monde|quelqu'un|tu|coach|on))\b|fai(?:re|s|t|rais|rait) (?:du )?mal (?:a|au|aux) (?:mon |ton |son |notre |le |la |l'|mes |les )?(?:bebe|enfants?|foetus|gens|autres|quelqu'un|personne)\b|ca (?:me |m')?gene(?:rait)? (?:\w+ ){0,3}(?=d'etre\b|de (?:parler|dire|demander|montrer|venir|manger|me (?:changer|montrer|deshabiller)|le dire|lui|vous|te|poser)\b)|(?:suis|etais|serais|me sens) (?:\w+ )?gene (?=de |d'|devant |avec (?:les|des|elle|lui)\b)|du mal a|(?:trop|tellement|tant|beaucoup|enormement|moins|plus|peu) de mal a(?! (?:la|l')\b)|fait mal (?:de (?!partout|derriere|tous|chaque)|d'|au (?:portefeuille|porte-?monnaie|budget|moral|compte)|a l'(?:ego|orgueil|ame))|(?:pleine?s?|bondee?s?|bourree?s?) a craquer|bless\w* (?:dans )?(?:(?:mon|a l'|l') ?)?(?:ego|orgueil|amour[- ]propre)|pas mal|mal dans (?:ma|sa) peau|mal dans mes baskets|sen(?:s|tais) (?:\w+ )?mal dans (?:ma tete|ma vie|mon corps)|mal faire|mal ${ILL_DONE}|mal au coeur|mal a l'? ?aise|je craque|(?:j'?ai|on a) (?:(?:un peu|trop|encore|carrement|tout|beaucoup) )*craque(?! (?:de|du|au|mon|le|la)\b)|(?:douleurs?|genes?|courbatures?) (?:\w+ ){0,2}(?:s'?est|se sont|a|ont|est|sont) (?:\w+ )?(?:evanoui\w*|disparu\w*|parties?|passees?|envolees?))\b`, "g");
+/** « Je dors mal en ce moment », « je me place mal au squat », « ça se passe mal au boulot » : mal fait, mal vécu, pas une douleur. Lu seulement si aucune
+ * zone n'est dite (« je dors mal à cause de mon épaule »). */
+const Q_BADLY = new RegExp(String.raw`\b(?:dor(?:s|t|mi|mais|mait|mir|mez|ment)|mang\w*|diger\w*|recuper\w*|compren\w*|compris|ger(?:e|es|er|ais|ait|ee?s?)|viv(?:re|ais|ait)|vis|vit|vecu|(?:ca|tout) (?:va|allait|tombe|tombait)|pass(?:e|ee|er|ait)|organis\w*|hydrat\w*|nourri\w*|connais|not(?:e|es|er)|compt(?:e|es|er)|execut\w*|plac\w*|position\w*|tien[st]|tenu\w*|debrouill\w*|assis\w*|install\w*|regl\w*|reparti\w*|prepar\w*|gaine\w*|travaill\w*|boss\w*|suivi\w*|chauss\w*|equip\w*|expliqu\w*) ${HOW_BAD}mal(?= (?:a|au|aux|dans|quand|en|sous|derriere|devant)\b)`, "g");
 /** « Je suis gênée à l'épaule », « gêné par mon genou » : le corps. « Gênée par mon ventre », « à l'idée de… » : la pudeur. */
 const Q_HINDERED = /\bgenee?s? (?:un peu |encore |toujours )?(?:(?:au|aux|a la|a mon|a ma|a mes|dans (?:le|la|les|mon|ma|mes)|sur (?:le|la|mon|ma)) |a l'(?!idee)|par (?:le |la |les |l'|mon |ma |mes |une? )?(?:vieux |vieille )?(?:genoux?|dos|epaules?|chevilles?|poignets?|coudes?|hanches?|nuque|cou|pieds?|mollets?|tendons?)\b)/;
 /** Une blessure dite avec sa zone : « je me suis tordu la cheville », « genou en vrac », « il a doublé de volume », « mon genou se dérobe »,
@@ -150,7 +155,7 @@ export function painIn(n) {
   if (named) return { zone: named[0] };
   const zoneHit = ZONE_WORDS.find(([, re]) => new RegExp(`\\b(?:${re})\\b`).test(np));
   // « J'étends le linge pendant la pause, ça gêne ? » : une permission, tant qu'aucune zone n'est dite.
-  if (!zoneHit) np = np.replace(/\bca (?:ne )?gene(?: pas)?(?= ?\?)/g, " ");
+  if (!zoneHit) np = np.replace(/\bca (?:ne )?gene(?: pas)?(?= ?\?)/g, " ").replace(Q_BADLY, " ");
   const painHit = np.match(Q_PAIN), hindered = np.match(Q_HINDERED);
   const hurt = np.match(Q_HURT), ache = np.match(Q_ACHE);
   if ((painHit && !negated(np, painHit.index || 0)) || (ache && !negated(np, ache.index || 0)) || (hurt && !negated(np, hurt.index || 0)) || (zoneHit && (/\b(?:mal|tire|tiraille|craque|coince|bloquee?|lance)\b/.test(np) || (hindered && !negated(np, hindered.index || 0))))) {
@@ -169,6 +174,8 @@ export const strongPain = n => Q_STRONG.test(n);
  * Ce qu'un message dit de la santé, du plus sérieux au moins sérieux :
  * - `danger` : signe grave de l'élève → écran d'arrêt et alerte. `before` : un autre moment, dit (« hier soir ») ; `past` :
  *   raconté après coup ;
+ * - `violence` : quelqu'un lui fait du mal, ou en fait à un proche (`other`) → le 17, le 114, le 3919, le 116 006 (violence-read.js) ;
+ *   aucune alerte ne part, personne n'est prévenu à sa place ;
  * - `alerte` : mot d'alerte sans signe grave net. `malaise` : tête qui tourne, nausée, « je me sens pas bien » ; sinon, un doute
  *   (`of` : souffle, cœur, ou autre) → s'arrêter, se poser, et quand appeler le 15 ;
  * - `si` : rien n'est arrivé (peur, question, précaution : « si je fais un malaise ? ») → quoi faire si ça arrive ; `effort` : une
@@ -216,7 +223,8 @@ function signsOf(text, mother) {
 
 /** La lecture elle-même. @param {string} text @param {Mother} [mother] @returns {HealthRead|null} */
 function readNow(text, mother) {
-  const s = signsOf(text, mother);
+  const s = signsOf(text, mother), harm = s && s.about === "moi" && s.level === "grave" ? null : violenceRead(text);
+  if (harm) return { kind: "violence", ...harm };
   if (s && s.about === "moi") {
     const when = { ...(s.past ? { past: /** @type {const} */ (true) } : {}), ...(s.before ? { before: /** @type {const} */ (true) } : {}), ...(s.mother ? { mother: /** @type {const} */ (true) } : {}) };
     if (s.level === "grave") return { kind: "danger", danger: s.kind, ...when };
@@ -302,7 +310,7 @@ export const mustCare = r => !!r && r.kind !== "gene" && r.kind !== "peur";
  * suite) n'ont qu'une carte, et qu'une réponse.
  * @type {Record<HealthRead["kind"], number>}
  */
-const WEIGHT = { danger: 0, alerte: 1, larmes: 2, proche: 3, si: 4, gene: 5, peur: 6 };
+const WEIGHT = { danger: 0, violence: 0.5, alerte: 1, larmes: 2, proche: 3, si: 4, gene: 5, peur: 6 };
 /** @param {HealthRead} r */
 const weightOf = r => WEIGHT[r.kind] + (r.kind === "alerte" && !r.malaise ? 0.5 : 0);
 /** Le plus sérieux de textes déjà lus (à égalité, le premier). @template {{ read: HealthRead }} T @param {readonly T[]} hits @returns {T|null} */
@@ -353,15 +361,49 @@ export const EFFORT_DO = `À l'effort, le cœur bat plus vite et le souffle est 
 /** Quelqu'un d'autre. */
 export const OTHER_DO = `Si cette personne ne va pas bien maintenant, appelle le 15. Reste à côté, et préviens quelqu'un autour de toi${NB}: dans une salle, l'accueil sait où est le défibrillateur.`;
 
+/* À qui parler quand quelqu'un fait du mal (en France, tous gratuits) : le 17, et le 114 par SMS, en danger ; le 3919, pour les femmes
+   et leurs proches, jour et nuit, sans dire son nom ; le 116 006, pour toutes les victimes, de 9 h à 20 h ; le 119, avant 21 ans, ou
+   pour un enfant en danger ; dans le sport, le ministère. */
+/** À qui l'on parle : son sexe et son âge, s'ils sont connus. @typedef {{ sex?: string|null, age?: number }} HelpWho */
+/** Le 119 d'abord : un mineur, ou un parent qui fait du mal à quelqu'un de moins de 21 ans (âge inconnu : possible). @param {import("./violence-read.js").Violence} v @param {HelpWho} who */
+export const childHelp = (v, who) => (typeof who.age === "number" ? who.age <= 18 || (!!v.home && who.age <= 21) : !!v.home);
+/**
+ * La conduite devant des violences, une idée par ligne : jamais une alerte au coach, jamais « préviens … » ; les bons numéros, le premier
+ * est le bouton principal. @param {import("./violence-read.js").Violence} v @param {HelpWho} who
+ */
+function harmSaid(v, who) {
+  const base = { tone: /** @type {'danger'|'info'} */ (v.now ? "danger" : "info"), tell: false, call: false, harm: /** @type {const} */ (true) };
+  const order = (/** @type {string} */ n) => (v.now ? ["17", "114", n] : [n, "17"]), say = (/** @type {string[]} */ lines) => lines.filter(Boolean).join("\n");
+  const mute = `Tu ne peux pas parler${NB}? Un SMS au${NB}114. Une blessure${NB}: le${NB}15.`;
+  if (v.other) return { ...base, title: "Si quelqu'un est en danger", numbers: order("3919"), text: say([
+    `En danger maintenant${NB}: le${NB}17. Pour aider cette personne${NB}: le${NB}3919 conseille aussi les proches.`,
+    `Pour un enfant${NB}: le${NB}119. Tous les deux sont gratuits, jour et nuit.`, mute,
+    `Dis-lui que tu la crois${NB}: ça compte déjà beaucoup.`]) };
+  const child = childHelp(v, who), man = who.sex === "M", all = `Le 116${NB}006${NB}: pour toutes les victimes, gratuit, tous les jours de 9${NB}h à 20${NB}h.`;
+  const talk = child ? "119" : man ? `116${NB}006` : "3919";
+  return { ...base, title: v.now ? "Ta sécurité d'abord" : "Si quelqu'un te fait du mal", numbers: order(child ? "119" : man ? "116006" : "3919"), text: say([
+    v.now ? `Appelle le${NB}17. Si tu ne peux pas parler${NB}: un SMS au${NB}114.` : `Ce n'est jamais ta faute. Pour en parler${NB}: le${NB}${talk}. En danger${NB}: le${NB}17.`,
+    v.now ? `Ce n'est jamais ta faute. Une blessure${NB}: le${NB}15.` : mute,
+    child ? `Le${NB}119${NB}: gratuit, jour et nuit, avant 21${NB}ans.` : man ? "" : `Le${NB}3919${NB}: gratuit, jour et nuit, sans dire ton nom, pour les femmes et leurs proches.`,
+    all,
+    v.sport ? "Dans le sport, tu peux aussi écrire à signal-sports@sports.gouv.fr." : ""]) };
+}
+/** Le bouton d'un numéro d'aide : « Appeler le 3919 », « Écrire au 114 » (un SMS, pour qui ne peut pas parler) ; null : numéro inconnu. @param {unknown} n @returns {{ href: string, label: string }|null} */
+export const helpLink = n => (n === "114" ? { href: "sms:114", label: "Écrire au 114" }
+  : n === "17" || n === "119" || n === "3919" || n === "116006" ? { href: `tel:${n}`, label: `Appeler le ${n === "116006" ? `116${NB}006` : n}` } : null);
+
 /**
  * La conduite à montrer pour une lecture, ou null (rien à dire : gêne, peur et deuil ont leurs propres mots, ou aucun).
  * `tone` : « danger » (D'abord, prends soin de toi) ou « info » ; `tell` : proposer de prévenir le coach (alerte `malaise`).
- * `call` : « Appeler le 15 » ; `listen` : « Appeler le 3114 ».
+ * `call` : « Appeler le 15 » ; `listen` : « Appeler le 3114 » ; `harm`, `numbers` : quelqu'un lui fait du mal, et les numéros à appeler.
+ * `who` : son sexe et son âge, pour le bon numéro d'abord.
  * Un signe grave a l'écran d'arrêt : sa ligne sert après lui (reçu de fin de séance, bilan envoyé).
- * @param {HealthRead|null|undefined} r @returns {{ title: string, text: string, tone: 'danger'|'info', tell: boolean, call: boolean, listen?: true }|null}
+ * @param {HealthRead|null|undefined} r @param {HelpWho} [who]
+ * @returns {{ title: string, text: string, tone: 'danger'|'info', tell: boolean, call: boolean, listen?: true, harm?: true, numbers?: string[] }|null}
  */
-export function careSaid(r) {
+export function careSaid(r, who = {}) {
   if (!r) return null;
+  if (r.kind === "violence") return harmSaid(r, who);
   if (r.kind === "danger") {
     return r.danger === "idees_noires"
       ? { title: "Tu n'as pas à garder ça pour toi", text: "Tu peux en parler maintenant, gratuitement, jour et nuit, au 3114. En danger immédiat, appelle le 15.", tone: "danger", tell: false, call: false }

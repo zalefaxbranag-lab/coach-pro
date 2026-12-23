@@ -1,6 +1,6 @@
 // @ts-check
 /* « Règles pour Nadia » (CP-31) : dans la fiche, le coach garde les règles de « Ma façon de coacher » ou en fixe
-   d'autres pour cet élève seul (seuil de douleur, montée des charges, séance manquée). Choisir la même valeur que ses
+   d'autres pour cet élève seul (seuil de douleur, montée des charges, séance manquée, version courte). Choisir la même valeur que ses
    règles générales efface la règle propre : l'élève suit de nouveau les règles du coach, même si elles changent ensuite.
    Chaque changement s'annule depuis le toast. Un seuil de douleur changé ne vaut que pour la suite, et l'élève le lit dans le fil
    (VC-08, engine/seuil.js). */
@@ -31,6 +31,7 @@ export function clientRuleTexts(r, base, first, away = false) {
     pain: nb(`À partir de ${r.painThreshold}/10, sa séance passe en mode prudent${away ? " et l'exercice qui sollicite la zone est remplacé. En démo, tu n'en reçois rien : prends de ses nouvelles." : ", l'exercice qui sollicite la zone est remplacé, et tu reçois une carte Sécurité."} ${mine(r.painThreshold === base.painThreshold, `${base.painThreshold}/10`)} Un seuil changé ne vaut que pour la suite.`),
     auto: nb(`${r.autoProgression ? "Quand ta règle de progression est remplie, sa charge monte d'elle-même." : "Chaque hausse de charge t'est proposée dans « À traiter » : rien ne bouge sans ton accord."} ${mine(r.autoProgression === base.autoProgression, base.autoProgression ? "automatique" : "avec ton accord")}`),
     missed: nb(`Séance manquée : ${MISSED_LBL[r.missed]}. ${mine(r.missed === base.missed, MISSED_LBL[base.missed])}`),
+    short: nb(`${r.short ? `Peu de temps ? Sa séance du jour peut se faire en 20 min au plus. ${away ? "En démo, tu n'en vois rien d'ici." : "Tu la vois « en version courte »."}` : "Pas de version courte : la séance entière, ou arrêtée en route."} ${mine(r.short === base.short, base.short ? "permise" : "non")}`),
   };
 }
 
@@ -50,7 +51,7 @@ export function ClientRulesCard({ w, client }) {
   const first = client.firstName || "ton élève";
   const base = E.rulesOf(w);
   const r = E.rulesOf(w, client.id);
-  const own = !!client.rules && (r.painThreshold !== base.painThreshold || r.autoProgression !== base.autoProgression || r.missed !== base.missed);
+  const own = !!client.rules && (r.painThreshold !== base.painThreshold || r.autoProgression !== base.autoProgression || r.missed !== base.missed || r.short !== base.short);
   const t = clientRuleTexts(r, base, first, E.studentAway(w, client));
   /** @param {Record<string, any>|null} patch @param {string} msg @param {string} [more] la suite du toast */
   const change = (patch, msg, more = "") => {
@@ -96,6 +97,13 @@ export function ClientRulesCard({ w, client }) {
           options=${[{ value: "decaler", label: "Décaler" }, { value: "sauter", label: "Sauter" }, { value: "rattraper_weekend", label: "Rattraper" }]}
           onChange=${(/** @type {CoachRules['missed']} */ v) => change({ missed: val("missed", v) }, `Séance manquée ${E.deNom(first)} : ${MISSED_LBL[v]}.`)} />
         <p class="small cc-rule-text" aria-live="polite">${t.missed}</p>
+      </div>
+      <div class="cc-rule">
+        <div class="strong">Version courte</div>
+        <${Segmented} label=${`Version courte pour ${first}`} value=${r.short}
+          options=${[{ value: true, label: "Permise" }, { value: false, label: "Non" }]}
+          onChange=${(/** @type {boolean} */ v) => change({ short: val("short", v) }, v ? `Version courte permise pour ${first}.` : `Pas de version courte pour ${first}.`)} />
+        <p class="small cc-rule-text" aria-live="polite">${t.short}</p>
       </div>
     </div>
   </section>`;

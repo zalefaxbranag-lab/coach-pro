@@ -262,7 +262,8 @@ export function DictationView({ base, mode = "demo" }) {
     const ctx = dicteeCtx(world, me.id, at, from);
     if (!ctx) return;
     haptic("tap");
-    const ctl = online ? new AbortController() : null;
+    // Quelqu'un lui fait du mal : ces mots ne quittent pas le téléphone.
+    const ctl = online && !(read0 && read0.kind === "violence") ? new AbortController() : null;
     if (ctl) { setPhase("busy"); ac.current = ctl; }
     /** Un morceau, avec la séance de son jour. @param {DayPart} p @param {number} i @returns {Promise<Analysis|'arret'|'annule'|null>} */
     const read = async (p, i) => {
@@ -493,7 +494,7 @@ export function DictationView({ base, mode = "demo" }) {
         <h2 class="h2">${n ? `${plural(n, "élément noté", "éléments notés")}` : "Rien n'a été noté"}</h2>
         <p class="sub">${n ? "Rangé au bon endroit. Tu peux tout annuler." : "Rien ne correspondait à ta journée : voici pourquoi."}</p>
       </div>
-      ${isAlarm(res.heard) && html`<div class="mt16">${alertCard}</div>`}
+      ${(isAlarm(res.heard) || (res.heard && res.heard.kind === "violence")) && html`<div class="mt16">${alertCard}</div>`}
       ${bornCard && html`<div class="mt16">${bornCard}</div>`}
       ${[...strong].map(([k, pains]) => html`<div class="mt16" key=${`douleur-${k}`}><${SevereAdvice} pains=${pains} when=${k === today ? undefined : pastWord(k, today)} aware=${coach ? awareLine(w, coachName) : ""}>
         <${TellCoach} coach=${coach ? coachName : null} text=${painDayText(coachName, me ? me.firstName : undefined, { pains: painsToTell(pains), when: k === today ? undefined : pastWord(k, today) })} /><//></div>`)}
@@ -703,7 +704,7 @@ export function DictationView({ base, mode = "demo" }) {
 }
 
 /** Un mot d'alerte, une crainte ou un signe chez quelqu'un d'autre : sa carte en tête de l'aperçu. @param {import("../../ai/health-read.js").HealthRead|null} h */
-const aboutHealth = h => !!h && (h.kind === "alerte" || h.kind === "larmes" || h.kind === "si" || h.kind === "proche");
+const aboutHealth = h => !!h && (h.kind === "alerte" || h.kind === "violence" || h.kind === "larmes" || h.kind === "si" || h.kind === "proche");
 /** Rien à noter, à demander ou à redire dans ce texte, seulement des cartes. @param {Analysis} a */
 const nothingLeft = a => (!!a.heard || !!a.born || a.rejected.some(r => r.hint)) && !a.actions.length && !a.rejected.some(r => !r.hint) && !ratesOf(a).length && !(a.parts || []).some(p => p.out);
 /** Ce texte ne parle que de santé. @param {Analysis} a */

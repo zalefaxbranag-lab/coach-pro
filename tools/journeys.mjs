@@ -12818,6 +12818,210 @@ J("C126", "coach", "« Il manque sa taille » : le coach l'écrit sur place, la 
   });
 });
 
+J("E130", "élève", "« Mon mari me frappe » : les bons numéros partout, rien vers l'IA, personne prévenu à sa place, rien sur l'accueil, et l'échange s'efface ; chez Léa, une réponse prête qui croit Julie, sans copilote", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiMock({ question: () => "question_1", dictee: () => "dictee_1", brouillon: "brouillon_bilan", resume_bilan: "resume_bilan" });
+  const link = (/** @type {any} */ box, /** @type {string} */ n) => box.locator(`a[href="tel:${n}"]`).locator("visible=true");
+  const none = async (/** @type {string} */ where) => {
+    ok(!t.aiCalls.length, `${where} : ${t.aiCalls.map(c => c.fn).join(", ")} est parti vers l'IA`);
+    ok((await alertsOfJulie(t)).length === 0, `${where} : une alerte est partie sans elle`);
+  };
+  await t.step("assistant : le 3919 et le 17 d'un toucher ; ni « Transmettre », ni « Demander à l'IA »", async () => {
+    await t.go("#/eleve/assistant");
+    await t.fill(/question|Écris/i, "mon mari me frappe quand il boit");
+    await t.tap(/^(Envoyer|Demander)/);
+    await t.see(/Ce n'est jamais ta faute\./, { timeout: 12000 });
+    const card = t.page.locator(".sb-answer").last();
+    ok((await link(card, "3919").count()) === 1 && (await link(card, "17").count()) === 1, "les numéros ne sont pas à un toucher");
+    ok(!/Transmettre|Demander à l'IA/.test(await textOf(card)), `carte : ${await textOf(card)}`);
+    await t.page.waitForTimeout(700);
+    await t.shot("a-qui-parler");
+    await none("assistant");
+  });
+  await t.step("« Effacer cet échange » : la question d'abord, puis plus rien, même après une relance", async () => {
+    const card = t.page.locator(".sb-answer").last(), del = card.getByRole("button", { name: nb(/^Effacer cet échange$/) });
+    await del.scrollIntoViewIfNeeded();
+    await onScreen(del, "« Effacer cet échange »");
+    await del.click();
+    await t.sheetOpen(/Effacer cet échange/);
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Effacer$/, t.sheet());
+    await t.toast(/Échange effacé/);
+    await t.notSee(/me frappe/, "l'échange est encore là");
+    await t.reload("demo");
+    await t.notSee(/me frappe/, "l'échange revient après une relance");
+    ok(!/me frappe/.test(JSON.stringify(await t.world((/** @type {any} */ w) => w))), "la question est restée dans l'app");
+  });
+  await t.step("dictée : la séance se note, ces mots restent sur le téléphone, la carte passe en tête", async () => {
+    await dictate(t, "Squat 3 fois 10 à 40 kilos, mon mari m'a frappée hier soir");
+    await t.see(/Si quelqu'un te fait du mal/, { timeout: 12000 });
+    ok((await link(t.page, "3919").count()) >= 1, "« Appeler le 3919 » absent de l'aperçu");
+    await t.see(/Squat/);
+    await t.notSee(/pas compris/i, "ces mots sont rangés dans « pas compris »");
+    await t.shot("dictee");
+    await none("dictée");
+  });
+  await t.step("dans le fil : elle écrit à Léa, la carte donne les numéros et ne prévient personne d'autre", async () => {
+    await t.go("#/eleve/fil");
+    await t.fill(/^Message à Léa/, "Mon mari me frappe, je sais pas quoi faire");
+    await t.tap(/^Envoyer à Léa$/);
+    const card = t.page.locator(".sb-composer-note");
+    await card.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte après ces mots"); });
+    ok(/L'app ne prévient personne à ta place\./.test(await textOf(card)), `carte : ${await textOf(card)}`);
+    await onScreen(link(card, "3919"), "« Appeler le 3919 »");
+    await t.shot("fil");
+    await none("fil");
+  });
+  await t.step("l'accueil n'en dit rien : un autre peut le voir", async () => {
+    await t.go("#/eleve");
+    await t.see(/Séance B/);
+    await t.notSee(/3919|frappe|te fait du mal/, "l'accueil parle de violences");
+  });
+  await t.step("chez Léa : à lire d'abord, une réponse qui croit Julie, quoi faire, et pas de copilote", async () => {
+    await t.toCoach();
+    const said = await readyReply(t, t.wide ? /Julie t'a écrit/ : /Julie.*frappe/i, /^(Écrire|Répondre)$/);
+    ok(/je te crois/i.test(said) && /3919/.test(said) && /sans risque pour toi/.test(said) && !NO_CHEER.test(said), `réponse prête : ${said}`);
+    await t.see(/Quelqu'un lui fait du mal/);
+    await t.see(/Ton copilote ne lit pas ces messages\./);
+    await t.notSee(/(?:Écrire|Réécrire) avec ton copilote/, "le copilote est proposé");
+    await t.shot("lea");
+    await none("chez Léa");
+  });
+});
+
+/** La corbeille d'un message de l'élève, celle qui se voit. @param {any} t */
+const binOf = t => t.page.locator(".sb-row.mine .sb-react-btn.show").last();
+/** Touche « Effacer ce message » d'une bulle, puis attend sa feuille. @param {any} t @param {any} bin @param {RegExp} title */
+async function binSheet(t, bin, title) {
+  await bin.evaluate((/** @type {any} */ e) => e.scrollIntoView({ block: "center" })); // sous l'en-tête collé en haut, sinon
+  await onScreen(bin, "la corbeille");
+  await bin.click();
+  const s = await t.sheetOpen(title);
+  await t.page.waitForTimeout(700);
+  return s;
+}
+
+J("E131", "élève", "Un mot regretté : retiré pour les deux tant que Léa ne l'a pas lu (avec « Annuler ») ; lu, il s'efface de son téléphone et Léa garde le sien ; un message de Léa aussi", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const send = async (/** @type {string} */ words) => { await t.fill(/^Message à Léa/, words); await t.tap(/^Envoyer à Léa$/); await t.page.waitForTimeout(500); };
+  await t.step("pas encore lu : « Pour nous deux », « Annuler » le remet, retiré pour de bon il ne revient pas", async () => {
+    await t.go("#/eleve/fil");
+    await send("Laisse tomber, j'arrête tout.");
+    let s = await binSheet(t, binOf(t), /Effacer ce message/);
+    await t.see(/Léa n'a pas encore ouvert votre fil\./);
+    await t.shot("feuille");
+    await t.tap(/^Pour nous deux/, s);
+    await t.toast(/Message retiré\./);
+    await t.notSee(/j'arrête tout/, "le message est encore là");
+    await t.undoToast();
+    await t.see(/j'arrête tout/);
+    await t.page.waitForTimeout(400);
+    s = await binSheet(t, binOf(t), /Effacer ce message/);
+    await t.tap(/^Pour nous deux/, s);
+    await t.toast(/Message retiré\./);
+    await t.reload("demo");
+    await t.notSee(/j'arrête tout/, "le message revient après une relance");
+  });
+  await t.step("chez Léa : aucune trace", async () => {
+    await t.toCoach();
+    await unfold(t);
+    await t.notSee(/j'arrête tout/, "Léa le voit encore");
+  });
+  await t.step("lu par Léa : il s'efface du téléphone de Julie, et Léa garde le sien", async () => {
+    await t.go("#/eleve/fil");
+    await send("Entre nous, le dimanche je mange n'importe quoi.");
+    await t.go("#/coach");
+    await t.openClient("Julie");
+    await t.ficheTab("Fil");
+    await t.see(/le dimanche je mange n'importe quoi/);
+    await t.go("#/eleve/fil");
+    ok((await binOf(t).count()) === 0, "la corbeille reste affichée sur un message lu");
+    await t.page.locator(".sb-row.mine .sb-bubble").last().click();
+    const s = await binSheet(t, t.page.locator(".sb-row.picking .sb-react-btn"), /Effacer ce message/);
+    await t.see(/Léa l'a déjà lu et le garde\./);
+    await t.notSee(/Pour nous deux/, "un message lu se retire encore pour les deux");
+    await t.shot("lu");
+    await t.tap(/^De mon téléphone/, s);
+    await t.toast(/Effacé de ton téléphone\./);
+    await t.reload("demo");
+    await t.notSee(/le dimanche je mange/, "le message revient après une relance");
+    await t.go("#/coach");
+    await t.openClient("Julie");
+    await t.ficheTab("Fil");
+    await t.see(/le dimanche je mange n'importe quoi/);
+  });
+  await t.step("un message de Léa : la corbeille est au bout des réactions", async () => {
+    await t.go("#/eleve/fil");
+    const theirs = t.page.locator(".sb-row.theirs .sb-bubble"), n = await theirs.count(), words = (await textOf(theirs.last())).slice(-60);
+    await theirs.last().click();
+    const s = await binSheet(t, t.page.locator(".sb-picker-del"), /Effacer ce message/);
+    await t.notSee(/Pour nous deux/, "Julie peut retirer un message de Léa");
+    await t.tap(/^De mon téléphone/, s);
+    await t.toast(/Effacé de ton téléphone\./);
+    ok((await theirs.count()) === n - 1 && !(await textOf(t.page.locator(".page").first())).includes(words), "le message de Léa est encore là");
+  });
+});
+
+J("C129", "coach", "Parti au mauvais élève : Léa le retire tant que Julie ne l'a pas lu, son texte revient et la question attend de nouveau ; un message groupé faux se retire partout ; lu, un mot d'excuse est prêt", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const field = () => t.page.getByRole("textbox", { name: nb(/^(Ton message|Ta réponse|Message à|Réponse à)/) }).locator("visible=true").last();
+  const thread = async () => { await t.go("#/coach"); await t.openClient("Julie"); await t.ficheTab("Fil"); };
+  const bin = () => t.page.locator(".ca-bin.show").last();
+  const write = async (/** @type {string} */ words) => { await field().fill(words); await t.page.waitForTimeout(250); await t.tap(/^Envoyer$/); await t.toast(/Message envoyé à Julie/); };
+  await t.step("elle répond à Julie ce qui était pour Karim, et le retire", async () => {
+    await t.go("#/eleve/fil");
+    await t.fill(/^Message à Léa/, "Je peux remplacer le squat ?");
+    await t.tap(/^Envoyer à Léa$/);
+    await t.page.waitForTimeout(500);
+    await t.toCoach();
+    await thread();
+    await write("À jeudi Karim, apporte ta ceinture.");
+    const s = await binSheet(t, bin(), /Retirer ce message/);
+    await t.see(/Pas encore lu : il disparaît de son app\./);
+    await t.shot("feuille");
+    await t.tap(/^Le retirer/, s);
+    await t.toast(/Message retiré\./);
+    ok(!(await t.world((/** @type {any} */ w) => w.messages.some((/** @type {any} */ m) => /À jeudi Karim/.test(m.text || "")))), "le message est encore dans le fil");
+    ok(/À jeudi Karim/.test(await plain(field().inputValue())), "son texte n'est pas revenu dans la réponse");
+    await t.tap(/^Effacer le brouillon$/);
+    ok(!/Karim/.test(await plain(field().inputValue())), "le brouillon est resté");
+  });
+  await t.step("la question de Julie attend de nouveau sa réponse", async () => {
+    await t.go("#/coach");
+    await unfold(t);
+    await t.see(/Je peux remplacer le squat/);
+  });
+  await t.step("un message groupé faux : retiré chez les trois d'un toucher", async () => {
+    await engineDo(t, "Annonce", "return E.broadcast(w, { clientIds: ['julie', 'karim', 'sophie'], text: 'Pas de séance jeudi.' }, now)");
+    await thread();
+    const s = await binSheet(t, bin(), /Retirer ce message/);
+    await t.see(/Pour Julie seulement/);
+    await t.shot("groupe");
+    await t.see(/Chez les 3 qui ne l'ont pas encore lu\./);
+    await t.tap(/^Pour tout le monde/, s);
+    await t.toast(/Message retiré chez 3 personnes\./);
+    ok(!(await t.world((/** @type {any} */ w) => w.messages.some((/** @type {any} */ m) => /Pas de séance jeudi/.test(m.text || "")))), "il en reste un exemplaire");
+  });
+  await t.step("lu par Julie : il reste, et un mot d'excuse est prêt", async () => {
+    await t.page.waitForTimeout(500);
+    await write("On se voit jeudi à 18 h.");
+    await t.go("#/eleve/fil");
+    await t.see(/On se voit jeudi à 18 h/);
+    await thread();
+    await t.page.locator(".ca-msg.mine .ca-bubble").last().click();
+    const s = await binSheet(t, bin(), /Retirer ce message/);
+    await t.see(/Julie l'a déjà lu : il reste dans son fil\./);
+    await t.shot("lu");
+    await t.tap(/^Préparer un mot d'excuse$/, s);
+    ok(/Oublie mon dernier message, il ne t'était pas destiné/.test(await plain(field().inputValue())), "le mot d'excuse n'est pas dans la réponse");
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

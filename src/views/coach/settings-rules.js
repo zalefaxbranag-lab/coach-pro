@@ -4,7 +4,7 @@
 import { html, useState, useEffect } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
-import { clean } from "../../lib/format.js";
+import { cap, clean } from "../../lib/format.js";
 import { haptic } from "../../lib/haptics.js";
 import { Segmented, Stepper, Chip, Chips } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
@@ -24,7 +24,7 @@ export { leMot as theWord };
  */
 export function ruleTexts(r, word) {
   const the = leMot(word);
-  /** @type {Record<'missed'|'progression'|'auto'|'deload'|'reprise'|'pain'|'assistant', string>} */
+  /** @type {Record<'missed'|'progression'|'auto'|'deload'|'reprise'|'short'|'pain'|'assistant', string>} */
   const t = {
     missed: {
       decaler: "La séance manquée passe au prochain jour d'entraînement et tout le programme suit (en Essentiel, jamais plus d'une séance de retard).",
@@ -47,6 +47,9 @@ export function ruleTexts(r, word) {
     reprise: r.reprise === "meme"
       ? "Après deux semaines ou plus sans séance, la première séance reprend les charges d'avant, sans les monter."
       : "Après deux semaines ou plus sans séance, la première semaine est allégée : une série de moins, charges −10 % (−20 % après quatre semaines, −30 % après huit). Elles remontent ensuite de séance en séance. Une charge que tu choisis passe toujours telle quelle.",
+    short: r.short
+      ? `Peu de temps ? ${cap(the)} peut faire sa séance du jour en 20 min au plus : l'échauffement, puis les trois premiers exercices, deux séries au plus. Elle compte, et tu la vois « en version courte ». Une charge ne monte que si toutes les séries prévues sont faites.`
+      : `Pas de version courte : ${the} fait la séance entière, ou l'arrête en route. Seule la reprise après une pause reste plus courte, en Essentiel.`,
     pain: `À partir de ${r.painThreshold}/10, la séance passe en mode prudent et l'exercice qui sollicite la zone est remplacé par ton alternative (sinon retiré). Tu reçois une carte Sécurité. Un seuil changé ne vaut que pour la suite.`,
     assistant: r.assistant === "saisies"
       ? `L'assistant aide ${the} à noter séance, forme et repas ; les questions te sont posées à toi, dans le fil.`
@@ -125,6 +128,11 @@ export function RulesCard({ world }) {
       <${Segmented} label="Reprise après une coupure" value=${r.reprise}
         options=${[{ value: "douceur", label: "En douceur" }, { value: "meme", label: "Comme avant" }]}
         onChange=${(/** @type {CoachRules['reprise']} */ v) => change({ reprise: v }, v === "meme" ? "Reprise : les charges d'avant." : "Reprise en douceur après une coupure.")} />
+    <//>
+    <${Rule} title="Version courte" text=${t.short}>
+      <${Segmented} label="Version courte" value=${r.short}
+        options=${[{ value: true, label: "Permise" }, { value: false, label: "Non" }]}
+        onChange=${(/** @type {boolean} */ v) => change({ short: v }, v ? "Version courte permise quand le temps manque." : "Plus de version courte.")} />
     <//>
     <${Rule} title="Seuil de douleur" text=${t.pain}>
       <div class="cc-rule-step">

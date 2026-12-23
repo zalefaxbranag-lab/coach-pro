@@ -5,7 +5,7 @@
  * souffle, de malaise ou de tête qui tourne : des nouvelles d'abord. Jamais « Bonne question » ni « Super semaine », pas de bravo
  * à côté, et le copilote n'écrit pas (`ref.care`) : textes fixes, que le coach relit. Pur : tout vient des arguments.
  */
-import { healthRead, noteRead, isAlarm, mustCare, worstOf } from "../ai/health-read.js";
+import { healthRead, noteRead, isAlarm, mustCare, worstOf, childHelp } from "../ai/health-read.js";
 import { activeAlertsOf } from "./alerts.js";
 import { painListOf } from "./readiness.js";
 import { daysOf, logsOf, dayKeyOf, tzOf } from "./util.js";
@@ -24,6 +24,8 @@ export function newsFirst(texts, mother) {
   return hit && mustCare(hit.read) ? hit : null;
 }
 
+/** Quelqu'un lui fait du mal, ou en fait à un proche. @param {Said|null|undefined} said */
+export const saidHarm = said => !!said && said.read.kind === "violence";
 /** Il s'agit de l'élève, maintenant ou après coup (ni une crainte, ni quelqu'un d'autre). @param {Said|null|undefined} said */
 export const saidAlarm = said => !!said && isAlarm(said.read);
 /** Des idées noires : rien d'autre dans la réponse. @param {Said} said */
@@ -50,7 +52,7 @@ export const painWords = day => painListOf(day && day.readiness).flatMap(p => (p
  */
 export function noCheer(world, c, date) {
   const day = daysOf(world, c.id)[date], mum = toldMother(c);
-  const low = (/** @type {HealthRead|null} */ r) => isAlarm(r) || (!!r && r.kind === "larmes");
+  const low = (/** @type {HealthRead|null} */ r) => isAlarm(r) || (!!r && (r.kind === "larmes" || r.kind === "violence"));
   return activeAlertsOf(day).length > 0 || painWords(day).some(x => low(noteRead(x.zone, x.text, mum))) || logsOf(day).some(l => sessionWords(world, c.id, l).some(x => low(healthRead(x.text, mum))));
 }
 
@@ -90,12 +92,43 @@ export const fearNews = first => [
 ];
 
 /**
+ * Quelqu'un fait du mal à l'élève : le croire, savoir s'il y a danger, à qui parler, comment se joindre sans risque. Jamais « ta séance
+ * d'abord », ni « va porter plainte », ni une promesse de secret (un mineur en danger se signale). `you` : l'élève parle d'un geste du
+ * coach : le prendre au sérieux, et l'orienter vers quelqu'un d'autre. @param {import("../ai/violence-read.js").Violence} v @param {string} first @param {import("../ai/health-read.js").HelpWho} [who]
+ */
+export function harmNews(v, first, who = {}) {
+  if (v.you) return [
+    `${first}, j'ai bien lu ton message, et je le prends au sérieux. Tu peux en parler à quelqu'un d'autre que moi : le 116 006 écoute toutes les victimes, tous les jours de 9 h à 20 h, et signal-sports@sports.gouv.fr reçoit les signalements dans le sport.`,
+    `Merci de me l'avoir écrit, ${first}. C'est important, et je ne discute pas ce que tu as ressenti. Tu as le droit d'en parler ailleurs : au 116 006, tous les jours de 9 h à 20 h, ou à signal-sports@sports.gouv.fr. Aucune séance avant que tu me dises ce que tu veux.`,
+  ];
+  if (v.other) return [
+    `${first}, merci de m'en parler. Si ça arrive maintenant : le 17, ou un SMS au 114. Le 3919 conseille aussi les proches, et le 119, c'est pour un enfant : gratuits, jour et nuit. Et toi, comment tu vas ? Tes séances peuvent attendre.`,
+    `Merci de me l'avoir dit, ${first}. Ta présence compte déjà beaucoup pour cette personne. Le 3919 peut te conseiller, jour et nuit, sans demander de nom (le 119 si c'est un enfant) ; en danger, c'est le 17. Et toi, tu tiens le coup ?`,
+  ];
+  const child = childHelp(v, who), man = who.sex === "M";
+  const talk = child ? "le 119 répond jour et nuit avant 21 ans, et le 116 006 tous les jours" : man ? "le 116 006 répond tous les jours, de 9 h à 20 h" : "le 3919 répond jour et nuit, et le 116 006 tous les jours";
+  return [
+    `${first}, merci de me l'avoir dit. Je te crois, et ce n'est pas ta faute. Est-ce que tu es en sécurité, là, maintenant ? En danger : le 17, ou un SMS au 114. Pour en parler, ${talk}. Dis-moi comment te joindre sans risque pour toi. Tes séances peuvent attendre.`,
+    `Je suis là, ${first}, et je te crois. Ce n'est jamais ta faute. Si tu te sens en danger, appelle le 17, ou écris au 114 si tu ne peux pas parler. Pour en parler, ${talk}, gratuitement. Est-ce que je peux t'appeler, et à quel moment, sans risque pour toi ?`,
+  ];
+}
+
+/** Ce que le coach doit savoir avant de répondre. @param {import("../ai/violence-read.js").Violence} v @param {import("../ai/health-read.js").HelpWho} [who] @returns {{ title: string, text: string }} */
+export function harmNote(v, who = {}) {
+  if (v.you) return { title: "Ce message parle d'un geste de ta part", text: "Prends-le au sérieux : une seule réponse, calme, sans te justifier ni insister. La réponse prête dit vers qui se tourner." };
+  const child = childHelp(v, who), known = typeof who.age === "number" && who.age <= 18;
+  return { title: v.other ? "Quelqu'un de son entourage est en danger" : "Quelqu'un lui fait du mal",
+    text: `Crois ses mots, sans juger, et ne contacte pas l'autre personne. ${v.other ? "" : "Reste bref : son téléphone est peut-être lu. "}${v.other ? "Pour un enfant, appelle le 119 : il te dira quoi faire. " : child ? `${known ? "Moins de 18 ans" : "Avant 18 ans"} : appelle le 119, il te dira quoi faire. ` : ""}Le 3919 te conseille aussi, jour et nuit ; en danger immédiat, le 17.` };
+}
+
+/**
  * Réponse à un message qui parle de santé, deux tournures : comment ça va, quoi faire si ça revient (la conduite que l'app a
  * montrée à l'élève), quand s'appeler. Jamais une phrase d'exercice ni d'organisation.
  * @param {HealthRead} r @param {string} first @returns {string[]}
  */
-export function newsReplies(r, first) {
+export function newsReplies(r, first, who = {}) {
   if (r.kind === "danger" && r.danger === "idees_noires") return darkNews(first);
+  if (r.kind === "violence") return harmNews(r, first, who);
   if (r.kind === "larmes") {
     const who = r.mother ? "à ta sage-femme ou à ton médecin, aujourd'hui si tu peux" : "à quelqu'un en qui tu as confiance, et à ton médecin";
     return [
@@ -143,19 +176,20 @@ export function quoted(text) {
 }
 
 /** Début de la réponse à un bilan dont une réponse parle de santé : des nouvelles d'abord, avec ses mots. @param {Said} said @param {string} first @param {boolean} odd  l'autre tournure */
-export function bilanNews(said, first, odd) {
+export function bilanNews(said, first, odd, who = {}) {
   const r = said.read, q = quoted(said.text);
   if (saidDark(said)) return `${first}, avant tout : comment tu vas ? Ce que tu m'as écrit compte pour moi. Dis-moi quand je peux t'appeler. Et à tout moment, le 3114 répond, jour et nuit, gratuitement.`;
-  if (r.kind !== "danger" && r.kind !== "alerte") return newsReplies(r, first)[odd ? 1 : 0];
+  if (r.kind !== "danger" && r.kind !== "alerte") return newsReplies(r, first, who)[odd ? 1 : 0];
   if (r.mother) return `${odd ? `Avant ta semaine, ${first}, je prends de tes nouvelles.` : `${first}, d'abord toi.`} Tu m'as écrit ${q} : ${odd ? "est-ce que ça va mieux ?" : "comment tu te sens aujourd'hui ?"} Si tu n'as pas encore appelé ta maternité, fais-le ${r.kind === "danger" ? "maintenant" : "aujourd'hui"}, même si c'est passé ; pas de réponse, ou ça empire : le 15. Quand est-ce que je peux t'appeler ?`;
   const back = r.kind === "danger" ? "Si ça revient, appelle le 15 tout de suite." : IF_BACK;
   return odd ? `Avant ta semaine, ${first}, je prends de tes nouvelles. Tu m'as écrit ${q} : est-ce que ça va mieux ? As-tu pu en parler à un médecin ? ${back} Quand est-ce que je peux t'appeler ?`
     : `${first}, d'abord toi. Tu m'as écrit ${q} : comment tu te sens aujourd'hui ? ${back} Parles-en à un médecin avant ta prochaine séance, et dis-moi quand je peux t'appeler.`;
 }
 
-/** Ce que l'écran du bilan dit avant tout le reste. @param {Said} said @returns {{ title: string, text: string, tone: 'danger'|'info' }} */
-export function bilanNotice(said) {
+/** Ce que l'écran du bilan dit avant tout le reste. @param {Said} said @param {import("../ai/health-read.js").HelpWho} [who] @returns {{ title: string, text: string, tone: 'danger'|'info' }} */
+export function bilanNotice(said, who = {}) {
   const r = said.read, first = "Prends de ses nouvelles avant de parler du reste : la réponse prête commence par là.";
+  if (r.kind === "violence") { const n = harmNote(r, who); return { title: n.title, text: `${quoted(said.text)} ${n.text}`, tone: "danger" }; }
   if (r.kind === "larmes") return { title: "Un moment difficile dans ses réponses", text: `${quoted(said.text)} ${first}`, tone: "info" };
   if (r.kind === "proche") return { title: r.grief ? "Un moment difficile dans ses réponses" : "Quelqu'un de son entourage ne va pas bien", text: `${quoted(said.text)} ${first}`, tone: "info" };
   const dark = saidDark(said);

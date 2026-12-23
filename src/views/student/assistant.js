@@ -6,11 +6,12 @@
  * programme, pas l'IA. « Demander à l'IA » reste à un toucher, et la même question posée deux fois y va d'elle-même.
  * Sécurité : `healthRead` avant tout appel (écran d'arrêt, aucun appel). Un mot d'alerte (tête qui tourne, souffle, cœur),
  * la crainte d'un signe ou un signe chez quelqu'un d'autre : la conduite fixe, la même que dans le fil et la dictée, sans IA
- * (`care`, ELV-02). Repli honnête si l'IA ne répond pas (« réponse automatique »). Solo : « Ton assistant », pas de transmission.
+ * (`care`, ELV-02). Quelqu'un lui fait du mal (`harm`) : les numéros d'aide, rien vers l'IA ni vers le coach, et « Effacer cet
+ * échange ». Repli honnête si l'IA ne répond pas (« réponse automatique »). Solo : « Ton assistant », pas de transmission.
  */
 import { html, useState, useEffect, useMemo, useRef, useLayoutEffect } from "../../lib/html.js";
 import * as E from "../../engine/index.js";
-import { store, useWorld, useNow, pushAssistant, setAssistant } from "../../lib/store.js";
+import { store, useWorld, useNow, pushAssistant, setAssistant, dropAssistant } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { uid } from "../../lib/ids.js";
 import { haptic } from "../../lib/haptics.js";
@@ -20,9 +21,10 @@ import { scrollInto } from "../../lib/scroll.js";
 import { callAI, aiAvailable } from "../../ai/relay.js";
 import { localAnswer } from "../../ai/fallback.js";
 import { healthRead, signOf, stopFor } from "../../ai/health-read.js";
+import { HelpLines, HelpNumbers } from "./health-said.js";
 import { TopBar, PageHead, AiBadge, Badge, Button, IconButton, LinkButton, TextArea, Notice, Chip, Chips, Skeleton, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
-import { useToast, useStopScreen } from "../../ui/screen.js";
+import { useToast, useConfirm, useStopScreen } from "../../ui/screen.js";
 import { dayLabel, frSpace } from "./thread-model.js";
 import { questionCtx, localCtx, sheetFor, answersLocally, answerExtras, alertWorld, placeOf } from "./assistant-ctx.js";
 import { dangerAlreadyShown } from "./thread-composer.js";
@@ -57,6 +59,7 @@ export function AssistantView({ base, mode = "demo" }) {
   const nav = useNav();
   const toast = useToast();
   const stop = useStopScreen();
+  const confirm = useConfirm();
   const now = useNow(30000);
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
   const coach = mode === "solo" ? null : w.coach;
@@ -259,6 +262,13 @@ export function AssistantView({ base, mode = "demo" }) {
     store.update("Alerte signalée", x => alertWorld(x, me.id, { ...turn, alert: turn.other }, t), { undoable: false });
     stop(stopFor(/** @type {any} */ (turn.other), turn.q, E.isMother(me)), "repos");
   };
+  /** Effacer un échange, ou tous. Pour de bon : la question est posée d'abord. @param {string} [id] */
+  const erase = async id => {
+    haptic("tap");
+    const sure = await confirm(id ? { title: `Effacer cet échange${NB}?`, text: "Ta question et la réponse disparaissent de ce téléphone.", confirmLabel: "Effacer", danger: true }
+      : { title: `Effacer tous tes échanges${NB}?`, text: `Tes questions et les réponses disparaissent de ce téléphone.${coach ? ` Ce que tu as déjà transmis à ${coachName} reste dans votre fil.` : ""}`, confirmLabel: "Effacer", danger: true });
+    if (sure && store.update("Échange effacé", x => dropAssistant(x, me.id, id), { undoable: false })) toast(id ? "Échange effacé." : "Échanges effacés.", { tone: "ok" });
+  };
   /** « Noter une douleur » : la forme du jour, question douleur ouverte. @param {AssistantTurn} turn */
   const notePain = turn => {
     const p = /** @type {any} */ (turn).pain;
@@ -298,6 +308,7 @@ export function AssistantView({ base, mode = "demo" }) {
               : "Privé : ces échanges restent sur ton téléphone."} ${online
               ? "Les questions courantes ont leur réponse sur ton téléphone. Les autres vont à l'IA d'Anthropic (États-Unis), qui peut les garder jusqu'à 30 jours, sans s'en servir pour apprendre."
               : "Les réponses automatiques sont calculées sur ton téléphone."}</span></p>
+            ${count > 0 && !pending && html`<button type="button" class="sa-link sb-ai-erase" onClick=${() => erase()}>Effacer mes échanges</button>`}
           </div>
         </div>
 
@@ -328,7 +339,7 @@ export function AssistantView({ base, mode = "demo" }) {
             pending=${!!pending && pending.id === t.id} onCancel=${() => pending && pending.ac.abort()}
             onForward=${forward} onRetry=${() => ask(t.q, t)} onMore=${online && !questionsOff ? () => ask(t.q, t, true) : null} onOpenThread=${() => nav.go(`${base}/fil`)} busy=${!!pending}
             place=${t.go === "installer" && nav.root !== "/" ? null : placeOf(t.go, coachName)} onGo=${(/** @type {string} */ path) => { haptic("tap"); nav.go(`${base}${path}`); }}
-            onNext=${i === turns.length - 1 && !questionsOff ? ask : null} onPain=${notePain} onHow=${setHow} onHealth=${() => nav.go(`${base}/sante`)} onAlert=${alertCoach} onWho=${sayWho} unreached=${unreachedHere}
+            onNext=${i === turns.length - 1 && !questionsOff ? ask : null} onPain=${notePain} onHow=${setHow} onHealth=${() => nav.go(`${base}/sante`)} onErase=${erase} onAlert=${alertCoach} onWho=${sayWho} unreached=${unreachedHere}
             onReach=${unreachedHere ? (/** @type {AssistantTurn} */ turn) => reachAlert(signOf(String(/** @type {any} */ (turn).alert || ""), turn.q)) : null} />`)}
         </div>
       </div>
@@ -364,11 +375,11 @@ export function AssistantView({ base, mode = "demo" }) {
  * @param {{ t: AssistantTurn, tz: string, todayCal: string, coachName: string, showDay: boolean, pending: boolean,
  *   busy: boolean, onCancel: () => void, onForward: (t: AssistantTurn) => void, onRetry: () => void, onMore: (() => void)|null, onOpenThread: () => void,
  *   place: ReturnType<typeof placeOf>, onGo: (path: string) => void, onNext?: ((q: string) => void)|null,
- *   onPain: (t: AssistantTurn) => void, onHow: (id: string) => void, onHealth: () => void, onAlert: ((t: AssistantTurn) => void)|null, onWho: (t: AssistantTurn, mine: boolean) => void, unreached?: boolean,
+ *   onPain: (t: AssistantTurn) => void, onHow: (id: string) => void, onHealth: () => void, onErase: (id: string) => void, onAlert: ((t: AssistantTurn) => void)|null, onWho: (t: AssistantTurn, mine: boolean) => void, unreached?: boolean,
  *   onReach?: ((t: AssistantTurn) => void)|null }} p
  *   unreached : téléphone d'un élève invité, d'où rien ne part (EQ-15) : « gardé sur ce téléphone », jamais « transmis ».
  */
-function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, onForward, onRetry, onMore, onOpenThread, place, onGo, onNext = null, onPain, onHow, onHealth, onAlert, onWho, unreached = false, onReach = null }) {
+function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, onForward, onRetry, onMore, onOpenThread, place, onGo, onNext = null, onPain, onHow, onHealth, onErase, onAlert, onWho, unreached = false, onReach = null }) {
   const day = calendarKey(t.at, tz);
   const x = /** @type {AssistantTurn & { pain?: { zone: string|null }, alert?: string, alertAt?: number }} */ (t);
   const isToday = day === todayCal;
@@ -376,6 +387,7 @@ function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, on
   const canAlert = !!onAlert && typeof x.alert === "string" && !alertAt && isToday;
   const canPain = !!x.pain && isToday, canHealth = !!x.health && isToday, canHow = !!getExercise(x.how);
   const askWho = typeof t.other === "string" && !t.otherNo && !alertAt && isToday;
+  const harm = Array.isArray(t.harm) && t.harm.length ? t.harm : null; // quelqu'un lui fait du mal : ni « Transmettre », ni IA
   const canMore = !!onMore && t.more === true && !t.ai && isToday && !t.sentAt;
   const more = canMore ? html`<${Button} kind="ghost" size="s" icon="sparkles" onClick=${onMore} disabled=${busy}>Demander à l'IA<//>` : null;
   return html`<div class="sb-turn">
@@ -397,7 +409,10 @@ function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, on
             <div class="hstack between wrap" style="--gap:8px">
               ${t.ai ? html`<${AiBadge} />` : html`<${Badge} icon="bot">${cap1(t.label || "réponse automatique")}<//>`}
             </div>
-            <div class="sb-answer-t pre">${frSpace(t.a)}</div>
+            ${harm ? html`<div class="sb-answer-t"><${HelpLines} text=${frSpace(t.a)} acts=${html`<${HelpNumbers} numbers=${harm} />`} /></div>` : html`<div class="sb-answer-t pre">${frSpace(t.a)}</div>`}
+            ${harm && html`<div class="sb-answer-acts mt12">
+              <${Button} kind="ghost" icon="trash-2" onClick=${() => onErase(t.id)}>Effacer cet échange<//>
+            </div>`}
             ${(canAlert || canPain || canHealth || canHow || place) && html`<div class="sb-answer-acts mt12">
               ${canAlert && html`<${Button} kind="danger-soft" icon="shield-alert" onClick=${() => onAlert && onAlert(t)}>${coachName ? `Prévenir ${coachName}` : "Noter ce malaise"}<//>`}
               ${canPain && html`<${Button} kind="secondary" icon="hand" onClick=${() => onPain(t)}>Noter une douleur<//>`}
@@ -421,7 +436,7 @@ function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, on
                   <${Status} tone="ok" label=${`Alerte transmise à ${coachName} · ${fmtTime(alertAt, tz)}`} />
                   <${Button} kind="ghost" iconRight="chevron-right" onClick=${onOpenThread}>Voir le fil<//>
                 </div>`)}
-            ${coachName && (t.sentAt
+            ${coachName && !harm && (t.sentAt
               ? html`<div class="sb-sent-row mt12">
                   <${Status} tone=${unreached ? "neutral" : "ok"} icon=${unreached ? "smartphone" : undefined}
                     label=${unreached ? `Gardé sur ce téléphone · ${fmtTime(t.sentAt, tz)}` : `Transmis à ${coachName} · ${fmtTime(t.sentAt, tz)}`} />

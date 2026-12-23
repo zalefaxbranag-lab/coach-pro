@@ -26,7 +26,7 @@ export const REMIND_DAYS = Object.freeze([7, 14]);
 /** Gestes gardés par carte (les plus récents). */
 const MAX_LOG = 12;
 /** Gestes qui ont envoyé un message pour de bon : « Remettre » remet la carte, il ne reprend pas le message. */
-const SENT = ["relancer", "rappel", "repondre"];
+export const SENT = ["relancer", "rappel", "repondre"];
 
 /** Gestes qui règlent le sujet : s'il se rouvre (paiement noté payé par erreur, puis corrigé), il repart de zéro. */
 const SETTLES = ["paye", "renouveler"];

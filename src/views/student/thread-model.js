@@ -10,6 +10,7 @@
 import { calendarKey, diffDays, weekday, dayName, fmtDM } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
 import { deNom } from "../../engine/words.js";
+import { shownMessages } from "../../engine/unsend.js";
 
 /** @typedef {import("../../lib/types.js").Message} Message */
 /**
@@ -72,11 +73,11 @@ export function dayLabel(key, today) {
 }
 
 /**
- * Messages de l'élève dans l'ordre chronologique (stable : à égalité d'heure, l'ordre du monde).
+ * Messages de l'élève dans l'ordre chronologique (stable : à égalité d'heure, l'ordre du monde), sans ceux effacés de son téléphone.
  * @param {Message[]} messages @param {string} clientId
  */
 export function threadOf(messages, clientId) {
-  return (Array.isArray(messages) ? messages : [])
+  return shownMessages(messages)
     .map((m, i) => ({ m, i }))
     .filter(x => x.m && x.m.clientId === clientId && Number.isFinite(x.m.at))
     .sort((a, b) => a.m.at - b.m.at || a.i - b.i)

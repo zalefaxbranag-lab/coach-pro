@@ -20,7 +20,7 @@ import { itemHistory, nextTarget, historyHold, afterStrong, careHold, PRUDENT_HO
 import { doseFor, shortItem, calmBlock, builtMinutes } from "./dose.js";
 import { repriseOf, repriseWhy } from "./reprise.js";
 import { nutritionFor, nutritionModeOf } from "./nutrition.js";
-import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf, daysOf, programFor, rulesOf, todayOf, ageAt, rulesKey, carriedLog, LIVE_MS, dn, kn, mondayDn, sessionOfLog, tzOf } from "./util.js";
+import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf, daysOf, programFor, rulesOf, todayOf, ageAt, rulesKey, carriedLog, inPersonOn, LIVE_MS, dn, kn, mondayDn, sessionOfLog, tzOf } from "./util.js";
 import { plural } from "../lib/format.js";
 import { doneOf, deEx } from "./words.js";
 import { timeKnown } from "./noted-by.js";
@@ -61,10 +61,11 @@ import { timeKnown } from "./noted-by.js";
  *   mode:Mode, modeWhy:string, readiness:Readiness|null, sick:boolean, blocks:PlanBlock[], items:PlanItem[],
  *   substitutions:{itemId:string, from:string, to:string, toName:string, why:string, rule?:string}[],
  *   removed:{itemId:string, name:string, why:string, rule?:string}[], setsPlanned:number, setsDone:number,
- *   nutrition?:DayNutrition|null, agenda:Agenda, consult?:string, clearance?:boolean, talk?:boolean, discovery?:boolean,
+ *   nutrition?:DayNutrition|null, agenda:Agenda, consult?:string, clearance?:boolean, talk?:boolean, discovery?:boolean, short?:boolean,
  *   reprise?:{days:number, soft?:boolean}, modeBy?:'reprise'|'grossesse', pains?:(Pain & {date?:string})[], ask?:FollowPain[], exam?:Exam[],
  *   firm?:boolean, light?:string, thin?:Thin, unsure?:string[] }} TodayPlan
  * discovery : toute première séance d'un élève Essentiel, en version découverte de 20 min (express aussi, CB-13) ;
+ * short : version courte choisie par l'élève, faute de temps (express aussi, `shortVersion`) ;
  * reprise : première semaine après une coupure de deux semaines ou plus (engine/reprise.js) ; modeBy « reprise » : la
  * séance est prudente pour ça seulement (rien ne fait mal), et se dit « séance de reprise » ; « grossesse » : idem ;
  * clearance, talk : la séance reste douce en attendant un médecin, ou d'en avoir parlé à un professionnel de santé ;
@@ -469,7 +470,7 @@ const chosenWhy = (m, sore) => {
 /**
  * Séance du jour, chiffrée.
  * @param {Client} client @param {Program|null} program @param {Record<string, Day>} days @param {CoachRules} rules @param {number} now
- * @param {{ decisions?:Decision[], sessionId?:string, mode?:Mode, agenda?:Agenda, coachName?:string, solo?:boolean, fresh?:boolean }} [opts]
+ * @param {{ decisions?:Decision[], sessionId?:string, mode?:Mode, agenda?:Agenda, coachName?:string, solo?:boolean, fresh?:boolean, short?:boolean }} [opts]
  *   coachName : prénom du coach pour les textes ; solo : mode sans coach, aucun texte ne parle d'un coach ; fresh : une
  *   nouvelle séance, qui ne reprend rien d'une séance déjà faite aujourd'hui (remplacements, mode, séries).
  * @returns {TodayPlan}
@@ -481,7 +482,7 @@ export function todayPlan(client, program, days, rules, now, opts = {}) {
 /**
  * Même chose que `todayPlan`, sans copie : réservé au moteur, qui ne modifie jamais la séance reçue.
  * @param {Client} client @param {Program|null} program @param {Record<string, Day>} days @param {CoachRules} rules @param {number} now
- * @param {{ decisions?:Decision[], sessionId?:string, mode?:Mode, agenda?:Agenda, coachName?:string, solo?:boolean, fresh?:boolean }} [opts]
+ * @param {{ decisions?:Decision[], sessionId?:string, mode?:Mode, agenda?:Agenda, coachName?:string, solo?:boolean, fresh?:boolean, short?:boolean }} [opts]
  * @returns {TodayPlan}
  */
 export function sharedPlan(client, program, days, rules, now, opts = {}) {
@@ -491,7 +492,7 @@ export function sharedPlan(client, program, days, rules, now, opts = {}) {
   const today = todayOf(client, now);
   // Séance d'hier encore en cours (moins de 12 h) : elle passe avant celle du jour, et entre dans la clé du mémo.
   const carried = days && typeof days === "object" && !openLog(days[today]) ? carriedLog(days, today, now) : null;
-  const key = `${client && client.id}|${today}|${rulesKey(R)}|${opts.sessionId || ""}|${opts.mode || ""}|${opts.coachName || ""}|${opts.solo ? 1 : 0}|${opts.fresh ? 1 : 0}|${carried ? carried.log.id : ""}`;
+  const key = `${client && client.id}|${today}|${rulesKey(R)}|${opts.sessionId || ""}|${opts.mode || ""}|${opts.coachName || ""}|${opts.solo ? 1 : 0}|${opts.fresh ? 1 : 0}|${opts.short ? 1 : 0}|${carried ? carried.log.id : ""}`;
   const hit = memo && memo.get(key);
   if (hit && hit.client === client && hit.program === (program || null) && hit.decisions === opts.decisions) return hit.plan;
   const plan = buildPlan(client, program, days, R, now, opts, carried);
@@ -531,7 +532,7 @@ function copyPlan(p) {
 
 /**
  * @param {Client} client @param {Program|null} program @param {Record<string, Day>} days @param {CoachRules} R @param {number} now
- * @param {{ decisions?:Decision[], sessionId?:string, mode?:Mode, agenda?:Agenda, coachName?:string, solo?:boolean, fresh?:boolean }} opts
+ * @param {{ decisions?:Decision[], sessionId?:string, mode?:Mode, agenda?:Agenda, coachName?:string, solo?:boolean, fresh?:boolean, short?:boolean }} opts
  * @param {{date:string, log:SessionLog}|null} [carried]  séance commencée hier, encore en cours (moins de 12 h)
  * @returns {TodayPlan}
  */
@@ -561,7 +562,9 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   else if (ag.today.kind === "seance" && ag.today.sessionId) session = sessionOf(program, ag.today.sessionId);
   // Séance express : celle proposée par l'agenda, et une fois commencée, celle notée dans son journal (elle reste
   // express jusqu'au bout : jamais 20 min annoncées puis la séance entière).
-  const express = log ? !!log.express : !opts.sessionId && !!ag.today.express;
+  // `asked` : l'élève l'a voulue courte, faute de temps (« Peu de temps ? », `shortVersion`), pour n'importe quelle séance.
+  const planned20 = !opts.sessionId && !!ag.today.express, asked = log ? !!log.short : !!opts.short && !planned20;
+  const express = log ? !!log.express : asked || planned20;
   // Exercices que la séance garde aujourd'hui (tous, ou ceux de la version courte), et zones qu'ils sollicitent : la séance
   // est jugée telle qu'elle sera faite (VE-03), aucun remplaçant n'ajoutant une zone douloureuse.
   const kept = session ? keptItems(session, express) : [];
@@ -884,13 +887,13 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   else if (session) minutes = mode === "legere" ? lightMinutes(lightParts(avoid)) : asWritten ? Math.max(5, Math.round(minutesOf(session) / 5) * 5) : built();
   let kind = ag.today.kind, why = ag.today.why;
   // Version découverte (CB-13) : la toute première séance d'un élève Essentiel ; sinon l'express d'après une pause.
-  const discovery = short && !!ag.today.discovery;
+  const discovery = short && !asked && !!ag.today.discovery;
   if (short && !log && session) {
     const main = items.filter(it => it.blockType !== "mobilite").length;
     const what = `5 min pour te dérouiller, puis ${main > 1 ? `${main} exercices` : "un exercice"}, ${minutes} min en tout.`;
-    why = discovery ? `Ta première séance, en version découverte : ${what} La séance entière viendra la fois suivante.` : `Tu as fait une pause : on reprend en douceur. ${what}`;
+    why = asked ? `Version courte : ${what}` : discovery ? `Ta première séance, en version découverte : ${what} La séance entière viendra la fois suivante.` : `Tu as fait une pause : on reprend en douceur. ${what}`;
   }
-  if (opts.sessionId && !log) { kind = "seance"; why = session ? `Séance choisie : ${session.name}.` : why; }
+  if (opts.sessionId && !log) { kind = "seance"; why = session ? `Séance choisie : ${session.name}${asked && short ? ", en version courte" : ""}.` : why; }
   if (open && logDay !== day) { kind = "seance"; why = `Séance en cours : ${open.name || (session && session.name) || "Séance"}.`; }
   /** @type {TodayPlan} */
   const plan = {
@@ -899,6 +902,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   };
   if (session) { plan.sessionId = session.id; plan.name = session.name; plan.minutes = minutes; }
   if (short) plan.express = true;
+  if (short && asked) plan.short = true;
   if (discovery || (log && log.express && log.discovery)) plan.discovery = true;
   if (ag.today.optional && !opts.sessionId && !(open && logDay !== day)) plan.optional = true;
   if (open) { plan.inProgress = true; plan.logId = open.id; } else if (doneLog) plan.logId = doneLog.id;
@@ -935,7 +939,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
 
 /**
  * Séance du jour d'un élève du monde (raccourci pour les écrans).
- * @param {World} world @param {string} clientId @param {number} now @param {{sessionId?:string, mode?:Mode}} [opts]
+ * @param {World} world @param {string} clientId @param {number} now @param {{sessionId?:string, mode?:Mode, short?:boolean}} [opts]
  * @returns {TodayPlan|null}
  */
 export function todayFor(world, clientId, now, opts = {}) {
@@ -943,6 +947,30 @@ export function todayFor(world, clientId, now, opts = {}) {
   if (!c) return null;
   const coachName = world.coach ? world.coach.firstName : undefined;
   return todayPlan(c, programFor(world, clientId), daysOf(world, clientId), rulesOf(world, clientId), now, { ...opts, decisions: world.decisions, coachName, solo: !world.coach });
+}
+
+/** Ce que la version courte doit faire gagner, au moins, pour être proposée (minutes). */
+const SHORT_GAIN = 10;
+/**
+ * « Peu de temps ? » : la séance du jour (ou `sessionId`) en version courte, à commencer telle quelle (`startSession`, `short`) :
+ * l'échauffement, les `EXPRESS_EXERCISES` premiers exercices, deux séries chacun. Sinon null : séance déjà commencée, déjà courte,
+ * légère, trop brève pour y gagner dix minutes, rendez-vous avec le coach (sa durée se décide à deux), ou pas permise par le coach.
+ * @param {World} world @param {string} clientId @param {number} now @param {{sessionId?:string, mode?:Mode}} [opts]
+ * @returns {TodayPlan|null}
+ */
+export function shortVersion(world, clientId, now, opts = {}) {
+  const c = clientOf(world, clientId), full = c && todayFor(world, clientId, now, { sessionId: opts.sessionId, mode: opts.mode });
+  if (!c || !full || !mayShorten(world, c) || full.kind !== "seance" || !full.sessionId || full.log || full.express || (full.mode !== "normale" && full.mode !== "prudente")) return null;
+  if (!opts.sessionId && inPersonOn(c, full.date)) return null;
+  const s = todayFor(world, clientId, now, { sessionId: opts.sessionId, mode: opts.mode, short: true });
+  return s && s.short && s.setsPlanned > 0 && (full.minutes || 0) - (s.minutes || 0) >= SHORT_GAIN ? s : null;
+}
+/** Le coach le permet (`CoachRules.short`) ; sans coach, toujours. @param {World} world @param {Client} c */
+const mayShorten = (world, c) => !world.coach || rulesOf(world, c.id).short;
+/** Une séance de son programme, au moins, a une version courte : le bouton lui sera proposé ces jours-là. @param {World} world @param {string} clientId */
+export function hasShort(world, clientId) {
+  const c = clientOf(world, clientId), p = c && programFor(world, clientId);
+  return !!c && !!p && mayShorten(world, c) && c.format !== "presentiel" && (p.sessions || []).some(s => !!s && sessionMinutes(s) >= SHORT_MIN + SHORT_GAIN);
 }
 
 /**

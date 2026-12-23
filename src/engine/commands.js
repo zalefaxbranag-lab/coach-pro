@@ -499,7 +499,7 @@ export const startSession = cmd((w, a, now) => {
   const program = /** @type {Program} */ (programFor(w, c.id));
   const days = daysOf(w, c.id);
   const R = rulesOf(w, c.id);
-  const base = { decisions: w.decisions, coachName: w.coach ? w.coach.firstName : undefined, solo: !w.coach };
+  const base = { decisions: w.decisions, coachName: w.coach ? w.coach.firstName : undefined, solo: !w.coach, short: a.short === true }; // `short` : « Peu de temps ? »
   let plan = sharedPlan(c, program, days, R, now, { ...base, sessionId: a.sessionId, mode: a.mode });
   // Deuxième séance de la journée (K10) : la suivante du programme, pas celle déjà faite.
   const again = !a.sessionId && !!plan.log && plan.log.status !== "en_cours";
@@ -525,6 +525,7 @@ export const startSession = cmd((w, a, now) => {
   if (plan.deload) log.deload = true; // semaine allégée : jamais une référence pour la suite
   if (plan.express) log.express = true; // séance express : elle le reste une fois commencée (EQ-07)
   if (plan.discovery) log.discovery = true; // version découverte de la première séance (CB-13)
+  if (plan.short) log.short = true; // version courte, à la demande de l'élève : le coach le lit tel quel
   if (plan.reprise) log.reprise = { days: plan.reprise.days, ...(plan.reprise.soft ? { soft: true } : {}) }; // reprise après une coupure : la charge remontera
   const ruleOf = new Map([...plan.substitutions, ...plan.removed].map(s => [s.itemId, s.rule]));
   let n = setDay(w, c.id, today, d => ({ ...d, sessions: [...logsOf(d), log] }));
@@ -1337,13 +1338,14 @@ export const unreact = cmd((w, a) => {
   return next.length === msgs.length ? w : { ...w, messages: next };
 });
 
+/** Messages de l'autre, lus : `{ clientId, by, refId? }` ; `refId` : seulement ceux de ce sujet (la réponse lue sur la page du bilan). */
 export const markSeen = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c || (a.by !== "coach" && a.by !== "eleve")) return w;
   const other = a.by === "coach" ? "eleve" : "coach";
   let hit = false;
   const messages = arr(w.messages).map(m => {
-    if (!m || m.clientId !== c.id || m.from !== other || m.seenAt || m.at > now) return m;
+    if (!m || m.clientId !== c.id || m.from !== other || m.seenAt || m.at > now || (typeof a.refId === "string" && !(m.ref && m.ref.id === a.refId))) return m;
     hit = true;
     return { ...m, seenAt: now };
   });
@@ -3000,7 +3002,7 @@ export const updateClient = cmd((w, a, now) => {
       o.equipment = EQUIPMENT.map(e => e.id).filter(id => p.equipment.includes(id));
     }
   }
-  // Règles propres à cet élève (CP-31) : seuil de douleur, montée des charges, séance manquée. Le patch se fond dans les
+  // Règles propres à cet élève (CP-31) : seuil de douleur, montée des charges, séance manquée, version courte. Le patch se fond dans les
   // règles qu'il a déjà ; une clé à null revient à la règle du coach ; `rules: null` les efface toutes. Un seuil de douleur
   // changé ne vaut que pour la suite, et l'élève le lit dans le fil (seuil.js).
   if (p.rules !== undefined) {
@@ -3010,9 +3012,9 @@ export const updateClient = cmd((w, a, now) => {
       for (const [k, v] of Object.entries(p.rules)) {
         if (v === null) continue;
         if (k === "painThreshold" && !intIn(v, 1, 10)) return w;
-        if (k === "autoProgression" && typeof v !== "boolean") return w;
+        if ((k === "autoProgression" || k === "short") && typeof v !== "boolean") return w;
         if (k === "missed" && !["decaler", "sauter", "rattraper_weekend"].includes(/** @type {any} */ (v))) return w;
-        if (!["painThreshold", "autoProgression", "missed"].includes(k)) return w;
+        if (!["painThreshold", "autoProgression", "missed", "short"].includes(k)) return w;
       }
       /** @type {any} */
       const merged = { ...(/** @type {any} */ (c).rules || {}) };

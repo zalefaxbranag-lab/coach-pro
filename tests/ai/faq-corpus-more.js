@@ -86,6 +86,8 @@ export const ASKED_MORE = {
   phraserouge: ["il y a une phrase en rouge", "c'est écrit en rouge je comprends pas", "un message rouge s'affiche"],
   livres: ["ma balance est en livres", "ça fait combien 150 livres en kilos ?", "je mets mon poids en livres ?"],
   effacermessage: ["comment effacer un message ?", "j'ai envoyé un message par erreur à Léa", "je peux supprimer un message envoyé ?"],
+  traces: ["comment effacer mes questions ?", "je veux supprimer l'historique de l'assistant", "efface tout ce que je t'ai dit", "comment supprimer nos échanges ?", "je veux pas que mon copain voie mes messages",
+    "quelqu'un regarde mon téléphone, comment cacher la conversation ?", "ma mère regarde mon téléphone"],
   retrouvermessage: ["où est le message de Léa ?", "je retrouve plus le message de Léa", "comment retrouver un ancien message ?"],
   messagearrive: ["mon message est bien parti ?", "comment savoir si Léa a reçu mon message ?", "est-ce que Léa a lu mon message ?"],
   nuitmessage: ["je peux écrire à Léa la nuit ?", "si j'écris à 23h ça dérange Léa ?", "je vais réveiller Léa si j'écris maintenant ?"],

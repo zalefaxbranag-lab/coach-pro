@@ -22,6 +22,7 @@ import { VoicePlayer, PhotoThumb } from "./thread-voice.js";
 import { Composer, seanceDe } from "./thread-composer.js";
 import { coachUnreached, notReceivedLine, sentLabel, reachText } from "./coach-reach.js";
 import { ReachSheet } from "./reach-sheet.js";
+import { EraseSheet } from "./thread-erase.js";
 import { CallIcon } from "../shared/call.js";
 
 /** @typedef {import("../../lib/types.js").Message} Message */
@@ -90,6 +91,9 @@ function Thread({ base, me, coach, prefill }) {
   const [draftBack, setDraftBack] = useState(/** @type {{ text: string, ref: any, n: number }|null} */ (null));
   /** Téléphone d'un élève invité : message prêt à envoyer soi-même au coach (SMS, WhatsApp), feuille ouverte. */
   const [reach, setReach] = useState(/** @type {string|null} */ (null));
+  /** Message à effacer (feuille ouverte), et le dernier parti de ce téléphone : sa carte de santé s'en va avec lui. */
+  const [erase, setErase] = useState(/** @type {Message|null} */ (null));
+  const [gone, setGone] = useState(/** @type {string|null} */ (null));
   const mine = useRef(/** @type {Map<string, any>} */ (new Map()));
   const scroller = useRef(/** @type {HTMLDivElement|null} */ (null));
   const atBottom = useRef(true);
@@ -284,7 +288,7 @@ function Thread({ base, me, coach, prefill }) {
               reactions=${r.t === "msg" ? reactions.get(r.m.id) : undefined} picking=${r.t === "msg" && picker === r.m.id}
               lastMine=${lastMine} lastMsg=${lastCoach} about=${about} undoId=${undo ? undo.id : null} onUndo=${cancelSend} sentTxt=${sentTxt}
               onForward=${unreached ? (/** @type {Message} */ m) => { haptic("tap"); setReach(reachText(coachName, me.firstName, m.text || "")); } : null}
-              onPick=${(/** @type {string|null} */ id) => setPicker(id)} onReact=${react}
+              onPick=${(/** @type {string|null} */ id) => setPicker(id)} onReact=${react} onErase=${(/** @type {Message} */ m) => { haptic("tap"); setPicker(null); setErase(m); }}
               onOpenPhoto=${(/** @type {string} */ url, /** @type {Message} */ m) => setViewer({ url, m })} />`)}
           </div>
         </div>
@@ -295,13 +299,15 @@ function Thread({ base, me, coach, prefill }) {
     </div>
 
     <${Composer} base=${base} clientId=${me.id} coachName=${coachName} today=${today} sessions=${recent} prefill=${prefill}
-      onSent=${onSent} restore=${draftBack} delay=${unreached ? "" : delay} unreached=${unreached}
+      onSent=${onSent} restore=${draftBack} gone=${gone} delay=${unreached ? "" : delay} unreached=${unreached}
       onAsk=${E.rulesOf(w).assistant === "saisies" ? null : (/** @type {string} */ q) => nav.go(`${base}/assistant?q=${encodeURIComponent(q)}`)} />
 
     <${ReachSheet} open=${reach !== null} coach=${coachName} text=${reach || ""} onClose=${() => setReach(null)} />
+    <${EraseSheet} w=${w} m=${erase} coachName=${coachName} onClose=${() => setErase(null)} onGone=${(/** @type {string} */ id) => { setGone(id); setViewer(null); setUndo(u => (u && u.id === id ? null : u)); }} />
 
     <${Sheet} open=${!!viewer} onClose=${() => setViewer(null)} size="full"
-      title=${viewer ? `Photo ${viewer.m.from === "coach" ? E.deNom(coachName) : "envoyée"} · ${fmtTime(viewer.m.at, tz)}` : "Photo"}>
+      title=${viewer ? `Photo ${viewer.m.from === "coach" ? E.deNom(coachName) : "envoyée"} · ${fmtTime(viewer.m.at, tz)}` : "Photo"}
+      footer=${viewer && html`<${Button} kind="ghost" icon="trash-2" onClick=${() => { const m = viewer.m; setViewer(null); setErase(m); }}>Effacer cette photo<//>`}>
       ${viewer && html`<div class="sb-viewer">
         <img src=${viewer.url} alt=${viewer.m.text ? viewer.m.text : "Photo du fil"} />
         ${viewer.m.text && html`<p class="pre sub">${frSpace(viewer.m.text)}</p>`}
@@ -314,10 +320,10 @@ function Thread({ base, me, coach, prefill }) {
  * Une ligne du fil.
  * @param {{ r: Row, tz: string, coachName: string, group: string, today: string, reactions?: ReactionPill[], picking: boolean,
  *   lastMine: string|null, lastMsg: string|null, about: (ref: any) => string, onPick: (id: string|null) => void,
- *   onReact: (m: Message, emoji: string) => void, onOpenPhoto: (url: string, m: Message) => void,
+ *   onReact: (m: Message, emoji: string) => void, onOpenPhoto: (url: string, m: Message) => void, onErase: (m: Message) => void,
  *   undoId: string|null, onUndo: () => void, sentTxt?: string, onForward?: ((m: Message) => void)|null }} p
  */
-function RowView({ r, tz, coachName, group, today, reactions, picking, lastMine, lastMsg, about, onPick, onReact, onOpenPhoto, undoId, onUndo, sentTxt = "Envoyé", onForward = null }) {
+function RowView({ r, tz, coachName, group, today, reactions, picking, lastMine, lastMsg, about, onPick, onReact, onOpenPhoto, onErase, undoId, onUndo, sentTxt = "Envoyé", onForward = null }) {
   if (r.t === "day") return html`<div class="sb-day" role="separator"><span>${r.label}</span></div>`;
   if (r.t === "unread") return html`<div class="sb-unread" role="separator"><span>Nouveaux messages</span></div>`;
   if (r.t === "event") {
@@ -346,7 +352,6 @@ function RowView({ r, tz, coachName, group, today, reactions, picking, lastMine,
   const pills = reactions || [];
   /** @param {MouseEvent} e */
   const onBubble = e => {
-    if (mine) return;
     const t = /** @type {HTMLElement} */ (e.target);
     if (t && t.closest && t.closest("button, a, [role=slider], audio")) return;
     onPick(picking ? null : m.id);
@@ -356,6 +361,7 @@ function RowView({ r, tz, coachName, group, today, reactions, picking, lastMine,
   const who = mine ? "toi" : coachName;
   const status = mine && m.id === lastMine ? (m.seenAt ? `Vu · ${fmtTime(m.seenAt, tz)}` : sentTxt) : "";
   return html`<div class=${`sb-row ${mine ? "mine" : "theirs"}${r.first ? " first" : ""}${r.last ? " last" : ""}${picking ? " picking" : ""}`}>
+    ${mine && html`<button type="button" class=${`sb-react-btn${m.id === lastMine && !m.seenAt ? " show" : ""}`} onClick=${() => onErase(m)} aria-label="Effacer ce message"><${Icon} name="trash-2" /></button>`}
     <div class="sb-col">
       <div class=${`sb-bubble k-${m.kind}`} onClick=${onBubble} onContextMenu=${onMenu}>
         ${!mine && m.broadcast === true && html`<div class="sb-about sb-group"><${Icon} name="users" /><span>${group}</span></div>`}
@@ -364,9 +370,10 @@ function RowView({ r, tz, coachName, group, today, reactions, picking, lastMine,
         ${m.kind === "photo" && html`<${PhotoThumb} blobId=${m.blobId} alt=${mine ? "Ta photo" : `Photo ${E.deNom(coachName)}`} onOpen=${(/** @type {string} */ url) => onOpenPhoto(url, m)} />`}
         ${m.text && html`<div class="sb-text pre">${frSpace(m.text)}</div>`}
       </div>
-      ${picking && html`<div class="sb-picker" role="group" aria-label="Réagir">
+      ${picking && !mine && html`<div class="sb-picker" role="group" aria-label="Réagir">
         ${REACTIONS.map(em => html`<button type="button" key=${em} onClick=${() => onReact(m, em)} aria-label=${`Réagir ${em}`}
           aria-pressed=${String(pills.some(p => p.emoji === em && p.mine))}>${em}</button>`)}
+        <button type="button" class="sb-picker-del" onClick=${() => onErase(m)} aria-label="Effacer ce message"><${Icon} name="trash-2" /></button>
       </div>`}
       ${pills.length > 0 && html`<div class="sb-pills">
         ${pills.map(p => (p.mine

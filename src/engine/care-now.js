@@ -7,7 +7,7 @@
 import { alertsToSee, activeAlerts } from "./subjects.js";
 import { painsOf, painOver } from "./pains.js";
 import { checkinCare } from "./health-week.js";
-import { saidAlarm, saidDark } from "./said.js";
+import { saidAlarm, saidDark, saidHarm } from "./said.js";
 import { toldMother } from "./care.js";
 import { clientOf, daysOf, todayOf, gap, isNum } from "./util.js";
 
@@ -36,8 +36,8 @@ export function careNow(world, c, now, pains = painsOf(world, c, now)) {
   return p ? { kind: "douleur", pain: { zone: p.zone, score: p.note.score, date: p.note.date, ...(p.note.note ? { note: p.note.note } : {}) } } : null;
 }
 
-/** Du plus sérieux au moins : des idées noires écrites, un signe signalé, un signe dit dans ses réponses, une douleur forte, un proche qui va mal. @param {CheckinCare} x */
-const rankOf = x => (x.kind === "dit" ? (saidDark(x.said) ? 0 : saidAlarm(x.said) ? 2 : 4) : x.kind === "alerte" ? 1 : 3);
+/** Du plus sérieux au moins : des idées noires ou des violences écrites, un signe signalé, un signe dit dans ses réponses ou des larmes, une douleur forte, un proche qui va mal. @param {CheckinCare} x */
+const rankOf = x => (x.kind === "dit" ? (saidDark(x.said) || saidHarm(x.said) ? 0 : saidAlarm(x.said) || x.said.read.kind === "larmes" ? 2 : 4) : x.kind === "alerte" ? 1 : 3);
 
 /**
  * Ce qui passe avant le reste dans la réponse à ce bilan : la semaine du bilan et ses réponses (`checkinCare`), ou ce qui est arrivé

@@ -109,6 +109,7 @@ export function toCheckinMetrics(m) {
   if (m.deload) out.deload = true;
   if (m.prevDeload) out.prevDeload = true;
   if (m.abandoned) out.stopped = m.abandoned;
+  if (m.short) out.short = m.short;
   return out;
 }
 
@@ -151,6 +152,12 @@ export function decisionTitle(d) {
 /** Jours différents où une douleur est notée. @param {{ date:string }[]} pains */
 const painDays = pains => new Set(pains.map(p => p.date)).size;
 
+/** Séances faites en version courte, faute de temps, dites à côté du compte : « , dont 1 en version courte ». @param {Metrics|CheckinMetrics} m @param {boolean} [more] une autre part vient d'être dite */
+const shortSaid = (m, more = false) => {
+  const n = m.short || 0;
+  return !n ? "" : n === m.done ? (n > 1 ? ", toutes en version courte" : ", en version courte") : `, ${more ? "" : "dont "}${n} en version courte`;
+};
+
 /**
  * Résumé automatique (quelques phrases courtes, à partir des chiffres seulement). Jamais « cette semaine » : c'est la
  * semaine du bilan, souvent lu la semaine d'après.
@@ -169,7 +176,7 @@ export function autoSummary(client, m, today, long = null, threshold = DEFAULT_R
   // Bilan lu avant la fin de sa semaine (V5C-07) : rien n'était encore dû, ou il en reste, et c'est dit.
   if (m.planned > 0 && !m.done && ahead >= m.planned) out.push(`${waits ? `${first} n'a pas encore commencé son programme` : first} : ${weekDone(m)}.`);
   else if (m.planned > 0) {
-    let s = `${first} : ${doneOf(m.done, m.planned)}${cut}`;
+    let s = `${first} : ${doneOf(m.done, m.planned)}${cut}${shortSaid(m, !!cut)}`;
     // Sans jugement (EQ-18) : une séance « pas faite », jamais « ratée ».
     if (m.missed.length === 1) s += `, séance pas faite ${jourTxt(m.missed[0], today)}`;
     else if (m.missed.length > 1) s += `, ${m.missed.length} séances pas faites`;
@@ -178,7 +185,7 @@ export function autoSummary(client, m, today, long = null, threshold = DEFAULT_R
     out.push(endDot(s));
   } else if (waits) out.push(`${first} n'a pas encore commencé son programme : ${waits} ${pluralWord(waits, "séance prévue", "séances prévues")}.`);
   else if (unnoted.length) out.push(`${first} : ${m.done > 0 ? `${m.done} ${pluralWord(m.done, "séance faite", "séances faites")}, ` : ""}${unnoted.length} ${pluralWord(unnoted.length, "séance en présentiel pas notée", "séances en présentiel pas notées")}.`);
-  else out.push(m.done > 0 ? endDot(`${first} : ${m.done} ${pluralWord(m.done, "séance faite", "séances faites")}${cut}`) : `${first} : aucune séance prévue ni faite.`);
+  else out.push(m.done > 0 ? endDot(`${first} : ${m.done} ${pluralWord(m.done, "séance faite", "séances faites")}${cut}${shortSaid(m, !!cut)}`) : `${first} : aucune séance prévue ni faite.`);
   const prs = "from" in m ? toCheckinMetrics(m).prs : m.prs;
   if (prs.length) out.push(recordsLine(prs));
   else if (m.tonnagePrev > 0 && m.tonnage > 0 && !ahead) { // semaine pas finie : pas de « en baisse de 49 % » (V5C-07)
@@ -344,12 +351,13 @@ function withUnsaid(w, c, program, m, wk, now) {
 }
 /**
  * Les séances d'un bilan, en mots, les mêmes dans la file et la colonne de droite : « 2 séances sur 3 », « 2 séances sur 3, une encore
- * prévue », « 1 séance », « 2 séances pas notées », « programme pas commencé ». @param {CheckinMetrics} m
+ * prévue », « 3 séances sur 3, dont 1 en version courte », « 1 séance », « 2 séances pas notées », « programme pas commencé ».
+ * @param {CheckinMetrics} m
  */
 export function sessionsSaid(m) {
   const n = (m.unnoted || []).length, done = m.done || 0, idle = m.waiting && !done && !n ? "programme pas commencé" : "";
   const base = m.planned > 0 ? [(m.ahead || 0) >= m.planned ? idle : "", weekDone(m)].filter(Boolean).join(", ") : done ? `${done} ${pluralWord(done, "séance", "séances")}` : n ? "" : idle || "aucune séance";
-  return [base, unsaidSaid(n, !base)].filter(Boolean).join(", ");
+  return [`${base}${base && done ? shortSaid(m) : ""}`, unsaidSaid(n, !base)].filter(Boolean).join(", ");
 }
 
 /** Bilans recalculés, par monde (immuable) puis par bilan et jour. @type {WeakMap<object, Map<string, Checkin>>} */

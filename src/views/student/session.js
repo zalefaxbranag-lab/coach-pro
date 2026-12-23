@@ -31,6 +31,7 @@ import { ClearanceNotice, TalkNotice } from "./clearance.js";
 import { useGuardTwice } from "./session-ui.js";
 import { coachReceives, notReceivedLine } from "./coach-reach.js";
 import { NB } from "./settings-words.js";
+import { ShortPick, previewPath } from "./short-ask.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -136,7 +137,10 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
   const [override, setOverride] = useState(/** @type {'normale'|null} */ (null));
   const [sheet, setSheet] = useState(/** @type {null|{kind:'howto', item: import("../../engine/session.js").PlanItem}|{kind:'words'}|{kind:'kit'}|{kind:'ask'}} */ (null));
   const chosen = id !== "aujourdhui" ? id : undefined;
-  const plan = useMemo(() => (chosen || override ? E.todayFor(w, me.id, now, { sessionId: chosen, mode: override || undefined }) : today), [w, me.id, now, chosen, override, today]);
+  const full = useMemo(() => (chosen || override ? E.todayFor(w, me.id, now, { sessionId: chosen, mode: override || undefined }) : today), [w, me.id, now, chosen, override, today]);
+  // Faute de temps : la version courte, si cette séance en a une (short-ask.js).
+  const brief = useMemo(() => E.shortVersion(w, me.id, now, { sessionId: chosen, mode: override || undefined }), [w, me.id, now, chosen, override]);
+  const short = !!brief && nav.params.court === "1", plan = short ? brief : full;
   const check = E.canStartSession(w, me.id, now, chosen);
   const program = E.programFor(w, me.id);
   const coach = w.coach;
@@ -198,7 +202,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
     // version découverte ou express annoncée (20 min) deviendrait la séance entière une fois commencée.
     const sid = chosen ? plan.sessionId : undefined;
     const mode = override || undefined;
-    const token = store.update("Séance commencée", x => E.startSession(x, { clientId: me.id, sessionId: sid, mode }, at), { undoable: false });
+    const token = store.update("Séance commencée", x => E.startSession(x, { clientId: me.id, sessionId: sid, mode, short }, at), { undoable: false });
     if (!token) { toast("Impossible de commencer la séance. Réessaie.", { tone: "danger" }); return; }
     haptic("ok");
   };
@@ -241,6 +245,8 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
             </div>
           </div>
         <//>
+        ${brief && full && html`<div class="mt16"><${ShortPick} full=${full} brief=${brief} on=${short} seenBy=${coach && mode === "demo" && coachReceives(w) ? coach.firstName : null}
+          onPick=${(/** @type {boolean} */ on) => nav.go(previewPath(base, on, chosen), { replace: true })} /></div>`}
         <div class="stack mt16" style="--gap:10px">
           ${plan.mode !== "normale" && html`<div class="sa-mode">${modeBadge(plan.mode, plan.modeBy)}<span class="small">${plan.clearance || (plan.talk && plan.mode === "legere") ? `${lightWords(plan)}, sans charge${lightSpared(plan).tail}.` : plan.modeWhy}</span></div>`}
           ${plan.mode === "normale" && readinessDone && html`<div class="sa-mode ok"><${Status} tone="ok" label="Séance normale" /><span class="small">${plan.modeWhy}</span></div>`}

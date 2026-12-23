@@ -16,6 +16,7 @@ import * as E from "../../engine/index.js";
 import { Button } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { MoveSheet } from "../shared/move-sheet.js";
+import { ShortOffer } from "./short-ask.js";
 import { ReachSheet } from "./reach-sheet.js";
 import { coachUnreached, reachText, sendItSelf } from "./coach-reach.js";
 import { NB } from "./settings-words.js";
@@ -171,6 +172,7 @@ export function useMoveFlow({ w, me, now, base, mode }) {
 
   const sheets = me ? html`
     ${moving && html`<${MoveSheet} w=${w} clientId=${me.id} from=${moving.from} now=${now} by="eleve" tellAfter=${unreached}
+      top=${moving.from === E.todayOf(me, now) && html`<${ShortOffer} w=${w} me=${me} now=${now} base=${base} onClose=${() => setMoving(null)} />`}
       onClose=${() => setMoving(null)} onDone=${done} onUndo=${() => setReach(null)} />`}
     ${coach && html`<${ReachSheet} open=${!!reach} coach=${coach} text=${reach ? reach.text : ""} title=${reach ? reach.title : undefined}
       lead=${reach ? reach.lead : undefined} back=${back} onClose=${() => setReach(null)} />`}` : null;

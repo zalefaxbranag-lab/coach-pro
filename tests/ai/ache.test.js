@@ -69,6 +69,16 @@ test("l'assistant : « je vais avoir mal ? », « faut souffrir pour progresser 
   assert.match(localAnswer("j'ai des courbatures partout", CTX).reply, /^Les courbatures viennent d'un effort inhabituel.*urines très foncées : appelle un médecin aujourd'hui/s);
 });
 
+test("mal fait ou mal vécu n'est pas une douleur ; avec une zone, si", () => {
+  for (const q of ["je dors mal en ce moment", "je dors très mal quand il fait chaud", "je mange mal au boulot", "je digère mal en ce moment", "je me place mal au squat", "je me tiens mal au bureau", "ça se passe mal au travail",
+    "ça tombe mal en ce moment", "je m'organise mal en semaine", "je m'hydrate mal en journée", "je le vis mal en ce moment", "mon fils dort mal en ce moment"]) assert.equal(healthRead(q), null, q);
+  for (const [q, zone] of /** @type {[string, string|null][]} */ ([["j'ai mal en ce moment", null], ["j'ai mal quand je dors", null], ["je dors mal à cause de mon épaule", "epaule"], ["je dors mal, j'ai mal au dos", "bas_dos"], ["mon dos me fait mal en ce moment", "bas_dos"]])) {
+    const r = /** @type {any} */ (healthRead(q));
+    assert.deepEqual([r && r.kind, r && r.zone], ["gene", zone], q);
+  }
+  assert.doesNotMatch(ready("je dors mal en ce moment"), /gêne|douleur/);
+});
+
 test("la dictée note aussi ces douleurs, avec leurs mots", () => {
   const pain = t => { const a = localDictee(t, { today: "2026-12-21" }).actions.find(x => x.type === "forme" && x.pain); return a && a.pain; };
   assert.deepEqual(pain("une pointe au genou 5/10"), { zone: "genou", score: 5, note: "pointe au genou 5/10" });

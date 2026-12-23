@@ -1602,7 +1602,7 @@ export function sampleImport(now = Date.now()) {
  *   alternatives : ids d'exercice prévus par le coach (comme `PlanItem.alternatives`)
  * @typedef {{ coachFirstName?:string, firstName?:string, level?:string, goal?:string, planToday?:string, recent?:string[],
  *   plan?:{ kind?:string, name?:string, items?:AnswerPlanItem[] }|null, program?:AnswerPlanItem[], missed?:'decaler'|'sauter'|'rattraper_weekend',
- *   schedule?:'fixe'|'souple', equipment?:string[], avoid?:string[], ban?:string[], coachUnreached?:boolean, sex?:string, today?:string,
+ *   schedule?:'fixe'|'souple', equipment?:string[], avoid?:string[], ban?:string[], coachUnreached?:boolean, sex?:string, age?:number, today?:string,
  *   born?:'attend'|'vu' } & import("./faq.js").FaqCtx} AnswerCtx
  *   program : les exercices de tout son programme (la séance du jour ne les a pas tous) : « le squat » est d'abord le sien ;
  *   avoid : zones à épargner aujourd'hui (douleurs, zones à ménager) : aucun remplacement proposé n'en sollicite une ;
@@ -1619,9 +1619,10 @@ export function sampleImport(now = Date.now()) {
  * l'IA n'est pas appelée (aucun texte de santé écrit par l'IA ; elle ne connaît ni la grossesse, ni la douleur, ni l'avis attendu, jamais envoyés) ; `other` : « c'est de toi que tu parles ? », avec le signe.
  * `how` : la fiche « Comment faire ? » de cet exercice (id), à ouvrir d'un toucher ; `go` : le bouton du bon écran (`PLACES`, assistant-ctx.js) ;
  * `quick` : question courante et courte, le téléphone y répond aussi bien que l'IA : tout de suite, sans l'appeler ;
+ * `harm` : quelqu'un lui fait du mal, les numéros à proposer ; la réponse ne part ni à l'IA, ni au coach ;
  * `unsure` : un mot du message n'est expliqué ni par la langue de tous les jours ni par ce qui a été lu : la réponse est peut-être à côté.
  * @typedef {{ reply:string, toCoach:boolean, label:'réponse automatique', known?:true, generic?:true, care?:true, other?:DangerKind,
- *   pain?:{ zone:string|null }, alert?:'malaise', health?:true, danger?:true, kind?:DangerKind, how?:string, go?:string, next?:string[], quick?:true, unsure?:true }} LocalAnswer
+ *   pain?:{ zone:string|null }, alert?:'malaise', health?:true, danger?:true, kind?:DangerKind, how?:string, go?:string, next?:string[], quick?:true, unsure?:true, harm?:string[] }} LocalAnswer
  */
 
 /**
@@ -1920,7 +1921,12 @@ export function localAnswer(text, ctx = {}) {
   const n = askText(q, coach);
   // Mot d'alerte (tête qui tourne, souffle, cœur), crainte d'un signe, ou signe chez quelqu'un d'autre : la conduite fixe,
   // avant toute autre réponse et sans IA.
-  const care = read && read.kind !== "gene" && read.kind !== "peur" ? careSaid(read) : null;
+  const care = read && read.kind !== "gene" && read.kind !== "peur" ? careSaid(read, { sex: c.sex, ...(typeof c.age === "number" ? { age: c.age } : {}) }) : null;
+  // Quelqu'un lui fait du mal : à qui en parler, et ce que devient sa question (un autre peut regarder le téléphone).
+  if (read && read.kind === "violence" && care) {
+    return { reply: `${care.text}\n${coach && !read.sport ? `Rien n'est envoyé${NB}: à toi de voir si tu veux en parler à ${coach}.` : "Rien n'est envoyé, à personne."}\nQuelqu'un regarde ton téléphone${NB}? Efface cet échange, et l'appel de ton journal.`,
+      toCoach: false, label, known: true, care: true, harm: care.numbers };
+  }
   if (read && read.kind === "proche" && LONG_AGO.test(n)) {
     const ask = faqAnswer(n, c, coach, { coachPlain: coach ? normMap(coach).n : "", among: CHECKUP });
     if (ask) return { reply: ask.reply, toCoach: ask.toCoach, label, known: true, care: true, health: true };

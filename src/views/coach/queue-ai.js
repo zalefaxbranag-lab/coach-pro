@@ -10,6 +10,7 @@
    mémoire le temps de la session, jamais sur le disque). */
 import { useState, useRef, useEffect } from "../../lib/html.js";
 import { detectDangerIn, freeTexts, COACH_DANGER_NOTE } from "../../ai/safety.js";
+import { violenceRead } from "../../ai/violence-read.js";
 import { FLAGS, LS_PREFIX } from "../../config.js";
 import { measureParts, clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, freshCheckin, alertCovers, shownName, checkinCareNow, formWords, moveAsk, moveFact, writtenOn, rulesOf, weekGoal, weekDone, stillAhead, unsaidSaid, weekOver, painsWord, bilanPains, deloadWeek, sessionsSaid, hidesWeight } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
@@ -364,8 +365,20 @@ export function brouillonCtx(w, clientId, now, card, extra) {
   };
 }
 
-/** Signal grave dans les textes de l'élève d'une demande ? (même contrôle que le relais) @param {string} fn @param {any} input */
-export const dangerIn = (fn, input) => detectDangerIn(freeTexts(fn, input));
+/** Les numéros d'aide écrits par le coach : la conversation parle de violences. */
+const HARM_TALK = /\b(?:3919|116\s?006|signal-sports)\b/;
+/**
+ * Ce qui coupe le copilote : un signe grave dans les textes de l'élève (même contrôle que le relais), ou des violences (`harm`), dites par
+ * l'élève ou dont le coach parle déjà : ces messages ne partent pas à l'IA.
+ * @param {string} fn @param {any} input @returns {{ kind: string, harm?: import("../../ai/violence-read.js").Violence }|null}
+ */
+export function dangerIn(fn, input) {
+  const free = freeTexts(fn, input), grave = detectDangerIn(free);
+  if (grave) return grave;
+  for (const t of free.slice().reverse()) { const harm = violenceRead(t); if (harm) return { kind: "violence", harm }; }
+  const said = input && input.ctx && Array.isArray(input.ctx.lastMessages) ? input.ctx.lastMessages : [];
+  return said.some((/** @type {{ from: string, text: string }} */ m) => m.from === "coach" && HARM_TALK.test(m.text)) ? { kind: "violence", harm: {} } : null;
+}
 
 /**
  * @typedef {{ status:'idle'|'loading'|'done'|'fallback'|'danger', text:string, note:string }} CopilotState
@@ -386,7 +399,7 @@ export function useCopilot() {
 
   /** @param {'brouillon'|'resume_bilan'} fn @param {any} input @param {(F: any) => string} local @param {{ shared?: boolean }} [opts] */
   const run = async (fn, input, local, opts = {}) => {
-    if (dangerIn(fn, input)) { set({ status: "danger", text: "", note: COACH_DANGER_NOTE }); return; }
+    if (dangerIn(fn, input)) { set({ status: "danger", text: "", note: "" }); return; }
     ac.current?.abort();
     const ctl = new AbortController();
     ac.current = ctl;
@@ -405,7 +418,7 @@ export function useCopilot() {
     if (ac.current !== ctl) return; // une autre demande a pris la main
     if (ctl.signal.aborted || (r && !r.ok && r.error && r.error.aborted)) { set({ status: "idle", text: "", note: "" }); return; }
     ac.current = null;
-    if (r && r.ok && r.result && r.result.danger) { set({ status: "danger", text: "", note: COACH_DANGER_NOTE }); return; }
+    if (r && r.ok && r.result && r.result.danger) { set({ status: "danger", text: "", note: "" }); return; }
     if (r && r.ok && r.result && typeof r.result.text === "string" && r.result.text.trim()) { set({ status: "done", text: r.result.text.trim(), note: "" }); return; }
     // Côté coach, l'IA s'appelle « ton copilote », y compris dans les messages du relais.
     const note = (r && !r.ok && r.error && typeof r.error.message === "string" && r.error.message

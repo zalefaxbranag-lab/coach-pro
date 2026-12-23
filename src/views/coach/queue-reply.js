@@ -12,7 +12,7 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, fmtClock, dayKey } from "../../lib/dates.js";
 import { FLAGS } from "../../config.js";
-import { resolveCard, saysPregnant, sendMessage, shownName, studentAway, clientOf, todayOf, toldMother, tzOf, whenTxt } from "../../engine/index.js";
+import { resolveCard, saysPregnant, sendMessage, shownName, studentAway, clientOf, todayOf, toldMother, tzOf, whenTxt, harmNote, helpWho } from "../../engine/index.js";
 import { keptHere } from "./away.js";
 import { Button, IconButton, Badge, AiBadge, Notice, TextArea } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -52,7 +52,8 @@ export function useReply(o) {
   const ctx = useMemo(() => brouillonCtx(o.w, o.clientId, o.now, o.card || null, o.extraFacts), [o.clientId, o.card && o.card.id, o.ctxKey || ""]);
   // Message grave porté par la carte Sécurité, hors de la question à laquelle le coach répond (N-08) : on dit où il est.
   const aside = useMemo(() => alertAside(o.w, o.clientId, o.now, o.card || null), [o.clientId, o.card && o.card.id, o.ctxKey || ""]);
-  const alarm = useMemo(() => !!dangerIn("brouillon", { intent: o.intent, ctx }), [ctx]);
+  const alarm = useMemo(() => dangerIn("brouillon", { intent: o.intent, ctx }), [ctx]);
+  const harm = alarm && alarm.harm ? harmNote(alarm.harm, helpWho(clientOf(o.w, o.clientId), todayOf(clientOf(o.w, o.clientId), o.now))) : null;
   const news = !!o.news || takesNews(o.card);
   const aiOn = FLAGS.ai && o.aiAllowed !== false && !alarm && !news;
   const auto = !!o.auto && aiOn;
@@ -152,6 +153,15 @@ export function useReply(o) {
     saveDraft(o.w, key, own);
     focusField();
   };
+  /** Un texte à remettre dans le champ (message retiré, mot d'excuse) : jamais par-dessus ce que le coach est en train d'écrire. @param {string} t */
+  const put = t => {
+    if (typed.current && text.trim()) return;
+    cop.cancel();
+    touched.current = true; typed.current = true;
+    setText(t); setOrigin("brouillon"); setAiText(""); // « Effacer le brouillon » juste au-dessus : parti au mauvais élève, ce texte n'a rien à faire ici
+    saveDraft(o.w, key, t);
+    focusField();
+  };
   /** « Effacer le brouillon » : retour au modèle (ou champ vide), plus rien de gardé. */
   const forget = () => {
     cop.cancel(); haptic("tap");
@@ -202,7 +212,8 @@ export function useReply(o) {
     ? html`<${VoiceRecorder} onCancel=${() => setRecording(false)} onDone=${(/** @type {{blobId: string, sec: number}} */ r) => deliver({ blobId: r.blobId, sec: r.sec })}
         sendLabel=${o.sendLabel || "Envoyer"} />`
     : html`<div class="ca-reply stack" style="--gap:8px" ref=${wrapRef}>
-      ${showDanger && !o.hideDangerNote && html`<${Notice} tone="danger" icon="shield-alert">${COACH_DANGER_NOTE}<//>`}
+      ${showDanger && !o.hideDangerNote && (harm ? html`<${Notice} tone="danger" icon="heart" title=${harm.title}>${harm.text} Ton copilote ne lit pas ces messages.<//>`
+        : html`<${Notice} tone="danger" icon="shield-alert">${COACH_DANGER_NOTE}<//>`)}
       ${!showDanger && aside.kinds.length > 0 && html`<${Notice} tone="info" icon="shield-alert">${asideNote(aside.kinds, aiOn)}<//>`}
       ${!o.low && tools}
       <${TextArea} value=${text} rows=${o.rows || 5} label=${o.label || "Ton message"}
@@ -225,7 +236,7 @@ export function useReply(o) {
     if (!kept) return;
     toast(who ? endDot(`Brouillon gardé pour ${who}`) : "Brouillon gardé.", { icon: "pencil", action: { label: "Effacer", onClick: () => clearDraft(o.w, key) } });
   };
-  return { body, footer, recording, text, ai, busy: loading, startVoice, leave };
+  return { body, footer, recording, text, ai, busy: loading, startVoice, leave, put };
 }
 
 /**

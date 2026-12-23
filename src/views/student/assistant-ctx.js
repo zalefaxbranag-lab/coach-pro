@@ -16,6 +16,7 @@ import { moveWay } from "./move-entry.js";
 import { canPickHabits } from "./my-habits.js";
 import { weighPlace } from "./today-parts.js";
 import { avoidZones, lightWords } from "./session-plan.js";
+import { helpLink } from "../../ai/health-read.js";
 import { EXERCISES, getExercise } from "../../domain/exercises.js";
 import { talkPending } from "../../domain/health.js";
 
@@ -62,6 +63,7 @@ export function planSentence(plan) {
   }
   // Version courte du jour (CB-13, EQ-07) : l'assistant sait pourquoi la séance est courte, et combien elle dure.
   const tag = light ? ` (${light})` : plan.discovery ? ` (version découverte de ${plan.minutes || 20} min : sa toute première séance ; la séance entière viendra la fois suivante)`
+    : plan.short ? ` (version courte de ${plan.minutes || 20} min, choisie faute de temps)`
     : plan.express ? ` (version express de ${plan.minutes || 20} min : reprise en douceur après une pause)`
     : plan.reprise ? ` (séance de reprise après ${E.breakSaid(plan.reprise)} : une série de moins et des objectifs plus légers cette semaine)` : "";
   const s = `${name}${tag}${parts.length ? ` : ${parts.filter(Boolean).join(", ")}` : ""}`;
@@ -110,7 +112,7 @@ export function questionCtx(w, clientId, now) {
  * @typedef {{ name: string, exerciseId?: string, restSec?: number, alternatives?: string[] }} LocalPlanItem
  * @typedef {QuestionCtx & { plan: { kind: string, name: string, items: LocalPlanItem[] }|null, program?: LocalPlanItem[],
  *   missed: 'decaler'|'sauter'|'rattraper_weekend', schedule?: 'fixe'|'souple', equipment?: string[], avoid?: string[], ban?: string[],
- *   coachUnreached?: boolean, sex?: string, today?: string, born?: 'attend'|'vu' } & import("../../ai/faq.js").FaqCtx} LocalCtx
+ *   coachUnreached?: boolean, sex?: string, age?: number, today?: string, born?: 'attend'|'vu' } & import("../../ai/faq.js").FaqCtx} LocalCtx
  */
 
 /** Ce que la réponse automatique lit d'un exercice prévu. @param {any[]} list @returns {LocalPlanItem[]} */
@@ -152,6 +154,11 @@ function lifeCtx(w, c, plan, now) {
   if (care) x.care = care.kind;
   if (E.isMother(c) === "ne") x.newborn = true;
   if (plan && plan.kind === "seance" && isNum(plan.minutes)) x.minutes = plan.minutes;
+  // « J'ai que 20 minutes » : la version courte d'aujourd'hui, avec sa durée ; sinon, le bouton existe-t-il pour ses autres séances ?
+  const brief = E.shortVersion(w, c.id, now);
+  if (brief) x.brief = brief.minutes;
+  if (brief || E.hasShort(w, c.id)) x.canShort = true;
+  if (plan && plan.log && plan.log.status === "en_cours") x.going = true;
   // « Pourquoi ma séance a changé ? » : la raison que l'accueil affiche (mode adapté, version courte, séance décalée).
   const why = !plan || plan.kind !== "seance" ? "" : plan.mode !== "normale" ? plan.modeWhy : /^Séance du jour/.test(plan.why) ? "" : plan.why;
   if (why) x.why = why;
@@ -200,7 +207,9 @@ export function localCtx(w, clientId, now) {
   if (coachUnreached(w)) ctx.coachUnreached = true;
   // Grossesse, accouchement récent (E5-05) : de quoi lire « on attend un bébé », et ce que ses séances en font déjà.
   ctx.today = E.todayOf(c, now);
-  if (c.sex) ctx.sex = c.sex;
+  const who = E.helpWho(c, ctx.today);
+  if (who.sex) ctx.sex = who.sex;
+  if (typeof who.age === "number") ctx.age = who.age; // le bon numéro d'aide : le 119 avant 21 ans
   if (E.pregnancyCare(c)) ctx.born = talkPending(c.health).includes("grossesse") ? "attend" : "vu";
   return { ...ctx, ...lifeCtx(w, c, plan, now) };
 }
@@ -230,6 +239,7 @@ export const PLACES = {
   pesee: { path: "?voir=pesee", icon: "scale", label: "Noter mon poids" },
   repas: { path: "?voir=repas", icon: "utensils", label: "Ouvrir mes repas" },
   forme: { path: "/forme", icon: "battery-medium", label: "Noter ma forme du jour" },
+  courte: { path: "/seance/aujourdhui?court=1", icon: "timer", label: "Voir la version courte" },
   dicter: { path: "/dicter", icon: "mic", label: "Dis-moi ce que tu as fait" },
   seances: { path: "/seances", icon: "calendar", label: "Voir mes séances" },
   progres: { path: "/progres", icon: "trending-up", label: "Voir mes progrès" },
@@ -284,11 +294,11 @@ export function answersLocally(answer, q, ctx) {
  * Ce que la réponse automatique propose en plus de son texte, rangé avec l'échange : noter une gêne (`pain`, avec la
  * zone si elle est dite : bouton « Noter une douleur ») ; prévenir le coach d'un malaise (`alert`, contrat K1 :
  * bouton « Prévenir … ») ; demander de qui il s'agit (`other` : « ma mère a fait un malaise ») ; la fiche d'un exercice (`how` :
- * bouton « Comment faire ? ») ; le bon écran de l'app (`go`, `PLACES`). Rien pour un message de sécurité (écran d'arrêt).
- * @param {any} r réponse de `localAnswer` @returns {{ pain?: { zone: string|null }, alert?: string, other?: string, health?: true, how?: string, go?: string }}
+ * bouton « Comment faire ? ») ; le bon écran de l'app (`go`, `PLACES`) ; quelqu'un lui fait du mal (`harm`) : les numéros à appeler. Rien pour un message de sécurité (écran d'arrêt).
+ * @param {any} r réponse de `localAnswer` @returns {{ pain?: { zone: string|null }, alert?: string, other?: string, health?: true, how?: string, go?: string, harm?: string[] }}
  */
 export function answerExtras(r) {
-  /** @type {{ pain?: { zone: string|null }, alert?: string, other?: string, health?: true, how?: string, go?: string, next?: string[] }} */
+  /** @type {{ pain?: { zone: string|null }, alert?: string, other?: string, health?: true, how?: string, go?: string, harm?: string[], next?: string[] }} */
   const out = {};
   if (!r || typeof r !== "object" || r.danger) return out;
   if (r.pain && typeof r.pain === "object") {
@@ -297,6 +307,7 @@ export function answerExtras(r) {
   }
   if (typeof r.alert === "string" && /** @type {readonly string[]} */ (E.ALERT_KINDS).includes(r.alert)) out.alert = r.alert;
   if (typeof r.other === "string" && /** @type {readonly string[]} */ (E.ALERT_KINDS).includes(r.other)) out.other = r.other;
+  if (Array.isArray(r.harm)) out.harm = r.harm.filter((/** @type {unknown} */ n) => !!helpLink(n)).slice(0, 4);
   if (r.health === true) out.health = true;
   if (getExercise(r.how)) out.how = r.how;
   if (typeof r.go === "string" && Object.prototype.hasOwnProperty.call(PLACES, r.go)) out.go = r.go;

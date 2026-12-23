@@ -391,6 +391,11 @@
 .ca-meta .badge { height: 20px; font-size: 11px; padding: 0 7px; }
 .ca-seen { display: inline-flex; gap: 2px; align-items: center; }
 .ca-seen svg { width: 12px; height: 12px; }
+.ca-bin { position: relative; width: 28px; height: 24px; margin: -4px -6px -4px 0; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); display: grid; place-items: center; opacity: 0; pointer-events: none; transition: opacity var(--dur); }
+.ca-bin::after { content: ""; position: absolute; inset: -10px -8px; } /* zone de toucher de 44 px */
+.ca-bin svg { width: 15px; height: 15px; }
+.ca-bin.show, .ca-bin:focus-visible { opacity: 1; pointer-events: auto; }
+@media (hover: hover) { .ca-msg:hover .ca-bin { opacity: 1; pointer-events: auto; } .ca-bin:hover { color: var(--text); } }
 .ca-photo { display: block; max-width: min(240px, 100%); max-height: 280px; border-radius: 12px; object-fit: cover; }
 .ca-photo.ph { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 160px; height: 116px; background: var(--surface-3); color: var(--text-3); text-align: center; padding: 8px; }
 .ca-photo.ph svg { width: 24px; height: 24px; }

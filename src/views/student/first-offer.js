@@ -55,13 +55,14 @@ export function planCount(plan) {
 }
 
 /**
- * La version prévue quand ce n'est pas la séance entière : « Version découverte », « Version express », ou la séance
+ * La version prévue quand ce n'est pas la séance entière : « Version découverte », « Version courte », « Version express », ou la séance
  * douce (feu vert attendu, forme du jour) ; "" pour la séance entière.
  * @param {TodayPlan} plan
  */
 export function versionOf(plan) {
   if (plan.mode === "legere") return `${lightWords(plan)}, sans charge`;
   if (plan.discovery) return "Version découverte";
+  if (plan.short) return "Version courte";
   if (plan.express) return "Version express";
   return "";
 }
@@ -73,7 +74,7 @@ export function versionOf(plan) {
  */
 export function shortWords(plan) {
   if (!plan) return "";
-  const v = plan.mode === "legere" ? lowerFirst(lightWords(plan)) : plan.discovery ? "version découverte" : plan.express ? "version express" : "";
+  const v = plan.mode === "legere" ? lowerFirst(lightWords(plan)) : plan.discovery ? "version découverte" : plan.short ? "version courte" : plan.express ? "version express" : "";
   return v && plan.minutes ? `${v}, ${plan.minutes} min` : v;
 }
 

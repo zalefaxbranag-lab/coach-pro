@@ -298,6 +298,8 @@ function Done({ coach, chk, c, today, nextDue, onThread }) {
   const coachName = coach ? coach.firstName : "";
   const reply = /** @type {any} */ (chk.reply);
   const tz = E.tzOf(c);
+  // Lue ici : « Vu » chez le coach, et plus de pastille « 1 message » pour la même réponse dans le fil.
+  useEffect(() => { if (reply) store.update("Réponse au bilan lue", w => E.markSeen(w, { clientId: c.id, by: "eleve", refId: chk.id }, Date.now()), { undoable: false }); }, [chk.id, !!reply]);
   const when = Number.isFinite(chk.validatedAt) ? E.todayOf(c, /** @type {number} */ (chk.validatedAt)) : null;
   return html`
     <div class="sb-reply card pad-l">
