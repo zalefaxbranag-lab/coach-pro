@@ -40,6 +40,8 @@ import { NB } from "./settings-words.js";
 const MAX_Q = 1500;
 /** Questions proposées quand le fil est vide (des mots qui ne culpabilisent pas : « pas pu », jamais « raté », EN-15). */
 export const SUGGESTIONS = Object.freeze(["Comment marche l'app ?", "Quel poids prendre pour commencer ?", "Je mange quoi avant ma séance ?", "Je peux remplacer le squat ?", "Je n'ai pas pu faire ma séance, je fais quoi ?", "Je ressens une gêne au genou"]);
+/** Devant une réponse toute prête dont le téléphone n'est pas sûr (`unsure`, fallback.js), quand l'IA ne peut pas la relire. */
+const UNSURE = "Sans l'IA, je ne suis pas sûr de bien te lire. La réponse la plus proche :";
 /** Réponse fixe (jamais générée) quand le relais signale un danger que l'analyse locale n'avait pas vu. */
 const SAFE_REPLY = "Ce que tu décris peut être sérieux : je ne peux pas te répondre là-dessus. Si tu te sens mal maintenant, appelle le 15 ou le 112.";
 const reduced = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
@@ -169,8 +171,10 @@ export function AssistantView({ base, mode = "demo" }) {
         return;
       }
       // `toCoach` veut dire « proposer de transmettre » : rien ne part sans le geste de l'élève (« Transmettre à … »).
-      const a = f && typeof f.reply === "string" && f.reply.trim() ? f.reply : "Je ne peux pas te répondre pour le moment.";
-      answer({ a, label: (f && f.label) || "réponse automatique", ai: false, toCoach: !!coach && !!f && f.toCoach === true, more: online && !!ctx && !(f && f.care) ? true : undefined }, "Réponse automatique");
+      const said = f && typeof f.reply === "string" && f.reply.trim() ? f.reply : "Je ne peux pas te répondre pour le moment.";
+      // Un mot que cette réponse n'explique pas : le téléphone le dit, au lieu de répondre à côté avec assurance.
+      const a = f && f.unsure && !f.care ? `${UNSURE}\n${said}` : said;
+      answer({ a, label: (f && f.label) || "réponse automatique", ai: false, toCoach: !!coach && !!f && f.toCoach === true, more: online && !!ctx && !(f && f.care && !f.unsure) ? true : undefined }, "Réponse automatique");
     };
     if (!online || !ctx || (f && (f.care || (f.quick && !toAI)))) { fallback(); return; }
     const ac = new AbortController();

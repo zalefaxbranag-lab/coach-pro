@@ -25,8 +25,12 @@ const PLAIN = new Set((
   + "jour jours journee journees semaine semaines mois annee annees ans heure heures minute minutes min seconde secondes matin matins matinee midi midis soir soirs soiree aujourd hui demain hier lendemain veille lundi mardi mercredi jeudi vendredi samedi dimanche "
   + "lundis mardis mercredis jeudis vendredis samedis dimanches janvier fevrier mars avril mai juin juillet aout septembre octobre novembre decembre week end fin debut moment moments temps fois prochain prochaine nouveau nouvelle nouvel recemment "
   // Les nombres
-  + "deux trois quatre cinq six sept huit neuf dix onze douze quinze vingt trente quarante cinquante soixante cent mille premier premiere premieres premiers second quart demi demie kilo kilos gramme grammes metre metres "
+  + "deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize vingt trente quarante cinquante soixante septante huitante octante nonante cent mille premier premiere premieres premiers second quart demi demie kilo kilos gramme grammes metre metres "
+  // Dire, lire, hésiter
+  + "attend attends attendre attendez prefere preferes preferer signifie signifier lis lit lire lu lue lus relu relis ose oses oser doute doutes hesite hesites annonce annoncer raconte raconter parait semble imagine imaginez rappelle voulu jure promis avoue avouer "
   // La politesse et le remplissage
+  + "plait plaisir prie remercie remercier infiniment patience avance gentil gentille aimable sincerement poliment haha hihi hehe mdr lol ptdr ouf bof zut oups oulala ouais ouai nan mouais dac okay okey super hyper mega carrement clairement apparemment visiblement evidemment "
+  + "bizarrement heureusement malheureusement vachement absolument completement parfaitement suite milieu bout part coup cause ridicule malin "
   + "bonjour bonsoir salut coucou hello merci svp stp please pardon excuse excuses excusez pardonnez desole desolee madame monsieur hein euh ben bah bon bonne bons bonnes truc trucs chose choses question questions reponse reponses astuce astuces idee idees "
   + "petit petite petits petites grand grande grands grandes vrai vraie vrais vraies normal normale normaux grave graves important importante utile utiles obligatoire obligatoires oblige obligee necessaire possible impossible permis permise autorise interdit interdite droit "
   + "dangereux danger risque risques mauvais mauvaise mauvais simple simples facile faciles pareil pareille different differente differents sur sure surs certain raison sens cas probleme problemes facon maniere moyen solution type style "
@@ -42,7 +46,7 @@ const KNOWN = new Set([...PLAIN].map(plainest));
 /** @type {WeakMap<RegExp, string[]>} */
 const OWN = new WeakMap();
 /** Les mots du motif d'un sujet, sans ce qu'il écarte (`(?!…)`). @param {RegExp} re */
-function wordsOf(re) {
+export function wordsOf(re) {
   const had = OWN.get(re);
   if (had) return had;
   let s = re.source.replace(/\\[bwWdDsS]/g, " ");
@@ -58,9 +62,9 @@ const from = (w, own) => own.some(o => w === o || plainest(w) === plainest(o) ||
 
 /**
  * Les mots d'un message que ni la langue de tous les jours, ni le motif du sujet n'expliquent.
- * @param {string} s texte prêt à lire (`plainAsk`) @param {...(RegExp|undefined)} res les motifs du ou des sujets lus @returns {string[]}
+ * @param {string} s texte prêt à lire (`plainAsk`) @param {...(RegExp|string|undefined)} res les motifs, ou les mots, de ce qui a été lu @returns {string[]}
  */
 export function strangers(s, ...res) {
-  const own = res.flatMap(re => (re ? wordsOf(re) : []));
+  const own = res.flatMap(re => (typeof re === "string" ? re.split(/[^a-z]+/).filter(x => x.length > 2) : re ? wordsOf(re) : []));
   return s.split(/[^a-z0-9]+/).filter(w => w.length > 2 && !/\d/.test(w) && !PLAIN.has(w) && !KNOWN.has(plainest(w)) && !from(w, own));
 }

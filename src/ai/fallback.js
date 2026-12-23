@@ -27,7 +27,8 @@ import { sameMealAs } from "../domain/meal-same.js";
 import { ZONE_IDS } from "../domain/zones.js";
 import { asksPregnancy, pregnancyRead } from "./pregnancy-read.js";
 import { faqAnswer, EARLY, OVER_PAIN } from "./faq.js";
-import { isHello, redress } from "./faq-read.js";
+import { isHello, redress, plainAsk } from "./faq-read.js";
+import { strangers } from "./faq-words.js";
 import { deNom, formWords } from "../engine/words.js";
 import { num, plural, joinFr, cap, clean, signed } from "../lib/format.js";
 
@@ -1615,14 +1616,17 @@ export function sampleImport(now = Date.now()) {
  * `care` : conduite de santé (mot d'alerte, crainte d'un signe, signe chez quelqu'un d'autre) : ce texte fixe est LA réponse,
  * l'IA n'est pas appelée (aucun texte de santé écrit par l'IA ; elle ne connaît ni la grossesse, ni la douleur, ni l'avis attendu, jamais envoyés) ; `other` : « c'est de toi que tu parles ? », avec le signe.
  * `how` : la fiche « Comment faire ? » de cet exercice (id), à ouvrir d'un toucher ; `go` : le bouton du bon écran (`PLACES`, assistant-ctx.js) ;
- * `quick` : question courante et courte, le téléphone y répond aussi bien que l'IA : tout de suite, sans l'appeler.
+ * `quick` : question courante et courte, le téléphone y répond aussi bien que l'IA : tout de suite, sans l'appeler ;
+ * `unsure` : un mot du message n'est expliqué ni par la langue de tous les jours ni par ce qui a été lu : la réponse est peut-être à côté.
  * @typedef {{ reply:string, toCoach:boolean, label:'réponse automatique', known?:true, generic?:true, care?:true, other?:DangerKind,
- *   pain?:{ zone:string|null }, alert?:'malaise', health?:true, danger?:true, kind?:DangerKind, how?:string, go?:string, quick?:true }} LocalAnswer
+ *   pain?:{ zone:string|null }, alert?:'malaise', health?:true, danger?:true, kind?:DangerKind, how?:string, go?:string, quick?:true, unsure?:true }} LocalAnswer
  */
 
 /**
- * Une réponse toute prête. `health` : proposer d'ouvrir Moi › Santé (grossesse, accouchement récent).
- * @typedef {{ reply:string, toCoach:boolean, pain?:{ zone:string|null }, care?:boolean, health?:boolean, how?:string, go?:string, quick?:boolean }} Topic
+ * Une réponse toute prête. `health` : proposer d'ouvrir Moi › Santé (grossesse, accouchement récent) ; `by` : les motifs et les mots qui
+ * l'ont fait choisir (`strangers`, faq-words.js) ; sans `by`, une lecture à part (douleur, grossesse, privation) : jamais « pas sûr » ;
+ * `heard` : la phrase lue, si ce n'est pas tout le message (« je bosse de nuit au tri. Je mange quoi avant ? » : la seconde).
+ * @typedef {{ reply:string, toCoach:boolean, pain?:{ zone:string|null }, care?:boolean, health?:boolean, how?:string, go?:string, quick?:boolean, by?:(RegExp|string)[], heard?:string }} Topic
  */
 
 /** La lecture santé (`healthRead`) et ses textes fixes vivent dans src/ai/health-read.js, partagés avec les écrans et le moteur. */
@@ -1637,15 +1641,19 @@ const ZONE_TON = {
 /** « a, b ou c ». @param {string[]} items */
 const joinOu = items => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} ou ${items[items.length - 1]}`);
 
-const Q_MISS = /\b(?:rate\w*|(?<!\b(?:me|te|nous|vous|lui|leur) )manque\w*|loupe\w*|zappe\w*|oublie\w*|saute\w*|annule\w*|pas (?:pu|eu le temps|reussi))\b/;
+const Q_MISS = /\b(?:rate\w*|(?<!\b(?:me|te|nous|vous|lui|leur|le|un|du|au) )manque\w*|loupe\w*|zappe\w*|oublie\w*(?! (?:tes|ton|ta|toutes?|tous|ca|tout ce)\b)|saute\w*|annule\w*|pas (?:pu|eu le temps|reussi))\b/;
 const Q_SESSION = /\b(?:seances?|entrainements?|sport|salle)\b/;
 /** « Loupé mardi et jeudi, je fais les deux samedi ? », « la séance que je n'ai pas faite hier » : une séance ratée, sans le mot ou dit autrement. */
 const Q_MISSED_DAY = /\b(?:loupe\w*|zappe\w*|rate\w*)\b(?!.*\b(?:repas|mang\w*|dejeuner|diner|gouter|pesees?|bus|train|avion|rendez-vous|rdv|reveil|examen|partiel)\b).*\b(?:lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|hier|avant-hier)\b|\bseances?\b.*\bpas (?:pu (?:la )?)?(?:faite?s?|faire)\b/;
-const Q_REST = /\b(?:repos|recup\w*|pause|souffler)\b|\bcombien de temps entre\b|\bentre (?:les|deux|chaque) series\b/;
+const Q_REST = /\bcombien de temps entre\b(?!.*\b(?:seances?|entrainements?|repas|manger)\b)|\bentre (?:les|deux|chaque|mes|2) series\b|\b(?:temps|duree|minutes?|min|secondes?|sec) (?:de |d')(?:repos|pause|recup\w*)\b|\b(?:combien|quel\w*|long\w*|court\w*|assez|trop|peu|faut|dois|oblig\w*|sauter?|raccourcir)\b(?:(?!\b(?:jours?|nuits?|semaines?)\b).)*\b(?:repos|me reposer|se reposer|pause|recup(?:eration|erer)?)\b|\b(?:repos|pause|recup(?:eration)?)\b.*\b(?:combien|assez|trop (?:long\w*|court\w*)|series?|chrono)\b|^(?:le |les |mon |mes )?(?:temps de )?(?:repos|pause|recup\w*)$/;
+/** Le repos d'un autre genre : un jour sans séance, un dossier à récupérer, le « repos actif ». */
+const Q_NOT_REST = /\b(?:jours? (?:de|sans) (?:repos|seance)|repos actif|excel|fichier|tableau|archives?|donnees|photos?|compte|volant|boulot|lundis?|mardis?|mercredis?|jeudis?|vendredis?|samedis?|dimanches?)\b/;
 const Q_REPLACE = /\b(?:rempla\w*|substitu\w*|altern\w*|equivalent\w*|au lieu|a la place)\b|\bautre (?:chose|exercice|mouvement)\b|\bpas (?:de|d'|le|la|les) ?(?:machine|materiel|barre|banc|halteres?|poulie|rack|cage)\b|\bmachine (?:est )?(?:prise|occupee)\b/;
 
 /* Débutants, sans IA (EQ-05, ED-11, EQ-12, EQ-33, ED-28) : réponses fixes, jamais de chiffre de calories ni de charge cible. */
 /** « Peur de me faire mal / de me blesser » : une crainte, pas une douleur (retirée avant de chercher une gêne). */
+/** « Ça remplace un peu ta séance ? », « parler d'autre chose », « il faut autre chose pour la salle ? » : aucun exercice à changer. */
+const Q_NOT_SWAP = /\b(?:ca|elle|il|cela) (?:ne |n')?(?:me |te |la )?(?:remplace|remplacera\w*)\b(?! (?:le|la|les|un|une|l') ?(?:squat|exercice|mouvement|fente|pompe|rowing|tirage|developpe|souleve|presse|curl|gainage|planche))|\brempla\w* (?:pas )?(?:un peu |vraiment )?(?:(?:la|ma|ta|une|les|mes) )?(?:seances?|muscu|sport|repas|viande|coach|dejeuner|diner)\b|\bparler d'autre chose\b|\bautre chose (?:pour|que|de|a (?:manger|apporter|prendre|acheter))\b/;
 const Q_FEAR_HURT = /\bpeur (?:de |d')?(?:me |te |se )?(?:faire (?:du )?mal|blesser|bless\w*)\b/;
 
 const Q_LOAD = /\b(?:quel|quelle|quels|quelles|avec quel|avec quelle) (?:poids|charges?|kilos?|kg|halteres?)\b|\bcombien de (?:kilos?|kg)\b|\b(?:poids|charge) (?:de depart|de debut|pour (?:commencer|debuter)|a (?:prendre|mettre))\b|\bje (?:commence|prends|mets|demarre) (?:a|avec) combien\b|\bje (?:mets|prends|charge) combien(?: de (?:kg|kilos|poids))?\b(?! d[e'])|\bpremier poids\b|\bc'?est (?:trop )?(?:lourd|leger)\b|\b(?:la charge|le poids|l'haltere) est trop (?:lourd|lourde|leger|legere)\b/;
@@ -1694,6 +1702,7 @@ const LEXICON = /** @type {[RegExp, string, boolean][]} */ ([
   [/\b(?:decharge|deload|semaine (?:plus )?(?:allegee?|legere))\b/, "Une semaine de décharge est volontairement plus légère (moins de séries ou de poids) pour récupérer. C'est prévu dans ton programme : ce n'est pas un recul.", true],
   [/\bdrop ?set\b/, "Un drop set : à la fin d'une série, tu baisses le poids et tu continues aussitôt, sans pause.", true],
   [/\bcircuit\b/, "Un circuit, c'est enchaîner plusieurs exercices à la suite avec peu ou pas de repos, puis recommencer le tour.", false],
+  [/\brepos actif\b/, "Repos actif : un jour sans séance où tu bouges quand même un peu, tranquillement. Marche, vélo doux ou étirements, 20 à 30 minutes, en pouvant parler sans t'essouffler. C'est plus léger qu'une séance, et mieux que rien du tout.", true],
   [/\bgainage\b/, "Le gainage, c'est tenir une position (la planche, par exemple) en serrant le ventre et les fessiers, sans bouger, pendant le temps indiqué.", false],
   [/\bmobilite\b/, "La mobilité, ce sont des mouvements lents et amples pour assouplir tes articulations, sans forcer.", false],
 ]);
@@ -1878,6 +1887,10 @@ export function askText(q, coach = "") {
   return isHello(raw, line(coach)) ? raw : redress(line(tidy(q)));
 }
 
+/** Un proche, il y a des années : ce n'est pas une urgence. */
+const LONG_AGO = /\b(?:a|vers|avant|des) (?:ses |l'age de )?(?:\d\d|trente|quarante|cinquante|soixante|septante|quatre[- ]vingt|nonante)(?:[- ]et)?(?:[- ][a-z]+){0,2}? ans\b|\b(?:mort|morte|decede\w*)\b|\bil y a (?:\d+|un|deux|trois|quatre|cinq|six|huit|dix|vingt|quelques|des) ans\b|\bquand (?:j'etais|il avait|elle avait)\b|\ben (?:19|20)\d\d\b/;
+const CHECKUP = new Set(["avismedecin"]);
+
 /**
  * Réponse sans IA à une question de l'élève, calculée sur le téléphone. Répond vraiment aux questions pratiques
  * fréquentes avec ce que `ctx` contient : remplacer un exercice (alternatives prévues par le coach, sinon exercices
@@ -1890,9 +1903,6 @@ export function askText(q, coach = "") {
  * @param {AnswerCtx} [ctx]
  * @returns {LocalAnswer}
  */
-const LONG_AGO = /\b(?:a|vers|avant|des) (?:ses |l'age de )?\d\d ans\b|\b(?:mort|morte|decede\w*)\b|\bil y a (?:\d+|un|deux|trois|quatre|cinq|six|huit|dix|vingt|quelques|des) ans\b|\bquand (?:j'etais|il avait|elle avait)\b|\ben (?:19|20)\d\d\b/;
-const CHECKUP = new Set(["avismedecin"]);
-
 export function localAnswer(text, ctx = {}) {
   const label = /** @type {'réponse automatique'} */ ("réponse automatique");
   const q = typeof text === "string" ? text.slice(0, 1500) : "";
@@ -1908,6 +1918,11 @@ export function localAnswer(text, ctx = {}) {
   if (read && read.kind === "proche" && LONG_AGO.test(n)) {
     const ask = faqAnswer(n, c, coach, { coachPlain: coach ? normMap(coach).n : "", among: CHECKUP });
     if (ask) return { reply: ask.reply, toCoach: ask.toCoach, label, known: true, care: true, health: true };
+    // « Mon voisin a fait un infarctus à cinquante-neuf ans, ça fait réfléchir » : pas « appelle le 15 pour cette personne », des années après.
+    if (/\b(?:infarctus|crises? cardiaques?|arrets? cardiaques?|coeur|avc)\b/.test(n)) {
+      return { reply: `Ça secoue, et c'est normal d'y penser pour toi. Ce qui protège ton cœur, tu l'as déjà commencé : bouger régulièrement, sans forcer d'un coup. Ne pas fumer, dormir assez et manger simple comptent aussi. Tu fumes, tu as de la tension, du cholestérol, du diabète, ou un parent touché jeune ? Parles-en à ton médecin. Et une douleur dans la poitrine, même à l'effort, c'est le 15, tout de suite.${coach ? ` Si ça t'inquiète, dis-le aussi à ${coach}.` : ""}`,
+        toCoach: !!coach, label, known: true, care: true, health: true };
+    }
   }
   if (read && care) {
     const tell = !coach ? "" : read.kind === "alerte" ? (care.tell && !read.past ? ` Quand ça va mieux, préviens ${coach}.` : ` Dis-le aussi à ${coach}.`)
@@ -1918,8 +1933,12 @@ export function localAnswer(text, ctx = {}) {
   try {
     const born = pregnancyRead(q, { sex: c.sex, today: c.today });
     const known = born || asksPregnancy(q) ? pregnantAnswer(coach, born, c.born === "vu", painIn(n)) : topicAnswer(n, c, coach);
-    if (known) return { reply: known.reply, toCoach: known.toCoach, label, known: true, ...(known.pain ? { pain: known.pain } : {}), ...(known.care ? { care: true } : {}), ...(known.health ? { health: true } : {}), ...(known.how ? { how: known.how } : {}),
-      ...(known.go ? { go: known.go } : {}), ...(known.quick && !known.care ? { quick: true } : {}) };
+    if (known) {
+      // Un mot étranger au sujet change peut-être la question : le téléphone ne passe plus devant l'IA et, sans elle, il le dit.
+      const unsure = !!known.by && !known.pain && strangers(known.heard || plainAsk(n, coach ? normMap(coach).n : ""), ...known.by).length > 0;
+      return { reply: known.reply, toCoach: known.toCoach, label, known: true, ...(known.pain ? { pain: known.pain } : {}), ...(known.care ? { care: true } : {}), ...(known.health ? { health: true } : {}), ...(known.how ? { how: known.how } : {}),
+        ...(known.go ? { go: known.go } : {}), ...(known.quick && !known.care && !unsure ? { quick: true } : {}), ...(unsure ? { unsure: true } : {}) };
+    }
   } catch { /* réponse générale ci-dessous */ }
   if (!coach) return { reply: "Je n'ai pas de réponse toute prête à cette question sans l'IA. Réessaie un peu plus tard.", toCoach: false, label, generic: true };
   if (c.coachUnreached === true) return { reply: `Je n'ai pas de réponse toute prête à cette question sans l'IA. Pose-la directement à ${coach} (SMS ou appel)${NB}: rien ne part de ce téléphone (démo).`, toCoach: false, label, generic: true };
@@ -1942,6 +1961,10 @@ const pregnantAnswer = (coach, born, seen = false, pain = null) => {
     toCoach: !!coach, care: true, health: true, ...(pain ? { pain } : {}) };
 };
 
+/** Les mots d'un exercice (son nom, ses autres noms) : ils expliquent le message. @param {any} x un exercice, ou ce que rend `exercisesIn` */
+const exOwn = x => { const ex = x && x.ex ? x.ex : x && x.aliases ? x : null; return x ? normMap([x.name, ...(ex ? [ex.name, ...(ex.aliases || [])] : [])].join(" ")).n : ""; };
+const SWAP_WORDS = "remplacer changer changement sauter zapper retirer enlever supprimer place libre prise occupee machine materiel aujourd'hui";
+
 /**
  * Réponse à une question pratique reconnue, ou null.
  * @param {string} n texte normalisé @param {Record<string, any>} c ctx @param {string} coach prénom du coach ('' en solo)
@@ -1953,7 +1976,7 @@ function topicAnswer(n, c, coach) {
   const items = plan && Array.isArray(plan.items) ? plan.items.filter(isObj).slice(0, 30) : [];
   const equipment = Array.isArray(c.equipment) ? c.equipment.filter(x => typeof x === "string") : null;
   const byCoach = coach ? `${coach} a prévu` : "Ton programme prévoit";
-  const replaceWords = Q_REPLACE.test(n) || /\bchang\w* (?:d'|de )?(?:exercice|mouvement)\b/.test(n);
+  const replaceWords = (Q_REPLACE.test(n) && !Q_NOT_SWAP.test(n)) || /\bchang\w* (?:d'|de )?(?:exercice|mouvement)\b/.test(n);
   const yes = /\b(?:je peux|j'peux|tu peux|on peut|peut on|peut-on|puis je|puis-je|est ce que|est-ce que|possible|ai le droit|je pourrais|ca va si)\b/.test(n) ? "Oui. " : "";
 
   // 1) Gêne ou douleur : jamais d'avis sur la cause ; la noter (forme du jour, « J'ai mal ») et se ménager.
@@ -1971,7 +1994,9 @@ function topicAnswer(n, c, coach) {
   // « La grippe et mal à la tête », « j'ai une hernie discale », « j'ai noté une douleur par erreur » : ce n'est pas d'abord une gêne à ménager.
   const over = painSaid ? faqAnswer(n, c, coach, { ...ask, among: OVER_PAIN }) : null;
   if (painSaid && over) {
-    const zone = over.topics.includes("corriger") || (over.topics.includes("malade") && painSaid.zone === "tete") ? null : painSaid.zone;
+    // « Ça craque dans mon genou mais j'ai pas mal » : rien à noter.
+    const none = over.topics.includes("crac") && /\b(?:pas (?:du tout )?mal|sans douleur|aucune douleur|pas de douleur|pas douloureux|indolore)\b/.test(n);
+    const zone = none || over.topics.includes("corriger") || (over.topics.includes("malade") && painSaid.zone === "tete") ? null : painSaid.zone;
     return zone ? { ...over, reply: `${over.reply} Note aussi où tu as mal : tes séances ménageront ${ZONE_TON[zone] || "la zone"}.`, pain: { zone } } : over;
   }
   if (painSaid) {
@@ -1993,13 +2018,13 @@ function topicAnswer(n, c, coach) {
   // n'est pas une séance ratée. Les autres sujets de faq.js passent en dernier.
   const known = [...items, ...(Array.isArray(c.program) ? c.program.filter(isObj).slice(0, 120) : [])];
   /** @param {import("../domain/exercises.js").Exercise} ex @param {boolean} quick */
-  const sheetOf = (ex, quick) => ({ reply: `${ex.name}. ${plainOf(ex.id) || ex.cue}\nLe geste en dessin, l'erreur à éviter et à quoi ça sert : touche « Comment faire ? ».`, toCoach: false, how: ex.id, quick });
+  const sheetOf = (ex, quick) => ({ reply: `${ex.name}. ${plainOf(ex.id) || ex.cue}\nLe geste en dessin, l'erreur à éviter et à quoi ça sert : touche « Comment faire ? ».`, toCoach: false, how: ex.id, quick, by: [exOwn(ex), Q_HOW, ASKS_NAME] });
   // « C'est quoi un hip thrust, j'ose pas demander » : le nom demandé passe avant le reste de la phrase.
   // « Burpees sans saut, ça sert à quoi ? » : un nom d'exercice entier passe avant un sujet qui lirait un de ses mots.
   const novice = c.level === "essentiel", named = namedExercise(n, known, novice) || askedExercise(n, known, novice);
   if (named) return sheetOf(named, true);
   const both = twoAsked(n, known, novice);
-  if (both) return { reply: `${both.map(ex => `${ex.name} : ${low(plainOf(ex.id) || ex.cue)}`).join("\n")}\nPour voir le geste en dessin, demande-moi l'un des deux.`, toCoach: false, quick: true };
+  if (both) return { reply: `${both.map(ex => `${ex.name} : ${low(plainOf(ex.id) || ex.cue)}`).join("\n")}\nPour voir le geste en dessin, demande-moi l'un des deux.`, toCoach: false, quick: true, by: [...both.map(ex => exOwn(ex)), ASKS_NAME] };
   const first = faqAnswer(n, c, coach, { ...ask, among: EARLY });
   if (first) return first;
   /** Question courte : le téléphone y répond mieux que l'IA, qui ne connaît ni les repos du plan, ni les remplacements prévus. */
@@ -2010,7 +2035,7 @@ function topicAnswer(n, c, coach) {
     const later = coach && c.coachUnreached !== true ? ` Note le poids utilisé : ${coach} ajustera la suite.` : " Note le poids utilisé : la suite s'ajustera.";
     return {
       reply: `Si ta séance indique déjà un poids pour cet exercice, prends celui-là. Sinon, pour une première fois : commence sans poids ou très léger, 2 à 4 kg (une bouteille d'eau d'1,5 L pèse environ 1,5 kg). Si c'était facile, prends un peu plus à la série suivante ; si c'était trop dur, baisse le poids. Pas d'haltère ? Une bouteille ou un sac à dos chargé fait l'affaire, ou fais le mouvement sans poids.${later}`,
-      toCoach: false, quick,
+      toCoach: false, quick, by: [Q_LOAD, exOwn(exercisesIn(n, known).target)],
     };
   }
 
@@ -2026,34 +2051,34 @@ function topicAnswer(n, c, coach) {
     const missedRecently = (Array.isArray(c.recent) ? c.recent : []).filter(r => typeof r === "string" && /pas faite/.test(r)).length;
     const heavy = !!coach && missedRecently >= 2;
     if (heavy) reply += ` Tu n'as pas pu faire plusieurs séances ces derniers jours : si ton emploi du temps a changé, dis-le à ${coach} pour adapter le programme.`;
-    return { reply, toCoach: heavy, quick, go: "aujourdhui" };
+    return { reply, toCoach: heavy, quick, go: "aujourdhui", by: [Q_MISS, Q_SESSION, Q_MISSED_DAY, "rattraper"] };
   }
 
   // 3) Repos entre les séries : celui du plan, sinon des repères.
-  if (Q_REST.test(n)) {
-    const asked = exercisesIn(n, items).target;
+  if (Q_REST.test(n) && !Q_NOT_REST.test(n)) {
+    const asked = exercisesIn(n, items).target, by = [Q_REST, exOwn(asked)];
     const rest = (/** @type {AnswerPlanItem} */ it) => (isNum(it.restSec) && it.restSec > 0 && it.restSec <= 1800 ? it.restSec : null);
     const timer = "Après chaque série, le repos s'affiche en bas de l'écran ; tu peux ajouter ou retirer 15 secondes. Repars quand ton souffle est revenu.";
     if (asked && asked.item && rest(asked.item) !== null) {
-      return { reply: `Pour « ${asked.name} », ${byCoach.replace(/^Ton/, "ton")} ${durationText(/** @type {number} */ (rest(asked.item)))} de repos entre les séries. ${timer}`, toCoach: false, quick };
+      return { reply: `Pour « ${asked.name} », ${byCoach.replace(/^Ton/, "ton")} ${durationText(/** @type {number} */ (rest(asked.item)))} de repos entre les séries. ${timer}`, toCoach: false, quick, by };
     }
     const planned = items.filter(it => rest(it) !== null && clean(it.name, 60));
     if (planned.length) {
       const list = planned.slice(0, 4).map(it => `${low(clean(it.name, 60))} ${durationText(/** @type {number} */ (rest(it)))}`);
-      return { reply: `Aujourd'hui, ${byCoach.replace(/^Ton/, "ton")} ces repos : ${list.join(", ")}${planned.length > 4 ? ", etc" : ""}. ${timer}`, toCoach: false, quick };
+      return { reply: `Aujourd'hui, ${byCoach.replace(/^Ton/, "ton")} ces repos : ${list.join(", ")}${planned.length > 4 ? ", etc" : ""}. ${timer}`, toCoach: false, quick, by };
     }
     return {
       reply: `Ça dépend de l'exercice. Repères : 2 à 3 min sur les gros exercices lourds (squat, soulevé de terre, développé couché), 1 à 2 min sur les autres, 30 s à 1 min pour le gainage et les circuits. Pendant la séance, le repos prévu${coach ? ` par ${coach}` : ""} s'affiche après chaque série ; tu peux ajouter ou retirer 15 secondes. Repars quand ton souffle est revenu.`,
-      toCoach: false, quick,
+      toCoach: false, quick, by,
     };
   }
 
   // 3 bis) Lexique (ED-28, EQ-33) : notation « 3 × 10–12 », série, échauffement, effort ressenti…
   const defining = Q_DEFINE.test(n);
   const notation = notationAnswer(n);
-  if (notation && (defining || /^[\dx ]+(?:a [\d ]+(?:kg)?)?$/.test(n.replace(/[^a-z0-9]+/g, " ").trim()))) return { reply: notation, toCoach: false, quick };
+  if (notation && (defining || /^[\dx ]+(?:a [\d ]+(?:kg)?)?$/.test(n.replace(/[^a-z0-9]+/g, " ").trim()))) return { reply: notation, toCoach: false, quick, by: [Q_DEFINE] };
   const terms = LEXICON.filter(([re, , always]) => re.test(n) && (always || defining));
-  if (terms.length) return { reply: terms.slice(0, 2).map(([, d]) => d).join(" "), toCoach: false, quick };
+  if (terms.length) return { reply: terms.slice(0, 2).map(([, d]) => d).join(" "), toCoach: false, quick, by: [Q_DEFINE, ...terms.slice(0, 2).map(([re]) => re)] };
 
   // 3 bis-2) « C'est quoi un hip thrust ? », « comment on fait des pompes ? » : la fiche de l'app, ouverte d'un toucher (`how`).
   const shown = askedExercise(n, known, c.level === "essentiel");
@@ -2061,30 +2086,30 @@ function topicAnswer(n, c, coach) {
 
   // 3 ter) Culpabilité après un repas (EQ-33) : rien n'est gâché, pas de compensation.
   if ((Q_GUILT.test(n) && Q_FOOD.test(n)) || (/\bgrave\b/.test(n) && Q_TREAT.test(n)) || /\bj'?ai craque\b/.test(n)) {
-    return { reply: "Un repas ne défait pas des semaines d'efforts : ce qui compte, c'est ce que tu fais la plupart du temps. Note-le simplement, sans te juger, et reprends normalement au repas suivant. Pas besoin de compenser en mangeant moins ou en faisant plus de sport.", toCoach: false };
+    return { reply: "Un repas ne défait pas des semaines d'efforts : ce qui compte, c'est ce que tu fais la plupart du temps. Note-le simplement, sans te juger, et reprends normalement au repas suivant. Pas besoin de compenser en mangeant moins ou en faisant plus de sport.", toCoach: false, by: [Q_GUILT, Q_FOOD, Q_TREAT] };
   }
 
   // 3 quater) Peur de se faire mal, ou se dévaloriser (EQ-33) : rassurer avec des faits, proposer d'en parler.
   if (Q_FEAR_HURT.test(n)) {
-    return { reply: "C'est normal d'avoir un peu peur au début. Commence léger et va doucement : un exercice peut être dur, mais il ne doit pas faire mal. S'il fait mal, arrête-le et touche « J'ai mal » pendant la séance : elle s'adapte.", toCoach: false };
+    return { reply: "C'est normal d'avoir un peu peur au début. Commence léger et va doucement : un exercice peut être dur, mais il ne doit pas faire mal. S'il fait mal, arrête-le et touche « J'ai mal » pendant la séance : elle s'adapte.", toCoach: false, by: [Q_FEAR_HURT] };
   }
   if (Q_SELF.test(n)) {
     const reply = "Ce que tu ressens est fréquent, surtout au début, et ça ne dit rien de ce que tu vaux. Commencer est le plus dur, et tu l'as fait. Chaque séance compte, même courte ou imparfaite : ton programme est fait pour ton niveau et il avancera avec toi.";
-    return { reply: coach ? `${reply} Si quelque chose te paraît trop dur, dis-le à ${coach} : c'est son rôle d'adapter.` : reply, toCoach: !!coach };
+    return { reply: coach ? `${reply} Si quelque chose te paraît trop dur, dis-le à ${coach} : c'est son rôle d'adapter.` : reply, toCoach: !!coach, by: [Q_SELF] };
   }
 
   // 4) Remplacer un exercice : alternatives du coach, sinon exercices proches (faisables avec le matériel d'abord).
-  const skipWord = /\b(?:saute\w*|zappe\w*|retire\w*|enleve\w*|supprime\w*|pas faire)\b/.test(n) && !Q_SESSION.test(n);
+  const skipWord = /\b(?:saute\w*|zappe\w*|retire\w*|enleve\w*|supprime\w*|pas faire(?! (?:les deux|tout|ca|autrement|mieux|plus|pareil|comme|expres|semblant)\b))\b/.test(n) && !Q_SESSION.test(n);
   const changeWord = /\bchang\w*/.test(n);
   if (!replaceWords && !skipWord && !changeWord) return faqAnswer(n, c, coach, ask);
   const { target, instead } = exercisesIn(n, Array.isArray(c.program) ? [...items, ...c.program.filter(isObj).slice(0, 120)] : items);
-  const skip = skipWord && !!target;
+  const skip = skipWord && !!target, by = [Q_REPLACE, SWAP_WORDS, exOwn(target), exOwn(instead)];
   if (replaceWords || skip || (changeWord && target)) {
     // Une raison de santé écarte des exercices : la réponse du téléphone, jamais celle de l'IA, qui n'en sait rien (ELV-06).
     const ban = Array.isArray(c.ban) ? c.ban : [], avoid = Array.isArray(c.avoid) ? c.avoid : [], care = ban.length + avoid.length > 0;
     const how = `Pendant la séance, touche « Remplacer » sur l'exercice, choisis la raison (machine prise, pas le matériel, gêne), puis l'exercice. Si c'est une gêne, les exercices qui sollicitent la même zone sont écartés.`;
     if (!target || !target.ex) {
-      return { reply: `${yes}${how} Les exercices ${coach ? `prévus par ${coach}` : "prévus dans ton programme"} sont proposés en premier.`, toCoach: false, care, quick };
+      return { reply: `${yes}${how} Les exercices ${coach ? `prévus par ${coach}` : "prévus dans ton programme"} sont proposés en premier.`, toCoach: false, care, quick, by };
     }
     const ex = target.ex;
     const fits = (/** @type {string} */ id) => !equipment || isFeasible(id, equipment);
@@ -2105,7 +2130,7 @@ function topicAnswer(n, c, coach) {
     if (skip && !instead) {
       const near = coachIds.length ? best(coachIds) : best(libIds).filter(fits);
       parts.push(`${yes}Pendant la séance, touche « Remplacer » sur l'exercice, puis « Retirer cet exercice aujourd'hui ».${near.length ? ` Tu peux aussi le remplacer : ${joinOu(names(near))}.` : ""}`);
-      return { reply: parts.join(" "), toCoach: false, care, quick };
+      return { reply: parts.join(" "), toCoach: false, care, quick, by };
     }
     if (instead && instead.ex) {
       const y = instead.ex;
@@ -2139,7 +2164,7 @@ function topicAnswer(n, c, coach) {
       else parts.push(`Aucun exercice proche de ${quoted} ${ban.length ? "ne va avec tes séances en ce moment" : "ne se fait avec ton matériel"} : tu peux le retirer pour aujourd'hui.`);
     }
     parts.push(how);
-    return { reply: parts.join(" "), toCoach, care, quick };
+    return { reply: parts.join(" "), toCoach, care, quick, by };
   }
   return faqAnswer(n, c, coach, ask);
 }

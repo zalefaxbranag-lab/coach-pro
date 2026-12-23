@@ -270,7 +270,7 @@ export function answersLocally(answer, q, ctx) {
   const c = ctx || {};
   const r = answer(q, c);
   if (!r || r.danger || typeof r.reply !== "string" || !r.reply.trim() || r.generic === true) return false;
-  if (r.known === true) return true;
+  if (r.known === true) return r.unsure !== true;
   const g = answer(UNRELATED, c);
   return !(g && typeof g.reply === "string" && g.reply.trim() === r.reply.trim());
 }
