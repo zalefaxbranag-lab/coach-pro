@@ -337,6 +337,12 @@ export function splitDays(text, o) {
     }
   });
   const list = [...parts.values()].map(({ last, ...p }) => p);
+  // « Hier, repos », « samedi rien » : rien à noter, mais ce n'est pas d'aujourd'hui qu'on parle (la séance du jour ne bouge pas).
+  const past = list.length ? [] : found.filter(m => !m.ref), off = [...new Set(past.flatMap(m => m.days))], day0 = off[off.length - 1];
+  if (past.length && past.every(m => !m.now && !m.future) && off.length && off.every(d => d < today && d >= from)) {
+    const own = chunks.filter((c, i) => c.kind === "vide" && !gone.has(i)).map(c => saidOf(c).replace(/^[\s,.;:]+|[\s,;:]+$/g, "")).filter(Boolean).join(", ");
+    if (own) return { plain: false, parts: [{ text: own, date: day0, sure: true, options: [] }] };
+  }
   const plain = list.length === 0 || (list.length === 1 && list[0].date === today && list[0].sure && !list[0].out);
   // « Hier rien. Aujourd'hui squat… » : ce qui est dit d'un autre jour n'est pas donné à lire comme d'aujourd'hui.
   const other = plain && list.length === 1 && found.some(m => !m.now && !m.ref);

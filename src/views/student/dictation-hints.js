@@ -64,7 +64,9 @@ export const hintsOf = res => res.rejected.filter(r => r && (r.hint || lacksCoun
     if (k === "mesure" && !h.hint.tape) return !mine.some(a => a.type === "mesure" && (!h.hint.tour || a.zone === h.hint.tour));
     if (k === "objectif") return !mine.some(a => a.type === "habitude" && a.id === h.hint.habit);
     return true;
-  });
+  })
+  // « Vendredi, samedi et dimanche : repos » : une carte, pas trois. Celle d'aujourd'hui, elle, peut déplacer la séance.
+  .filter((h, i, all) => h.hint.kind !== "repos" || !h.day || !all.some((x, j) => j < i && x.hint.kind === "repos" && !!x.day));
 
 /** Ce à quoi l'IA vient de répondre avec ses mots. @type {Set<string>} */
 const SPOKEN_TO = new Set(["moral", "joie", "peur", "ressenti", "aide", "repas_quoi"]);

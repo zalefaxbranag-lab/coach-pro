@@ -93,6 +93,27 @@ test("séance pas faite, ou à venir : ce que prévoient les règles, jamais un 
   assert.equal(splitDays("je pourrai pas faire ma séance demain", O).plain, true);
 });
 
+test("« hier, repos », « samedi repos » ne parlent pas de la séance d'aujourd'hui ; « jour de repos » tout court, si", () => {
+  /** Les cartes, avec le vrai découpage par jour. @param {string} t */
+  const dayCards = t => {
+    const cut = splitDays(t, O), ctx = /** @type {any} */ (dicteeCtx(W, "julie", NOW, TODAY));
+    const all = joinReads(t, ctx, cut.parts, /** @type {any} */ (cut.parts.map(p => ({ actions: [], reply: "", ai: false, ...read(p.text) }))), cut.plain);
+    return hintsOf(all).map(h => hintSaid(h, { w: W, me: of("julie"), coach: "Léa", today: TODAY, now: NOW, actions: [], base: "#/eleve" }));
+  };
+  for (const t of ["hier jour de repos", "Hier, repos", "avant-hier jour de repos", "samedi repos", "samedi et dimanche repos", "hier c'était repos", "j'ai pris un jour de repos hier"]) {
+    const [c] = dayCards(t);
+    assert.equal(flat(c.title), "Un jour de repos ne se note pas.", t);
+    assert.ok(!c.move, t);
+  }
+  assert.equal(dayCards("vendredi, samedi et dimanche : repos").length, 1, "une carte, pas une par jour");
+  for (const t of ["jour de repos", "repos aujourd'hui"]) {
+    const [c] = dayCards(t);
+    assert.ok(c.move && c.move.date === TODAY, `séance prévue aujourd'hui : la mettre un autre jour (${t})`);
+  }
+  assert.equal(splitDays("bonjour", O).plain, true);
+  assert.equal(splitDays("demain repos", O).plain, true, "un jour à venir ne se note pas comme passé");
+});
+
 test("ses règles : la carte mène à « Mon cycle » et ne propose jamais de les dire au coach", () => {
   for (const t of ["j'ai mes règles", "j'ai mes règles depuis hier"]) {
     const [c] = cards(t);
@@ -112,6 +133,19 @@ test("la lecture de l'IA est relue : un but pas atteint, « plus mal », et un m
   const told = checkAI([{ type: "note_coach", text: "J'ai mes règles. J'ai couru 5 km." }], local("j'ai mes règles, j'ai couru 5 km"));
   assert.deepEqual(told.actions, [{ type: "note_coach", text: "J'ai couru 5 km." }]);
   assert.deepEqual(checkAI([{ type: "note_coach", text: "J'ai mes règles." }], local("j'ai mes règles")).actions, []);
+});
+
+test("mensurations : « ma taille c'est 170 cm » n'est pas un tour de taille, même si l'IA le croit ; un tour qu'elle oublie revient, et son écho en kilos part", () => {
+  const tall = read("ma taille c'est 170 cm"), [card] = cards("ma taille c'est 170 cm");
+  assert.deepEqual(tall.actions, [], "la lecture du téléphone n'en fait pas un tour de taille");
+  assert.match(flat(card.title), /^Ta taille debout ne se note pas ici\.$/);
+  assert.match(flat(card.text), /Léa peut la noter sur ta fiche/);
+  assert.deepEqual(checkAI([{ type: "mesure", zone: "taille", cm: 170 }], tall.rejected, tall.actions).actions, []);
+  assert.deepEqual(checkAI([{ type: "mesure", zone: "taille", cm: 82 }], tall.rejected, tall.actions).actions, [{ type: "mesure", zone: "taille", cm: 82 }], "un vrai tour de taille reste");
+  const tape = read("tour de taille 82, 98 de hanches");
+  assert.deepEqual(tape.actions, [{ type: "mesure", zone: "taille", cm: 82 }, { type: "mesure", zone: "hanches", cm: 98 }]);
+  assert.deepEqual(checkAI([{ type: "poids", kg: 82 }, { type: "mesure", zone: "hanches", cm: 98 }], tape.rejected, tape.actions).actions,
+    [{ type: "mesure", zone: "hanches", cm: 98 }, { type: "mesure", zone: "taille", cm: 82 }], "82 cm n'est pas une pesée de 82 kg");
 });
 
 test("« aucune douleur » s'écrit zone par zone quand une douleur est notée aujourd'hui, et dit ce qu'elle était", () => {

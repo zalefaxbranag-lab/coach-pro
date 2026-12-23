@@ -932,7 +932,7 @@ J("C13", "coach", "Fil d'un élève : le coach écrit depuis la fiche, l'élève
   });
   await t.step("l'élève réagit au message puis répond", async () => {
     // Le bouton de réaction visible est celui du dernier message de Léa (les autres apparaissent au toucher de la bulle).
-    const rb = t.page.locator(".sb-react-btn.show").last();
+    const rb = t.page.locator(".sb-row.theirs .sb-react-btn.show").last();
     await rb.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de bouton « Réagir » sous le dernier message de Léa"); });
     ok(/Réagir au message de Léa/.test(await rb.getAttribute("aria-label") || ""), "le bouton de réaction n'a pas de nom accessible");
     await rb.click();
@@ -2961,7 +2961,8 @@ J("E11", "élève", "Fil avec Léa : écrire, réagir à un message, retirer sa 
     ok(v === "", "le champ garde le texte après l'envoi");
   });
   await t.step("réagir au dernier message de Léa, puis retirer la réaction", async () => {
-    const b = t.page.locator(".sb-react-btn.show").last();
+    const smile = () => t.page.locator(".sb-row.theirs .sb-react-btn.show").last(); // sur son propre message, la même place porte la corbeille
+    const b = smile();
     await b.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de bouton « Réagir » sur les messages de Léa"); });
     await b.click();
     const picker = t.page.locator(".sb-picker").last();
@@ -2971,7 +2972,7 @@ J("E11", "élève", "Fil avec Léa : écrire, réagir à un message, retirer sa 
     await pill.waitFor({ state: "visible", timeout: 4000 }).catch(() => { throw new Check("la réaction n'apparaît pas"); });
     await pill.click();
     await t.page.locator(".sb-pill.mine").first().waitFor({ state: "detached", timeout: 4000 }).catch(() => { throw new Check("la réaction ne se retire pas"); });
-    await t.page.locator(".sb-react-btn.show").last().click();
+    await smile().click();
     await t.page.locator(".sb-picker").last().getByRole("button").first().click();
     await t.page.locator(".sb-pill.mine").first().waitFor({ state: "visible", timeout: 4000 });
   });
@@ -3614,7 +3615,7 @@ J("E21", "élève", "« Je suis malade », puis le lendemain « Tu vas mieux ? �
   });
 });
 
-J("E22", "élève", "Retour après trois jours sans rien : « Content de te revoir », pas de rattrapage ; le mot de Léa « Nouveau » une seule fois", {}, async t => {
+J("E22", "élève", "Retour après trois jours sans rien : « Bon retour », pas de rattrapage ; le mot de Léa « Nouveau » une seule fois", {}, async t => {
   await t.page.clock.install({ time: at10(appDay()) });
   const msg = "Bonne semaine Julie, on garde le même rythme, à ton aise.";
   const word = () => t.page.locator(".card").filter({ hasText: "Le mot de Léa" }).first();
@@ -3634,7 +3635,7 @@ J("E22", "élève", "Retour après trois jours sans rien : « Content de te revo
     await t.see(/Le mot de Léa/);
     await t.see(/Bonne semaine Julie/);
     ok(/Nouveau/.test(await textOf(word())), "le nouveau mot de Léa n'est pas marqué « Nouveau »");
-    await t.notSee(/Content de te revoir/);
+    await t.notSee(/Bon retour/);
   });
   await t.step("rouverte : plus de « Nouveau » sur Aujourd'hui (le fil garde son « non lu »)", async () => {
     await t.reload();
@@ -3643,9 +3644,9 @@ J("E22", "élève", "Retour après trois jours sans rien : « Content de te revo
     const unread = await t.world(w => w.messages.filter(m => m.clientId === w.me.clientId && m.from === "coach" && !m.seenAt && m.kind !== "reaction").length);
     ok(unread >= 1, "le message est marqué lu sans avoir ouvert le fil");
   });
-  await t.step("trois jours plus tard, sans rien entre-temps : « Content de te revoir, Julie. » sans reproche", async () => {
+  await t.step("trois jours plus tard, sans rien entre-temps : « Bon retour, Julie. » sans reproche", async () => {
     await openOnDay(t, d3);
-    await t.see(/Content de te revoir, Julie\./);
+    await t.see(/Bon retour, Julie\./);
     await t.see(/Pas de rattrapage : on reprend simplement\./);
     ok(!/Nouveau/.test(await textOf(word())), "« Nouveau » revient sur le mot de Léa");
     await t.shot("1-retour");
@@ -3653,7 +3654,7 @@ J("E22", "élève", "Retour après trois jours sans rien : « Content de te revo
   await t.step("elle note sa forme ; le lendemain, plus de mot d'accueil", async () => {
     await quickForme(t);
     await openOnDay(t, d4);
-    await t.notSee(/Content de te revoir/);
+    await t.notSee(/Bon retour/);
   });
 });
 
@@ -5851,12 +5852,12 @@ J("E60", "élève", "Novice invitée qui ne peut pas lundi : « Demain » → me
     await s.tap(/^Fermer$/, sh);
     await s.sheetClosed();
   });
-  await s.step("jeudi (horloge avancée) : « Content de te revoir » sans « on reprend » ; la première séance est prévue demain ; Séances : rien de « Pas faite »", async () => {
+  await s.step("jeudi (horloge avancée) : « Bon retour » sans « on reprend » ; la première séance est prévue demain ; Séances : rien de « Pas faite »", async () => {
     await s.idle();
     await s.page.clock.setSystemTime(new Date("2026-12-24T09:30:00+01:00"));
     await s.page.reload();
     await s.settle();
-    await s.see(/Content de te revoir, Emma\. Rien n'est en retard : on commence en douceur\./, { msg: "jeudi, la bannière de retour ne dit pas « Rien n'est en retard : on commence en douceur »" });
+    await s.see(/Bon retour, Emma\. Rien n'est en retard : on commence en douceur\./, { msg: "jeudi, la bannière de retour ne dit pas « Rien n'est en retard : on commence en douceur »" });
     await s.notSee(/on reprend/, "« on reprend » à une élève qui n'a jamais commencé");
     await s.see(/Ta première séance est prévue demain ; tu peux aussi la faire maintenant\./);
     await s.shot("jeudi");
@@ -7556,7 +7557,7 @@ J("E68", "élève", "Poids repris en partage après trois semaines sans : l'app 
   await t.step("« Montrer aussi mes 21 pesées » : Léa les voit toutes", async () => {
     await t.go("#/eleve/confidentialite");
     await t.tap(/^Montrer aussi mes 21 pesées$/);
-    await t.toast(/Léa voit maintenant ton poids, avec tes 21 pesées d'avant\./);
+    await t.toast(/Léa voit maintenant ton poids et tes mensurations, avec tes 21 pesées d'avant\./);
   });
 });
 
@@ -13287,6 +13288,144 @@ J("E133", "élève", "Bilan : « Je ne mange presque plus rien » : sous « Envo
     await t.notSee(/(?:Écrire|Réécrire) avec ton copilote/, "le copilote est proposé");
     ok(!t.aiCalls.length, `${t.aiCalls.map(c => c.fn).join(", ")} est parti vers l'IA`);
     await t.shot("lea");
+  });
+});
+
+/** Une case de la feuille des mensurations. @param {any} s la feuille @param {string} name */
+const tapeBox = (s, name) => s.getByRole("textbox", { name, exact: true });
+/** Au milieu de l'écran, puis touché. @param {any} t @param {any} loc @param {string} what */
+async function centerTap(t, loc, what) {
+  await loc.waitFor({ state: "visible", timeout: 12000 }).catch(() => { throw new Check(`${what} : absent`); });
+  await loc.evaluate((/** @type {any} */ e) => e.scrollIntoView({ block: "center" }));
+  await t.page.waitForTimeout(700);
+  await onScreen(loc, what);
+  await loc.click();
+  await t.page.waitForTimeout(700);
+}
+
+J("E123", "élève", "Mensurations : « 34 » lu sur le côté pouces du mètre est demandé avant d'être noté ; une erreur se corrige depuis l'historique ; Léa les voit sur la fiche, et plus rien quand le partage du corps s'arrête", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Émilie");
+  t.aiOff();
+  const rows = t.page.locator("section", { has: t.page.locator("#sa-ms-h") }).locator("button.row").locator("visible=true");
+  await t.step("Progrès : une invitation ; « 34 » n'est jamais noté tel quel", async () => {
+    await t.go("#/eleve/progres");
+    await centerTap(t, t.page.getByRole("button", { name: nb(/^Noter mes mensurations$/) }).first(), "« Noter mes mensurations »");
+    const s = await t.sheetOpen(/^Mes mensurations$/);
+    await tapeBox(s, "Tour de taille").fill("34");
+    await tapeBox(s, "Tour de hanches").fill("98,5");
+    await t.tap(/^Enregistrer$/, s);
+    await t.see(/34 cm, vraiment \? Un mètre a deux côtés : 34 en pouces, ça fait 86,5 cm\./);
+    await t.page.waitForTimeout(500);
+    const fix = s.getByRole("button", { name: nb(/^Noter 86,5 cm$/) });
+    await onScreen(fix, "« Noter 86,5 cm »");
+    await t.shot("pouces");
+    await fix.click();
+    await t.sheetClosed();
+    await t.toast(/Noté : tour de taille 86,5 cm et tour de hanches 98,5 cm\./);
+    await t.see(/Visibles par Léa\./);
+  });
+  await t.step("une erreur : la ligne, son historique, « Corriger la mesure d'aujourd'hui »", async () => {
+    await centerTap(t, rows.first(), "la ligne « Tour de taille »");
+    await t.tap(/^Corriger la mesure d'aujourd'hui$/, await t.sheetOpen(/^Tour de taille$/));
+    await t.page.waitForTimeout(700);
+    const s = await t.sheetOpen(/^Mes mensurations$/);
+    ok(await tapeBox(s, "Tour de taille").inputValue() === "86,5", "la case n'est pas remplie avec ce qui est noté");
+    await tapeBox(s, "Tour de taille").fill("85");
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    await t.toast(/Noté : tour de taille 85 cm\./);
+    const seen = await plain(textOf(rows.first()));
+    ok(/Tour de taille/.test(seen) && /85 cm/.test(seen) && !/86,5/.test(seen), `la ligne : ${seen}`);
+    await rows.first().evaluate((/** @type {any} */ e) => e.scrollIntoView({ block: "center" }));
+    await t.shot("notees");
+  });
+  const onFiche = async () => { await t.toCoach(); await t.go("#/coach/eleve/emilie?tab=programme"); await t.see(/Tendances|Programme/, { timeout: 15000 }); return t.page.locator("section[aria-label='Mensurations']").locator("visible=true"); };
+  await t.step("chez Léa : la fiche les montre", async () => {
+    const sec = await onFiche();
+    await sec.first().waitFor({ state: "visible", timeout: 15000 }).catch(() => { throw new Check("pas de mensurations sur la fiche"); });
+    ok(/85 cm/.test(await plain(textOf(sec.first()))) && /98,5 cm/.test(await plain(textOf(sec.first()))), `fiche : ${await plain(textOf(sec.first()))}`);
+  });
+  await t.step("partage du corps arrêté : « Rien que pour toi », et la fiche n'en dit plus rien", async () => {
+    await t.pickStudent("Émilie");
+    await t.go("#/eleve/confidentialite");
+    await t.page.getByRole("switch", { name: /corps/i }).first().click();
+    await t.toast(/Léa ne voit plus ton poids/);
+    await t.go("#/eleve/progres");
+    await t.see(/Rien que pour toi : Léa ne voit pas tes mensurations\./);
+    ok(!(await (await onFiche()).count()), "les mensurations se lisent encore chez Léa");
+    await t.notSee(/85 cm|98,5 cm/, "un tour privé se lit chez Léa");
+  });
+});
+
+J("C125", "coach", "Le poids d'Antoine stagne : Léa mesure son tour de taille en séance (« 845 » est relu 84,5), et la baisse de calories proposée disparaît, avec sa raison ; la réponse prête cite les 2 cm perdus ; Antoine le lit dans Progrès, « noté par Léa »", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  t.aiOff();
+  const reply = async () => { const a = t.page.locator("textarea").locator("visible=true").first(); await a.waitFor({ state: "visible", timeout: 12000 }); return plain(a.inputValue()); };
+  await t.step("son bilan : poids stable, « −150 kcal par jour » proposé", async () => {
+    await t.go("#/coach/bilans?id=chk_antoine_2026-12-14");
+    await t.see(/Antoine Garnier/, { timeout: 15000 });
+    await t.see(/−150 kcal par jour/);
+  });
+  await t.step("sur sa fiche, « Noter ses mesures » : hier, tour de taille ; un chiffre sans virgule se demande", async () => {
+    await t.go("#/coach/eleve/antoine?tab=programme");
+    await centerTap(t, t.page.getByRole("button", { name: nb(/^Noter ses mesures$/) }).first(), "« Noter ses mesures »");
+    const s = await t.sheetOpen(/^Mesures d'Antoine$/);
+    await s.getByLabel("Jour des mesures").selectOption({ label: "Hier, dimanche 20 décembre" });
+    await tapeBox(s, "Tour de taille").fill("845");
+    await t.tap(/^Enregistrer$/, s);
+    await t.see(/845 cm, vraiment \? Tu voulais sans doute dire 84,5 cm\./);
+    await t.page.waitForTimeout(500);
+    await t.shot("virgule");
+    await t.tap(/^Noter 84,5 cm$/, s);
+    await t.sheetClosed();
+    await t.toast(/Noté pour hier : tour de taille 84,5 cm\. Antoine le retrouve dans Progrès\./);
+  });
+  await t.step("le bilan : plus de baisse de calories, et pourquoi ; la réponse prête parle du tour de taille", async () => {
+    await t.go("#/coach/bilans?id=chk_antoine_2026-12-14");
+    await t.see(/Antoine Garnier/, { timeout: 15000 });
+    await t.see(/mais tour de taille −2 cm depuis le 24 nov\. : ça avance, pas de baisse de calories\./);
+    await t.notSee(/−150 kcal/, "la baisse de calories est encore proposée");
+    const said = await reply();
+    ok(/ton tour de taille a perdu 2 cm depuis le 24 novembre/.test(said) && !/kcal/.test(said), `réponse prête : ${said}`);
+    await t.shot("bilan");
+  });
+  await t.step("chez Antoine : la mesure est dans Progrès, notée par Léa", async () => {
+    await t.pickStudent("Antoine");
+    await t.go("#/eleve/progres");
+    await centerTap(t, t.page.locator("section", { has: t.page.locator("#sa-ms-h") }).locator("button.row").filter({ hasText: nb(/Tour de taille/) }).first(), "la ligne « Tour de taille »");
+    const s = await t.sheetOpen(/^Tour de taille$/), said = await plain(textOf(s));
+    ok(/84,5 cm/.test(said) && /noté par Léa/.test(said), `historique : ${said.slice(0, 300)}`);
+    await t.shot("antoine");
+  });
+});
+
+J("S18", "solo", "Sans coach : « tour de taille 82, 98 de hanches et 64,5 kg » dicté range chaque chiffre à sa place ; Progrès les montre, rien ne parle d'un coach", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await soloStart(t, { first: "Mila" });
+  t.aiOff();
+  await t.step("une phrase : deux tours et une pesée, relus avant d'être notés", async () => {
+    await t.go("#/solo/dicter");
+    await t.page.locator("textarea").first().fill("tour de taille 82, 98 de hanches et 64,5 kg ce matin");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Analyser/);
+    for (const re of [/Tour de taille/, /82 cm/, /Tour de hanches/, /98 cm/, /64,5 kg/]) await t.see(re);
+    await t.shot("dictee");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^(?:Tout noter|Noter)/);
+    await t.page.waitForTimeout(700);
+  });
+  await t.step("Progrès : les deux lignes, et personne d'autre", async () => {
+    await t.go("#/solo/progres");
+    const rows = t.page.locator("section", { has: t.page.locator("#sa-ms-h") }).locator("button.row").locator("visible=true");
+    await rows.first().waitFor({ state: "visible", timeout: 12000 });
+    await rows.first().evaluate((/** @type {any} */ e) => e.scrollIntoView({ block: "center" }));
+    ok(await rows.count() === 2, `${await rows.count()} tours notés au lieu de 2`);
+    await t.see(/82 cm/);
+    await t.see(/98 cm/);
+    await t.notSee(/Visibles par|Léa|ton coach/, "l'app parle d'un coach à quelqu'un qui n'en a pas");
+    await t.shot("progres");
   });
 });
 

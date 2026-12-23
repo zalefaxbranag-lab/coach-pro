@@ -33,7 +33,9 @@ export function MeasuresSection({ w, client, now }) {
     setForm(null);
     if (!token) { toast("Mesures non enregistrées.", { tone: "danger" }); return; }
     haptic("success");
-    toast(`${takenText(taken, n === 0 ? "" : n === 1 ? "hier" : `${dayName(weekday(date))}${n >= 7 ? " dernier" : ""}`)} ${willRead(w, client, `${cap(first)} les retrouve dans Progrès.`, first)}`, { tone: "ok", icon: "ruler", undo: () => store.revert(token) });
+    const noted = [...Object.values(taken.values), taken.kg].filter(v => typeof v === "number").length;
+    const said = noted ? ` ${willRead(w, client, `${cap(first)} ${noted > 1 ? "les" : "le"} retrouve dans Progrès.`, first)}` : ""; // une mesure retirée ne se retrouve pas
+    toast(`${takenText(taken, n === 0 ? "" : n === 1 ? "hier" : `${dayName(weekday(date))}${n >= 7 ? " dernier" : ""}`)}${said}`, { tone: "ok", icon: "ruler", undo: () => store.revert(token) });
   };
   return html`<section class="stack" style="--gap:10px" aria-label="Mensurations">
     <div class="between"><h3 class="ca-h4">Mensurations</h3>
