@@ -9,6 +9,7 @@
  * Lus avant, ailleurs : les signes et les peurs (`healthRead`), ce qui pèse (`heavyRead`, heavy-replies.js) et les douleurs, dont les
  * réponses sont dans pain-replies.js. Pur : aucune horloge.
  */
+import { remember } from "../lib/memo.js";
 import { plainAsk } from "./asks-day.js";
 import { lacksTime } from "./short-ask.js";
 import { healthRead, painIn, plainText } from "../ai/health-read.js";
@@ -106,9 +107,9 @@ const FOOD = ["alcool", "constipe", "noter", "fetes", "plaisir", "faim", "protei
 /**
  * Le sujet de la difficulté : "rien" (aucune, dite telle quelle), "gene" (une gêne, une douleur, un membre engourdi), un des sujets, ou
  * "" (pas sûr).
- * @param {string} text @returns {string}
+ * @type {(text: string) => string}
  */
-export function hardTopic(text) {
+export const hardTopic = remember(text => {
   const t = plainAsk(text);
   if (!/[a-z0-9]/.test(t) || NOTHING.test(t)) return "rien";
   if (/\bcourbatur|\bmal (?:partout|aux muscles)\b|\bjambes?\b.*\blendemains?\b|\bescaliers?\b.*\b(?:apres|lendemains?)\b/.test(t)) return "courbatures";
@@ -127,7 +128,7 @@ export function hardTopic(text) {
     if (ex) return ex.pattern === "cardio" ? "cardio" : "exercice";
   }
   return hit;
-}
+});
 /** Le premier exercice nommé (« les burpees, je déteste », « tenir longtemps la planche ») : un article, puis un à quatre mots, ou le texte entier. @param {string} said */
 export function exerciseIn(said) {
   const words = said.replace(/[^a-z0-9' -]+/g, " ").trim().split(/\s+/);

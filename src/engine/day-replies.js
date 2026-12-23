@@ -220,9 +220,9 @@ const SAYS = {
     ];
     if (!h.solo || h.away) return [`${h.bravo} Comment tu te sens après ça ?`, `${h.bravo} Repose-toi bien.${more(nextSaid(h, h.next && h.next.date === h.today ? h.after(h.today) : h.next))}`];
     return [
-      `${h.bravo} Je ne la vois pas encore dans l'app : note-la sur « Aujourd'hui », avec ${NOTE_IT}, même en deux mots. C'est comme ça que je suis tes progrès.`,
-      `${h.bravo} Comment tu te sens après ça ? Pense à la noter dans l'app, à la voix avec ${NOTE_IT} : tes prochains poids en dépendent.`,
-      `${h.bravo} Ça, c'est fait. Dis-moi ce qui était dur et ce qui était facile, et note-la dans l'app avec ${NOTE_IT}.`,
+      `${h.bravo} Je ne vois pas encore ta séance dans l'app : note-la sur « Aujourd'hui », avec ${NOTE_IT}, même en deux mots. C'est comme ça que je suis tes progrès.`,
+      `${h.bravo} Comment tu te sens après ça ? Pense à noter ta séance dans l'app, à la voix avec ${NOTE_IT} : tes prochains poids en dépendent.`,
+      `${h.bravo} Ça, c'est fait. Dis-moi ce qui était dur et ce qui était facile, et note ta séance dans l'app avec ${NOTE_IT}.`,
     ];
   },
   record: h => {

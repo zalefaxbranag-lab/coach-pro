@@ -71,6 +71,18 @@ test("l'élève : un message qui a prévenu d'un signe grave le dit", async t =>
   assert.doesNotMatch(said, /Pour nous deux/);
 });
 
+test("l'élève invité, sur son propre téléphone : le message n'est qu'ici, un seul choix, et c'est dit", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW + 5 * 60000 });
+  const id = "inv-k7m2qp", mine = START.clients.filter(c => c.id === "julie").map(c => ({ ...c, id }));
+  const w = say(/** @type {any} */ ({ ...START, clients: mine, days: { [id]: START.days.julie }, messages: [], programs: START.programs }), "Il me fait peur.", "eleve", 1, id);
+  await store.init(/** @type {any} */ ({ ...w, ns: "test", me: { clientId: id } })).catch(() => {});
+  const r = erase("Il me fait peur."), said = sp(r.text());
+  assert.match(said, /De mon téléphone.*Il n'est qu'ici : il disparaît pour de bon\./);
+  assert.doesNotMatch(said, /Pour nous deux|Léa le garde|dans sa liste/);
+  await r.tap(/^De mon téléphone/);
+  assert.ok(!find("Il me fait peur."), "parti pour de bon : le coach n'en a pas de copie à garder");
+});
+
 test("l'élève : un message du coach s'efface aussi, sans lui être retiré ; une photo effacée ne part plus dans l'export", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: NOW + 5 * 60000 });
   await load(say(START, "Le 3919 répond jour et nuit.", "coach"));

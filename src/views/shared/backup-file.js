@@ -53,7 +53,7 @@ export function mediaOf(w, clientId) {
     for (const [k, d] of Object.entries(days || {})) for (const p of d && Array.isArray(d.photos) ? d.photos : []) if (p) add(p.blobId, "photo", p.at, k, POSES[p.pose] || "");
   }
   for (const m of (w && w.messages) || []) if (m && m.blobId && (!clientId || (m.clientId === clientId && !m.hiddenAt))) add(m.blobId, m.kind === "photo" ? "photo" : "vocal", m.at, "");
-  for (const c of (w && w.checkins) || []) if (c && c.reply && c.reply.blobId && (!clientId || c.clientId === clientId)) add(c.reply.blobId, "vocal", c.validatedAt, "");
+  for (const c of (w && w.checkins) || []) if (c && c.reply && c.reply.blobId && (!clientId || (c.clientId === clientId && !c.replyHidden))) add(c.reply.blobId, "vocal", c.validatedAt, "");
   const days = (w && w.days) || {};
   for (const id of blobIdsOf(clientId ? { ...w, days: { [clientId]: days[clientId] || {} } } : w)) add(id, "photo", 0, "");
   return [...out.values()].sort((a, b) => b.at - a.at);

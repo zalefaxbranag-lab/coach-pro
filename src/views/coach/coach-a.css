@@ -47,10 +47,12 @@
 .ca-bilans:hover { border-color: var(--accent); }
 .ca-bilans:active { transform: scale(.99); }
 .ca-bilans .tile { background: var(--accent); color: var(--accent-ink); }
-.ca-bilans-txt { flex: 1 1 auto; min-width: 0; font-size: 15.5px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ca-bilans-txt .strong { font-family: var(--font-display); font-weight: 700; letter-spacing: -.01em; }
-.ca-bilans-min { color: var(--text-2); font-weight: 560; }
-@container screen (max-width: 340px) { .ca-bilans-txt { white-space: normal; } .ca-bilans-min { display: block; font-size: 14px; } .ca-bilans-sep { display: none; } }
+/* La durée passe dessous quand la ligne est trop courte. Le point qui la précède est posé dans la marge de gauche : en début de ligne, il
+   sort du cadre et ne se voit pas. */
+.ca-bilans-txt { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; column-gap: 14px; overflow: hidden; font-size: 15.5px; line-height: 1.3; }
+.ca-bilans-txt .strong { min-width: 0; font-family: var(--font-display); font-weight: 700; letter-spacing: -.01em; }
+.ca-bilans-min { position: relative; margin-left: -14px; padding-left: 14px; white-space: nowrap; color: var(--text-2); font-weight: 560; }
+.ca-bilans-sep { position: absolute; left: 0; width: 14px; text-align: center; }
 .ca-bilans-go { display: none; flex: none; font-weight: 680; font-size: 14px; color: var(--accent-text); }
 .ca-bilans .chev { width: 18px; height: 18px; color: var(--accent-text); flex: none; }
 .ca-bilans .ca-faces { display: none; }
@@ -728,4 +730,4 @@
 
 /* lot v7-mots */
 /* « Julie parle de sa santé : à lire d'abord », sous « 6 bilans à valider » (ELV-03). */
-.ca-bilans-care { display: block; white-space: normal; font-size: 13.5px; font-weight: 600; color: var(--danger); }
+.ca-bilans-care { flex: 1 0 100%; font-size: 13.5px; font-weight: 600; color: var(--danger); }

@@ -14,7 +14,9 @@ import { store } from "../../src/lib/store.js";
 import { Screen } from "../../src/ui/screen.js";
 import { StudentShell } from "../../src/views/student/shell.js";
 import { ICONS } from "../../src/ui/icon-data.js";
-import { PLACES, placeOf, sheetFor, answerExtras, localCtx } from "../../src/views/student/assistant-ctx.js";
+import { PLACES, placeOf, sheetFor, answerExtras, callFor, localCtx } from "../../src/views/student/assistant-ctx.js";
+import { helpLink, callIn } from "../../src/ai/health-read.js";
+import { FEARS as WORRIES, HEAVY } from "../ai/hard-moments-corpus.js";
 import { localAnswer, askText } from "../../src/ai/fallback.js";
 import { topicsOf } from "../../src/ai/faq-read.js";
 import { TOPIC_IDS } from "../../src/ai/faq.js";
@@ -43,6 +45,24 @@ async function screenOf(w, id, base, path) {
 }
 /** Ce qui s'ouvre tout seul, par-dessus l'écran : la question posée par le bouton y a sa réponse. @type {Record<string, RegExp>} */
 const OPENS = { mesures: /Noter mes mensurations|Jour des mesures/, habitudes: /Mes habitudes/, profil: /Mon profil/, programme: /Changer de programme|Choisir un programme/ };
+
+test("un numéro d'aide cité dans une réponse se touche ; le 3114 cité au passage d'une question ordinaire n'a pas de bouton", () => {
+  assert.equal(callIn("SOS Amitié, jour et nuit, au 09 72 39 40 50. Ou le 3114."), "0972394050", "le premier cité");
+  for (const t of ["Une blessure : le 15. En danger : le 17.", "3 x 39 890", "au 01 72 39 40 50", "", null]) assert.equal(callIn(t), "", String(t));
+  assert.deepEqual(helpLink("0972394050"), { href: "tel:0972394050", label: "Appeler le 09\u00a072\u00a039\u00a040\u00a050" });
+  assert.deepEqual(helpLink("3989"), { href: "tel:3989", label: "Appeler le 39\u00a089" });
+  /** @type {Set<string>} */
+  const seen = new Set();
+  for (const ctx of [localCtx(BASE, "julie", NOW), localCtx(ALONE, ALONE.me.clientId, NOW)]) for (const q of [ALL, WORRIES, HEAVY].flatMap(x => (Array.isArray(x) ? x : Object.values(x).flat()))) {
+    const a = /** @type {any} */ (localAnswer(q, /** @type {any} */ (ctx))), cited = callIn(a.reply), ex = answerExtras(a);
+    if (a.danger || !cited) { if (!a.danger) assert.equal(callFor(a.reply, ex, !!a.care), "", q); continue; }
+    const p = ex.go ? /** @type {any} */ (PLACES)[ex.go] : null, call = callFor(a.reply, ex, !!a.care);
+    if (cited === "3114" && !a.care) { assert.equal(call, "", q); continue; }
+    assert.ok(ex.harm || (p && p.tel) || helpLink(call), `${q} : ${sp(a.reply)}`);
+    if (call) seen.add(call);
+  }
+  assert.deepEqual([...seen].sort(), ["0969325900", "0972394050", "3114", "3919", "3989"]);
+});
 
 test("chaque bouton d'une réponse ouvre un écran qui existe, sur la partie promise", async () => {
   for (const part of ["assistant", "dictee"]) await ready(part); // chargés à la demande dans l'app (ui/lazy.js)

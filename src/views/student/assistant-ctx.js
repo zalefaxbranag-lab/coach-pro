@@ -16,7 +16,7 @@ import { moveWay } from "./move-entry.js";
 import { canPickHabits } from "./my-habits.js";
 import { weighPlace } from "./today-parts.js";
 import { avoidZones, lightWords } from "./session-plan.js";
-import { helpLink } from "../../ai/health-read.js";
+import { helpLink, callIn } from "../../ai/health-read.js";
 import { EXERCISES, getExercise } from "../../domain/exercises.js";
 import { talkPending } from "../../domain/health.js";
 
@@ -313,6 +313,15 @@ export function answerExtras(r) {
   if (typeof r.go === "string" && Object.prototype.hasOwnProperty.call(PLACES, r.go)) out.go = r.go;
   if (Array.isArray(r.next)) { const next = r.next.filter((/** @type {unknown} */ q) => typeof q === "string" && q.length > 2 && q.length <= 60).slice(0, 5); if (next.length) out.next = next; }
   return out;
+}
+/**
+ * Le numéro d'aide que cite une réponse (SOS Amitié, Tabac info service…), à toucher ; "" : aucun, ou un bouton l'appelle déjà. Le 3114
+ * cité en passant (« il y a un service client ? ») n'en a pas : il attend quelqu'un qui en a besoin.
+ * @param {unknown} a la réponse @param {{ harm?: string[], go?: string }} extras @param {boolean} careful réponse de l'IA, ou conduite de santé
+ */
+export function callFor(a, extras, careful) {
+  const p = extras.go ? /** @type {any} */ (PLACES)[extras.go] : null, n = extras.harm || (p && p.tel) ? "" : callIn(a);
+  return n === "3114" && !careful ? "" : n;
 }
 
 /**

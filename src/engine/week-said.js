@@ -66,8 +66,9 @@ export const weekOver = (week, today) => gap(week, today) > 6;
 
 /**
  * Débuts possibles de la réponse à un bilan. `name` : « la semaine du 14 décembre » quand elle est finie, "" tant qu'elle court.
- * `chiffres` : pas de réponses, seulement ses saisies ; `rien` : ni l'un ni l'autre ; `belle` : tout est fait ; `merci` : le reste.
- * @param {'chiffres'|'rien'|'belle'|'merci'} kind @param {string} first @param {string} name @returns {string[]}
+ * `chiffres` : pas de réponses, seulement ses saisies ; `rien` : ni l'un ni l'autre ; `belle` : tout est fait ; `toi` : quelque chose pèse
+ * plus que la semaine (« je mange presque plus rien ») ; `merci` : le reste.
+ * @param {'chiffres'|'rien'|'belle'|'toi'|'merci'} kind @param {string} first @param {string} name @returns {string[]}
  */
 export function bilanOpen(kind, first, name) {
   const of = name.replace(/^la semaine /, ""); // « du 14 décembre »
@@ -75,6 +76,7 @@ export function bilanOpen(kind, first, name) {
   if (kind === "rien") return name ? [`${first}, je n'ai pas eu tes réponses pour ${name}`, `Pas de réponses pour ${name}, ${first}`] : [`${first}, je n'ai pas eu tes réponses cette semaine`, `Pas de réponses cette semaine, ${first}`];
   if (kind === "belle") return name ? [`Belle semaine ${of}, ${first}`, `Bravo ${first} pour ${name}`, `Rien à redire sur ${name}, ${first}`, `Super semaine ${of}, ${first}`]
     : [`Belle semaine, ${first}`, `Bravo ${first}`, `Rien à redire, ${first}`, `Super semaine, ${first}`];
+  if (kind === "toi") { const b = `ton bilan${name ? ` de ${name}` : ""}`; return [`${first}, j'ai bien lu ${b}, et je commence par ce qui compte le plus`, `Merci pour ${b}, ${first}. Avant les chiffres, toi`]; }
   return name ? [`Merci pour ton bilan de ${name}, ${first}`, `Bien reçu pour ${name}, ${first}`, `Merci ${first} pour ton bilan de ${name}`] : [`Merci pour ton bilan, ${first}`, `Bien reçu, ${first}`, `Merci ${first}`];
 }
 /** Le cap, quand rien n'est décidé : jamais « la semaine prochaine » (validé ou lu plus tard, ce n'est plus la bonne). */

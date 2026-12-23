@@ -31,7 +31,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { shrinkPhoto } from "./thread-voice.js";
 import { NB } from "./settings-words.js";
-import { HealthSaid, GENE_WATCH, GENE_WATCH_ANY } from "./health-said.js";
+import { HealthSaid, HeavySaid, GENE_WATCH, GENE_WATCH_ANY } from "./health-said.js";
 import { saidElsewhere } from "./talk-words.js";
 import { SaidNotice } from "./weight-care.js";
 
@@ -350,10 +350,8 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
         action=${html`<button type="button" class="btn ghost sm" onClick=${() => setCare(null)}>Compris</button>`}>
         ${geneText(coachName, unreached, delay, !!care.photo, care.zone || null, !!care.step, !care.zone && bellyAche(plainText(care.text)))}
       <//></div>`}
-      ${showCare && care && care.kind === "lourd" && html`<div class="sb-composer-note" role="status"><${Notice} tone="info" icon="heart"
-        action=${html`<button type="button" class="btn ghost sm" onClick=${() => setCare(null)}>Compris</button>`}>
-        ${unreached ? `Démo${NB}: ce message reste sur ce téléphone, ${coachName} ne le reçoit pas. Préviens ${coachName} toi-même (SMS ou appel).` : `${coachName} a ton message et te répond ${delay || E.REPLY_ASAP}.`} ${meanwhile(care.text)}
-      <//></div>`}
+      ${showCare && care && care.kind === "lourd" && html`<div class="sb-composer-note" role="status"><${HeavySaid} me=${me} text=${care.text} alone=${unreached} onClose=${() => setCare(null)}
+        before=${unreached ? `Démo${NB}: ce message reste sur ce téléphone, ${coachName} ne le reçoit pas. Préviens ${coachName} toi-même (SMS ou appel).` : `${coachName} a ton message et te répond ${delay || E.REPLY_ASAP}.`} /></div>`}
       ${showCare && care && care.kind === "peur" && html`<div class="sb-composer-note" role="status"><${Notice} tone="info" icon="heart"
         action=${html`<button type="button" class="btn ghost sm" onClick=${() => setCare(null)}>Compris</button>`}>
         ${unreached

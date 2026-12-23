@@ -208,10 +208,10 @@ export function bilanNews(said, first, odd, who = {}) {
 /** Ce que l'écran du bilan dit avant tout le reste. @param {Said} said @param {import("../ai/health-read.js").HelpWho} [who] @returns {{ title: string, text: string, tone: 'danger'|'info' }} */
 export function bilanNotice(said, who = {}) {
   const r = said.read, first = "Prends de ses nouvelles avant de parler du reste : la réponse prête commence par là.";
-  if (r.kind === "violence") { const n = harmNote(r, who); return { title: n.title, text: `${quoted(said.text)} ${n.text}`, tone: "danger" }; }
-  if (r.kind === "larmes") return { title: "Un moment difficile dans ses réponses", text: `${quoted(said.text)} ${first}`, tone: "info" };
-  if (r.kind === "proche") return { title: r.grief ? "Un moment difficile dans ses réponses" : "Quelqu'un de son entourage ne va pas bien", text: `${quoted(said.text)} ${first}`, tone: "info" };
+  if (r.kind === "violence") { const n = harmNote(r, who); return { title: n.title, text: `${quoted(said.text)}. ${n.text}`, tone: "danger" }; }
+  if (r.kind === "larmes") return { title: "Un moment difficile dans ses réponses", text: `${quoted(said.text)}. ${first}`, tone: "info" };
+  if (r.kind === "proche") return { title: r.grief ? "Un moment difficile dans ses réponses" : "Quelqu'un de son entourage ne va pas bien", text: `${quoted(said.text)}. ${first}`, tone: "info" };
   const dark = saidDark(said);
   return { title: dark ? "Idées noires dans ses réponses" : r.kind === "danger" ? "Signe grave dans ses réponses" : "Ses réponses parlent de sa santé",
-    text: `${quoted(said.text)} ${dark ? "Le 3114 répond jour et nuit. " : r.kind === "danger" ? `Si ça ne va pas maintenant : ${r.mother ? "sa maternité, ou " : ""}le 15. ` : ""}${first}`, tone: "danger" };
+    text: `${quoted(said.text)}. ${dark ? "Le 3114 répond jour et nuit. " : r.kind === "danger" ? `Si ça ne va pas maintenant : ${r.mother ? "sa maternité, ou " : ""}le 15. ` : ""}${first}`, tone: "danger" };
 }

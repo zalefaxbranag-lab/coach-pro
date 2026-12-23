@@ -12,6 +12,7 @@
  * « On attend un bébé », « mon bébé a deux mois » : vrai aussi pour l'autre parent ; ces mots-là ne comptent pas pour un homme.
  * Pur. Phrases d'essai : tests/ai/pregnancy-read.test.js (une phrase mal lue s'y ajoute d'abord).
  */
+import { remember } from "../lib/memo.js";
 import { tidy } from "./safety.js";
 
 /** Mois après un accouchement où l'app reste prudente : « moins de 6 mois » au questionnaire. */
@@ -196,6 +197,9 @@ const DURING = re(`\\bpendant ma ${GRO}\\b`);
 const MINE = re(`\\b(?:j ?ai|g|je|mon ${ACC}ement|ma ${CESA})\\b`), BODY = re(`${ACC}|${CESA}|episio`);
 const SINCE = `(?:${AGO}|depuis)`;
 
+/** Le texte corrigé s'il peut en parler, ou null. Fautes et « euh » d'abord : « je suis enceitne » se lit comme « enceinte ». */
+const hinted = remember(text => { const full = tidy(text), all = flat(full); return HINT.test(all) ? Object.freeze({ full, all }) : null; });
+
 /**
  * @param {unknown} text ce que l'élève a écrit
  * @param {{ sex?: string, today?: string }} [who] `sex` : celui de sa fiche ; `today` (AAAA-MM-JJ) : « en 2019 » est loin, « en novembre » se compte
@@ -203,9 +207,9 @@ const SINCE = `(?:${AGO}|depuis)`;
  */
 export function pregnancyRead(text, who = {}) {
   if (typeof text !== "string") return null;
-  // Fautes et « euh » d'abord : « je suis enceitne » se lit comme « enceinte ».
-  const full = tidy(text.slice(0, 4000)), all = flat(full), man = who.sex === "M", today = who.today || "";
-  if (!HINT.test(all)) return null;
+  const said = hinted(text.slice(0, 4000));
+  if (!said) return null;
+  const { full, all } = said, man = who.sex === "M", today = who.today || "";
   const asked = /\?/.test(full), parts = full.split(/[.!?;\n…]+/).map(x => flat(x).replace(MINDED, "personne")).filter(Boolean);
   const other = OTHER.test(all.replace(FUTURE_MUM, " "));
   if (LOST.test(all) && !/\bpeur (?:d une |de (?:faire )?(?:une )?|d en (?:faire|refaire) )(?:nouvelle )?fausse couche\b/.test(all)) {

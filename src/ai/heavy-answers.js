@@ -52,18 +52,24 @@ const SAYS = {
     next: ["C'est quoi une série ?", "Comment noter ma séance ?", "Quel poids prendre ?"] }),
 };
 
-/** En attendant la réponse du coach : ce qui aide tout de suite, en deux phrases. Rien pour ce que lui seul peut régler. @type {Partial<Record<Heavy, string>>} */
+/** En attendant la réponse du coach : ce qui aide tout de suite, en deux phrases, et le numéro cité. Rien pour ce que lui seul peut régler.
+ * @type {Partial<Record<Heavy, { t: string, call?: string }>>} */
 const MEANWHILE = {
-  trop: "D'ici là, rien n'est obligatoire : ta séance peut attendre. Et si c'est trop dur, le 3114 répond jour et nuit, gratuitement.",
-  manger: `D'ici là, mange quelque chose de simple : un yaourt, une banane, du pain et du fromage. Si manger te pèse, parles-en aussi à ton médecin, ou à ${EATING}.`,
-  absentes: "En attendant, prends rendez-vous avec ton médecin ou une sage-femme, même si tu te sens bien.",
-  alcool: `Alcool info service répond aussi, tous les jours de 8 h à 2 h, sans demander ton nom : ${tel("0 980 980 930")}. Si tu bois tous les jours, n'arrête pas d'un coup sans voir ton médecin.`,
+  trop: { t: "D'ici là, rien n'est obligatoire : ta séance peut attendre. Et si c'est trop dur, le 3114 répond jour et nuit, gratuitement.", call: "3114" },
+  manger: { t: `D'ici là, mange quelque chose de simple : un yaourt, une banane, du pain et du fromage. Si manger te pèse, parles-en aussi à ton médecin, ou à ${EATING}.`, call: "0969325900" },
+  absentes: { t: "D'ici là, prends rendez-vous avec ton médecin ou une sage-femme, même si tu te sens bien." },
+  alcool: { t: `Alcool info service répond aussi, tous les jours de 8 h à 2 h, sans demander ton nom : ${tel("0 980 980 930")}. Si tu bois tous les jours, n'arrête pas d'un coup sans voir ton médecin.`, call: "0980980930" },
 };
-/** Sous le message qu'il vient d'envoyer à son coach ; "" : rien à ajouter. @param {string} text @param {{ born?: boolean }} [o] */
+/** @param {string} text @param {{ born?: boolean }} o */
+const waiting = (text, o) => { const kind = heavyRead(text); return (kind && !(kind === "absentes" && o.born) && MEANWHILE[kind]) || null; };
+/** Sous ce qu'il vient d'envoyer à son coach (fil, bilan) ; "" : rien à ajouter. `alone` : personne ne va répondre, donc ni « d'ici là », ni
+ * « aussi ». @param {string} text @param {{ born?: boolean, alone?: boolean }} [o] */
 export function meanwhile(text, o = {}) {
-  const kind = heavyRead(text);
-  return kind && !(kind === "absentes" && o.born) ? MEANWHILE[kind] || "" : "";
+  const t = (waiting(text, o) || { t: "" }).t;
+  return o.alone ? t.replace(/^D'ici là, (.)/, (_, c) => c.toUpperCase()).replace("répond aussi, tous", "répond tous").replace("parles-en aussi à", "parles-en à") : t;
 }
+/** Le numéro cité par cette conduite, à toucher (`helpLink`) ; "" : aucun. @param {string} text @param {{ born?: boolean }} [o] */
+export const meanwhileCall = (text, o = {}) => (waiting(text, o) || {}).call || "";
 
 /** Les sujets des questions courantes qui répondent mieux, parce que la phrase en dit plus. @type {Partial<Record<Heavy, string[]>>} */
 const KEEP = {

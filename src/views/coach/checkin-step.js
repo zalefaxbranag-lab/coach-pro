@@ -230,7 +230,10 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
   const today = todayOf(client, now);
   // Signe grave ou douleur forte dans la semaine, ou depuis (VC-05), ou signe dit dans ses réponses : en premier, et ni résumé ni brouillon
   // du copilote (RE-07, ELV-03). La réponse prête prend des nouvelles (`careWords`) : elle reste, même devant un signe grave.
-  const care = useMemo(() => { const x = checkinCareNow(w, chk, now); return x && careNotice(x, client, daysOf(w, client.id), today); }, [chk, client, today, w.days, w.cards]);
+  const cared = useMemo(() => checkinCareNow(w, chk, now), [chk, client, today, w.days, w.cards]);
+  const care = useMemo(() => cared && careNotice(cared, client, daysOf(w, client.id), today), [cared]);
+  // Dit dans ses réponses : l'encart du haut le cite et dit quoi faire. La zone de réponse ne le répète pas.
+  const quoted = !!cared && cared.kind === "dit";
   // Une grossesse annoncée, « j'en peux plus », « je saute des repas » : dit en premier aussi, et ces mots ne partent pas à l'IA.
   const told = useMemo(() => (care ? null : checkinTold(chk, client, today)), [answers, client, today, !!care]), notice = told && toldNotice(told, client);
   const own = !!care || toldQuiet(told);
@@ -261,7 +264,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
   const r = useReply({
     w, clientId: client.id, now, intent: "bilan", draft, card, aiAllowed: !own, sendLabel: "Valider et envoyer",
     onSend: validate, placeholder: `Ta réponse à ${first}…`, rows: 4, voice: true,
-    label: `Ta réponse à ${first}`, submit: () => validateNow(), hideDangerNote: blocked, auto, follow: true, ctxKey: decKey, draftKey: bilanKey(chk.id), news: own,
+    label: `Ta réponse à ${first}`, submit: () => validateNow(), hideDangerNote: blocked || quoted, auto, follow: true, ctxKey: decKey, draftKey: bilanKey(chk.id), news: own,
   });
   // Réponse à la question (même modèle que la carte « Question », brouillon de l'élève repris s'il y en a un).
   const qr = useReply({
@@ -417,7 +420,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
           <${IconButton} icon="user" label=${`Ouvrir la fiche ${deNom(first)}`} onClick=${onOpenClient} />
         </header>
         ${blocked && !care && html`<div class="ca-mt12"><${Notice} tone="danger" icon="shield-alert" title="Signe grave dans ses réponses">${COACH_DANGER_NOTE}<//></div>`}
-        ${care && html`<div class="ca-mt12"><${Notice} tone=${care.tone || "danger"} icon=${care.tone === "info" ? "heart" : "shield-alert"} title=${care.title}>${care.text}<//></div>`}
+        ${care && html`<div class="ca-mt12"><${Notice} tone=${care.tone || "danger"} icon=${care.tone === "info" ? "heart" : "shield-alert"} title=${care.title}>${care.text}${quoted && FLAGS.ai ? " Ton copilote ne lit pas ce bilan." : ""}<//></div>`}
         ${notice && html`<div class="ca-mt12"><${Notice} tone="info" icon="heart" title=${notice.title}>${notice.text}<//></div>`}
         ${old && html`<div class="ca-mt12"><${Notice} tone="warn" icon="clock" title=${late ? `En retard : semaine du ${fmtDM(chk.week)}` : `Bilan d'il y a ${weeksAgo} semaines`}
           action=${html`<${Button} kind="secondary" icon="inbox" onClick=${() => { if (!(holding && holding())) onArchive(); }}>Archiver sans réponse<//>`}>

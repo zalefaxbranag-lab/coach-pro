@@ -52,7 +52,7 @@ export { mealsAgain, mealCopy } from "./meals-again.js";
 export { flatWords, momentSaid, sameMealAs } from "../domain/meal-same.js";
 export { alertsOf, activeAlertsOf, withdrawable, pressedByMistake, nameable, unnamed, alertWhat, physicalAlertsOf, clearanceWait, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
 export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary, recordsLine, deloadTitle, deloadWeek, decisionTitle } from "./checkin.js";
-export { queue, board, allClear, draftFor, decisionSentence, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS, proposalExpired } from "./queue.js";
+export { queue, board, allClear, draftFor, decisionSentence, bilanFirst, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS, proposalExpired } from "./queue.js";
 export { REMIND_DAYS } from "./follow.js";
 export { shownName } from "./names.js";
 export { silenceOf } from "./silence.js";

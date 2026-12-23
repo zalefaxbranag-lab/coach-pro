@@ -58,7 +58,7 @@ export function myDataExport(w, clientId, now, files = false) {
     anciensProgrammes: programs.filter(p => p.id !== c.programId),
     journees: (w.days && w.days[clientId]) || {},
     messages: shownMessages(w.messages).filter(m => m.clientId === clientId),
-    bilans: w.checkins.filter(k => k.clientId === clientId),
+    bilans: w.checkins.filter(k => k.clientId === clientId).map(k => (k.replyHidden ? { ...k, reply: undefined } : k)),
     assistant: (w.assistant && w.assistant[clientId]) || [],
     decisions: w.decisions.filter(d => d.clientId === clientId),
   };
@@ -260,10 +260,10 @@ export function myDataHtml(w, clientId, now, tz, load = null) {
   const checkins = w.checkins.filter(k => k.clientId === clientId && k.answers).sort((a, b) => (a.week < b.week ? 1 : -1)).map(k => {
     const a = /** @type {Record<string, any>} */ (k.answers);
     const scale = CHECKIN_WORDS.map(([key, label, words]) => (Number.isInteger(a[key]) && words[a[key] - 1] ? `${label} : ${words[a[key] - 1]}` : "")).filter(Boolean).join(" · ");
-    const lines = [
+    const reply = k.replyHidden ? null : k.reply, lines = [
       scale, a.win ? `Ce qui a marché : ${a.win}` : "", a.hard ? `Ce qui a été dur : ${a.hard}` : "",
-      k.reply && k.reply.text ? `Réponse ${deNom(coachName || "ton coach")} : ${k.reply.text}` : "",
-      k.reply && k.reply.kind === "vocal" && !k.reply.text ? `Réponse ${deNom(coachName || "ton coach")} : une note vocale` : "",
+      reply && reply.text ? `Réponse ${deNom(coachName || "ton coach")} : ${reply.text}` : "",
+      reply && reply.kind === "vocal" && !reply.text ? `Réponse ${deNom(coachName || "ton coach")} : une note vocale` : "",
     ].filter(Boolean);
     return [isKey(k.week) ? `Semaine du ${dayText(k.week)}` : esc(k.week || ""), lines.map(esc).join("<br>")];
   });

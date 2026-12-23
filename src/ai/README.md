@@ -130,7 +130,9 @@ douleur, repas, message tout prêt) et par le moteur (`said.js`) pour les répon
   `KEPT_MESSAGE`). Le téléphone peut être lu par quelqu'un d'autre : rien sur l'accueil, et l'échange s'efface.
 - `heavy-read.js` : `heavyRead(text)` → `manger`, `absentes`, `douloureuses`, `alcool`, `corps`, `grossir`, `arreter`, `trop`, `perdue` ou null. Le même
   lecteur pour l'assistant (`heavy-answers.js`) et le coach (`engine/heavy-replies.js`). `meanwhile(text)` : ce qui aide en attendant la réponse du
-  coach, sous le message envoyé.
+  coach, sous le message ou le bilan envoyé ; `meanwhileCall(text)` : le numéro qu'il cite, à toucher (`HeavySaid`, `views/student/health-said.js`).
+- Un numéro d'aide cité dans une réponse se touche toujours : `callIn(text)` le trouve, `helpLink(n)` en fait un bouton. Un nouveau numéro s'ajoute à
+  `CALLS` et `CITED` (`health-read.js`). Le 15, le 17 et le 114 ont leur écran.
 - Exemples, à compléter avant de toucher un motif : `tests/ai/hard-moments-corpus.js` (autant de phrases qui ne doivent RIEN déclencher).
 
 ## 4. `actions.js` — actions de dictée

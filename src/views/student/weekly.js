@@ -4,7 +4,8 @@
  * cran (grandes touches), victoire et difficulté (facultatives), envoi au coach. Déjà envoyé : récapitulatif et
  * réponse du coach quand le bilan est validé (texte ou note vocale). Solo : le bilan reste privé.
  * Les deux textes sont lus comme le fil et la dictée (`healthRead`, ELV-03) : « la tête qui tourne deux fois » passe avant
- * « Envoyé », avec quoi faire et « Prévenir {coach} » (health-said.js).
+ * « Envoyé », avec quoi faire et « Prévenir {coach} » (health-said.js). Ce qui pèse sans être un signe (« je mange presque plus rien ») a,
+ * sous « Envoyé », ce qui aide d'ici la réponse. Une phrase sur des violences ne reste pas affichée : ce téléphone est peut-être regardé.
  */
 import { html, useState, useMemo, useRef, useEffect } from "../../lib/html.js";
 import * as E from "../../engine/index.js";
@@ -21,8 +22,9 @@ import { frSpace } from "./thread-model.js";
 import { coachReceives, notReceivedLine, bilanReachText } from "./coach-reach.js";
 import { TellCoach } from "./reach-sheet.js";
 import { sessionsDoneText } from "./session-plan.js";
-import { HealthSaid } from "./health-said.js";
-import { worstOf, mustCare, stopFor } from "../../ai/health-read.js";
+import { HealthSaid, HeavySaid } from "./health-said.js";
+import { healthRead, worstOf, mustCare, stopFor } from "../../ai/health-read.js";
+import { heavyIn } from "../../ai/heavy-read.js";
 
 /** @typedef {import("../../lib/types.js").Checkin} Checkin */
 /** @typedef {'energy'|'hunger'|'stress'|'sleep'} ScaleKey */
@@ -202,7 +204,7 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
   if (sent && !editing) {
     const line = reach && coach && chk ? sentLine(coach, chk, now, E.tzOf(c), today) : null;
     // Un signe raconté dans le bilan parle de la semaine passée : la conduite « après coup ».
-    const heard = worstOf([a.win, a.hard], E.isMother(c));
+    const heard = worstOf([a.win, a.hard], E.isMother(c)), weighs = heard && mustCare(heard.read) ? null : heavyIn([a.hard, a.win], !!E.isMother(c));
     return html`${recap}
       ${heard && mustCare(heard.read) && html`<div class="sb-wk-care" role="status"><${HealthSaid} key=${heard.text} me=${c} text=${heard.text} read=${heard.read} past=${true} once=${`bilan-${week}`} /></div>`}
       <div class="sb-sent card pad-l">
@@ -215,9 +217,10 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
           ${line && line.write && html`<div class="mt8"><${Button} kind="secondary" icon="message-circle" onClick=${() => nav.go(`${base}/fil`)}>Écrire à ${coachName}<//></div>`}
         </div>
       </div>
+      ${weighs && html`<div class="sb-wk-care" role="status"><${HeavySaid} key=${weighs.text} me=${c} text=${weighs.text} alone=${!reach} before="Tu as bien fait de l'écrire." /></div>`}
       ${coach && html`<${TellCoach} kind="primary" class="sb-wk-tell" coach=${coachName} label=${`Envoyer mon bilan à ${coachName}`} text=${bilanReachText(coachName, c.firstName,
         { range: weekRange(week), lines: [...(m && planned > 0 ? [`Séances : ${sessionsDoneText(done, planned, ahead)}`] : []), ...SCALES.map(s => scaleLine(s, a[s.key])).filter(Boolean)], win: a.win, hard: a.hard })} />`}
-      <${Answers} a=${a} />
+      <${Answers} a=${a} coachName=${reach ? coachName : ""} />
       <div class="sb-wk-actions">
         <${Button} kind="secondary" icon="pencil" onClick=${() => setEditing(true)}>${chk && chk.status === "archive" ? "Compléter et renvoyer" : "Modifier mes réponses"}<//>
       </div>
@@ -271,8 +274,19 @@ function Scale({ s, value, onChange }) {
   </div>`;
 }
 
-/** Ce qui a été envoyé. @param {{ a: any }} p */
-function Answers({ a }) {
+/**
+ * Les mots de l'élève. Une phrase qui dit des violences est gardée sans être montrée : « Voir » l'affiche, le temps de la page.
+ * @param {{ text: string, coachName: string }} p
+ */
+function Words({ text, coachName }) {
+  const hush = useMemo(() => (healthRead(text) || { kind: "" }).kind === "violence", [text]), [seen, setSeen] = useState(false);
+  if (!hush) return html`<span class="subline pre">${text}</span>`;
+  return html`<span class=${`subline${seen ? " pre" : ""}`}>${seen ? text : coachName ? `Gardé pour ${coachName}, pas affiché ici.` : "Gardé, pas affiché ici."}</span>
+    <button type="button" class="sa-link sb-ans-see" aria-expanded=${seen ? "true" : "false"} onClick=${() => { haptic("tick"); setSeen(!seen); }}>${seen ? "Cacher" : "Voir"}</button>`;
+}
+
+/** Ce qui a été envoyé. `coachName` : le coach qui l'a reçu, "" sinon. @param {{ a: any, coachName: string }} p */
+function Answers({ a, coachName }) {
   return html`<section class="section">
     <div class="section-head"><h3 class="h3">Tes réponses</h3></div>
     <div class="list">
@@ -282,9 +296,9 @@ function Answers({ a }) {
         <span class="meta sb-ans tnum">${Number.isInteger(a[s.key]) && a[s.key] >= 1 && a[s.key] <= 5 ? `${s.words[a[s.key] - 1]} · ${a[s.key]}/5` : "—"}</span>
       </div>`)}
       ${a.win && html`<div class="row sb-ans-txt"><span class="tile ok" aria-hidden="true"><${Icon} name="trophy" /></span>
-        <span class="grow stack" style="--gap:2px"><span class="title">Ta victoire</span><span class="subline pre">${a.win}</span></span></div>`}
+        <span class="grow stack" style="--gap:2px"><span class="title">Ta victoire</span><${Words} text=${a.win} coachName=${coachName} /></span></div>`}
       ${a.hard && html`<div class="row sb-ans-txt"><span class="tile warn" aria-hidden="true"><${Icon} name="flame" /></span>
-        <span class="grow stack" style="--gap:2px"><span class="title">Ce qui a été dur</span><span class="subline pre">${a.hard}</span></span></div>`}
+        <span class="grow stack" style="--gap:2px"><span class="title">Ce qui a été dur</span><${Words} text=${a.hard} coachName=${coachName} /></span></div>`}
     </div>
   </section>`;
 }
@@ -296,7 +310,8 @@ function Answers({ a }) {
  */
 function Done({ coach, chk, c, today, nextDue, onThread }) {
   const coachName = coach ? coach.firstName : "";
-  const reply = /** @type {any} */ (chk.reply);
+  // Effacée du fil (« Effacer de mon téléphone »), elle ne reste pas lisible ici.
+  const erased = !!chk.replyHidden, reply = erased ? null : /** @type {any} */ (chk.reply);
   const tz = E.tzOf(c);
   // Lue ici : « Vu » chez le coach, et plus de pastille « 1 message » pour la même réponse dans le fil.
   useEffect(() => { if (reply) store.update("Réponse au bilan lue", w => E.markSeen(w, { clientId: c.id, by: "eleve", refId: chk.id }, Date.now()), { undoable: false }); }, [chk.id, !!reply]);
@@ -308,6 +323,7 @@ function Done({ coach, chk, c, today, nextDue, onThread }) {
         <div class="grow stack" style="--gap:2px">
           <div class="h3">${coach ? (reply ? `La réponse ${E.deNom(coachName)}` : `${coachName} a validé ton bilan`) : "Bilan gardé"}</div>
           ${when && html`<div class="xs muted">${`${fmtDayRel(when, today)}${Number.isFinite(chk.validatedAt) ? ` à ${fmtTime(/** @type {number} */ (chk.validatedAt), tz)}` : ""}`}</div>`}
+          ${erased && html`<div class="small sub">Sa réponse est effacée de ton téléphone.</div>`}
         </div>
         <${Status} tone="ok" label="Validé" />
       </div>
@@ -315,6 +331,6 @@ function Done({ coach, chk, c, today, nextDue, onThread }) {
       ${reply && reply.kind === "vocal" && html`<div class="mt12"><${VoicePlayer} blobId=${reply.blobId} sec=${reply.sec} who=${coachName} /></div>`}
       ${coach && html`<div class="mt12"><${Button} kind="secondary" icon="message-circle" onClick=${onThread}>Répondre à ${coachName}<//></div>`}
     </div>
-    ${chk.answers ? html`<${Answers} a=${chk.answers} />` : html`<p class="small muted mt12">${coachName} a fait le point sans attendre tes réponses.</p>`}
+    ${chk.answers ? html`<${Answers} a=${chk.answers} coachName=${coachName} />` : html`<p class="small muted mt12">${coachName} a fait le point sans attendre tes réponses.</p>`}
     <p class="xs muted sb-wk-next">Prochain bilan : ${fmtLong(nextDue)}.</p>`;
 }

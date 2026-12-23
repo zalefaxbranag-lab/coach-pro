@@ -8,6 +8,7 @@
  *   deux litres par jour » n'en sont pas. Dans le doute, null : la réponse ordinaire vaut mieux qu'une réponse à côté.
  * Pur. Phrases d'essai : tests/ai/heavy-read.test.js (une phrase mal lue s'y ajoute d'abord).
  */
+import { remember } from "../lib/memo.js";
 import { plainText } from "./health-read.js";
 
 /** @typedef {"absentes"|"douloureuses"|"manger"|"alcool"|"corps"|"grossir"|"arreter"|"trop"|"perdue"} Heavy */
@@ -135,10 +136,10 @@ export function heavyIn(texts, mother = false) {
   return top;
 }
 
-/** Ce qui pèse dans ce texte, ou null. @param {unknown} text @returns {Heavy|null} */
-export function heavyRead(text) {
-  if (typeof text !== "string" || !text.trim()) return null;
-  const t = bare(plainText(text.slice(0, 1500)));
-  const hit = KINDS.find(([, re, not]) => re.test(t) && !(not && not.test(t)));
+/** Le moteur relit le fil et les bilans des trois dernières semaines à chaque cible : une seule lecture par texte. */
+const readOnce = remember(said => {
+  const t = bare(plainText(said)), hit = KINDS.find(([, re, not]) => re.test(t) && !(not && not.test(t)));
   return hit ? hit[0] : null;
-}
+}, 500);
+/** Ce qui pèse dans ce texte, ou null. @param {unknown} text @returns {Heavy|null} */
+export const heavyRead = text => (typeof text === "string" && text.trim() ? readOnce(text.slice(0, 1500)) : null);

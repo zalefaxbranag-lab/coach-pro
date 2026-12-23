@@ -365,15 +365,12 @@ function cardsFor(world, c, now, msgsBy) {
     if (Array.isArray(m.prs) && m.prs.length) bits.push(plural(m.prs.length, "record"));
     const nProp = arr(chk.proposals).filter(id => props.some(d => d.id === id)).length;
     const sub = /** @type {any} */ (chk).submittedAt;
-    const wrote = chk.answers ? [chk.answers.win, chk.answers.hard] : [], ill = wrote.length ? newsFirst(wrote, toldMother(c)) : null;
-    const sick = saidAlarm(ill) || saidHarm(ill) || wrote.some(t => !!t && cantStep(plainText(String(t)))); // un pied qui ne se pose plus : à voir le jour même
-    const told = sick ? null : checkinTold(chk, c, today), tears = !!ill && ill.read.kind === "larmes";
-    const first = tears || (!!told && (told.kind === "naissance" || readFirst(told.heavy))); // « je pleure tous les soirs », « j'en peux plus », une grossesse annoncée
-    const ans = !chk.answers ? "Pas encore de réponses." : sick ? "Ses réponses parlent de sa santé : à lire d'abord." : first ? "Ses réponses méritent un vrai mot : à lire d'abord." : "Réponses reçues.";
+    const top = bilanFirst(chk, c, today);
+    const ans = !chk.answers ? "Pas encore de réponses." : top === "sante" ? "Ses réponses parlent de sa santé : à lire d'abord." : top ? "Ses réponses méritent un vrai mot : à lire d'abord." : "Réponses reçues.";
     out.push(card(c, "bilan", `c-bilan-${chk.id}`, `Bilan ${deNom(first)} à valider`,
       `Semaine du ${fmtDM(chk.week)} : ${bits.join(", ") || "rien de noté"}.${nProp ? ` ${nProp > 1 ? `${nProp} propositions` : "Une proposition"} à valider.` : ""} ${ans}`,
       cap(isNum(sub) ? sub : at(dueFor(c, chk.week), 8, 0, tz)), [{ id: "ouvrir", label: "Ouvrir le bilan", primary: true }, { id: "plus_tard", label: "Plus tard" }],
-      { checkinId: chk.id, week: chk.week, due: dueFor(c, chk.week), ...(sick ? { care: true } : first ? { told: true } : {}) }));
+      { checkinId: chk.id, week: chk.week, due: dueFor(c, chk.week), ...(top === "sante" ? { care: true } : top === "violence" ? { care: true, told: true } : top ? { told: true } : {}) }));
   }
   // ---------- 4. Décrochage : la règle de la liste et de la fiche (silence.js). Déjà relancé et toujours silencieux : la
   // carte revient et dit ce qui a été fait ; jamais pendant qu'un signe grave ou une douleur forte attend le coach.
@@ -566,10 +563,25 @@ function awayCard(world, list, now) {
   };
 }
 
+/**
+ * Un bilan à lire avant les autres : « sante » (un signe, un pied qui ne se pose plus), « violence » (quelqu'un lui fait du mal), « mot »
+ * (« je pleure tous les soirs », « je mange presque plus rien », « je veux arrêter », une grossesse annoncée) ; "" : un bilan ordinaire.
+ * @param {Checkin} chk @param {Client} c @param {string} today @returns {""|"sante"|"violence"|"mot"}
+ */
+export function bilanFirst(chk, c, today) {
+  const wrote = chk && chk.answers ? [chk.answers.win, chk.answers.hard].filter(t => typeof t === "string" && !!t.trim()) : [];
+  if (!c || !wrote.length) return "";
+  const ill = newsFirst(wrote, toldMother(c));
+  if (saidHarm(ill)) return "violence";
+  if (saidAlarm(ill) || wrote.some(t => cantStep(plainText(String(t))))) return "sante";
+  const told = ill && ill.read.kind === "larmes" ? null : checkinTold(chk, c, today);
+  return (ill && ill.read.kind === "larmes") || (told && (told.kind === "naissance" || readFirst(told.heavy))) ? "mot" : "";
+}
+
 /** Trois bilans ou plus : une seule carte. @param {World} world @param {Card[]} bilans @returns {Card} */
 function bilansCard(world, bilans) {
   const ids = bilans.map(c => c.ref.checkinId).sort();
-  const oldest = bilans.reduce((a, c) => (c.at < a.at ? c : a), bilans[0]), sick = bilans.filter(c => c.ref.care), told = bilans.filter(c => c.ref.told);
+  const oldest = bilans.reduce((a, c) => (c.at < a.at ? c : a), bilans[0]), told = bilans.filter(c => c.ref.told), sick = bilans.filter(c => c.ref.care && !c.ref.told);
   const wrote = (/** @type {Card[]} */ list) => `Ce qu'${list.length > 1 ? "ont" : "a"} écrit ${joinFr(list.map(c => shownName(world, c.clientId) || "ton élève"))}`;
   return {
     id: `c-bilans-${hash(ids.join("|")).toString(36)}`, clientId: oldest.clientId, type: "bilan", rank: RANK.bilan, title: `${bilans.length} bilans à valider`,
@@ -859,12 +871,15 @@ function bilanDraft(world, c, chk, now) {
     const other = [an.hard, an.win].filter(x => x && x !== told.text && hardTopic(x) !== "rien");
     return `${pickW(birthReplies(told.news, c, first, false))}${facts.length ? ` Pour ${name || "ta semaine"} : ${joinFr(facts)}.` : ""}${other.length ? ` J'ai bien lu ${joinFr(other.map(quote))}, on en parle ensemble.` : ""}`;
   }
-  const open = pickW(bilanOpen(!an ? (facts.length ? "chiffres" : "rien") : good && !scared && !hurts && !heavy && !injured && topic !== "silence" ? "belle" : "merci", first, name));
+  // Ce qui pèse vraiment passe devant : ni « bien reçu : 3 séances sur 3 », ni bravo avant. Ce qu'il a réussi se dit après, et sans féliciter
+  // quand il s'agit de manger ou de son corps (tenir ses séances le ventre vide n'est pas une victoire).
+  const leads = !!heavy && (food || readFirst(heavy));
+  const open = pickW(bilanOpen(!an ? (facts.length ? "chiffres" : "rien") : leads ? "toi" : good && !scared && !hurts && !heavy && !injured && topic !== "silence" ? "belle" : "merci", first, name));
   const win = an && an.win && !NO_WIN.test(plain(an.win).trim()) && !(told && an.win === told.text) && !(food && KILOS.test(plain(an.win))) ? an.win : "";
   const qw = win ? quote(win) : "";
   const winTxt = win ? pickW([`, avec en prime ${qw}`, `, et bravo pour ${qw}`, `, et ${qw} : ça fait plaisir`]) : "";
   // Avec la victoire citée à la suite (« , et bravo pour… »), les chiffres se suivent sans « et » : une seule liaison.
-  const s1 = facts.length ? `${open} : ${winTxt ? facts.join(", ") : joinFr(facts)}${winTxt}.` : `${open}${winTxt}.`;
+  const s1 = leads ? `${open}.` : facts.length ? `${open} : ${winTxt ? facts.join(", ") : joinFr(facts)}${winTxt}.` : `${open}${winTxt}.`;
   // Ajustements validés par le coach (dits en 3e phrase) : la 2e phrase ne doit pas annoncer qu'on ne change rien.
   const adjusts = decisionParts(world, chk);
   const adj = adjusts.length > 1 ? "on ajuste deux choses" : "on ajuste une seule chose";
@@ -936,7 +951,8 @@ function bilanDraft(world, c, chk, now) {
   // 3. La décision : ce que le coach a validé (approuvé ou appliqué), les deux s'il y en a deux ; sinon le cap.
   const s3 = sentenceOf(adjusts) || (waits && pickW(["Je te dis vite si on change quelque chose.", "Pour la suite, je regarde et je te dis vite.", "Si on ajuste quelque chose, je te le dis vite."])) || (heavy || scared || (hard && (topic === "gene" || afraid || endsThere(topic))) ? "" : pickW(hurts ? PAIN_NEXT : m.done > 0 || !lost ? SAME_PLAN : FRESH_START));
   // Espaces normalisées (citations de l'élève, espace fine des milliers) ; sans rien à changer, pas de remplacement.
-  const out = `${s1} ${s2} ${s3}`;
+  const after = !leads ? "" : win ? (food ? `J'ai aussi lu ${qw} : on y revient juste après.` : pickW([`Et ${qw}, ça compte.`, `J'ai aussi lu ${qw}, et ça compte.`])) : !food && good && week && !/ Et pour «/.test(s2) ? `Et ${week}, ça compte.` : "";
+  const out = [s1, s2, after, s3].filter(Boolean).join(" ");
   return (/[^\S ]| {2}/.test(out) ? out.replace(/\s+/g, " ") : out).trim();
 }
 

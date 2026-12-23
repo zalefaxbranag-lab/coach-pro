@@ -376,16 +376,18 @@ d'une douleur ou un bilan qui parle de cœur, de poitrine, de souffle, de malais
   crainte, un proche, un deuil). Jamais « Bonne question », « Super semaine » ni « Bien reçu pour le genou » seul ;
 - ce jour-là, pas de carte « Bravo » ni « Record » (`noCheer`) ; un silence qui suit prend des nouvelles au lieu de relancer
   (`Silence.care`) ;
-- bilan : `checkinCare` → `{ kind: "dit", said }` (après un signe signalé, avant une douleur forte) ; la file, le parcours des bilans et
-  le bandeau de l'accueil le mettent devant (« Julie parle de sa santé : à lire d'abord »).
+- bilan : `checkinCare` → `{ kind: "dit", said }` (après un signe signalé, avant une douleur forte) ; la file et le parcours des bilans le
+  mettent devant, et le bandeau des bilans remonte avant les questions (« Julie parle de sa santé : à lire d'abord »).
 
 **Moments délicats** (`heavy-replies.js`, `said.js`, `pain-replies.js`, `birth-news.js`, `food-talk.js` ; lecture : `heavyRead`,
 `violenceRead`, `healthRead`, dans `src/ai/`). Violences, repas sautés, règles absentes ou douloureuses, alcool, dégoût de son corps,
 « j'en peux plus », « je veux arrêter », perdu dans l'app, un pied qui ne se pose plus, mal au ventre, une grossesse annoncée :
 - le fil et le bilan ont chacun leur réponse, avec le bon numéro selon l'âge et le sexe connus (`helpWho`) ; jamais « Bravo », « Bonne
   question », ni un genre supposé. Le ventre n'est ni un muscle ni une articulation (`bellyReplies` : repos, et ce qui se montre le jour même) ;
-- **au bilan, lus d'abord** : `ref.care` (santé, violences, un pied qui ne se pose plus) ou `ref.told` (« mérite un vrai mot » : larmes,
-  naissance, `readFirst`) ; `ref.careIds` sur la carte groupée ; `checkinTold` → `toldNotice` dans l'écran du bilan ;
+- **au bilan, lus d'abord** : une seule règle, `bilanFirst(chk, c, today)` → « sante » (un signe, un pied qui ne se pose plus), « violence »,
+  « mot » (larmes, naissance, `readFirst`) ou "". Elle donne `ref.care` et `ref.told` sur la carte, `ref.careIds` sur la carte groupée, et la
+  ligne du bandeau. Un tel bilan ne part jamais dans « Archiver sans réponse », même vieux ; `checkinTold` → `toldNotice` dans son écran ;
+- **sa réponse prête parle d'abord de ça** (`bilanDraft`), ensuite de la victoire et des chiffres, jamais d'un bravo à qui ne mange plus ;
 - **rien ne part au copilote** (`noCopilot`, `quietWords`, `dangerIn` côté vues), personne n'est prévenu à la place de l'élève ;
 - `foodTalk(w, c, now)` : a écrit ne plus manger, ou ne plus avoir ses règles, il y a moins de 21 jours (fil et bilans, jamais l'assistant) :
   aucune baisse de calories proposée (`proposals.js`, `weeklyCheckin`, `settle.js`), et `foodTalkLine` dit pourquoi au coach ;
@@ -405,7 +407,8 @@ d'abord → naissance → moments délicats → malade → sujets du jour → jo
 courte permise).
 
 **Retirer un message** (`unsend.js`) : `unsendState(w, m, by)` dit ce qui est possible ; `unsend`, `unsendAll` (message groupé) tant que l'autre ne l'a
-pas ouvert, et ce qu'il avait réglé revient (carte, bilan, relance) ; `hideMessage` l'efface du téléphone de l'élève, le coach garde le sien.
+pas ouvert, et ce qu'il avait réglé revient (carte, bilan, relance) ; `hideMessage` l'efface du téléphone de l'élève, le coach garde le sien ;
+une réponse à un bilan ne se relit alors plus sur la page du bilan ni dans l'export (`chk.replyHidden`).
 Un message qui a levé une alerte ne se retire pas. Toujours lire le fil par `shownMessages`.
 
 **Version courte** (`dose.js`, `short-ask.js`, règle `short`) : la séance du jour en 20 minutes au plus, à la demande (`startSession({ short: true })`,

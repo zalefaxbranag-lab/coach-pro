@@ -256,7 +256,8 @@
  *   answers?:{energy:number, hunger:number, stress:number, sleep:number, win?:string, hard?:string},
  *   summary?:{text:string, by:'ia'|'auto'}, proposals:string[], reply?:{kind:'texte'|'vocal', text?:string,
  *   blobId?:string, sec?:number}, status:'a_valider'|'valide'|'archive', validatedAt?:number, submittedAt?:number,
- *   archivedAt?:number, notes?:string[], care?:string, alerts?:{kind:string, date:string}[] }} Checkin
+ *   archivedAt?:number, notes?:string[], care?:string, alerts?:{kind:string, date:string}[], replyHidden?:number }} Checkin
+ * replyHidden : l'élève a effacé la réponse de son téléphone (engine/unsend.js) ; le coach la garde ;
  * notes : observations du moteur pour le coach (déjà reprises à la fin de `summary.text`). care : pourquoi l'app ne propose
  *   aucune baisse de calories (grossesse, feu vert attendu…), pour le coach seulement : jamais envoyé à l'IA.
  * alerts : signes graves signalés dans la semaine (engine/health-week.js), pour le coach seulement : jamais envoyés à l'IA.
@@ -293,10 +294,10 @@
  * `ALERT_KINDS` du moteur) ; alertAt : quand l'alerte a été transmise au coach (`reportAlert`), une seule fois ;
  * other : signe grave chez quelqu'un d'autre, à confirmer (« C'est de toi que tu parles ? »), otherNo : « Non » ;
  * health : la réponse propose d'ouvrir Moi › Santé (grossesse, accouchement récent) ; how : la fiche « Comment faire ? » de cet exercice ;
- * harm : quelqu'un lui fait du mal, les numéros à appeler ; ni « Transmettre », ni IA ; go : l'écran où mène la réponse (`PLACES`) ; next : les questions qui viennent ensuite, à toucher ; more : répondu sur le téléphone alors que l'IA était là, « Demander à l'IA » est proposé.
+ * harm : quelqu'un lui fait du mal, les numéros à appeler ; ni « Transmettre », ni IA ; call : le numéro d'aide que cite la réponse ; go : l'écran où mène la réponse (`PLACES`) ; next : les questions qui viennent ensuite, à toucher ; more : répondu sur le téléphone alors que l'IA était là, « Demander à l'IA » est proposé.
  * @typedef {{ id:string, at:number, q:string, a?:string, label?:string, ai?:boolean, toCoach?:boolean,
  *   sentAt?:number, pain?:{zone:string|null}, alert?:Alert["kind"],
- *   alertAt?:number, other?:Alert["kind"], otherNo?:boolean, health?:true, how?:string, go?:string, harm?:string[], next?:string[], more?:boolean }} AssistantTurn */
+ *   alertAt?:number, other?:Alert["kind"], otherNo?:boolean, health?:true, how?:string, go?:string, harm?:string[], call?:string, next?:string[], more?:boolean }} AssistantTurn */
 
 /** Forme d'une semaine dite surtout à moitié (nuit ou énergie, pas les deux) : moyennes de 1 à 3 et jours notés ; `readinessAvg`
  * n'y est alors pas. @typedef {{ sleep?:number, sleepDays?:number, energy?:number, energyDays?:number }} FormHalf */

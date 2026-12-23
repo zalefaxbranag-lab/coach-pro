@@ -130,9 +130,24 @@ export const unsendAll = safe((w, a) => {
 export const hideMessage = safe((w, a, now) => {
   const c = clientOf(w, a.clientId), m = c && messageOf(w, c.id, a.messageId);
   if (!c || !m || !KINDS.includes(m.kind) || m.hiddenAt) return w;
-  if (invitedPhone(w)) return without(w, new Set([m.id]));
-  return { ...w, messages: arr(w.messages).map(x => (x === m ? { ...x, hiddenAt: now } : x)) };
+  const away = invitedPhone(w), n = hideReply(w, c, m, now, away);
+  if (away) return without(n, new Set([m.id]));
+  return { ...n, messages: arr(n.messages).map(x => (x === m ? { ...x, hiddenAt: now } : x)) };
 });
+
+/**
+ * Ce message est la réponse du coach à un bilan : elle ne reste pas lisible sur la page de ce bilan.
+ * @param {World} w @param {Client} c @param {Message} m @param {number} now @param {boolean} away le seul exemplaire est ici : il part aussi
+ */
+function hideReply(w, c, m, now, away) {
+  const id = m.from === "coach" && m.ref && m.ref.type === "bilan" ? m.ref.id : null;
+  if (!id || !arr(w.checkins).some(k => k && k.id === id && k.clientId === c.id && k.reply)) return w;
+  return { ...w, checkins: w.checkins.map(k => {
+    if (!k || k.id !== id) return k;
+    const { reply, ...rest } = k;
+    return away ? { ...rest, replyHidden: now } : { ...k, replyHidden: now };
+  }) };
+}
 
 /** Ce que l'élève voit encore de son fil : sans les messages effacés de son téléphone, ni les réactions posées dessus. @param {Message[]} messages @returns {Message[]} */
 export function shownMessages(messages) {

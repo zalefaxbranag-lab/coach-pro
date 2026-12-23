@@ -13243,6 +13243,53 @@ J("C128", "coach", "Version courte : Léa la refuse à Julie, puis à tout le mo
   });
 });
 
+J("E133", "élève", "Bilan : « Je ne mange presque plus rien » : sous « Envoyé. », ce qui aide en attendant et le numéro à toucher ; chez Léa, ces bilans passent avant les questions, et la réponse prête commence par Julie, sans bravo ni copilote", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiMock({ brouillon: "brouillon_bilan", resume_bilan: "resume_bilan" });
+  await t.step("vendredi, le bilan part ; dessous, quoi faire en attendant, et « Appeler » d'un toucher", async () => {
+    await t.page.locator("button").filter({ hasText: /^Marcher/ }).locator("visible=true").first().click();
+    await later(t, "2026-12-25T18:30:00+01:00");
+    await t.go("#/eleve/bilan");
+    for (const label of ["Énergie", "Faim", "Stress", "Sommeil"]) await t.page.getByRole("radiogroup", { name: label }).getByRole("radio").nth(2).click();
+    await t.fill(/^Ta victoire de la semaine/, "J'ai tenu mes séances");
+    await t.fill(/^Ce qui a été dur/, "Je ne mange presque plus rien depuis dix jours");
+    await t.tap(/^Envoyer à Léa/);
+    await t.see(/Envoyé\./);
+    await t.see(/Tu as bien fait de l'écrire\./);
+    const call = t.page.locator('a[href="tel:0969325900"]').locator("visible=true").first();
+    await call.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucun numéro à toucher sous le bilan"); });
+    await call.evaluate((/** @type {any} */ e) => e.scrollIntoView({ block: "center" }));
+    await t.page.waitForTimeout(700);
+    await onScreen(call, "« Appeler le 09 69 325 900 »");
+    await t.shot("envoye");
+    ok(!t.aiCalls.length, `${t.aiCalls.map(c => c.fn).join(", ")} est parti vers l'IA`);
+  });
+  await t.step("chez Léa : les bilans passent juste après la sécurité, et disent pourquoi", async () => {
+    await t.toCoach();
+    const bar = t.page.locator(".ca-bilans").locator("visible=true").first();
+    await bar.waitFor({ state: "visible", timeout: 10000 });
+    ok(/Julie a écrit quelque chose d'important : à lire d'abord/.test(await textOf(bar)), `bandeau : ${await textOf(bar)}`);
+    const order = await t.page.evaluate(() => [...document.querySelectorAll(".ca-bilans, .ca-q [data-card]")].map(e => (e.classList.contains("ca-bilans") ? "bilans" : e.getAttribute("data-card") || "")));
+    const at = order.indexOf("bilans"), ask = order.findIndex(k => k.startsWith("c-q-")), sec = order.findLastIndex(k => k.startsWith("c-sec-"));
+    ok(ask > 0 && sec >= 0 && at > sec && at < ask, `ordre de la file : ${order.slice(0, 6).join(", ")}`);
+    await t.shot("file");
+    await t.page.waitForTimeout(700); // le temps de lire
+    await bar.click();
+  });
+  await t.step("son bilan s'ouvre en premier : ses mots d'abord dans la réponse, pas de bravo, pas de copilote", async () => {
+    await t.see(/Bilan 1 sur \d+/, { timeout: 10000 });
+    await t.see(/Julie Moreau/);
+    const area = t.page.locator("textarea").locator("visible=true").first();
+    await area.waitFor({ state: "visible", timeout: 8000 });
+    const said = (await area.inputValue()).replace(/[\u00a0\u202f]/g, " ");
+    ok(/Je ne mange presque plus rien/.test(said) && !NO_CHEER.test(said) && !/^.{0,160}\d séances? sur \d/.test(said), `réponse au bilan : ${said}`);
+    await t.notSee(/(?:Écrire|Réécrire) avec ton copilote/, "le copilote est proposé");
+    ok(!t.aiCalls.length, `${t.aiCalls.map(c => c.fn).join(", ")} est parti vers l'IA`);
+    await t.shot("lea");
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

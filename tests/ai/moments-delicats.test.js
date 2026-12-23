@@ -6,8 +6,8 @@ import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
 import { violenceRead } from "../../src/ai/violence-read.js";
 import { heavyRead, heavyIn } from "../../src/ai/heavy-read.js";
-import { meanwhile } from "../../src/ai/heavy-answers.js";
-import { healthRead, careSaid } from "../../src/ai/health-read.js";
+import { meanwhile, meanwhileCall } from "../../src/ai/heavy-answers.js";
+import { healthRead, careSaid, helpLink } from "../../src/ai/health-read.js";
 import { localAnswer } from "../../src/ai/fallback.js";
 import { callAI, resetAIAvailability, KEPT_MESSAGE } from "../../src/ai/relay.js";
 import { FLAGS } from "../../src/config.js";
@@ -80,7 +80,21 @@ test("en attendant la réponse du coach : ce qui aide tout de suite, et rien qua
   assert.match(flat(meanwhile("je bois tous les soirs")), /0 980 980 930/);
   assert.match(flat(meanwhile("j'ai plus mes règles")), /rendez-vous avec ton médecin/);
   assert.equal(meanwhile("j'ai plus mes règles", { born: true }), "");
-  for (const t of ["je veux arrêter", "je suis perdue", "séance faite !", "je veux arrêter le sucre", ""]) assert.equal(meanwhile(t), "", t);
+  for (const t of ["je veux arrêter", "je suis perdue", "séance faite !", "je veux arrêter le sucre", ""]) { assert.equal(meanwhile(t), "", t); assert.equal(meanwhileCall(t), "", t); }
+  // Le numéro cité se touche, et c'est bien le même.
+  for (const t of ["j'en peux plus", "je mange presque plus rien", "je bois tous les soirs"]) {
+    const n = meanwhileCall(t), go = helpLink(n);
+    assert.ok(go && go.href === `tel:${n}`, t);
+    assert.ok(flat(meanwhile(t)).replace(/ /g, "").includes(n), `${t} : ${n}`);
+    assert.equal(flat(go.label).replace(/ /g, ""), `Appelerle${n}`);
+  }
+  assert.equal(meanwhileCall("j'ai plus mes règles"), "", "un rendez-vous, pas un numéro");
+  // Sans coach pour répondre : ni « d'ici là », ni « aussi ».
+  for (const t of ["j'en peux plus", "je mange presque plus rien", "je bois tous les soirs", "j'ai plus mes règles"]) {
+    const say = flat(meanwhile(t, { alone: true }));
+    assert.match(say, /^[A-ZÀ-Ý]/, say);
+    assert.doesNotMatch(say, /d'ici là|\baussi\b/i, say);
+  }
 });
 
 const realFetch = globalThis.fetch;

@@ -110,6 +110,21 @@ test("effacé de son téléphone seulement : l'élève ne le voit plus, le coach
   assert.equal(E.shownMessages(START.messages), START.messages, "rien d'effacé : la même liste");
 });
 
+test("la réponse à un bilan, effacée du téléphone : le bilan la dit effacée, le coach la garde, et « Annuler » n'a qu'un geste à défaire", () => {
+  const chk = /** @type {any} */ (START.checkins.find(k => k.clientId === "karim" && k.status === "a_valider"));
+  const w1 = E.validateCheckin(START, { checkinId: chk.id, reply: { kind: "texte", text: "On garde le cap, Karim." } }, NOW + MIN), m = last(w1, "karim", "coach");
+  const w2 = E.hideMessage(w1, { clientId: "karim", messageId: m.id }, NOW + 2 * MIN), k2 = /** @type {any} */ (w2.checkins.find(k => k.id === chk.id));
+  assert.equal(k2.replyHidden, NOW + 2 * MIN);
+  assert.equal(k2.reply.text, "On garde le cap, Karim.", "chez le coach, rien ne change");
+  assert.equal(k2.status, "valide");
+  assert.ok(w1.checkins.every(k => !k.replyHidden), "le monde d'avant est intact");
+  // Un autre message effacé ne touche aucun bilan ; sur le téléphone d'un élève invité, la réponse part vraiment.
+  const w3 = E.hideMessage(w1, { clientId: "karim", messageId: /** @type {any} */ (w1.messages.find(x => x.clientId === "karim" && x.from === "eleve" && x.kind === "texte")).id }, NOW + 2 * MIN);
+  assert.equal(w3.checkins, w1.checkins);
+  const away = E.hideMessage(/** @type {any} */ ({ ...w1, me: { clientId: "inv-karim" } }), { clientId: "karim", messageId: m.id }, NOW + 2 * MIN);
+  assert.ok(!JSON.stringify(away).includes("On garde le cap, Karim"));
+});
+
 test("téléphone d'un élève invité : c'était le seul exemplaire, il disparaît pour de bon", () => {
   const w0 = /** @type {World} */ ({ ...START, clients: START.clients.map(c => (c.id === "julie" ? { ...c, id: "inv-1" } : c)), messages: [], me: { clientId: "inv-1" } });
   const w1 = say(w0, "inv-1", "Je ne vais pas bien.", NOW + MIN), m = last(w1, "inv-1", "eleve");

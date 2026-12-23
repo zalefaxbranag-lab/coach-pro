@@ -21,7 +21,7 @@ import { activeNowOf, invitePending } from "./activity-data.js";
 import { ToSendBar } from "./invite-bar.js";
 import { loadKnow } from "./know.js";
 import { absenceBackText, leftBackText } from "./money-words.js";
-import { effortOf, effortLabel, roundMin, withoutLabel, wordPlural, splitQueue, bilansMinutes, savedLine, savedOf, isOldBilan, cardMeta, cardSubjects, sessionsIn, seenWords, careBilans, careLine } from "./queue-logic.js";
+import { effortOf, effortLabel, roundMin, withoutLabel, wordPlural, splitQueue, bilansMinutes, savedLine, savedOf, isOldBilan, cardMeta, cardSubjects, sessionsIn, seenWords, leadOf, careLine } from "./queue-logic.js";
 import { QueueCard, useCardActions, openPath } from "./queue-card.js";
 import { QueuePreview, QueueContext, NothingSelected } from "./queue-detail.js";
 
@@ -126,11 +126,15 @@ export function QueueView({ base }) {
   const saved = savedLine(roundMin(savedOf(auto)), auto.count);
   /** @param {Card[]} group @param {string} key */
   const cardList = (group, key) => group.length > 0 && html`<div class="ca-cards" role="list" key=${key}
-      aria-label=${key === "top" ? "Sécurité et questions" : "Autres sujets"} onKeyDown=${onKey}>
+      aria-label=${key === "top" ? "Sécurité et questions" : key === "safe" ? "Sécurité" : key === "asks" ? "Questions" : "Autres sujets"} onKeyDown=${onKey}>
     ${group.map(card => html`<div role="listitem" key=${card.id}><${QueueCard} w=${w} card=${card} now=${now} live=${live.has(card.clientId)}
       selected=${wide && selected !== null && selected.id === card.id} fresh=${isFresh(card.id)} enter=${isFresh(card.id)}
       leaving=${actions.leaving.has(card.id)} compact=${wide} onOpen=${open} onAction=${actions.run} /></div>`)}
   </div>`;
+  // Une réponse à lire d'abord (« je mange presque plus rien ») : le bandeau des bilans passe juste après la sécurité, avant les questions.
+  const toRead = recent.map(p => ({ p, why: leadOf(w, p, now) })).filter(x => x.why), lead = toRead.length > 0;
+  const bar = recent.length > 0 && html`<${BilansBar} key="bilans" w=${w} n=${recent.length} ids=${recent.map(p => p.clientId)} care=${careLine(toRead.map(x => firstNameOf(w, x.p.clientId)), toRead.every(x => x.why === "sante"))}
+    onStart=${() => { haptic("tap"); nav.go(`${base}/bilans${late ? "?recents=1" : ""}`); }} />`;
   return [html`<div class=${`ca-q ca-scope${hold.held ? " held" : ""}`} ref=${rootRef} key="q" onClickCapture=${hold.swallow}>
     <div class="scroll ca-q-list">
       <div class="page">
@@ -141,9 +145,9 @@ export function QueueView({ base }) {
           <${Icon} name="zap" /><span class="tnum">${saved}</span><${Icon} name="chevron-right" class="chev" />
         </button>`}
 
-        ${cardList(parts.top, "top")}
+        ${lead ? [cardList(parts.top.filter(c => c.type === "securite"), "safe"), bar, cardList(parts.top.filter(c => c.type !== "securite"), "asks")] : cardList(parts.top, "top")}
         <${ToSendBar} w=${w} base=${base} />
-        ${recent.length > 0 && html`<${BilansBar} w=${w} n=${recent.length} ids=${recent.map(p => p.clientId)} care=${careLine(recent.filter(p => careBilans(cards).has(p.id)).map(p => firstNameOf(w, p.clientId)))} onStart=${() => { haptic("tap"); nav.go(`${base}/bilans${late ? "?recents=1" : ""}`); }} />`}
+        ${!lead && bar}
         ${late && html`<${OldBilans} list=${old} onOpen=${() => { haptic("tap"); nav.go(`${base}/bilans?anciens=1`); }} />`}
         ${cardList(restShown, "rest")}
         ${folded.length > 0 && html`<${MoreSubjects} cards=${folded} word=${word} onShow=${() => { haptic("tap"); setUnfolded(true); }} />`}
@@ -271,7 +275,7 @@ function BilansBar({ w, n, ids, care = "", onStart }) {
   return html`<button type="button" class="card ca-bilans" onClick=${onStart}
       aria-label=${`${label}, environ ${min} min. ${care ? `${care}. ` : ""}Commencer les bilans de la semaine`}>
     <span class="tile" aria-hidden="true"><${Icon} name="clipboard-list" /></span>
-    <span class="ca-bilans-txt" aria-hidden="true"><span class="strong tnum">${label}</span><span class="ca-bilans-min tnum"><span class="ca-bilans-sep"> · </span>≈ ${min} min</span>${care && html`<span class="ca-bilans-care">${care}</span>`}</span>
+    <span class="ca-bilans-txt" aria-hidden="true"><span class="strong tnum">${label}</span><span class="ca-bilans-min tnum"><span class="ca-bilans-sep">·</span>≈ ${min} min</span>${care && html`<span class="ca-bilans-care">${care}</span>`}</span>
     <span class="ca-faces" aria-hidden="true">${people.map(c => html`<${Avatar} key=${c && c.id} person=${c} size="s" />`)}</span>
     <span class="ca-bilans-go" aria-hidden="true">Commencer</span>
     <${Icon} name="chevron-right" class="chev" />

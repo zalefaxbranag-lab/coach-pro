@@ -461,9 +461,17 @@ function harmSaid(v, who) {
     all,
     v.sport ? "Dans le sport, tu peux aussi écrire à signal-sports@sports.gouv.fr." : ""]) };
 }
+/** Les numéros d'aide, tels qu'ils se lisent. @type {Record<string, string>} */
+const CALLS = { 17: "17", 119: "119", 3114: "3114", 3919: "3919", 116006: `116${NB}006`, "0980980930": `0${NB}980${NB}980${NB}930`, "0969325900": `09${NB}69${NB}325${NB}900`, "0972394050": `09${NB}72${NB}39${NB}40${NB}50`, 3989: `39${NB}89` };
+/** Les numéros d'aide qu'une phrase peut citer. Pas le 15, le 17, le 112 ni le 114 : un danger a son écran. @type {[string, RegExp][]} */
+const CITED = [["3114", /\b3114\b/], ["3919", /\b3919\b/], ["3989", /\b39 ?89\b/], ["0980980930", /\b0 ?980 ?980 ?930\b/], ["0969325900", /\b09 ?69 ?325 ?900\b/], ["0972394050", /\b09 ?72 ?39 ?40 ?50\b/]];
+/** Le premier numéro d'aide que cite ce texte, pour en faire un bouton (`helpLink`) : dans une phrase, il ne se touche pas ; "" : aucun. @param {unknown} text */
+export function callIn(text) {
+  const t = String(text || "").replace(/[\u00a0\u202f]/g, " ");
+  return CITED.map(([n, re]) => ({ n, at: t.search(re) })).filter(x => x.at >= 0).sort((a, b) => a.at - b.at).map(x => x.n)[0] || "";
+}
 /** Le bouton d'un numéro d'aide : « Appeler le 3919 », « Écrire au 114 » (un SMS, pour qui ne peut pas parler) ; null : numéro inconnu. @param {unknown} n @returns {{ href: string, label: string }|null} */
-export const helpLink = n => (n === "114" ? { href: "sms:114", label: "Écrire au 114" }
-  : n === "17" || n === "119" || n === "3919" || n === "116006" ? { href: `tel:${n}`, label: `Appeler le ${n === "116006" ? `116${NB}006` : n}` } : null);
+export const helpLink = n => (n === "114" ? { href: "sms:114", label: "Écrire au 114" } : typeof n === "string" && Object.hasOwn(CALLS, n) ? { href: `tel:${n}`, label: `Appeler le ${CALLS[n]}` } : null);
 
 /**
  * La conduite à montrer pour une lecture, ou null (rien à dire : gêne, peur et deuil ont leurs propres mots, ou aucun).

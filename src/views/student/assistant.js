@@ -20,13 +20,13 @@ import { calendarKey, fmtTime } from "../../lib/dates.js";
 import { scrollInto } from "../../lib/scroll.js";
 import { callAI, aiAvailable } from "../../ai/relay.js";
 import { localAnswer } from "../../ai/fallback.js";
-import { healthRead, signOf, stopFor } from "../../ai/health-read.js";
+import { healthRead, signOf, stopFor, helpLink } from "../../ai/health-read.js";
 import { HelpLines, HelpNumbers } from "./health-said.js";
 import { TopBar, PageHead, AiBadge, Badge, Button, IconButton, LinkButton, TextArea, Notice, Chip, Chips, Skeleton, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm, useStopScreen } from "../../ui/screen.js";
 import { dayLabel, frSpace } from "./thread-model.js";
-import { questionCtx, localCtx, sheetFor, answersLocally, answerExtras, alertWorld, placeOf } from "./assistant-ctx.js";
+import { questionCtx, localCtx, sheetFor, answersLocally, answerExtras, callFor, alertWorld, placeOf } from "./assistant-ctx.js";
 import { dangerAlreadyShown } from "./thread-composer.js";
 import { coachUnreached, alertLine, notReceivedLine, reachText, alertReachText } from "./coach-reach.js";
 import { askWho, SOLO_ALERT } from "./danger-ask.js";
@@ -175,7 +175,7 @@ export function AssistantView({ base, mode = "demo" }) {
     /** @param {Partial<AssistantTurn>} patch @param {string} label */
     const answer = (patch, label) => {
       const safety = patch.label === "message de sécurité"; // rien d'autre à côté d'un message de sécurité
-      store.update(label, x => setAssistant(x, me.id, id, /** @type {any} */ (safety ? patch : { ...patch, ...extras })), { undoable: false });
+      store.update(label, x => setAssistant(x, me.id, id, /** @type {any} */ (safety ? patch : { ...patch, ...extras, call: callFor(patch.a, extras, patch.ai === true || !!(f && f.care)) || undefined })), { undoable: false });
     };
     /** @param {string} [why] pourquoi l'IA n'a pas répondu, dit en tête de la réponse */
     const fallback = why => {
@@ -388,6 +388,7 @@ function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, on
   const canPain = !!x.pain && isToday, canHealth = !!x.health && isToday, canHow = !!getExercise(x.how);
   const askWho = typeof t.other === "string" && !t.otherNo && !alertAt && isToday;
   const harm = Array.isArray(t.harm) && t.harm.length ? t.harm : null; // quelqu'un lui fait du mal : ni « Transmettre », ni IA
+  const call = harm ? null : helpLink(t.call); // le numéro d'aide que cite la réponse
   const canMore = !!onMore && t.more === true && !t.ai && isToday && !t.sentAt;
   const more = canMore ? html`<${Button} kind="ghost" size="s" icon="sparkles" onClick=${onMore} disabled=${busy}>Demander à l'IA<//>` : null;
   return html`<div class="sb-turn">
@@ -413,7 +414,8 @@ function Turn({ t, tz, todayCal, coachName, showDay, pending, busy, onCancel, on
             ${harm && html`<div class="sb-answer-acts mt12">
               <${Button} kind="ghost" icon="trash-2" onClick=${() => onErase(t.id)}>Effacer cet échange<//>
             </div>`}
-            ${(canAlert || canPain || canHealth || canHow || place) && html`<div class="sb-answer-acts mt12">
+            ${(canAlert || canPain || canHealth || canHow || place || call) && html`<div class="sb-answer-acts mt12">
+              ${call && html`<${LinkButton} kind="secondary" href=${call.href} icon="phone">${call.label}<//>`}
               ${canAlert && html`<${Button} kind="danger-soft" icon="shield-alert" onClick=${() => onAlert && onAlert(t)}>${coachName ? `Prévenir ${coachName}` : "Noter ce malaise"}<//>`}
               ${canPain && html`<${Button} kind="secondary" icon="hand" onClick=${() => onPain(t)}>Noter une douleur<//>`}
               ${canHealth && html`<${Button} kind="secondary" icon="heart" onClick=${onHealth}>Mettre à jour ma santé<//>`}

@@ -5,7 +5,7 @@
 import { fmtDuration, fmtDM, fmtShort, addDays, dayKey, diffDays, tsAt, fmtTime } from "../../lib/dates.js";
 import { num, joinFr, kg as fmtKg } from "../../lib/format.js";
 import { deNom, queNom } from "../../lib/elision.js";
-import { replyHours, replyDeadline, sameDayReply as sameDay, clientOf, dueOf, todayOf, queue, unansweredOf, BILAN_REVIEW_MINUTES, bilansReviewMinutes, validateCheckin, resolveCard, sendMessage, decisionTitle, speaksToStudent } from "../../engine/index.js";
+import { replyHours, replyDeadline, sameDayReply as sameDay, clientOf, dueOf, todayOf, queue, unansweredOf, BILAN_REVIEW_MINUTES, bilansReviewMinutes, validateCheckin, resolveCard, sendMessage, decisionTitle, speaksToStudent, bilanFirst } from "../../engine/index.js";
 import { GOALS } from "../../domain/program.js";
 
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -742,13 +742,19 @@ export function bilanLateDays(w, chk, now) {
   const a = dueOf(c, chk.week), b = todayOf(c, now);
   return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000) || 0;
 }
-/** @param {import("../../lib/types.js").World} w @param {Checkin} chk @param {number} now */
-export const isOldBilan = (w, chk, now) => bilanLateDays(w, chk, now) > 7;
+/** Un vieux bilan, à ranger d'un geste ; jamais celui dont une réponse est à lire d'abord (« mon mari me frappe ») : il reste avec ceux du
+ * moment, quel que soit son âge. @param {import("../../lib/types.js").World} w @param {Checkin} chk @param {number} now */
+export const isOldBilan = (w, chk, now) => bilanLateDays(w, chk, now) > 7 && !leadOf(w, chk, now);
+/** Pourquoi ce bilan se lit avant les autres ; "" : il attend son tour. @param {import("../../lib/types.js").World} w @param {Checkin} chk @param {number} now */
+export const leadOf = (w, chk, now) => { const c = chk ? clientOf(w, chk.clientId) : null; return c ? bilanFirst(chk, c, todayOf(c, now)) : ""; };
 
-/** Les bilans dont une réponse parle de santé (ELV-03), d'après leurs cartes, seules ou groupées. @param {Card[]} cards @returns {Set<string>} */
-export const careBilans = cards => new Set((Array.isArray(cards) ? cards : []).flatMap(c => (c.type === "bilan" && c.ref ? c.ref.careIds || (c.ref.care ? [c.ref.checkinId] : []) : [])));
-/** Sous « 6 bilans à valider » : qui parle de santé, à lire d'abord. @param {string[]} names */
-export const careLine = names => (names.length ? `${names.length > 1 ? `${names.length} parlent de leur santé` : `${names[0]} parle de sa santé`} : à lire d'abord` : "");
+/** @param {Card[]} cards */
+const bilanRefs = cards => (Array.isArray(cards) ? cards : []).filter(c => c.type === "bilan" && c.ref).map(c => /** @type {any} */ (c.ref));
+/** Les bilans à lire avant les autres, d'après leurs cartes, seules ou groupées : une réponse parle de santé (ELV-03), ou mérite un vrai
+ * mot (« je veux arrêter », « je pleure tous les soirs »). @param {Card[]} cards @returns {Set<string>} */
+export const careBilans = cards => new Set(bilanRefs(cards).flatMap(r => r.careIds || (r.care || r.told ? [r.checkinId] : [])));
+/** Sous « 6 bilans à valider » : qui est à lire d'abord. `health` : ils parlent tous de leur santé. @param {string[]} names @param {boolean} [health] */
+export const careLine = (names, health = true) => (names.length ? `${names.length > 1 ? `${names.length} ${health ? "parlent de leur santé" : "ont écrit quelque chose d'important"}` : `${names[0]} ${health ? "parle de sa santé" : "a écrit quelque chose d'important"}`} : à lire d'abord` : "");
 
 /**
  * Ordre du parcours des bilans : d'abord les élèves avec une carte de sécurité, puis les bilans dont une réponse parle de santé

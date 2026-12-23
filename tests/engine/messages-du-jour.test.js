@@ -64,7 +64,7 @@ test("« Séance faite ! » : la séance notée est nommée, avec ses records ; 
   assert.match(reply("antoine", "Séance faite !"), /^Bravo Antoine !.*« Bas volume »/);
   assert.match(reply("karim", "Séance faite !"), /2 records.*squat barre 6 × 147,5 kg/);
   assert.match(every("julie", "Séance faite !").join(" "), /Dis-moi ce que tu as fait/);
-  assert.doesNotMatch(every("gerard", "Séance faite !").join(" "), /note-la|dans l'app/);
+  assert.doesNotMatch(every("gerard", "Séance faite !").join(" "), /note-la|note ta séance|noter ta séance|dans l'app/);
 });
 
 test("une séance commencée et pas enregistrée : le geste qui manque est dit", () => {

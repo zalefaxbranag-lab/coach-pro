@@ -22,6 +22,7 @@ import { cleanText } from "../../lib/format.js";
 import * as E from "../../engine/index.js";
 import { healthRead, noteRead, careSaid, worstOf, worstRead, mustCare, signOf, stopFor, helpLink, plainText, bellyAche, STEP_DO, BELLY_DO } from "../../ai/health-read.js";
 import { STOP_SCREEN } from "../../ai/safety.js";
+import { meanwhile, meanwhileCall } from "../../ai/heavy-answers.js";
 import { isCareZone } from "../../domain/zones.js";
 import { LS_PREFIX } from "../../config.js";
 import { hash } from "../../lib/rng.js";
@@ -85,12 +86,26 @@ export function HelpLines({ text, acts, more = [] }) {
 }
 
 /**
+ * Ce qui pèse sans être un signe (« j'en peux plus », « je mange presque plus rien »), sous le message ou le bilan qui vient de partir :
+ * ce qui aide en attendant, et le numéro cité, à toucher. `before` : une phrase devant ; `alone` : personne ne va répondre ; `onClose` :
+ * « Compris ». null : rien à ajouter.
+ * @param {{ me: import("../../lib/types.js").Client|null|undefined, text: string, before?: string, alone?: boolean, onClose?: (() => void)|null }} p
+ */
+export function HeavySaid({ me, text, before = "", alone = false, onClose = null }) {
+  const born = !!me && !!E.isMother(me), say = meanwhile(text, { born, alone }), call = meanwhileCall(text, { born });
+  if (!say) return null;
+  return html`<${Notice} tone="info" icon="heart" action=${(call || onClose) && html`<div class="hstack wrap" style="--gap:8px" onClickCapture=${stopEcho}>${call && html`<${HelpNumbers} numbers=${[call]} />`}
+      ${onClose && html`<${Button} kind="ghost" onClick=${onClose}>Compris<//>`}</div>`}>${before ? `${before} ` : ""}${say}<//>`;
+}
+
+/**
  * @param {{ me: import("../../lib/types.js").Client, text: string, read?: HealthRead|null, link?: import("./danger-ask.js").AlertLink,
  *   past?: boolean, more?: string, once?: string, inThread?: boolean, onPain?: ((zone: string|null) => void)|null, onClose?: (() => void)|null, onAnswer?: ((mine: boolean) => void)|null }} p
  *   read : la lecture, si l'écran l'a déjà ; link : la séance ou le message auquel l'alerte se rattache ; past : l'écran parle du
  *   passé (bilan de la semaine) ; more : une phrase après la conduite (« Léa a ton message… ») ; onPain : ouvrir la note d'une
  *   douleur ; onClose : « Compris » (sinon la carte reste) ; onAnswer : « C'est de toi que tu parles ? » a sa réponse ; once : une
- *   page qu'on rouvre (« bilan-2026-12-21 »), où un « Non » reste répondu ; inThread : ces mots sont un message du fil (il s'efface)
+ *   page qu'on rouvre (« bilan-2026-12-21 »), où un « Non » reste répondu, et où la carte des violences, une fois lue, ne revient pas ;
+ *   inThread : ces mots sont un message du fil (il s'efface)
  */
 export function HealthSaid({ me, text, read, link, past = false, more = "", once = "", inThread = false, onPain = null, onClose = null, onAnswer = null }) {
   const w = useWorld();
@@ -101,9 +116,11 @@ export function HealthSaid({ me, text, read, link, past = false, more = "", once
   const r = past && said && said.kind === "alerte" ? { ...said, past: /** @type {const} */ (true) } : said;
   if (!r || off) return null;
   const coach = w.coach ? w.coach.firstName : null;
+  const harmed = r.kind === "violence", kept = harmed && !!once;
+  if (kept && readIds().includes(saidId(me, text, once))) return null;
   const close = () => {
     haptic("tick");
-    if (r.kind === "proche" && once) markRead([saidId(me, text, once)]);
+    if ((r.kind === "proche" || harmed) && once) markRead([saidId(me, text, once)]);
     if (r.kind === "proche" && onAnswer) onAnswer(false);
     if (onClose) onClose(); else setOff(true);
   };
@@ -146,9 +163,9 @@ export function HealthSaid({ me, text, read, link, past = false, more = "", once
       ${c.listen && html`<a class="btn secondary" href=${STOP_SCREEN.prevention.href}><${Icon} name="phone" />Appeler le ${STOP_SCREEN.prevention.number}</a>`}
       ${c.tell && !told && html`<${Button} kind="danger-soft" icon="shield-alert" onClick=${tell}>${coach ? `Prévenir ${coach}` : "Noter ce malaise"}<//>`}
       ${ask && ask.me && html`<${Button} kind="secondary" onClick=${itsMe}>${ask.me.yes}<//><${Button} kind="ghost" onClick=${close}>${ask.me.no}<//>`}
-      ${onClose && r.kind !== "proche" && html`<${Button} kind="ghost" onClick=${close}>Compris<//>`}
+      ${(onClose || kept) && r.kind !== "proche" && html`<${Button} kind="ghost" onClick=${close}>Compris<//>`}
     </div></div>`}>
-    ${c.harm ? "" : c.text}${ask && ask.me && ask.me.note ? ` ${ask.me.note}` : ""}${told ? ` ${coach ? alertLine(w, coach) : SOLO_ALERT}` : ""}${c.harm ? html`<${HelpLines} text=${c.text} more=${[`L'app ne prévient personne à ta place.${more ? ` ${more}` : ""}`, inThread ? `Quelqu'un regarde ton téléphone${NB}? Touche ton message pour l'effacer d'ici.` : ""]} acts=${numbers} />` : more ? ` ${more}` : ""}
+    ${c.harm ? "" : c.text}${ask && ask.me && ask.me.note ? ` ${ask.me.note}` : ""}${told ? ` ${coach ? alertLine(w, coach) : SOLO_ALERT}` : ""}${c.harm ? html`<${HelpLines} text=${c.text} more=${[`L'app ne prévient personne à ta place.${more ? ` ${more}` : ""}`, inThread ? `Quelqu'un regarde ton téléphone${NB}? Touche ton message pour l'effacer d'ici.` : kept ? `Quelqu'un regarde ton téléphone${NB}? «${NB}Compris${NB}» enlève cette carte pour de bon.` : ""]} acts=${numbers} />` : more ? ` ${more}` : ""}
   <//>`;
 }
 
