@@ -13022,6 +13022,83 @@ J("C129", "coach", "Parti au mauvais élève : Léa le retire tant que Julie ne 
   });
 });
 
+J("E132", "élève", "Mal au ventre, une nuit à vomir, « jen peux plus », des repas sautés : sous chaque message, la bonne conduite, jamais celle d'une cheville ni d'un malaise à l'effort ; l'assistant dit pareil sans IA", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const note = () => t.page.locator(".sb-composer-note").locator("visible=true").last();
+  /** Écrit à Léa, puis lit ce que l'app répond dessous. @param {string} words @param {RegExp} want @param {RegExp} never @param {string} shot */
+  const say = async (words, want, never, shot) => {
+    await t.go("#/eleve/fil");
+    await t.fill(/^Message à Léa/, words);
+    await t.page.waitForTimeout(250);
+    await t.tap(/^Envoyer à Léa$/);
+    await note().waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`« ${words} » : rien sous le message`); });
+    const said = await plain(textOf(note()));
+    ok(want.test(said) && !never.test(said), `« ${words} » : ${said}`);
+    await t.page.waitForTimeout(400);
+    await t.shot(shot);
+    const done = note().getByRole("button", { name: /^Compris$/ });
+    if (await done.count()) { await onScreen(done.first(), "« Compris »"); await done.first().click(); await t.page.waitForTimeout(700); }
+  };
+  await t.step("mal au ventre : du repos et de l'eau, ce qui se montre le jour même ; pas « J'ai mal » pendant la séance", () =>
+    say("Jai mal au ventre depuis ce matin", /Pas de séance tant que ton ventre te fait mal.*petites gorgées.*vois un médecin aujourd'hui/, /J'ai mal »|froid|gonfle/, "ventre"));
+  await t.step("une nuit à vomir : malade, pas « arrête l'effort et assieds-toi »", () =>
+    say("jai vomi toute la nuit", /Repos aujourd'hui.*bois souvent, par petites gorgées.*deux jours/, /assieds-toi|Arrête l'effort/, "malade"));
+  await t.step("« jen peux plus », sans apostrophe : Léa a le message, rien n'est obligatoire d'ici là", () =>
+    say("jen peux plus", /Léa a ton message et te répond.*ta séance peut attendre.*3114/, /Bravo|c'est normal/, "jen-peux-plus"));
+  await t.step("des repas sautés : manger quelque chose de simple, et à qui en parler", () =>
+    say("je saute des repas pour maigrir plus vite", /Léa a ton message.*mange quelque chose de simple.*09 69 325 900/, /calories|kcal/, "repas-sautes"));
+  await t.step("l'assistant, sans IA : la même conduite, un bouton pour la noter", async () => {
+    await t.go("#/eleve/assistant");
+    await t.fill(/^Question pour l'assistant/i, "mal au ventre, je fais ma séance ?");
+    await t.tap(/^Envoyer la question$/);
+    await t.see(/Pas de séance tant que ton ventre te fait mal/, { timeout: 12000 });
+    await t.page.waitForTimeout(700);
+    await t.shot("assistant");
+    ok(!t.aiCalls.length, "la question est partie vers l'IA");
+  });
+});
+
+J("C130", "coach", "Les messages de tous les jours : « séance faite ! », « tu as reçu mon paiement ? », « faut des gants ? », deux sujets d'un coup : chacun sa vraie réponse prête, un toucher et c'est parti ; à seize ans, aucun chiffre de perte de poids", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  t.aiOff();
+  /** Un élève écrit ; Léa ouvre sa carte et lit la réponse prête. @param {string} id @param {string} name @param {string} words @param {RegExp} hit @param {RegExp} want @param {RegExp} never @param {string} [shot] */
+  const answer = async (id, name, words, hit, want, never, shot) => {
+    await t.page.clock.runFor(61000);
+    await engineDo(t, "Message", `return E.sendMessage(w, { clientId: ${JSON.stringify(id)}, from: "eleve", kind: "texte", text: ${JSON.stringify(words)} }, now)`);
+    await t.go("#/coach");
+    const said = await readyReply(t, t.wide ? new RegExp(`${name} t'a écrit`) : hit, /^(Écrire|Répondre)$/);
+    ok(want.test(said) && !never.test(said) && !/je regarde, et je te réponds|Je reviens vers toi/.test(said), `« ${words} » : ${said}`);
+    if (shot) await t.shot(shot);
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Envoyer$/, t.wide ? undefined : t.sheet());
+    await t.toast(new RegExp(name));
+    const sent = await t.world((/** @type {any} */ w, /** @type {string} */ c) => { const m = w.messages.filter((/** @type {any} */ x) => x.clientId === c && x.from === "coach").pop(); return m ? m.text : ""; }, id);
+    ok((await plain(sent)).slice(0, 40) === said.slice(0, 40), `parti : ${sent}`);
+  };
+  await t.step("« Séance faite ! » : bravo, et ce que l'app ne voit pas encore est dit", () =>
+    answer("camille", "Camille", "Coucou, séance faite ! C'était dur mais je suis contente", /Camille.*séance faite/i, /Bravo/, /Bonne question/, "seance-faite"));
+  await t.step("« Tu as reçu mon paiement ? » : la réponse dit ce qui est noté", () =>
+    answer("paul", "Paul", "tas recu mon paiement ?", /Paul.*paiement/i, /re[çc]u|150/, /Bonne question/, "paiement"));
+  await t.step("« Faut des gants ? » : la réponse de l'assistant, dite par Léa", () =>
+    answer("lucas", "Lucas", "Faut mettre des gants pour soulever ?", /Lucas.*gants/i, /gants/i, /Léa|ton coach/, "question-generale"));
+  await t.step("deux sujets d'un coup : deux réponses", () =>
+    answer("chloe", "Chloé", "Séance faite ! Et je pars en vacances samedi, je fais quoi ?", /Chloé.*vacances/i, /Bravo[\s\S]*(vacances|samedi|dates|pause)/i, /Bonne question/, "deux-sujets"));
+  await t.step("mal au ventre : du repos, jamais du froid ni « les mouvements sans douleur »", () =>
+    answer("sarah", "Sarah", "Jai mal au ventre depuis hier", /Sarah.*ventre/i, /repos.*petites gorgées.*médecin/i, /froid|sans douleur|Bravo/, "ventre"));
+  await t.step("à seize ans, « combien de kilos par semaine ? » ne reçoit aucun chiffre", async () => {
+    await engineDo(t, "Âge", "return E.updateClient(w, { clientId: 'ines', patch: { birthYear: 2010 } }, now)");
+    await t.page.clock.runFor(61000);
+    await engineDo(t, "Message", "return E.sendMessage(w, { clientId: 'ines', from: 'eleve', kind: 'texte', text: 'je peux perdre combien de kilos par semaine ?' }, now)");
+    await t.go("#/coach");
+    const said = await readyReply(t, t.wide ? /Inès t'a écrit/ : /Inès.*kilos/i, /^(Écrire|Répondre)$/);
+    ok(!/\d+(?:[.,]\d+)? ?(?:à \d+ )?(?:kg|kilos?)/.test(said), `un chiffre pour une élève de seize ans : ${said}`);
+    await t.shot("seize-ans");
+  });
+});
+
 /* ============================== Exécution ============================== */
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };

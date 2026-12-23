@@ -22,7 +22,7 @@ import { haptic } from "../../lib/haptics.js";
 import { cleanText, cap } from "../../lib/format.js";
 import { fmtClock, fmtDayRel, diffDays } from "../../lib/dates.js";
 import { normalize } from "../../ai/safety.js";
-import { healthRead, stopFor, STEP_DO } from "../../ai/health-read.js";
+import { healthRead, stopFor, plainText, bellyAche, STEP_DO, BELLY_DO } from "../../ai/health-read.js";
 import { meanwhile } from "../../ai/heavy-answers.js";
 import { isCareZone } from "../../domain/zones.js";
 import { TextArea, IconButton, Button, Input, Notice, List, Row, Empty } from "../../ui/components.js";
@@ -89,12 +89,14 @@ export const geneZoneOf = text => { const r = healthRead(cleanText(text, 4000));
  * @param {string} coach @param {boolean} unreached téléphone d'un élève invité @param {string} delay @param {boolean} photo
  * @param {string|null} [zone] zone nommée : une articulation ou un muscle (genou, dos…) a ses propres repères
  * @param {boolean} [step] le pied ne se pose plus : quoi faire maintenant, avant tout le reste
+ * @param {boolean} [belly] mal au ventre : du repos, jamais « J'ai mal » pendant la séance
  */
-export function geneText(coach, unreached, delay, photo, zone = null, step = false) {
+export function geneText(coach, unreached, delay, photo, zone = null, step = false, belly = false) {
   const reach = unreached
     ? `Démo${NB}: ce message reste sur ce téléphone, ${coach} ne le reçoit pas. Préviens ${coach} toi-même${photo ? " (SMS ou appel)" : ` : « Envoyer à ${coach} », sous ton message`}.`
     : `${coach} a ton message et te répond ${delay || E.REPLY_ASAP}.`;
   if (step) return `${STEP_DO} ${reach} Note-le aussi dans ta forme du jour${NB}: ta séance s'adapte.`;
+  if (belly) return `${BELLY_DO} ${reach}`;
   return `${reach} Note ta gêne dans ta forme du jour, ou avec «${NB}J'ai mal${NB}» pendant la séance${NB}: ta séance s'adapte. ${isCareZone(zone) ? GENE_WATCH : GENE_WATCH_ANY}`;
 }
 
@@ -346,7 +348,7 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
         more=${unreached ? `Démo${NB}: ce message reste sur ce téléphone, ${coachName} ne le reçoit pas.` : `${coachName} te répond ${delay || E.REPLY_ASAP}.`} /></div>`}
       ${showCare && care && care.kind === "gene" && html`<div class="sb-composer-note" role="status"><${Notice} tone="info" icon="hand"
         action=${html`<button type="button" class="btn ghost sm" onClick=${() => setCare(null)}>Compris</button>`}>
-        ${geneText(coachName, unreached, delay, !!care.photo, care.zone || null, !!care.step)}
+        ${geneText(coachName, unreached, delay, !!care.photo, care.zone || null, !!care.step, !care.zone && bellyAche(plainText(care.text)))}
       <//></div>`}
       ${showCare && care && care.kind === "lourd" && html`<div class="sb-composer-note" role="status"><${Notice} tone="info" icon="heart"
         action=${html`<button type="button" class="btn ghost sm" onClick=${() => setCare(null)}>Compris</button>`}>

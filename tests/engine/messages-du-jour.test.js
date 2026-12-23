@@ -136,6 +136,20 @@ function careful(kind) {
 }
 const FOOD = ["je veux perdre 10 kilos", "combien de calories je dois manger ?", "je dois me peser quand ?", "J'ai perdu 2 kilos !", "J'ai pris 1 kilo", "je peux sauter le petit dej ?", "je peux m'entraîner à jeun ?", "Je dois prendre de la whey ?", "la balance ne bouge pas", "j'aimerais perdre du ventre", "je pèse 65 kg ce matin", "J'ai craqué hier soir j'ai mangé une pizza"];
 
+test("une séance à déplacer, puis une autre question : les deux ont leur réponse", () => {
+  const paid = reply("paul", ["je peux décaler ma séance à dimanche ?", "tas recu mon paiement ?"]);
+  assert.match(paid, /dimanche 27 décembre.*Et pour ton autre message : .*(?:arrivé|reçu)/);
+  assert.match(reply("julie", ["je décale ma séance à dimanche ?", "je peux perdre combien de kilos par semaine ?"], DEMO, coachKnows), /dimanche 27 décembre.*0,5 à 1 kg par semaine/);
+  // Sans réponse toute prête, elle est annoncée, jamais oubliée.
+  assert.match(reply("julie", ["je décale ma séance à dimanche ?", "c'est quoi la capitale du Pérou ?"], DEMO, coachKnows), /dimanche 27 décembre.*J'ai bien lu ton autre message/);
+  // La suite de la même demande n'est pas une autre question, un merci non plus.
+  for (const said of [["je peux pas demain", "du coup samedi ça te va ?"], ["je peux pas demain", "merci"]]) assert.doesNotMatch(reply("julie", said, DEMO, coachKnows), /autre message/, said.join(" / "));
+  // À seize ans, aucun rythme de perte, même en second.
+  const young = reply("julie", ["je décale ma séance à dimanche ?", "je peux perdre combien de kilos par semaine ?"], careful("mineur"), coachKnows);
+  assert.match(young, /dimanche 27 décembre/);
+  assert.doesNotMatch(young, /\d[\d,]* ?(?:kg|kilos)|kcal/);
+});
+
 test("moins de 18 ans : ni chiffre de calories, ni bravo pour des kilos, ni poudre, ni balance", () => {
   const w = careful("mineur");
   assert.equal(careOf(/** @type {any} */ (E.clientOf(w, "julie")), w.days.julie, "2026-12-21")?.kind, "mineur");

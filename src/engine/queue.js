@@ -737,6 +737,10 @@ const HARD_FEAR = ["on avance à ton rythme, et on regarde ça ensemble avant ta
 /** Une vraie peur, pas le stress du travail. */
 const AFRAID = /\b(?:peur|trouille|flipp\w*|angoiss\w*|decevoir|pas a la hauteur|pas capable)\b/;
 const FEARS = /\b(?:peur|trouille|flipp\w*|angoiss\w*|honte|decevoir|pas a la hauteur|pas capable)\b/;
+/** Un message qui parle de ce qui se mange. */
+const FOOD_ASK = /manger|repas|calorie|prot|faim|regime/;
+/** « Du coup samedi ça te va ? » : la suite de la demande de changement, pas une autre question. */
+const DAYISH = /\b(?:demain|apres-demain|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|ce soir|cet aprem|week-?end|semaine prochaine|decal\w*|report\w*|deplac\w*|repouss\w*)\b/;
 /** L'élève attend depuis trop longtemps (« pourquoi tu m'as pas répondu ? ») : jamais « Bonne question ». */
 const WAITED = /\b(?:tu |t'|vous )(?:ne |n'|me |m'|nous )*(?:(?:as|a|avez) )?(?:toujours |encore )?(?:pas|jamais|rien) (?:encore |toujours )?(?:repondu|lu|vu mon)\b|\btu (?:ne |me )*repond\w* (?:pas|plus|jamais)\b|\b(?:toujours|encore) (?:pas|aucune?) (?:eu |recu )?(?:de |ta )?(?:reponse|nouvelles?)\b|\bj'attends (?:toujours |encore )?(?:ta|une|de tes|tes) (?:reponse|nouvelles)\b(?! avant)|\b(?:tu as|t'as|as[- ]tu) (?:bien )?(?:vu|lu|recu) mon (?:dernier )?message\b/;
 /** Ce qui ne fait plus mal (« je n'ai plus mal au genou », « mon dos va mieux ») : une bonne nouvelle, pas une gêne. */
@@ -1060,7 +1064,7 @@ function draftText(world, cardLike, now, know) {
       const news = birthNews(words, c, todayOf(c, now));
       if (news) return pick(birthReplies(news, c, first, asksAside(words) || words.some(x => x.trim() && !isAck(x) && !birthNews([x], c, todayOf(c, now)) && !healthRead(x))));
       const waits = /attend\w* (?:ta|votre) reponse|avant de commencer/.test(t);
-      const food = /manger|repas|calorie|prot|faim|regime/.test(t);
+      const food = FOOD_ASK.test(t);
       const late = WAITED.test(t), sorry = `Pardon pour l'attente, ${first}.`;
       const heavy = heavyOf(words, c), hurting = !!worst && worst.read.kind === "gene", sick = isSick(words);
       // Séance à changer de jour (avant les repas : « je décale à dimanche, et pour les repas ? ») : la réponse dit ce que l'agenda
@@ -1082,13 +1086,18 @@ function draftText(world, cardLike, now, know) {
       const aside = !sick && !worst && notAMove(words) ? everyday() : null;
       if (aside) return pick(aside);
       if (day) {
-        const eat = !food ? "" : day.cited ? ` Pour les repas de ${citedDay(day.cited)}, profite : garde des protéines aux autres repas, et on reprend normalement le lendemain.`
+        // Ses autres messages ne se perdent pas : leur réponse suit, sinon elle est annoncée.
+        const apart = ids.size < 2 ? [] : arr(world.messages).filter(m => m && ids.has(m.id) && typeof m.text === "string" && m.text.trim() && !isAck(m.text) && (/\?/.test(m.text) || m.text.trim().split(/\s+/).length > 5)
+          && !moveAsk(world, { clientId: c.id, ref: { ...ref, messageIds: [m.id], allText: m.text, excerpt: m.text } }, now) && !(DAYISH.test(plain(m.text)) && !dayReplies(world, c, [m.text], now, { first }))).map(m => String(m.text));
+        const more = apart.length ? (dayReplies(world, c, apart, now, { first, know, after: true }) || knownReplies(world, c, apart, now, { first, know, after: true }) || [""])[0] : "";
+        const also = !apart.length ? "" : more && more.length <= 320 ? ` Et pour ton autre message : ${more.charAt(0).toLowerCase()}${more.slice(1)}` : ` J'ai bien lu ${apart.length > 1 ? "tes autres messages" : "ton autre message"} : je te réponds juste après.`;
+        const eat = !food || apart.some(x => FOOD_ASK.test(plain(x))) ? "" : day.cited ? ` Pour les repas de ${citedDay(day.cited)}, profite : garde des protéines aux autres repas, et on reprend normalement le lendemain.`
           : " Côté repas, garde une source de protéines à chaque repas, c'est le plus important.";
         const sore = !worst || worst.read.kind !== "gene" ? "" : !worst.read.zone && bellyAche(plainText(worst.text)) ? " D'ici là, repos, et de l'eau par petites gorgées. Si ton ventre ne se calme pas, ou avec de la fièvre, vois un médecin aujourd'hui."
           : " Pour ta gêne : rien qui fait mal d'ici là, et dis-moi comment ça évolue.";
         const wish = !day.cited ? "" : /mariage|anniv|fete|soiree/.test(t) ? " Bonne fête !" : /\bnoel\b|reveillon|jour de l'an|nouvel an/.test(t) ? " Bonnes fêtes !" : "";
         const rest = sick ? " Repose-toi bien d'ici là : si ça ne va pas mieux, on attend encore." : "";
-        return `${pick(moveReplies(day, first))}${sore}${rest}${eat}${wish}`;
+        return `${pick(moveReplies(day, first))}${sore}${rest}${eat}${wish}${also}`;
       }
       let hint = "";
       const afraid = !!worst && worst.read.kind === "peur" && FEARS.test(t);

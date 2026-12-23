@@ -418,13 +418,13 @@ export const TEARS_DO = `Ça arrive à beaucoup de monde, et ça ne se règle pa
 export const TEARS_MOTHER = `Enceinte ou après une naissance, ça arrive à beaucoup de monde, et ça ne se règle pas en serrant les dents. Parles-en à ta sage-femme ou à ton médecin, aujourd'hui si tu peux. Si c'est trop dur, ou si tu as peur pour toi ou pour ton bébé${NB}: ${LISTEN} Tes séances peuvent attendre.`;
 /** Mal au ventre : ce qui se fait, et ce qui se montre le jour même. */
 export const BELLY_DO = `Pas de séance tant que ton ventre te fait mal${NB}: repos, et de l'eau par petites gorgées. Ventre dur, vomissements, fièvre, ou une douleur qui ne se calme pas${NB}: vois un médecin aujourd'hui. Très mal d'un coup, ou tu ne tiens pas debout${NB}: appelle le 15.`;
-const ILL_SEE = `Vois un médecin si tu ne gardes pas l'eau, s'il y a du sang ou une forte fièvre, ou si ça dure plus de deux jours. Tu ne tiens plus debout, ou une douleur dans la poitrine${NB}: appelle le 15.`;
+const ILL_SEE = `Vois un médecin si tu ne gardes pas l'eau, avec du sang ou une forte fièvre, ou si ça dure plus de deux jours. Tu ne tiens plus debout${NB}: appelle le 15.`;
 /** Une gastro, une nuit à vomir : malade, donc repos ; et ce qui se montre à un médecin. */
-export const ILL_DO = `Pas de séance aujourd'hui${NB}: repos, et bois souvent, par petites gorgées. Dans ta forme du jour, touche «${NB}Je suis malade aujourd'hui${NB}»${NB}: ta journée passe au repos. ${ILL_SEE}`;
+export const ILL_DO = `Repos aujourd'hui, et bois souvent, par petites gorgées. Dans ta forme du jour, touche «${NB}Je suis malade aujourd'hui${NB}»${NB}: ta séance attendra. ${ILL_SEE}`;
 /** Le même, raconté après coup. */
 export const ILL_PAST = `Reprends quand tu manges et bois normalement, et en douceur la première fois. Si ça revient${NB}: repos, et bois souvent, par petites gorgées. ${ILL_SEE}`;
 /** Le même, enceinte ou après un accouchement. */
-export const ILL_MOTHER = `Pas de séance aujourd'hui${NB}: repos, et bois souvent, par petites gorgées. Enceinte, ou après un accouchement${NB}: si tu ne gardes ni l'eau ni les repas, si tu as de la fièvre ou mal au ventre, ou si ça dure, appelle ta sage-femme ou ta maternité aujourd'hui. Tu ne tiens plus debout${NB}: appelle le 15.`;
+export const ILL_MOTHER = `Repos aujourd'hui, et bois souvent, par petites gorgées. Enceinte, ou après un accouchement${NB}: si tu ne gardes ni l'eau ni les repas, avec de la fièvre ou mal au ventre, ou si ça dure, appelle ta sage-femme ou ta maternité aujourd'hui. Tu ne tiens plus debout${NB}: appelle le 15.`;
 /** Rien n'est arrivé : quoi faire si ça arrive. */
 export const IF_DO = `Si ça t'arrive${NB}: arrête l'effort, assieds-toi ou allonge-toi. Avec une douleur dans la poitrine, le cœur qui s'emballe, du mal à respirer, ou un malaise qui ne passe pas en quelques minutes, appelle le 15.`;
 /** Le même, enceinte ou après un accouchement : saigner, des contractions, bébé qui bouge moins. */

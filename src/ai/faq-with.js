@@ -186,7 +186,7 @@ export const WITH = {
   tatouage: "transpirer",
   tension: "docteur eviter medecin releve tete tourne",
   tentation: "apportent",
-  tenue: "abime ampoules bousille callosites cornes crevass eczema oubli peau seches",
+  tenue: "abime ampoules bousille callosites cornes crevass eczema oubli peau poids seches soulever",
   testpositif: "grossesse",
   traces: "assistant",
   transpirer: "maigri",

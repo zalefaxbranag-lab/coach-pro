@@ -300,5 +300,9 @@ test("NE-08 une seule lecture : le 15 pour les mots d'alerte, une réponse calme
   assert.match(geneText("Léa", false, "", false, geneZoneOf(knee)), /ça gonfle, ça bloque/);
   assert.equal(geneZoneOf("j'ai mal à la tête depuis ce matin"), "tete");
   assert.doesNotMatch(geneText("Léa", false, "", false, "tete"), /gonfle|appuyer/);
+  // Le ventre : du repos, et rien de ce qui se dit d'un genou.
+  const belly = geneText("Léa", false, "", false, null, false, true);
+  assert.match(belly, /^Pas de séance tant que ton ventre te fait mal.*Léa a ton message et te répond/);
+  assert.doesNotMatch(belly, /J'ai mal|gonfle|ta séance s'adapte/);
   assert.match(geneText("Léa", false, "", false, "tete"), /la douleur augmente ou ne passe pas/);
 });

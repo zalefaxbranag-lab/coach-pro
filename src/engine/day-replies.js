@@ -668,7 +668,8 @@ const isTalking = (world, c, now) => (world.messages || []).some(m => m && m.cli
 /**
  * « À 52 ans, c'est trop tard ? » : la réponse à une question générale, que l'écran apporte (`know`), en deux tournures, ou null. Lue
  * dans le message entier, sinon dans une de ses phrases ; ce qui reste est annoncé.
- * @param {World} world @param {Client} c @param {string[]} texts @param {number} now @param {{ first: string, sorry?: string, know?: Knows }} o @returns {string[]|null}
+ * @param {World} world @param {Client} c @param {string[]} texts @param {number} now
+ * @param {{ first: string, sorry?: string, know?: Knows, after?: boolean }} o `after` : à la suite d'une autre réponse, sans bonjour @returns {string[]|null}
  */
 export function knownReplies(world, c, texts, now, o) {
   const know = o.know, list = know ? texts.filter(x => x.trim() && !isAck(x)) : [];
@@ -685,14 +686,15 @@ export function knownReplies(world, c, texts, now, o) {
   const [one, two] = got, f = o.first, more2 = !!two && two.said !== one.said && one.said.length + two.said.length <= LONG + 100;
   const left = one.rest || (!!two && two.said !== one.said && !more2) || list.length - got.length > 0 && list.some(x => words(x) > 5 && !know(x, limits) && !got.some(g => g.rest));
   const said = `${one.said}${more2 ? ` Et pour ton autre question, ${two.said.charAt(0).toLowerCase()}${two.said.slice(1)}` : ""}${left ? " J'ai bien lu le reste, on en parle juste après." : ""}`;
-  return o.sorry ? [`${o.sorry} ${said}`] : isTalking(world, c, now) ? [said] : [`Salut ${f} ! ${said}`, `Bonne question, ${f} ! ${said}`];
+  return o.sorry ? [`${o.sorry} ${said}`] : o.after || isTalking(world, c, now) ? [said] : [`Salut ${f} ! ${said}`, `Bonne question, ${f} ! ${said}`];
 }
 
 /**
  * La réponse à un message de tous les jours, en deux tournures ou plus, ou null. Deux sujets : « Bravo pour ta séance, Julie ! », puis la
  * réponse à sa question ; deux questions : la seconde suit, « Et pour ton paiement, … ». Ce qui reste est annoncé, jamais ignoré.
  * @param {World} world @param {Client} c @param {string[]} texts ses messages en attente @param {number} now
- * @param {{ first: string, sorry?: string, know?: Knows }} o `sorry` : il attend depuis trop longtemps, on s'excuse d'abord @returns {string[]|null}
+ * @param {{ first: string, sorry?: string, know?: Knows, after?: boolean }} o `sorry` : il attend depuis trop longtemps, on s'excuse d'abord ;
+ * `after` : à la suite d'une autre réponse, sans bonjour ni prénom @returns {string[]|null}
  */
 export function dayReplies(world, c, texts, now, o) {
   const all = topicsIn(texts), said = all.filter(x => !isAck(x.text) && !(x.topic && ["bonjour", "question"].includes(x.topic.id)));
@@ -727,7 +729,7 @@ export function dayReplies(world, c, texts, now, o) {
   // « Séance faite ! Je dois m'étirer après ? » : la question générale a sa réponse, elle aussi.
   const told = wonder && o.know ? unread.filter(x => /\?\s*$/.test(x.text)).map(x => /** @type {Knows} */ (o.know)(x.text, factsOf(world, c, now).limits)).find(Boolean) || "" : "";
   const done = [main, plus, next, happy ? both : null].flatMap(x => (x ? [x.id] : [])), left = read.some(x => x.want !== "social" && !done.some(id => near(id, x.id)));
-  return SAYS[main.id](knowing(whole(main), lead ? { ...MUTE, ...(happy ? { bravo: "", glad: "" } : {}) } : undefined)).map((t, i) => {
+  return SAYS[main.id](knowing(whole(main), lead ? { ...MUTE, ...(happy ? { bravo: "", glad: "" } : {}) } : o.after ? MUTE : undefined)).map(x => (o.after ? bare(x) : x)).map((t, i) => {
     const said = lead ? `${late ? `${late} ${bare(lead)}` : lead} ${bare(t)}` : !late || t.startsWith(late) ? t : `${late} ${bare(t)}`;
     const also = second.length ? second[i % second.length] : "", fits = !!also && said.length + also.length <= LONG;
     if (told && !also && said.length + told.length <= LONG + 100) return [said, `Et pour répondre à ta question, ${down(told)}`, end].filter(Boolean).join(" ").replace(/ {2,}/g, " ").trim();
