@@ -659,6 +659,10 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -1
    (« … »), même en texte « Très grande » ou sur 320 px : ils passent à la ligne. */
 .wrap-rows .row .title.clamp1, .wrap-rows .row .subline.clamp1 { white-space: normal; overflow-wrap: break-word; }
 .wrap-rows .row .subline.clamp2 { display: block; -webkit-line-clamp: unset; overflow: visible; }
+/* Dans une feuille, une action, un réglage ou un nom se lit en entier : la ligne passe dessous, jamais « Dupliquer ce progra… ». */
+.sheet .row .title.clamp1 { white-space: normal; overflow-wrap: break-word; }
+/* iPhone en affichage agrandi (320 px) : une précision garde ses chiffres (« 12 séances : 10 + 2 »). */
+@media (max-width: 345px) { .sheet .row .subline.clamp1 { white-space: normal; overflow-wrap: break-word; } .sheet .row .subline.clamp2 { -webkit-line-clamp: 4; } }
 /* Choix en ligne aux mots de longueurs inégales (« Rien » / « Phase seulement », « Aucun » … « Abondant ») : chaque
    case prend au moins la largeur de son mot, le reste se partage ; plus de mot coupé à 320 px. */
 .seg-fit > .seg { grid-auto-columns: auto; }

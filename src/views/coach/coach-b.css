@@ -265,6 +265,8 @@ button.cb-blk-head::after { content: ""; position: absolute; inset: -4px 0; } /*
 .cb-sugg { display: flex; flex-wrap: wrap; gap: 6px; }
 .cb-alts { display: flex; flex-wrap: wrap; gap: 6px; }
 .cb-alt { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; min-height: 36px; padding: 0 4px 0 12px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-text); font-weight: 620; font-size: 14px; }
+.cb-alt { padding-block: 3px; border-radius: 18px; line-height: 1.25; }
+.cb-alt > .clamp1 { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
 .cb-alt-x { position: relative; width: 30px; height: 30px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; }
 .cb-alt-x::after { content: ""; position: absolute; inset: -7px; }
 @media (hover: hover) { .cb-alt-x:hover { background: var(--accent-soft-2); } }
@@ -502,7 +504,8 @@ div.cb-src-line { color: var(--text-2); }
 .cb-totext-row .subline { line-height: 1.4; }
 
 /* Matériel d'une alternative (CP-28) : « Squat poids du corps · sans matériel ». */
-.cb-chip-gear { margin-left: 6px; font-weight: 500; color: var(--text-3); }
+/* Le matériel suit le nom comme un mot de plus : ensemble sur la ligne, ou ensemble dessous (jamais « · » tout seul). */
+.cb-chip-gear { display: inline-block; margin-left: 6px; font-weight: 500; color: var(--text-3); }
 .cb-chip-gear::before { content: "· "; }
 .cb-alt .cb-chip-gear { color: inherit; opacity: .75; }
 

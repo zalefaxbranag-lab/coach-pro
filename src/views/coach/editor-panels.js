@@ -553,7 +553,7 @@ function ItemPanel({ it, b, act, who = "", max = null }) {
       </div>`}
       <div class="cb-sugg">
         ${alts.length < 10 && altSugg.map(a => html`<${Chip} key=${a.id} icon="plus" label=${`Ajouter ${a.name} (${gearText(a)}) en alternative`}
-          onClick=${() => patch({ alternatives: [...alts, a.id] })}>${a.name}<span class="cb-chip-gear">${gearText(a)}</span><//>`)}
+          onClick=${() => patch({ alternatives: [...alts, a.id] })}><span>${a.name}<span class="cb-chip-gear">${gearText(a)}</span></span><//>`)}
         ${alts.length < 10 && html`<${Chip} icon="search" onClick=${() => act.pickExercise("alt", it.id)}>Chercher<//>`}
       </div>
     <//>

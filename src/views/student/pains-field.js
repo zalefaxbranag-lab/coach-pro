@@ -123,8 +123,9 @@ export function AskRow({ row, onChange }) {
  */
 function NoteSaid({ me, row, grave }) {
   const note = row.note.trim(), read = noteRead(row.zone, note, E.isMother(me));
+  const danger = !!read && read.kind === "danger" && note !== row.told, box = useReveal(danger, { atMount: false, keepField: true });
   if (!read) return null;
-  if (read.kind === "danger") return note !== row.told ? grave : null;
+  if (read.kind === "danger") return danger ? html`<div ref=${box}>${grave}</div>` : null;
   return html`<div class="sa-said" role="status"><${HealthSaid} key=${read.kind} me=${me} text=${note} read=${read} /></div>`;
 }
 
@@ -177,6 +178,8 @@ export function PainsField({ rows, setRows, pain, onNone, onYes, me, alertButton
   useEffect(() => { if (performance.now() - added.current < TWICE_MS) { scrollInto(fresh.current, "start", false); skipSecondTap(); } }, [rows.length]);
   // « Oui » : « Où ? » vient à l'écran (petit iPhone : elle était sous le pli), et le second toucher d'un doigt pressé n'y choisit rien.
   const where = useReveal(pain === true, { atMount: false });
+  // « Poitrine » : le pourquoi du bouton rouge vient avec lui (il naissait derrière la barre du bas, même sur un grand iPhone).
+  const chestBox = useReveal(!!cur && cur.zone === CHEST, { atMount: false, keepField: true });
   /** @param {string} id */
   const pickZone = id => change(last, { zone: id });
   const add = () => { haptic("tick"); added.current = performance.now(); setOpen(null); setRows([...rows, { zone: null, from: "ici", score: null, note: "" }]); };
@@ -199,7 +202,7 @@ export function PainsField({ rows, setRows, pain, onNone, onYes, me, alertButton
             ${zones.filter(z => !rows.some((r, k) => k !== last && r.zone === z.id)).map(z => html`<${Chip} key=${z.id} pressed=${cur.zone === z.id} onClick=${() => pickZone(z.id)}>${z.label}<//>`)}
           </div>
         </div>
-        ${cur.zone === CHEST ? chestHint : html`<div>
+        ${cur.zone === CHEST ? html`<div ref=${chestBox}>${chestHint}</div>` : html`<div>
           <div class="sa-q">À quel point ? <span class="sa-q-word">${cur.score === null ? "De 1 (gêne légère) à 10 (très forte)" : `${cur.score}/10 · ${painWord(cur.score)}`}</span></div>
           <${PainScale} score=${cur.score} onPick=${(/** @type {number} */ n) => change(last, { score: n })} />
         </div>`}

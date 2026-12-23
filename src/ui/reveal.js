@@ -31,9 +31,10 @@ export function skipSecondTap() {
  * l'écran. Plus haut que la place : il se montre depuis son début, si on n'en voyait presque rien. Déjà visible : rien ne bouge.
  * Dans les deux sens, un double toucher ouvre (ou referme) une seule fois.
  * @param {unknown} open  vrai, ou l'identifiant de la ligne ouverte
- * @param {{ atMount?: boolean }} [opts]  `atMount: false` : ouvert dès l'arrivée de l'écran, on ne bouge pas
+ * @param {{ atMount?: boolean, keepField?: boolean }} [opts]  `atMount: false` : ouvert dès l'arrivée de l'écran, on ne bouge pas ;
+ *   `keepField` : ce qui s'ouvre pendant qu'on écrit ne pousse jamais le champ hors de l'écran
  */
-export function useReveal(open, { atMount = true } = {}) {
+export function useReveal(open, { atMount = true, keepField = false } = {}) {
   const ref = useRef(/** @type {any} */ (null)), first = useRef(true);
   useEffect(() => {
     if (listening) return;
@@ -50,6 +51,8 @@ export function useReveal(open, { atMount = true } = {}) {
     const a = el.getBoundingClientRect(), b = room(el, sc), size = b.bottom - b.top, tall = a.height > size;
     if (tall && a.top >= b.top - 1 && b.bottom - a.top >= size * .55) return;
     scrollInto(el, tall ? "start" : "nearest", false);
+    const field = keepField ? document.activeElement : null;
+    if (field && /^(TEXTAREA|INPUT)$/.test(field.tagName) && sc.contains(field)) scrollInto(field, "nearest", false);
   }, [open]);
   return ref;
 }

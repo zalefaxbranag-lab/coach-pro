@@ -10784,6 +10784,7 @@ J("E106", "élève", "Élève invitée : là où l'app dit « Préviens Léa toi
     await s.tap(/^Enregistrer$/);
     await s.see(/Pas de séance aujourd'hui/);
     await s.see(/cette alerte ne part pas de ce téléphone/);
+    await s.page.waitForTimeout(400); // « Prévenir » arrive sous le doigt qui vient d'enregistrer : un double toucher ne l'ouvre pas
     const k = await tellSheet(s, /^Prévenir Léa$/, "Léa");
     ok(k.msg === "Bonjour Léa, c'est Emma. J'ai mal au genou : 9/10. Ça a craqué.", `message : « ${k.msg} »`);
     await s.shot("douleur-forte");
@@ -13123,6 +13124,134 @@ J("E134", "élève", "Un haltère sur le pied, une main coupée, une chute sans 
     const said = await readyReply(t, t.wide ? /Camille t'a écrit/ : /Camille.*cogné/i, /^(Écrire|Répondre)$/);
     ok(/Comment va ta tête|perdu connaissance/.test(said) && /48 heures/.test(said) && /le 15/.test(said) && !NO_CHEER.test(said), `réponse prête : ${said}`);
     await t.shot("lea");
+  });
+});
+
+J("E135", "élève", "« Poitrine » ou 8 sur 10 : la raison du bouton rouge se lit sans défiler, dans la forme du jour, pendant la séance, en l'arrêtant et pour hier, même sur un petit iPhone", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  t.aiOff();
+  const hint = (/** @type {RegExp} */ re) => t.page.locator(".sa-danger-hint").filter({ hasText: re }).locator("visible=true").first();
+  /** Sous les yeux, une fois l'écran posé (la feuille d'avant finit de se fermer). */
+  const seen = async (/** @type {RegExp} */ re, /** @type {string} */ what) => {
+    for (let i = 0; ; i++) {
+      await t.page.waitForTimeout(400);
+      try { await onScreen(hint(re), what); return; } catch (e) { if (i >= 6) throw e; }
+    }
+  };
+  await t.step("forme du jour, « Poitrine » : l'avertissement se voit avec « Signaler »", async () => {
+    await t.go("#/eleve/forme");
+    await t.tap(/^Oui$/);
+    await t.page.waitForTimeout(500);
+    await t.chip("Poitrine");
+    await seen(/Une douleur dans la poitrine doit être prise au sérieux/, "forme du jour, l'avertissement « poitrine »");
+    await t.shot("poitrine");
+  });
+  await t.step("forme du jour, genou à 8 : « pas d'effort maintenant » se voit avant d'enregistrer", async () => {
+    await t.chip("Genou");
+    await t.page.waitForTimeout(400);
+    await t.tap(/^8 sur 10/);
+    await seen(/pas d'effort maintenant/, "forme du jour, l'avertissement d'une douleur à 8");
+    await t.shot("genou-8");
+    await t.tap(/^2 sur 10/);
+    ok(!(await hint(/pas d'effort maintenant/).count()), "à 2 sur 10, l'avertissement reste");
+  });
+  await t.step("en séance, « J'ai mal » : « Poitrine », puis 8 au genou, puis un mot grave ; la raison du bouton se voit à chaque fois", async () => {
+    await t.go("#/eleve");
+    await startToday(t);
+    await t.tap(/^Tout cocher$/);
+    await nextExercise(t);
+    await t.tap(/^J'ai mal$/);
+    const k = await t.sheetOpen(/^J'ai mal$/);
+    await t.chip("Poitrine", k);
+    await seen(/Une douleur dans la poitrine pendant l'effort doit être prise au sérieux/, "« J'ai mal », l'avertissement « poitrine »");
+    await t.shot("seance-poitrine");
+    await t.chip("Genou", k);
+    await t.page.waitForTimeout(400);
+    await t.tap(/^8 sur 10/, k);
+    await seen(/est un signal d'arrêt/, "« J'ai mal », l'avertissement d'une douleur à 8");
+    await t.tap(/^3 sur 10/, k);
+    const field = k.getByLabel(/^Note sur la douleur/).first();
+    await t.fill(/^Note sur la douleur/, "j'ai mal dans la poitrine", k);
+    await seen(/Ce que tu décris peut être sérieux/, "« J'ai mal », un mot grave");
+    await onScreen(field, "le champ où l'on écrit, sous un mot grave");
+    // Un signe à surveiller ouvre une longue carte et change le bouton : le champ où l'on écrit reste sous les yeux.
+    await t.fill(/^Note sur la douleur/, "je ne sens plus ma jambe", k);
+    await t.see(/D'abord, prends soin de toi/);
+    await t.page.waitForTimeout(500);
+    await onScreen(field, "le champ où l'on écrit, avec sa carte");
+    await t.shot("seance-mot");
+    await t.tap(/^Annuler$/, k);
+    const ask = t.page.getByRole("button", { name: /^Ne rien noter$/ }).locator("visible=true");
+    if (await ask.count()) await ask.first().click();
+    await t.sheetClosed();
+  });
+  await t.step("« Arrêter là », un mot grave : « Arrêter et signaler » dit pourquoi, sous les yeux", async () => {
+    await t.tap(/^Plan de la séance/);
+    await t.tap(/^Arrêter là$/, await t.sheetOpen(/^Plan de la séance$/));
+    const k = await t.sheetOpen(/^Arrêter là \?$/);
+    await t.fill(/^Un mot pour Léa/, "j'ai mal dans la poitrine", k);
+    await seen(/Ce que tu décris peut être sérieux/, "« Arrêter là », un mot grave");
+    await t.shot("arreter-la");
+    await t.tap(/^Continuer la séance$/, k);
+    await t.sheetClosed();
+  });
+  await t.step("noter hier, « Poitrine » : l'avertissement se voit", async () => {
+    await t.go("#/eleve");
+    await t.tap(/Noter ou corriger hier/);
+    const k = await t.sheetOpen(/Hier/);
+    await t.tap(/^(Corriger|Ajouter) : forme$/, k);
+    await t.page.waitForTimeout(750); // la garde du double toucher
+    await t.tap(/^(Oui|Une autre)$/, k);
+    await t.page.waitForTimeout(750);
+    await t.chip("Poitrine", k);
+    await seen(/même passée/, "hier, l'avertissement « poitrine »");
+    await t.shot("hier");
+  });
+});
+
+J("C131", "coach", "Rien de coupé dans les feuilles : « Reporter les 2 séances » et ses chiffres, « Dupliquer ce programme », les alternatives d'un exercice se lisent en entier, même sur un iPhone en affichage agrandi", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  /** Ce qui finit en « … » dans la feuille du dessus : titres, précisions et puces. */
+  const cut = () => t.page.evaluate(() => {
+    const k = [...document.querySelectorAll("#app .sheet[role=dialog]")].pop();
+    return !k ? ["pas de feuille"] : [...k.querySelectorAll(".row .title, .row .subline, .cb-alt > span, .cb-sugg .chip > span")].filter(e => e.getClientRects().length && getComputedStyle(e).overflow !== "visible"
+      && (e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 2)).map(e => (/** @type {HTMLElement} */ (e).innerText || "").trim().replace(/\s+/g, " ").slice(0, 60));
+  });
+  const whole = async (/** @type {string} */ what) => { await t.page.waitForTimeout(500); const c = await cut(); ok(!c.length, `${what} : coupé : ${c.join(" | ")}`); };
+  await t.step("Activité › « Renouveler le forfait » : le report et son compte se lisent en entier", async () => {
+    await t.go("#/coach/activite");
+    await t.page.getByRole("button", { name: /^Renouveler le forfait/ }).first().click();
+    await t.sheetOpen(/^Renouveler le forfait/);
+    await t.see(/Reporter les 2 séances/);
+    await whole("« Renouveler le forfait »");
+    await t.shot("renouveler");
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
+  });
+  await t.step("un programme › « Plus d'actions » : « Dupliquer » et « Supprimer ce programme » en entier", async () => {
+    await t.go("#/coach/programme/prg_coach_hautbas");
+    await t.page.getByRole("button", { name: /^Plus d'actions/ }).first().click();
+    await t.see(/Dupliquer ce programme/);
+    await whole("« Plus d'actions »");
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
+  });
+  await t.step("« Soulevé de terre » ajouté : ses alternatives (« barre hexagonale (trap bar) ») se lisent en entier, retirées et ajoutées d'un toucher", async () => {
+    await t.tap(/^Ajouter un exercice$/);
+    const a = await t.sheetOpen(/^Ajouter un exercice$/);
+    await a.getByRole("button", { name: /^Soulevé de terre Bas du corps/ }).first().click();
+    const k = await t.sheetOpen(/^Soulevé de terre$/);
+    await k.locator(".cb-alts").first().scrollIntoViewIfNeeded();
+    ok(/barre hexagonale \(trap bar\)/.test(await textOf(k.locator(".cb-alts"))), "« Soulevé de terre barre hexagonale (trap bar) » n'est pas proposé");
+    await whole("les alternatives");
+    await t.shot("alternatives");
+    await t.tap(/^Retirer Soulevé de terre barre hexagonale/, k);
+    ok(!/barre hexagonale/.test(await textOf(k.locator(".cb-alts"))), "l'alternative retirée est encore là");
+    await t.tap(/^Ajouter Soulevé de terre sumo/, k);
+    ok(/sumo/.test(await textOf(k.locator(".cb-alts"))), "« sumo » n'est pas ajouté");
+    await whole("les alternatives, après un ajout");
   });
 });
 

@@ -334,6 +334,7 @@ function FormEdit({ me, w, date, today, day, onDone, onClose }) {
   const ready = chest || (pain === true ? painReady : !!(newSleep || newEnergy || pain === false));
   const kept = useRef(false);
   const where = useReveal(pain === true); // petit iPhone : « Où ? » serait tout entière sous le bouton du bas
+  const chestBox = useReveal(chest, { atMount: false, keepField: true }); // et l'avertissement de « Poitrine » aussi
   // Feuille fermée, autre jour ou autre ligne ouverte avant « Noter » : ce qui est dit se garde (ELV-05).
   useKeepSaid(() => {
     if (kept.current || !ready) return;
@@ -386,7 +387,7 @@ function FormEdit({ me, w, date, today, day, onDone, onClose }) {
           <${Chip} pressed=${zone === CHEST} onClick=${() => setZone(CHEST)}>Poitrine<//>
           ${ZONES.map(z => html`<${Chip} key=${z.id} pressed=${zone === z.id} onClick=${() => setZone(z.id)}>${z.label}<//>`)}
         </div></div>
-      ${chest ? html`<p class="small sa-danger-hint" role="status"><${Icon} name="triangle-alert" size=${16} /><span>Une douleur dans la poitrine doit être prise au sérieux, même passée : « Signaler » affiche les numéros d'urgence.</span></p>`
+      ${chest ? html`<p class="small sa-danger-hint" role="status" ref=${chestBox}><${Icon} name="triangle-alert" size=${16} /><span>Une douleur dans la poitrine doit être prise au sérieux, même passée : « Signaler » affiche les numéros d'urgence.</span></p>`
         : html`<div><div class="sa-q">À quel point ? <span class="sa-q-word">${score === null ? "De 1 (gêne légère) à 10 (très forte)" : `${score}/10 · ${painWord(score)}`}</span></div><${PainScale} score=${score} onPick=${setScore} /></div>`}
     </div>`}
     <div>${chest ? html`<${Button} kind="danger" icon="shield-alert" onClick=${save}>Signaler<//>` : html`<${Button} size="s" icon="check" disabled=${!ready} onClick=${save}>Noter<//>`}</div>

@@ -49,7 +49,7 @@ page.on("dialog", d => (d.type() === "beforeunload" ? d.accept() : d.dismiss()).
 const CTRL = "button:not([disabled]), [role=button], a[href^='#'], [role=tab], [role=switch], [role=checkbox]";
 /** Les contrôles touchables de la couche du dessus (la feuille ouverte, sinon l'écran), avec leur nom et leur rang parmi les mêmes noms. */
 const controls = () => page.evaluate(sel => {
-  const sheets = [...document.querySelectorAll("#app .sheet[role=dialog]")], layer = sheets[sheets.length - 1] || document.querySelector("#app");
+  const sheets = [...document.querySelectorAll("#app .sheet[role=dialog], [role=alertdialog]")], layer = sheets[sheets.length - 1] || document.querySelector("#app");
   const title = sheets.length ? (layer.querySelector(".sheet-head") || layer).innerText.trim().split("\n")[0].slice(0, 60) : "";
   /** @type {Map<string, number>} */
   const seen = new Map();
@@ -67,7 +67,7 @@ const controls = () => page.evaluate(sel => {
 /** Touche le contrôle `label` (rang `n`) de la couche du dessus. @param {string} label @param {number} n */
 const touch = async (label, n) => {
   const h = await page.evaluateHandle(([sel, label, n]) => {
-    const sheets = [...document.querySelectorAll("#app .sheet[role=dialog]")], layer = sheets[sheets.length - 1] || document.querySelector("#app");
+    const sheets = [...document.querySelectorAll("#app .sheet[role=dialog], [role=alertdialog]")], layer = sheets[sheets.length - 1] || document.querySelector("#app");
     let k = 0;
     for (const el of layer.querySelectorAll(sel)) {
       if (el.closest("[inert], .sr-only, .toasts") || !(el.checkVisibility ? el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) : true) || !el.getClientRects().length) continue;
@@ -77,7 +77,7 @@ const touch = async (label, n) => {
     return null;
   }, /** @type {any} */ ([CTRL, label, n]));
   const el = h.asElement();
-  if (!el) return false;
+  if (!el) { await h.dispose(); return false; }
   // Regarde ce que le toucher change : ce qui apparaît, et si quoi que ce soit bouge.
   await page.evaluate(() => {
     const w = /** @type {any} */ (window), root = document.querySelector("#app");
@@ -88,8 +88,8 @@ const touch = async (label, n) => {
     w.__obs = new MutationObserver(l => { for (const m of l) { if (m.type === "attributes" && m.attributeName === "style" && !/** @type {Element} */ (m.target).closest(".sheet, .toast")) continue; w.__moved++; for (const a of m.addedNodes) { const e = a.nodeType === 1 ? a : a.parentElement; if (e) w.__added.add(e); } } });
     w.__obs.observe(root, { childList: true, subtree: true, attributes: true, characterData: true });
   });
-  try { await el.click({ timeout: 2500 }); } catch { return false; }
-  return true;
+  // La poignée est rendue : gardée, elle retient toute la feuille en mémoire, et l'onglet finit par planter au bout d'une heure.
+  try { await el.click({ timeout: 2500 }); return true; } catch { return false; } finally { await h.dispose().catch(() => {}); }
 };
 /** Ce que le dernier toucher a fait : autre écran, feuille ouverte, contenu ajouté mais hors de vue, ou rien. */
 const effect = () => page.evaluate(async () => {
@@ -145,7 +145,8 @@ const ready = async () => {
 const back = async route => {
   await rewind(route);
   // Un enregistrement en cours ou un texte pas envoyé retient sa feuille (l'app demande avant de le perdre) : page rechargée.
-  if (await page.evaluate(r => !!document.querySelector("#app .sheet[role=dialog]") || location.hash !== `#${r}`, route)) {
+  // L'écran d'arrêt (rouge) aussi : il reste au-dessus de tout tant qu'on n'a pas touché « J'ai compris ».
+  if (await page.evaluate(r => !!document.querySelector("#app .sheet[role=dialog], [role=alertdialog]") || location.hash !== `#${r}`, route)) {
     await page.goto("about:blank");
     await open();
     await page.evaluate(j => { /** @type {any} */ (window).__elan0 = JSON.parse(j); }, demo0);
@@ -154,6 +155,11 @@ const back = async route => {
 };
 /** @param {string} route */
 const rewind = async route => {
+  // Une feuille ouverte prend le premier « retour » pour elle : l'écran restait en place, avec son filtre et son brouillon.
+  for (let i = 0; i < 3 && await page.evaluate(() => !!document.querySelector("#app .sheet[role=dialog]")); i++) {
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(320);
+  }
   await page.evaluate(async ([base, r]) => {
     // Un brouillon ou une feuille d'avant ne doit pas rester : on repasse par la liste, monde remis à neuf.
     const { store } = await import(`${base}src/lib/store.js`);
@@ -164,6 +170,12 @@ const rewind = async route => {
   }, [BASE, route]);
   await page.clock.setSystemTime?.(new Date(AT)).catch(() => {});
   await page.waitForTimeout(60);
+  // Éditeur de programme : les changements pas enregistrés survivent au départ, exprès ; le robot repart d'un programme neuf.
+  const program = (/\/programme\/([^/?]+)/.exec(route) || [])[1];
+  if (program) {
+    await page.evaluate(async ([base, id]) => (await import(`${base}src/views/coach/editor-drafts.js`)).dropDraft(id), [BASE, program]);
+    await page.waitForTimeout(60);
+  }
   await page.evaluate(r => { location.hash = `#${r}`; }, route);
   await ready();
 };

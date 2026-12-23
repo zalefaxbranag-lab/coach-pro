@@ -18,6 +18,7 @@ import { isAlarm, mustCare, worstOf, stopFor } from "../../ai/health-read.js";
 import { sleepCheck } from "../../domain/plausible.js";
 import { Button, Empty, Notice, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
+import { useReveal } from "../../ui/reveal.js";
 import { useToast, useConfirm, useStopScreen } from "../../ui/screen.js";
 import { NumField, useSettled } from "./session-ui.js";
 import { painWord } from "./session-plan.js";
@@ -244,6 +245,8 @@ function ReadinessForm({ base, mode, me, plan, top }) {
 
   // Venue pour noter une douleur (« Oui » d'Aujourd'hui, assistant), sommeil et énergie déjà connus : la question
   // douleur s'affiche d'emblée, sans avoir à faire défiler.
+  // Douleur forte : « Enregistrer » ne sera pas un simple enregistrement, et ça se lit avant de le toucher.
+  const severeBox = useReveal(severe, { atMount: false, keepField: true });
   const painRef = useRef(/** @type {HTMLElement|null} */ (null));
   const jump = useRef(q.douleur === "1" && !!sleep && !!energy);
   useEffect(() => {
@@ -289,7 +292,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
           <span>Ce que tu décris peut être sérieux : « Signaler » affiche les numéros d'urgence${reach && coach ? ` et prévient ${coach.firstName}` : ""}.</span></p>`}
         noteLabel=${() => html`<div class="sa-q">${reach && coach ? `Un mot pour ${coach.firstName} ?` : "Un mot ?"} <span class="sa-q-word">${reach && coach ? `Facultatif, envoyé à ${coach.firstName}` : "Facultatif, gardé avec ta douleur"}</span></div>`}
         noteName=${reach && coach ? `Note pour ${coach.firstName}` : "Note sur la douleur"} />
-      ${severe && html`<p class="small sa-danger-hint" role="status"><${Icon} name="triangle-alert" size=${16} />
+      ${severe && html`<p class="small sa-danger-hint" role="status" ref=${severeBox}><${Icon} name="triangle-alert" size=${16} />
         <span>Une douleur aussi forte est un signal d'arrêt : pas d'effort maintenant. « Enregistrer » te montre quoi faire${reach && coach ? ` et prévient ${coach.firstName}` : ""}.</span></p>`}
       <div class="sa-sick">
         <${Button} kind="ghost" icon="heart" onClick=${sick}>Je suis malade aujourd'hui<//>

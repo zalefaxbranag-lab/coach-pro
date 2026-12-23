@@ -14,6 +14,7 @@ import { healthRead, noteRead, isAlarm, stopFor } from "../../ai/health-read.js"
 import { Button, Chip, LinkButton, Notice, SearchInput, TextArea } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
+import { useReveal } from "../../ui/reveal.js";
 import { useToast, useStopScreen, useConfirm } from "../../ui/screen.js";
 import { drawingOf } from "../../domain/beginner.js";
 import { SPORT_WORDS, findWords } from "../../domain/sport-words.js";
@@ -237,6 +238,7 @@ export function StopSheet({ onClose, onPain, onStopped, me, w, logId, setsDone, 
   const [note, setNote] = useState("");
   const typed = coach ? note.trim() : "";
   const mother = E.isMother(me), read = healthRead(typed, mother), danger = read && read.kind === "danger" ? read : null;
+  const dangerBox = useReveal(!!danger, { atMount: false, keepField: true });
   const go = () => {
     const at = Date.now();
     if (danger) {
@@ -265,7 +267,7 @@ export function StopSheet({ onClose, onPain, onStopped, me, w, logId, setsDone, 
           ? html`<div class="sa-q">Un mot pour ${coach.firstName} ? <span class="sa-q-word">Facultatif</span></div>`
           : html`<div class="sa-q">Un mot ? <span class="sa-q-word">Facultatif, gardé sur ce téléphone</span></div>`}
         <${TextArea} value=${note} onInput=${setNote} rows=${2} maxLength=${500} label=${reach ? `Un mot pour ${coach.firstName}` : "Un mot sur ta séance"} placeholder="Ce qui s'est passé…" />
-        ${danger && html`<p class="small sa-danger-hint" role="status"><${Icon} name="triangle-alert" size=${16} />
+        ${danger && html`<p class="small sa-danger-hint" role="status" ref=${dangerBox}><${Icon} name="triangle-alert" size=${16} />
           <span>Ce que tu décris peut être sérieux : « Arrêter et signaler » arrête la séance${reach ? ` et prévient ${coach.firstName}` : ""}.</span></p>`}
         ${read && !danger && html`<div class="sa-said" role="status"><${HealthSaid} key=${read.kind} me=${me} text=${typed} read=${read} link=${{ logId }} /></div>`}
       </div>`}
@@ -380,6 +382,8 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, wit
   const mother = E.isMother(me), read = noteRead(zone, typed, mother), said = read && read.kind === "danger" ? read : null;
   const danger = chest ? { kind: /** @type {import("../../ai/safety.js").DangerKind} */ ("coeur"), before: false } : said ? { kind: said.danger, before: !!said.before } : null;
   const severe = !danger && !!zone && score !== null && E.isSeverePain(score, typed || (same ? same.note : ""));
+  // Le bouton du bas vient de changer : sa raison se voit aussitôt (elle naissait sous le champ, derrière lui).
+  const dangerBox = useReveal(danger ? (chest ? "poitrine" : "mots") : "", { atMount: false, keepField: true }), severeBox = useReveal(severe, { atMount: false, keepField: true });
   /**
    * Écran d'arrêt d'abord, puis l'alerte (séance arrêtée). La feuille se ferme : l'écran de séance montre ensuite
    * « Séance arrêtée ». @param {import("../../engine/alerts.js").AlertKind} kind @param {import("../../ui/screen.js").StopKind} screen @param {string} [text]
@@ -455,10 +459,10 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, wit
       <div>
         <div class="sa-q">${reach && coach ? `Un mot pour ${coach.firstName} ?` : "Un mot ?"} <span class="sa-q-word">${reach && coach ? `Facultatif, envoyé à ${coach.firstName}` : "Facultatif, gardé avec ta douleur"}</span></div>
         <${TextArea} value=${note} onInput=${setNote} rows=${2} maxLength=${500} label="Note sur la douleur" placeholder="Depuis quand, quel mouvement…" />
-        ${danger && html`<p class="small sa-danger-hint" role="status"><${Icon} name="triangle-alert" size=${16} />
+        ${danger && html`<p class="small sa-danger-hint" role="status" ref=${dangerBox}><${Icon} name="triangle-alert" size=${16} />
           <span>${chest ? "Une douleur dans la poitrine pendant l'effort doit être prise au sérieux" : "Ce que tu décris peut être sérieux"} : « Arrêter et signaler » arrête la séance${reach && coach ? ` et prévient ${coach.firstName}` : ""}.</span></p>`}
         ${read && !danger && html`<div class="sa-said" role="status"><${HealthSaid} key=${read.kind} me=${me} text=${typed} read=${read} link=${{ logId: plan.log ? plan.log.id : undefined }} /></div>`}
-        ${severe && html`<p class="small sa-danger-hint" role="status"><${Icon} name="triangle-alert" size=${16} />
+        ${severe && html`<p class="small sa-danger-hint" role="status" ref=${severeBox}><${Icon} name="triangle-alert" size=${16} />
           <span>Une douleur aussi forte est un signal d'arrêt : « Arrêter la séance » l'arrête, sans exercice de remplacement${reach && coach ? `, et prévient ${coach.firstName}` : ""}.</span></p>`}
       </div>
     </div>
