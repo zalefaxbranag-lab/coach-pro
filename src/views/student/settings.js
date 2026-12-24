@@ -28,7 +28,7 @@ import { WipeSheet, backupLine, ownCounts, useDataFiles } from "./settings-files
 import { InstallSheet, useInstallWay } from "./install-help.js";
 import { useShowPart } from "./show-part.js";
 import { WordsSheet } from "./session-sheets.js";
-import { SoloProfileSheet, profileSummary } from "./solo-profile.js";
+import { SoloProfileSheet } from "./solo-profile.js";
 import { MyHabits, canPickHabits, habitsSummary } from "./my-habits.js";
 import { HideWeightRow } from "./weight-hide.js";
 import { beforeSub, beforeText, LEVEL_NAME, LEVEL_TEXT, monthText, NB, textSizeNote, wipeNothingElsewhere } from "./settings-words.js";

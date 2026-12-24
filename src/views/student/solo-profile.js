@@ -73,12 +73,6 @@ export function targetLine(w, me, f, now) {
   return `Pour calculer une cible, il manque ${list.length > 1 ? `${list.slice(0, -1).join(", ")} et ${list[list.length - 1]}` : list[0]}. Sans ça, seulement tes totaux.`;
 }
 
-/** Résumé de la ligne « Mon profil » : « Essentiel · Remise en forme · repas en mots ». @param {Client} me */
-export function profileSummary(me) {
-  const meals = E.nutritionModeOf(me);
-  return [LEVEL_NAME[me.level], (GOALS.find(g => g.id === me.goal?.type) || { label: "" }).label, meals === "aucune" ? "sans suivi des repas" : meals === "habitudes" ? "repas en mots" : "calories suivies"].filter(Boolean).join(" · ");
-}
-
 /**
  * Feuille « Mon profil », montée quand elle s'ouvre.
  * @param {{ w: World, me: Client, onClose: () => void }} props
@@ -117,7 +111,7 @@ export function SoloProfileSheet({ w, me, onClose }) {
       <div class="field">
         <span class="label">Ton objectif</span>
         <div class="sp-goals"><${Chips} label="Ton objectif">${GOALS.map(g => html`<${Chip} key=${g.id} pressed=${f.goal === g.id} onClick=${() => { haptic("tick"); set({ goal: /** @type {any} */ (g.id) }); }}>${g.label}<//>`)}<//></div>
-        ${f.goal !== me.goal?.type && html`<p class="hint">Ton programme ne change pas tout seul${NB}: tu peux en choisir un autre juste en dessous, dans Moi.</p>`}
+        ${f.goal !== me.goal?.type && html`<p class="hint">Ton programme ne change pas tout seul${NB}: tu peux en choisir un autre dans Moi, « Mon programme ».</p>`}
       </div>
       <div class="field">
         <span class="label">Tes repas</span>

@@ -85,6 +85,9 @@ export function halfWords(r) {
 export const changesOf = (w, me, now, agenda) =>
   receiptsShown(E.receiptsFor(w, me.id, now).filter(r => r.decision.kind !== "journee_recalculee"), E.todayOf(me, now), me, { blocked: blockedToday(agenda) });
 
+/** Un exercice qu'on vient soi-même de remplacer (« machine prise ») n'est pas une nouvelle ; pour une zone à ménager ou une douleur, si. @param {import("../../lib/types.js").Decision} d */
+export const ownSwap = d => d.kind === "exercice_remplace" && !(d.data && d.data.safety);
+
 /** Une ligne pour ce qui est nouveau : « Goblet squat : 12 kg → 14 kg », ou combien. @param {ReturnType<typeof changesOf>} list @param {string} today @param {Client} me */
 export const changesLine = (list, today, me) => (list.length > 1 ? `${list.length} changements à voir` : receiptView(list[0].decision, list[0].text, today, me).title);
 

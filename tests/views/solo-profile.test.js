@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
 import { simulate } from "../../src/demo/simulate.js";
-import { formOf, patchOf, targetLine, profileSummary, MEALS } from "../../src/views/student/solo-profile.js";
+import { formOf, patchOf, targetLine, MEALS } from "../../src/views/student/solo-profile.js";
 
 const NOW = Date.parse("2026-12-21T09:30:00+01:00");
 /** @param {unknown} s */
@@ -53,9 +53,8 @@ test("de quoi calculer : demandé seulement avec des chiffres, dit en clair ; un
   assert.deepEqual(patchOf({ ...formOf(me), year: "1994", meals: "habitudes" }, me), { nutrition: "habitudes" }, "sans chiffres, rien de plus n'est gardé");
 });
 
-test("résumé de la ligne, et le niveau qui change le suivi des repas par défaut", () => {
+test("le niveau qui change le suivi des repas par défaut", () => {
   const { me } = alone();
-  assert.equal(profileSummary(me), "Complet · Remise en forme · calories suivies");
   const plain = /** @type {any} */ ({ ...me, nutrition: undefined, targets: undefined });
   assert.equal(formOf(plain).meals, "habitudes");
   assert.deepEqual(patchOf({ ...formOf(plain), level: "essentiel" }, plain), { level: "essentiel", nutrition: "habitudes" }, "ce que l'écran montrait est gardé");

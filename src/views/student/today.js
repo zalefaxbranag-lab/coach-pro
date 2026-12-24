@@ -15,7 +15,7 @@ import { Icon } from "../../ui/icons.js";
 import { More } from "../../ui/more.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useMenu, useToast, useStopScreen } from "../../ui/screen.js";
-import { ChangesSheet, MealsSheet, MyDay, WeighCard, DICTATE, changesLine, changesOf, halfWords, weighShown } from "./today-parts.js";
+import { ChangesSheet, MealsSheet, MyDay, WeighCard, DICTATE, changesLine, changesOf, halfWords, ownSwap, weighShown } from "./today-parts.js";
 import { FormSheet } from "./form-rows.js";
 import { useStart } from "./start.js";
 import { markSeenIds, seenIds } from "./seen.js";
@@ -99,7 +99,7 @@ export function TodayView({ base, mode }) {
   const said = pendingDictationText(me.id).trim().replace(/\s+/g, " ");
   // Ce qui a changé dans son programme : dit une fois, puis dans Séances.
   const changes = changesOf(w, me, now, plan.agenda), seen = seenIds(w, me.id, "change");
-  const news = changes.filter(r => r.decision.status === "appliquee" && !seen.includes(r.decision.id));
+  const news = changes.filter(r => r.decision.status === "appliquee" && !ownSwap(r.decision) && !seen.includes(r.decision.id));
   const openNews = () => { haptic("tap"); setSheet("change"); };
   const shut = () => {
     if (sheet === "change") markSeenIds(w, me.id, "change", changes.map(r => r.decision.id));
@@ -295,8 +295,9 @@ const msgWords = m => (m.kind === "vocal" ? `Note vocale${m.sec ? ` · ${m.sec} 
  * pas lire ici. @param {{ base: string, coach: Coach, msgs: Message[], quiet?: boolean }} p
  */
 function CoachLine({ base, coach, msgs, quiet = false }) {
-  const nav = useNav();
-  return html`<${Row} avatar=${html`<${Avatar} person=${coach} color=${safeColor(coach)} />`} title=${msgs.length > 1 ? `${msgs.length} messages ${E.deNom(coach.firstName)}` : coach.firstName}
+  const nav = useNav(), ref = msgs[0].ref;
+  const title = msgs.length > 1 ? `${msgs.length} messages ${E.deNom(coach.firstName)}` : ref && ref.type === "bilan" && !quiet ? `${coach.firstName} a répondu à ton bilan` : coach.firstName;
+  return html`<${Row} avatar=${html`<${Avatar} person=${coach} color=${safeColor(coach)} />`} title=${title}
     sub=${quiet ? "Ouvre votre fil pour le lire." : msgWords(msgs[0])} onClick=${() => nav.go(`${base}/fil`)} />`;
 }
 
@@ -313,7 +314,7 @@ function WaitingLine({ base, me, text, onDrop }) {
     toast("Dictée écartée : rien n'a été noté.", { icon: "x", undo: () => { undo(); onDrop(); } });
   };
   return html`<div class="sa-rowmore">
-    <${Row} icon="file-text" title="Ta dictée n'est pas notée" sub=${`« ${brief(text)} »`} onClick=${() => nav.go(`${base}/dicter`)} chevron=${false} />
+    <${Row} icon="file-text" title="Ta dictée n'est pas encore notée" sub=${`« ${brief(text)} »`} onClick=${() => nav.go(`${base}/dicter`)} chevron=${false} />
     <${More} title="Ta dictée" label="Écarter ou reprendre la dictée" items=${[
       { icon: "mic", label: "Reprendre", onClick: () => nav.go(`${base}/dicter`) },
       { icon: "x", label: "Écarter", sub: "Rien ne sera noté", onClick: drop },
