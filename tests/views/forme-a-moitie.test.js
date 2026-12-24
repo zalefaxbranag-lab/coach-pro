@@ -52,7 +52,7 @@ test("une seule nuit, l'énergie seule, les deux des jours différents, un seul 
   assert.doesNotMatch(t, /Forme du jour/); assert.match(t, /Nuits plutôt mauvaises \(7 notées\), énergie haute \(1 jour\)\./);
   // Surtout complète : la moyenne, comme avant.
   [t, k] = read([{ sleep: 2, energy: 2 }, { sleep: 2, energy: 2 }, { sleep: 1 }]);
-  assert.match(t, /Forme du jour correcte en moyenne\./); assert.equal(k, "Forme de la semaine : Correcte (moyenne de sa forme du jour)");
+  assert.match(t, /Forme du jour correcte en moyenne\./); assert.equal(k, "Forme du jour : Correcte (en moyenne)");
 });
 
 test("pas partagée, ou partage coupé depuis : ni résumé, ni tuile, ni chiffres, ni copilote n'en disent rien", () => {

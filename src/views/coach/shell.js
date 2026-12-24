@@ -51,10 +51,10 @@ export function CoachShell({ base }) {
   else view = html`<${GoTo} to=${base} />`;
   const coach = w.coach;
   const tabs = [
-    { id: "queue", label: "À traiter", icon: "inbox", badge: badges.queue || null },
+    { id: "queue", label: "Aujourd'hui", icon: "house", badge: badges.queue || null },
     { id: "eleves", label: cap(wordPlural(coach?.word)), icon: "users" },
     { id: "programmes", label: "Programmes", icon: "clipboard-list" },
-    { id: "activite", label: "Activité", icon: "wallet", badge: badges.activity || null },
+    { id: "activite", label: "Paiements", icon: "wallet", badge: badges.activity || null },
     { id: "moi", label: "Moi", icon: "user" },
   ];
   /** @param {string} id */
@@ -68,7 +68,7 @@ export function CoachShell({ base }) {
       tabs=${tabs} active=${tab} onSelect=${select} />
     <div class="shell-main">
       <${ErrorBoundary} key=${nav.path} where=${`coach:${a || "a-traiter"}`} onReset=${() => nav.go(base, { replace: true })}>${view}<//>
-      <${TabBar} tabs=${tabs} active=${tab} onSelect=${select} />
+      ${a !== "bilans" && html`<${TabBar} tabs=${tabs} active=${tab} onSelect=${select} />`}
     </div>
   </div>`;
 }

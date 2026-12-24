@@ -1,6 +1,6 @@
 // @ts-check
-/* Logique pure du lot « À traiter » (sans DOM ni Preact) : métadonnées des cartes, temps estimé, recherche,
-   libellés, regroupements. Testée par node (tests/views/coach-d1.test.js). */
+/* Logique pure du quotidien du coach (sans DOM ni Preact) : métadonnées des cartes, temps estimé, gestes rangés,
+   recherche, libellés, regroupements. Testée par node (tests/views/coach-d1.test.js, tests/views/aujourdhui.test.js). */
 
 import { fmtDuration, fmtDM, fmtShort, addDays, dayKey, diffDays, tsAt, fmtTime } from "../../lib/dates.js";
 import { num, joinFr, kg as fmtKg } from "../../lib/format.js";
@@ -29,12 +29,12 @@ export const CARD_META = {
   decrochage: { label: "Décrochage", icon: "clock", tone: "warn", sec: 60 },
   decision: { label: "Décision", icon: "sliders-horizontal", tone: "accent", sec: 30 },
   bravo: { label: "Bravo", icon: "trophy", tone: "ok", sec: 15 },
-  activite: { label: "Activité", icon: "wallet", tone: "neutral", sec: 30 },
+  activite: { label: "Suivi", icon: "calendar-check", tone: "neutral", sec: 30 },
 };
 
 /** Métadonnées d'un type (repli prudent pour un type inconnu). @param {string} type */
 export const metaOf = type => /** @type {any} */ (CARD_META)[type] || { label: "À voir", icon: "circle-dot", tone: "neutral", sec: 30 };
-/** Paiement en retard : sa propre étiquette (€, orange), pas « Activité ». */
+/** Paiement en retard : sa propre étiquette (€, orange). */
 export const PAYMENT_META = { label: "Paiement", icon: "euro", tone: "warn", sec: 30 };
 /** Reprise prévue d'un suivi en pause. */
 export const RESUME_META = { label: "Reprise", icon: "circle-play", tone: "info", sec: 15 };
@@ -53,7 +53,7 @@ export const bilansIn = card => (card && card.ref && Array.isArray(card.ref.chec
 export const sessionsIn = card => (card && card.ref && card.ref.kind === "absences" && Array.isArray(card.ref.items) ? card.ref.items : []);
 
 /**
- * Sujets d'une carte (CR-06) : chaque bilan est un sujet, partout (en-tête de la file, badge « À traiter », lignes de
+ * Sujets d'une carte (CR-06) : chaque bilan est un sujet, partout (titre et badge d'« Aujourd'hui », lignes de
  * la liste des élèves). La carte « 5 bilans à valider » compte donc 5 ; pour un élève (`clientId`), ses bilans à lui.
  * Pareil pour les séances en présentiel pas notées : le compte ne change pas quand on les déplie. Toute autre carte : 1.
  * @param {Card|null|undefined} card @param {string} [clientId]
@@ -76,7 +76,7 @@ export function cardSeconds(card) {
 
 /**
  * Sujets et temps de la file : chaque bilan est un sujet (CR-06), qu'il soit dans une carte regroupée ou dans le
- * bandeau des bilans (`pending` : bilans à valider). Le badge « À traiter » et les lignes de la liste des élèves
+ * ligne des bilans (`pending` : bilans à valider). Le badge « Aujourd'hui » et les lignes de la liste des élèves
  * comptent pareil (`cardSubjects`) : valider un bilan fait toujours baisser le compte d'un, jamais remonter (CR-08).
  * @param {Card[]} cards @param {number} pending
  * @returns {{subjects:number, seconds:number}}
@@ -99,14 +99,14 @@ export function aboutMinutes(sec) {
   return `environ ${h} h${r ? ` ${String(r).padStart(2, "0")}` : ""}`;
 }
 
-/** Sous-titre de la file : « 7 sujets · environ 12 min » ou « Aucun sujet en attente ». @param {number} subjects @param {number} seconds */
+/** La phrase sous « Bonjour Léa » : « 13 choses à voir, environ 14 min. » ou « Tout est à jour. ». @param {number} subjects @param {number} seconds */
 export function effortLabel(subjects, seconds) {
-  if (!Number.isFinite(subjects) || subjects <= 0) return "Aucun sujet en attente";
-  return `${subjects} ${subjects > 1 ? "sujets" : "sujet"} · ${aboutMinutes(seconds)}`;
+  if (!Number.isFinite(subjects) || subjects <= 0) return "Tout est à jour.";
+  return `${subjects} ${subjects > 1 ? "choses" : "chose"} à voir, ${aboutMinutes(seconds)}.`;
 }
 
 /**
- * Ordre de la file : la sécurité et les questions d'abord, puis le bandeau des bilans, puis le reste (ordre du moteur
+ * Ordre de la file : la sécurité et les questions d'abord, puis la ligne des bilans, puis le reste (ordre du moteur
  * conservé dans chaque partie). Quand le parcours des bilans est proposé (`hero`), les cartes de bilan disparaissent.
  * @param {Card[]} cards @param {boolean} hero @returns {{ top: Card[], rest: Card[] }}
  */
@@ -120,32 +120,113 @@ export function splitQueue(cards, hero) {
 export const bilansMinutes = n => bilansReviewMinutes(n);
 
 /**
- * Ligne « Ce que l'app a géré » sous le titre de la file : « ≈ 4 h gagnées cette semaine », sinon le nombre
- * d'ajustements, sinon rien.
- * @param {number} minutes déjà arrondies par le moteur @param {number} count
+ * Ce que l'app a fait gagner : « environ 4 h gagnées cette semaine », sinon le nombre d'ajustements, sinon rien.
+ * @param {number} minutes déjà arrondies @param {number} count
  */
 export function savedLine(minutes, count) {
-  if (Number.isFinite(minutes) && minutes > 0) return `≈ ${fmtDuration(minutes)} gagnées cette semaine`;
+  if (Number.isFinite(minutes) && minutes > 0) return `environ ${fmtDuration(minutes)} gagnées cette semaine`;
   if (Number.isFinite(count) && count > 0) return `${count} ${count > 1 ? "ajustements faits" : "ajustement fait"} pour toi cette semaine`;
   return "";
 }
 
+/**
+ * La ligne discrète « Déjà fait », en bas d'« Aujourd'hui » : « 4 choses vues aujourd'hui, 2 à suivre », sinon le temps
+ * gagné ; "" quand il n'y a rien à dire. Deux nombres au plus.
+ * @param {number} seen vues ou reportées aujourd'hui @param {number} follow à suivre @param {string} saved `savedLine`
+ */
+export function doneLine(seen, follow, saved) {
+  const a = seen > 0 ? `${seen} ${seen > 1 ? "choses vues" : "chose vue"} aujourd'hui` : "", b = follow > 0 ? `${follow} à suivre` : "";
+  const said = [a, b].filter(Boolean).join(", ");
+  return said || (saved ? saved[0].toUpperCase() + saved.slice(1) : "");
+}
+
 /* ---------------- Actions des cartes ---------------- */
 
+/** Cartes où le plus simple est d'appeler : une alerte de santé, un élève qui décroche. @param {{ type: string }} card */
+export const toCall = card => card.type === "securite" || card.type === "decrochage";
+/** Le second geste utile, en bouton discret, selon le premier. @type {Record<string, string[]>} */
+const SECOND = { approuver: ["refuser"], paye: ["relancer"], renouveler: ["relancer"], nouveau_cycle: ["prolonger"], noter: ["pas_la"], pas_la: ["une_par_une"], une_par_une: ["pas_la"], repondre: ["remplacer"], vu: ["repondre"] };
+
 /**
- * Actions affichées sur une carte : « Ouvrir la fiche » secondaire disparaît (toucher la carte ouvre déjà la fiche),
- * « Voir le détail » aussi (le détail est sur la carte). Trois au plus, la principale d'abord.
- * @param {Card} card @returns {Card["actions"]}
+ * Les gestes d'une carte, rangés (docs/SIMPLE.md) : `main`, le seul bouton plein ; `second`, un autre geste utile, discret
+ * (« Appeler » pour une alerte ou un élève qui décroche, quand son numéro est noté ; mais une douleur en pleine séance
+ * change d'abord l'exercice) ; `rest`, dans « ⋯ » avec `call` (l'appel qui n'est pas déjà un bouton) et `later` (« plus tard »).
+ * « Ouvrir la fiche » n'y est pas : toucher le nom l'ouvre ; « Voir les réponses » d'un questionnaire, si.
+ * @param {Card} card @param {boolean} [phone] son numéro est noté
+ * @returns {{ main: Card["actions"][number]|null, second: Card["actions"][number]|"appeler"|null, rest: Card["actions"], call: boolean, later: boolean }}
  */
-export function visibleActions(card) {
+export function gesturesOf(card, phone = false) {
   const acts = Array.isArray(card && card.actions) ? card.actions : [];
-  const kept = acts.filter(a => {
-    if (a.id !== "ouvrir" || a.primary) return true;
-    if (card.type === "securite" && card.ref && card.ref.kind === "sante") return true; // « Voir les réponses »
-    return false;
-  });
-  const primary = kept.filter(a => a.primary);
-  return [...primary, ...kept.filter(a => !a.primary)].slice(0, 3);
+  const kept = acts.filter(a => a.id !== "plus_tard" && (a.id !== "ouvrir" || a.primary || (card.type === "securite" && !!card.ref && card.ref.kind === "sante")));
+  const main = kept.find(a => a.primary) || kept[0] || null;
+  const swap = kept.find(a => a.id === "remplacer") || null;
+  const second = swap || (phone && toCall(card) ? "appeler" : kept.find(a => a !== main && !!main && (SECOND[main.id] || []).includes(a.id)) || null);
+  return { main, second, rest: kept.filter(a => a !== main && a !== second), call: phone && second !== "appeler", later: acts.some(a => a.id === "plus_tard") };
+}
+
+/**
+ * Le mot d'un bouton : il dit à qui (« Répondre à Inès », « Relancer Thomas »), jamais « Vu » tout seul.
+ * @param {Card} card @param {{ id: string, label: string }} a @param {string} first
+ */
+export function gestureLabel(card, a, first) {
+  if (a.id === "repondre") return `${card.type === "question" ? "Répondre" : "Écrire"} à ${first}`;
+  if (a.id === "relancer") return card.type === "activite" ? "Relancer" : `Relancer ${first}`;
+  if (a.id === "feliciter") return `Féliciter ${first}`;
+  if (a.id === "vu" && a.label === "Vu") return "C'est vu";
+  return a.label;
+}
+
+/* ---------------- Une carte, en une phrase ---------------- */
+
+/** @param {string} s */
+const upFirst = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
+/**
+ * Le titre d'une carte sans le nom, écrit juste au-dessus : « Thomas n'a rien noté depuis 3 jours » → « N'a rien noté depuis
+ * 3 jours », « Sophie : 90 € en retard » → « 90 € en retard », « Forfait de Sophie : 2 séances restantes » → « Forfait : 2
+ * séances restantes ». Le nom n'y est pas : la phrase reste telle quelle.
+ * @param {unknown} title @param {unknown} first
+ */
+export function nameless(title, first) {
+  const t = String(title || "").trim(), f = String(first || "").trim();
+  if (!f) return t;
+  if (t.startsWith(`${f} : `)) return upFirst(t.slice(f.length + 3));
+  if (t.startsWith(`${f} `)) return upFirst(t.slice(f.length + 1));
+  for (const x of [` ${deNom(f)}`, ` pour ${f}`]) {
+    const i = t.indexOf(x), after = i > 0 ? t.slice(i + x.length) : "x";
+    if (i > 0 && !/^[\p{L}\p{N}'’-]/u.test(after)) return upFirst((t.slice(0, i) + after).trim());
+  }
+  return t;
+}
+
+/**
+ * Le début d'une explication, en phrases entières, et s'il en reste : le détail d'une carte tient sur deux lignes, la suite est
+ * derrière « voir plus ». La première phrase est toujours là, même longue. @param {unknown} text @param {number} [max]
+ * @returns {{ short: string, more: boolean }}
+ */
+export function firstWords(text, max = 110) {
+  const t = String(text || "").trim();
+  if (t.length <= max) return { short: t, more: false };
+  let short = "";
+  for (const s of t.split(/(?<=[.!?…»])\s+(?=[A-ZÀ-Ý«−])/u)) {
+    if (short && short.length + s.length + 1 > max) break;
+    short = short ? `${short} ${s}` : s;
+  }
+  return { short, more: short.length < t.length };
+}
+
+/**
+ * Les mots de la personne dans une alerte (« Julie précise : « en montant les escaliers ». ») : ils se lisent d'abord, sans rien
+ * ouvrir ; le reste de l'explication suit. @param {string} why @param {string} first @returns {{ told: string, rest: string }}
+ */
+export function toldIn(why, first) {
+  const t = String(why || ""), flat = t.replace(/[\u00a0\u202f]/g, " "), key = `${first} précise : `;
+  const i = flat.indexOf(`${key}« `);
+  if (i < 0) return { told: "", rest: t };
+  // Une citation dans sa phrase (« il m'a dit « repose-toi » ») : on ferme le bon guillemet.
+  let end = flat.indexOf("»", i), depth = 0;
+  for (let k = i + key.length; k < flat.length; k++) if (flat[k] === "«") depth++; else if (flat[k] === "»" && --depth === 0) { end = k; break; }
+  if (end < 0) return { told: "", rest: t };
+  return { told: t.slice(i + key.length, end + 1), rest: `${t.slice(0, i)}${t.slice(end + 1).replace(/^\.?\s*/, "")}`.trim() };
 }
 
 /** L'action demande-t-elle une rédaction (feuille « Répondre ») ? @param {string} actionId */
@@ -181,7 +262,7 @@ export function actionToast(card, actionId, first, decs) {
     case "decompter": {
       const act = (Array.isArray(card.actions) ? card.actions : []).find(x => x && x.id === "decompter");
       if (act && /^compter/i.test(act.label)) return `Séance ${deNom(first)} comptée : elle était déjà payée, rien de plus n'est demandé.`;
-      return act && /^factur/i.test(act.label) ? `Séance ${deNom(first)} facturée : le paiement est dans son activité.` : endDot(`Séance décomptée du forfait ${deNom(first)}`);
+      return act && /^factur/i.test(act.label) ? `Séance ${deNom(first)} facturée : le paiement est dans ses infos.` : endDot(`Séance décomptée du forfait ${deNom(first)}`);
     }
     default: return "C'est fait.";
   }
@@ -233,7 +314,7 @@ export function approvedToast(decs, first, group = false) {
   const isN = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v);
   if (d.kind === "calories" && isN(data.to)) {
     const to = Math.max(isN(data.floorKcal) ? data.floorKcal : 0, Math.round(data.to));
-    return `${first} passe à ${num(to, 0)} kcal par jour. Message envoyé dans son fil.`;
+    return `${first} passe à ${num(to, 0)} kcal par jour. Un message s'ajoute à vos échanges.`;
   }
   if (d.kind === "volume" && Array.isArray(data.items) && data.items.length) {
     const names = data.items.slice(0, 3).map((/** @type {any} */ i) => flatTitle(String(i && i.name || ""))).filter(Boolean);
@@ -375,18 +456,18 @@ export function replyDue(at, delay, now, tz) {
 
 /* ---------------- Fiche élève ---------------- */
 
-/** Onglets de la fiche sur téléphone : quatre, le reste est rangé dedans (aucune fonction perdue). */
+/** Onglets de la fiche : quatre, le reste est rangé dedans (aucune fonction perdue). Leurs adresses (`?tab=fil`) ne changent pas. */
 export const FICHE_TABS = [
-  { id: "aujourdhui", label: "Aujourd'hui" },
+  { id: "aujourdhui", label: "Suivi" },
   { id: "programme", label: "Programme" },
-  { id: "fil", label: "Fil" },
-  { id: "dossier", label: "Dossier" },
+  { id: "fil", label: "Messages" },
+  { id: "dossier", label: "Infos" },
 ];
-/** Anciennes sections (liens « ?tab=sante »…) → onglet qui les contient. @type {Record<string, string>} */
-const TAB_OF = { semaine: "aujourdhui", tendances: "programme", sante: "dossier", nutrition: "dossier", habitudes: "dossier", activite: "dossier", notes: "dossier", reglages: "dossier" };
+/** Pages de la fiche (« ?tab=sante »…) → onglet où se trouve leur ligne. @type {Record<string, string>} */
+const TAB_OF = { semaine: "aujourdhui", tendances: "aujourdhui", passees: "aujourdhui", regles: "programme", sante: "dossier", nutrition: "dossier", habitudes: "dossier", activite: "dossier", notes: "dossier", reglages: "dossier" };
 
 /**
- * Onglet à ouvrir pour un paramètre `?tab=` (nouveaux et anciens noms), et la section à montrer dedans.
+ * Onglet à ouvrir pour un paramètre `?tab=` (nouveaux et anciens noms), et la page à montrer.
  * @param {unknown} param @returns {{ tab: string, section: string|null }}
  */
 export function ficheTab(param) {
@@ -394,12 +475,6 @@ export function ficheTab(param) {
   if (FICHE_TABS.some(t => t.id === p)) return { tab: p, section: null };
   if (Object.prototype.hasOwnProperty.call(TAB_OF, p)) return { tab: TAB_OF[p], section: p };
   return { tab: "aujourdhui", section: null };
-}
-
-/** « Pas encore noté aujourd'hui : forme, poids et repas » (vide si tout est noté). @param {string[]} parts */
-export function nothingLine(parts) {
-  const p = (Array.isArray(parts) ? parts : []).filter(x => typeof x === "string" && x);
-  return p.length ? `Pas encore noté aujourd'hui : ${joinFr(p)}.` : "";
 }
 
 /**
@@ -455,7 +530,7 @@ export function progressText(p, today, withNext = true) {
 /**
  * Fin de programme à préparer (K7, fiche élève) : 7 jours ou moins, ou déjà dépassée. Elle colore la barre
  * d'avancement et montre « Nouveau cycle ». Un cycle suivant déjà prévu (`client.nextProgram`) règle la fin : rien
- * à signaler, même si le programme actuel est fini (sa carte suffit). Même règle que la file « À traiter ».
+ * à signaler, même si le programme actuel est fini (sa carte suffit). Même règle qu'« Aujourd'hui ».
  * @param {{ over: boolean, daysLeft: number }|null|undefined} prog forme de `E.programProgress`
  * @param {{ nextProgram?: unknown }|null|undefined} client
  */
@@ -566,6 +641,20 @@ export function topicState(st, cards) {
   if (grouped && top.type !== "bilan") return { ...st, tone: m.tone, icon: m.icon, label: m.label }; // la phrase d'état dit déjà lesquelles
   const sentence = grouped ? "Bilan de la semaine à valider." : String(top.title || "").trim().replace(/([^.!?…])$/, "$1.");
   return { ...st, tone: m.tone, icon: m.icon, label: m.label, sentence: sentence || st.sentence };
+}
+
+/**
+ * La phrase d'un élève dans la liste, sans son nom ni son étiquette (l'icône et le nom sont à côté) : « A répondu « oui » au
+ * questionnaire santé », « Séance B prévue aujourd'hui », « N'a pas encore ouvert son lien », « En pause, reprise le 4 janv. ».
+ * @param {{ label: string, sentence: string }} st @param {string} first
+ */
+export function rowSay(st, first) {
+  if (st.label === "Invitation envoyée") return "N'a pas encore ouvert son lien";
+  if (st.label === "À envoyer") return "Son lien est à envoyer";
+  if (st.label === "Terminé") return "Suivi terminé";
+  const s = withoutLabel(st.sentence, st.label).replace(/ : rien de prévu.*$/, "").replace(/^Suivi en pause, sans date de reprise$/, "Suivi en pause")
+    .replace(/^Bilan de la semaine à valider/, "Bilan à valider").replace(/^(Séance faite aujourd'hui) : .*$/, "$1").replace(/ n'a manqué aucune séance depuis /, " : rien manqué depuis ");
+  return nameless(s.replace(/\.$/, ""), first) || st.label;
 }
 
 /* ---------------- Recherche ---------------- */
@@ -699,12 +788,6 @@ export function savedOf(auto) {
 /** Minutes gagnées arrondies à 5 (c'est une estimation : pas de fausse précision). @param {number} m */
 export const roundMin = m => (Number.isFinite(m) && m > 0 ? Math.max(5, Math.round(m / 5) * 5) : 0);
 
-/** « 4 séances décalées » → { n: "4", words: "séances décalées" }. @param {string} label */
-export function splitCount(label) {
-  const m = /^(\d+)\s+(.*)$/.exec(String(label || ""));
-  return m ? { n: m[1], words: m[2] } : { n: "", words: String(label || "") };
-}
-
 /* ---------------- Bilans ---------------- */
 
 /**
@@ -783,6 +866,16 @@ export function checkinOrder(pending, cards, firstId) {
 export function savedMinutes(n, each) {
   if (!Number.isFinite(n) || n <= 0 || !Number.isFinite(each) || each <= 0) return 0;
   return Math.round(n * each);
+}
+
+/**
+ * Une proposition, en question : « Passer à 2 470 kcal par jour ? », « +1 série sur 2 exercices principaux ? ».
+ * @param {Decision} d
+ */
+export function askOf(d) {
+  const data = /** @type {any} */ ((d && d.data) || {});
+  const to = d.kind === "calories" && Number.isFinite(data.to) ? Math.max(Number.isFinite(data.floorKcal) ? data.floorKcal : 0, Math.round(data.to)) : 0;
+  return `${to ? `Passer à ${num(to, 0)} kcal par jour` : decisionTitle(d)}\u00a0?`;
 }
 
 /**
@@ -872,13 +965,6 @@ export function fmtElapsed(ms) {
   const m = Math.floor(s / 60), r = s % 60;
   if (m < 60) return r ? `${m} min ${String(r).padStart(2, "0")} s` : `${m} min`;
   return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
-}
-
-/** Chrono « 3:07 » ou « 1:03:07 ». @param {number} ms */
-export function fmtChrono(ms) {
-  const s = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000));
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
-  return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
 }
 
 const JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];

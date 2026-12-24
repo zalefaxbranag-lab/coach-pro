@@ -1,5 +1,5 @@
 // @ts-check
-/* Fiche élève : « Nutrition » (mode de suivi et cible), « Activité » (formule, séances du forfait, paiements ; feuilles
+/* Fiche élève : « Repas » (mode de suivi et cible), « Formule et paiements » (séances du forfait, paiements ; feuilles
    « Formule et tarif », « Renouveler le forfait », « Ajouter un paiement », « Marquer payé ») et « Notes » privées du coach.
    L'argent se calcule dans le moteur (charges.js, payments.js, forfait.js) et se dit dans money-words.js. */
 import { html, useMemo, useState } from "../../lib/html.js";
@@ -30,6 +30,7 @@ import { changeFormula, clientOf, closePack, dueBack, freshFormula, packBilling,
 import { coachNutrition, coachSees, logMeasures } from "../../engine/index.js";
 import { BodyFields, bodyErrors, bodyForm, bodyPatch, bodySaid } from "../shared/body-fields.js";
 import { willRead } from "./away.js";
+import { MealsBody, mealsSaid } from "./client-today.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -112,7 +113,7 @@ function FicheFill({ w, client, now, first, mode, missing, onClose }) {
 }
 
 /**
- * Section « Nutrition » : le mode de suivi (ce que son app montre) et la cible, fixée par le coach ou calculée.
+ * Page « Repas » : le mode de suivi (ce que son app montre) et la cible, fixée par le coach ou calculée.
  * @param {{ w: World, client: Client, now: number }} props
  */
 export function NutritionSection({ w, client, now }) {
@@ -151,7 +152,9 @@ export function NutritionSection({ w, client, now }) {
   // Ce qui manque au calcul et que la fiche peut porter : le coach le note ici ; déjà là, il voit avec quoi l'app calcule.
   const missing = nut && Array.isArray(nut.missing) ? nut.missing : [], gap = missing.some(k => ON_FICHE.includes(k)), none = !(nut && nut.target);
   const said = !gap && nut && nut.target && !mine ? bodySaid(client, todayOf(client, now)) : "";
-  return html`<div class="card pad flat stack" style="--gap:12px">
+  const eaten = shared && nut && mode !== "aucune" && !!mealsSaid(nut);
+  return html`<div class="stack" style="--gap:16px">${eaten && html`<div class="card pad stack" style="--gap:10px"><h3 class="ca-h4">Ce qui est noté</h3><${MealsBody} nut=${nut} /></div>`}
+  <div class="card pad flat stack" style="--gap:12px">
     <p class="small sub" style="margin:0">${away ? `En démo, ton choix reste ici : il ne change rien sur son téléphone, et les repas ${deNom(first)} n'arrivent pas ici.` : `Ce ${queNom(first)} voit de ses repas dans son app. Tu peux changer quand tu veux.`}</p>
     <${Choices} label="Suivi nutrition" value=${mode} onChange=${setMode} cols=${2}
       options=${NUTRITION_CHOICES.map(c => ({ value: c.value, label: c.label, sub: c.sub, icon: c.icon }))} />
@@ -174,7 +177,7 @@ export function NutritionSection({ w, client, now }) {
       </div>
     </div>`}
     ${!shared && !away && mode !== "aucune" && html`<${Notice} icon="lock">${first} ne partage pas ses repas avec toi : son app les suit, tu ne vois pas ses saisies.<//>`}
-  </div>`;
+  </div></div>`;
 }
 
 /** Jour du mois d'une clé « AAAA-MM-JJ ». @param {string} key */
@@ -211,8 +214,25 @@ export function DateInput({ value, onInput, min, max, label }) {
 
 /** Paiements montrés sur la fiche : les plus récents, et tous ceux qui restent à payer. */
 const MAX_PAYS = 12;
+
 /**
- * Section « Activité » : formule et tarif, prochaine échéance, séances du forfait (celles faites au-delà, dites telles
+ * L'argent d'un élève en une phrase, pour la ligne d'« Infos » : son prix, puis ce qui attend (le même ordre que sa page).
+ * @param {World} w @param {Client} client @param {number} now @returns {{ text: string, tone?: "danger"|"warn" }}
+ */
+export function moneySay(w, client, now) {
+  const b = client.billing || /** @type {any} */ ({ formula: "mensuel", price: 0, payments: [] }), today = todayOf(client, now), f = forfaitCount(b), off = heldRest(client);
+  const pays = (b.payments || []).filter((/** @type {Payment} */ p) => p && typeof p.id === "string" && isKey(p.date) && p.status !== "paye");
+  const sum = (/** @type {Payment[]} */ l) => l.reduce((s, p) => s + cents(p.amount), 0) / 100, late = sum(pays.filter((/** @type {Payment} */ p) => isLate(p, today))), due = sum(pays.filter((/** @type {Payment} */ p) => !off(p)));
+  const price = b.price > 0 ? `${eur(b.price)}${b.formula === "mensuel" ? " par mois" : b.formula === "forfait" ? " le forfait" : " la séance"}` : "";
+  const asks = asksWords(moneyAsks(w, client, now));
+  /** @type {[string, ("danger"|"warn")?]} */
+  const [state, tone] = late > 0 ? [`${eur(late)} en retard`, "danger"] : due > 0 ? [`${eur(due)} à recevoir`, "warn"] : f && f.over > 0 ? ["forfait dépassé", "warn"] : asks ? [asks, "warn"]
+    : f ? [`${plural(f.left, "séance restante", "séances restantes")} sur ${f.total}`] : [price ? "à jour" : ""];
+  return { text: cap([price, state].filter(Boolean).join(", ")) || "Choisir sa formule et son tarif", tone };
+}
+
+/**
+ * Page « Formule et paiements » : formule et tarif, prochaine échéance, séances du forfait (celles faites au-delà, dites telles
  * quelles), séances que rien n'a comptées (C04), paiements (échéance, et jour de l'encaissement), et les gestes « Renouveler
  * le forfait », « Formule et tarif », « Ajouter un paiement », « Marquer payé ». Tout est annulable. `onLog(jour)` : ouvrir « Séance
  * faite avec moi » sur une séance que l'argent attend (V5C-01, V5C-05).
@@ -228,7 +248,7 @@ export function ActivitySection({ w, client, now, onLog }) {
   const per = b.formula === "mensuel" ? " par mois" : b.formula === "forfait" ? " le forfait" : " la séance";
   const f = forfaitCount(b);
   const ctoday = todayOf(client, now);
-  // Même règle que la file et l'écran Activité : en attente depuis plus de 7 jours, c'est en retard.
+  // Même règle qu'« Aujourd'hui » et l'écran Paiements : en attente depuis plus de 7 jours, c'est en retard.
   const off = heldRest(client); // ce qui manque à un mois suspendu par la pause : demandé après elle (VC-10)
   const due = pays.filter(p => p.status !== "paye" && !off(p)).reduce((s, p) => s + cents(p.amount), 0) / 100;
   const late = pays.filter(p => isLate(p, ctoday)).reduce((s, p) => s + cents(p.amount), 0) / 100;
@@ -325,7 +345,7 @@ export function ActivitySection({ w, client, now, onLog }) {
       })}
     </ul>
     <p class="xs muted">Touche un paiement pour le corriger ou le supprimer.</p>` : html`<p class="small muted">Aucun paiement enregistré.</p>`}
-    ${pays.length > MAX_PAYS && html`<p class="xs muted">Les ${MAX_PAYS} derniers et ceux qui restent à payer, sur ${pays.length}. L'export CSV de l'écran Activité les donne tous, année par année.</p>`}
+    ${pays.length > MAX_PAYS && html`<p class="xs muted">Les ${MAX_PAYS} derniers et ceux qui restent à payer, sur ${pays.length}. L'export CSV de l'écran Paiements les donne tous, année par année.</p>`}
     ${pastPauseDues(client, ctoday).map(t => html`<p key=${t} class="xs muted">${t}</p>`)}
     ${editing && edit && html`<${PaySheet} key=${editing.id} w=${w} client=${client} payment=${editing} mode=${edit.mode} now=${now} onClose=${() => setEdit(null)} />`}
     ${sheet === "paiement" && html`<${PaymentSheet} w=${w} client=${client} now=${now} onClose=${close} />`}

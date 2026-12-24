@@ -1,5 +1,5 @@
 // @ts-check
-/* Lectures mémorisées du moteur pour le lot « À traiter » : une horloge qui avance, la file et l'état des élèves
+/* Lectures mémorisées du moteur pour « Aujourd'hui » : une horloge qui avance, la file et l'état des élèves
    calculés une fois par monde et par minute (partagés entre la pastille des onglets et les écrans). */
 import { useMemo, useState, useLayoutEffect, useEffect, useRef } from "../../lib/html.js";
 import { useNow } from "../../lib/store.js";
@@ -42,9 +42,9 @@ function perMinute(fn) {
   };
 }
 
-/** File « À traiter », entière. */
+/** Les sujets d'« Aujourd'hui », tous. */
 export const queueOf = perMinute((w, now) => queue(w, now));
-/** L'écran « À traiter » : la file, « Déjà vus aujourd'hui », « À suivre » et « Tout roule » (`board`). */
+/** L'écran « Aujourd'hui » : la file, « Déjà vus aujourd'hui », « À suivre » et « Tout roule » (`board`). */
 export const boardOf = perMinute((w, now) => board(w, now));
 /** Le même, les séances en présentiel pas notées dépliées une par une. */
 export const splitBoardOf = perMinute((w, now) => board(w, now, { split: true }));

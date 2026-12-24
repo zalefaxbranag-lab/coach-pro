@@ -1,10 +1,10 @@
 // @ts-check
-/* Bilans de la semaine — « le dimanche soir en 10 minutes ». Un élève par écran (sécurité et décrochage d'abord),
-   « Valider et suivant », transition latérale, chrono, puis récap du temps gagné (estimation, barème du moteur).
-   La série du jour (bilans validés, temps passé) est gardée dans l'onglet tant que des bilans attendent : en revenant,
-   « Bilan 3 sur 5 » et le chrono reprennent où ils en étaient. `?recents=1` : seulement les bilans des 7 derniers jours
-   (les plus anciens s'archivent depuis la file). Si le coach l'a choisi (Moi), ton copilote prépare le bilan suivant
-   pendant qu'on lit celui-ci ; sinon, rien ne part à l'IA sans geste. */
+/* Bilans de la semaine — « le dimanche soir en 10 minutes ». Un élève par écran (sécurité et suivis à relancer d'abord),
+   un seul bouton en bas (« Envoyer à Julie », le suivant arrive), « Passer » en haut, puis un récap. La série du jour (bilans
+   validés, temps passé) est gardée dans l'onglet tant que des bilans attendent : en revenant, « Bilan 3 sur 5 » reprend où
+   on en était. `?recents=1` : seulement les bilans des 7 derniers jours (les plus anciens s'archivent depuis « Aujourd'hui »).
+   Si le coach l'a choisi (Moi), ton copilote prépare le bilan suivant pendant qu'on lit celui-ci ; sinon, rien ne part à
+   l'IA sans geste. */
 import { html, useState, useEffect, useRef } from "../../lib/html.js";
 import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
@@ -18,12 +18,13 @@ import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, queueOf, pendingOf, useWide, firstNameOf, useHold } from "./queue-data.js";
 import { reducedMotion } from "../../lib/scroll.js";
-import { checkinOrder, savedMinutes, fmtElapsed, fmtChrono, nextCheckinDay, deNom, endDot, isOldBilan, validateBilan } from "./queue-logic.js";
+import { checkinOrder, savedMinutes, fmtElapsed, nextCheckinDay, deNom, endDot, isOldBilan, validateBilan } from "./queue-logic.js";
 import { activeNowOf } from "./activity-data.js";
 import { clearDraft, saveDraft, replyKey } from "./queue-drafts.js";
+import { sayOf } from "./queue-card.js";
 import { CheckinStep } from "./checkin-step.js";
 import { prefetchBilan } from "./queue-ai.js";
-import { EstimateSheet, EstimateButton } from "./autopilot.js";
+import { EstimateSheet } from "./autopilot.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Checkin} Checkin */
@@ -60,20 +61,6 @@ function saveSeries(w, now, s) {
 /** « 1 min 30 » : temps de validation d'un bilan (barème du moteur, en minutes). @param {number} min */
 const reviewTxt = min => { const m = Math.floor(min), s = Math.round((min - m) * 60); return s ? `${m} min ${String(s).padStart(2, "0")}` : `${m} min`; };
 
-/** Chrono du parcours (se met à jour chaque seconde sans re-rendre l'écran). @param {{ since: number, until: number|null }} props */
-function Chrono({ since, until }) {
-  const [, tick] = useState(0);
-  useEffect(() => {
-    if (until) return undefined;
-    const t = setInterval(() => tick(x => x + 1), 1000);
-    return () => clearInterval(t);
-  }, [until]);
-  const ms = (until || Date.now()) - since;
-  return html`<span class="ca-chrono" role="timer" aria-label=${`Temps passé : ${fmtElapsed(ms)}`}>
-    <${Icon} name="clock" /><span class="tnum" aria-hidden="true">${fmtChrono(ms)}</span>
-  </span>`;
-}
-
 /** @param {{ base: string }} props */
 export function CheckinFlow({ base }) {
   const w = useWorld();
@@ -105,6 +92,8 @@ export function CheckinFlow({ base }) {
   /** Bilans archivés sans réponse pendant ce passage : dits à part dans le récap, jamais comptés comme validés (C16). */
   const [stored, setStored] = useState(0);
   const [est, setEst] = useState(false);
+  /** Les chiffres de la semaine restent ouverts (ou fermés) d'un bilan à l'autre ; ouverts d'office sur grand écran. */
+  const [detail, setDetail] = useState(/** @type {boolean|null} */ (null));
 
   const pendingIds = new Set(pending.map(c => c.id));
   const doneIds = new Set(done.map(d => d.id));
@@ -189,11 +178,11 @@ export function CheckinFlow({ base }) {
   /** @param {string} id */
   const skip = id => { haptic("tap"); setSkipped(s => (s.includes(id) ? s : [...s, id])); };
 
-  const flagOf = (/** @type {string} */ clientId) => {
-    const types = cards.filter(c => c.clientId === clientId).map(c => c.type);
-    if (types.includes("securite")) return { tone: /** @type {'danger'} */ ("danger"), icon: "shield-alert", label: "Sécurité" };
-    if (types.includes("decrochage")) return { tone: /** @type {'warn'} */ ("warn"), icon: "clock", label: "Décrochage" };
-    return null;
+  /** À savoir avant de répondre : son alerte, ou son silence, dits comme dans « Aujourd'hui ». @param {string} clientId */
+  const flagOf = clientId => {
+    const of = (/** @type {string} */ type) => cards.find(c => c.clientId === clientId && c.type === type), alert = of("securite"), quiet = of("decrochage");
+    return alert ? { tone: /** @type {'danger'} */ ("danger"), icon: "shield-alert", label: sayOf(w, alert).say }
+      : quiet ? { tone: /** @type {'warn'} */ ("warn"), icon: "clock", label: sayOf(w, quiet).say } : null;
   };
 
   const elapsed = (endedAt.current || Date.now()) - startedAt.current;
@@ -204,24 +193,21 @@ export function CheckinFlow({ base }) {
   let body;
   if (chk && client) {
     body = html`<${CheckinStep} key=${chk.id} w=${w} chk=${chk} client=${client} now=${now} flag=${flagOf(chk.clientId)}
-      last=${alive.filter(id => !doneIds.has(id) && !skipped.includes(id)).length === 1} wide=${wide} focus=${done.length + skipped.length > 0}
+      wide=${wide} focus=${done.length + skipped.length > 0} detail=${detail ?? wide} onDetail=${setDetail}
       onValidate=${(/** @type {CheckinReply|undefined} */ r, /** @type {boolean} */ ai, /** @type {CheckinAnswer|undefined} */ a) => validate(chk, r, ai, a)}
-      onArchive=${() => archive(chk)} onSkip=${() => skip(chk.id)} onOpenClient=${() => nav.go(`${base}/eleve/${encodeURIComponent(chk.clientId)}`)} holding=${hold.holding} />`;
+      onArchive=${() => archive(chk)} onOpenClient=${() => nav.go(`${base}/eleve/${encodeURIComponent(chk.clientId)}`)} holding=${hold.holding} />`;
   } else if (finished) {
     const each = /** @type {any} */ (SAVED_MINUTES).bilan_prepare;
     const saved = savedMinutes(done.length, each);
-    const replies = done.filter(d => d.reply).length;
     body = html`<div class="scroll ca-ck-scroll"><div class="page ca-ck-end">
       <div class=${`card pad-l ca-ck-recap${motion ? " ca-pop" : ""}`}>
         <span class="ca-ck-end-ico" aria-hidden="true"><${Icon} name="circle-check" /></span>
         <h2 class="h1 text-center">${done.length} ${pluralWord(done.length, "bilan validé", "bilans validés")} en ${fmtElapsed(elapsed)}</h2>
-        ${saved > 0 && html`<p class="ca-ck-saved"><span class="mid-num">≈ ${fmtDuration(saved)}</span><span class="small sub">gagnées <${EstimateButton} onClick=${() => setEst(true)} /></span></p>`}
-        <p class="small sub text-center">${replies === 1 ? "1 réponse envoyée, elle est dans son fil." : replies > 1 ? `${replies} réponses envoyées, chacune dans son fil.` : "Aucune réponse envoyée cette fois."}</p>
         <ul class="ca-ck-people" aria-label="Bilans validés">
           ${done.map(d => { const c = clientOf(w, d.clientId); return html`<li key=${d.id}>
             <${Avatar} person=${c} size="s" />
             <span class="grow wrap-any">${firstNameOf(w, d.clientId)}</span>
-            <span class="xs muted">${d.reply === "vocal" ? "note vocale" : d.reply === "texte" ? "réponse écrite" : d.answered ? "" : "sans réponse"}${d.answered ? `${d.reply ? " + " : ""}réponse à sa question` : ""}</span>
+            <span class="small muted">${d.reply === "vocal" ? "Note vocale envoyée" : d.reply || d.answered ? "Réponse envoyée" : "Validé sans réponse"}</span>
           </li>`; })}
         </ul>
         ${stored > 0 && html`<p class="small muted text-center">${plural(stored, "bilan archivé", "bilans archivés")} sans réponse.</p>`}
@@ -229,28 +215,29 @@ export function CheckinFlow({ base }) {
           <p class="small">${plural(leftSkipped.length, "bilan passé", "bilans passés")}, toujours à valider.</p>
           <${Button} kind="secondary" icon="rotate-ccw" onClick=${() => setSkipped([])}>Reprendre<//>
         </div>`}
-        <${Button} kind="primary" size="l" block icon="arrow-left" onClick=${close}>Retour à la file<//>
+        <${Button} kind="primary" size="l" block onClick=${close}>Retour à Aujourd'hui<//>
+        ${saved > 0 && html`<p class="small muted text-center ca-ck-saved">Environ ${fmtDuration(saved)} gagnées. <button type="button" class="ca-link" onClick=${() => setEst(true)}>Comment c'est compté</button></p>`}
       </div>
       <${EstimateSheet} open=${est} onClose=${() => setEst(false)}
         lines=${[{ kind: "bilan_prepare", label: done.length > 1 ? "bilans préparés" : "bilan préparé", count: done.length, minutesEach: each, minutes: done.length * each }]}
         intro="Le temps que tu aurais passé à préparer chaque bilan toi-même : relire ses saisies, faire les calculs, résumer la semaine. C'est une estimation, toujours la même par bilan."
-        note=${`Relire et valider chaque bilan te prend environ ${reviewTxt(BILAN_REVIEW_MINUTES)} : c'est ce temps-là que compte ta file « À traiter ». Les minutes gagnées s'ajoutent à « gagnées cette semaine », en haut de ta file.`} />
+        note=${`Relire et valider chaque bilan te prend environ ${reviewTxt(BILAN_REVIEW_MINUTES)} : c'est ce temps-là que compte « Aujourd'hui ». Les minutes gagnées s'ajoutent à « Déjà fait ».`} />
     </div></div>`;
   } else if (leftSkipped.length > 0) {
     body = html`<div class="scroll ca-ck-scroll"><div class="page"><div class="card pad-l">
       <${Empty} icon="clipboard-list" title=${`${plural(leftSkipped.length, "bilan passé", "bilans passés")}`} text="Tu les as mis de côté. Reprends-les quand tu veux."
-        action=${html`<div class="hstack wrap" style="justify-content:center"><${Button} kind="primary" icon="rotate-ccw" onClick=${() => setSkipped([])}>Reprendre<//><${Button} kind="secondary" onClick=${close}>Retour à la file<//></div>`} />
+        action=${html`<div class="hstack wrap" style="justify-content:center"><${Button} kind="primary" icon="rotate-ccw" onClick=${() => setSkipped([])}>Reprendre<//><${Button} kind="secondary" onClick=${close}>Retour à Aujourd'hui<//></div>`} />
     </div></div></div>`;
   } else {
     const tz = coachTzOf(w);
-    // Élèves arrivés seulement : une invitation pas encore ouverte n'a pas de bilan (le même compte qu'Activité).
+    // Élèves arrivés seulement : une invitation pas encore ouverte n'a pas de bilan (le même compte que « Paiements »).
     const next = nextCheckinDay((w.clients || []).filter(c => c && activeNowOf(w, c)), weekday(dayKey(now, tz)));
     const word = (w.coach && w.coach.word) || "élève";
     const when = next ? (next.inDays === 1 ? "demain" : next.inDays === 7 ? `${next.day} prochain` : next.day) : "";
     body = html`<div class="scroll ca-ck-scroll"><div class="page"><div class="card pad-l">
       <${Empty} icon="circle-check" title="Aucun bilan à valider."
         text=${next ? `Les prochains arrivent ${when}, pour ${plural(next.count, word)}.` : "Les bilans arrivent chaque semaine, prêts à valider."}
-        action=${html`<${Button} kind="secondary" icon="arrow-left" onClick=${close}>Retour à la file<//>`} />
+        action=${html`<${Button} kind="primary" onClick=${close}>Retour à Aujourd'hui<//>`} />
     </div></div></div>`;
   }
 
@@ -259,7 +246,7 @@ export function CheckinFlow({ base }) {
       <div class="ca-ck-bar">
         <${IconButton} icon="x" label="Fermer les bilans" onClick=${close} />
         <div class="ca-ck-title" role="heading" aria-level="1">${title}</div>
-        ${(chk || finished) ? html`<${Chrono} since=${startedAt.current} until=${endedAt.current} />` : html`<span class="ca-chrono-ph"></span>`}
+        ${chk ? html`<button type="button" class="btn ghost ca-tap ca-ck-skip" onClick=${() => skip(chk.id)}>Passer</button>` : null}
       </div>
       ${n > 0 && html`<${ProgressBar} value=${progress} label=${title} height=${4} />`}
     </header>

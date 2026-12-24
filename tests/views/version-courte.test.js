@@ -119,5 +119,5 @@ test("« C'est parti » la commence courte ; finie, l'élève et le coach lisent
   const mine = sp(rendu(() => html`<${MemoryNav} start="/eleve"><${Screen}><${HistorySheet} me=${me} w=${w} entry=${entry} mode="demo" base="/eleve" now=${NOW + 30 * 60000} onClose=${() => {}} /><//><//>`).text());
   assert.match(mine, /Faite Version courte/);
   const seen = sp(rendu(() => html`<${MemoryNav} start="/coach"><${Screen}><${TodaySection} w=${w} client=${me} now=${NOW + 30 * 60000} /><//><//>`).text());
-  assert.match(seen, /Version courte, faute de temps/);
+  assert.match(seen, /version courte, faute de temps/i);
 });

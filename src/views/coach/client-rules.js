@@ -9,7 +9,7 @@ import { store } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
 import { Segmented, Stepper, Button } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
-import { cap, oneDot, plural } from "../../lib/format.js";
+import { cap, plural } from "../../lib/format.js";
 import { nb } from "./activity-data.js";
 import { awayTail } from "./away.js";
 
@@ -21,17 +21,17 @@ import { awayTail } from "./away.js";
 const MISSED_LBL = { decaler: "décaler", sauter: "sauter", rattraper_weekend: "rattraper le week-end" };
 
 /**
- * Phrases de la carte (exportées pour les tests) : ce que chaque règle fait pour cet élève, et d'où elle vient.
+ * Phrases de la carte (exportées pour les tests) : ce que chaque règle fait pour cet élève ; une règle à part le dit, avec celle du coach.
  * `away` : son app est sur un autre téléphone, aucune carte ne peut arriver (RC-06).
  * @param {CoachRules} r règles de l'élève @param {CoachRules} base règles du coach @param {string} first @param {boolean} [away]
  */
 export function clientRuleTexts(r, base, first, away = false) {
-  const mine = (/** @type {boolean} */ same, /** @type {string} */ txt) => (same ? "Selon tes règles." : `Pour ${first} seulement (tes règles : ${txt}).`);
+  const mine = (/** @type {boolean} */ same, /** @type {string} */ txt) => (same ? "" : ` Pour ${first} seulement (tes règles : ${txt}).`);
   return {
-    pain: nb(`À partir de ${r.painThreshold}/10, sa séance passe en mode prudent${away ? " et l'exercice qui sollicite la zone est remplacé. En démo, tu n'en reçois rien : prends de ses nouvelles." : ", l'exercice qui sollicite la zone est remplacé, et tu reçois une carte Sécurité."} ${mine(r.painThreshold === base.painThreshold, `${base.painThreshold}/10`)} Un seuil changé ne vaut que pour la suite.`),
-    auto: nb(`${r.autoProgression ? "Quand ta règle de progression est remplie, sa charge monte d'elle-même." : "Chaque hausse de charge t'est proposée dans « À traiter » : rien ne bouge sans ton accord."} ${mine(r.autoProgression === base.autoProgression, base.autoProgression ? "automatique" : "avec ton accord")}`),
-    missed: nb(`Séance manquée : ${MISSED_LBL[r.missed]}. ${mine(r.missed === base.missed, MISSED_LBL[base.missed])}`),
-    short: nb(`${r.short ? `Peu de temps ? Sa séance du jour peut se faire en 20 min au plus. ${away ? "En démo, tu n'en vois rien d'ici." : "Tu la vois « en version courte »."}` : "Pas de version courte : la séance entière, ou arrêtée en route."} ${mine(r.short === base.short, base.short ? "permise" : "non")}`),
+    pain: nb(`À partir de ${r.painThreshold}/10, sa séance passe en mode prudent${away ? " et l'exercice qui sollicite la zone est remplacé. En démo, tu n'en reçois rien : prends de ses nouvelles." : ", l'exercice qui sollicite la zone est remplacé, et « Aujourd'hui » te prévient."}${mine(r.painThreshold === base.painThreshold, `${base.painThreshold}/10`)} Un seuil changé ne vaut que pour la suite.`),
+    auto: nb(`${r.autoProgression ? "Quand ta règle de progression est remplie, sa charge monte d'elle-même." : "Chaque hausse de charge t'est proposée dans « Aujourd'hui » : rien ne bouge sans ton accord."}${mine(r.autoProgression === base.autoProgression, base.autoProgression ? "automatique" : "avec ton accord")}`),
+    missed: nb(mine(r.missed === base.missed, MISSED_LBL[base.missed]).trim()),
+    short: nb(`${r.short ? `Peu de temps ? Sa séance du jour peut se faire en 20 min au plus. ${away ? "En démo, tu n'en vois rien d'ici." : "Tu la vois « en version courte »."}` : "Pas de version courte : la séance entière, ou arrêtée en route."}${mine(r.short === base.short, base.short ? "permise" : "non")}`),
   };
 }
 
@@ -43,6 +43,13 @@ export function readBy(before, after) {
   const ids = E.thresholdTold(before, after), near = ids.filter(id => !E.studentAway(after, E.clientOf(after, id)));
   const one = near.length === 1 ? cap(E.shownName(after, /** @type {Client} */ (E.clientOf(after, near[0]))) || "ton élève") : "";
   return [one ? `${one} le lit dans votre fil.` : near.length ? `${plural(near.length, (after.coach && after.coach.word) || "élève")} le lisent dans leur fil.` : "", awayTail(after, ids)].filter(Boolean).join(" ");
+}
+
+/** Ses règles à part, en une phrase : « Les mêmes que pour tout le monde », « 1 règle à part ». @param {World} w @param {Client} client */
+export function rulesSay(w, client) {
+  const base = E.rulesOf(w), r = E.rulesOf(w, client.id);
+  const n = client.rules ? [r.painThreshold !== base.painThreshold, r.autoProgression !== base.autoProgression, r.missed !== base.missed, r.short !== base.short].filter(Boolean).length : 0;
+  return n ? `${plural(n, "règle")} à part, le reste comme ta façon de coacher` : "Les mêmes que ta façon de coacher";
 }
 
 /** @param {{ w: World, client: Client }} props */
@@ -63,11 +70,8 @@ export function ClientRulesCard({ w, client }) {
   /** Même valeur que la règle du coach : la règle propre s'efface. @param {keyof ClientRules} k @param {any} v */
   const val = (k, v) => (v === /** @type {any} */ (base)[k] ? null : v);
   return html`<section class="stack" style="--gap:8px" aria-label=${`Règles pour ${first}`}>
-    <div class="between" style="align-items:flex-end">
-      <div class="stack" style="--gap:2px">
-        <h3 class="ca-h4">Règles pour ${first}</h3>
-        <span class="xs muted">${own ? oneDot(`Différentes de « Ma façon de coacher » pour ${first}.`) : "Celles de « Ma façon de coacher »."}</span>
-      </div>
+    <div class="between">
+      <span class="small sub">${rulesSay(w, client)}.</span>
       ${own && html`<${Button} kind="ghost" size="s" icon="rotate-ccw" onClick=${() => change(null, `${first} suit de nouveau tes règles.`, r.painThreshold === base.painThreshold ? "" : `Seuil de douleur : ${base.painThreshold}/10.`)}>Mes règles<//>`}
     </div>
     <div class="card cc-rules">
@@ -96,7 +100,7 @@ export function ClientRulesCard({ w, client }) {
         <${Segmented} label=${`Séance manquée pour ${first}`} value=${r.missed}
           options=${[{ value: "decaler", label: "Décaler" }, { value: "sauter", label: "Sauter" }, { value: "rattraper_weekend", label: "Rattraper" }]}
           onChange=${(/** @type {CoachRules['missed']} */ v) => change({ missed: val("missed", v) }, `Séance manquée ${E.deNom(first)} : ${MISSED_LBL[v]}.`)} />
-        <p class="small cc-rule-text" aria-live="polite">${t.missed}</p>
+        ${t.missed && html`<p class="small cc-rule-text" aria-live="polite">${t.missed}</p>`}
       </div>
       <div class="cc-rule">
         <div class="strong">Version courte</div>

@@ -1,20 +1,23 @@
 // @ts-check
-/* Carte de la file « À traiter » et ses actions (un geste, retour immédiat, annulable). « Plus tard » propose dans 2 h,
-   ce soir ou demain matin ; pour une question, jamais au-delà d'une heure avant l'échéance promise. */
-import { html, useState, useRef, useLayoutEffect } from "../../lib/html.js";
+/* Un sujet d'« Aujourd'hui » et ses gestes (retour immédiat, annulable). Fermé : une ligne (visage, nom, une phrase). Ouvert :
+   sa carte, deux lignes de détail, un bouton plein, un second discret, le reste dans « ⋯ ». « Plus tard » y propose dans 2 h, ce
+   soir ou demain matin ; pour une question, jamais au-delà d'une heure avant l'échéance promise. */
+import { html, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
-import { fmtTime, fmtDM, dayKey } from "../../lib/dates.js";
+import { fmtTime, fmtDM, dayKey, phoneTz } from "../../lib/dates.js";
 import { clientOf, resolveCard, draftFor, todayFor, guardFor, programFor, coachTzOf, cardDone, tomorrow4h, absenceCharge, sessionCharge, leftLog, daysOf } from "../../engine/index.js";
 import { alternativesFor } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
-import { Avatar, Badge, Status, Notice, Empty } from "../../ui/components.js";
+import { codeOfTz, homePhone, phoneOf, showPhone, telHref } from "../../lib/phone.js";
+import { Avatar, Badge, Notice, Empty } from "../../ui/components.js";
+import { More } from "../../ui/more.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { CallButton } from "../shared/call.js";
-import { cardMeta, visibleActions, isWriting, actionToast, cut, questionDue, questionDeadline, laterChoices, ageText, keepUnits, deNom, sessionsIn, endDot } from "./queue-logic.js";
+import { cardMeta, askOf, gesturesOf, gestureLabel, nameless, firstWords, toldIn, isWriting, actionToast, questionDue, questionDeadline, laterChoices, ageText, keepUnits, deNom, sessionsIn, endDot, sameText } from "./queue-logic.js";
 import { firstNameOf } from "./queue-data.js";
 import { reducedMotion } from "../../lib/scroll.js";
 import { ReplySheet } from "./queue-reply.js";
@@ -22,21 +25,11 @@ import { LogSessionSheet } from "./client-today.js";
 import { RenewSheet, PaySheet } from "./client-admin.js";
 import { RemindSheet, targetOfCard } from "./activity-remind.js";
 import { keptText } from "./money-words.js";
-import { leMot, motOf } from "../../lib/elision.js";
+import { tonMot } from "../../lib/elision.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
 /** @typedef {Card["actions"][number]} CardAction */
-
-/**
- * « tu réponds sous 24 h en semaine, il te reste 27 h » : une virgule plutôt qu'un point médian (sur iPhone la ligne se
- * coupe, et « · reste 27 h » commençait la deuxième ligne) ; le reste ne se coupe jamais. @param {string} t
- */
-function dueText(t) {
-  const i = t.lastIndexOf(" · ");
-  if (i < 0) return keepUnits(t);
-  return html`${keepUnits(t.slice(0, i))}, <span class="ca-nw">${keepUnits(t.slice(i + 3))}</span>`;
-}
 
 /** Décision liée à une carte (règle, données), ou null. @param {World} w @param {Card} card */
 export function decisionOfCard(w, card) {
@@ -88,7 +81,6 @@ export function useCardActions({ w, now, base, onSplit }) {
   const [renew, setRenew] = useState(/** @type {Card|null} */ (null));
   const [paying, setPaying] = useState(/** @type {Card|null} */ (null));
   const [remind, setRemind] = useState(/** @type {import("./activity-remind.js").RemindTarget|null} */ (null));
-  const [later, setLater] = useState(/** @type {Card|null} */ (null));
   const [leaving, setLeaving] = useState(/** @type {Set<string>} */ (new Set()));
 
   /** @param {string} id @param {boolean} on */
@@ -114,7 +106,7 @@ export function useCardActions({ w, now, base, onSplit }) {
   /** @param {Card} card @param {CardAction} a */
   const run = (card, a) => {
     haptic("tap");
-    // Relancer un paiement ou un forfait : la même feuille que l'écran Activité (dans l'app, WhatsApp ou SMS).
+    // Relancer un paiement ou un forfait : la même feuille que l'écran Paiements (dans l'app, WhatsApp ou SMS).
     if (a.id === "relancer") { const t = targetOfCard(w, card, Date.now()); if (t) { setRemind(t); return; } }
     if (isWriting(a.id)) { setReply({ card, actionId: a.id, draft: draftFor(w, card, Date.now()) }); return; }
     if (a.id === "remplacer") { setSwap(card); return; }
@@ -125,19 +117,18 @@ export function useCardActions({ w, now, base, onSplit }) {
     if (a.id === "renouveler") { setRenew(card); return; }
     // « Marquer payé » : le jour de l'encaissement et le mode de règlement d'abord (aujourd'hui par défaut).
     if (a.id === "paye" && card.ref && card.ref.paymentId) { setPaying(card); return; }
-    if (a.id === "plus_tard") { setLater(card); return; }
     // « Pas eu lieu », séance déjà payée : l'argent reste noté, et c'est dit (RC-02).
     const who = clientOf(w, card.clientId), left = card.ref && typeof card.ref.left === "string" ? leftLog(daysOf(w, card.clientId)[card.ref.date]) : null;
     const got = a.id !== "pas_la" || !card.ref || card.ref.kind !== "absence" ? null : left ? sessionCharge(who, left, card.ref.date) : absenceCharge(who, card.ref.date);
     leaveThen(card, () => { resolveNow(card, a.id, undefined, got && got.cashed > 0 ? `Noté : ${left ? "c'était sans toi" : "pas de séance ce jour-là"}. ${keptText(/** @type {any} */ (who), got.cashed, 0, "depuis sa fiche")}` : undefined); });
   };
-  /** @param {Card} card @param {number} until */
+  /** « Plus tard » : la carte s'en va, et le toast dit quand elle revient. @param {Card} card @param {number} until */
   const snooze = (card, until) => {
-    setLater(null);
+    haptic("tap");
     const tz = coachTzOf(w);
     const t = Date.now();
     const when = dayKey(until, tz) === dayKey(t, tz) ? `à ${fmtTime(until, tz)}` : `le ${fmtDM(dayKey(until, tz))} à ${fmtTime(until, tz)}`;
-    leaveThen(card, () => { resolveNow(card, "plus_tard", { until }, `Reporté : la carte revient ${when}.`); });
+    leaveThen(card, () => { resolveNow(card, "plus_tard", { until }, `Reporté : ce sujet revient ${when}.`); });
   };
 
   const renewing = renew ? clientOf(w, renew.clientId) : null;
@@ -153,35 +144,38 @@ export function useCardActions({ w, now, base, onSplit }) {
     ${renewing && html`<${RenewSheet} key=${renewing.id} w=${w} client=${renewing} now=${now} onClose=${() => setRenew(null)} />`}
     ${paying && payClient && payment && html`<${PaySheet} key=${paying.id} w=${w} client=${payClient} payment=${payment} mode="encaisser" now=${now}
       onClose=${() => setPaying(null)} andThen=${(/** @type {World} */ x, /** @type {number} */ t) => cardDone(x, { cardId: paying.ref.cardIds ? paying.ref.cardIds[0] : paying.id, how: "paye" }, t)} />`}
-    ${remind && html`<${RemindSheet} target=${remind} onClose=${() => setRemind(null)} />`}
-    ${later && html`<${LaterSheet} w=${w} card=${later} onClose=${() => setLater(null)} onPick=${(/** @type {number} */ u) => snooze(later, u)}
-      onReply=${() => { const c = later; setLater(null); setReply({ card: c, actionId: "repondre", draft: draftFor(w, c, Date.now()) }); }} />`}`;
-  return { run, leaving, sheets };
+    ${remind && html`<${RemindSheet} target=${remind} onClose=${() => setRemind(null)} />`}`;
+  return { run, snooze, leaving, sheets };
 }
 
 /**
- * Feuille « Plus tard » : dans 2 h, ce soir, demain matin ; pour une question, au plus tard 1 h avant l'échéance promise
- * (et rien si elle tombe dans moins d'une heure : mieux vaut répondre).
- * @param {{ w: World, card: Card, onClose: () => void, onPick: (until: number) => void, onReply: () => void }} props
+ * « Plus tard », dans « ⋯ » : un toucher suffit (« Revoir ce soir »). Une question revient au plus tard 1 h avant l'échéance
+ * promise ; s'il reste moins d'une heure, la ligne le dit au lieu de proposer.
+ * @param {World} w @param {Card} card @param {(card: Card, until: number) => void} snooze @returns {import("../../ui/screen.js").MenuItem[]}
  */
-function LaterSheet({ w, card, onClose, onPick, onReply }) {
-  const now = Date.now();
-  const tz = coachTzOf(w);
+function laterItems(w, card, snooze) {
+  const now = Date.now(), tz = coachTzOf(w);
   const deadline = questionDeadline(card, w.coach && /** @type {any} */ (w.coach).replyDelay, tz);
-  const choices = laterChoices(now, tz, deadline, tomorrow4h(w, now));
-  return html`<${Sheet} open=${true} onClose=${onClose} title="Plus tard">
-    <div class="stack ca-scope" style="--gap:12px">
-      ${deadline !== null && html`<p class="small sub" style="margin:0">${deadline > now ? `Ta promesse de réponse tombe ${dayKey(deadline, tz) === dayKey(now, tz) ? "" : `le ${fmtDM(dayKey(deadline, tz))} `}à ${fmtTime(deadline, tz)} : la carte revient avant.` : "Ta promesse de réponse est déjà passée."}</p>`}
-      ${choices.length ? html`<div class="list">
-        ${choices.map(o => html`<button type="button" key=${o.id} class="row" onClick=${() => { haptic("tap"); onPick(o.until); }}>
-          <span class="tile neutral" aria-hidden="true"><${Icon} name=${o.id === "promesse" ? "bell" : "clock"} /></span>
-          <span class="grow stack" style="--gap:2px"><span class="title">${o.label}</span><span class="subline">${o.sub}</span></span>
-          <${Icon} name="chevron-right" class="chev" />
-        </button>`)}
-      </div>` : html`<${Notice} tone="warn" icon="clock">Moins d'une heure avant ta promesse : réponds maintenant, même en deux mots.<//>`}
-      ${deadline !== null && html`<button type="button" class="btn secondary ca-act" onClick=${onReply}>Répondre maintenant</button>`}
-    </div>
-  <//>`;
+  const list = laterChoices(now, tz, deadline, tomorrow4h(w, now));
+  if (!list.length) return [{ icon: "clock", tone: "neutral", disabled: true, label: "Pas de « plus tard »", sub: deadline !== null && deadline > now ? "Ta promesse de réponse tombe dans moins d'une heure." : "Ta promesse de réponse est déjà passée." }];
+  return list.map(o => ({ icon: o.id === "promesse" ? "bell" : "clock", tone: "neutral", label: `Revoir ${o.label.charAt(0).toLowerCase()}${o.label.slice(1)}`, sub: o.sub, onClick: () => snooze(card, o.until) }));
+}
+
+/** Icône d'un geste rangé dans « ⋯ ». @type {Record<string, string>} */
+const ACT_ICON = { vu: "check", repondre: "message-circle", relancer: "bell", feliciter: "thumbs-up", refuser: "x", remplacer: "repeat", ouvrir: "clipboard-list", prolonger: "calendar-clock", nouveau_cycle: "repeat",
+  noter: "notebook-pen", decompter: "receipt", pas_la: "calendar-x", une_par_une: "list" };
+
+/**
+ * « ⋯ » d'un sujet : les autres gestes, l'appel, et « plus tard ».
+ * @param {{ w: World, card: Card, first: string, g: ReturnType<typeof gesturesOf>, onAction: (card: Card, a: CardAction) => void, onLater: (card: Card, until: number) => void }} props
+ */
+export function CardMore({ w, card, first, g, onAction, onLater }) {
+  const p = g.call ? phoneOf(clientOf(w, card.clientId)) : null;
+  return html`<${More} title=${card.title} label=${sessionsIn(card).length ? "Autres gestes" : `Autres gestes pour ${first}`} items=${[
+    ...g.rest.map(a => ({ icon: ACT_ICON[a.id] || "circle-dot", tone: /** @type {const} */ ("neutral"), label: gestureLabel(card, a, first), onClick: () => onAction(card, a) })),
+    p && { icon: "phone", tone: "neutral", label: `Appeler ${first}`, sub: showPhone(homePhone(p, codeOfTz(phoneTz()))), href: telHref(p) },
+    ...(g.later ? laterItems(w, card, onLater) : []),
+  ]} />`;
 }
 
 /**
@@ -217,66 +211,104 @@ function SwapSheet({ w, card, now, onClose, onPick }) {
   <//>`;
 }
 
-/** Cartes où le plus simple est d'appeler : une alerte de santé, un élève qui décroche. @param {{ type: string }} card */
-export const toCall = card => card.type === "securite" || card.type === "decrochage";
+/**
+ * Qui, et quoi : le nom et UNE phrase (« Thomas » / « N'a rien noté depuis 3 jours »). Une question se dit avec les mots de
+ * l'élève ; une hausse, avec ses chiffres ; une carte de plusieurs personnes, avec son sujet.
+ * @param {World} w @param {Card} card @returns {{ name: string, say: string }}
+ */
+export function sayOf(w, card) {
+  const c = clientOf(w, card.clientId), first = c ? firstNameOf(w, c.id) : tonMot(w), ref = card.ref || {};
+  if (sessionsIn(card).length) return { name: card.title, say: firstWords(card.why, 1).short };
+  if (card.type === "question" && ref.excerpt) return { name: first, say: `«\u00a0${ref.excerpt}\u00a0»` };
+  const dec = card.type === "decision" && !Array.isArray(ref.decisionIds) ? decisionOfCard(w, card) : null;
+  return { name: first, say: dec ? askOf(dec) : nameless(card.title, first) };
+}
+
+/** Le visage, et de quoi il s'agit : une petite icône posée dessus. @param {{ w: World, card: Card, live?: boolean, size?: 'm'|'l' }} props */
+export function CardFace({ w, card, live = false, size = "m" }) {
+  const meta = cardMeta(card);
+  return html`<span class="ca-face">${sessionsIn(card).length ? html`<span class="ca-tileface" aria-hidden="true"><${Icon} name=${meta.icon} /></span>`
+    : html`<${Avatar} person=${clientOf(w, card.clientId)} size=${size} presence=${live ? "live" : null} /><i class=${`ca-kind-dot t-${meta.tone}`} aria-hidden="true"><${Icon} name=${meta.icon} /></i>`}</span>`;
+}
+
+/** Une alerte porte toujours son mot, et son âge ; une question, son heure. @param {{ w: World, card: Card, now: number }} props */
+export function CardWhen({ w, card, now }) {
+  const meta = cardMeta(card), age = ageText(card.at, now, coachTzOf(w));
+  if (card.type === "securite") return html`<span class="ca-when alert"><${Icon} name=${meta.icon} />${meta.label} · ${age}</span>`;
+  const n = card.type === "question" && card.ref && Array.isArray(card.ref.messageIds) ? card.ref.messageIds.length : 0;
+  return card.type === "question" ? html`<span class="ca-when">${n > 1 ? `${n} messages` : card.ref && card.ref.kind === "vocal" ? "Note vocale" : "Message"} · ${age}</span>` : null;
+}
 
 /**
- * Carte de la file. Toucher la carte (hors boutons) ouvre la fiche, ou la sélectionne sur grand écran.
- * @param {{ w: World, card: Card, now: number, live?: boolean, selected?: boolean, fresh?: boolean, leaving?: boolean,
- *   enter?: boolean, onOpen: (card: Card) => void, onAction: (card: Card, a: CardAction) => void, compact?: boolean }} props
+ * Le détail d'un sujet : le début de l'explication, le reste derrière « voir plus » (avec la règle d'une proposition). Pour une
+ * question, le conseil du moteur (« prends d'abord de ses nouvelles ») et la promesse de réponse, seulement quand elle presse.
+ * @param {{ w: World, card: Card, now: number, full?: boolean }} props `full` : tout, tout de suite (grand écran)
  */
-export function QueueCard({ w, card, now, live, selected, fresh, leaving, enter, onOpen, onAction, compact }) {
-  const c = clientOf(w, card.clientId);
-  const meta = cardMeta(card);
+export function CardWhy({ w, card, now, full = false }) {
   const [more, setMore] = useState(false);
-  const [clipped, setClipped] = useState(false);
-  const whyRef = useRef(/** @type {HTMLParagraphElement|null} */ (null));
-  useLayoutEffect(() => {
-    const el = whyRef.current;
-    if (!el || more) return;
-    setClipped(el.scrollHeight > el.clientHeight + 2);
-  }, [card.why, more, compact]);
-  const dec = card.type === "decision" ? decisionOfCard(w, card) : null;
-  const all = visibleActions(card);
-  const later = !compact ? all.find(a => a.id === "plus_tard") || null : null;
-  const acts = all.filter(a => a !== later);
-  const due = card.type === "question" ? questionDue(card, w.coach && /** @type {any} */ (w.coach).replyDelay, now, coachTzOf(w)) : null;
-  const titleId = `ca-q-${card.id}`;
-  const cls = ["ca-qwrap", enter && "ca-enter", leaving && "ca-leave"].filter(Boolean).join(" ");
-  const subject = c ? firstNameOf(w, c.id) : leMot(motOf(w));
-  // Plusieurs élèves dans une carte (séances en présentiel pas notées) : pas l'avatar d'un seul, et toucher la déplie.
-  const group = sessionsIn(card).length > 0;
-  const button = (/** @type {typeof acts[0]} */ a) => html`<button type="button" key=${a.id} disabled=${leaving}
-    class=${`btn ${a.primary ? "primary" : "secondary"} ca-act`} onClick=${() => onAction(card, a)}>${a.label}</button>`;
-  return html`<div class=${cls} data-card=${card.id}>
-    <div class="ca-qclip">
-      <article class=${`card ca-qcard t-${card.type}${selected ? " selected" : ""}${compact ? " compact" : ""}`} aria-labelledby=${titleId}>
-        <div class="ca-qgrid">
-          ${group ? html`<span class=${`tile neutral ca-qtile${compact ? " s" : ""}`} aria-hidden="true"><${Icon} name=${meta.icon} /></span>`
-            : html`<${Avatar} person=${c} size=${compact ? "s" : "m"} presence=${live ? "live" : null} />`}
-          <div class="ca-qmain">
-            <div class="ca-qtop">
-              <${Status} tone=${meta.tone} icon=${meta.icon} label=${meta.label} />
-              ${fresh && html`<${Badge} tone="solid">Nouveau<//>`}
-              <span class="ca-qage xs tnum">${ageText(card.at, now, coachTzOf(w))}</span>
-              ${later && html`<button type="button" disabled=${leaving} class="ca-later"
-                aria-label=${`${later.label} : choisir quand la carte revient`} onClick=${() => onAction(card, later)}><${Icon} name="clock" /></button>`}
-            </div>
-            <h2 class="ca-qtitle" id=${titleId}>
-              <button type="button" class="ca-hit" onClick=${() => onOpen(card)} aria-current=${selected ? "true" : undefined}
-                aria-label=${`${endDot(card.title)} ${compact ? "Afficher le détail" : group ? "Les voir une par une" : `Ouvrir la fiche ${deNom(subject)}`}`}>${card.title}</button>
-            </h2>
-            <p ref=${whyRef} class=${`ca-qwhy wrap-any${more ? "" : " clamp2"}`}>${card.why}</p>
-            ${(clipped || more) && html`<button type="button" class="ca-link ca-more" aria-expanded=${String(more)}
-              onClick=${() => { setMore(!more); haptic("tick"); }}>${more ? "voir moins" : "voir plus"}</button>`}
-            ${dec && dec.rule && html`<p class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${dec.rule}</span></p>`}
-            ${due && html`<p class=${`ca-due t-${due.tone}`}><${Icon} name=${due.tone === "danger" ? "triangle-alert" : "clock"} /><span>${dueText(due.text)}</span></p>`}
-          </div>
-        </div>
-        ${acts.length > 0 && !compact && html`<div class="ca-acts" role="group" aria-label=${`Actions pour ${cut(card.title, 60)}`}>
-          ${acts.slice(0, 1).map(button)}${toCall(card) && html`<${CallButton} person=${c} name=${subject} class="ca-act" />`}${acts.slice(1).map(button)}
-        </div>`}
-      </article>
-    </div>
+  if (card.type === "question") {
+    const due = questionDue(card, w.coach && /** @type {any} */ (w.coach).replyDelay, now, coachTzOf(w));
+    const said = card.ref && card.ref.excerpt ? "" : firstWords(card.why, 1).short, advice = /Prends d'abord de ses nouvelles\.|Un appel vaudra mieux qu'un message\./.exec(card.why);
+    return html`${said && !sameText(said, card.title) && html`<p class="ca-why wrap-any">${said}</p>`}
+      ${advice && html`<p class="ca-why ca-advice"><${Icon} name="heart" /><span>${advice[0]}</span></p>`}
+      ${due && due.tone !== "neutral" && html`<p class=${`ca-due t-${due.tone}`}><${Icon} name=${due.tone === "danger" ? "triangle-alert" : "clock"} /><span>${endDot(keepUnits(due.text.replace(/^.* · /, "").replace(/^./, x => x.toUpperCase())))}</span></p>`}`;
+  }
+  const dec = card.type === "decision" ? decisionOfCard(w, card) : null, rule = dec && dec.rule ? dec.rule : "";
+  const { told, rest: said } = card.type === "securite" ? toldIn(card.why, firstNameOf(w, card.clientId)) : { told: "", rest: card.why };
+  const all = sessionsIn(card).length ? said.slice(firstWords(said, 1).short.length).trim() : said;
+  const { short, more: next } = firstWords(all), clip = short.length > 130, rest = next || clip; // une première phrase très longue : deux lignes, puis « voir plus »
+  const words = told ? html`<p class="ca-why ca-told wrap-any">${told}</p>` : null;
+  if (!all) return words;
+  const long = full || more, each = long && card.type === "decision" ? decisionsOfCard(w, card) : []; // plusieurs propositions d'un coup : chacune sa ligne
+  return html`${words}${each.length > 1 ? html`<ul class="ca-raises">${each.map(d => html`<li key=${d.id} class="wrap-any">${d.title}</li>`)}</ul>` : null}
+    <p class=${`ca-why wrap-any${clip && !long ? " clamp2" : ""}`}>${each.length > 1 ? all.slice(firstWords(all, 1).short.length).trim() : long ? all : short}</p>
+    ${long && rule && html`<p class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${rule}</span></p>`}
+    ${!full && (rest || !!rule) && html`<button type="button" class="ca-link ca-more" aria-expanded=${String(more)} onClick=${() => { setMore(!more); haptic("tick"); }}>${more ? "voir moins" : "voir plus"}</button>`}`;
+}
+
+/**
+ * Les boutons d'un sujet : le geste en plein, un second en discret.
+ * @param {{ w: World, card: Card, first: string, g: ReturnType<typeof gesturesOf>, leaving?: boolean, onAction: (card: Card, a: CardAction) => void }} props
+ */
+export function CardButtons({ w, card, first, g, leaving = false, onAction }) {
+  const { main, second } = g;
+  if (!main) return null;
+  return html`<div class="ca-acts" role="group" aria-label=${`Pour ${first}`}>
+    <button type="button" class="btn primary ca-main" disabled=${leaving} onClick=${() => onAction(card, main)}>${gestureLabel(card, main, first)}</button>
+    ${second === "appeler" ? html`<${CallButton} person=${clientOf(w, card.clientId)} name=${first} />`
+      : second && html`<button type="button" class="btn secondary" disabled=${leaving} onClick=${() => onAction(card, second)}>${gestureLabel(card, second, first)}</button>`}
+  </div>`;
+}
+
+/**
+ * Un sujet d'« Aujourd'hui ». Fermé, une ligne : la toucher l'ouvre (et referme la précédente). Ouvert, sa carte : toucher le
+ * nom ouvre la fiche. Grand écran (`compact`) : toujours une ligne, la carte est à droite.
+ * @param {{ w: World, card: Card, now: number, open?: boolean, live?: boolean, fresh?: boolean, leaving?: boolean, enter?: boolean, compact?: boolean,
+ *   onPick: (card: Card, e: Event) => void, onFiche: (card: Card) => void, onAction: (card: Card, a: CardAction) => void, onLater: (card: Card, until: number) => void }} props
+ */
+export function QueueItem({ w, card, now, open = false, live = false, fresh = false, leaving = false, enter = false, compact = false, onPick, onFiche, onAction, onLater }) {
+  const c = clientOf(w, card.clientId), first = c ? firstNameOf(w, c.id) : tonMot(w);
+  const { name, say } = sayOf(w, card), group = sessionsIn(card).length > 0, shown = open && !compact, alert = card.type === "securite";
+  const g = gesturesOf(card, !!phoneOf(c));
+  const text = html`<span class="ca-item-txt">
+      ${shown && html`<${CardWhen} w=${w} card=${card} now=${now} />`}
+      <span class="ca-item-name"><span class=${`wrap-any${shown ? "" : " clamp1"}`}>${name}</span>${shown && !group && html`<${Icon} name="chevron-right" class="ca-go" />`}${fresh && html`<${Badge} tone="solid">Nouveau<//>`}</span>
+      ${!(shown && group) && html`<span class=${`ca-item-say wrap-any${shown ? (card.type === "question" ? " clamp3" : "") : alert ? " clamp2" : " clamp1"}${alert && !shown ? " alert" : ""}`}>${alert && !shown && html`<span class="sr-only">Sécurité : </span>`}${say}</span>`}
+    </span>`;
+  const head = shown && group ? html`<div class="ca-hit"><${CardFace} w=${w} card=${card} />${text}</div>`
+    : html`<button type="button" class="ca-hit" onClick=${(/** @type {Event} */ e) => (shown ? onFiche(card) : onPick(card, e))}
+        aria-expanded=${shown || compact ? undefined : "false"} aria-current=${compact && open ? "true" : undefined}
+        aria-label=${shown ? `${endDot(card.title)} Ouvrir la fiche ${deNom(first)}` : endDot(card.title)}>
+      <${CardFace} w=${w} card=${card} live=${live} />${text}${!shown && !compact && html`<${Icon} name="chevron-down" class="chev" />`}
+    </button>`;
+  return html`<div class=${["ca-qwrap", enter && "ca-enter", leaving && "ca-leave", shown && "is-open"].filter(Boolean).join(" ")} data-card=${card.id}>
+    <div class="ca-qclip"><article class=${`ca-item${shown ? " card open" : ""}${compact && open ? " selected" : ""}${alert ? " alert" : ""}`}>
+      <div class="ca-item-head"><h2>${head}</h2>${shown && html`<${CardMore} w=${w} card=${card} first=${first} g=${g} onAction=${onAction} onLater=${onLater} />`}</div>
+      ${shown && html`<div class="ca-item-body">
+        ${group && html`<p class="ca-why wrap-any">${say}</p>`}
+        <${CardWhy} w=${w} card=${card} now=${now} />
+        <${CardButtons} w=${w} card=${card} first=${first} g=${g} leaving=${leaving} onAction=${onAction} />
+      </div>`}
+    </article></div>
   </div>`;
 }

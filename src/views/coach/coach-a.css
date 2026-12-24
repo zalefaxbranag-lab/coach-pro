@@ -1,4 +1,4 @@
-/* Lot D1 — espace coach : À traiter, Élèves, Fiche élève, Bilans, Géré pour toi (préfixe ca-).
+/* Lot D1 — le quotidien du coach : Aujourd'hui, Élèves, Fiche élève, Bilans, Déjà fait (préfixe ca-).
    Grand écran : requêtes de conteneur (@container screen), jamais la fenêtre. Aucune position fixe.
    Espacements 4/8/12/16/20/24/32, rayons 12/16/22, chiffres en tabular-nums, couleurs par jetons (clair et sombre). */
 
@@ -9,60 +9,26 @@
 /* ---------- Cibles tactiles : les zones de 44 px des composants partagés sont dans styles.css ---------- */
 .ca-tap { min-height: 44px; }
 .ca-scope ul.list, .ca-scope ol.list { margin: 0; padding: 0; list-style: none; }
-.ca-clist, .ca-agenda, .ca-sessions, .ca-yes, .ca-notes, .ca-habits, .ca-hab, .ca-sets, .ca-items, .ca-prs, .ca-pains, .ca-kinds,
-.ca-decs, .ca-ck-people { margin: 0; padding: 0; list-style: none; }
+.ca-clist, .ca-agenda, .ca-sessions, .ca-yes, .ca-notes, .ca-hab, .ca-sets, .ca-items,
+.ca-ck-people { margin: 0; padding: 0; list-style: none; }
 .ca-link { border: 0; background: none; padding: 10px 2px; margin: -6px 0; min-height: 44px; color: var(--accent-text); font: inherit; font-size: 14px; font-weight: 620; cursor: pointer; text-align: left; }
 .ca-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .ca-inline { width: 15px; height: 15px; flex: none; display: inline-block; vertical-align: -3px; margin-right: 5px; }
 .ca-mb8 { margin-bottom: 8px; }
-.ca-mt12 { margin-top: 12px; }
 .ca-h4 { font-family: var(--font-display); font-size: 15px; font-weight: 680; letter-spacing: -.01em; line-height: 1.3; margin: 0; }
-.ca-ok { color: var(--ok); }
-.ca-dim { color: var(--text-3); }
 .ca-up { color: var(--ok); }
 .ca-down { color: var(--danger); }
 .ca-note { margin: 0; }
-.ca-pill { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); font-size: 12.5px; font-weight: 620; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; flex: none; }
-.ca-pill svg { width: 14px; height: 14px; flex: none; }
-.ca-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .ca-rule { display: flex; align-items: flex-start; gap: 6px; margin: 2px 0 0; font-size: 12.5px; line-height: 1.35; color: var(--text-3); }
 .ca-rule svg { width: 14px; height: 14px; flex: none; margin-top: 1px; }
 
-/* ================= À traiter ================= */
+/* ================= Aujourd'hui ================= */
 .ca-q { flex: 1 1 auto; min-height: 0; display: flex; }
-.ca-q-list { flex: 1 1 auto; min-width: 0; container: caqlist / inline-size; }
-.ca-effort { margin: -6px 4px 16px; color: var(--text-2); font-size: 15px; font-weight: 560; }
+.ca-q-list { flex: 1 1 auto; min-width: 0; }
+.ca-effort { margin: -6px 4px 18px; color: var(--text-2); font-size: 16.5px; line-height: 1.35; }
 
-/* « Ce que l'app a géré » sur une ligne, sous le titre */
-.ca-saved-line { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin: -10px 0 4px; padding: 0 4px; border: 0; background: none;
-  color: var(--accent-text); font: inherit; font-size: 15px; font-weight: 640; cursor: pointer; text-align: left; border-radius: var(--r); max-width: 100%; }
-.ca-saved-line svg { width: 18px; height: 18px; flex: none; }
-.ca-saved-line .chev { width: 16px; height: 16px; color: var(--text-3); }
-.ca-saved-line:hover span { text-decoration: underline; text-underline-offset: 3px; }
-.ca-saved-line:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-/* Bandeau des bilans, sur une ligne */
-.ca-bilans { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; margin: 4px 0 12px; padding: 10px 14px; text-align: left; font: inherit; color: inherit; cursor: pointer;
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: color-mix(in srgb, var(--accent-soft) 55%, var(--surface)); transition: border-color var(--dur), transform 140ms var(--ease); }
-.ca-bilans:hover { border-color: var(--accent); }
-.ca-bilans:active { transform: scale(.99); }
-.ca-bilans .tile { background: var(--accent); color: var(--accent-ink); }
-/* La durée passe dessous quand la ligne est trop courte. Le point qui la précède est posé dans la marge de gauche : en début de ligne, il
-   sort du cadre et ne se voit pas. */
-.ca-bilans-txt { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; column-gap: 14px; overflow: hidden; font-size: 15.5px; line-height: 1.3; }
-.ca-bilans-txt .strong { min-width: 0; font-family: var(--font-display); font-weight: 700; letter-spacing: -.01em; }
-.ca-bilans-min { position: relative; margin-left: -14px; padding-left: 14px; white-space: nowrap; color: var(--text-2); font-weight: 560; }
-.ca-bilans-sep { position: absolute; left: 0; width: 14px; text-align: center; }
-.ca-bilans-go { display: none; flex: none; font-weight: 680; font-size: 14px; color: var(--accent-text); }
-.ca-bilans .chev { width: 18px; height: 18px; color: var(--accent-text); flex: none; }
-.ca-bilans .ca-faces { display: none; }
-@container caqlist (min-width: 520px) { .ca-bilans .ca-faces { display: flex; } .ca-bilans-go { display: inline; } }
-.ca-faces { display: flex; padding-left: 8px; min-width: 0; flex: none; }
-.ca-faces .avatar { margin-left: -8px; box-shadow: 0 0 0 2px var(--surface); }
-
-/* Liste des cartes */
-.ca-cards { display: flex; flex-direction: column; margin-top: 12px; }
-.ca-bilans + .ca-cards { margin-top: 0; }
+/* La liste : des lignes posées sur le fond, le sujet ouvert en relief */
+.ca-cards { margin: 0 -4px; padding: 0; list-style: none; }
 .ca-qwrap { display: grid; grid-template-rows: 1fr; grid-template-columns: minmax(0, 1fr); }
 .ca-qclip { min-height: 0; }
 .ca-enter .ca-qclip, .ca-leave .ca-qclip { overflow: hidden; }
@@ -70,90 +36,138 @@
 .ca-leave { animation: ca-out 170ms var(--ease) forwards; pointer-events: none; }
 @keyframes ca-in { from { grid-template-rows: 0fr; opacity: 0; } to { grid-template-rows: 1fr; opacity: 1; } }
 @keyframes ca-out { from { grid-template-rows: 1fr; opacity: 1; } to { grid-template-rows: 0fr; opacity: 0; } }
-.ca-qcard { position: relative; padding: 14px 16px; margin-bottom: 12px; transition: border-color var(--dur), box-shadow var(--dur); }
-.ca-qcard:hover { border-color: var(--line-2); }
-.ca-qcard.t-securite { border-color: color-mix(in srgb, var(--danger) 38%, var(--line)); }
-.ca-qcard.selected { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.ca-qgrid { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: start; }
-.ca-qmain { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
-.ca-qtop { display: flex; align-items: center; gap: 6px; min-height: 24px; min-width: 0; }
-.ca-qtop .badge { max-width: 60%; }
-.ca-qage { margin-left: auto; color: var(--text-3); white-space: nowrap; flex: none; }
-.ca-qtitle { margin: 2px 0 0; font-family: var(--font-display); font-size: 16.5px; font-weight: 680; letter-spacing: -.012em; line-height: 1.28; overflow-wrap: anywhere; }
-/* Titre-bouton de la carte : sa propre boîte fait au moins 44 px de haut (12,5 px de marge de tap au-dessus et
-   au-dessous, compensés par des marges négatives : rien ne bouge) ; ::after étend le tap à toute la carte. */
-.ca-hit { display: block; width: 100%; border: 0; background: none; padding: 12.5px 0; margin: -12.5px 0; font: inherit; color: inherit; text-align: left; cursor: pointer; letter-spacing: inherit; }
-.ca-hit::after { content: ""; position: absolute; inset: 0; border-radius: inherit; z-index: 0; }
-.ca-qcard { border-radius: var(--r-l); }
-.ca-hit:focus-visible { outline: none; }
-.ca-hit:focus-visible::after { box-shadow: 0 0 0 2px var(--accent); }
-.ca-qwhy { margin: 0; color: var(--text-2); font-size: 14px; line-height: 1.42; }
-.ca-more { position: relative; z-index: 2; align-self: flex-start; font-size: 13px; padding: 12px 12px 12px 0; margin: -12px 0; } /* z-index 2 : au-dessus de la règle ou de l'échéance qui suit (du texte), qui lui prenaient 6 px de ses 44 */
-.ca-qmain .ca-rule { position: relative; z-index: 1; }
-.ca-acts { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
-.ca-acts .btn { padding: 6px 16px; max-width: 100%; white-space: normal; text-align: center; line-height: 1.2; } /* « Vu avec Marie-Charlotte de La… » : deux lignes, la carte ne s'élargit pas */
-.ca-acts .btn.ghost { margin-left: auto; }
-/* « Plus tard » : horloge dans l'en-tête de la carte, à côté de l'âge (cible de 44 px, sans grandir la ligne) */
-.ca-later { position: relative; z-index: 1; flex: none; display: inline-grid; place-items: center; width: 44px; height: 44px; margin: -10px -10px -10px -4px;
-  border: 0; border-radius: 999px; background: none; color: var(--text-3); cursor: pointer; }
-.ca-later svg { width: 19px; height: 19px; }
-.ca-later:hover { color: var(--text); background: var(--surface-3); }
-.ca-later:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
-.ca-later:disabled { opacity: .5; cursor: default; }
-/* Délai de réponse promis (questions) */
-.ca-due { position: relative; z-index: 1; display: flex; align-items: center; gap: 6px; margin: 2px 0 0; font-size: 12.5px; font-weight: 600; color: var(--text-3); }
-.ca-due svg { width: 14px; height: 14px; flex: none; }
-.ca-due.t-warn { color: var(--warn-text, var(--warn)); }
-.ca-due.t-danger { color: var(--danger-text, var(--danger)); }
-.ca-nw { white-space: nowrap; }
-.ca-act { min-height: 44px; }
-.ca-qcard.compact { padding: 12px 14px; }
-.ca-qcard.compact .ca-qgrid { gap: 10px; }
-.ca-qcard.compact .ca-qtitle { font-size: 15px; }
-.ca-qcard.compact .ca-qwhy { font-size: 13.5px; }
-.ca-done-all { margin-top: 16px; }
-.ca-clear { margin-top: 20px; }
+.ca-item { position: relative; border-radius: var(--r); }
+.ca-item h2 { margin: 0; font: inherit; min-width: 0; }
+.ca-item-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px; }
+.ca-hit { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 66px; padding: 9px 8px; border: 0; border-radius: var(--r); background: none; font: inherit; color: inherit; text-align: left; }
+button.ca-hit { cursor: pointer; transition: background var(--dur); }
+@media (hover: hover) { .ca-item:not(.open) > .ca-item-head button.ca-hit:hover { background: var(--surface-2); } }
+.ca-item:not(.open) button.ca-hit:active { background: var(--surface-3); }
+.ca-hit:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ca-hit .chev { width: 18px; height: 18px; flex: none; color: var(--text-3); }
+.ca-cards > li + li .ca-item:not(.open)::before { content: ""; position: absolute; top: 0; left: 66px; right: 8px; height: 1px; background: var(--line); }
+.ca-cards > li:has(.ca-item.open) + li .ca-item::before { display: none; }
 
-/* Grand écran : file | aperçu | contexte */
+/* Le visage, et de quoi il s'agit */
+.ca-face { position: relative; flex: none; display: block; }
+.ca-face .avatar.m, .ca-face .avatar:not(.l) { --sz: 44px; }
+.ca-face .presence { top: -1px; bottom: auto; }
+.ca-kind-dot { position: absolute; right: -5px; bottom: -4px; width: 21px; height: 21px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); color: var(--text-2); box-shadow: 0 0 0 1px var(--line-2); }
+.ca-kind-dot svg { width: 12.5px; height: 12.5px; stroke-width: 2.4; }
+.ca-kind-dot.t-danger { background: var(--danger-fill); color: #fff; box-shadow: 0 0 0 2px var(--bg); }
+.ca-kind-dot.t-warn { color: var(--warn); }
+.ca-kind-dot.t-ok { color: var(--ok); }
+.ca-kind-dot.t-info { color: var(--info); }
+.ca-kind-dot.t-accent { color: var(--accent-text); }
+.open .ca-kind-dot.t-danger { box-shadow: 0 0 0 2px var(--surface); }
+.ca-tileface { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); }
+.ca-tileface svg { width: 22px; height: 22px; }
+.ca-tileface.alert { background: var(--danger-bg); color: var(--danger); }
+
+.ca-item-txt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ca-item-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 16px; font-weight: 650; letter-spacing: -.008em; line-height: 1.25; }
+.ca-item-name > span:first-child { min-width: 0; }
+.ca-item-name .badge { flex: none; }
+.ca-item-say { min-width: 0; color: var(--text-2); font-size: 14.5px; line-height: 1.35; }
+.ca-item-say.alert { color: var(--danger); }
+
+/* Le sujet ouvert */
+.ca-item.open { margin: 4px 0 14px; padding: 16px; border-radius: var(--r-l); }
+.ca-item.open .ca-hit { min-height: 48px; padding: 0; align-items: flex-start; outline-offset: 4px; }
+.ca-item.open .ca-item-name { font-family: var(--font-display); font-size: 19px; font-weight: 720; letter-spacing: -.016em; gap: 3px; }
+.ca-item.open .ca-item-say { margin-top: 1px; color: var(--text); font-size: 16px; line-height: 1.4; }
+.ca-item.open .icon-btn { margin: -8px -8px 0 0; }
+.ca-go { width: 17px; height: 17px; flex: none; color: var(--text-3); }
+.ca-when { display: flex; align-items: center; gap: 5px; color: var(--text-3); font-size: 13px; font-weight: 560; line-height: 1.3; margin-bottom: 1px; }
+.ca-when svg { width: 14px; height: 14px; flex: none; }
+.ca-when.alert { color: var(--danger); font-weight: 650; }
+.ca-item-body { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding-top: 12px; animation: ca-open 220ms var(--ease) both; }
+@keyframes ca-open { from { opacity: 0; transform: translateY(-4px); } }
+.ca-why { margin: 0; color: var(--text-2); font-size: 15px; line-height: 1.45; }
+.ca-told { color: var(--text); }
+.ca-raises { display: grid; gap: 4px; margin: 0 0 6px; padding: 0; list-style: none; font-size: 15px; line-height: 1.4; }
+.ca-advice { display: flex; align-items: flex-start; gap: 7px; color: var(--text); font-weight: 560; }
+.ca-advice svg { width: 16px; height: 16px; flex: none; margin-top: 3px; color: var(--danger); }
+.ca-more { align-self: flex-start; padding: 12px 12px 12px 0; margin: -14px 0 -12px; }
+/* Délai de réponse promis : dit seulement quand il presse */
+.ca-due { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; font-weight: 600; color: var(--warn); }
+.ca-due svg { width: 15px; height: 15px; flex: none; }
+.ca-due.t-danger { color: var(--danger); }
+.ca-acts { display: flex; flex-wrap: wrap; align-items: stretch; gap: 8px; margin-top: 8px; }
+.ca-acts .btn { min-height: 48px; padding: 8px 16px; max-width: 100%; white-space: normal; text-align: center; line-height: 1.2; } /* « Vu avec Marie-Charlotte de La… » : deux lignes, la carte ne s'élargit pas */
+.ca-acts > * { flex: 1 1 auto; }
+.ca-acts > .ca-main { flex-grow: 4; font-size: 16px; }
+
+/* Sous la liste : ce qui est replié, puis ce qui est déjà fait. Des lignes, jamais des cartes */
+.ca-foot-line { display: flex; align-items: center; gap: 14px; width: calc(100% + 8px); min-height: 60px; margin: 8px -4px 0; padding: 8px; border: 0; border-radius: var(--r); background: none; font: inherit; font-size: 15px; color: inherit; text-align: left; cursor: pointer; }
+@media (hover: hover) { .ca-foot-line:hover { background: var(--surface-2); } }
+.ca-foot-line:active { background: var(--surface-3); }
+.ca-foot-line:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ca-foot-line .strong { font-weight: 620; }
+.ca-foot-line .chev { width: 18px; height: 18px; flex: none; color: var(--text-3); }
+.ca-foot-ico { width: 44px; height: 32px; display: grid; place-items: center; flex: none; color: var(--text-2); }
+.ca-foot-ico svg { width: 20px; height: 20px; }
+.ca-foot-ico.ok { color: var(--ok); }
+.ca-foot-line + .ca-foot-line { margin-top: 0; }
+
+/* Tout est à jour */
+.ca-clear { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 48px 16px 40px; text-align: center; }
+.ca-clear-ico { width: 84px; height: 84px; border-radius: 50%; display: grid; place-items: center; background: var(--ok-bg); color: var(--ok); animation: ca-pop 320ms var(--ease) both; }
+.ca-clear-ico svg { width: 38px; height: 38px; stroke-width: 2.2; }
+@keyframes ca-pop { from { opacity: 0; transform: scale(.86); } }
+.ca-clear-t { margin: 0; max-width: 26ch; font-family: var(--font-display); font-size: 18px; font-weight: 640; letter-spacing: -.012em; line-height: 1.35; }
+
+/* Compte tout neuf : trois pas, un bouton */
+.ca-start { display: flex; flex-direction: column; gap: 16px; }
+.ca-steps { margin: 0; padding: 8px 18px; list-style: none; border-radius: var(--r-l); }
+.ca-steps li { position: relative; display: flex; align-items: flex-start; gap: 14px; padding: 16px 0; color: var(--text-3); }
+.ca-steps li + li::before { content: ""; position: absolute; left: 16px; top: -14px; height: 28px; width: 2px; border-radius: 1px; background: var(--line-2); }
+.ca-steps li.done + li::before { background: var(--ok); }
+.ca-step-n { position: relative; width: 34px; height: 34px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--line-2); font-family: var(--font-display); font-weight: 700; font-size: 15px; }
+.ca-step-n svg { width: 18px; height: 18px; stroke-width: 2.6; }
+.ca-steps li > .grow { padding-top: 6px; }
+.ca-step-t { font-size: 16.5px; font-weight: 620; letter-spacing: -.01em; line-height: 1.3; }
+.ca-steps li.now { color: var(--text); }
+.ca-steps li.now .ca-step-n { background: var(--accent-fill, var(--accent)); color: var(--accent-ink); box-shadow: none; }
+.ca-steps li.now .ca-step-t { font-weight: 700; }
+.ca-steps li.done { color: var(--text-2); }
+.ca-steps li.done .ca-step-n { background: var(--ok-bg); color: var(--ok); box-shadow: none; }
+
+/* Grand écran : la liste | le sujet | la semaine de l'élève */
 .ca-q-side { display: none; }
 @container screen (min-width: 900px) {
-  .ca-q-list { flex: 0 0 clamp(340px, 34%, 420px); border-right: 1px solid var(--line); }
-  .ca-q-list .page { padding-left: 20px; padding-right: 20px; }
-  .ca-q-side { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior-y: contain; }
+  .ca-q:not(.alone) .ca-q-list { flex: 0 0 clamp(330px, 34%, 400px); border-right: 1px solid var(--line); }
+  .ca-q:not(.alone) .ca-q-list .page { padding-left: 20px; padding-right: 20px; }
+  .ca-q.alone .ca-q-list .page { max-width: 640px; }
+  .ca-q-side { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior-y: contain; animation: ca-side 180ms var(--ease) both; }
   .ca-q-side > .scroll { flex: none; overflow: visible; min-height: auto; }
-  .ca-q-ctx { border-top: 1px solid var(--line); background: var(--surface); }
+  .ca-q-prev { border-top: 1px solid var(--line); }
+  .ca-item.selected { background: var(--surface); box-shadow: inset 3px 0 0 var(--accent), var(--shadow); }
+  .ca-cards > li:has(.ca-item.selected) .ca-item::before, .ca-cards > li:has(.ca-item.selected) + li .ca-item::before { display: none; }
 }
+@keyframes ca-side { from { opacity: 0; } }
 /* « screen » englobe la barre latérale (248 px) : 1320 px d'écran = 1072 px de contenu. */
 @container screen (min-width: 1320px) {
-  .ca-q-list { flex-basis: clamp(320px, 31%, 400px); }
   .ca-q-side { flex-direction: row; overflow: hidden; }
   .ca-q-side > .scroll { flex: 1 1 0; overflow-y: auto; min-height: 0; min-width: 0; }
-  .ca-q-side > .ca-q-ctx { flex: 0 0 clamp(380px, 50%, 560px); border-top: 0; border-left: 1px solid var(--line); }
-  .ca-q-side .ca-prev { padding: 20px 20px 32px; }
+  .ca-q-side > .ca-q-prev { flex: 0 0 clamp(300px, 36%, 380px); border-top: 0; border-left: 1px solid var(--line); }
 }
-.ca-nosel { min-height: 280px; height: 100%; display: grid; place-items: center; align-content: center; gap: 12px; padding: 32px; text-align: center; color: var(--text-3); }
-.ca-nosel svg { width: 34px; height: 34px; }
-.ca-nosel .small { max-width: 34ch; }
-.ca-nosel .strong { color: var(--text); }
-.ca-prev { padding: 24px 24px 32px; max-width: 680px; margin: 0 auto; }
-.ca-prev-head { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; min-width: 0; }
-.ca-prev-head > .grow { min-width: 150px; flex: 1 1 150px; }
-.ca-prev-head .btn { flex: none; }
-.ca-prev .ca-state .between { flex-direction: column-reverse; align-items: flex-start !important; gap: 8px; }
-.ca-ctxcol { padding: 20px 20px 32px; }
-.ca-ctx-title { margin: 0; }
+.ca-prev { padding: 28px 24px 32px; }
+.ca-ctxcol { padding: 28px 28px 40px; max-width: 720px; }
+.ca-ctxcol .ca-acts > * { flex-grow: 0; }
+.ca-ctxcol .ca-acts > .ca-main { min-width: 200px; }
+.ca-dhead { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 14px; min-width: 0; }
+.ca-dhead > .grow { flex: 1 1 200px; min-width: 0; }
+.ca-dhead .btn { flex: none; }
+.ca-dname { margin: 0; font-family: var(--font-display); font-size: 24px; font-weight: 740; letter-spacing: -.022em; line-height: 1.15; }
+.ca-dsay { margin: 0; font-size: 17px; line-height: 1.4; }
 .ca-thread-mini { padding: 4px 0; }
 .ca-composer { min-width: 0; }
 
 /* Aperçu et fiche : phrase d'état */
 .ca-state { display: flex; flex-direction: column; gap: 6px; }
 .ca-state p { margin: 0; }
-.ca-state-s { margin: 0; font-family: var(--font-display); font-size: 17px; font-weight: 650; letter-spacing: -.01em; line-height: 1.35; }
 .ca-state.t-danger { background: var(--danger-bg); border-color: transparent; box-shadow: none; }
-.ca-state.t-warn { background: var(--warn-bg); border-color: transparent; box-shadow: none; }
-.ca-state.t-ok { background: color-mix(in srgb, var(--ok-bg) 70%, var(--surface)); border-color: transparent; box-shadow: none; }
-.ca-state.t-info { background: color-mix(in srgb, var(--info-bg) 70%, var(--surface)); border-color: transparent; box-shadow: none; }
-.ca-state .badge { background: var(--surface); }
 .ca-cycle { margin: 0; }
 .ca-plan { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); min-width: 0; }
 
@@ -169,8 +183,6 @@
 .ca-ctx { margin: 0; }
 .ca-quote { margin: 0; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); border-left: 3px solid var(--line-2); display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ca-quote p, .ca-quote blockquote { margin: 0; }
-.ca-quote.ok { border-left-color: var(--ok); }
-.ca-quote figcaption { color: var(--text-3); }
 
 /* Note vocale : enregistreur et lecteur */
 .ca-rec { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--line); flex-wrap: wrap; min-width: 0; }
@@ -191,46 +203,37 @@
 .ca-vp.mine .ca-vp-track { background: color-mix(in srgb, var(--accent-ink) 32%, transparent); }
 
 /* ================= Élèves ================= */
-.ca-tools { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
-@container screen (min-width: 1120px) {
+.ca-tools { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+.ca-clients .page-head { align-items: center; }
+.ca-clients .page-head .hstack { gap: 4px; }
+.ca-clients .page-head .icon-btn { margin-right: -8px; }
+@container screen (max-width: 345px) { .ca-long { display: none; } }
+@container screen (min-width: 900px) {
   .ca-tools { flex-direction: row; align-items: center; gap: 16px; }
-  .ca-tools .search { flex: 1 1 180px; max-width: 380px; }
-  .ca-tools .chips { flex: 1 1 auto; }
-  .ca-tools .ca-sort { flex: none; }
+  .ca-tools .search { flex: 1 1 260px; max-width: 420px; }
+  .ca-tools .seg { flex: 0 1 380px; }
 }
 .ca-clist { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); overflow: hidden; box-shadow: var(--shadow); }
-.ca-clist > li + li .ca-crow::before { content: ""; position: absolute; top: 0; left: 66px; right: 0; height: 1px; background: var(--line); }
-.ca-crow { min-height: 76px; align-items: center; }
-/* Nom et statut : jamais coupés ; si les deux ne tiennent pas sur la ligne (« Invitation envoyée »), le statut passe
-   dessous. La phrase tient sur deux lignes. */
-.ca-crow-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 3px 8px; min-width: 0; }
-.ca-crow-top .title { max-width: 100%; }
-.ca-crow-top .badge { max-width: 100%; }
-.ca-lvl { font-weight: 650; color: var(--text-2); }
-.ca-foot-note { text-align: center; margin: 14px 0 0; }
+.ca-clist > li + li .ca-crow::before { content: ""; position: absolute; top: 0; left: 72px; right: 0; height: 1px; background: var(--line); }
+.ca-crow { min-height: 64px; gap: 14px; padding-top: 9px; padding-bottom: 9px; }
+.ca-crow .ca-kind-dot, .ca-table .ca-kind-dot { box-shadow: 0 0 0 1px var(--line); }
+.ca-crow .ca-kind-dot.t-danger, .ca-table .ca-kind-dot.t-danger { box-shadow: 0 0 0 2px var(--surface); }
+.ca-table .ca-alert, .ca-crow .ca-alert { color: var(--danger); }
+.ca-table .ca-late { display: block; color: var(--warn); font-weight: 620; }
+.ca-on { width: 20px; height: 20px; color: var(--accent-text); }
+.ca-first { align-items: center; --gap: 6px; }
+.ca-foot-note { text-align: center; margin: 16px 0 0; }
 .ca-table-wrap { overflow: clip; padding: 0; }
 .ca-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 14px; table-layout: auto; }
-.ca-table th { position: sticky; top: 0; z-index: 2; background: var(--surface-2); text-align: left; font-size: 12px; font-weight: 650; color: var(--text-3); text-transform: uppercase; letter-spacing: .045em; padding: 11px 14px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-.ca-table td { padding: 6px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
-.ca-table td:first-child { width: 34%; max-width: 0; }
-.ca-table .badge.long { white-space: nowrap; }
-/* Tablette à l'horizontale, petit ordinateur : le nom garde sa place (il disparaissait). Le suivi dans l'app se lit dans la
-   fiche ; la formule passe sur deux lignes. */
-@container screen (min-width: 1120px) and (max-width: 1399px) {
-  .ca-table :is(th, td):nth-child(2) { display: none; }
-  .ca-table :is(th, td) { padding-left: 10px; padding-right: 10px; }
-  .ca-table td:nth-child(5) .clamp1 { white-space: normal; }
-}
+.ca-table th { position: sticky; top: 0; z-index: 2; background: var(--surface); text-align: left; font-size: 13px; font-weight: 600; color: var(--text-3); padding: 13px 16px 11px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.ca-table td { padding: 6px 16px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.ca-table td:first-child { width: 48%; max-width: 0; }
 .ca-table tbody tr { cursor: pointer; transition: background var(--dur); }
 .ca-table tbody tr:hover td { background: var(--surface-2); }
 .ca-table tbody tr:last-child td { border-bottom: 0; }
-.ca-table tr.see td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
-.ca-see-n { color: var(--accent-text); font-weight: 650; }
 .ca-fiche .topbar .title { transition: opacity .16s ease; }
-/* « Appeler », « Écrire », « ⋯ » : la place des trois quand son numéro est noté. */
-.ca-fiche .topbar .side.r:has(a.icon-btn) { width: 128px; }
 .ca-fiche:not(.ca-bar-name) .topbar .title { opacity: 0; }
-.ca-cell-name { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; min-height: 52px; padding: 4px 0; border: 0; background: none; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.ca-cell-name { display: flex; align-items: center; gap: 14px; width: 100%; min-width: 0; min-height: 52px; padding: 4px 0; border: 0; background: none; text-align: left; color: inherit; font: inherit; cursor: pointer; }
 .ca-mweek { display: inline-flex; gap: 4px; }
 .ca-mweek i { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; font-style: normal; font-size: 10px; background: var(--surface-3); color: var(--text-3); }
 .ca-mweek i b { font-weight: 720; }
@@ -241,24 +244,28 @@
 .ca-mweek i.today { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* ================= Fiche élève ================= */
-.ca-fiche .page { padding-top: 16px; }
-.ca-fhead { display: flex; gap: 16px; align-items: flex-start; min-width: 0; }
+/* En haut : un visage, un nom, une phrase ; puis « Écrire ». Le reste attend dans « ⋯ ». */
+.ca-fiche .page { padding-top: 12px; }
+.ca-fhead { display: flex; gap: 14px; align-items: center; min-width: 0; }
 .ca-fname { font-size: 26px; line-height: 1.12; }
 /* Nom très long : plus petit, pour qu'un mot (« Vandenbroucke ») ne se coupe pas au milieu. */
 .ca-fname.long, .ca-ck-name.long { font-size: 21px; line-height: 1.18; }
 @container screen (max-width: 340px) { .ca-fname.long, .ca-ck-name.long { font-size: 18.5px; } }
-/* État de la fiche : quand la phrase n'a plus la place à côté du badge (petit iPhone), le badge passe au-dessus. */
-.ca-fiche .ca-state > .between { flex-wrap: wrap-reverse; align-items: flex-end !important; gap: 8px 12px; }
-.ca-fiche .ca-state > .between > .ca-state-s { flex: 1 1 190px; min-width: 0; }
-.ca-goal { margin: 0; display: flex; align-items: center; gap: 2px; font-size: 15px; }
-.ca-fhead-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
-.ca-invite-wait .ca-row-acts { margin-top: 6px; }
-.ca-fiche .ca-state { margin-top: 16px; }
-.ca-ftabs { position: sticky; top: calc(var(--top-h) + var(--safe-t)); z-index: 10; margin: 16px -16px 0; padding: 8px 16px; background: var(--glass); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); border-bottom: 1px solid var(--line); }
+.ca-fstate { display: flex; align-items: flex-start; gap: 6px; margin: 5px 0 0; color: var(--text-2); font-size: 16px; line-height: 1.35; }
+.ca-fstate > svg { width: 18px; height: 18px; flex: none; margin-top: 2px; color: var(--text-3); }
+.ca-fstate.t-ok > svg { color: var(--ok); }
+.ca-fstate.t-warn > svg { color: var(--warn); }
+.ca-fstate.t-info > svg { color: var(--info); }
+/* Une alerte ne se fond pas dans l'en-tête : sa carte, sa couleur, et la page qui dit tout. */
+.ca-fiche .ca-state { margin-top: 16px; align-items: flex-start; gap: 12px; }
+.ca-state .ca-fstate { margin: 0; color: var(--text); font-weight: 600; }
+.ca-state .ca-fstate > svg { color: var(--danger); }
+.ca-fnote { margin: 12px 0 0; line-height: 1.45; }
+.ca-fhead-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.ca-ftabs { position: sticky; top: calc(var(--top-h) + var(--safe-t)); z-index: 10; margin: 12px -16px 0; padding: 8px 16px; background: var(--glass); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); border-bottom: 1px solid var(--line); }
 /* Quatre onglets tiennent sur un iPhone, pastille comprise (sinon le dernier est coupé). */
 .ca-ftabs .chips { gap: 6px; justify-content: space-between; }
 .ca-ftabs .chip { padding: 0 11px; min-width: 44px; justify-content: center; }
-@container screen (max-width: 340px) { .ca-crow .subline.clamp2 { -webkit-line-clamp: 3; } }
 @container screen (max-width: 340px) { .ca-ftabs { padding-inline: 8px; } .ca-ftabs .chips { gap: 3px; } .ca-ftabs .chip { padding: 0 7px; font-size: 12.5px; } }
 @container screen (min-width: 520px) { .ca-ftabs .chips { gap: 8px; justify-content: flex-start; } .ca-ftabs .chip { padding: 0 16px; } }
 .ca-fcols { margin-top: 16px; display: block; }
@@ -268,9 +275,21 @@
   .ca-fname { font-size: 30px; }
   .ca-fname.long { font-size: 24px; }
 }
-.ca-sec { min-width: 0; scroll-margin-top: calc(var(--top-h) + 72px); }
-.ca-sec-h { font-family: var(--font-display); font-size: 18px; font-weight: 720; letter-spacing: -.015em; margin: 0 2px 12px; }
-.ca-menu .row[disabled] { opacity: .45; pointer-events: none; }
+.ca-sec { min-width: 0; }
+.ca-side > .ca-sec2-h { margin-bottom: 14px; }
+/* Un onglet : des blocs bien séparés ; une ligne par sujet, chacune ouvre sa page. */
+.ca-tabbody { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.ca-pagehead { display: flex; align-items: center; gap: 2px; margin: -6px 0 12px -10px; }
+.ca-pagehead > .ca-sec2-h { margin: 0; }
+.ca-lines > li, .ca-today > li { min-width: 0; }
+.kpis.ca-k3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.ca-week { position: relative; display: flex; flex-direction: column; gap: 14px; }
+.ca-week-h { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; margin: -4px 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ca-week-h::after { content: ""; position: absolute; inset: 0; border-radius: var(--r); } /* toute la carte ouvre la semaine */
+.ca-week-h .title { display: block; font-weight: 650; font-size: 16px; }
+.ca-week-h .subline { display: block; margin-top: 2px; color: var(--text-2); font-size: 14px; }
+.ca-week-h .chev { width: 18px; height: 18px; flex: none; color: var(--text-3); }
+.ca-week:active { background: var(--surface-2); }
 
 /* « Séance faite avec moi » */
 .ca-log-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); }
@@ -304,23 +323,10 @@
 .ca-sub { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--text-2); line-height: 1.4; }
 .ca-sub svg { width: 14px; height: 14px; flex: none; margin-top: 1px; color: var(--accent-text); }
 .ca-done { min-width: 0; }
-.ca-done .ca-ok { width: 18px; height: 18px; flex: none; }
+.ca-done > .ca-quote { margin: 0 14px 14px 68px; }
 .ca-empty-line { display: flex; align-items: center; gap: 6px; margin: 0; }
 .ca-empty-line svg { width: 16px; height: 16px; flex: none; }
-.ca-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-@container screen (max-width: 359px) { .ca-grid2 { grid-template-columns: minmax(0, 1fr); } }
-.ca-tile { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.ca-tile p { margin: 0; }
-.ca-tile-h { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 650; color: var(--text-3); }
-.ca-tile-h svg { width: 15px; height: 15px; flex: none; }
-.ca-form { display: flex; align-items: center; gap: 6px; font-size: 13.5px; min-width: 0; }
-.ca-form svg { width: 16px; height: 16px; flex: none; }
-.ca-form.ok svg { color: var(--ok); }
-.ca-form.warn { color: var(--warn); }
-.ca-form.danger { color: var(--danger); }
-.ca-habits { display: flex; flex-direction: column; gap: 6px; }
-.ca-habits svg { width: 16px; height: 16px; flex: none; }
-/* Habitudes du Dossier : une par ligne, avec ses sept derniers jours (aujourd'hui cerclé). */
+/* Page « Habitudes » : une par ligne, avec ses sept derniers jours (aujourd'hui cerclé). */
 .ca-hab { display: flex; flex-direction: column; gap: 10px; }
 .ca-hab > li { display: flex; align-items: center; gap: 12px; }
 .ca-hab > li + li { border-top: 1px solid var(--line); padding-top: 10px; }
@@ -359,7 +365,6 @@
 .ca-receipt { align-items: flex-start; }
 .ca-receipt .tile { margin-top: 2px; }
 .ca-receipt.off .ca-dec-title { text-decoration: line-through; text-decoration-color: var(--text-3); color: var(--text-2); }
-.ca-receipt .ca-decrow-foot { margin-top: 2px; }
 
 /* Tendances */
 .ca-minis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -369,7 +374,7 @@
 .ca-select { width: 220px; max-width: 58%; }
 .ca-select .select { min-height: 44px; padding-top: 8px; padding-bottom: 8px; font-size: 14px; }
 
-/* Fil */
+/* Messages */
 .ca-thread { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .ca-older { align-self: center; }
 .ca-tday { display: flex; flex-direction: column; gap: 8px; }
@@ -403,14 +408,20 @@
 .ca-photo.ph svg { width: 24px; height: 24px; }
 
 /* Programme */
-.ca-sessions > .ca-ses + .ca-ses { border-top: 1px solid var(--line); }
 .ca-ses-body { padding: 0 14px 14px 64px; display: flex; flex-direction: column; gap: 12px; }
 .ca-block { display: flex; flex-direction: column; gap: 6px; }
 .ca-block-h { color: var(--text-2); }
 .ca-items { display: flex; flex-direction: column; gap: 8px; }
-.ca-item { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ca-exo { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ca-prog { display: flex; flex-direction: column; gap: 16px; }
+.ca-prog p { margin: 0; }
+.ca-prog-t { margin: 0; font-family: var(--font-display); font-size: 19px; font-weight: 720; letter-spacing: -.016em; line-height: 1.25; }
+.ca-prog-at.end { padding: 12px 14px; border-radius: var(--r-s); background: var(--warn-bg); }
+/* « Semaine 8 sur 8 : dernière semaine » peut passer sur deux lignes ; « 6 jours restants » reste sur une, en face de la première. */
+.ca-prog-at > .between { align-items: baseline; }
+.ca-nw { white-space: nowrap; }
 .ca-row-acts { display: flex; flex-wrap: wrap; gap: 8px; }
-.ca-row-acts > .btn { max-width: 100%; white-space: normal; line-height: 1.2; padding-block: 6px; } /* « Nadia a commencé : démarrer le suivi » à 320 px : deux lignes, jamais hors de la page */
+.ca-row-acts > .btn, .ca-fhead-acts > .btn { max-width: 100%; white-space: normal; line-height: 1.2; padding-block: 6px; } /* « Nadia a commencé : démarrer le suivi » à 320 px : deux lignes, jamais hors de la page */
 
 /* Santé, activité, notes */
 .ca-yes { display: flex; flex-direction: column; gap: 6px; }
@@ -425,8 +436,7 @@
 .ca-pay-main .badge { flex: none; max-width: 48%; }
 .ca-pay-main .chev { color: var(--text-3); width: 18px; height: 18px; flex: none; }
 .ca-pay-act { margin: 0 14px 11px auto; }
-.ca-methods .chips, .ca-wrapchips .chips, .ca-clients .ca-tools .chips { flex-wrap: wrap; overflow: visible; } /* tous les choix visibles, sans défilement caché */
-.ca-clients .ca-tools .chips { column-gap: 6px; } /* « À voir · Tous · Impayés » sur une ligne, même à 320 px */
+.ca-methods .chips, .ca-wrapchips .chips { flex-wrap: wrap; overflow: visible; } /* tous les choix visibles, sans défilement caché */
 .ca-pay-del { display: flex; justify-content: flex-start; padding-top: 4px; border-top: 1px solid var(--line); }
 .ca-danger-link { color: var(--danger); }
 .ca-danger-link svg { width: 18px; height: 18px; }
@@ -443,97 +453,105 @@
 /* ================= Bilans ================= */
 .ca-ck { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
 .ca-ck-top { flex: none; position: relative; z-index: 5; padding: var(--safe-t) 0 0; background: var(--glass); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); border-bottom: 1px solid var(--line); }
-.ca-ck-bar { display: flex; align-items: center; gap: 8px; min-height: var(--top-h); padding: 0 8px; }
-.ca-ck-title { flex: 1; min-width: 0; text-align: center; font-family: var(--font-display); font-weight: 700; font-size: 16.5px; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ca-chrono { display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; min-width: 64px; padding-right: 8px; font-size: 14px; font-weight: 650; color: var(--text-2); }
-.ca-chrono svg { width: 16px; height: 16px; flex: none; }
-.ca-chrono-ph { width: 64px; flex: none; }
+.ca-ck-bar { position: relative; display: flex; align-items: center; justify-content: space-between; min-height: var(--top-h); padding: 0 8px; }
+.ca-ck-title { position: absolute; left: 88px; right: 88px; text-align: center; font-family: var(--font-display); font-weight: 700; font-size: 16.5px; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ca-ck-skip { flex: none; padding: 0 12px; }
 .ca-ck-top .bar { border-radius: 0; background: transparent; }
 .ca-ck-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .ca-ck-body.ca-motion { animation: ca-slide 200ms var(--ease) both; }
 @keyframes ca-slide { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
 .ca-ck-step { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.ca-ck-page { padding-top: 16px; padding-bottom: 24px; }
-.ca-ck-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.ca-ck-name { outline: none; }
-/* Statut du bilan : sous le nom sur téléphone (le nom ne se coupe plus), à droite dès 560 px */
-.ca-ck-flag-u { display: flex; margin-top: 4px; }
-.ca-ck-flag-s { display: none; flex: none; }
-@container screen (min-width: 560px) { .ca-ck-flag-u { display: none; } .ca-ck-flag-s { display: inline-flex; } }
-.ca-ck-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ca-ck-grid { display: flex; flex-direction: column; gap: 24px; margin-top: 20px; }
-.ca-ck-col { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.ca-ck-page { display: flex; flex-direction: column; gap: 24px; padding-top: 16px; padding-bottom: 24px; }
+/* En-tête : le visage, le nom (toute la ligne ouvre la fiche), la semaine du bilan. */
+.ca-ck-head { position: relative; display: flex; align-items: center; gap: 14px; min-width: 0; }
+.ca-ck-name { margin: 0; outline: none; }
+.ca-ck-name > button { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.ca-ck-name > button::after { content: ""; position: absolute; inset: -6px -4px; border-radius: 16px; }
+.ca-ck-name > button:focus-visible { outline: none; }
+.ca-ck-name > button:focus-visible::after { outline: 2px solid var(--accent); }
+.ca-ck-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.ca-ck-name .ca-go { flex: none; width: 18px; height: 18px; color: var(--text-3); }
+.ca-ck-sub { margin: 2px 0 0; font-size: 15px; color: var(--text-2); overflow-wrap: anywhere; }
+.ca-ck-flag { display: flex; align-items: flex-start; gap: 6px; margin: 6px 0 0; font-size: 15px; font-weight: 600; line-height: 1.35; }
+.ca-ck-flag > svg { width: 17px; height: 17px; flex: none; margin-top: 2px; }
+.ca-ck-flag.t-danger { color: var(--danger); }
+.ca-ck-flag.t-warn > svg { color: var(--warn); }
+.ca-ck-grid, .ca-ck-col { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 @container screen (min-width: 900px) {
   .ca-ck-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: start; }
   .ca-ck-bar { padding: 0 16px; }
 }
-.ca-ck-sec { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.ca-ck-h { font-size: 12.5px; font-weight: 680; letter-spacing: .055em; text-transform: uppercase; color: var(--text-3); margin: 0 2px; }
-.ca-ck-h .muted { letter-spacing: 0; }
-.ca-kpi { padding: 12px 14px; min-width: 0; }
-.ca-kpi .stat .xs { overflow-wrap: anywhere; }
-.ca-tape { grid-column: 1 / -1; display: grid; gap: 8px; padding: 12px 14px; } /* mensurations de la semaine : sous les tuiles, un tour par ligne */
-.ca-prs { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
-.ca-prs li { display: flex; align-items: center; gap: 8px; font-size: 14px; min-width: 0; padding: 0 2px; }
-.ca-prs svg { width: 16px; height: 16px; color: var(--ok); flex: none; }
-.ca-prs .ca-pr-name { flex: 1 1 auto; min-width: 0; }
-.ca-prs .tnum { flex: none; }
-.ca-pains { display: flex; flex-direction: column; gap: 6px; }
-.ca-pain { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-size: 14px; min-width: 0; }
-.ca-pain svg { width: 16px; height: 16px; flex: none; color: var(--text-3); }
+.ca-ck-sec { min-width: 0; }
+.ca-ck-sec > .ca-sec2-h { margin-bottom: 10px; }
+/* Ce que l'élève en dit : ses mots d'abord, ses notes en une phrase. */
+.ca-ck-said { display: flex; flex-direction: column; gap: 14px; }
+.ca-ck-said figure { display: flex; gap: 12px; align-items: flex-start; margin: 0; min-width: 0; }
+.ca-ck-said figure > svg { flex: none; width: 22px; height: 22px; margin-top: 1px; color: var(--text-3); }
+.ca-ck-said figure > svg.ok { color: var(--ok); }
+.ca-ck-said blockquote { margin: 2px 0 0; font-size: 16px; line-height: 1.45; }
+.ca-ck-scores { margin: 0; font-size: 15px; line-height: 1.5; color: var(--text-2); }
+.ca-ck-scores .strong { color: var(--text); }
+.ca-ck-said > figure + .ca-ck-scores { padding-top: 12px; border-top: 1px solid var(--line); }
+/* Sa semaine : une phrase, ce qui fait mal, puis les chiffres derrière une ligne. */
+.ca-ck-week { overflow: hidden; }
+.ca-sum { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px; }
+.ca-sum > * { max-width: 100%; }
+.ca-sum > :is(.ca-pain, .notice, .stack) { align-self: stretch; }
+.ca-sum p { margin: 0; }
+.ca-sum-text { font-size: 16px; line-height: 1.5; }
+.ca-sum-ai { margin: -4px 0 -8px -12px; padding: 0 12px; font-size: 14.5px; }
+.ca-pain { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; font-size: 15px; min-width: 0; }
+.ca-pain { background: var(--surface-2); }
+.ca-pain svg { width: 18px; height: 18px; flex: none; color: var(--text-3); }
+.ca-pain.t-warn { background: var(--warn-bg); }
 .ca-pain.t-warn svg { color: var(--warn); }
-.ca-pain.t-danger { background: var(--danger-bg); border-color: transparent; }
+.ca-pain.t-danger { background: var(--danger-bg); }
 .ca-pain.t-danger svg { color: var(--danger); }
-.ca-ans-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-@container screen (min-width: 560px) { .ca-ans-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@container screen (min-width: 900px) and (max-width: 1279px) { .ca-ans-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.ca-ans { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); min-width: 0; }
-.ca-ans svg { width: 18px; height: 18px; color: var(--text-3); margin-bottom: 2px; }
-.ca-ans.t-warn { border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
-.ca-ans.t-warn svg { color: var(--warn); }
-.ca-ans.t-ok svg { color: var(--ok); }
-.ca-sum { padding: 14px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); }
-.ca-sum-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; min-height: 44px; }
-.ca-sum-text { margin: 0; font-size: 15px; line-height: 1.5; }
-.ca-sum-text[aria-busy="true"] { opacity: .5; }
+.ca-ck-more { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 50px; padding: 0 16px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text-2); font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+.ca-ck-more:active { background: var(--surface-2); }
+.ca-ck-more svg { width: 18px; height: 18px; color: var(--text-3); }
+.ca-facts { margin: 0; padding: 0 16px 6px; list-style: none; animation: ca-open 200ms var(--ease) both; }
+.ca-fact { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 10px 0; font-size: 15px; min-width: 0; }
+.ca-fact + .ca-fact { border-top: 1px solid var(--line); }
+.ca-fact-k, .ca-fact-v { display: flex; flex-direction: column; min-width: 0; }
+.ca-fact-v { flex: none; align-items: flex-end; font-weight: 650; text-align: right; }
+.ca-fact-v .small { font-weight: 500; color: var(--text-2); }
+.ca-fact-v .ok { color: var(--ok); }
+.ca-fact-v .warn { color: var(--warn); }
+/* À décider : la proposition, sa raison, deux boutons. */
 .ca-prop { display: flex; flex-direction: column; gap: 8px; }
 .ca-prop p { margin: 0; }
 .ca-prop.decided { background: var(--surface-2); box-shadow: none; }
 .ca-prop .between { align-items: flex-start; }
+.ca-prop > .ca-link { align-self: flex-start; margin: -8px 0; padding: 0; }
 .ca-prop-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
-.ca-prop-acts .btn { flex: 1 1 0; min-width: 120px; }
+.ca-prop-acts .btn { flex: 1 1 0; min-width: 116px; }
 .ca-kcal { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .ca-kcal svg { width: 16px; height: 16px; color: var(--text-3); flex: none; }
+.ca-ck-else { margin: 8px 4px 0; }
 /* « Julie cache son poids dans son app » : pourquoi la réponse prête n'en parle pas. */
 .ca-hides { display: flex; align-items: flex-start; gap: 7px; margin: 0; }
 .ca-hides.ca-mb8 { margin-bottom: 8px; }
 .ca-hides > svg { flex: none; margin-top: 2px; color: var(--text-3); }
 .ca-rec-hint { display: flex; align-items: center; gap: 6px; margin: 0; }
 .ca-rec-hint svg { width: 16px; height: 16px; flex: none; color: var(--danger); }
-.ca-ck-foot { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 16px 12px; border-top: 1px solid var(--line); background: var(--glass-bar); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); }
+/* Pied : le micro et un seul bouton, à la place de la barre du bas. */
+.ca-ck-foot { flex: none; padding: 10px 16px calc(12px + var(--safe-b)); border-top: 1px solid var(--line); background: var(--glass-bar); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); }
+.ca-ck-btns { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.ca-ck-go { flex: 1 1 auto; min-width: 0; padding-block: 8px; white-space: normal; line-height: 1.2; text-align: center; overflow-wrap: anywhere; } /* un nom interminable passe à la ligne, il ne couvre pas le micro */
+.ca-ck-go:disabled svg { animation: spin 900ms linear infinite; }
 @container screen (min-width: 900px) {
   .ca-ck-foot { padding: 12px 28px 16px; }
-  .ca-ck-foot > * { width: 100%; max-width: 1124px; margin-left: auto; margin-right: auto; }
+  .ca-ck-btns { max-width: 1124px; margin: 0 auto; justify-content: flex-end; }
+  .ca-ck-go { flex: 0 1 auto; min-width: 300px; }
 }
-.ca-ck-hint { margin: 0; text-align: center; }
-.ca-ck-btns { display: flex; align-items: center; gap: 8px; }
-.ca-ck-go { flex: 1 1 auto; }
-@container screen (min-width: 900px) {
-  .ca-ck-grid .ca-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ca-ck-foot:not(.rec) { flex-direction: row; align-items: center; gap: 16px; }
-  .ca-ck-foot:not(.rec) > .ca-ck-hint { flex: 1 1 auto; width: auto; max-width: none; margin: 0; text-align: left; font-size: 13px; }
-  .ca-ck-foot:not(.rec) > .ca-ck-btns { flex: none; width: auto; max-width: none; margin: 0; }
-  .ca-ck-go { flex: none; min-width: 300px; }
-}
-.ca-kbd { display: inline-flex; gap: 4px; flex: none; }
-.ca-kbd kbd { font: 600 12px var(--font); padding: 3px 7px; border-radius: 6px; background: var(--surface-3); color: var(--text-2); border: 1px solid var(--line-2); }
 .ca-ck-end { display: flex; justify-content: center; padding-top: 24px; }
 .ca-ck-recap { width: 100%; max-width: 520px; display: flex; flex-direction: column; gap: 16px; text-align: center; }
 .ca-ck-recap .h1 { font-size: 26px; overflow-wrap: anywhere; }
 .ca-ck-end-ico { align-self: center; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--ok-bg); color: var(--ok); }
 .ca-ck-end-ico svg { width: 34px; height: 34px; }
-.ca-ck-saved { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 0; padding: 14px 12px; border-radius: var(--r); background: var(--accent-soft); }
-.ca-ck-saved .mid-num { font-size: 28px; color: var(--accent-text); }
+.ca-ck-saved { margin: 0; }
+.ca-ck-saved .ca-link { padding: 0; margin: -12px 0; vertical-align: baseline; }
 .ca-ck-people { display: flex; flex-direction: column; text-align: left; border-top: 1px solid var(--line); padding-top: 6px; }
 .ca-ck-people li { display: flex; align-items: center; gap: 10px; padding: 6px 0; min-width: 0; }
 .ca-ck-left { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); text-align: left; flex-wrap: wrap; }
@@ -541,54 +559,33 @@
 .ca-pop { animation: ca-pop 260ms var(--ease) both; }
 @keyframes ca-pop { from { opacity: 0; transform: scale(.96); } }
 
-/* ================= Géré pour toi ================= */
-.ca-gere .page { padding-top: 16px; }
-.ca-gere-seg { margin: 0 0 16px; max-width: 420px; }
-.ca-gere-hero { display: flex; flex-direction: column; gap: 12px; }
-.ca-gere-hero p { margin: 0; }
-.ca-gere-top { display: flex; align-items: center; gap: 10px; }
-.ca-gere-ico { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); flex: none; }
-.ca-gere-ico svg { width: 20px; height: 20px; }
-.ca-gere-figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 14px 24px; }
-.ca-gere-fig { display: flex; flex-direction: column; gap: 4px; }
-.ca-gere-fig .sub { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.ca-saved { color: var(--accent-text); }
-.ca-gere-text { color: var(--text-2); font-size: 15px; }
+/* ================= Déjà fait ================= */
+.ca-gere .page { display: flex; flex-direction: column; gap: 28px; padding-top: 20px; }
+.ca-gere-text { margin: 0 4px 16px; color: var(--text-2); font-size: 15px; line-height: 1.5; }
+.ca-gere-text .ca-link { padding: 0; margin: -12px 0; vertical-align: baseline; }
 .ca-sec2 { min-width: 0; }
 .ca-sec2-h { font-family: var(--font-display); font-size: 17px; font-weight: 700; letter-spacing: -.012em; margin: 0 4px 10px; }
-.ca-kind { display: flex; align-items: center; gap: 12px; padding: 10px 14px; min-height: 56px; position: relative; }
-.ca-kinds > .ca-kind + .ca-kind::before { content: ""; position: absolute; top: 0; left: 64px; right: 0; height: 1px; background: var(--line); }
-.ca-kind .mid-num { font-size: 20px; }
-.ca-dec { display: flex; flex-direction: column; gap: 8px; }
-.ca-dec p { margin: 0; }
-.ca-dec-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.ca-dayh { margin: 0 4px 8px; font-size: 12.5px; font-weight: 650; letter-spacing: .05em; text-transform: uppercase; color: var(--text-3); }
-.ca-decrow { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; position: relative; min-width: 0; }
-.ca-decs > .ca-decrow + .ca-decrow::before { content: ""; position: absolute; top: 0; left: 56px; right: 0; height: 1px; background: var(--line); }
-.ca-decrow .avatar { margin-top: 2px; }
-.ca-decgroup > .tile { width: 32px; height: 32px; border-radius: 10px; margin-top: 2px; flex: none; }
-.ca-decgroup > .tile svg { width: 18px; height: 18px; }
-.ca-decrow.off .ca-dec-title { text-decoration: line-through; text-decoration-color: var(--text-3); color: var(--text-2); }
-.ca-decrow-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; min-width: 0; }
-.ca-dec-title { font-weight: 640; font-size: 14.5px; line-height: 1.35; overflow-wrap: anywhere; }
-.ca-decrow-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
-.ca-undo { padding: 0 12px; margin: -6px -8px -8px 0; font-size: 14px; }
-.ca-more-btn { align-self: center; }
-.ca-gere-cols { display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); gap: 28px; align-items: start; }
+.ca-dayblock + .ca-dayblock { margin-top: 18px; }
+.ca-dayblock + .ca-link, .ca-dayblock + .ca-more-btn { margin-top: 12px; }
+.ca-dayh { margin: 0 4px 8px; font-size: 14px; font-weight: 600; color: var(--text-3); }
+.ca-more-btn { display: flex; margin-inline: auto; }
+/* Une ligne : qui, une phrase ; « Annuler » à droite ; le pourquoi, la règle et l'heure s'ouvrent dessous. */
+.ca-gere .list > li, .ca-tabbody .list > li { position: relative; }
+.ca-gere .list > li + li::before, .ca-tabbody .list > li + li::before { content: ""; position: absolute; z-index: 1; top: 0; left: 68px; right: 0; height: 1px; background: var(--line); }
+.ca-did { display: flex; flex-wrap: wrap; align-items: center; }
+.ca-did > .row { flex: 1 1 0; min-width: 0; width: auto; }
+.ca-did > .btn { flex: none; margin-right: 6px; padding: 0 12px; font-size: 14px; }
+.ca-did.off .ca-dec-title { text-decoration: line-through; text-decoration-color: var(--text-3); }
+.ca-did-why { flex: 1 0 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 0 16px 14px 68px; animation: ca-open 200ms var(--ease) both; }
+.ca-did-why p { margin: 0; }
 
 /* ---------- Estimation du temps gagné (détail du calcul) ---------- */
-.ca-est { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; margin: -12px 0; padding: 0 10px; border: 0; border-radius: 999px;
-  background: transparent; color: var(--accent-text); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; position: relative; isolation: isolate; }
-.ca-est::before { content: ""; position: absolute; inset: 11px 0; border-radius: 999px; background: var(--accent-soft); z-index: -1; }
-.ca-est svg { width: 15px; height: 15px; }
-.ca-est:focus-visible { outline: 2px solid var(--accent); outline-offset: -8px; }
 .ca-est-list { border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
 .ca-est-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; min-height: 52px; }
 .ca-est-row + .ca-est-row { border-top: 1px solid var(--line); }
 .ca-est-total { background: var(--surface-2, var(--accent-soft)); }
 
 /* ---------- Message à plusieurs ---------- */
-.ca-head-acts { gap: 8px; flex-wrap: nowrap; }
 .ca-field-l { font-size: 13px; font-weight: 650; color: var(--text-2); }
 .ca-bc .seg { width: 100%; }
 .ca-bc-list { max-height: min(44vh, 360px); overflow: auto; border: 1px solid var(--line); border-radius: var(--r); }
@@ -600,10 +597,6 @@
 .ca-bcast svg { width: 13px; height: 13px; }
 
 /* ---------- Fiche : avancement du programme, nutrition ---------- */
-.ca-prog { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-s); background: var(--surface-2); }
-.ca-prog.end { background: var(--warn-bg); }
-/* « Semaine 8 sur 8 : dernière semaine » peut passer sur deux lignes ; « 6 jours restants » reste sur une, en face de la première. */
-.ca-prog > .between { align-items: baseline; }
 .ca-nut-target { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--r-s); background: var(--surface-2); }
 .ca-nut-edit { padding: 12px 14px; border-radius: var(--r-s); border: 1px solid var(--line); }
 .ca-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
@@ -616,7 +609,7 @@
 /* ---------- Moins d'animations ---------- */
 @media (prefers-reduced-motion: reduce) {
   .ca-enter, .ca-leave, .ca-ck-body.ca-motion, .ca-pop, .ca-set, .ca-livedot, .ca-rec.on .ca-rec-ico { animation: none !important; }
-  .ca-qcard, .ca-table tbody tr, .ca-vp-track i { transition: none; }
+  .ca-table tbody tr, .ca-vp-track i { transition: none; }
 }
 
 /* ---------- Brouillons gardés, contexte d'une question, traités aujourd'hui, notes vocales, paiements en retard ---------- */
@@ -628,19 +621,12 @@
 .ca-ctx-head { margin: 0; }
 .ca-ctx-more { align-self: flex-start; }
 .ca-quote.ca-pin { border-left-color: var(--warn); background: var(--warn-bg); }
-.ca-bilans-old { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 12px; }
-.ca-bilans-old-top { display: flex; align-items: flex-start; gap: 12px; }
-.ca-handled .list { margin-top: 8px; }
 .ca-handled-row { gap: 10px; }
 .ca-handled-row .btn { flex: none; }
 .ca-rec-review { flex-direction: column; align-items: stretch; gap: 10px; }
 .ca-rec-take { width: 100%; }
 .ca-rec-note { margin: -4px 0 0; }
 .ca-rec-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
-.ca-latepill { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; background: var(--warn-bg); color: var(--warn); font-size: 12px; font-weight: 680; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.ca-latepill svg { width: 12px; height: 12px; flex: none; }
-.ca-sort { display: flex; align-items: center; gap: 8px; }
-.ca-sort .select { flex: 1 1 auto; min-width: 0; }
 /* iPhone SE (320 px) : « Programmes » en entier. Un onglet n'est jamais plus étroit que son libellé ;
    les autres se partagent le reste (63 px chacun au lieu de 64). */
 @media (max-width: 359px) {
@@ -652,16 +638,13 @@
 .ca-foot-wrap > .btn { flex: 1 1 0; min-width: max-content; }
 @media (max-width: 359px) { .ca-bc-foot { flex-wrap: wrap; } .ca-bc-foot > .btn { flex: 1 1 auto; } }
 /* lot coach-queue */
-/* Bilan, pied (CR-22) : quand « Valider et suivant » ne tient pas à côté du micro et de « Passer » (iPhone SE), il
-   passe dessous, sur toute la largeur, au lieu de déborder de l'écran. */
-.ca-ck-btns { flex-wrap: wrap; justify-content: center; row-gap: 6px; }
-/* En-tête du bilan : « Semaine du 14 décembre · Complet » en entier, sur deux lignes s'il le faut. */
-.ca-ck-sub { overflow-wrap: anywhere; }
-/* Question restée ouverte, en tête de l'étape du bilan (CR-03). */
-.ca-ck-q-h { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 680; line-height: 1.3; }
-.ca-ck-q-h svg { width: 18px; height: 18px; flex: none; color: var(--info); }
-.ca-ck-q-foot { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-.ca-ck-q-foot p { margin: 0; }
+/* Question restée ouverte, en tête du bilan (CR-03). */
+.ca-ck-q { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.ca-ck-q > :not(.btn, .ca-link) { align-self: stretch; }
+.ca-ck-q > p { margin: 0; }
+.ca-ck-q > .ca-link { margin: -6px 0; padding: 0; }
+.ca-ck-q-h { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 16px; font-weight: 680; line-height: 1.3; }
+.ca-ck-q-h svg { width: 20px; height: 20px; flex: none; color: var(--accent-text); }
 /* Fiche, grand écran (CR-21) : le fil défile seul, ouvert sur les derniers messages. */
 @container screen (min-width: 900px) {
   .ca-thread-box.wide { max-height: min(56vh, 560px); overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
@@ -673,13 +656,7 @@
 .ca-q.held :is(button, a, label, [role="button"], [role="switch"], [role="checkbox"]) { pointer-events: none; }
 /* Élèves, ligne d'un élève sur téléphone (NC-10) : « 2 sujets à voir » d'abord, puis le suivi et la dernière saisie ;
    la ligne passe à la ligne entre deux morceaux, jamais au milieu d'un morceau, et rien n'est coupé à 320 px. */
-.ca-crow-meta { display: block; min-width: 0; }
-.ca-nw { white-space: nowrap; }
 /* lot v5-fiche */
-/* « Modifier la fiche » (C17) : le crayon à côté du nom, sur la première ligne d'un nom long. */
-.ca-fname-row { display: flex; align-items: flex-start; gap: 2px; min-width: 0; }
-.ca-fname-row > .ca-fname { flex: 0 1 auto; min-width: 0; padding-top: 6px; }
-.ca-fname-row > .icon-btn { flex: none; color: var(--text-2); }
 .ca-edit-names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
 .ca-edit .field > .ca-days { margin-top: 8px; }
 .ca-edit-fx { margin: 0; padding: 12px 14px; list-style: none; display: flex; flex-direction: column; gap: 8px; border-radius: var(--r); background: var(--surface-2); }
@@ -691,7 +668,7 @@
   /* En-tête de la fiche à 320 px : « Séance faite avec moi » tient dans l'écran au lieu de dépasser à droite. */
   .ca-fhead { gap: 12px; }
   .ca-fhead > .avatar { width: 56px; height: 56px; font-size: 19px; }
-  .ca-fhead-acts > .btn { padding: 0 12px; }
+  .ca-fhead-acts > .btn { padding: 6px 12px; }
 }
 /* Séries d'une séance notée par le coach : réglées toutes ensemble, ou une par une. */
 .ca-log-more { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 0 18px; }
@@ -707,19 +684,8 @@
 .ca-past > li + li::before { content: ""; position: absolute; left: 14px; right: 0; top: 0; height: 1px; background: var(--line); }
 
 /* lot v4-file : « À suivre », carte de plusieurs séances en présentiel pas notées */
-.ca-follow-note { margin: 0 4px 10px; }
-.ca-qtile { width: 40px; height: 40px; border-radius: 50%; }
-.ca-qtile.s { width: 30px; height: 30px; }
-.ca-qtile.s svg { width: 16px; height: 16px; }
 /* iPhone SE : l'étiquette, « Nouveau », l'âge et « Plus tard » ne tiennent pas sur une ligne ; « Nouveau » suffit. */
-@container screen (max-width: 359px) { .ca-qtop:has(.badge.solid) .ca-qage { display: none; } .ca-qtop:has(.badge.solid) .ca-later { margin-left: auto; } }
 /* /lot v4-file */
-
-/* lot v6-fiche : forme du jour, ce qui n'est pas dit, et des lignes longues (« Nuque : pas de nouvelles depuis hier ») */
-.ca-form.off { color: var(--text-3); }
-.ca-tile .ca-form { align-items: flex-start; line-height: 1.35; }
-.ca-tile .ca-form svg { margin-top: 1px; }
-/* /lot v6-fiche */
 
 /* lot v7-fiche : exercice mis de côté ce jour-là (à cocher s'il a été fait, donc pas barré) ; effort réglé, ou retiré */
 .ca-log-item.aside .strong, .ca-log-item.aside .sub { text-decoration: none; }
@@ -730,4 +696,3 @@
 
 /* lot v7-mots */
 /* « Julie parle de sa santé : à lire d'abord », sous « 6 bilans à valider » (ELV-03). */
-.ca-bilans-care { flex: 1 0 100%; font-size: 13.5px; font-weight: 600; color: var(--danger); }

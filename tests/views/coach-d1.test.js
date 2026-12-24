@@ -9,9 +9,9 @@ import { tsAt, dayKey } from "../../src/lib/dates.js";
 import { simulate } from "../../src/demo/simulate.js";
 import { queue, pendingCheckins, autopilot, clientOf, coachTzOf, speaksToStudent } from "../../src/engine/index.js";
 import {
-  effortOf, effortLabel, aboutMinutes, visibleActions, actionToast, foldText, matchesQuery, searchFields, monthYear,
-  answerWord, withoutLabel, asSeenBy, roundMin, splitCount, checkinOrder, savedMinutes, fmtElapsed,
-  fmtChrono, nextCheckinDay, groupBy, cut, trimFacts, safe,
+  effortOf, effortLabel, aboutMinutes, gesturesOf, actionToast, foldText, matchesQuery, searchFields, monthYear,
+  answerWord, withoutLabel, asSeenBy, roundMin, checkinOrder, savedMinutes, fmtElapsed,
+  nextCheckinDay, groupBy, cut, trimFacts, safe,
 } from "../../src/views/coach/queue-logic.js";
 import { shareableMetrics, checkinKpis, prTxt } from "../../src/views/coach/checkin-step.js";
 import { plainText, templateOr } from "../../src/views/coach/queue-ai.js";
@@ -27,10 +27,10 @@ const WORLD = simulate({ now: NOW });
 const mk = card => ({ id: "c1", clientId: "x", title: "T", why: "W", actions: [], ...card });
 
 test("file : temps estimé et sous-titre", () => {
-  assert.equal(effortLabel(0, 0), "Aucun sujet en attente");
-  assert.equal(effortLabel(NaN, 10), "Aucun sujet en attente");
-  assert.equal(effortLabel(1, 30), "1 sujet · environ 1 min");
-  assert.equal(effortLabel(7, 12 * 60), "7 sujets · environ 12 min");
+  assert.equal(effortLabel(0, 0), "Tout est à jour.");
+  assert.equal(effortLabel(NaN, 10), "Tout est à jour.");
+  assert.equal(effortLabel(1, 30), "1 chose à voir, environ 1 min.");
+  assert.equal(effortLabel(7, 12 * 60), "7 choses à voir, environ 12 min.");
   assert.equal(aboutMinutes(3725), "environ 1 h 03");
   // Les cartes de bilan sont remplacées par les bilans à valider quand le parcours est en tête ;
   // chaque bilan est un sujet (CR-06) : 1 question + 2 bilans = 3 sujets, comme le badge et les lignes élèves.
@@ -43,23 +43,29 @@ test("file : temps estimé et sous-titre", () => {
   assert.doesNotMatch(effortLabel(live.subjects, live.seconds), BAD);
 });
 
-test("actions des cartes : trois au plus, la principale d'abord, toasts au singulier", () => {
+test("gestes des cartes : un bouton plein, un second discret, rien de perdu dans « ⋯ », toasts au singulier", () => {
   const card = mk({
     type: "decrochage",
     actions: [{ id: "plus_tard", label: "Plus tard" }, { id: "ouvrir", label: "Ouvrir la fiche" }, { id: "relancer", label: "Relancer", primary: true }, { id: "vu", label: "Vu" }],
   });
-  const ids = visibleActions(card).map(a => a.id);
-  assert.deepEqual(ids, ["relancer", "plus_tard", "vu"]);
+  const silent = gesturesOf(card, true);
+  assert.equal(silent.main && silent.main.id, "relancer");
+  assert.equal(silent.second, "appeler", "un élève qui décroche : l'appel est à portée du pouce");
+  assert.deepEqual([silent.rest.map(a => a.id), silent.call, silent.later], [["vu"], false, true]);
+  assert.equal(gesturesOf(card, false).second, null, "sans numéro noté, jamais un bouton qui n'appelle personne");
   const health = mk({ type: "securite", ref: { kind: "sante" }, actions: [{ id: "vu", label: "Vu avec Nina", primary: true }, { id: "ouvrir", label: "Voir les réponses" }] });
-  assert.deepEqual(visibleActions(health).map(a => a.id), ["vu", "ouvrir"]);
+  assert.deepEqual([gesturesOf(health, true).main?.id, gesturesOf(health, true).second, gesturesOf(health, true).rest.map(a => a.label)], ["vu", "appeler", ["Voir les réponses"]]);
   assert.equal(actionToast(health, "vu", "Nina"), "Noté : vu avec Nina.");
   // Question : « Pas besoin de réponse » (elle sort de la file sans réponse, et le toast le dit).
   assert.equal(actionToast(mk({ type: "question" }), "vu", "Inès"), "Noté : pas besoin de réponse.");
   assert.equal(actionToast(mk({ type: "bravo" }), "feliciter", "Karim"), "Bravo envoyé à Karim.");
   for (const c of queue(WORLD, NOW)) {
-    const acts = visibleActions(c);
-    assert.ok(acts.length <= 3, c.id);
-    for (const a of acts) assert.doesNotMatch(actionToast(c, a.id, "Léa"), BAD);
+    // Chaque geste du moteur est quelque part, une seule fois ; « Ouvrir la fiche », elle, s'ouvre en touchant le nom.
+    const g = gesturesOf(c, true), placed = [g.main, g.second, ...g.rest].flatMap(a => (a && a !== "appeler" ? [a.id] : []));
+    if (g.later) placed.push("plus_tard");
+    assert.deepEqual([...placed].sort(), c.actions.map(a => a.id).filter(id => id !== "ouvrir" || placed.includes("ouvrir")).sort(), c.id);
+    assert.ok(g.main && g.main.primary, c.id);
+    for (const id of placed) assert.doesNotMatch(actionToast(c, id, "Léa"), BAD);
   }
 });
 
@@ -83,8 +89,6 @@ test("mots et dates affichés", () => {
   assert.equal(answerWord("sleep", 4)?.tone, "ok");
   assert.equal(answerWord("hunger", 6), null);
   assert.equal(answerWord("energy", 2.5), null);
-  assert.deepEqual(splitCount("4 séances décalées"), { n: "4", words: "séances décalées" });
-  assert.deepEqual(splitCount("Rien"), { n: "", words: "Rien" });
   assert.equal(cut("  un   texte   assez long ", 10), "un texte…");
   assert.deepEqual(trimFacts(["a", "a", "", 3, "b"]), ["a", "b"]);
   assert.equal(trimFacts(Array.from({ length: 30 }, (_, i) => `fait ${i}`)).length, 12);
@@ -124,9 +128,6 @@ test("bilans : ordre, temps gagné, chrono", () => {
   assert.equal(fmtElapsed(30000), "moins d'une minute");
   assert.equal(fmtElapsed(125000), "2 min 05 s");
   assert.equal(fmtElapsed(3 * 3600000 + 60000), "3 h 01");
-  assert.equal(fmtChrono(187000), "3:07");
-  assert.equal(fmtChrono(3787000), "1:03:07");
-  assert.equal(fmtChrono(NaN), "0:00");
   assert.equal(roundMin(469), 470);
   assert.equal(roundMin(2), 5);
   assert.equal(roundMin(NaN), 0);

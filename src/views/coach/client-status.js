@@ -154,7 +154,7 @@ export function PauseSheet({ w, client, now, onClose, onLog }) {
   /** @param {World} token */
   const confirmDone = token => {
     const done = already ? (until ? `Reprise ${deNom(first)} prévue le ${fmtLong(until)}.` : `Plus de date de reprise pour ${first} : tu reprendras depuis sa fiche.`)
-      : until ? `Suivi ${deNom(first)} en pause jusqu'au ${fmtLong(until)} : la file te le rappellera ce jour-là.` : `Suivi ${deNom(first)} en pause : rien de prévu, aucune relance.`;
+      : until ? `Suivi ${deNom(first)} en pause jusqu'au ${fmtLong(until)} : « Aujourd'hui » te le rappellera ce jour-là.` : `Suivi ${deNom(first)} en pause : rien de prévu, aucune relance.`;
     toast(`${done}${stillUnnoted(note)}`, { tone: "ok", undo: () => store.revert(token) });
   };
   return html`<${Sheet} open=${true} onClose=${onClose} title=${already ? `Reprise du suivi ${deNom(first)}` : `Mettre en pause le suivi ${deNom(first)}`}
@@ -168,7 +168,7 @@ export function PauseSheet({ w, client, now, onClose, onLog }) {
       ${pick === "date" && html`<${Field} label="Reprise le" error=${ok ? null : "Choisis un jour après aujourd'hui."}>
         <${DateInput} value=${date} onInput=${setDate} min=${addDays(today, 1)} label="Jour de reprise" />
       <//>`}
-      <p class="small" style="margin:0">${until && ok ? `Reprise prévue le ${fmtLong(until)} : ce jour-là, une carte « À traiter » te propose de reprendre.` : until ? "" : "Sans date : tu reprendras quand tu voudras, depuis sa fiche."}</p>
+      <p class="small" style="margin:0">${until && ok ? `Reprise prévue le ${fmtLong(until)} : ce jour-là, « Aujourd'hui » te propose de reprendre.` : until ? "" : "Sans date : tu reprendras quand tu voudras, depuis sa fiche."}</p>
       ${said.program && (ok || !until) && html`<p class="small ca-pause-money" style="margin:0"><${Icon} name="calendar" class="ca-inline" />${said.program}</p>`}
       ${said.back && (ok || !until) && html`<p class="small ca-pause-money" style="margin:0"><${Icon} name="dumbbell" class="ca-inline" />${said.back}</p>`}
       ${said.money && (ok || !until) && html`<p class="small ca-pause-money" style="margin:0"><${Icon} name="wallet" class="ca-inline" />${said.money}</p>`}
@@ -208,7 +208,7 @@ export function EndSheet({ w, client, now, waiting, onClose, onLog, onGone }) {
       if (!gone) return;
       haptic("success");
       onGone();
-      toast(`Invitation ${deNom(first)} retirée.${paid ? " Ce qui est déjà payé reste dans Activité." : ""}`, { tone: "ok", undo: () => store.revert(gone) });
+      toast(`Invitation ${deNom(first)} retirée.${paid ? " Ce qui est déjà payé reste dans Paiements." : ""}`, { tone: "ok", undo: () => store.revert(gone) });
       return;
     }
     const sends = say && !waiting && !!msg;
@@ -220,7 +220,7 @@ export function EndSheet({ w, client, now, waiting, onClose, onLog, onGone }) {
     onClose();
     if (!token) return;
     haptic("success");
-    toast(waiting ? `Invitation ${deNom(first)} retirée.` : `Suivi ${deNom(first)} terminé${sends ? (away ? ", ton dernier message est gardé ici" : ", ton dernier message est parti") : ""} : son historique reste consultable.${owed > 0 && charge ? ` ${eur(owed)} en attente dans Activité.` : ""}${stillUnnoted(note)}`,
+    toast(waiting ? `Invitation ${deNom(first)} retirée.` : `Suivi ${deNom(first)} terminé${sends ? (away ? ", ton dernier message est gardé ici" : ", ton dernier message est parti") : ""} : son historique reste consultable.${owed > 0 && charge ? ` ${eur(owed)} en attente dans Paiements.` : ""}${stillUnnoted(note)}`,
       { tone: "ok", undo: () => store.revert(token) });
   };
   const dossier = async () => {
@@ -233,14 +233,14 @@ export function EndSheet({ w, client, now, waiting, onClose, onLog, onGone }) {
   return html`<${Sheet} open=${true} onClose=${onClose} title=${waiting ? `Retirer l'invitation ${deNom(first)} ?` : `Terminer le suivi ${deNom(first)} ?`}
       footer=${html`<div class="ca-foot-wrap"><${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} kind="danger" icon="circle-x" onClick=${go}>${waiting ? "Retirer l'invitation" : say && msg && !away ? "Envoyer et terminer" : "Terminer le suivi"}<//></div>`}>
     <div class="stack ca-scope" style="--gap:14px">
-      <p class="small sub" style="margin:0">${unsent ? `Personne n'a reçu son lien : il ne reste rien de cette invitation${paid ? ", sauf ce qui est déjà payé, gardé dans Activité" : ""}. Annulable juste après.`
+      <p class="small sub" style="margin:0">${unsent ? `Personne n'a reçu son lien : il ne reste rien de cette invitation${paid ? ", sauf ce qui est déjà payé, gardé dans Paiements" : ""}. Annulable juste après.`
         : waiting ? `Cette invitation ne compte plus ici. Annulable juste après.${away ? ` Le lien déjà envoyé, lui, marche encore sur son téléphone : préviens ${first} toi-même.` : ""}`
-        : `Plus de séances prévues, de bilans ni de relances. Son historique reste dans sa fiche, et tu peux reprendre le suivi plus tard.${unpaid ? ` ${plural(unpaid, "paiement encore en attente", "paiements encore en attente")} : ${unpaid > 1 ? "ils restent" : "il reste"} dans Activité.` : ""}`}</p>
+        : `Plus de séances prévues, de bilans ni de relances. Son historique reste dans sa fiche, et tu peux reprendre le suivi plus tard.${unpaid ? ` ${plural(unpaid, "paiement encore en attente", "paiements encore en attente")} : ${unpaid > 1 ? "ils restent" : "il reste"} dans Paiements.` : ""}`}</p>
       ${todo && html`<p class="small sub" style="margin:0">${todo}</p>`}
       <${UnnotedFirst} note=${note} onLog=${onLog} />
       ${owes && html`<${Notice} tone="warn" icon="wallet">${owes} L'app ne rembourse rien : c'est à voir avec ${endDot(first)}<//>`}
       ${owed > 0 && html`<${MoneyRow} icon="clock" tone="warn" title=${`Facturer ${eur(owed)}`} checked=${charge} onChange=${setCharge}
-        sub=${`${f && f.over > 1 ? `Ses ${f.over} séances` : "Sa séance"} au-delà du forfait${charge ? ", « en attente » dans Activité." : f && f.over > 1 ? " : elles ne seront plus demandées." : " : elle ne sera plus demandée."}`} />`}
+        sub=${`${f && f.over > 1 ? `Ses ${f.over} séances` : "Sa séance"} au-delà du forfait${charge ? ", « en attente » dans Paiements." : f && f.over > 1 ? " : elles ne seront plus demandées." : " : elle ne sera plus demandée."}`} />`}
       ${!waiting && html`<${List}>
         <${ToggleRow} title="Un dernier message" checked=${say} onChange=${setSay}
           sub=${say ? willRead(w, client, "Relis-le : il part dans votre fil quand tu termines.", first) : "Rien ne part : le suivi se termine sans message."} />

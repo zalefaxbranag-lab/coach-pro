@@ -396,7 +396,7 @@ function cardsFor(world, c, now, msgsBy) {
   } else if (prog.length > 1) {
     const ids = prog.map(d => d.id).sort();
     out.push(card(c, "decision", `c-prog-${c.id}-${hash(ids.join("|")).toString(36)}`, `${prog.length} hausses de charge pour ${first}`,
-      `${joinFr(prog.slice(0, 3).map(d => d.title))}${prog.length > 3 ? "…" : ""}. Selon ta règle de progression.`, cap(Math.max(...prog.map(d => d.at))),
+      `${joinFr([...prog.slice(0, 3).map(d => d.title), ...(prog.length > 3 ? [`${prog.length - 3} de plus`] : [])])}. Selon ta règle de progression.`, cap(Math.max(...prog.map(d => d.at))),
       [{ id: "approuver", label: "Tout approuver", primary: true }, { id: "refuser", label: "Tout refuser" }, { id: "ouvrir", label: "Voir le détail" }], { decisionIds: ids, kind: "hausse_charge" }));
   }
   // ---------- 6. Bravo : les records du jour (ou d'hier), chacun cité, comptés comme la fiche et le fil (records.js, NC-09).
