@@ -3482,6 +3482,7 @@ J("E19", "élève", "Novice prudente : « oui » à la poitrine, « je ne sais p
     await t.see(/Ne sait pas/);
     await t.see(/Genou/);
     await t.shot("5-coach-sante");
+    await t.openClient("Lina"); // « Retour » ramène à « Aujourd'hui », d'où l'on vient
     await t.ficheTab("Messages");
     await t.see(/Lina a eu le feu vert d'un médecin/);
   });
@@ -6571,7 +6572,7 @@ J("C39", "coach", "Plan de force en « % du max » pour Karim : l'éditeur donne
     await t.see(/Max de Karim/);
     await t.see(/Squat barre : 200 kg/);
     await P.locator("li.ca-ses > button.row").first().click();
-    const line = await P.locator("li.ca-item").filter({ hasText: /^Squat barre/ }).first().innerText();
+    const line = await P.locator("li.ca-exo").filter({ hasText: /^Squat barre/ }).first().innerText();
     ok(/80 % du max \(160 kg\)/.test(line.replace(/[\u00a0\u202f]/g, " ")), `ligne du squat dans la fiche : « ${line} »`);
     await t.shot("fiche-max");
   });
@@ -6635,8 +6636,8 @@ J("C36", "coach", "Charges « Modifier pour Julie » : la fiche et l'éditeur mo
     await t.see(/Modifier pour Julie/);
     await P.locator("li.ca-ses > button.row").filter({ has: P.locator(".title", { hasText: /^Séance B$/ }) }).first().click()
       .catch(() => { throw new Check("« Séance B » introuvable dans l'onglet Programme de Julie"); });
-    await P.locator("li.ca-item").first().waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("« Séance B » ne s'ouvre pas"); });
-    const names = await P.locator("li.ca-item").evaluateAll(ls => ls.map(l => (/** @type {HTMLElement} */ (l)).innerText.replace(/\s+/g, " ").trim()));
+    await P.locator("li.ca-exo").first().waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("« Séance B » ne s'ouvre pas"); });
+    const names = await P.locator("li.ca-exo").evaluateAll(ls => ls.map(l => (/** @type {HTMLElement} */ (l)).innerText.replace(/\s+/g, " ").trim()));
     const tir = names.find(n => /^Tirage vertical /.test(n)) || "", fen = names.find(n => /^Fentes arrière /.test(n)) || "";
     ok(/32\s?kg/.test(tir), `Tirage vertical dans la fiche : « ${tir} » (32 kg attendus)`);
     ok(/14\s?kg par haltère/.test(fen), `Fentes arrière dans la fiche : « ${fen} » (14 kg par haltère attendus)`);
@@ -6719,7 +6720,8 @@ async function writeFor(t, re, act) {
   const where = await onCard(t, re);
   if (t.wide) return where;
   if (!(shut && ask)) { // toucher la ligne d'une question ouvre déjà la feuille de réponse
-    const main = where.getByRole("button", { name: act }).locator("visible=true").first();
+    const to = new RegExp(act.source.replace(/\$$/, "(?: à .+)?$"), act.flags); // le bouton dit à qui : « Répondre à Inès »
+    const main = where.getByRole("button", { name: to }).locator("visible=true").first();
     if (await main.count()) await main.click();
     else await t.cardMore(re, act); // le geste est dans « ⋯ »
   }
@@ -11275,7 +11277,11 @@ J("C118", "coach", "Gérard commence sa séance de vendredi dans son app, puis r
     await t.noCard(CARD, "la carte est restée");
   });
   await t.step("Mehdi, au forfait : « Décompter du forfait » compte une séance, même touché deux fois ; « Remettre » la rend", async () => {
-    const M = /Mehdi : séance de samedi pas terminée/, b = t.btn(/^Décompter du forfait$/, await onCard(t, M));
+    const M = /Mehdi : séance de samedi pas terminée/;
+    await t.tap(/^Autres gestes/, await onCard(t, M));
+    const b = t.btn(/^Décompter du forfait$/, t.sheet());
+    await b.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("« ⋯ » ne propose pas « Décompter du forfait »"); });
+    await t.page.waitForTimeout(700); // une feuille qui vient de s'ouvrir ignore les touchers
     await b.dblclick().catch(() => {});
     await t.page.waitForTimeout(900);
     ok((await moneyOf(t, "mehdi")).used === h0.used + 1, `forfait : ${(await moneyOf(t, "mehdi")).used} au lieu de ${h0.used + 1}`);
@@ -13764,7 +13770,7 @@ J("C133", "coach", "Fiche élève : un nom, une phrase, « Écrire » ; chaque l
       const at = () => t.page.evaluate(() => (document.querySelector(".ca-fiche") || {}).scrollTop || 0), from = await at();
       await row.click();
       await t.page.waitForTimeout(350);
-      const h = await textOf(t.wide ? t.page.locator(".ca-pagehead").first() : t.page.locator(".topbar, .ca-top").first()).catch(() => "");
+      const h = await textOf(t.wide ? t.page.locator(".ca-pagehead").first() : t.page.locator(".topbar").first()).catch(() => "");
       ok(title.test(h) || (await t.page.getByText(nb(title)).locator("visible=true").count()) > 0, `la page de « ${line} » ne dit pas où l'on est : ${h}`);
       await t.tap(t.wide ? /^Revenir$/ : /^Retour$/);
       await row.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check(`« Retour » ne ramène pas à Infos depuis « ${line} »`); });

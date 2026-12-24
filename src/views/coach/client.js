@@ -72,6 +72,9 @@ function sharedScopes(c) {
   return out;
 }
 
+/** « Antoine : −150 kcal par jour, à valider. » : le nom est écrit juste au-dessus. @param {string} say @param {string} first */
+const ownLine = (say, first) => (say.startsWith(`${first} : `) ? cap(say.slice(first.length + 3)) : say);
+
 /** Ce que l'élève ne partage pas, en une phrase. @param {Client} c */
 function notSharedText(c) {
   const k = c.consent || /** @type {any} */ ({});
@@ -283,8 +286,8 @@ function Fiche({ w, client, now, base }) {
   const said = waiting ? (toSend ? "Son lien est prêt, il reste à l'envoyer." : client.invite && Number.isFinite(client.invite.sentAt) ? `Invitation ${sentWords(client.invite).toLowerCase().replace("whatsapp", "WhatsApp").replace("sms", "SMS")} ${fmtAgo(client.invite.sentAt, now)}, pas encore ouverte.` : "Invitation pas encore ouverte.")
     : client.status === "termine" ? `Suivi terminé${endDay ? ` le ${fmtLong(endDay)}` : ""}`
     : client.status === "en_pause" ? (isKey(client.pausedUntil) ? `En pause jusqu'au ${fmtLong(/** @type {string} */ (client.pausedUntil))}` : "En pause, sans date de reprise")
-    : calm ? "Tout roule" : state.label === "Séance faite" ? "Séance faite aujourd'hui" : withoutLabel(state.sentence, state.label);
-  const stateLine = html`<p class=${`ca-fstate t-${waiting ? "info" : state.tone}`}><${Icon} name=${waiting ? (toSend ? "send" : "clock") : state.icon} /><span class="wrap-any">${!calm && !waiting && html`<span class="sr-only">${state.label} : </span>`}${said}</span></p>`;
+    : calm ? "Tout roule" : state.label === "Séance faite" ? "Séance faite aujourd'hui" : ownLine(withoutLabel(state.sentence, state.label), first);
+  const stateLine = html`<p class=${`ca-fstate t-${waiting ? "info" : state.tone}`}><${Icon} name=${waiting ? (toSend ? "send" : "clock") : state.icon} />${!calm && !waiting && html`<span class="sr-only">${state.label} : </span>`}<span class="wrap-any">${said}</span></p>`;
   const notes = [
     waiting && [away ? `Tu ne vois pas son arrivée d'ici : dès ${queNom(who)} te le dit, démarre le suivi.` : "", provisional ? "Nom provisoire : son prénom s'affichera dès son arrivée." : ""].filter(Boolean).join(" "),
     paused && (client.status === "termine" ? "Son historique reste consultable." : pauseNotice(client, first, todayOf(client, now), away)),

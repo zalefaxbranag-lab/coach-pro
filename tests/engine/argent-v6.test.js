@@ -225,7 +225,7 @@ test("RC-02 : fin du suivi, « Facturer » décoché : les séances au-delà son
 
 test("RC-03 : séance à 55 € payée 30 €, retirée puis renotée : 25 € restent à payer, dits avant ; soldée, elle le reste", async () => {
   const w = log(tom(UNIT), DAY), part = take(w, { key: `pay_s_${DAY}`, amount: 30 }), log1 = E.daysOf(part, "tom")[DAY].sessions?.[0];
-  assert.match(sp(refundLine(part, "tom", DAY, /** @type {any} */ (log1), T(DAY, 21))), /^Les 30 € déjà encaissés restent notés : ils régleront sa prochaine séance, et les 25 € encore à payer seront demandés avec elle\. Si tu les rends, supprime ce paiement dans « Activité et paiements »\.$/);
+  assert.match(sp(refundLine(part, "tom", DAY, /** @type {any} */ (log1), T(DAY, 21))), /^Les 30 € déjà encaissés restent notés : ils régleront sa prochaine séance, et les 25 € encore à payer seront demandés avec elle\. Si tu les rends, supprime ce paiement dans « Formule et paiements »\.$/);
   const off = drop(part, DAY);
   assert.deepEqual(pays(off), [`${DAY} 30 paye Séance du 21 déc.`]);
   assert.equal(sp(M.logCostText(cl(off), DAY)), "30 € déjà payés pour ce jour-là, 25 € restent à payer.");

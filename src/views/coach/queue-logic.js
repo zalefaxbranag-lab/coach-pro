@@ -214,6 +214,17 @@ export function firstWords(text, max = 110) {
   return { short, more: short.length < t.length };
 }
 
+/**
+ * Les mots de la personne dans une alerte (« Julie précise : « en montant les escaliers ». ») : ils se lisent d'abord, sans rien
+ * ouvrir ; le reste de l'explication suit. @param {string} why @param {string} first @returns {{ told: string, rest: string }}
+ */
+export function toldIn(why, first) {
+  const t = String(why || ""), flat = t.replace(/[\u00a0\u202f]/g, " "), key = `${first} précise : `;
+  const i = flat.indexOf(`${key}« `), end = i < 0 ? -1 : flat.indexOf(" »", i);
+  if (end < 0) return { told: "", rest: t };
+  return { told: t.slice(i + key.length, end + 2), rest: `${t.slice(0, i)}${t.slice(end + 2).replace(/^\.?\s*/, "")}`.trim() };
+}
+
 /** L'action demande-t-elle une rédaction (feuille « Répondre ») ? @param {string} actionId */
 export const isWriting = actionId => actionId === "repondre" || actionId === "relancer" || actionId === "feliciter";
 

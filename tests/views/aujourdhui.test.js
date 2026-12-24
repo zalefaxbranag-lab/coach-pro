@@ -13,7 +13,7 @@ import { CardWhy } from "../../src/views/coach/queue-card.js";
 import { ClientsView } from "../../src/views/coach/clients.js";
 import { AutopilotView } from "../../src/views/coach/autopilot.js";
 import { startOf } from "../../src/views/coach/queue-start.js";
-import { askOf, doneLine, firstWords, gesturesOf, nameless, rowSay } from "../../src/views/coach/queue-logic.js";
+import { askOf, doneLine, firstWords, gesturesOf, nameless, rowSay, toldIn } from "../../src/views/coach/queue-logic.js";
 import { rendu } from "../rendu.js";
 
 /** @typedef {import("../../src/lib/types.js").World} World */
@@ -56,6 +56,20 @@ test("plusieurs hausses d'un coup : trois citées, le nombre des autres, et « v
   assert.doesNotMatch(sp(r.text()), /Rameur/);
   await r.tap("voir plus");
   for (const t of T) assert.ok(sp(r.text()).includes(sp(t)), t);
+});
+
+test("une alerte dit d'abord les mots de la personne, sans rien ouvrir ; rien d'autre ne se perd", async () => {
+  const w = E.reportAlert({ ...demo, alerts: undefined }, { clientId: "julie", kind: "coeur", note: "en montant les escaliers, puis encore ce matin en me levant du lit" }, NOW - 60000) || demo;
+  const card = E.queue(w, NOW).find(c => c.type === "securite" && c.clientId === "julie");
+  if (!card) return assert.fail("pas d'alerte pour Julie");
+  assert.match(sp(card.why), /Julie précise : « en montant les escaliers/);
+  const r = rendu(() => html`<${CardWhy} w=${w} card=${card} now=${NOW} />`), before = sp(r.text());
+  assert.match(before, /^\s*« en montant les escaliers, puis encore ce matin en me levant du lit »/);
+  assert.doesNotMatch(before, /précise/);
+  await r.tap("voir plus");
+  assert.match(sp(r.text()), /Prends des nouvelles maintenant, par téléphone si tu peux\./);
+  assert.deepEqual(toldIn("Signalé hier. Mme Leroy précise : « ça serre ». Depuis : 2/10.", "Mme Leroy"), { told: "« ça serre »", rest: "Signalé hier. Depuis : 2/10." });
+  assert.deepEqual(toldIn("Signalé hier.", "Julie"), { told: "", rest: "Signalé hier." });
 });
 
 test("Aujourd'hui, compte tout neuf : trois pas qui se cochent, un seul bouton, celui du moment", async () => {

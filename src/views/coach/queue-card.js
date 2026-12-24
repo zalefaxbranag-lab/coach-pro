@@ -17,7 +17,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { CallButton } from "../shared/call.js";
-import { cardMeta, askOf, gesturesOf, gestureLabel, nameless, firstWords, isWriting, actionToast, questionDue, questionDeadline, laterChoices, ageText, keepUnits, deNom, sessionsIn, endDot, sameText } from "./queue-logic.js";
+import { cardMeta, askOf, gesturesOf, gestureLabel, nameless, firstWords, toldIn, isWriting, actionToast, questionDue, questionDeadline, laterChoices, ageText, keepUnits, deNom, sessionsIn, endDot, sameText } from "./queue-logic.js";
 import { firstNameOf } from "./queue-data.js";
 import { reducedMotion } from "../../lib/scroll.js";
 import { ReplySheet } from "./queue-reply.js";
@@ -254,11 +254,13 @@ export function CardWhy({ w, card, now, full = false }) {
       ${due && due.tone !== "neutral" && html`<p class=${`ca-due t-${due.tone}`}><${Icon} name=${due.tone === "danger" ? "triangle-alert" : "clock"} /><span>${endDot(keepUnits(due.text.replace(/^.* · /, "").replace(/^./, x => x.toUpperCase())))}</span></p>`}`;
   }
   const dec = card.type === "decision" ? decisionOfCard(w, card) : null, rule = dec && dec.rule ? dec.rule : "";
-  const all = sessionsIn(card).length ? card.why.slice(firstWords(card.why, 1).short.length).trim() : card.why;
+  const { told, rest: said } = card.type === "securite" ? toldIn(card.why, firstNameOf(w, card.clientId)) : { told: "", rest: card.why };
+  const all = sessionsIn(card).length ? said.slice(firstWords(said, 1).short.length).trim() : said;
   const { short, more: next } = firstWords(all), clip = short.length > 130, rest = next || clip; // une première phrase très longue : deux lignes, puis « voir plus »
-  if (!all) return null;
+  const words = told ? html`<p class="ca-why ca-told wrap-any">${told}</p>` : null;
+  if (!all) return words;
   const long = full || more, each = long && card.type === "decision" ? decisionsOfCard(w, card) : []; // plusieurs propositions d'un coup : chacune sa ligne
-  return html`${each.length > 1 ? html`<ul class="ca-each">${each.map(d => html`<li key=${d.id} class="wrap-any">${d.title}</li>`)}</ul>` : null}
+  return html`${words}${each.length > 1 ? html`<ul class="ca-each">${each.map(d => html`<li key=${d.id} class="wrap-any">${d.title}</li>`)}</ul>` : null}
     <p class=${`ca-why wrap-any${clip && !long ? " clamp2" : ""}`}>${each.length > 1 ? all.slice(firstWords(all, 1).short.length).trim() : long ? all : short}</p>
     ${long && rule && html`<p class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${rule}</span></p>`}
     ${!full && (rest || !!rule) && html`<button type="button" class="ca-link ca-more" aria-expanded=${String(more)} onClick=${() => { setMore(!more); haptic("tick"); }}>${more ? "voir moins" : "voir plus"}</button>`}`;
