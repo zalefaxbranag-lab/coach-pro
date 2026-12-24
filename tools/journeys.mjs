@@ -1481,20 +1481,25 @@ J("C22", "coach", "Inviter par lien : formulaire, mot de bienvenue, QR, copier l
   });
 });
 
-J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, export CSV de l'année, renouveler un forfait", {}, async t => {
+J("C23", "coach", "Paiements : chiffres du mois, relancer un retard, filtres, export CSV de l'année, renouveler un forfait", { se: true }, async t => {
   await t.enterCoach();
-  let late = "";
-  await t.step("Activité : encaissé, attendu, seuils", async () => {
+  let late = "", total = 0;
+  await t.step("Paiements : encaissé, attendu, seuils", async () => {
     await t.tap(/^Activité/);
-    await t.see(/Encaissé ce mois/);
-    await t.see(/Attendu ce mois/);
+    await t.see(/Encaissé ce mois-ci/);
+    const enc = ((await t.text()).match(/Encaissé ce mois-ci\s+([\d  ]+) €/) || [])[1];
+    await t.tap(/^Seuils de l'année/);
     await t.see(/Franchise de TVA/);
     await t.see(/37 500 €/);
     await t.see(/83 600 €/);
+    await t.tap(/^Retour$/);
+    await t.tap(/^Chiffres du mois/);
+    await t.see(/Attendu ce mois/);
     const txt = await t.text();
-    const enc = (txt.match(/Encaissé ce mois\s+([\d  ]+) €/) || [])[1];
+    const same = (txt.match(/Encaissé ce mois\s+([\d  ]+) €/) || [])[1];
     const dec = (txt.match(/Décembre 2026\s+([\d  ]+) € encaissés/) || [])[1];
-    ok(enc && dec && enc.replace(/\s/g, "") === dec.replace(/\s/g, ""), `« Encaissé ce mois » (${enc}) ≠ revenus de décembre (${dec})`);
+    ok(enc && dec && same === enc && enc.replace(/\s/g, "") === dec.replace(/\s/g, ""), `« Encaissé ce mois » (${enc}, ${same}) ≠ revenus de décembre (${dec})`);
+    await t.tap(/^Retour$/);
   });
   await t.step("« Relancer » un paiement en retard : message proposé, envoyé", async () => {
     const card = t.page.locator("button.cc-who").first();
@@ -1508,10 +1513,13 @@ J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, ex
     await t.toast(/./);
   });
   await t.step("filtre « En retard » : seulement les retards", async () => {
+    await t.tap(/^Par élève/);
     await t.chip(/^En retard/);
     const rows = await t.page.locator("button.row").filter({ hasText: /€/ }).allInnerTexts();
     ok(rows.length >= 1 && rows.every(r => /en retard/i.test(r)), `filtre « En retard » : ${rows.length} ligne(s), dont ${rows.filter(r => !/en retard/i.test(r)).length} sans retard`);
     await t.chip(/^Tous/);
+    total = Number((((await t.text()).match(/Payé en 2026\s+([\d  ]+) €/) || [])[1] || "").replace(/\s/g, ""));
+    await t.tap(/^Retour$/);
   });
   await t.step("export CSV : livre des recettes (échéance, encaissé le), fichier Excel français (BOM, « ; », virgule), total = encaissé", async () => {
     await t.tap("Exporter les paiements (CSV)");
@@ -1536,8 +1544,6 @@ J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, ex
     ok(rows.slice(1).every(r => /^\d+(,\d+)?$/.test(r[4])), "montants hors format français (virgule)");
     ok(rows.slice(1).every(r => /^(Payé|En attente|En retard)$/.test(r[5])), "statut inconnu dans le CSV");
     const paid = rows.slice(1).filter(r => r[5] === "Payé").reduce((a, r) => a + Number(r[4].replace(",", ".")), 0);
-    const txt = await t.text();
-    const total = Number(((txt.match(/([\d  ]+) €\s+encaissés/) || [])[1] || "").replace(/\s/g, ""));
     ok(total && Math.round(paid) === total, `CSV : ${paid} € payés ; écran : ${total} € encaissés`);
     await t.toast(/Fichier prêt/);
   });
@@ -1548,10 +1554,11 @@ J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, ex
   });
   await t.step("« Renouveler le forfait » depuis la carte de Sophie (bientôt fini) : pré-rempli, paiement en attente, annulable", async () => {
     await t.tap(/^Activité/);
-    const attendu = async () => Number((((await t.text()).match(/Attendu ce mois\s+([\d ]+) €/) || [])[1] || "").replace(/\s/g, "") || NaN);
+    const attendu = async () => Number((((await t.text()).match(/Encore ([\d ]+) € attendus/) || [])[1] || "").replace(/\s/g, "") || NaN);
     const sophie = () => t.world(w => { const c = w.clients.find(c => c.firstName === "Sophie"); return { b: c.billing, n: c.billing.payments.length }; });
-    const card = t.page.locator(".cc-todo").filter({ has: t.page.getByRole("button", { name: /^Fiche de Sophie / }) });
+    const card = t.page.locator(".cc-pack").filter({ hasText: /Sophie/ });
     const a0 = await attendu(), s0 = await sophie();
+    await t.tap(/^Sophie Laurent Forfait : 2 séances restantes/, card);
     await t.tap(/^Renouveler le forfait$/, card);
     const s = await t.sheetOpen(/Renouveler le forfait de Sophie/);
     const txt = await textOf(s);
@@ -1567,12 +1574,12 @@ J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, ex
     ok(r.p.length === 1 && r.p[0].status === "en_attente" && r.p[0].amount === 480, `paiement du nouveau forfait : ${JSON.stringify(r.p)}`);
     ok(await card.waitFor({ state: "detached", timeout: 4000 }).then(() => true, () => false), "la carte « Bientôt fini » de Sophie reste après le renouvellement");
     const a1 = await attendu();
-    ok(a1 - a0 === 480, `« Attendu ce mois » : ${a0} € → ${a1} € (le forfait de 480 € en attente doit s'y ajouter)`);
+    ok(a1 - a0 === 480, `encore attendu : ${a0} € → ${a1} € (le forfait de 480 € en attente doit s'y ajouter)`);
     await t.undoToast(/renouvelé/);
     ok(await card.waitFor({ state: "visible", timeout: 4000 }).then(() => true, () => false), "« Annuler » : la carte du forfait de Sophie ne revient pas");
     const back = await sophie();
     ok(JSON.stringify(back) === JSON.stringify(s0), "« Annuler » ne rend pas le forfait d'avant (ou laisse le paiement)");
-    ok(await attendu() === a0, "« Annuler » : « Attendu ce mois » ne revient pas");
+    ok(await attendu() === a0, "« Annuler » : l'attendu ne revient pas");
   });
   await t.step("renouvelé depuis la fiche, puis rouvert le même jour : rien n'est doublé, la feuille dit pourquoi", async () => {
     await t.openClient("Sophie");
@@ -5444,14 +5451,25 @@ J("C33", "coach", "Invitation comptée à l'arrivée, aperçu sans effet, forfai
   await t.enterCoach();
   const pick = (/** @type {string} */ s, /** @type {RegExp} */ re) => (s.match(re) || [""])[0];
   const flat = (/** @type {string} */ s) => s.replace(/\n+/g, " | ");
-  const activity = async () => { await t.tap(/^Activité/); await t.see(/Attendu ce mois/); await t.page.waitForTimeout(300); return flat(await t.text()); };
+  /** Tout ce que disent Paiements (Sophie ouverte), « Chiffres du mois » et « Seuils de l'année ». */
+  const activity = async () => {
+    let all = "";
+    for (const [to, seen] of /** @type {[string, RegExp][]} */ ([["", /ce mois-ci/], ["/mois", /Attendu ce mois/], ["/seuils", /avant le seuil/]])) {
+      await t.go(`#/coach/activite${to}`);
+      await t.see(seen);
+      const pack = t.page.locator(".cc-pack button[aria-expanded=false]").filter({ hasText: /Sophie/ });
+      if (!to && await pack.count()) { await pack.click(); await t.page.waitForTimeout(500); }
+      all += ` | ${flat(await t.text())}`;
+    }
+    return all;
+  };
   let nadiaId = "", share = "";
   await t.step("Activité au départ : 1 620 € attendus, 18 élèves actifs, projection « retard compris », forfait de Sophie daté par l'agenda", async () => {
     const a = await activity();
     ok(/Attendu ce mois \| 1 620 €/.test(a), `attendu au départ : ${pick(a, /Attendu ce mois[^|]*\|[^|]*/)}`);
     ok(/Élèves actifs \| 18\b/.test(a), `élèves actifs au départ : ${pick(a, /Élèves actifs[^|]*\|[^|]*/)}`);
     ok(/Fin 2026 : environ 32 000 € si tout ce qui est attendu est payé, retard compris\./.test(a), `projection : ${pick(a, /(Fin 2026|À ce rythme)[^|]*/)}`);
-    ok(/2 séances restantes · dernière séance prévue sam\. 26 déc\./.test(a), `forfait de Sophie dans Activité : ${pick(a, /Sophie[^|]*\|[^|]*\|[^|]*/)}`);
+    ok(/Forfait : 2 séances restantes \| 8 séances décomptées sur 10 · dernière séance prévue sam\. 26 déc\./.test(a), `forfait de Sophie dans Paiements : ${pick(a, /Sophie[^|]*\|[^|]*\|[^|]*/)}`);
     const tnum = await t.page.evaluate(() => { const el = document.querySelector(".cc-act"); return el ? getComputedStyle(el).fontVariantNumeric : ""; });
     ok(tnum === "tabular-nums", `chiffres de l'écran Activité : ${tnum || "?"}`);
   });
@@ -5513,7 +5531,7 @@ J("C33", "coach", "Invitation comptée à l'arrivée, aperçu sans effet, forfai
     ok(/1 invitation en attente · 150 €\/mois, comptée à l'arrivée de Nadia\./.test(a), "Activité ne dit pas l'invitation à part");
     await t.tap(/^Élèves$/);
     await t.see(/18 élèves suivis · 1 invitation en attente/i);
-    await t.tap(/^Moi$/);
+    await t.go("#/coach/moi/profil");
     await t.see(/Coach · 18 élèves actifs/);
   });
   await t.step("« Nadia a commencé : démarrer le suivi » : Annuler remet tout, refaire compte Nadia partout", async () => {
@@ -5536,8 +5554,10 @@ J("C33", "coach", "Invitation comptée à l'arrivée, aperçu sans effet, forfai
     if (!(await card.getByRole("button", { name: /Décompter du forfait/ }).count())) await card.click().catch(() => {});
     await t.tap(/^Décompter du forfait$/);
     const a = await activity();
-    ok(/1 séance restante · dernière séance prévue mer\. 23 déc\./.test(a), `Activité après le décompte : ${pick(a, /Sophie[^|]*\|[^|]*\|[^|]*/)}`);
-    const sc = t.page.locator(".cc-todo").filter({ has: t.page.getByRole("button", { name: /^Fiche de Sophie / }) });
+    ok(/Forfait : 1 séance restante \| 9 séances décomptées sur 10 \(dont 1 absence\) · dernière séance prévue mer\. 23 déc\./.test(a), `Paiements après le décompte : ${pick(a, /Sophie[^|]*\|[^|]*\|[^|]*/)}`);
+    await t.go("#/coach/activite");
+    const sc = t.page.locator(".cc-pack").filter({ hasText: /Sophie/ });
+    await t.tap(/^Sophie Laurent/, sc);
     await t.tap(/^Renouveler le forfait$/, sc);
     const rs = (await textOf(t.sheet())).replace(/\s+/g, " ");
     ok(/Forfait actuel : 9 séances décomptées sur 10 \(dont 1 absence\), depuis le sam\. 21 nov\./.test(rs), `renouvellement : ${rs.slice(0, 200)}`);
@@ -6831,7 +6851,7 @@ J("C46", "coach", "Paiement de Thomas : l'échéance de décembre déplacée en 
     const m = await moneyOf(t, "thomas"), due = m.pays.filter(p => p.status !== "paye");
     ok(due.length === 2 && due.reduce((n, p) => n + p.amount, 0) === 200, `le 20 janvier : ${JSON.stringify(due)}`);
     ok(m.nextDue === "2027-02-09", `prochaine échéance : ${m.nextDue}`);
-    await t.tap(/^Activité/);
+    await t.go("#/coach/activite/eleves");
     await t.see(/200 € en retard/);
   });
 });
@@ -7559,7 +7579,7 @@ J("E68", "élève", "Poids repris en partage après trois semaines sans : l'app 
     await t.go("#/coach/eleve/nadia?tab=programme");
     await t.see(/66,3/, { msg: "les pesées d'avant la coupure ont disparu chez Léa" });
     await t.notSee(/68,4|67,\d kg/, "une pesée privée se lit chez Léa");
-    for (const h of ["#/coach/eleve/nadia?tab=dossier", "#/coach/bilans", "#/coach/activite"]) { await t.go(h); await t.notSee(/68,4/, `une pesée privée se lit sur ${h}`); }
+    for (const h of ["#/coach/eleve/nadia?tab=dossier", "#/coach/bilans", "#/coach/activite", "#/coach/activite/eleves"]) { await t.go(h); await t.notSee(/68,4/, `une pesée privée se lit sur ${h}`); }
   });
   await t.step("« Montrer aussi mes 21 pesées » : Léa les voit toutes", async () => {
     await t.go("#/eleve/confidentialite");
@@ -8768,7 +8788,7 @@ J("C84", "coach", "Julie a payé trois mois d'avance : « Terminer le suivi » d
 J("C85", "coach", "Sophie à 13 séances sur 10 : « Forfait dépassé » se lit pareil dans la fiche et dans Activité, et ces séances comptent dans l'attendu (RC-11)", { key: true }, async t => {
   await t.page.clock.install({ time: MONDAY_0930 });
   await t.enterCoach();
-  const waited = async () => { await t.tap(/^Activité/); await t.see(/Attendu ce mois/); await t.page.waitForTimeout(300); const m = /Attendu ce mois\s+([\d ]+) €/.exec((await t.text()).replace(/\n+/g, " ")); return m ? Number(m[1].replace(/\s/g, "")) : NaN; };
+  const waited = async () => { await t.tap(/^Activité/); await t.see(/€ attendus/); await t.page.waitForTimeout(300); const m = /Encore ([\d ]+) € attendus/.exec((await t.text()).replace(/\n+/g, " ")); return m ? Number(m[1].replace(/\s/g, "")) : NaN; };
   const a0 = await waited();
   await engineDo(t, "13 sur 10", `const c = w.clients.find(x => x.id === "sophie"), b = c.billing; return { ...w, clients: w.clients.map(x => x.id === "sophie" ? { ...x, billing: { ...b, sessionsUsed: b.sessionsTotal + 3 } } : x) };`);
   await t.step("Activité : « Forfait dépassé », et les séances au-delà dans l'attendu", async () => {
@@ -9306,8 +9326,11 @@ J("C93", "coach", "Gérard paie sa prochaine séance en deux fois, 30 € lundi 
     await dossier();
     await t.notSee(/\d € à recevoir/, "la fiche attend encore de l'argent");
     await t.tap(/^Activité/);
-    await t.see(/Attendu ce mois/);
-    await t.notSee(/Gérard Blanc[^€]{0,40}\d+ € en retard/, "Activité dit Gérard en retard");
+    await t.see(/ce mois-ci/);
+    await t.notSee(/Gérard Blanc/, "Paiements demande encore quelque chose à Gérard");
+    await t.go("#/coach/activite/eleves");
+    await t.see(/Gérard Blanc/);
+    await t.notSee(/Gérard Blanc[^€]{0,40}\d+ € en retard/, "Paiements dit Gérard en retard");
     const m = await moneyOf(t, "gerard");
     ok(!m.pays.some((/** @type {any} */ p) => p.status !== "paye"), `encore demandé : ${JSON.stringify(m.pays.filter((/** @type {any} */ p) => p.status !== "paye"))}`);
   });
@@ -9378,8 +9401,8 @@ J("C94", "coach", "Gérard, 55 € d'avance, puis « Pas encore payé », 20 €
     await t.go("#/coach");
     await unfold(t);
     await t.notSee(/Gérard : \d+ € en retard/, "en retard avant même que la séance soit faite");
-    await t.tap(/^Activité/);
-    await t.see(t.wide ? /15 € attendus avec sa prochaine séance/ : /Gérard Blanc\s+À la séance · 55 €\s+En attente/);
+    await t.go("#/coach/activite/eleves");
+    await t.see(t.wide ? /15 € attendus avec sa prochaine séance/ : /Gérard Blanc\s+En attente · À la séance · 55 €/);
   });
   await t.step("séance notée le 31 : dix jours après, 15 € en retard, et le rappel ne finit jamais par deux points", async () => {
     await engineDo(t, "Séance notée", `return E.logSessionForClient(w, { clientId: "gerard", rpe: 6 }, now);`);
@@ -9504,7 +9527,7 @@ J("C97", "coach", "Julie, en pause, reprend le jour même de son échéance : se
     await t.ficheTab("Dossier");
     await t.see(/150 € à recevoir/);
     await t.see(/Prochaine échéance : jeu\. 28 janv\./);
-    await t.tap(/^Activité/);
+    await t.go("#/coach/activite/eleves");
     await t.see(/150 € attendus aujourd'hui/);
     await t.shot("attendus-aujourd-hui");
   });
@@ -10986,7 +11009,7 @@ J("C114", "coach", "« Full body débutant » donné à Gérard par erreur, puis
   await t.step("la question est restée : ni la fiche, ni Activité ne disent « à jour »", async () => {
     await t.ficheTab("Dossier");
     await t.see(/1 séance à noter/);
-    await t.go("#/coach/activite");
+    await t.go("#/coach/activite/eleves");
     const row = async () => (await t.text()).split("\n").filter(Boolean).join(" · ").match(/Gérard Blanc.{0,90}/)?.[0] || "";
     await t.see(/Gérard Blanc/);
     ok(/1 séance à noter/.test(await row()) && !/À jour/.test(await row()), `Activité : ${await row()}`);
@@ -11044,7 +11067,7 @@ J("C115", "coach", "Hugo verse 500 € d'un coup : « il reste 100 € à payer 
     await t.see(/Il reste 50 € à payer pour février ; décembre et janvier sont déjà payés\./);
   });
   await t.step("Activité : ce qu'il reste, puis la vraie prochaine échéance", async () => {
-    await t.go("#/coach/activite");
+    await t.go("#/coach/activite/eleves");
     await t.see(/100 € à payer dim\. 28 févr\. · puis (échéance )?dim\. 28 mars/); // grand écran : la colonne s'appelle déjà « Échéance »
     await t.see(/\b50 € à payer dim\. 28 févr\. · puis (échéance )?dim\. 28 mars/);
     if (t.wide) {
@@ -11104,7 +11127,7 @@ J("C116", "coach", "Une liste collée avec « a déjà payé », « Mme Leroy »
     await t.shot("bonjour");
   });
   await t.step("Activité : « …de Mme Leroy, J et Julie M. », avec un seul point", async () => {
-    await t.go("#/coach/activite");
+    await t.go("#/coach/activite/mois");
     await t.see(/3 invitations en attente · 180 €\/mois, comptées à l'arrivée de Mme Leroy, J et Julie M\./);
     await t.notSee(/Julie M\.\./, "deux points de suite");
   });
@@ -11176,7 +11199,7 @@ J("C118", "coach", "Gérard commence sa séance de vendredi dans son app, puis r
     await t.openClient("Gérard");
     await t.ficheTab("Dossier");
     await t.see(/1 séance pas comptée/);
-    await t.go("#/coach/activite");
+    await t.go("#/coach/activite/eleves");
     await t.see(/Gérard Blanc/);
     ok(!/Gérard Blanc.{0,60}À jour/s.test(await t.text()), "Activité dit Gérard à jour");
   });
@@ -13229,6 +13252,7 @@ J("C131", "coach", "Rien de coupé dans les feuilles : « Reporter les 2 séance
   const whole = async (/** @type {string} */ what) => { await t.page.waitForTimeout(500); const c = await cut(); ok(!c.length, `${what} : coupé : ${c.join(" | ")}`); };
   await t.step("Activité › « Renouveler le forfait » : le report et son compte se lisent en entier", async () => {
     await t.go("#/coach/activite");
+    await t.tap(/^Sophie Laurent/);
     await t.page.getByRole("button", { name: /^Renouveler le forfait/ }).first().click();
     await t.sheetOpen(/^Renouveler le forfait/);
     await t.see(/Reporter les 2 séances/);
@@ -13505,6 +13529,59 @@ J("C140", "coach", "Moi, en une liste courte : chaque ligne ouvre sa page et « 
     await t.tap(/^Sauvegarder/);
     await t.toast(/Sauvegarde prête/);
     await t.shot("sauvegarde");
+  });
+});
+
+J("C141", "coach", "Paiements d'un vrai coach : noter ce que Julie vient de payer, voir son année ; plus personne en retard ; un compte neuf n'affiche aucun zéro", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const paidOf = (/** @type {string} */ id) => t.world((/** @type {any} */ w, /** @type {any} */ i) => w.clients.find((/** @type {any} */ c) => c.id === i).billing.payments.filter((/** @type {any} */ p) => p.status === "paye").reduce((/** @type {number} */ n, /** @type {any} */ p) => n + p.amount, 0), id);
+  await t.step("un grand chiffre, une phrase, un seul bouton plein, et à qui écrire", async () => {
+    await t.tap(/^Activité/);
+    await t.see(/Encaissé ce mois-ci\s+1 365 €\s+Encore 1 620 € attendus, dont 150 € en retard\./);
+    await t.see(/À relancer\s+(TP\s+)?Thomas Petit\s+En retard de 12 jours\s+150 €/);
+    ok(await t.page.locator(".cc-act .btn.primary").count() === 1, "plus d'un bouton plein");
+    await t.shot("paiements");
+  });
+  await t.step("« Noter un paiement reçu » › Julie : son mois est proposé ; noté, il compte ce mois-ci", async () => {
+    const before = await paidOf("julie");
+    await t.tap(/^Noter un paiement reçu$/);
+    const who = await t.sheetOpen(/Qui t'a payé/);
+    await who.getByRole("searchbox").fill("jul");
+    await t.page.waitForTimeout(700); // la feuille ignore tout toucher juste après son ouverture
+    ok(await who.locator("button.row").count() === 1, "la recherche ne trouve pas Julie seule");
+    await t.tap(/^Julie Moreau/, who);
+    const s = await t.sheetOpen(/Paiement reçu de Julie/);
+    await t.see(/Abonnement de décembre/);
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Ajouter$/, s);
+    await t.sheetClosed();
+    ok(await paidOf("julie") === before + 150, "le paiement de Julie n'est pas noté");
+    await t.see(/Encaissé ce mois-ci\s+1 515 €\s+Encore 1 470 € attendus/);
+  });
+  await t.step("ce que Julie a payé cette année se lit d'une ligne", async () => {
+    await t.tap(/^Par élève/);
+    const paid = await paidOf("julie");
+    const row = await textOf(t.page.locator(t.wide ? ".cc-table tr" : "button.row").filter({ hasText: /Julie Moreau/ }).first());
+    ok(row.replace(/\s/g, "").includes(`${paid}€`), `sa ligne : ${row} (${paid} € attendus)`);
+    await t.tap(/^Retour$/);
+  });
+  await t.step("Thomas a payé : tout le monde est à jour, et rien ne réclame plus", async () => {
+    await engineDo(t, "Séance notée", `return E.logSessionForClient(w, { clientId: "sophie", rpe: 6 }, now);`).catch(() => {});
+    await t.tap(/^Marquer payé$/);
+    const s = await t.sheetOpen(/Marquer payé/);
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Marquer payé$/, s);
+    await t.sheetClosed();
+    await t.notSee(/À relancer|en retard/, "« À relancer » reste sans personne en retard");
+    await t.shot("a-jour");
+  });
+  await t.step("compte neuf : une phrase et un geste, jamais « 0 € »", async () => {
+    await t.world(() => { window.__elanJ.store.update("vide", (/** @type {any} */ w) => ({ ...w, clients: [], programs: [], days: {}, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: null }, coach: { ...w.coach, revenueBefore: {} } })); });
+    await t.see(/Tes paiements se suivront ici/);
+    await t.see(/Inviter un élève/);
+    await t.notSee(/(^|\s)0 €/, "un zéro en vitrine");
+    await t.shot("vide");
   });
 });
 

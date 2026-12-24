@@ -531,9 +531,9 @@ const MAX_AHEAD = 3;
  * celle déjà payée en partie d'abord, « Le reste de sa prochaine séance », VC-02), puis « Autre chose » : un paiement à part. Payer une échéance ou une séance la règle : elle n'est jamais demandée une deuxième fois
  * (RC-10). Ce qui manque reste dû, ce qui dépasse peut compter pour la suite. Rien à payer : la feuille d'un paiement à part,
  * directement. Montant au-delà de 3 fois le tarif (et de ce qui est dû) : une question avant d'ajouter.
- * @param {{ w: World, client: Client, now: number, onClose: () => void }} props
+ * @param {{ w: World, client: Client, now: number, onClose: () => void, title?: string }} props `title` : ouverte de Paiements, elle dit de qui
  */
-function PaymentSheet({ w, client: client0, now, onClose }) {
+export function PaymentSheet({ w, client: client0, now, onClose, title = "Ajouter un paiement" }) {
   const toast = useToast();
   const confirm = useConfirm();
   const { shown: client, done, finish } = useSheetEnd(client0, onClose);
@@ -607,7 +607,7 @@ function PaymentSheet({ w, client: client0, now, onClose }) {
     ...ahead.filter((x, i) => i < MAX_AHEAD || i === ahead.length - 1).map(x => ({ value: x.key, label: nextName(x), sub: nextSub(x), right: eur(x.cents / 100) })),
     { value: "autre", label: "Autre chose", sub: "À part : ce qui est dû ne change pas" },
   ];
-  return html`<${Sheet} open=${true} onClose=${onClose} title="Ajouter un paiement"
+  return html`<${Sheet} open=${true} onClose=${onClose} title=${title}
       footer=${html`<${Button} kind="secondary" disabled=${done} onClick=${onClose}>Annuler<//><${Button} kind="primary" icon="check" disabled=${!ok || done} loading=${busy} onClick=${save}>Ajouter<//>`}>
     <div class="stack ca-scope ca-money" style="--gap:14px" onClickCapture=${hold.swallow}>
       ${options.length > 0 && html`<div class="field"><span class="label">C'est pour quoi ?</span>

@@ -3,7 +3,7 @@
    montants additionnés en centimes, rien n'est inventé. L'encaissé compte au jour où l'argent est arrivé (`paidOn`,
    posé par « Marquer payé » ; repli : l'échéance, pour les paiements notés avant ce champ) : mois, barres, chiffre
    d'affaires de l'année et seuils. L'attendu et les retards se jugent sur l'échéance (`date`).
-   Règles alignées sur la file « À traiter » : un paiement est en retard s'il est marqué « en retard » ou en attente
+   Règles alignées sur la file « Aujourd'hui » : un paiement est en retard s'il est marqué « en retard » ou en attente
    depuis plus de 7 jours ; un forfait « finit bientôt » quand il est terminé, ou qu'il reste 3 séances ou moins et
    que sa fin tombe sous 14 jours (`forfaitSoon` du moteur ; la fin : dernière séance prévue par l'agenda, sinon
    estimée, `forfaitEndFor`). Séances décomptées au-delà du forfait : comptées telles quelles (`over`), jamais plafonnées.
@@ -67,9 +67,9 @@ export const THRESHOLDS = [
 export const RHYTHM_MONTHS = 3;
 /** Alerte (ambre) à partir de 80 % d'un seuil. */
 export const ALERT_RATIO = 0.8;
-/** En attente depuis plus de 7 jours : en retard (même règle que la file « À traiter »). */
+/** En attente depuis plus de 7 jours : en retard (même règle que la file « Aujourd'hui »). */
 export const LATE_GRACE_DAYS = 7;
-/** « Bientôt fini » : la règle du moteur (file « À traiter »), pour que l'écran Activité dise la même chose. */
+/** « Bientôt fini » : la règle du moteur (file « Aujourd'hui »), pour que l'écran Paiements dise la même chose. */
 export const FORFAIT_SOON_DAYS = SOON_DAYS;
 export const FORFAIT_SOON_LEFT = SOON_LEFT;
 
@@ -103,7 +103,9 @@ export const frDate = key => (isKey(key) ? `${key.slice(8, 10)}/${key.slice(5, 7
 export { cents, paymentsOf };
 /** Jour de l'encaissement d'un paiement payé : `paidOn`, sinon son échéance (paiements notés avant ce champ). @param {Payment} p */
 export const paidDayOf = p => (isKey(p.paidOn) ? /** @type {string} */ (p.paidOn) : p.date);
-/** En retard ? (règle de la file « À traiter ») @param {Payment} p @param {string} today */
+/** Ce qu'une personne a payé une année (jour de l'encaissement), en centimes. @param {Client} c @param {string} year */
+export const paidIn = (c, year) => paymentsOf(c).reduce((n, p) => n + (p.status === "paye" && paidDayOf(p).startsWith(`${year}-`) ? cents(p.amount) : 0), 0);
+/** En retard ? (règle de la file « Aujourd'hui ») @param {Payment} p @param {string} today */
 export function isLate(p, today) {
   if (!p || p.status === "paye" || !isKey(p.date) || beforeSession(p)) return false;
   return p.status === "en_retard" || (p.status === "en_attente" && diffDays(p.date, today) > LATE_GRACE_DAYS);
@@ -345,7 +347,7 @@ export const coachToday = (w, now) => dayKey(now, coachTzOf(w));
 export const forfaitCount = b => forfaitUsage(b);
 
 /**
- * Forfait d'un élève : séances décomptées, restantes, au-delà, et sa fin, la même que la file « À traiter » : la
+ * Forfait d'un élève : séances décomptées, restantes, au-delà, et sa fin, la même que la file « Aujourd'hui » : la
  * dernière séance prévue par l'agenda quand il la place, sinon une estimation au rythme de ses séances.
  * @param {World} w @param {Client} c @param {string} today jour de l'élève @param {number} [now] instant (par défaut : midi, ce jour-là)
  * @returns {ForfaitInfo|null}
@@ -438,7 +440,7 @@ const minKey = (a, b) => (a < b ? a : b);
 const byName = (a, b) => `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`, "fr", { sensitivity: "base" });
 
 /**
- * Tout l'écran Activité en un calcul. Montants en centimes.
+ * Tout l'écran Paiements en un calcul. Montants en centimes.
  * @param {World} w @param {number} now
  */
 export function activityOf(w, now) {

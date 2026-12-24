@@ -2,29 +2,46 @@
    Mise en page large : requêtes de conteneur sur la page elle-même (largeur réelle du contenu, y compris dans le
    volet coach du mode présentation). Couleurs : uniquement les jetons du thème (clair et sombre). */
 
-/* ================= Activité ================= */
+/* ================= Paiements ================= */
 .cc-act { container: ccact / inline-size; }
-.cc-sent { display: inline-flex; align-items: center; gap: 6px; }
-.cc-act .cc-act-grid > .section, .cc-act .cc-act-side > .section { margin-top: 28px; }
+/* Le chiffre du mois : une carte, un grand nombre, une phrase, un geste. */
+.cc-head.card.pad { display: flex; flex-direction: column; gap: 14px; padding: 20px; }
+.cc-huge { font-family: var(--font-display); font-weight: 760; font-size: clamp(34px, 12cqi, 46px); letter-spacing: -.035em; line-height: 1; overflow-wrap: anywhere; }
+.cc-say { margin: 0; text-wrap: pretty; }
+.cc-head .btn { margin-top: 4px; }
+.cc-monthbar { display: flex; gap: 2px; height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.cc-monthbar i { display: block; height: 100%; min-width: 4px; background: var(--accent); transition: width 420ms var(--ease); }
+.cc-monthbar i.late { background: var(--danger); }
+/* Un mot en couleur dans une phrase : il y a quelque chose à faire. */
+.cc-flag { font-weight: 640; color: var(--text); }
+.cc-flag.danger { color: var(--danger); }
+.cc-flag.warn { color: var(--warn); }
+.cc-calm { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 24px 0 0; color: var(--text-2); font-weight: 600; }
+.cc-calm svg { color: var(--ok); }
+.cc-late-sub { color: var(--danger); font-weight: 620; }
 .cc-kpi.card.pad { padding: 14px 16px; }
 .cc-kpi .stat .v { font-size: 24px; }
-.cc-foot { margin: 8px 4px 0; }
-.cc-late-sub { color: var(--danger); font-weight: 620; }
-.cc-count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 7px; margin-left: 6px; border-radius: 11px; background: var(--accent-soft); color: var(--accent-text); font-family: var(--font); font-size: 12.5px; font-weight: 720; vertical-align: 2px; }
 
-/* Cartes « À faire » */
-.cc-todo.card.pad { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
-.cc-todo-head { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
-.cc-who { display: flex; align-items: center; gap: 12px; flex: 1 1 auto; min-width: 0; border: 0; background: none; padding: 0; margin: 0; text-align: left; color: inherit; font: inherit; border-radius: 12px; cursor: pointer; }
-.cc-who:hover .strong { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-2); }
-.cc-todo-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
-.cc-amount { font-family: var(--font-display); font-weight: 730; font-size: 18px; letter-spacing: -.015em; flex: none; padding-top: 1px; }
-.cc-todo-actions { display: grid; grid-template-columns: repeat(2, minmax(max-content, 1fr)); gap: 8px; } /* moitié-moitié, sauf si un libellé demande plus (320 px) */
-.cc-todo-actions.one { grid-template-columns: minmax(0, 1fr); }
-/* Libellés longs (« Renouveler le forfait ») : côte à côte s'il y a la place, l'un sous l'autre sur téléphone. */
-.cc-todo-actions.fit { grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); }
-.cc-todo-actions .btn { min-width: 0; padding: 0 clamp(7px, 2.6vw, 12px); gap: clamp(5px, 1.6vw, 8px); }
-.cc-remind-who { padding: 12px 14px; border-radius: 16px; background: var(--surface-2); align-items: center; }
+/* À relancer : une personne, sa phrase, ses deux gestes. À prévoir : une rangée qui s'ouvre sur place. */
+.cc-owes { overflow: hidden; }
+.cc-owe { display: flex; flex-direction: column; gap: 12px; padding: 14px; }
+.cc-owe + .cc-owe { border-top: 1px solid var(--line); }
+.cc-who { display: flex; align-items: center; gap: 12px; width: 100%; min-width: 0; min-height: 44px; border: 0; background: none; padding: 0; margin: 0; text-align: left; color: inherit; font: inherit; border-radius: 12px; cursor: pointer; }
+.cc-amount { align-self: flex-start; flex: none; padding-top: 1px; font-family: var(--font-display); font-weight: 730; font-size: 18px; letter-spacing: -.015em; }
+.cc-two { display: grid; grid-template-columns: repeat(2, minmax(max-content, 1fr)); gap: 8px; } /* moitié-moitié, sauf si un libellé demande plus (320 px) */
+.cc-two.one { grid-template-columns: minmax(0, 1fr); }
+.cc-two .btn { min-width: 0; padding: 0 clamp(7px, 2.6vw, 12px); gap: clamp(5px, 1.6vw, 8px); }
+.cc-act-col + .cc-act-col { margin-top: 28px; }
+.cc-pack { position: relative; }
+.cc-pack + .cc-pack::before, .cc-pack + .row::before { content: ""; position: absolute; top: 0; left: 64px; right: 0; height: 1px; background: var(--line); }
+.cc-pack-body { display: flex; flex-direction: column; gap: 10px; padding: 2px 14px 14px; }
+.cc-pack-body p { margin: 0; }
+
+/* Une page de « Paiements » : des blocs espacés de 24 px. */
+.cc-act-page { display: flex; flex-direction: column; gap: 24px; padding-top: 20px; }
+.cc-act-page > .section { margin: 0; }
+.cc-act-page > .chips + .cc-by { margin-top: -4px; }
+.cc-year-say { margin: 0 4px; text-wrap: balance; }
 
 /* Revenus et seuils */
 .cc-rev-head { align-items: flex-end; }
@@ -47,17 +64,14 @@
 .cc-before { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-top: 6px; }
 .cc-before > span { flex: 1 1 180px; min-width: 0; }
 .cc-before-edit { flex: none; }
-.cc-proj { margin-top: 6px; }
 .cc-tick { position: absolute; top: -5px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; padding-top: 25px; font-size: 12px; line-height: 1.3; color: var(--text-3); white-space: nowrap; pointer-events: none; }
 .cc-tick::before { content: ""; position: absolute; top: 0; left: 50%; width: 2px; height: 22px; margin-left: -1px; border-radius: 1px; background: var(--text-2); }
 .cc-tick b { color: var(--text); font-weight: 680; font-size: 12.5px; }
 .cc-tick.end { transform: translateX(-100%); align-items: flex-end; }
 .cc-tick.end::before { left: auto; right: 0; margin-left: 0; }
 .cc-tick.passed::before { background: var(--warn); }
-.cc-gauge-text { margin: 2px 0 0; color: var(--text-2); }
+.cc-gauge-text { margin: 0 4px 8px; color: var(--text-2); text-wrap: pretty; }
 .cc-gauge-text b { color: var(--text); font-weight: 680; }
-.cc-note { display: flex; gap: 6px; align-items: flex-start; margin-bottom: 0; line-height: 1.4; }
-.cc-note svg { flex: none; margin-top: 1px; }
 
 /* Par élève : rangées (téléphone), tableau (large) */
 .cc-only-wide { display: none; }
@@ -65,9 +79,10 @@
 .cc-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; }
 .cc-table th { text-align: left; font-size: 12.5px; font-weight: 650; color: var(--text-3); padding: 11px 10px; border-bottom: 1px solid var(--line); background: var(--surface-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cc-table td { padding: 9px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; color: var(--text-2); min-width: 0; }
-.cc-table th:nth-child(1) { width: 22%; } .cc-table th:nth-child(2) { width: 16%; } .cc-table th:nth-child(3) { width: 14%; }
-.cc-table th:nth-child(4) { width: 19%; } .cc-table th:nth-child(5) { width: 13%; } .cc-table th:nth-child(6) { width: 16%; }
-.cc-table td:nth-child(5) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-table th:nth-child(1) { width: 23%; } .cc-table th:nth-child(2) { width: 16%; } .cc-table th:nth-child(3) { width: 20%; }
+.cc-table th:nth-child(4) { width: 12%; } .cc-table th:nth-child(5) { width: 17%; } .cc-table th:nth-child(6) { width: 12%; }
+.cc-table td:nth-child(4) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-table th:last-child, .cc-table td:last-child { text-align: right; padding-right: 16px; color: var(--text); }
 .cc-table tbody tr { cursor: pointer; transition: background var(--dur); }
 .cc-table tbody tr:hover { background: var(--surface-2); }
 .cc-table tbody tr:last-child td { border-bottom: 0; }
@@ -84,29 +99,21 @@
   .cc-only-wide { display: block; }
   .cc-only-narrow { display: none; }
 }
-@container ccact (min-width: 980px) {
-  .cc-act-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 24px; align-items: start; }
+@container ccact (min-width: 860px) {
+  .cc-act-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 0 24px; align-items: start; }
+  .cc-act-col + .cc-act-col { margin-top: 0; }
 }
-/* Par élève sur téléphone : le badge se range à droite du nom, et l'échéance prend toute la largeur dessous, sans être
-   coupée, même à côté d'un badge rouge (« 130 € attendus depuis hier (5 janv.) · puis échéance ven. 5 févr. »). */
-.cc-act .cc-only-narrow .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: 2px 10px; }
-.cc-act .cc-only-narrow .row > .avatar { grid-area: 1 / 1 / span 2 / 2; }
-.cc-act .cc-only-narrow .row > .grow { display: contents; }
-.cc-act .cc-only-narrow .row .title { grid-area: 1 / 2; }
-.cc-act .cc-only-narrow .row .subline { grid-area: 2 / 2 / 3 / 4; }
-.cc-act .cc-only-narrow .row > .grow + :not(.chev) { grid-area: 1 / 3; justify-self: end; }
-.cc-act .cc-only-narrow .row > .chev { grid-area: 1 / 4 / span 2 / 5; }
-.cc-act .cc-only-narrow .row .title.clamp1 { white-space: normal; overflow-wrap: break-word; }
-.cc-act .cc-only-narrow .row .subline.clamp2 { display: block; -webkit-line-clamp: unset; overflow: visible; }
-/* iPhone SE (moins de 360 px) : le badge passe sous l'échéance, le nom garde toute la largeur (« Anne Rou… ») ; dans
-   À faire, l'avatar laisse sa place au badge (« En retard de 12 jours » en entier) et au nom. */
-@container screen (max-width: 359px) {
-  .cc-act .cc-only-narrow .row > .avatar { grid-area: 1 / 1 / span 3 / 2; align-self: start; }
-  .cc-act .cc-only-narrow .row .title { grid-area: 1 / 2 / 2 / 4; }
-  .cc-act .cc-only-narrow .row > .grow + :not(.chev) { grid-area: 3 / 2 / 4 / 4; justify-self: start; margin-top: 4px; }
-  .cc-act .cc-only-narrow .row > .chev { grid-area: 1 / 4 / span 3 / 5; }
-  .cc-todo .cc-who > .avatar { display: none; }
-}
+/* Par élève sur téléphone : la phrase se lit en entier, jamais coupée (« 130 € attendus depuis hier (5 janv.) · puis échéance
+   ven. 5 févr. ») ; ce que chacun a payé reste à droite de son nom. */
+.cc-by .row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 1px 10px; }
+.cc-by .row > .avatar { grid-area: 1 / 1 / span 2 / 2; margin-right: 2px; }
+.cc-by .row > .grow { display: contents; }
+.cc-by .row .title { grid-area: 1 / 2; align-self: end; }
+.cc-by .row .subline { grid-area: 2 / 2 / 3 / 4; align-self: start; }
+.cc-by .row > .cc-price { grid-area: 1 / 3; align-self: end; }
+.cc-by .row > .chev { grid-area: 1 / 4 / span 2 / 5; }
+.cc-by .row .title.clamp1, .cc-whopaid .row .title.clamp1 { white-space: normal; overflow-wrap: break-word; }
+.cc-by .row .subline.clamp2, .cc-whopaid .row .subline.clamp2 { display: block; -webkit-line-clamp: unset; overflow: visible; }
 
 /* ================= Moi ================= */
 .cc-lead { margin: -4px 4px 12px; }
@@ -255,7 +262,7 @@
    reste visible partout : « 1 620 € » dans la légende comme dans les chiffres du mois, jamais « 1620 € » (CR-20). */
 .cc-act { font-variant-numeric: tabular-nums; }
 /* Invitations pas encore ouvertes : dites à part, sous les chiffres du mois, où elles ne comptent pas (CR-04). */
-.cc-invites { display: flex; align-items: flex-start; gap: 8px; margin: 12px 4px 0; color: var(--text-2); }
+.cc-invites { display: flex; align-items: flex-start; gap: 8px; margin: 0 4px; color: var(--text-2); }
 .cc-invites svg { flex: none; margin-top: 1px; color: var(--info); }
 /* Première séance en version découverte, dite au coach : formulaire d'invitation et écran de partage (CR-09). */
 .cc-disco { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; border-radius: var(--r-s, 12px); background: var(--info-bg); color: var(--text); }

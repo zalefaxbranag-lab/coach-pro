@@ -65,7 +65,7 @@ export function validateCoachBackup(raw) {
   if (!isObj(w.days)) return no("Sauvegarde abîmée : les journées sont illisibles.");
   for (const byDay of Object.values(w.days)) if (!isObj(byDay)) return no("Sauvegarde abîmée : une journée est illisible.");
   for (const key of ["messages", "checkins", "decisions"]) if (w[key] !== undefined && (!Array.isArray(w[key]) || w[key].length > 200000)) return no("Sauvegarde abîmée : une liste est illisible.");
-  if (w.cards !== undefined && !isObj(w.cards)) return no("Sauvegarde abîmée : la file « À traiter » est illisible.");
+  if (w.cards !== undefined && !isObj(w.cards)) return no("Sauvegarde abîmée : la file « Aujourd'hui » est illisible.");
   const world = repair(w, "demo");
   const messages = world.messages.filter(m => m.from === "coach" || m.from === "eleve").length;
   const payments = world.clients.reduce((n, c) => n + paymentsOf(c).length, 0);

@@ -172,7 +172,7 @@ export function assignChecks(w, t, chosen, now = Date.now()) {
   }
   const flagged = chosen.filter(c => !!c.health && (c.health.flagged || isFlagged(c.health.answers)) && !c.health.coachAck);
   add("sante", "shield-alert", flagged, l => `${someNames(l, w)} : questionnaire santé « oui »`,
-    many => `Tu n'as pas encore confirmé avoir vu ${many ? "leurs" : "ses"} réponses (dans « À traiter »).`);
+    many => `Tu n'as pas encore confirmé avoir vu ${many ? "leurs" : "ses"} réponses (dans « Aujourd'hui »).`);
   // Grossesse, avis attendu (ELV-06) : ce que l'app fera de ce programme.
   for (const c of chosen) { const x = careCheck(w, c, t); if (x) add(`avis-${c.id}`, "heart", [c], () => x.title, x.sub); }
   const zoned = chosen.filter(c => !!c.health && Array.isArray(c.health.zones) && c.health.zones.length > 0);
