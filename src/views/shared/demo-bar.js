@@ -12,13 +12,14 @@ import { APP_NAME, FLAGS } from "../../config.js";
 import * as LIVE from "../../demo/live.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
-import { List, Row, Avatar, Badge, SectionHead, Notice } from "../../ui/components.js";
+import { Button, List, Row, Avatar, Badge, SectionHead, Notice } from "../../ui/components.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtDM } from "../../lib/dates.js";
 import { motOf, mots } from "../../lib/elision.js";
 import { todayOf, deNom } from "../../engine/index.js";
 import { isTrialSolo, makeDemo, reopen, soloDoor } from "./spaces.js";
+import { realHints } from "./kept.js";
 import { inviteOf, isLinkApp, openInvite } from "./invite-link.js";
 import { PersonalizeSheet } from "./personalize.js";
 import { LiveControls, LivePill, liveStudent } from "./live-controls.js";
@@ -144,6 +145,9 @@ export function DemoMenu({ open, onClose, where }) {
         <div class="grow"><div class="strong clamp1">${where === "coach" ? `Espace coach ${deNom(coach ? `${coach.firstName} ${coach.lastName}` : "Léa")}` : `App ${deNom(me?.firstName || "l'élève")}`}</div>
           <div class="small muted">Données fictives, sur cet appareil. ${w.clients.length} ${mots(motOf(w))}, 12 semaines d'historique.</div></div>
       </div>
+      ${!linkApp && (realHints().pro ? html`<${Button} size="l" block iconRight="arrow-right" onClick=${() => go("/pro")}>Ouvrir mon vrai espace<//>`
+        : html`<div class="stack" style="--gap:6px"><${Button} size="l" block iconRight="arrow-right" onClick=${() => go("/creer")}>Créer mon vrai espace<//>
+          <p class="small muted text-center" style="margin:0">Tes élèves, reliés à toi. Une minute. La démo reste là.</p></div>`)}
       <div>
         <${SectionHead} title="Changer d'espace" />
         <${List}>

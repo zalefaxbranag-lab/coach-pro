@@ -293,7 +293,7 @@ export function ClientsView({ base }) {
   if (filter !== "tous" && filter !== "avoir") filters.push({ value: filter, label: FILTER_LABEL[filter] });
   const more = html`<${More} title=${cap(words)} label=${`Autres gestes pour tes ${words}`} kind="plain" items=${[
     rows.some(r => reachable(r.c)) && { icon: "send", label: "Écrire à plusieurs", sub: "Un même message, dans chaque conversation.", onClick: () => setSheet("ecrire") },
-    n > 0 && { icon: "user-plus", label: n > 1 ? `Envoyer les ${n} invitations` : `Envoyer l'invitation ${deNom(firstNameOf(w, toSend[0].id))}`, onClick: () => nav.go(n > 1 ? `${base}/inviter?envoyer=1` : `${base}/inviter?eleve=${encodeURIComponent(toSend[0].id)}`) },
+    n > 0 && { icon: "user-plus", label: n > 1 ? `Envoyer les ${n} liens` : `Envoyer le lien ${deNom(firstNameOf(w, toSend[0].id))}`, onClick: () => nav.go(n > 1 ? `${base}/inviter?envoyer=1` : `${base}/inviter?eleve=${encodeURIComponent(toSend[0].id)}`) },
     { icon: "clipboard-list", label: "Coller toute une liste", sub: "Tes élèves actuels, d'un coup.", onClick: () => nav.go(`${base}/inviter?liste=1`) },
     rows.length >= FILTER_FROM && { icon: "sliders-horizontal", label: "Trier la liste", sub: `${(SORTS.find(o => o.value === sort) || SORTS[0]).label}.`, onClick: () => setSheet("trier") },
     count.retard > 0 && filter !== "retard" && { icon: "euro", label: "Voir les impayés", sub: plural(count.retard, word, words), onClick: () => pick("retard") },

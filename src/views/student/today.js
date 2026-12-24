@@ -493,20 +493,21 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove, onStart }) {
   const modeLine = plan.mode !== "normale" && html`<div class="sa-hero-mode">${modeBadge(plan.mode, plan.modeBy)}<span class="small">${light || plan.modeWhy}</span></div>`;
   const list = { icon: "list", label: "Voir les exercices", onClick: go };
 
-  // Première séance proposée un jour de repos (agenda : `today.first`) : la journée reste un repos, et la première
-  // séance est possible dès maintenant. Les mêmes mots dans Séances et à l'accueil (first-offer.js, EN-06).
+  // Première séance proposée un jour de repos (agenda : `today.first`) : prévue plus tard, possible dès maintenant. C'est le premier
+  // écran d'un nouvel élève : on l'invite, on ne lui parle pas de repos. Les mêmes mots à l'accueil (first-offer.js, EN-06).
   if (plan.agenda.today.first && plan.kind === "seance" && plan.sessionId && nx) {
     const meta = planCount(plan);
-    return html`<${SoftHero} icon="bed" title=${FIRST_OFFER_TITLE} menu=${plan.name || "Ta séance"} items=${[list, move(nx.date)]}
+    const kind = plan.clearance || plan.talk ? "En douceur" : plan.discovery ? "Version découverte" : "";
+    return html`<${SoftHero} icon="flag" tone="go" title=${FIRST_OFFER_TITLE} menu=${plan.name || "Ta séance"} items=${[list, move(nx.date)]}
       foot=${html`<div class="sa-first-offer stack" style="--gap:4px">
-          <div class="eyebrow">${sessionEyebrow(plan, { first: true, fallback: "Ta première séance" })}</div>
+          ${kind && html`<div class="eyebrow">${kind}</div>`}
           <div class="sa-first-offer-name wrap-any">${plan.name}</div>
           ${focus && html`<div class="small sub">${focus}</div>`}
           ${meta && html`<div class="small sub tnum">${meta}</div>`}
           ${modeLine}
         </div>
         ${midWeek && html`<p class="small sub sa-p">${midWeek}</p>`}
-        <${Button} kind="secondary" size="l" block icon="play" onClick=${() => onStart()}>Commencer<//>`}>
+        <${Button} size="l" block icon="play" onClick=${() => onStart()}>Commencer<//>`}>
       <p class="sub sa-p">${firstOfferLine(nx.date, plan.date)}</p>
     <//>`;
   }

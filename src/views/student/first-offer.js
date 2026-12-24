@@ -16,12 +16,12 @@ import { talkPending, talkWho } from "../../domain/health.js";
 /** @typedef {import("../../lib/types.js").Client} Client */
 
 /**
- * « Ta première séance est prévue demain ; tu peux aussi la faire maintenant. » : la première séance proposée dès
- * aujourd'hui un jour de repos (agenda : `today.first`).
+ * « Prévue demain ; tu peux aussi la faire maintenant. », sous « Ta première séance » : proposée dès aujourd'hui un jour
+ * de repos (agenda : `today.first`).
  * @param {string} date jour où elle est prévue @param {string} today
  */
 export function firstOfferLine(date, today) {
-  return `Ta première séance est prévue ${E.dayWord(date, today)}${NB}; tu peux aussi la faire maintenant.`;
+  return `Prévue ${E.dayWord(date, today)}${NB}; tu peux aussi la faire maintenant.`;
 }
 
 /**
@@ -37,8 +37,8 @@ export function midWeekLine(w, me, plan) {
   return day ? `Rien de manqué${NB}: ${E.laSeance(a.name)}, c'est ${E.dayWord(day.date, plan.date)}.` : "";
 }
 
-/** Titre de la carte du jour quand la première séance est proposée un jour de repos. */
-export const FIRST_OFFER_TITLE = "Repos prévu aujourd'hui";
+/** Titre de la carte du jour quand la première séance est proposée un jour de repos : l'envie d'abord, le jour prévu dessous. */
+export const FIRST_OFFER_TITLE = "Ta première séance";
 
 /**
  * La séance un jour de repos où la première séance est proposée (pour un jour de la semaine, en peu de mots) : « ta 1re

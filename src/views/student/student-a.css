@@ -108,6 +108,7 @@
 .sa-hero-ico { width: 46px; height: 46px; border-radius: 15px; display: grid; place-items: center; background: var(--surface-3); color: var(--text-2); flex: none; }
 .sa-hero-ico svg { width: 24px; height: 24px; }
 .sa-hero-ico.ok { background: var(--ok-bg); color: var(--ok); }
+.sa-hero-ico.go { background: var(--accent-soft); color: var(--accent-text); }
 .sa-hero-ico.danger { background: var(--danger-bg); color: var(--danger); }
 .sa-hero-soft .sa-hero-title { font-size: 25px; }
 /* Cases égales, jamais plus étroites que leur plus long mot (« échauffement ») ; plus la place : à la ligne. */

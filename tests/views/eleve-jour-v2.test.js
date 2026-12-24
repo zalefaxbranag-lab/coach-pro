@@ -62,9 +62,9 @@ test("EN-06 jeudi, rien fait depuis le report : Aujourd'hui et Séances disent l
   const thu = ag.week.find(d => d.date === THU);
   assert.equal(thu?.kind, "repos", "jeudi reste un repos dans la semaine");
   // La phrase, la même sur les deux écrans.
-  assert.equal(firstOfferLine(FRI, THU), `Ta première séance est prévue demain${NB}; tu peux aussi la faire maintenant.`);
-  assert.equal(firstOfferLine("2026-12-28", THU), `Ta première séance est prévue lundi${NB}; tu peux aussi la faire maintenant.`);
-  assert.equal(FIRST_OFFER_TITLE, "Repos prévu aujourd'hui");
+  assert.equal(firstOfferLine(FRI, THU), `Prévue demain${NB}; tu peux aussi la faire maintenant.`);
+  assert.equal(firstOfferLine("2026-12-28", THU), `Prévue lundi${NB}; tu peux aussi la faire maintenant.`);
+  assert.equal(FIRST_OFFER_TITLE, "Ta première séance");
 });
 
 test("EN-07 version découverte : Aujourd'hui, Séances (À venir) et l'accueil ont les mêmes chiffres, ceux du moteur", () => {

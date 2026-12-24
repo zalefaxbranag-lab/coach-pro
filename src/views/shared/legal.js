@@ -19,7 +19,10 @@ export function Legal() {
         <li>L'élève choisit ce que son coach voit. Ce qui n'est pas partagé est chiffré à part : le coach n'en a pas la clé.
           Les notes privées et les paiements du coach n'arrivent jamais sur le téléphone de l'élève.</li>
         <li>Le serveur voit seulement : coach ou élève, le type d'appareil (« iPhone »), qui est relié à qui (des numéros, jamais des noms),
-          les dates de passage et la taille de ce qui passe. Ton e-mail n'y est pas écrit en clair.</li>
+          les dates de passage et la taille de ce qui passe. Ton e-mail n'y est pas écrit en clair. Comme pour tout site, l'hébergeur
+          note quelques jours l'adresse IP des connexions dans ses journaux techniques.</li>
+        <li>Si tu actives les notifications, elles passent par le service de ton téléphone (Apple ou Google), <strong>chiffrées</strong> :
+          il ne peut pas les lire. Ta santé n'y est jamais écrite. Tu les coupes quand tu veux : Moi, puis Mon compte.</li>
         <li>Le lien envoyé à un élève est une clé : il ouvre son suivi. Ne l'envoie qu'à la bonne personne.</li>
         <li>Mot de passe perdu ? Personne ne peut te le redonner, même nous. Garde un code de secours : Moi, puis Mon compte.</li>
         <li>« Effacer mon compte » (Moi, puis Mon compte) efface tout du serveur, tout de suite. Ses copies de sécurité disparaissent
@@ -42,7 +45,7 @@ export function Legal() {
           apprendre. N'écris que ce qui est utile.</li>
         <li>Pour un bilan ou un brouillon de message, le copilote du coach envoie : les prénoms, l'objectif, les chiffres que
           l'élève partage avec son coach (séances, records, forme, poids, mensurations, et seulement « une gêne
-          signalée », sans zone ni date), ses réponses au bilan et les derniers messages de leur fil, tels qu'ils sont écrits.
+          signalée », sans zone ni date), ses réponses au bilan et leurs derniers messages, tels qu'ils sont écrits.
           Jamais : le nom de famille, le numéro de téléphone noté sur la fiche, l'âge, le questionnaire santé, le cycle, les
           photos, les alertes, les notes privées du coach ni les paiements.</li>
         <li>Un message qui parle d'un signe grave, de violences, de repas sautés, de règles absentes, d'alcool ou de mal-être

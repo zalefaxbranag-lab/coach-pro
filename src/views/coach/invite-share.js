@@ -17,6 +17,7 @@ import { Icon } from "../../ui/icons.js";
 import { QrCode } from "../../ui/qr.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import { pickStudent } from "../shared/demo-bar.js";
+import { realHints } from "../shared/kept.js";
 import { linksTo } from "../shared/outside-links.js";
 import { clientLink, relink, useSync } from "../../sync/state.js";
 import { isOffline } from "../../sync/api.js";
@@ -95,6 +96,8 @@ export function InviteShare({ base, id }) {
     toast(`${first || "Cet ajout"} : annulé.`, { undo: () => store.revert(token) });
   };
   const file = () => nav.go(`${base}/eleve/${encodeURIComponent(c.id)}`);
+  const sent = c.invite && c.invite.by ? `${sentWords(/** @type {any} */ (c.invite))} ${fmtAgo(c.invite.sentAt, Math.max(now, c.invite.sentAt))}.` : "";
+  const wait = joined ? "" : fresh ? (real ? `Cet écran te dit dès ${E.queNom(first || who)} arrive.` : "") : [sent, real ? `En attente ${deNom(who)}…` : ""].filter(Boolean).join(" ");
   return html`<div class="scroll">
     <${TopBar} title=${first ? `Le lien ${deNom(first)}` : "Son lien"} fallback=${`${base}/eleves`} />
     <div class="page li-send">
@@ -131,8 +134,8 @@ export function InviteShare({ base, id }) {
         <p class="small sub text-center">${nb(first ? `${first} est à côté de toi ? Fais scanner ce code.` : "La personne est à côté de toi ? Fais-lui scanner ce code.")}</p>
       </section>`}
 
-      ${!joined && html`<p class="small muted text-center li-wait" role="status">${fresh ? (real ? nb(`Cet écran te dit dès ${E.queNom(first || who)} arrive.`) : "")
-        : nb(`${c.invite && c.invite.by ? `${sentWords(/** @type {any} */ (c.invite))} ${fmtAgo(c.invite.sentAt, Math.max(now, c.invite.sentAt))}. ` : ""}${real ? `En attente ${deNom(who)}…` : `Démo : le lien montre l'app ${deNom(who)}, il ne relie pas vos téléphones.`}`)}</p>`}
+      ${wait && html`<p class="small muted text-center li-wait" role="status">${nb(wait)}</p>`}
+      ${!real && !joined && !presenting && html`<${Notice} tone="info" icon="info" action=${html`<${Button} kind="secondary" size="s" onClick=${() => { haptic("tap"); nav.go(realHints().pro ? "/pro" : "/creer"); }}>${realHints().pro ? "Ouvrir mon vrai espace" : "Créer mon vrai espace"}<//>`}>${nb(`Démo : ce lien montre l'app ${deNom(who)}, il ne relie pas vos téléphones.`)}<//>`}
       ${!real && !joined && html`<div class="stack" style="--gap:8px">
         <${Button} kind="soft" icon="eye" block onClick=${viewAs}>Voir ce que reçoit ${who}<//>
         ${looking && presenting && html`<p class="small cc-look" role="status">Regarde le téléphone à droite <${Icon} name="arrow-right" size=${16} /></p>`}

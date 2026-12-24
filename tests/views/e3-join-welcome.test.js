@@ -131,7 +131,7 @@ test("accueil de l'invité : sa première séance est annoncée avant l'arrivée
   assert.equal(before?.today, true);
   assert.equal(before?.rel, "aujourd'hui");
   assert.equal(before?.name, "Haut A");
-  assert.equal(before?.why, "Ta première séance est prévue demain\u00a0; tu peux aussi la faire maintenant.");
+  assert.equal(before?.why, "Prévue demain\u00a0; tu peux aussi la faire maintenant.");
   // Les chiffres de la séance que le moteur construira ce jour-là (EN-07) : ceux d'Aujourd'hui.
   const E = await import("../../src/engine/index.js");
   const plan = E.todayFor(j, id, NOW);
