@@ -76,7 +76,7 @@ export function StudentShell({ base, mode }) {
     { id: "today", label: "Aujourd'hui", icon: "house" },
     { id: "seances", label: "Séances", icon: "dumbbell" },
     { id: "progres", label: "Progrès", icon: "trending-up" },
-    coach ? { id: "fil", label: coach.firstName, icon: "message-circle", badge: unread || null } : { id: "fil", label: "Assistant", icon: "sparkles" },
+    coach ? { id: "fil", label: "Messages", icon: "message-circle", badge: unread || null } : { id: "fil", label: "Assistant", icon: "sparkles" },
     { id: "moi", label: "Moi", icon: "user" },
   ];
   /** @param {string} id */

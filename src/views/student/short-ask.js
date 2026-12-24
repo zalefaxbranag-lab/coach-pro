@@ -1,16 +1,16 @@
 // @ts-check
 /* Version courte, faute de temps (moteur : `E.shortVersion`, puis `startSession` avec `short`) : l'échauffement et les trois premiers
    exercices, deux séries au plus, ou le bloc au chrono qui ouvre la séance. Trois entrées, un seul effet :
-   - sous « Commencer », sur la carte du jour (`ShortAsk`) ;
+   - dans les autres actions de la carte du jour (today.js) : la séance commence courte ;
    - dans « Pas possible aujourd'hui ? », au moment où l'on allait renoncer (`ShortOffer`) ;
-   - dans l'aperçu de la séance, le choix « En entier / Courte » (`ShortPick`), réversible jusqu'à « C'est parti ». Il se lit dans
+   - dans l'aperçu de la séance, le choix « En entier / Courte » (`ShortPick`), réversible jusqu'à « Commencer ». Il se lit dans
      l'adresse (`?court=1`) : il survit au détour par la forme du jour et à un rechargement.
    Le coach peut ne pas la permettre (« Ma façon de coacher », ou pour un élève) : alors rien n'est proposé. */
 import { html } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import * as E from "../../engine/index.js";
-import { Button, Segmented } from "../../ui/components.js";
+import { Segmented } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { NB } from "./settings-words.js";
 
@@ -23,17 +23,6 @@ export const previewPath = (base, short, id) => `${base}/seance/${id ? encodeURI
 
 /** « l'échauffement, puis 3 exercices, deux séries au plus », « l'échauffement, puis 6 intervalles » @param {TodayPlan} s */
 const whatIn = s => `l'échauffement, puis ${E.coreSaid(s)}${s.blocks.some(b => ["series", "superset", "circuit"].includes(b.type) && b.items.length > 0) ? ", deux séries au plus" : ""}`;
-
-/**
- * « Version courte : 20 min », sous « Commencer ». Rien quand il n'y en a pas aujourd'hui.
- * @param {{ w: World, me: Client, now: number, base: string }} p
- */
-export function ShortAsk({ w, me, now, base }) {
-  const nav = useNav();
-  const s = E.shortVersion(w, me.id, now);
-  if (!s) return null;
-  return html`<${Button} kind="ghost" block icon="timer" class="sa-move-ask" onClick=${() => { haptic("tap"); nav.go(previewPath(base, true)); }}>Version courte${NB}: ${s.minutes} min<//>`;
-}
 
 /**
  * En tête de « Déplacer la séance », pour la séance d'aujourd'hui seulement : peut-être manque-t-il juste du temps.

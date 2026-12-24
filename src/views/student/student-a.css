@@ -73,15 +73,11 @@
 .sa-feel.compact button::after { content: ""; position: absolute; inset: -2px 0; }
 
 /* ================= Aujourd'hui ================= */
-.sa-chiprow { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 16px; padding: 0 2px; }
-.sa-coachchip, .sa-cyclechip { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; max-width: 100%; padding: 0 14px 0 6px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface); font-weight: 620; font-size: 14px; color: var(--text-2); position: relative; }
-.sa-cyclechip { padding-left: 12px; gap: 6px; }
+.sa-cyclechip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; max-width: 100%; padding: 0 14px 0 12px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface); font-weight: 620; font-size: 14px; color: var(--text-2); position: relative; }
 .sa-cyclechip svg { color: var(--accent-text); flex: none; }
-.sa-coachchip-av { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-size: 12px; font-weight: 760; letter-spacing: .02em; flex: none; }
-.sa-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--danger); flex: none; }
-.sa-today-grid { display: flex; flex-direction: column; gap: 16px; }
-.sa-today-main > .section, .sa-today-side > .section { margin-top: 8px; }
-.sa-today-main > .section:first-child, .sa-today-side > .section:first-child { margin-top: 0; }
+.sa-today-grid { display: flex; flex-direction: column; gap: 24px; }
+.sa-today .page-head { padding-bottom: 18px; }
+.sa-today-main > .section, .sa-today-side > .section { margin-top: 0; }
 @container screen (min-width: 1100px) {
   .sa-today-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 24px; align-items: start; }
 }
@@ -92,13 +88,14 @@
 .sa-hero .sa-hero-why { color: var(--accent-ink); }
 .sa-hero .bar { background: color-mix(in srgb, var(--accent-ink) 26%, transparent); }
 .sa-hero .bar > i { background: var(--accent-ink); }
-.sa-hero .btn { margin-top: 4px; }
-.sa-hero .btn.ghost { color: var(--accent-ink); margin-top: -2px; } /* « Pas possible aujourd'hui ? » : encre pleine sur le dégradé */
-/* « Version courte », « Pas possible aujourd'hui ? » : côte à côte s'il y a la place, sinon l'un sous l'autre, sans écart. */
-.sa-hero-or { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 8px; margin-top: -2px; }
-.sa-hero-or:empty { display: none; }
-.sa-hero-or > .btn.block { flex: 1 1 auto; width: auto; margin-top: 0; } /* l'un sous l'autre : aucun ne mord sur l'autre */
-.sa-hero .btn.ghost:hover { background: var(--accent-veil, color-mix(in srgb, var(--accent-ink) 14%, transparent)); }
+/* « ⋯ » en haut à droite : tout ce qui n'est pas « Commencer ». Cible de 46 px, l'icône reste sur la marge de la carte. */
+.sa-hero-top { display: flex; align-items: flex-start; gap: 12px; }
+.sa-hero-top > .icon-btn { margin: -8px -10px 0 0; }
+.sa-hero .icon-btn { color: var(--accent-ink); }
+.sa-hero .icon-btn:hover { background: var(--accent-veil, color-mix(in srgb, var(--accent-ink) 14%, transparent)); }
+.sa-hero-body { margin-top: 10px; }
+.sa-hero-foot { margin-top: 16px; }
+.sa-hero .btn { margin-top: 6px; }
 .sa-hero-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--accent-veil, color-mix(in srgb, var(--accent-ink) 14%, transparent)); } /* voile opposé à l'encre (theme.js) : ≥ 4,5:1 */
 .sa-hero-mode .small { color: var(--accent-ink); }
 .sa-hero-mode .badge { background: var(--surface); }
@@ -107,8 +104,6 @@
 .sa-hero-ico.ok { background: var(--ok-bg); color: var(--ok); }
 .sa-hero-ico.danger { background: var(--danger-bg); color: var(--danger); }
 .sa-hero-soft .sa-hero-title { font-size: 25px; }
-.sa-next-line { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text-2); }
-.sa-next-line svg { flex: none; color: var(--text-3); }
 /* Cases égales, jamais plus étroites que leur plus long mot (« échauffement ») ; plus la place : à la ligne. */
 .sa-recap { display: flex; flex-wrap: wrap; gap: 8px; }
 .sa-recap > span { display: flex; flex-direction: column; gap: 1px; flex: 1 1 0; min-width: min-content; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); }
@@ -130,30 +125,36 @@
   .sa-qrow-opts { gap: 5px; }
   .sa-qrow-opts button { padding: 6px 2px; }
 }
-.sa-formdone { display: flex; align-items: flex-start; gap: 12px; }
-.sa-formdone .btn { margin: -4px -6px 0 0; }
 
+/* Les trois questions avant la séance : ce qu'elles changent se lit dessous, sans rien faire bouger quand la réponse arrive. */
+.sa-form-say { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 44px; margin-top: 14px; color: var(--text-2); }
+.sa-form-more { display: flex; justify-content: center; margin-top: 14px; }
+/* Une ligne par nouvelle ; « ⋯ » au bout quand elle a deux gestes. */
+.sa-rowmore { display: flex; align-items: center; position: relative; padding-right: 8px; }
+.sa-rowmore > .row { flex: 1 1 auto; width: auto; min-width: 0; }
+.sa-lines .title { white-space: normal; }
+.sa-lines > * + *::before { content: ""; position: absolute; top: 0; left: 64px; right: 0; height: 1px; background: var(--line); }
+/* « Noter quelque chose » : la dernière ligne de la journée, discrète, jamais en concurrence avec « Commencer ». */
+.sa-jot { cursor: pointer; }
+.sa-jot .title { font-weight: 600; color: var(--accent-text); }
+.sa-jot-ico { width: 30px; height: 30px; display: grid; place-items: center; flex: none; color: var(--accent-text); }
+.sa-jot-ico svg { width: 22px; height: 22px; }
+.sa-habit + .sa-habit::before, .sa-myday > .row + .row::before { left: 56px !important; }
+/* Premier jour, sans programme : le visage du coach, une phrase, une seule chose à faire. */
+.sa-hero-wait { display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 28px; text-align: center; }
+.sa-hero-wait .btn { margin-top: 10px; }
+.sa-changes { margin: -6px 0 0; }
+.sa-changes.list { border: 0; box-shadow: none; background: none; border-radius: 0; overflow: visible; }
+.sa-changes .row { padding-left: 0; padding-right: 0; }
 .sa-receipt { align-items: flex-start; }
 .sa-receipt .btn { margin-top: 2px; }
-.sa-linkcard { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.sa-linkcard.top { align-items: flex-start; }
-.sa-linkcard > svg { flex: none; }
-.sa-dictate { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 12px 14px; border-radius: var(--r-l); border: 1px dashed var(--line-2); background: transparent; text-align: left; color: var(--text); transition: background var(--dur), transform 140ms var(--ease); }
-.sa-dictate:hover { background: var(--surface); }
-.sa-dictate:active { transform: scale(.985); }
-.sa-dictate > svg { flex: none; }
-/* La carte est la seule entrée de la dictée, à toutes les largeurs (EQ-23, ED-25). */
-.sa-dictate-ico { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); flex: none; box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 30%, transparent); }
-.sa-dictate-ico svg { width: 22px; height: 22px; }
-/* « Le mot de Samuel » jamais coupé (iPhone SE, 320 px) : la pastille « 12 nouveaux » passe dessous s'il le faut. */
-.sa-word-head { flex-wrap: wrap; justify-content: flex-start; column-gap: 8px; row-gap: 4px; }
-.sa-word-head > .strong { flex: 1 1 auto; min-width: 0; overflow-wrap: break-word; }
-/* Dictée pas encore notée (EQ-10) : discrète, comme « Dis-moi ce que tu as fait », avec « Reprendre » et « Écarter ». */
+/* Un texte écrit ici et jamais envoyé, à relire (listen.js). */
 .sa-dictwait { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--r-l); border: 1px dashed var(--line-2); background: var(--surface); }
 .sa-dictwait-act { display: flex; flex-wrap: wrap; gap: 8px; padding-left: 50px; }
 @media (max-width: 359px) { .sa-dictwait-act { padding-left: 0; } }
 
 .sa-weigh { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.sa-weigh.tall { grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .sa-macro { display: flex; flex-direction: column; gap: 6px; }
 .sa-meals .row { padding-left: 2px; padding-right: 0; min-height: 52px; }
 .sa-mealadd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
@@ -174,8 +175,6 @@
 .sa-box svg { width: 18px; height: 18px; }
 .sa-habit.on .sa-box { background: var(--ok); border-color: var(--ok); color: var(--ok-ink); transform: scale(1.04); }
 .sa-habit.on .title { color: var(--text-2); }
-.sa-hab-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; padding: 2px 4px 0; }
-.sa-hab-foot .sa-link { margin: 0 -6px; }
 /* Choisir ses habitudes (shared/habits-edit.js) : la case comme sur l'accueil, à l'accent, et le texte jamais grisé. */
 .hb-row { cursor: pointer; min-height: 52px; }
 .hb-row .title { font-weight: 560; }
@@ -283,7 +282,6 @@
 .sa-load-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
 .sa-sw-pr { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2.5px solid var(--warn); vertical-align: middle; margin-right: 6px; background: var(--surface); }
 .sa-clip { overflow: hidden; margin: -2px; padding: 2px; }
-.sa-habit + .sa-habit::before { left: 56px !important; }
 .sa-reg-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
 .sa-streak { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; }
 .sa-streak svg { width: 20px; height: 20px; color: var(--warn); flex: none; }
@@ -417,11 +415,11 @@
 .sa-rest:not(.free) .sa-rest-feel .sa-feel button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
 
 /* ================= Séance guidée : avant ================= */
-.sa-pre .card.hero { margin-top: 4px; }
-.sa-pre-title { font-size: 30px; }
-.sa-pre-focus { font-size: 16px; font-weight: 650; color: var(--accent-ink); }
-.sa-pre-meta { display: flex; flex-wrap: wrap; gap: 6px 16px; font-weight: 620; font-size: 15px; color: var(--accent-ink); }
-.sa-pre-meta span { display: inline-flex; align-items: center; gap: 6px; }
+.sa-pre-top { padding: 6px 4px 0; }
+.sa-pre > .section { margin-top: 16px; }
+.sa-pre-title { margin-top: 2px; }
+.sa-pre-focus { margin-top: 6px; font-size: 16px; font-weight: 650; }
+.sa-pre-meta { margin-top: 4px; font-weight: 600; font-size: 15px; color: var(--text-2); }
 .sa-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
 .sa-mode .small { color: var(--text-2); }
 .sa-pre-text { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line); color: var(--text-2); font-size: 14px; }
@@ -457,11 +455,11 @@
 .sa-note svg { flex: none; margin-top: 2px; color: var(--accent-text); }
 /* « Comment faire ? » et la démo du coach, sous la consigne (zones de toucher de 48 px en séance). */
 .sa-exlinks { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; margin-top: 6px; }
-.sa-exlinks .sa-link, .sa-howto-link { min-height: 48px; margin: -6px -6px; }
-.sa-howto-link.small { font-size: 13.5px; min-height: 44px; margin: -8px -6px -10px; }
 .sa-help { width: 44px; height: 44px; margin: -4px -8px -4px 0; border: 0; background: none; color: var(--accent-text); display: grid; place-items: center; border-radius: 12px; flex: none; }
 .sa-help svg { width: 20px; height: 20px; }
 .sa-help:hover { background: var(--surface-2); }
+.sa-exlinks .sa-link, .sa-howto-link { min-height: 48px; margin: -6px -6px; }
+.sa-howto-link.small { font-size: 13.5px; min-height: 44px; margin: -8px -6px -10px; }
 /* Feuille « Comment faire ? » */
 /* Conduite après une douleur forte (severe-steps.js) */
 .sa-severe-t { margin: 0; line-height: 1.35; }
@@ -670,12 +668,13 @@
 @container screen (max-width: 340px) { .sa-kit-grid { grid-template-columns: minmax(0, 1fr); } }
 .sa-kit-btn { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-height: 60px; padding: 10px 12px; border-radius: 14px; border: 1.5px solid var(--line-2); background: var(--surface); color: var(--text); text-align: left; line-height: 1.25; }
 .sa-kit-btn.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+/* Le mot du coach sur le programme (CP-06). */
 .sa-kit-line { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 6px 4px 12px; border-radius: 12px; background: var(--surface-2); color: var(--text-2); }
 .sa-kit-line > svg { flex: none; color: var(--ok); }
 .sa-kit-line .sa-link { margin: 0; }
-.sa-gear { display: flex; flex-wrap: wrap; gap: 8px; }
-.sa-gear-i { display: inline-flex; align-items: center; min-height: 36px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font-size: 14px; font-weight: 620; }
-/* Le mot du coach sur le programme (CP-06). */
+.sa-pre-notes-top:empty { display: none; }
+.sa-pre-gear { margin: 14px 4px 0; }
+.sa-pre-gear .sa-link { display: inline-flex; margin: -12px -6px; vertical-align: middle; }
 .sa-pre-notes { margin: 0; font-size: 14.5px; line-height: 1.5; color: var(--text); }
 .sa-prognotes .eyebrow { color: var(--accent-text); }
 /* Aujourd'hui : séance lancée par erreur (« Pas maintenant ? ») et séance restée ouverte un jour passé. */
