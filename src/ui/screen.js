@@ -12,6 +12,8 @@ import { stopScreenFor } from "../ai/stop-screen.js";
 /** @typedef {{ tone?: 'ok'|'danger'|'info', icon?: string, duration?: number,
  *   action?: {label: string, onClick: () => any}, undo?: () => any }} ToastOpts */
 /** @typedef {{ title: string, text?: string, confirmLabel?: string, cancelLabel?: string, danger?: boolean }} ConfirmOpts */
+/** @typedef {{ icon: string, label: string, sub?: string, onClick?: () => any, href?: string, tone?: 'accent'|'danger'|'warn'|'ok'|'info'|'neutral', danger?: boolean, disabled?: boolean }} MenuItem */
+/** @typedef {{ title?: string, items: (MenuItem|false|null|undefined|""|0)[] }} MenuOpts */
 /** « maternite » : enceinte, ou après un accouchement ; un accident : l'écran qui dit le geste (`stopFor` de src/ai/health-read.js).
  * @typedef {'coeur'|'malaise'|'respiration'|'idees_noires'|'autre'|'maternite'|import("../ai/safety.js").Mishap} StopKind */
 /** Où le signe est décrit : "seance" (pendant l'effort, par défaut) ou "repos" (fil, assistant, forme du jour).
@@ -24,7 +26,7 @@ import { stopScreenFor } from "../ai/stop-screen.js";
  * `onLeave` : l'écran vient de se fermer sans « oui » (« J'ai compris », « Non », « Pas maintenant »).
  * @typedef {{ onMistake?: () => boolean, onLeave?: () => void, note?: string, me?: { question: string, yes: string, no: string, note?: string, onYes: () => void } }} StopOpts */
 /** @typedef {{ toast: (text: string, opts?: ToastOpts) => string, dismiss: (id: string) => void, leave: () => void,
- *   confirm: (opts: ConfirmOpts) => Promise<boolean>, stop: (kind?: StopKind, where?: StopWhere, opts?: StopOpts) => void }} ScreenApi */
+ *   confirm: (opts: ConfirmOpts) => Promise<boolean>, menu: (opts: MenuOpts) => void, stop: (kind?: StopKind, where?: StopWhere, opts?: StopOpts) => void }} ScreenApi */
 
 /** @type {any} */
 const Ctx = createContext(null);
@@ -33,6 +35,7 @@ const Ctx = createContext(null);
 const fallback = {
   toast: () => "", dismiss: () => {}, leave: () => {},
   confirm: async opts => (typeof confirm === "function" ? confirm(opts.title) : false),
+  menu: () => {},
   stop: () => {},
 };
 
@@ -271,6 +274,7 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
   const [toasts, setToasts] = useState(/** @type {(ToastOpts & {id: string, text: string, born: number})[]} */ ([]));
   const [dialog, setDialog] = useState(/** @type {(ConfirmOpts & {resolve: (v: boolean) => void})|null} */ (null));
   const [stop, setStop] = useState(/** @type {{kind: StopKind, where: StopWhere, opts?: StopOpts}|null} */ (null));
+  const [menu, setMenu] = useState(/** @type {MenuOpts|null} */ (null));
   const timers = useRef(new Map());
   const root = useRef(/** @type {HTMLDivElement|null} */ (null));
   const box = useRef(/** @type {HTMLDivElement|null} */ (null));
@@ -305,6 +309,7 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
         });
       },
       confirm(opts) { return new Promise(resolve => setDialog({ ...opts, resolve })); },
+      menu(opts) { haptic("tap"); setMenu(opts); },
       stop(kind = "autre", where = "seance", opts) { haptic("warn"); setStop({ kind, where, opts }); },
     };
     return a;
@@ -435,8 +440,25 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
         <button type="button" class=${`btn ${dialog.danger ? "danger" : "primary"}`} onClick=${() => close(true)}>${dialog.confirmLabel || "Confirmer"}</button>`}>
       ${dialog?.text && html`<p class="sub" style="margin:0 0 4px">${dialog.text}</p>`}
     <//>
+    <${Sheet} open=${!!menu} onClose=${() => setMenu(null)} title=${menu?.title || "Autres actions"}>
+      <div class="list plain">${menuItems(menu).map(it => html`<${MenuRow} key=${it.label} it=${it} close=${() => setMenu(null)} />`)}</div>
+    <//>
     ${stop && html`<${StopScreen} kind=${stop.kind} where=${stop.where} mistake=${stop.opts} onClose=${() => setStop(null)} />`}
   </div>`;
+}
+
+/** Les gestes d'un menu « ⋯ », sans les absents (`cond && {…}`). @param {MenuOpts|null} m @returns {MenuItem[]} */
+const menuItems = m => /** @type {MenuItem[]} */ ((m?.items || []).filter(Boolean));
+/** Une ligne du menu : la feuille se ferme, puis le geste part. @param {{ it: MenuItem, close: () => void }} p */
+function MenuRow({ it, close }) {
+  const tone = it.danger ? "danger" : it.tone;
+  const body = html`<span class=${`tile${tone && tone !== "accent" ? ` ${tone}` : ""}`} aria-hidden="true"><${Icon} name=${it.icon} /></span>
+    <span class="grow stack" style="--gap:2px"><span class="title">${it.label}</span>${it.sub && html`<span class="subline">${it.sub}</span>`}</span>`;
+  if (it.href) {
+    const out = /^https?:/i.test(it.href);
+    return html`<a class="row" href=${it.href} target=${out ? "_blank" : undefined} rel=${out ? "noopener noreferrer" : undefined} onClick=${() => { close(); it.onClick?.(); }}>${body}</a>`;
+  }
+  return html`<button type="button" class="row" disabled=${it.disabled} onClick=${() => { close(); it.onClick?.(); }}>${body}</button>`;
 }
 
 /** @param {{ t: ToastOpts & {id: string, text: string}, api: ScreenApi }} props */
@@ -547,5 +569,7 @@ export function useLeaveToasts(key) {
 }
 /** @returns {(opts: ConfirmOpts) => Promise<boolean>} */
 export function useConfirm() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.confirm; }
+/** Menu « ⋯ » : `menu({ title, items })` ouvre la liste des autres gestes (voir `More`, src/ui/more.js). @returns {(opts: MenuOpts) => void} */
+export function useMenu() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.menu; }
 /** @returns {(kind?: StopKind, where?: StopWhere, opts?: StopOpts) => void} */
 export function useStopScreen() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.stop; }

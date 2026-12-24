@@ -2,7 +2,8 @@
 
 Ce guide fixe la façon d'écrire les écrans pour que l'espace coach et l'app élève aient la même qualité, la même
 voix et le même comportement. La spécification produit est `docs/SPEC.md` ; le moteur est décrit dans
-`src/engine/README.md`. En cas de doute : un écran = une intention, une action dominante, zéro jargon.
+`src/engine/README.md`. **`docs/SIMPLE.md` prime sur ce guide** : un écran = une question, une seule action principale,
+le reste rangé sous « ⋯ » (`More`, `src/ui/more.js`) ou derrière une ligne qui s'ouvre.
 
 ## 1. Règles qui ne se discutent pas
 
@@ -86,7 +87,8 @@ valeur), `TextArea` (grandit avec son texte, jusqu'à 40 % de l'écran), `Select
 `Skeleton`, `Notice` (tone info|warn|danger|ok|ai), `SectionHead`, `PageHead`, `TopBar`, `TabBar`,
 `SideNav`, `Collapsible`, `Tabs`, `ErrorBoundary`.
 `sheet.js` : `Sheet({open, onClose, title, footer, size:'auto'|'full'|'wide'})` (feuille du bas, boîte centrée sur
-large). `screen.js` : `useToast()`, `useConfirm()`, `useStopScreen()`. `charts.js` : `Sparkline`, `LineChart`
+large). `more.js` : `More({title, items: [{icon, label, sub, onClick, href, danger}]})`, le bouton « ⋯ » d'une carte, d'une
+ligne ou d'un en-tête (un geste absent : `cond && {…}`). `screen.js` : `useToast()`, `useConfirm()`, `useMenu()`, `useStopScreen()`. `charts.js` : `Sparkline`, `LineChart`
 (points, moyenne, objectif, infobulle, tableau accessible), `BarChart`, `WeekDots`. `icons.js` : `Icon({name})` —
 liste des noms dans `src/ui/icon-data.js` (lucide). `haptic('tap'|'tick'|'success'|'warn')` sur les gestes clés.
 `lazy.js` : `lazy("nom", () => import("…"), m => m.Ecran)` pour un écran lourd ; dans un test, `await ready("nom")` avant de le rendre.
