@@ -143,7 +143,7 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
           <button type="button" class="ca-link" onClick=${forget}>Effacer</button></div>`}
         <${TextArea} value=${text} onInput=${type} rows=${5} maxLength=${2000} label="Ton message"
           placeholder="Ex. : planning des fêtes. Pas de séance le 25 décembre, reprise le 27. Bonnes fêtes !" onSubmit=${send} />
-        <div class="between xs muted"><span>Il part dans chaque fil ; les réponses arrivent une par une.</span><span class="tnum">${left < 200 ? `${Math.max(0, left)} caractères restants` : ""}</span></div>
+        <div class="between xs muted"><span>Il part dans chaque conversation ; les réponses arrivent une par une.</span><span class="tnum">${left < 200 ? `${Math.max(0, left)} caractères restants` : ""}</span></div>
       </div>
       ${g.hint && html`<${Notice} icon="smartphone">${g.hint}<//>`}
       ${off > 0 && html`<${Notice} icon="info">Les suivis en pause ou terminés ne le reçoivent pas.<//>`}

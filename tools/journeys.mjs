@@ -441,8 +441,12 @@ function makeT({ page, ctx, base, rec, ctxDef, browser, shotDir, def }) {
       else await t.tap(new RegExp(`^${tab}(?:\\W|$)`), bar);
       if (line) await t.tap(line, root);
     },
-    /** Un geste rangé dans « ⋯ », en haut de la fiche. @param {RegExp} re */
-    async ficheMore(re) { await t.tap(/^Plus d'actions$/); await t.tap(re, t.sheet()); },
+    /** Un geste rangé dans « ⋯ », en haut de la fiche ; une page est ouverte : son retour d'abord. @param {RegExp} re */
+    async ficheMore(re) {
+      if (!ctxDef.wide && (await page.locator(".ca-fiche.ca-onpage").count())) await t.tap("Retour", page.locator(".ca-fiche").first());
+      await t.tap(/^Plus d'actions$/);
+      await t.tap(re, t.sheet());
+    },
     /** Un sujet d'« Aujourd'hui », ouvert ou fermé : par son titre entier (celui que dit un lecteur d'écran : « Inès t'a écrit. »), ou son texte. */
     card(re) { const all = page.locator(".ca-qwrap"); return all.filter({ has: page.getByLabel(nb(re)) }).or(all.filter({ hasText: nb(re) })).first(); },
     /** Tout ce que dit un sujet ouvert : son titre entier, puis sa carte dépliée (sur grand écran, son détail à droite). @param {any} c */
@@ -6444,7 +6448,7 @@ J("C43", "coach", "« Mon accord » pour Julie pendant deux semaines : une seule
   const card = () => P.getByRole("radiogroup", { name: "Montée des charges pour Julie" }).or(P.getByRole("group", { name: "Montée des charges pour Julie" })).locator("visible=true").first();
   const setRule = async (/** @type {string} */ name) => {
     await t.openClient("Julie");
-    await t.ficheTab("Programme");
+    await t.ficheTab("Règles");
     const g = card();
     await g.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de réglage « Montée des charges » dans la fiche"); });
     await g.scrollIntoViewIfNeeded();
@@ -7101,8 +7105,9 @@ J("C52", "coach", "Tom, invité pour de vrai : son app est sur son téléphone ;
     await t.tap(/^Tom a commencé : démarrer le suivi$/);
     await t.toast(/Suivi de Tom démarré/);
     await t.see(/Tout se note sur son téléphone/);
-    await t.see(/n'arrive pas non plus sur son téléphone : préviens Tom toi-même|rien ne passe entre ton app et le téléphone de Tom : préviens Tom toi-même/);
     await t.notSee(/Première séance prévue/, "la fiche annonce une première séance qu'elle ne verra pas");
+    await t.ficheTab("Programme"); // là où Léa change quelque chose
+    await t.see(/n'arrive pas non plus sur son téléphone : préviens Tom toi-même|rien ne passe entre ton app et le téléphone de Tom : préviens Tom toi-même/);
   });
   await t.step("fil : le message est gardé ici, l'app ne dit pas « envoyé » ; WhatsApp et SMS sont prêts, avec le texte", async () => {
     await t.ficheTab("Messages");
@@ -9966,6 +9971,7 @@ J("C110", "coach", "Nina, grossesse, vue par Léa : la carte, la fiche et l'édi
     await t.shot("dossier-attente");
   });
   await t.step("« Séance faite avec moi » d'ici là : seule la mobilité est cochée, les autres exercices sont là, et la feuille dit pourquoi", async () => {
+    if (!t.wide) await t.tap(/^Retour$/); // la page « Santé » se quitte d'un toucher
     await t.tap(/^Séance faite avec moi$/);
     const s = await t.sheetOpen(/Séance faite avec moi/);
     await t.see(/En attendant l'avis d'un professionnel de santé, seule la mobilité était prévue : elle est cochée\. Coche ce que vous avez fait d'autre\./);
@@ -10154,7 +10160,7 @@ J("C111", "coach", "« Avec mon accord », une hausse attend et Nadia répond «
   };
   let open = 0;
   await t.step("chez Léa : les hausses de Nadia attendent son accord", async () => {
-    await t.see(/hausses? de charge pour Nadia/);
+    await t.seeCard(/hausses? de charge pour Nadia/);
     open = (await raises()).filter((/** @type {string} */ x) => x === "proposee").length;
     ok(open >= 2, "pas de hausses proposées au départ (test impossible)");
     await t.shot("hausses");
@@ -10162,7 +10168,7 @@ J("C111", "coach", "« Avec mon accord », une hausse attend et Nadia répond «
   await t.step("Nadia répond « oui » à la grossesse : plus rien à valider, aucune hausse faite, gardée pour plus tard", async () => {
     await answer("Oui");
     await t.toCoach();
-    await t.notSee(/hausses? de charge pour Nadia/, "Léa peut encore valider une hausse qui n'aurait aucun effet");
+    await t.noCard(/hausses? de charge pour Nadia/, "Léa peut encore valider une hausse qui n'aurait aucun effet");
     const l = await raises();
     ok(l.filter((/** @type {string} */ x) => x === "proposee").length === open && !l.includes("appliquee"), `hausses : ${JSON.stringify(l)}`);
   });
@@ -10194,7 +10200,7 @@ J("C111", "coach", "« Avec mon accord », une hausse attend et Nadia répond «
     await answer("Non");
     await t.toCoach();
     ok(!(await raises()).includes("appliquee"), "une hausse est partie sans l'accord de Léa");
-    await t.see(/hausses? de charge pour Nadia/, { msg: "les hausses qui attendaient ne sont pas revenues" });
+    await t.seeCard(/hausses? de charge pour Nadia/, "les hausses qui attendaient ne sont pas revenues");
   });
 });
 
@@ -10788,13 +10794,17 @@ J("C113", "coach", "Deux invitations prêtes et jamais envoyées, retirées depu
     const p = await guest("Marc");
     await engineDo(t, "Paiement", `return E.addPayment(w, { clientId: ${JSON.stringify(p.id)}, amount: 90, date: "2026-12-21", status: "paye" }, now)`);
     const s = await remove(p.id, "Marc");
-    ok(/sauf ce qui est déjà payé, gardé dans Activité/.test(await plain(textOf(s))), `feuille : « ${await plain(textOf(s))} »`);
+    ok(/sauf ce qui est déjà payé, gardé dans Paiements/.test(await plain(textOf(s))), `feuille : « ${await plain(textOf(s))} »`);
     await t.tap(/^Retirer l'invitation$/, s);
-    await t.toast(/Invitation de Marc retirée\. Ce qui est déjà payé reste dans Activité\./);
+    await t.toast(/Invitation de Marc retirée\. Ce qui est déjà payé reste dans Paiements\./);
     const q = await guest("Marc");
     ok(!!q && q.status === "termine" && q.paid.join() === "90", `Marc : ${JSON.stringify(q)}`);
+    await t.go("#/coach");
+    await unfold(t);
+    await t.seeCard(/1 invitation à envoyer/, "il ne reste pas une seule invitation à envoyer");
     await t.go("#/coach/eleves");
-    await t.see(/1 invitation à envoyer/);
+    await t.tap(/^Autres gestes pour tes élèves$/);
+    await t.btn(/^Envoyer l'invitation de Nadia/, t.sheet()).waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("« ⋯ » ne propose pas l'invitation de Nadia, la seule qui reste"); });
   });
 });
 
@@ -10958,7 +10968,7 @@ J("C104", "coach", "Retrouver quelqu'un dans la liste : un numéro qui vient d'a
     await t.tap(/^Voir sa ligne$/);
     ok(/Karim/.test(await names()), "Karim n'apparaît pas");
     await search.fill("zzz");
-    await t.see(/Aucun élève ne correspond à « zzz »/);
+    await t.see(/Personne ne correspond à « zzz »/);
   });
 });
 
@@ -11169,6 +11179,7 @@ J("C116", "coach", "Une liste collée avec « a déjà payé », « Mme Leroy »
     await t.notSee(/depuis le lun\. 21 déc\./, "rien ne court avant son arrivée");
     await t.tap(/démarrer le suivi/);
     await t.toast(/Suivi de Mme Leroy démarré/);
+    await t.ficheTab("Programme");
     await t.see(/Semaine 1\b/);
     await t.notSee(/Semaine 2\b/, "déjà en semaine 2 le jour de son arrivée");
     await t.ficheTab("Paiements");
@@ -11225,8 +11236,11 @@ J("C118", "coach", "Gérard commence sa séance de vendredi dans son app, puis r
     await unfold(t);
     await t.tap(/^Une par une$/, await onCard(t, /2 séances en présentiel à noter/));
     const c = await onCard(t, CARD);
-    for (const b of [/^Faite avec moi : la noter$/, /^Facturer la séance$/, /^Pas avec moi$/]) await t.btn(b, c).waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`réponse absente : ${b}`); });
-    await c.getByText(nb(CARD)).first().scrollIntoViewIfNeeded();
+    for (const b of [/^Faite avec moi : la noter$/, /^Pas avec moi$/]) await t.btn(b, c).waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`réponse absente : ${b}`); });
+    await t.tap(/^Autres gestes/, c);
+    await t.btn(/^Facturer la séance$/, t.sheet()).waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("réponse absente : « Facturer la séance »"); });
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
     await t.shot("la-file");
     await t.openClient("Gérard");
     await t.ficheTab("Paiements");
@@ -11955,7 +11969,8 @@ J("E117", "élève", "Séance quittée le matin après une série, « J'ai mal �
     await engineDo(t, "Forme du mardi", `return E.reportPain(w, { clientId: "nadia", zone: "genou", score: 5 }, now)`);
     await t.toCoach();
     await t.go("#/coach/eleves");
-    await t.see(/Nadia a mal au genou : 8\/10 hier, 5\/10 aujourd'hui\./);
+    const row = await plain(textOf(t.page.locator("button.ca-crow, .ca-table tbody tr").filter({ hasText: "Nadia " }).first()));
+    ok(/A mal au genou : 8\/10 hier, 5\/10 aujourd'hui/.test(row), `la ligne de Nadia : « ${row} »`);
     for (const tab of ["passees", "tendances", "aujourdhui"]) { await t.go(`#/coach/eleve/nadia?tab=${tab}`); await t.notSee(/9 h 10/, `neuf heures de séance dans la fiche (${tab})`); }
   });
 });
@@ -13334,7 +13349,7 @@ J("C130", "coach", "Les messages de tous les jours : « séance faite ! », « t
     ok(want.test(said) && !never.test(said) && !/je regarde, et je te réponds|Je reviens vers toi/.test(said), `« ${words} » : ${said}`);
     if (shot) await t.shot(shot);
     await t.page.waitForTimeout(700);
-    await t.tap(/^Envoyer$/, t.wide ? undefined : t.sheet());
+    await t.tap(new RegExp(`^Envoyer(?: à ${name})?$`), t.wide ? undefined : t.sheet());
     await t.toast(new RegExp(name));
     const sent = await t.world((/** @type {any} */ w, /** @type {string} */ c) => { const m = w.messages.filter((/** @type {any} */ x) => x.clientId === c && x.from === "coach").pop(); return m ? m.text : ""; }, id);
     ok((await plain(sent)).slice(0, 40) === said.slice(0, 40), `parti : ${sent}`);
@@ -13460,7 +13475,7 @@ J("C128", "coach", "Version courte : Léa la refuse à Julie, puis à tout le mo
   };
   await t.step("fiche de Julie : « Version courte » → Non, pour elle seulement", async () => {
     await t.openClient("Julie");
-    await t.ficheTab("Programme");
+    await t.ficheTab("Règles");
     const seg = t.page.getByRole("group", { name: "Version courte pour Julie" });
     await seg.getByRole("button", { name: "Non" }).evaluate((/** @type {Element} */ e) => e.scrollIntoView({ block: "center" }));
     await t.page.waitForTimeout(300);

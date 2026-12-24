@@ -257,8 +257,9 @@ export function CardWhy({ w, card, now, full = false }) {
   const all = sessionsIn(card).length ? card.why.slice(firstWords(card.why, 1).short.length).trim() : card.why;
   const { short, more: next } = firstWords(all), clip = short.length > 130, rest = next || clip; // une première phrase très longue : deux lignes, puis « voir plus »
   if (!all) return null;
-  const long = full || more;
-  return html`<p class=${`ca-why wrap-any${clip && !long ? " clamp2" : ""}`}>${long ? all : short}</p>
+  const long = full || more, each = long && card.type === "decision" ? decisionsOfCard(w, card) : []; // plusieurs propositions d'un coup : chacune sa ligne
+  return html`${each.length > 1 ? html`<ul class="ca-each">${each.map(d => html`<li key=${d.id} class="wrap-any">${d.title}</li>`)}</ul>` : null}
+    <p class=${`ca-why wrap-any${clip && !long ? " clamp2" : ""}`}>${each.length > 1 ? all.slice(firstWords(all, 1).short.length).trim() : long ? all : short}</p>
     ${long && rule && html`<p class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${rule}</span></p>`}
     ${!full && (rest || !!rule) && html`<button type="button" class="ca-link ca-more" aria-expanded=${String(more)} onClick=${() => { setMore(!more); haptic("tick"); }}>${more ? "voir moins" : "voir plus"}</button>`}`;
 }

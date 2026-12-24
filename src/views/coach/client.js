@@ -288,7 +288,7 @@ function Fiche({ w, client, now, base }) {
   const notes = [
     waiting && [away ? `Tu ne vois pas son arrivée d'ici : dès ${queNom(who)} te le dit, démarre le suivi.` : "", provisional ? "Nom provisoire : son prénom s'affichera dès son arrivée." : ""].filter(Boolean).join(" "),
     paused && (client.status === "termine" ? "Son historique reste consultable." : pauseNotice(client, first, todayOf(client, now), away)),
-    away && !waiting && (state.label === "Sur son téléphone" ? `Ce que tu changes ici n'arrive pas non plus sur son téléphone : préviens ${first} toi-même.`
+    away && !waiting && !(far && at === "aujourdhui") && (state.label === "Sur son téléphone" ? `Ce que tu changes ici n'arrive pas non plus sur son téléphone : préviens ${first} toi-même.`
       : `En démo, rien ne passe entre ton app et le téléphone ${deNom(first)} : préviens ${first} toi-même de ce que tu changes ici.`),
   ].filter(Boolean);
   // Un seul bouton plein : l'invitation tant que le lien n'est pas parti, sinon la reprise d'un suivi arrêté. « Écrire » reste discret.

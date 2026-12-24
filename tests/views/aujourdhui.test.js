@@ -9,6 +9,7 @@ import { html } from "../../src/lib/html.js";
 import { store } from "../../src/lib/store.js";
 import { MemoryNav } from "../../src/lib/nav.js";
 import { QueueView } from "../../src/views/coach/queue.js";
+import { CardWhy } from "../../src/views/coach/queue-card.js";
 import { ClientsView } from "../../src/views/coach/clients.js";
 import { AutopilotView } from "../../src/views/coach/autopilot.js";
 import { startOf } from "../../src/views/coach/queue-start.js";
@@ -40,6 +41,21 @@ test("Aujourd'hui : une phrase, un seul sujet ouvert, un seul bouton plein ; cha
   assert.ok(String(hits[0].props["aria-label"]).startsWith(first.title.replace(/[.!?…]$/, "")), hits[0].props["aria-label"]);
   assert.equal(r.nodes(n => /\bca-item\b.*\bopen\b/.test(String(n.props.class || ""))).length, 1);
   assert.doesNotMatch(r.text(), /undefined|NaN|null|≈/);
+});
+
+test("plusieurs hausses d'un coup : trois citées, le nombre des autres, et « voir plus » les dit toutes", async () => {
+  const T = ["Squat goblet : 20 kg → 22 kg", "Presse à cuisses : 40 kg → 45 kg", "Tirage horizontal : 30 kg → 32 kg", "Développé couché : 14 kg → 16 kg", "Rameur : 8 min → 9 min"];
+  const only = solo({ programId: "p1", invite: undefined });
+  const w = /** @type {any} */ ({ ...only, programs: demo.programs.filter(p => p.clientId === "julie").map(p => ({ ...p, id: "p1" })), checkins: [], coach: { ...only.coach, rules: { .../** @type {any} */ (only.coach).rules, autoProgression: false } },
+    decisions: T.map((title, i) => ({ id: `h${i}`, clientId: "julie", kind: "hausse_charge", family: "progression", status: "proposee", by: "regle", title, why: "Toutes les séries en haut de la fourchette.", rule: "Progression", at: NOW - 3600000 - i, data: { exerciseId: `x${i}` } })) });
+  const card = E.queue(w, NOW).find(c => /hausses de charge pour Julie/.test(c.title));
+  if (!card) return assert.fail("pas de carte groupée");
+  assert.match(sp(card.why), /, .* et 2 de plus\. Selon ta règle de progression\.$/);
+  assert.doesNotMatch(card.why, /…/);
+  const r = rendu(() => html`<${CardWhy} w=${w} card=${card} now=${NOW} />`);
+  assert.doesNotMatch(sp(r.text()), /Rameur/);
+  await r.tap("voir plus");
+  for (const t of T) assert.ok(sp(r.text()).includes(sp(t)), t);
 });
 
 test("Aujourd'hui, compte tout neuf : trois pas qui se cochent, un seul bouton, celui du moment", async () => {

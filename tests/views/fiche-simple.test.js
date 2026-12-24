@@ -37,7 +37,7 @@ function show(View, w, id, props = {}) {
 
 test("Suivi : la semaine, ce qui est prévu, ce qui a changé, puis une ligne par sujet, chacune sa page", async () => {
   const s = show(SuiviTab, W, "julie");
-  assert.match(s.text, /Sa semaine 0 séance sur 3/);
+  assert.match(s.text, /Sa semaine 3 séances prévues/, "lundi matin : ce qui vient, pas un zéro");
   assert.match(s.text, /Prévu aujourd'hui : Séance B/);
   assert.match(s.text, /Ce qui a changé/);
   assert.match(s.text, /Ses progrès \d+ séances sur 12 en 4 semaines/);
