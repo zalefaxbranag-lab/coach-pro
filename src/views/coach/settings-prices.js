@@ -40,7 +40,7 @@ export function PricesPage({ base, w, coach }) {
       action=${html`<${Button} kind="primary" icon="user-plus" onClick=${() => nav.go(`${base}/inviter`)}>Inviter un ${word}<//>`} />`}
     ${groups.map(g => html`<section class="section" key=${g.id} aria-labelledby=${`cc-prix-${g.id}`}>
       <${SectionHead} id=${`cc-prix-${g.id}`} title=${g.title} />
-      <${List}>${g.clients.map(c => {
+      <${List} class="wrap-rows">${g.clients.map(c => {
         const b = c.billing || /** @type {any} */ ({}), name = `${c.firstName} ${c.lastName}`.trim(), price = b.price > 0 ? eur(b.price) : "À fixer";
         return html`<${Row} key=${c.id} avatar=${html`<${Avatar} person=${c} />`} title=${name} label=${`${name}, ${price} : changer son tarif`}
           sub=${g.id === "forfait" && b.sessionsTotal ? plural(b.sessionsTotal, "séance") : null}

@@ -49,13 +49,13 @@ export function useRealDays(p) {
 /**
  * En-tête du programme : son nom (modifiable sur place), une phrase, et ses réglages. `say` : une ligne de plus (« Tes
  * changements ne touchent que Julie. »). La semaine ne s'écrit que si les séances ne la disent pas déjà (elles portent leur
- * jour) : un ordre qui tourne, ou une semaine sur deux ; toujours pendant une relecture (`review`), avec les notes en entier.
- * @param {{ p: Program, act: Act, selected: boolean, nameRef?: any, review?: boolean, say?: any }} props
+ * jour) : un ordre qui tourne, ou une semaine sur deux.
+ * @param {{ p: Program, act: Act, selected: boolean, nameRef?: any, say?: any }} props
  */
-export function ProgramHead({ p, act, selected, nameRef, review, say }) {
+export function ProgramHead({ p, act, selected, nameRef, say }) {
   const week = weekPlanParts(p, useRealDays(p)), sc = p.schedule;
   const turns = !!week && (!week.byDay || (sc.mode === "fixe" && p.sessions.length > sc.days.length));
-  return html`<div class=${`cb-phead${review ? " card" : ""}${selected ? " is-sel" : ""}`}>
+  return html`<div class=${`cb-phead${selected ? " is-sel" : ""}`}>
     <div class="cb-phead-row">
       <${TitleField} value=${p.name} act=${act} nameRef=${nameRef} />
       <button type="button" class="btn soft s cb-phead-btn" aria-current=${selected ? "true" : undefined}
@@ -64,8 +64,7 @@ export function ProgramHead({ p, act, selected, nameRef, review, say }) {
     </div>
     <p class="cb-ro-say">${programSentence(p)}</p>
     ${say}
-    ${week && (review || turns) && html`<${WeekLine} week=${week} />`}
-    ${review && html`<${ProgramNotes} p=${p} full=${true} />`}
+    ${turns && html`<${WeekLine} week=${week} />`}
   </div>`;
 }
 
@@ -231,7 +230,7 @@ function PlanBlock({ b, act, selId, readOnly, last, issue, mark }) {
           <button type="button" class="cb-blk-head" aria-current=${selected ? "true" : undefined} data-nav="1"
             onClick=${() => act.select("block", b.id)} aria-label=${`Bloc ${head}, modifier`}>
             <${Icon} name=${BLOCK_ICON[b.type] || "list"} /><span class="clamp1">${head}</span>
-            ${mark && !b.items.some(it => act.markOf(it.id) === mark) && html`<span class="cb-mark">${mark}</span>`}
+            ${mark && !b.items.some(it => act.markOf(it.id)) && html`<span class="cb-mark">${mark}</span>`}
             ${issue && html`<span class="cb-warn" title=${issue}><${Icon} name="triangle-alert" /><span class="sr-only">${issue}</span></span>`}
           </button>
           ${adds && !short && html`<${IconButton} icon="plus" size="s" label=${`Ajouter un exercice : ${head}`} onClick=${() => act.addItem(b.id)} />`}

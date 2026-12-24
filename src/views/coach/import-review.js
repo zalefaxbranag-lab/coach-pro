@@ -17,7 +17,7 @@ import { GOALS, firstNamesIn } from "../../domain/program.js";
 import { getExercise, linkDoubt, EQUIPMENT } from "../../domain/exercises.js";
 import { sourceIndex, countItems } from "./editor-model.js";
 import { useWidth, TextField } from "./editor-fields.js";
-import { Plan, ProgramHead, IssuesBox } from "./editor-plan.js";
+import { Plan, ProgramHead, ProgramNotes, IssuesBox } from "./editor-plan.js";
 import { MoreOptions } from "./editor-panels.js";
 import { useWorkspace, useLocal } from "./editor-workspace.js";
 import { useWord, quote, deNom, leMot, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp, goalLabel, levelFact, audienceLabel } from "./programs-bits.js";
@@ -187,6 +187,11 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
   const selId = ws.sel && ws.sel.kind !== "program" ? ws.sel.id : "";
   useEffect(() => { if (selId) setFocus({ lines: idx.byNode.get(selId) || [], ids: [selId] }); }, [selId]);
 
+  /** Les notes, sous les séances : celles que lira l'élève, ou les tiennes. @param {'notes'|'mine'} which */
+  const showNotes = which => {
+    if (!wide) setTab("structure");
+    setTimeout(() => scrollInto(document.getElementById(`cb-${which}-${draft.id}`), "center"), 30);
+  };
   /** Une ligne touchée → ce qu'elle est devenue. @param {number} k */
   const onLine = k => {
     haptic("tick");
@@ -194,7 +199,8 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
     const ids = kept && !kept.startsWith("notes:") ? [kept] : (idx.byLine.get(k) || []).filter(id => id !== draft.id);
     setFocus({ lines: [k], ids });
     if (kept && kept.startsWith("notes:") || (!ids.length && (idx.byLine.get(k) || []).includes(draft.id))) {
-      ws.act.select("program", draft.id);
+      const said = lines[k].trim(), own = !!said && (draft.coachNotes || "").includes(said);
+      if (own || (said && (draft.notes || "").includes(said))) showNotes(own ? "mine" : "notes"); else ws.act.select("program", draft.id);
       return;
     }
     if (!ids.length) return;
@@ -228,7 +234,7 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
       ? html`<${Notice} tone="info" icon="info">Programme d'exemple : il montre ce que ton copilote fait d'un document.${sent === "reading" ? " Ton document est lu pendant ce temps." : sent ? "" : " Rien n'a été envoyé."}<//>`
       : nKept > 0 && html`<${Notice} tone="ai" icon="sparkles">${nKept > 1 ? `${nKept} lignes n'ont pas été comprises : elles restent en texte, à leur place.` : "1 ligne n'a pas été comprise : elle reste en texte, à sa place."} Rien n'est inventé.<//>`}
     ${privateText && html`<${Notice} tone="neutral" icon="lock" title="Pour toi seulement"
-      action=${html`<${Button} kind="secondary" size="s" onClick=${() => ws.act.select("program", draft.id)}>Voir mes notes<//>`}>${privateText}<//>`}
+      action=${html`<${Button} kind="secondary" size="s" onClick=${() => { haptic("tap"); showNotes("mine"); }}>Voir mes notes<//>`}>${privateText}<//>`}
     ${canSplit && weekly && html`<${Notice} tone="warn" icon="calendar" title=${`Charges différentes chaque semaine (${joinFr(weekly.weeks.map(x => `S${x}`))})`}
       action=${html`<${Button} kind="secondary" size="s" icon="layers" onClick=${doSplit}>Une séance par semaine<//>`}>
       ${`${percentWeeks(weekly) ? `Sans ça, les pourcentages ${firstWeekWords(weekly)} valent pour tout le programme.` : `L'app part des charges ${firstWeekWords(weekly)}, puis les ajuste d'après les séances.`} La suite de ton document est gardée dans tes notes privées.`}
@@ -242,9 +248,10 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
   const original = html`<${OriginalPane} lines=${lines} focusLines=${focus ? focus.lines : NO_LINES} keptAt=${keptAt}
     linked=${idx.byLine} onLine=${onLine} visible=${wide || tab === "original"} title=${review.fileName} />`;
   const structure = html`<div class="cb-rv-struct" onKeyDown=${ws.onPlanKey}>
-    <${ProgramHead} p=${draft} act=${ws.act} selected=${false} review=${true} />
+    <${ProgramHead} p=${draft} act=${ws.act} selected=${false} />
     <${IssuesBox} issues=${issues} act=${ws.act} />
     <${Plan} ...${ws.planProps} />
+    <${ProgramNotes} p=${draft} full=${true} />
   </div>`;
 
   return html`

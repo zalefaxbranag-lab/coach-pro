@@ -13773,6 +13773,7 @@ J("C144", "coach", "Éditeur : un programme de zéro en deux séances, sans jama
     let s = await panel(/^Squat barre/);
     await P.waitForTimeout(700);
     await t.tap(/^Plus d'options/, s);
+    await P.waitForTimeout(700); // un second toucher, tout de suite au même endroit, ne compte pas
     await s.getByRole("radio", { name: "RIR", exact: true }).or(s.getByRole("button", { name: "RIR", exact: true })).first().click();
     await t.see(/RIR : répétitions gardées en réserve/);
     ok(/RIR 2/.test(await flatOf(s.getByRole("button", { name: /^Plus d'options/ }))), "la ligne ne dit pas ce qui est réglé");

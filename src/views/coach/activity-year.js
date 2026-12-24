@@ -140,12 +140,12 @@ export function YearPage({ a }) {
       </div>`}
     <//>
     ${pr && pr.target && html`<section class="section" aria-labelledby="cc-suite"><${SectionHead} id="cc-suite" title="Et la suite" />
-      <p class="cc-gauge-text cc-proj">${pr.reachOn
+      <p class="cc-gauge-text">${pr.reachOn
         ? html`${pr.later ? html`À ce rythme (≈${"\u00a0"}${about(pr.perMonth)}/mois)` : cap(ifPaid)}, <b class="tnum">${eur(pr.target.amount)}</b> atteints vers ${aroundText(pr.reachOn, a.year)}.`
         : pr.later
           ? html`À ce rythme (≈${"\u00a0"}${about(pr.perMonth)}/mois), environ <b class="tnum">${about(pr.endOfYear)}</b> fin ${a.year}.`
           : html`Fin ${a.year} : environ <b class="tnum">${about(pr.endOfYear)}</b> ${ifPaid}.`}</p>
-      ${!pr.reachOn && html`<p class="cc-gauge-text cc-proj">${pr.reachNextOn
+      ${!pr.reachOn && html`<p class="cc-gauge-text">${pr.reachNextOn
         ? html`En ${nextYear}, à ce rythme (≈${"\u00a0"}${about(pr.perMonth)}/mois), ${eur(pr.target.amount)} seraient atteints vers ${aroundText(pr.reachNextOn, nextYear)}.`
         : html`Sur ${nextYear}, à ce rythme (≈${"\u00a0"}${about(pr.perMonth)}/mois) : environ ${about(pr.nextYear)}, ${pr.nextYear >= pr.target.amount * 90 ? "juste " : ""}sous ${what(pr.target)}.`}</p>`}
     </section>`}

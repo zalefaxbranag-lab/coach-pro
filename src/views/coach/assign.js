@@ -416,7 +416,7 @@ function Assign({ base, t, eleve, cycle }) {
   const from = t.clientId ? `Programme ${owner ? deNom(nameOf(owner)) : `de ton ${word}`}, ` : "";
   const renamed = proposed !== t.name && typed == null && !naming;
   const head = html`<section class="card cb-as-tpl" aria-labelledby="cb-as-name">
-    <span class="tile cb-as-ico" aria-hidden="true"><${Icon} name=${goalIcon(t.goal)} /></span>
+    <span class="tile" aria-hidden="true"><${Icon} name=${goalIcon(t.goal)} /></span>
     <div class="grow stack cb-as-tpl-text" style="--gap:2px">
       <h2 class="h3 wrap-any" id="cb-as-name">${t.name}</h2>
       <span class="subline">${from}${perWeek(t)}${!from && minutes ? `, ${minutes}\u00a0min` : ""}</span>

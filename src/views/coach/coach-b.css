@@ -51,7 +51,7 @@
 /* Cibles tactiles : les zones de 44 px des boutons, puces et segments partagés sont dans styles.css. */
 
 /* ================= Programmes ================= */
-.cb-stackpage { display: flex; flex-direction: column; gap: 24px; container: cbprog / inline-size; }
+.cb-stackpage { display: flex; flex-direction: column; gap: 24px; padding-top: 4px; container: cbprog / inline-size; }
 .cb-stackpage > * { min-width: 0; }
 .scroll > .topbar + .cb-programs { padding-top: 16px; }
 
@@ -140,7 +140,6 @@
 
 /* En-tête du programme */
 .cb-phead { display: flex; flex-direction: column; gap: 6px; padding: 4px 0 6px 4px; }
-.cb-phead.card { padding: 14px 14px 16px 16px; }
 .cb-phead p { margin: 0; }
 .cb-phead .cb-who { padding: 0; }
 .cb-title-input { display: block; flex: 1 1 auto; min-width: 0; width: 100%; min-height: 44px; margin: -8px 0 -8px -8px; padding: 8px; border: 0; border-radius: 10px; background: transparent; color: var(--text); font-family: var(--font-display); font-size: 23px; font-weight: 740; letter-spacing: -.02em; line-height: 1.2; outline: none; resize: none; overflow: hidden; field-sizing: content; overflow-wrap: anywhere; transition: background var(--dur), box-shadow var(--dur); }
@@ -344,7 +343,7 @@ button.cb-blk-head { min-height: 44px; }
 .cb-ro-head { display: flex; flex-direction: column; gap: 4px; padding: 0 4px; }
 .cb-ro-head p { margin: 0; }
 .cb-ro-head .cb-who { margin-top: 6px; padding: 0; }
-:is(.cb-ro-page, .cb-ed-page, .cb-ed-left-in) > .cb-phead-notes-box:not(.is-private) { padding: 0 4px; }
+:is(.cb-ro-page, .cb-ed-page, .cb-ed-left-in, .cb-rv-struct) > .cb-phead-notes-box:not(.is-private) { padding: 0 4px; }
 
 /* ================= Import ================= */
 .cb-import-page { display: flex; flex-direction: column; gap: 16px; padding-top: 20px; }
@@ -526,6 +525,9 @@ div.cb-src-line { color: var(--text-2); }
 .cb-link.is-doubt > svg { color: var(--warn); }
 .cb-link-doubt { color: var(--text); }
 .cb-link-btns { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 4px; }
+
+/* « Brouillon non enregistré », dans la fiche de l'élève (CP-35) */
+.cb-draft-badge { align-self: flex-start; margin-top: 3px; }
 
 /* Fiche « Comment faire ? » de l'élève, vue par le coach (CP-22) : même contenu, même lecture que chez l'élève. */
 .cb-item.is-ro.is-tap { cursor: pointer; }

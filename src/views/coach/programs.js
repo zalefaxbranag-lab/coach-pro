@@ -279,7 +279,7 @@ const ProgramRow = memo(function ProgramRow({ p, follow, word, onOpen, lib, draf
     pour ? `à donner à ${pour}` : ""].filter(Boolean).join(", ");
   return html`<div role="listitem" class="cb-li">
     <button type="button" class="row cb-prow" onClick=${() => onOpen(p)} aria-label=${aria}>
-      <span class="tile cb-prow-ico" aria-hidden="true"><${Icon} name=${goalIcon(p.goal)} /></span>
+      <span class="tile" aria-hidden="true"><${Icon} name=${goalIcon(p.goal)} /></span>
       <span class="cb-prow-name">
         <span class="title wrap-any">${p.name}</span>
         <span class="subline cb-only-narrow">${lib ? `${perWeek(p)}${f.minutes ? `, ${f.minutes}\u00a0min` : ""}` : programLine(p, follow, word)}</span>
