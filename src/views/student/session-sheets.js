@@ -598,7 +598,7 @@ export function HowToSheet({ onClose, item, video, coach, why }) {
         <div class="sa-howto-box warn"><div class="sa-howto-k"><${Icon} name="triangle-alert" size=${16} />L'erreur fréquente</div><p>${how.mistake}</p></div>
         <div class="sa-howto-box"><div class="sa-howto-k"><${Icon} name="target" size=${16} />À quoi ça sert</div><p>${how.why}</p></div>`}
       ${how === null && (ex && ex.cue || !video) && html`<p class="sub">${ex && ex.cue ? ex.cue : coach ? `Pas encore de fiche pour cet exercice : demande à ${coach} comment le faire.` : "Pas encore de fiche pour cet exercice."}</p>`}
-      ${why && html`<div class="sa-howto-box"><div class="sa-howto-k"><${Icon} name="trending-up" size=${16} />Ta cible du jour</div><p>${why}</p></div>`}
+      ${why && html`<div class="sa-howto-box"><div class="sa-howto-k"><${Icon} name="trending-up" size=${16} />Ta cible du jour</div>${[why].flat().map(t => html`<p key=${t}>${t}</p>`)}</div>`}
       ${(how || drawing) && html`<p class="sa-howto-tip small"><${Icon} name="info" size=${16} /><span>${doubt}</span></p>`}
       ${video && html`<div class="stack" style="--gap:6px">
         <${LinkButton} href=${video} kind="secondary" icon="circle-play" block label=${`${videoLabel(coach)} (nouvel onglet)`}>${videoLabel(coach)}<//>

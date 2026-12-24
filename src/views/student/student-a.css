@@ -44,7 +44,14 @@
 .sa-num-in { flex: 0 1 auto; width: auto; max-width: calc(100% + 26px); min-width: 44px; height: 46px; border: 0; background: none; outline: none; text-align: center; font-family: var(--font-display); font-size: 22px; font-weight: 720; letter-spacing: -.01em; font-variant-numeric: tabular-nums; color: var(--text); padding: 0 13px; margin: 0 -13px; }
 .sa-num-in::placeholder { color: var(--text-3); font-weight: 500; }
 .sa-num-unit { flex: none; font-size: 13px; font-weight: 620; color: var(--text-3); pointer-events: none; white-space: nowrap; }
-.sa-num.big .sa-num-in { font-size: 28px; }
+/* La série en cours : le chiffre en très grand entre − et +, son unité dessous. */
+.sa-num.big { grid-template-columns: 56px minmax(0, 1fr) 56px; gap: 8px; }
+.sa-num.big .sa-num-btn { width: 56px; height: 56px; border-radius: 50%; background: var(--surface-2); border-color: transparent; }
+.sa-num.big .sa-num-mid { flex-direction: column; height: auto; gap: 0; padding: 2px 6px 4px; background: none; border-color: transparent; }
+.sa-num.big .sa-num-mid:focus-within { background: var(--surface); border-color: var(--accent); }
+.sa-num.big .sa-num-in { height: 48px; font-size: 44px; line-height: 48px; }
+.sa-num.big .sa-num-unit { margin-top: -2px; font-size: 14px; color: var(--text-2); }
+@container screen (max-width: 340px) { .sa-num.big { grid-template-columns: 48px minmax(0, 1fr) 48px; } .sa-num.big .sa-num-btn { width: 48px; height: 48px; } .sa-num.big .sa-num-in { font-size: 38px; } }
 /* Saisie ramenée au plafond ou au plancher : dite sous le champ (jamais en silence). */
 .sa-num-note { grid-column: 1 / -1; font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--warn); }
 .sa-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -309,26 +316,28 @@
 /* ================= Séance guidée : cadre ================= */
 .sa-run { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
 /* Toasts : la règle générale (src/ui/screen.js, `.sa-dock` mesuré) les pose juste au-dessus du dock, jamais sur l'en-tête. */
-.sa-head { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px; padding: calc(var(--safe-t) + 4px) 6px 4px; background: var(--glass-bar); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); position: relative; z-index: 6; }
+.sa-head { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px; padding: calc(var(--safe-t) + 4px) 4px 4px; background: var(--glass-bar); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); position: relative; z-index: 6; }
 .sa-head-btn { display: inline-flex; align-items: center; gap: 4px; min-height: 48px; padding: 0 10px; border: 0; border-radius: 13px; background: none; color: var(--text-2); font-weight: 640; font-size: 14.5px; justify-self: start; max-width: 100%; white-space: nowrap; }
 .sa-head-btn span { overflow: hidden; text-overflow: ellipsis; }
-/* Étroit : « Quitter » passe en icône, « J'ai mal » garde toujours son mot (le bouton de sécurité, EQ-14, ED-14). */
-@container screen (max-width: 360px) { .sa-head-btn:not(.r) span { display: none; } .sa-head-btn { padding: 0 10px; } }
-/* Très étroit (zoom 200 %) : les deux boutons en haut, le titre de la séance dessous, en entier. */
+/* Très étroit (zoom 200 %) : les boutons en haut, le titre de la séance dessous, en entier. */
 @container screen (max-width: 300px) {
   .sa-head { grid-template-columns: auto minmax(0, 1fr); }
-  .sa-head-btn.r { grid-column: 2; grid-row: 1; }
+  .sa-head-right { grid-column: 2; grid-row: 1; }
   .sa-head-mid { grid-column: 1 / -1; grid-row: 2; padding: 0 6px 2px; }
 }
-.sa-head-btn svg { width: 20px; height: 20px; flex: none; }
+@container screen (max-width: 340px) { .sa-head-btn.r svg { display: none; } }
+.sa-head-right { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
+.sa-head-btn:not(.r) { width: 48px; padding: 0; justify-content: center; }
+.sa-head-btn:not(.r) svg { width: 24px; height: 24px; }
+.sa-head-btn.r svg { width: 19px; height: 19px; flex: none; }
 .sa-head-btn:hover { background: var(--surface-2); }
-.sa-head-btn.r { justify-self: end; color: var(--danger); }
-.sa-head-mid { min-width: 0; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 1px; }
-.sa-head-title { font-family: var(--font-display); font-size: 15.5px; font-weight: 720; letter-spacing: -.01em; margin: 0; max-width: 100%; }
+.sa-head-btn.r { padding: 0 8px; color: var(--danger); }
+.sa-head-mid { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sa-head-title { font-family: var(--font-display); font-size: 17px; font-weight: 720; letter-spacing: -.015em; margin: 0; max-width: 100%; }
 .sa-head-sub { font-size: 12.5px; color: var(--text-3); font-weight: 600; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .sa-progress { flex: none; height: 4px; background: var(--surface-3); position: relative; z-index: 6; }
 .sa-progress > i { display: block; height: 100%; background: var(--accent); border-radius: 0 3px 3px 0; transition: width 360ms var(--ease); }
-.sa-body { padding: 18px 16px 28px; }
+.sa-body { padding: 22px 16px 28px; }
 .sa-main { max-width: 640px; margin: 0 auto; min-width: 0; }
 .sa-aside-in { display: flex; flex-direction: column; }
 @container screen (min-width: 900px) {
@@ -342,47 +351,28 @@
 .sa-modeline svg { color: var(--warn); flex: none; }
 .sa-modeline.info { background: var(--info-bg); }
 .sa-modeline.info svg { color: var(--info); }
-.sa-alldone { margin-top: 18px; }
 .sa-alldone-ico { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--ok-bg); color: var(--ok); flex: none; }
 .sa-alldone-ico svg { width: 24px; height: 24px; }
 .sa-alldone-ico.danger { background: var(--danger-bg); color: var(--danger); }
 
-/* Barre du bas : repos + navigation */
-.sa-nav { display: grid; grid-template-columns: 56px minmax(0, 1fr) 56px; gap: 8px; align-items: center; }
-.sa-nav > .btn.grow { grid-column: 2 / span 2; }
-.sa-nav-btn { height: 52px; border-radius: 16px; border: 1px solid var(--line-2); background: var(--surface); color: var(--text); display: grid; place-items: center; transition: transform 120ms var(--ease), background var(--dur); }
-.sa-nav-btn svg { width: 24px; height: 24px; }
-.sa-nav-btn:active { transform: scale(.95); }
-.sa-nav-btn[disabled] { opacity: .35; pointer-events: none; }
-.sa-nav-btn.go { background: var(--accent); color: var(--accent-ink); border-color: transparent; box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 28%, transparent); }
-.sa-nav-plan { height: 52px; border-radius: 16px; border: 0; background: var(--surface-2); color: var(--text-2); font-weight: 650; font-size: 14.5px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; padding: 0 10px; }
-.sa-nav-plan svg { width: 18px; height: 18px; flex: none; }
-.sa-nav-plan span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-@container screen (min-width: 900px) {
-  .sa-nav:has(> .sa-nav-btn.narrow-only) > .btn.grow { grid-column: 1 / -1; }
-}
-/* iPhone SE : le dock de la séance (repos, « Valider », étapes) prend moins de hauteur, pour laisser voir la série et ses
-   choix de poids au-dessus ; « Plan » sans « de la séance » (le nom entier reste pour le lecteur d'écran). */
+/* iPhone SE : le dock de la séance (repos, « Série faite ») prend moins de hauteur, pour laisser voir la série et ses choix de poids. */
 @container screen (max-width: 360px) {
   .sa-dock.run { padding-top: 8px; padding-bottom: calc(var(--safe-b) + 8px); }
   .sa-dock.run .sa-dock-in { gap: 8px; }
-  .sa-dock.run .sa-nav-btn, .sa-dock.run .sa-nav-plan { height: 48px; }
   .sa-dock.run .btn.sa-do { min-height: 52px; }
-  .sa-nav-more { display: none; }
 }
 
-.sa-rest { border-radius: 18px; padding: 12px 12px 10px 16px; background: var(--text); color: var(--bg); display: flex; flex-direction: column; gap: 8px; animation: sa-rise 200ms var(--ease); }
-.sa-rest.over { background: var(--ok); color: var(--ok-ink); }
-.sa-rest.free { background: var(--surface-2); color: var(--text); border: 1px solid var(--line); }
+/* Repos : calme (c'est le bouton dessous qui compte), le temps en grand ; à la fin, il passe au vert. */
+.sa-rest { border-radius: 18px; padding: 10px 10px 10px 14px; background: var(--surface-2); color: var(--text); display: flex; flex-direction: column; gap: 8px; animation: sa-rise 200ms var(--ease); }
+.sa-rest.over { background: var(--ok-bg); color: var(--ok); }
 .sa-rest-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .sa-rest-t { display: flex; flex-direction: column; min-width: 0; }
-.sa-rest-k { font-size: 12px; font-weight: 650; letter-spacing: .04em; text-transform: uppercase; opacity: .72; }
+.sa-rest-k { font-size: 13px; font-weight: 650; color: var(--text-2); }
 .sa-rest-v { font-family: var(--font-display); font-size: 34px; font-weight: 760; letter-spacing: -.02em; line-height: 1.05; }
 .sa-rest-acts { display: flex; gap: 6px; flex: none; }
-.sa-rest-btn { min-width: 52px; height: 48px; padding: 0 10px; border-radius: 13px; border: 0; background: color-mix(in srgb, currentColor 14%, transparent); color: inherit; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; }
-.sa-rest-btn.strong { background: color-mix(in srgb, currentColor 22%, transparent); }
+.sa-rest-btn { min-width: 60px; height: 48px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font-weight: 680; font-size: 14.5px; font-variant-numeric: tabular-nums; }
 .sa-rest-btn:active { transform: scale(.95); }
-/* iPhone SE : le repos prend moins de hauteur et le chiffre ne passe jamais sous « −15 s » (EQ-14). */
+/* iPhone SE : le repos prend moins de hauteur (EQ-14). */
 @container screen (max-width: 360px) {
   .sa-rest { padding: 10px 10px 8px 12px; gap: 6px; }
   .sa-rest-v { font-size: 28px; }
@@ -392,8 +382,6 @@
   .sa-rest-fk { max-width: 72px; font-size: 12px; }
   .sa-rest-feel .sa-feel { gap: 4px; }
   .sa-rest-feel .sa-feel button { font-size: 13px; padding: 0 4px; }
-  /* « Série 2 : 10 répétitions. » : la carte de la série, juste au-dessus, et « Valider » le disent déjà. */
-  .sa-rest-next { display: none; }
 }
 /* Très étroit (texte agrandi, zoom 200 %) : les touches du repos passent sous le chrono, « Série 1, c'était : » au-dessus
    de ses trois choix, au lieu de se chevaucher. */
@@ -404,15 +392,13 @@
   .sa-rest-feel { flex-wrap: wrap; row-gap: 4px; }
   .sa-rest-fk { max-width: none; flex-basis: 100%; }
 }
-.sa-rest-bar { height: 4px; border-radius: 3px; background: color-mix(in srgb, currentColor 18%, transparent); overflow: hidden; }
-.sa-rest-bar > i { display: block; height: 100%; background: currentColor; border-radius: inherit; transition: width 500ms linear; }
-.sa-rest-next { opacity: .82; }
+.sa-rest-bar { height: 5px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
+.sa-rest-bar > i { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width 500ms linear; }
+.sa-rest.over .sa-rest-bar > i { background: var(--ok); }
 .sa-rest-feel { display: flex; align-items: center; gap: 10px; }
 .sa-rest-feel .sa-feel { flex: 1; }
 /* « Série 1, c'était : » sur deux lignes courtes : les trois choix (ou les cinq en Expert) gardent leur largeur. */
-.sa-rest-fk { flex: none; max-width: 86px; font-size: 12.5px; font-weight: 700; line-height: 1.25; }
-.sa-rest:not(.free) .sa-rest-feel .sa-feel button { background: color-mix(in srgb, currentColor 10%, transparent); border-color: transparent; color: inherit; }
-.sa-rest:not(.free) .sa-rest-feel .sa-feel button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.sa-rest-fk { flex: none; max-width: 86px; font-size: 12.5px; font-weight: 650; line-height: 1.25; color: var(--text-2); }
 
 /* ================= Séance guidée : avant ================= */
 .sa-pre-top { padding: 6px 4px 0; }
@@ -438,19 +424,9 @@
 .sa-exhead { display: flex; flex-direction: column; min-width: 0; }
 .sa-exhead > .eyebrow { margin-bottom: 4px; }
 .sa-ex-row { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
-/* Étroit (iPhone SE, zoom 200 %) : le nom garde toute la ligne (jamais « Mon-tée » à côté du bouton), « Remplacer »
-   passe dessous (ED-14). */
-@container screen (max-width: 360px) {
-  .sa-ex-row { flex-wrap: wrap; row-gap: 8px; }
-  .sa-ex-row .sa-ex-name { flex: 1 1 calc(100% - 40px); }
-  .sa-ex-row .sa-swap { margin-top: 0; }
-}
+@container screen (max-width: 360px) { .sa-ex-row { flex-wrap: wrap; row-gap: 8px; } .sa-ex-row .sa-ex-name { flex: 1 1 calc(100% - 40px); } }
 .sa-letter { width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); font-weight: 780; font-size: 14px; flex: none; margin-top: 2px; }
-.sa-swap { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface); color: var(--text-2); font-weight: 640; font-size: 13.5px; flex: none; white-space: nowrap; margin-top: -4px; }
-.sa-swap svg { width: 16px; height: 16px; }
-.sa-swap { position: relative; }
-.sa-swap::after { content: ""; position: absolute; inset: -2px; }
-.sa-cue { margin: 8px 0 0; font-size: 14px; color: var(--text-2); line-height: 1.45; }
+.sa-cue { margin: 8px 0 0; font-size: 15px; color: var(--text-2); line-height: 1.45; }
 .sa-note { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); color: var(--text); font-size: 14px; }
 .sa-note svg { flex: none; margin-top: 2px; color: var(--accent-text); }
 /* « Comment faire ? » et la démo du coach, sous la consigne (zones de toucher de 48 px en séance). */
@@ -470,28 +446,26 @@
 .sa-howto-box p { margin: 4px 0 0; line-height: 1.45; }
 .sa-howto-k { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 750; letter-spacing: .02em; text-transform: uppercase; color: var(--text-2); }
 .sa-howto-box.warn .sa-howto-k { color: var(--warn); }
-.sa-target { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
 .sa-target-v { font-family: var(--font-display); font-size: 21px; font-weight: 740; letter-spacing: -.015em; margin-right: 4px; }
-.sa-why { margin: 8px 0 0; font-size: 13.5px; color: var(--text-2); line-height: 1.4; }
-.sa-last { margin: 4px 0 0; font-size: 13px; color: var(--text-3); }
 
-.sa-sets { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.sa-sets { display: flex; flex-direction: column; gap: 0; margin-top: 14px; }
 /* Séries d'avant un remplacement : une ligne grise (elles ne comptent pas pour le nouvel exercice), qui s'ouvre pour corriger. */
 .sa-before { margin-top: 14px; }
 .sa-before-btn { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text-2); font-size: 13.5px; font-weight: 600; line-height: 1.3; text-align: left; }
 .sa-before-btn svg { flex: none; color: var(--text-3); }
-.sa-set { display: grid; grid-template-columns: 30px auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 6px 12px; border-radius: 15px; border: 1px solid var(--line); background: var(--surface); color: var(--text); text-align: left; transition: background var(--dur), border-color var(--dur), transform 120ms var(--ease); }
-.sa-set.done { background: color-mix(in srgb, var(--ok) 7%, var(--surface)); border-color: color-mix(in srgb, var(--ok) 28%, var(--line)); }
+.sa-set { display: grid; grid-template-columns: 26px auto minmax(0, 1fr) auto auto; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 4px 12px 4px 10px; border-radius: 14px; border: 0; background: none; color: var(--text); text-align: left; transition: background var(--dur), transform 120ms var(--ease); }
+.sa-set.done { background: none; }
+[role="listitem"] + [role="listitem"] > .sa-set.done { border-top: 1px solid var(--line); border-radius: 0; }
 .sa-set.done:active { transform: scale(.985); }
-.sa-set.todo { background: transparent; border-style: dashed; border-color: var(--line-2); color: var(--text-2); }
-.sa-set-n { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 750; background: var(--surface-3); color: var(--text-2); }
+.sa-set-n { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 750; background: var(--surface-3); color: var(--text-2); }
 .sa-set.done .sa-set-n { background: var(--ok); color: var(--ok-ink); }
-.sa-set-n svg { width: 16px; height: 16px; }
+.sa-set-n svg { width: 15px; height: 15px; }
+.sa-figbtn > .chev, .sa-mob-row > .chev { flex: none; width: 18px; height: 18px; color: var(--text-3); }
 .sa-set-k { font-size: 13px; font-weight: 650; color: var(--text-3); white-space: nowrap; }
 .sa-set-v { font-size: 16px; font-weight: 680; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Essentiel, la série en mots (« 10 répétitions à 4 kg ») : le libellé au-dessus, la série dessous sur toute la largeur,
    à la ligne plutôt que coupée (iPhone SE, « T1 · Montée sur banc » compris). */
-.sa-set.words { grid-template-columns: 30px minmax(0, 1fr) auto auto; grid-template-areas: "n k x e" "n v x e"; row-gap: 1px; }
+.sa-set.words { grid-template-columns: 26px minmax(0, 1fr) auto auto; grid-template-areas: "n k x e" "n v x e"; row-gap: 1px; }
 .sa-set.words > .sa-set-n { grid-area: n; }
 .sa-set.words > .sa-set-k { grid-area: k; white-space: normal; overflow-wrap: break-word; }
 .sa-set.words > .sa-set-v { grid-area: v; white-space: normal; text-overflow: clip; overflow-wrap: break-word; font-size: 15px; line-height: 1.3; }
@@ -502,11 +476,18 @@
 .sa-set.fresh { animation: sa-fresh 900ms var(--ease); }
 .sa-set.fresh .sa-pr { animation: sa-pop 420ms var(--ease) 80ms both; }
 
-.sa-entry { margin-top: 8px; padding: 16px; border-radius: 20px; background: var(--surface); border: 1.5px solid color-mix(in srgb, var(--accent) 40%, var(--line)); box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow); display: flex; flex-direction: column; gap: 12px; }
-.sa-entry.compact { padding: 12px; box-shadow: var(--shadow); }
-.sa-entry-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 24px; }
-.sa-entry-t { font-weight: 720; font-size: 15px; }
-.sa-entry-big { font-family: var(--font-display); font-size: 30px; font-weight: 770; letter-spacing: -.02em; text-align: center; padding: 6px 0; }
+.sa-entry { margin-top: 18px; padding: 16px 16px 18px; border-radius: 22px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 14px; }
+.sa-entry-head { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+.sa-entry-t { font-weight: 700; font-size: 15px; }
+.sa-entry-edit { margin-left: auto; }
+.sa-entry-big { font-family: var(--font-display); font-size: 34px; font-weight: 770; letter-spacing: -.02em; line-height: 1.15; text-align: center; text-wrap: balance; padding: 8px 0 10px; }
+.sa-entry-chips { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
+.sa-entry-say { margin: 0; font-size: 14px; line-height: 1.4; color: var(--text-2); text-align: center; text-wrap: balance; }
+/* Les séries en points : faites, celle-ci, à venir. */
+.sa-dots { display: inline-flex; align-items: center; gap: 5px; }
+.sa-dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--surface-3); box-shadow: inset 0 0 0 1px var(--line-2); }
+.sa-dots i.ok { background: var(--ok); box-shadow: none; }
+.sa-dots i.cur { width: 20px; border-radius: 5px; background: var(--accent); box-shadow: none; }
 /* Une ligne par valeur, l'étiquette à gauche : lisible, et les touches gardent 48 px. */
 .sa-entry-fields { display: flex; flex-direction: column; gap: 8px; }
 .sa-entry-fields > .sa-field { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: 10px; }
@@ -516,27 +497,23 @@
 /* Libellé long (« Valider 11 répétitions à 102,5 kg par haltère ») : il passe à la ligne au lieu de sortir du bouton
    sur un petit écran (320 px). */
 .btn.sa-do { white-space: normal; text-align: center; text-wrap: balance; padding: 8px 18px; }
-/* « Valider » de la série est dans le dock du bas, au-dessus des étapes (ED-30, EQ-14, P2-9) : toujours à l'écran et à
-   portée de pouce, quelle que soit la hauteur de la consigne au-dessus ; rien ne passe dessous (ni la carte de la série,
-   ni les choix de poids, qui défilent au-dessus du dock). */
+/* « Série faite » est dans le dock du bas (ED-30, EQ-14, P2-9) : toujours à l'écran et à portée de pouce ; rien ne passe dessous. */
 .sa-add { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 48px; margin-top: 10px; border: 1px dashed var(--line-2); border-radius: 15px; background: transparent; color: var(--text-2); font-weight: 650; font-size: 14.5px; }
 .sa-add svg { width: 18px; height: 18px; }
 
-.sa-stepdone { margin-top: 18px; padding: 16px; border-radius: 18px; background: var(--ok-bg); animation: sa-rise 220ms var(--ease); }
+.sa-stepdone { display: flex; align-items: center; gap: 12px; margin-top: 18px; padding: 16px; border-radius: 18px; background: var(--ok-bg); font-size: 16px; animation: sa-rise 220ms var(--ease); }
 .sa-stepdone-ico { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--ok); color: var(--ok-ink); flex: none; }
 .sa-stepdone-ico svg { width: 20px; height: 20px; }
-.sa-next .clamp1 { max-width: 100%; }
+.btn.sa-next { white-space: normal; text-align: center; line-height: 1.2; }
 
 .sa-textcard { margin-top: 12px; font-size: 15.5px; line-height: 1.55; }
 .sa-textcard p { margin: 0; }
 
-.sa-gitem { padding: 14px; transition: border-color var(--dur), box-shadow var(--dur); }
-.sa-gitem.cur { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow); }
-.sa-gitem.ok { background: color-mix(in srgb, var(--ok) 6%, var(--surface)); }
-.sa-gline { display: flex; align-items: center; gap: 10px; min-width: 0; }
+/* Superset, circuit : l'exercice du moment en grand, les autres du même tour en lignes. */
+.sa-ground-t { margin: 22px 4px 8px; }
+.sa-ground-rest { margin: 8px 4px 0; }
 .sa-gline .sa-letter { margin-top: 0; }
-.sa-okmark { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--ok); color: var(--ok-ink); flex: none; }
-.sa-okmark svg { width: 16px; height: 16px; }
+.sa-gline.ok .sa-letter { background: var(--ok); color: var(--ok-ink); }
 
 .sa-blist { margin-top: 14px; }
 .sa-blist .row { min-height: 54px; }
@@ -553,26 +530,22 @@
 .sa-clock-v { font-family: var(--font-display); font-size: 52px; font-weight: 780; letter-spacing: -.03em; line-height: 1; }
 .sa-clock-s { color: var(--text-2); font-weight: 600; }
 .sa-now { margin-top: 4px; border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow); }
-.sa-bigbtn { min-height: 72px; font-size: 20px; border-radius: 20px; margin-top: 6px; }
-.sa-bigbtn svg { width: 24px; height: 24px; }
 .sa-twobtn { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
 
 .sa-mob { display: flex; flex-direction: column; gap: 8px; }
-.sa-mob-row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 10px 8px 8px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); transition: background var(--dur), border-color var(--dur); }
+.sa-mob-row { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px 12px 8px 8px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); transition: background var(--dur), border-color var(--dur); }
 .sa-mob-row.ok { background: color-mix(in srgb, var(--ok) 7%, var(--surface)); border-color: color-mix(in srgb, var(--ok) 26%, var(--line)); }
 .sa-mob-check { width: 48px; height: 48px; border-radius: 14px; border: 2px solid var(--line-2); background: var(--surface); color: var(--text-2); display: grid; place-items: center; flex: none; font-size: 12.5px; font-weight: 720; transition: background var(--dur), border-color var(--dur), transform 120ms var(--ease); }
 .sa-mob-check:active { transform: scale(.94); }
 .sa-mob-check[aria-pressed="true"] { background: var(--ok); border-color: var(--ok); color: var(--ok-ink); }
 .sa-mob-check[disabled] { cursor: default; }
+.sa-mob-name { flex: 1 1 auto; min-width: 0; min-height: 48px; padding: 0; border: 0; background: none; color: inherit; text-align: left; display: flex; flex-direction: column; justify-content: center; gap: 1px; }
 .sa-mob-check svg { width: 22px; height: 22px; }
 .sa-mob-timer { display: inline-flex; align-items: center; gap: 6px; min-height: 48px; padding: 0 12px; border-radius: 14px; border: 1px solid var(--line-2); background: var(--surface-2); color: var(--text-2); font-weight: 700; font-size: 14px; flex: none; }
 .sa-mob-timer svg { width: 16px; height: 16px; }
 .sa-mob-timer.on { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
 /* Consigne sous chaque ligne de mobilité, et « Comment faire ? » (K14). */
 .sa-mob-cue { font-size: 13px; line-height: 1.4; color: var(--text-2); }
-.sa-mob-row { align-items: flex-start; }
-.sa-mob-row > .sa-mob-check, .sa-mob-row > .sa-mob-timer { margin-top: 2px; }
-.sa-mob-row > .grow { padding-top: 4px; }
 
 /* Plan de la séance (feuille et colonne) */
 .sa-plan { display: flex; flex-direction: column; gap: 4px; }
@@ -643,24 +616,19 @@
 .sa-fig-cap { font-weight: 650; color: var(--text-2); text-align: center; }
 .sa-fig.small { flex: none; gap: 2px; padding: 4px 6px; border-radius: 12px; background: var(--surface); }
 .sa-fig.small .sa-fig-one { flex: none; width: 60px; }
-/* En séance (Essentiel) : le dessin et « Comment faire ? » en une seule touche de 64 px. */
-.sa-figbtn { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; margin-top: 10px; padding: 6px 12px 6px 6px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); text-align: left; }
-.sa-figbtn-t { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--accent-text); font-weight: 650; font-size: 14.5px; }
-.sa-figbtn-t svg { flex: none; }
+/* En séance : le dessin et « Comment faire ? » en une seule touche de 64 px. */
+.sa-figbtn { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; margin-top: 12px; padding: 6px 12px 6px 6px; border-radius: 16px; border: 0; background: var(--surface-2); color: var(--text); text-align: left; }
+.sa-figbtn-t { flex: 1 1 auto; min-width: 0; color: var(--text); font-weight: 640; font-size: 15px; }
 @container screen (max-width: 340px) { .sa-fig.small .sa-fig-one { width: 52px; } .sa-figbtn { gap: 10px; } }
 .sa-howto-tip { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); color: var(--text); font-weight: 600; line-height: 1.45; }
 .sa-howto-tip > svg { flex: none; margin-top: 2px; }
-/* « ? » collé au dernier mot de la cible : les mots du sport (48 px sous le doigt, sans grandir la ligne). */
-.sa-wordsbtn { width: 48px; height: 48px; margin: -12px -10px -12px -4px; border: 0; border-radius: 14px; background: none; color: var(--accent-text); display: inline-grid; place-items: center; vertical-align: middle; }
-.sa-wordsbtn:hover { background: var(--surface-2); }
-.sa-glue { white-space: nowrap; }
 .sa-words { margin: 0; display: flex; flex-direction: column; gap: 12px; }
 .sa-words-row { padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .sa-words-row:last-child { padding-bottom: 0; border-bottom: 0; }
 .sa-words dt { margin: 0; }
 .sa-words dd { margin: 2px 0 0; line-height: 1.45; }
 /* Premier poids : des choix visibles, 48 px. */
-.sa-kgpick { display: flex; flex-wrap: wrap; gap: 8px; }
+.sa-kgpick { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .sa-kgpick .chip { height: 48px; padding: 0 16px; font-size: 15px; }
 /* Matériel : « Qu'as-tu sous la main ? » en un geste, et ce qui est retenu. */
 .sa-kit { display: flex; flex-direction: column; gap: 2px; padding: 14px; border-radius: 16px; background: var(--surface-2); }
@@ -692,10 +660,9 @@
   .sheet-foot.sa-sheetfoot > * { flex: none; }
   .sheet-foot.sa-sheetfoot .btn, .sa-body .btn { white-space: normal; text-align: center; padding-top: 8px; padding-bottom: 8px; }
   .sa-ex-name { font-size: 22px; }
-  .sa-glue { white-space: normal; }
-  .sa-gitem { padding: 10px; }
   .sa-entry { padding: 12px; }
   .sa-entry-head { flex-wrap: wrap; row-gap: 2px; }
+  .sa-entry-big { font-size: 26px; }
   .sa-plan-row { flex-wrap: wrap; row-gap: 2px; }
   .sa-plan-row > .grow { flex: 1 1 calc(100% - 42px); min-width: 0; }
   .sa-plan-st { flex-basis: 100%; padding-left: 42px; }
