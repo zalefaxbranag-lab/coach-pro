@@ -30,7 +30,7 @@ import { isBlankProgram } from "../../domain/program.js";
 import { duplicateProgram, programToSave, rebaseDraft, sameContent } from "./editor-model.js";
 import { getDraft, putDraft, dropDraft, restoreOf, useDrafts, draftsAtRisk, flushDrafts } from "./editor-drafts.js";
 import { useWidth } from "./editor-fields.js";
-import { Plan, ProgramHead, NotesBox, IssuesBox } from "./editor-plan.js";
+import { Plan, ProgramHead, ProgramNotes, NotesBox, IssuesBox } from "./editor-plan.js";
 import { NodePanel } from "./editor-panels.js";
 import { PropagateSheet } from "./editor-sheets.js";
 import { keptText } from "./kept-days.js";
@@ -220,7 +220,16 @@ function EditView({ base, saved }) {
   }), []);
   // Programme tout juste créé par « + », encore vide : pas de « points à vérifier » avant la 1re modification (CP-23).
   const blank = !saved.clientId && !draft && isBlankProgram(saved);
-  const ws = useWorkspace({ program: current, draft: draftApi, wide, rootRef, quiet: blank });
+  // À l'arrivée, les séances sont repliées : on lit le programme d'un coup d'œil. Dépliées d'office : la prochaine séance de
+  // l'élève (celle qu'on vient ajuster), la séance d'un programme qui n'en a qu'une, et tout programme encore vide.
+  const openAt = useMemo(() => {
+    const ss = current.sessions;
+    if (ss.length < 2 || !ss.some(s => s.blocks.length)) return ss.map(s => s.id);
+    const ag = liveCopy && saved.clientId ? E.agendaFor(w, saved.clientId, Date.now()) : null;
+    const next = ag && ag.days.find(d => d.date >= ag.date && d.kind === "seance" && d.sessionId && d.status !== "faite");
+    return next && next.sessionId && ss.some(s => s.id === next.sessionId) ? [next.sessionId] : liveCopy ? [ss[0].id] : [];
+  }, []);
+  const ws = useWorkspace({ program: current, draft: draftApi, wide, rootRef, quiet: blank, openAt });
 
   // Brouillons rangés lus après l'ouverture (rechargement sur cet écran) : même reprise, si rien n'a encore été modifié.
   useEffect(() => {
@@ -461,7 +470,7 @@ function EditView({ base, saved }) {
 
   const banners = html`
     ${restored && dirty && html`<${Notice} tone="info" icon="undo-2"
-      action=${html`<div class="cb-notice-acts"><${Button} kind="primary" size="s" onClick=${() => save()}>Enregistrer<//><${Button} kind="ghost" size="s" onClick=${throwAway}>Jeter<//></div>`}>
+      action=${html`<${Button} kind="ghost" size="s" onClick=${throwAway}>Jeter<//>`}>
       Tes modifications non enregistrées ont été gardées.
     <//>`}
     ${stale && !draft && html`<${Notice} tone="warn" icon="undo-2" title=${`Modifications non enregistrées (${fmtAgo(stale.at, Date.now())})`}
@@ -482,16 +491,6 @@ function EditView({ base, saved }) {
         <${Button} kind="ghost" size="s" onClick=${nextActs.cancel}>Annuler ce cycle<//>
       </div>
     </section>`}
-    ${client && !isNext && html`<div class="card cb-copy">
-      <span class="tile" aria-hidden="true"><${Icon} name=${isOld ? "rotate-ccw" : "user"} /></span>
-      <div class="grow stack" style="--gap:2px">
-        <div class="strong wrap-any">${isOld ? "Ancien programme" : "Programme"} ${deNom(who)}</div>
-        <div class="small sub wrap-any">${isOld
-          ? (active ? `${who} suit maintenant ${quote(active.name)}. Celui-ci reste dans son historique.` : `${who} n'a plus de programme en cours. Celui-ci reste dans son historique.`)
-          : tpl ? dot(`Copie de ${quote(tpl.name)}. Tes changements ne touchent ${queNom(who)}`) : dot(`Copie d'un modèle qui n'existe plus. Tes changements ne touchent ${queNom(who)}`)}</div>
-      </div>
-      <${Button} kind="ghost" size="s" onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`)}>Fiche<//>
-    </div>`}
     ${client && !isNext && !isOld && html`<${NextCycle} clientId=${client.id} base=${base} />`}
     ${client && !isOld && html`<${CareCard} w=${w} client=${client} program=${current} />`}
     ${client && (tplChanges.length > 0 || tplInfo.conflicts.length > 0) && html`<${Notice} tone="info" icon="sparkles" title="Le modèle a changé depuis cette copie"
@@ -499,36 +498,42 @@ function EditView({ base, saved }) {
       ${tplChanges.length ? `Tu peux reprendre ses changements : ce que tu as changé pour ${who} reste.`
         : `Il a changé ce que tu avais réglé pour ${who} : ses réglages restent tant que tu ne choisis pas le modèle.`}
     <//>`}
-    ${isTemplate && followed && html`<div class="cb-who small">
-      <${AvatarStack} people=${follow.following} later=${follow.upcoming} />
-      <span class="sub">${followed}</span>
-    </div>`}`;
+    `;
+  // Une ligne sous la phrase : à qui il est, ou qui le suit.
+  const say = client ? !isNext && html`<p class="small sub wrap-any">${isOld
+      ? (active ? `${who} suit maintenant ${quote(active.name)}. Celui-ci reste dans son historique.` : `${who} n'a plus de programme en cours. Celui-ci reste dans son historique.`)
+      : dot(`${tpl ? `Copie de ${quote(tpl.name)}. ` : ""}Tes changements ne touchent ${queNom(who)}`)}</p>`
+    : followed && html`<p class="cb-who small sub"><${AvatarStack} people=${follow.following} later=${follow.upcoming} /><span>${followed}</span></p>`;
 
   const selIsProgram = !ws.sel || ws.sel.kind === "program";
   const left = html`
     ${banners}
-    <${ProgramHead} p=${current} act=${ws.act} selected=${wide && selIsProgram} nameRef=${nameRef} />
+    <${ProgramHead} p=${current} act=${ws.act} selected=${wide && selIsProgram} nameRef=${nameRef} say=${say} />
     <${IssuesBox} issues=${ws.issues} act=${ws.act} />
-    <${Plan} ...${ws.planProps} />`;
+    <${Plan} ...${ws.planProps} />
+    <${ProgramNotes} p=${current} />`;
 
-  const right = html`
-    ${isTemplate && html`<${IconButton} icon="users" label=${`Donner à mes ${words}`} onClick=${assign} />`}
-    <${IconButton} icon="ellipsis" label="Plus d'actions" onClick=${() => setMenu(true)} />`;
+  const right = html`<${IconButton} icon="ellipsis" label="Plus d'actions" onClick=${() => setMenu(true)} />`;
+  const title = !client ? "Programme" : `${isNext ? "Prochain cycle" : isOld ? "Ancien programme" : "Programme"} ${deNom(who)}`;
 
   const nIssues = ws.issues.length;
   const saveBar = dirty && html`<div class=${`cb-savebar${barNew ? " is-new" : ""}`} role="region" aria-label="Modifications non enregistrées">
     <div class="cb-savebar-in">
       <span class="cb-savebar-t"><i class="cb-dot" aria-hidden="true"></i>Modifications non enregistrées${nIssues ? html`<span class="muted"> · ${plural(nIssues, "point")} à vérifier</span>` : ""}</span>
       <div class="cb-savebar-btns">
-        <${Button} kind="ghost" size="s" onClick=${barTap(discard)}>Annuler les modifications<//>
+        <${Button} kind="ghost" size="s" label="Annuler les modifications" onClick=${barTap(discard)}>Annuler<//>
         <${Button} kind="primary" icon=${wide ? "check" : undefined} onClick=${barTap(() => save())}>Enregistrer<//>
       </div>
     </div>
   </div>`;
+  // Rien à enregistrer : le geste suivant d'un programme à soi est de le donner (dès qu'il contient un exercice).
+  const giveBar = !dirty && isTemplate && current.sessions.some(s => s.blocks.some(b => b.items.length)) && html`<div class="cb-bar">
+    <div class="cb-bar-in"><${Button} kind="primary" icon="users" onClick=${assign}>Donner à mes ${words}<//></div>
+  </div>`;
 
   return html`
     <div class=${`scroll cb-ed${wide ? " is-wide" : ""}`} ref=${rootRef}>
-      <${TopBar} title=${current.name || "Programme"} onBack=${leave} right=${right} />
+      <${TopBar} title=${title} onBack=${leave} right=${right} />
       ${wide
         ? html`<div class="cb-ed-cols">
             <div class="cb-ed-left" onKeyDown=${ws.onPlanKey}><div class="cb-ed-left-in">${left}</div></div>
@@ -537,14 +542,14 @@ function EditView({ base, saved }) {
             </div>
           </div>`
         : html`<div class="page cb-ed-page" onKeyDown=${ws.onPlanKey}>${left}</div>`}
-      ${saveBar}
+      ${saveBar || giveBar}
     </div>
     ${ws.sheets}
     <${PropagateSheet} open=${!!prop} onClose=${closeProp} preview=${livePreview} word=${word} days=${prop ? prop.days : ""} onApply=${apply}
       take=${take} onTake=${(/** @type {any} */ c, /** @type {boolean} */ on) => setTake(t => withTake(t, c, on))} />
     <${Sheet} open=${menu} onClose=${() => setMenu(false)} title=${current.name || "Programme"}>
       <${List} plain=${true}>
-        ${isTemplate && html`<${Row} icon="users" title=${`Donner à mes ${words}`} onClick=${() => { setMenu(false); assign(); }} />`}
+        ${isTemplate && dirty && html`<${Row} icon="users" title=${`Donner à mes ${words}`} onClick=${() => { setMenu(false); assign(); }} />`}
         ${client && html`<${Row} icon="user" title=${`Voir la fiche ${deNom(who)}`} onClick=${() => { setMenu(false); nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`); }} />`}
         ${isTemplate && html`<${Row} icon="copy" title="Dupliquer ce programme" sub=${dirty ? "Enregistre d'abord tes modifications." : `La copie rejoint ${quote("Mes programmes")}.`}
           onClick=${dirty ? undefined : duplicate} />`}

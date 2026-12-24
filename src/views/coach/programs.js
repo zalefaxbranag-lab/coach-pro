@@ -20,7 +20,7 @@ import * as E from "../../engine/index.js";
 import { TEMPLATES, getTemplate } from "../../domain/templates.js";
 import { newProgram, programSummary, itemsOf, GOALS, LEVELS, AUDIENCES } from "../../domain/program.js";
 import { normText, exercisesNamed } from "../../domain/exercises.js";
-import { goalIcon, goalLabel, levelLabel, levelFact, audienceLabel, programFacts, programLine, perWeek, AvatarStack, memo, approxMin, followersByTemplate, followText, followShort, NO_FOLLOW, nameOf } from "./programs-bits.js";
+import { goalIcon, goalLabel, levelLabel, levelFact, audienceLabel, programFacts, programLine, perWeek, AvatarStack, memo, approxMin, followersByTemplate, followText, followShort, NO_FOLLOW, nameOf, Way } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
 import { useDrafts } from "./editor-drafts.js";
 import { loadKept } from "./import-keep.js";
@@ -152,11 +152,7 @@ const WAYS = [
 /** @param {{ onPick: (id: string) => void, big?: boolean }} props */
 function StartWays({ onPick, big = false }) {
   return html`<div class=${`cb-ways${big ? " big" : ""}`}>
-    ${WAYS.map(([id, icon, title, sub], i) => html`<button key=${id} type="button" class=${`cb-way${i ? "" : " first"}`} onClick=${() => onPick(id)}>
-      <span class="cb-way-ico" aria-hidden="true"><${Icon} name=${icon} /></span>
-      <span class="grow stack" style="--gap:2px"><span class="strong">${title}</span><span class="small sub">${sub}</span></span>
-      <${Icon} name="chevron-right" class="chev" />
-    </button>`)}
+    ${WAYS.map(([id, icon, title, sub], i) => html`<${Way} key=${id} icon=${icon} title=${title} sub=${sub} first=${!i} onClick=${() => onPick(id)} />`)}
   </div>`;
 }
 

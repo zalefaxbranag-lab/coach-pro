@@ -36,6 +36,7 @@ import { HowToPreview } from "./editor-fiche.js";
  *   addBlock: (sessionId: string, afterId: string|null) => void,
  *   patchItem: (id: string, patch: Record<string, any>) => void, moveItem: (id: string, dir: -1|1) => void,
  *   duplicateItem: (id: string) => void, removeItem: (id: string) => void, addItem: (blockId: string) => void,
+ *   addExercise: (sessionId: string) => void,
  *   pickExercise: (mode: 'replace'|'link'|'alt', itemId: string) => void,
  *   issueOf: (id: string) => string, markOf: (id: string) => string, isHl: (id: string) => boolean,
  *   doubtOf: (id: string) => string, confirmLink: (id: string) => void,
@@ -64,15 +65,16 @@ export function useLocal(initial) {
  * confirme la liaison.
  * @param {{ program: Program, draft: DraftApi, wide: boolean, readOnly?: boolean,
  *   marks?: Map<string, string>|null, hl?: Set<string>|null, rootRef: { current: HTMLElement|null },
- *   doubts?: Map<string, string>|null, onConfirm?: ((id: string) => void)|null, quiet?: boolean }} o
- * `quiet` : aucun point à vérifier montré (programme vide tout juste créé, CP-23).
+ *   doubts?: Map<string, string>|null, onConfirm?: ((id: string) => void)|null, quiet?: boolean, openAt?: string[]|null }} o
+ * `quiet` : aucun point à vérifier montré (programme vide tout juste créé, CP-23). `openAt` : séances dépliées à l'arrivée
+ * (absent : toutes, ou la première seulement d'un gros programme).
  */
-export function useWorkspace({ program, draft, wide, marks = null, hl = null, rootRef, doubts = null, onConfirm = null, quiet = false }) {
+export function useWorkspace({ program, draft, wide, marks = null, hl = null, rootRef, doubts = null, onConfirm = null, quiet = false, openAt = null }) {
   const toast = useToast();
   const confirm = useConfirm();
   const [sel, setSel] = useState(/** @type {Sel|null} */ (null));
   const [sheet, setSheet] = useState(false);
-  const [picker, setPicker] = useState(/** @type {{ mode: 'add'|'replace'|'link'|'alt', id: string }|null} */ (null));
+  const [picker, setPicker] = useState(/** @type {{ mode: 'add'|'replace'|'link'|'alt', id: string, sessionId?: string }|null} */ (null));
   const [typeFor, setTypeFor] = useState(/** @type {{ sessionId: string, afterId: string|null }|null} */ (null));
   // Bloc d'exercices passé en « Texte libre » : on demande avant (CP-03).
   const [toText, setToText] = useState(/** @type {{ id: string, names: string[] }|null} */ (null));
@@ -83,6 +85,7 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
   // Après « Ajouter une séance », la page bouge : un 2e tap rapide ne doit rien ouvrir d'autre (CP-24).
   const calmUntil = useRef(0);
   const [collapsed, setCollapsed] = useState(() => {
+    if (openAt) return new Set(program.sessions.map(s => s.id).filter(id => !openAt.includes(id)));
     // Gros programme : seule la première séance est ouverte au départ.
     const total = program.sessions.reduce((n, s) => n + itemsOf(s).length, 0);
     return new Set(total > 30 ? program.sessions.slice(1).map(s => s.id) : []);
@@ -254,6 +257,13 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
         });
       },
       addItem: blockId => { if (!calm()) setPicker({ mode: "add", id: blockId }); },
+      // À la fin de la séance : dans son dernier bloc de séries, sinon dans un nouveau (créé avec l'exercice choisi).
+      addExercise: sessionId => {
+        const s = draft.get().sessions.find(x => x.id === sessionId);
+        if (!s || calm()) return;
+        const end = s.blocks[s.blocks.length - 1];
+        setPicker({ mode: "add", id: end && end.type === "series" ? end.id : "", sessionId });
+      },
       pickExercise: (mode, itemId) => setPicker({ mode, id: itemId }),
 
       issueOf: id => live.current.issueMap.get(id) || "",
@@ -273,12 +283,16 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
     if (!pk) return;
     setPicker(null);
     if (pk.mode === "add") {
-      const path = M.findPath(draft.get(), pk.id);
-      if (!path || !path.block) return;
-      const item = M.makeItem(what, path.block.type);
-      draft.edit(p => M.addItem(p, pk.id, item));
+      const path = pk.id ? M.findPath(draft.get(), pk.id) : null, sid = path ? path.session.id : pk.id ? "" : pk.sessionId || "";
+      if (!sid || (pk.id && !(path && path.block))) return;
+      const item = M.makeItem(what, path && path.block ? path.block.type : "series");
+      draft.edit(p => {
+        if (pk.id) return M.addItem(p, pk.id, item);
+        const r = M.addBlock(p, sid, "series");
+        return r.id ? M.addItem(r.program, r.id, item) : p;
+      });
       haptic("success");
-      expand(path.session.id);
+      expand(sid);
       // Laisse la feuille de choix se fermer avant d'ouvrir l'exercice.
       setTimeout(() => act.reveal(item.id), 60);
       return;

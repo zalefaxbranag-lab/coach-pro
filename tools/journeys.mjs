@@ -1095,6 +1095,20 @@ J("C15", "coach", "Assigner un programme « à la fin du cycle actuel », puis �
   });
 });
 
+/** Le nom du programme ouvert dans l'éditeur (un champ, modifiable sur place). @param {any} t @param {RegExp} re */
+const programNamed = async (t, re) => {
+  const f = t.page.getByRole("textbox", { name: "Nom du programme", exact: true }).locator("visible=true").first();
+  await f.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("le nom du programme n'est pas affiché"); });
+  const v = await plain(f.inputValue());
+  ok(re.test(v), `programme ouvert : « ${v} »`);
+};
+/** Déplie une séance de l'éditeur, si elle ne l'est pas déjà. @param {any} t @param {RegExp} re */
+const unfoldSession = async (t, re) => {
+  const b = t.page.locator(".cb-ses-toggle").filter({ hasText: nb(re) }).first();
+  await b.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check(`séance « ${re} » introuvable dans l'éditeur`); });
+  if (await b.getAttribute("aria-expanded") !== "true") { await b.click(); await t.page.waitForTimeout(400); } // un double toucher ne compte qu'une fois
+};
+
 J("C16", "coach", "Éditeur : dupliquer un modèle, modifier une séance, ajouter un bloc, réordonner, enregistrer, annuler", { key: true }, async t => {
   await t.enterCoach();
   let pid = "";
@@ -1120,14 +1134,17 @@ J("C16", "coach", "Éditeur : dupliquer un modèle, modifier une séance, ajoute
     await t.toast(/Copie ajoutée à « Mes programmes »/);
     await t.page.waitForFunction(() => /#\/coach\/programme\/prg_/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'éditeur de la copie ne s'ouvre pas"); });
     pid = await t.page.evaluate(() => decodeURIComponent(location.hash.split("/programme/")[1].split("?")[0]));
-    await t.see(/\(ma version\)/);
+    await programNamed(t, /\(ma version\)$/);
+    ok(await t.page.locator(".cb-ses-toggle[aria-expanded=true]").count() === 0, "les séances devraient arriver repliées");
   });
   await t.step("modifier la séance A : nom, puis un bloc Circuit avec des burpees", async () => {
+    await unfoldSession(t, /Séance A/);
     await t.tap("Modifier Séance A");
     let s = await panel(/^Séance A$/);
     await t.fill("Nom de la séance", "Séance A jambes", s);
     s = await panel(/^Séance A jambes$/);
-    await t.tap(/^Ajouter un bloc$/, s);
+    await done(s);
+    await t.tap(/^Superset, circuit, consigne…$/, t.page.locator(".cb-ses").filter({ hasText: /Séance A jambes/ }));
     const ty = await t.sheetOpen(/^Ajouter un bloc$/);
     await t.tap(/^Circuit/, ty);
     const pk = await t.sheetOpen(/^Ajouter un exercice$/);
@@ -1147,6 +1164,7 @@ J("C16", "coach", "Éditeur : dupliquer un modèle, modifier une séance, ajoute
     ok(r.blocks.includes("circuit") && r.items.includes("Burpees"), `bloc Circuit absent : ${JSON.stringify(r.blocks)}`);
   });
   await t.step("réordonner : monter la séance B, enregistrer, puis « Annuler » dans le toast", async () => {
+    await unfoldSession(t, /Séance B/);
     await t.tap("Modifier Séance B");
     const s = await panel(/^Séance B$/);
     await t.tap("Monter la séance", s);
@@ -1163,6 +1181,7 @@ J("C16", "coach", "Éditeur : dupliquer un modèle, modifier une séance, ajoute
     ok(/Séance A jambes/.test(first2), `l'écran montre encore « ${first2} » en premier après « Annuler »`);
   });
   await t.step("« Annuler les modifications » (confirmation) remet la dernière version", async () => {
+    await unfoldSession(t, /Séance C/);
     await t.tap("Modifier Séance C");
     const s = await panel(/^Séance C$/);
     await t.fill("Nom de la séance", "Séance C à jeter", s);
@@ -1221,7 +1240,7 @@ async function checkReview(t, res, { label = "ia" } = {}) {
     ok(d && d.d.includes(`${it.sets} ×`), `« ${it.name} » : ${it.sets} séries attendues, la relecture affiche « ${d ? d.d : "?"} »`);
   }
   // Original : les lignes du document, dans l'ordre, et les lignes non comprises gardées telles quelles.
-  // Téléphone : bascule « Structuré / Original » ; grand écran : l'original est affiché à côté, sans bascule.
+  // Téléphone : bascule « Programme / Original » ; grand écran : l'original est affiché à côté, sans bascule.
   const toggle = async re => { const b = t.page.getByRole("button", { name: re }).first(); if (await b.isVisible().catch(() => false)) await b.click(); };
   await toggle(/^Original/);
   await t.page.locator("ol.cb-src > li").first().waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("l'original du document n'est pas affiché"); });
@@ -1235,22 +1254,23 @@ async function checkReview(t, res, { label = "ia" } = {}) {
     ok(kept.includes(k) || restated(u), `ligne non comprise ni gardée ni reprise : « ${u} »`);
   }
   if (label === "ia" && kept.length) await t.see(new RegExp(kept.length > 1 ? `${kept.length} lignes n'ont pas été comprises` : "1 ligne n'a pas été comprise"));
-  await toggle(/^Structuré/);
+  await toggle(/^Programme$/);
   return kept.length;
 }
 
 /** Enregistre la relecture comme modèle, ouvre l'éditeur, recharge : le programme enregistré est celui relu. */
 async function saveImported(t, res) {
   let pid = "", name = "";
-  await t.step("« Enregistrer comme modèle » : programme enregistré, ouvert dans l'éditeur", async () => {
-    await t.tap(/^Enregistrer comme modèle$/);
-    const s = await t.sheetOpen(/^Enregistrer comme modèle$/);
+  await t.step("« Enregistrer ce programme » : programme enregistré, ouvert dans l'éditeur", async () => {
+    await t.tap(/^Enregistrer ce programme$/);
+    const s = await t.sheetOpen(/^Enregistrer ce programme$/);
     name = await plain(s.getByRole("textbox", { name: "Nom du programme" }).first().inputValue());
     ok(name.trim().length > 2, "aucun nom proposé pour le programme importé");
     await t.tap(/^Enregistrer$/, s);
-    await t.see(/Programme enregistré/);
-    await t.see(new RegExp(`${res.program.sessions.length} séances`));
-    await t.tap(/^Ouvrir dans l'éditeur$/);
+    await t.see(/^Enregistré$/m);
+    await t.see(new RegExp(`${res.program.sessions.length} séances, dans « Mes programmes »`));
+    ok(await t.btn(/^Donner à mes élèves$/).isVisible(), "« Donner à mes élèves » n'est pas proposé juste après l'import");
+    await t.tap(/^Voir le programme$/);
     await t.page.waitForFunction(() => /#\/coach\/programme\//.test(location.hash), null, { timeout: 8000 });
     pid = await t.page.evaluate(() => decodeURIComponent(location.hash.split("/programme/")[1].split("?")[0]));
   });
@@ -8389,10 +8409,14 @@ J("C72", "coach", "Programme de Julie : l'éditeur montre SES jours (lundi : sé
   await t.step("l'éditeur : lundi séance B, comme sa fiche et son app", async () => {
     const id = await t.saved("demo", (/** @type {any} */ w) => w.clients.find((/** @type {any} */ c) => c.id === "julie").programId);
     await t.go(`#/coach/programme/${id}`);
+    await t.see(/Lundi :\s*Séance B/);
+    await t.notSee(/Lundi :\s*Séance A/, "l'éditeur montre les jours du modèle");
+    await t.see(/Développé couché haltères/, { msg: "sa prochaine séance n'est pas dépliée d'office" });
+    await t.shot("vrais-jours");
+    if (!t.wide) { await t.tap(/^Réglages/); await t.sheetOpen(/^Réglages du programme$/); }
     await t.see(/Lun : Séance B/);
     await t.see(/d'après ses prochaines séances/);
-    await t.notSee(/Lun : Séance A/, "l'éditeur montre les jours du modèle");
-    await t.shot("vrais-jours");
+    await t.notSee(/Lun : Séance A/, "les réglages montrent les jours du modèle");
   });
 });
 
@@ -12010,6 +12034,7 @@ J("C107", "coach", "Éditeur de programme sur téléphone : « Descendre » et �
   await t.go("#/coach/programme/prg_coach_hautbas");
   const rank = (/** @type {import("playwright").Locator} */ k) => flatOf(k.locator(".cb-rank").first());
   await t.step("la séance A : « 1re séance sur 4 · lundi » ; « Descendre » la passe au 2e rang, et le dit", async () => {
+    await unfoldSession(t, /Haut A/);
     await t.page.getByRole("button", { name: /^Modifier Haut A/ }).first().click();
     const k = await t.sheetOpen(/Haut A/);
     ok(await rank(k) === "1re séance sur 4 · lundi", `au départ : ${await rank(k)}`);
@@ -13295,10 +13320,13 @@ J("C131", "coach", "Rien de coupé dans les feuilles : « Reporter les 2 séance
     await t.sheetClosed();
   });
   await t.step("« Soulevé de terre » ajouté : ses alternatives (« barre hexagonale (trap bar) ») se lisent en entier, retirées et ajoutées d'un toucher", async () => {
+    await unfoldSession(t, /Haut A/);
     await t.tap(/^Ajouter un exercice$/);
     const a = await t.sheetOpen(/^Ajouter un exercice$/);
     await a.getByRole("button", { name: /^Soulevé de terre Bas du corps/ }).first().click();
     const k = await t.sheetOpen(/^Soulevé de terre$/);
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Plus d'options/, k);
     await k.locator(".cb-alts").first().scrollIntoViewIfNeeded();
     ok(/barre hexagonale \(trap bar\)/.test(await textOf(k.locator(".cb-alts"))), "« Soulevé de terre barre hexagonale (trap bar) » n'est pas proposé");
     await whole("les alternatives");
@@ -13674,6 +13702,88 @@ J("C143", "coach", "Donner un programme à deux élèves : chacun à sa date, di
   await t.step("« Annuler » le reprend aux deux", async () => {
     await t.undoToast(/Programme donné à 2 élèves/);
     ok((await next()).every((/** @type {string} */ x) => !x), "le programme prévu reste après « Annuler »");
+  });
+});
+
+J("C144", "coach", "Éditeur : un programme de zéro en deux séances, sans jamais parler de « bloc » ; charge, repos et remplacement au premier plan ; « Plus d'options » dit ce qu'il garde et reste ouvert d'un exercice à l'autre", { se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  const P = t.page, W = t.wide;
+  const ses = (/** @type {RegExp} */ re) => P.locator(".cb-ses").filter({ has: P.locator(".cb-ses-name", { hasText: re }) });
+  const panel = async (/** @type {RegExp} */ re) => (W ? P.locator(".cb-ed-right").first() : t.sheetOpen(re));
+  const done = async (/** @type {any} */ s) => { if (W) return; await P.waitForTimeout(700); await t.tap(/^Terminé$/, s); await t.sheetClosed(); };
+  const add = async (/** @type {RegExp} */ where, /** @type {string} */ word, /** @type {RegExp} */ pick, /** @type {RegExp} */ name) => {
+    await t.tap(/^Ajouter un exercice$/, ses(where));
+    const k = await t.sheetOpen(/^Ajouter un exercice$/);
+    await k.getByRole("searchbox", { name: "Chercher un exercice" }).fill(word);
+    await k.getByRole("button", { name: pick }).first().click();
+    await done(await panel(name));
+  };
+  const items = () => t.world((/** @type {any} */ w) => { const p = w.programs.find((/** @type {any} */ x) => location.hash.includes(x.id)); return p.sessions.map((/** @type {any} */ s) => s.blocks.map((/** @type {any} */ b) => `${b.type} ${b.items.map((/** @type {any} */ i) => i.name).join(", ")}`).join(" / ")); });
+  await t.step("de zéro : deux séances, trois exercices chacune, chacun ajouté d'un même bouton", async () => {
+    await t.tap(/^Programmes$/);
+    await t.tap(/^Ajouter un programme$/);
+    const s = await t.sheetOpen(/Ajouter un programme/);
+    await P.waitForTimeout(700);
+    await t.tap(/^Partir de zéro/, s);
+    await programNamed(t, /^Nouveau programme$/);
+    await P.getByRole("textbox", { name: "Nom du programme", exact: true }).locator("visible=true").first().fill("Reprise en salle");
+    await add(/Séance A/, "presse", /^Presse à cuisses/, /^Presse à cuisses/);
+    await add(/Séance A/, "tirage vertical", /^Tirage vertical/, /^Tirage vertical/);
+    await add(/Séance A/, "pompes", /^Pompes/, /^Pompes/);
+    await t.tap(/^Ajouter une séance$/);
+    await P.waitForTimeout(500);
+    await add(/Séance B/, "squat barre", /^Squat barre/, /^Squat barre/);
+    await add(/Séance B/, "rowing barre", /^Rowing barre/, /^Rowing barre/);
+    await add(/Séance B/, "gainage", /^Gainage/, /^Gainage/);
+    await t.notSee(/\bbloc\b/i, "le mot « bloc » sur la page");
+    await t.tap(/^Enregistrer$/);
+    await t.toast(/Programme enregistré/);
+    const l = await items();
+    ok(l.length === 2 && l.every((/** @type {string} */ x) => /^series [^/]+, [^/]+, [^/]+$/.test(x)), `séances enregistrées : ${l.join(" | ")}`);
+    await t.see(/Donner à mes élèves/);
+    await t.shot("de-zero");
+  });
+  await t.step("60 kg et 2 min de repos : au premier plan ; « Plus d'options » reste fermé", async () => {
+    await P.getByRole("button", { name: /^Presse à cuisses/ }).first().click();
+    const s = await panel(/^Presse à cuisses/);
+    await P.waitForTimeout(700);
+    ok(await s.getByRole("button", { name: /^Plus d'options/ }).getAttribute("aria-expanded") === "false", "les réglages rares sont déjà ouverts");
+    ok(!(await s.getByText(/RIR/).locator("visible=true").count()), "RIR au premier plan");
+    await s.getByRole("radio", { name: "kg", exact: true }).or(s.getByRole("button", { name: "kg", exact: true })).first().click();
+    await s.getByRole("textbox", { name: "Charge en kilos", exact: true }).fill("60");
+    await s.getByRole("button", { name: nb(/^2 min$/) }).click();
+    await t.shot("exercice");
+    await done(s);
+    await t.see(/60 kg · repos 2 min/);
+  });
+  await t.step("« Changer » remplace l'exercice sans toucher aux séries", async () => {
+    await P.getByRole("button", { name: /^Tirage vertical/ }).first().click();
+    const s = await panel(/^Tirage vertical/);
+    await P.waitForTimeout(700);
+    await t.tap(/^Changer$/, s);
+    const k = await t.sheetOpen(/^Changer d'exercice$/);
+    await k.getByRole("searchbox", { name: "Chercher un exercice" }).fill("tractions assistées");
+    await k.getByRole("button", { name: /^Tractions/ }).first().click();
+    await done(await panel(/^Tractions/));
+    await t.see(/Tractions/);
+  });
+  await t.step("« Plus d'options » : l'effort s'y règle, sa ligne le dit, et il reste ouvert pour l'exercice suivant", async () => {
+    await P.getByRole("button", { name: /^Squat barre/ }).first().click();
+    let s = await panel(/^Squat barre/);
+    await P.waitForTimeout(700);
+    await t.tap(/^Plus d'options/, s);
+    await s.getByRole("radio", { name: "RIR", exact: true }).or(s.getByRole("button", { name: "RIR", exact: true })).first().click();
+    await t.see(/RIR : répétitions gardées en réserve/);
+    ok(/RIR 2/.test(await flatOf(s.getByRole("button", { name: /^Plus d'options/ }))), "la ligne ne dit pas ce qui est réglé");
+    await done(s);
+    await P.getByRole("button", { name: /^Rowing barre/ }).first().click();
+    s = await panel(/^Rowing barre/);
+    ok(await s.getByRole("button", { name: /^Plus d'options/ }).getAttribute("aria-expanded") === "true", "« Plus d'options » s'est refermé d'un exercice à l'autre");
+    await done(s);
+    await t.tap(/^Enregistrer$/);
+    await t.toast(/Programme enregistré/);
+    ok(await t.world((/** @type {any} */ w) => w.programs.find((/** @type {any} */ x) => location.hash.includes(x.id)).sessions[1].blocks[0].items[0].rir) === 2, "RIR 2 pas enregistré");
   });
 });
 

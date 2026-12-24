@@ -530,3 +530,15 @@ export function memo(fn) {
   }
   return /** @type {any} */ (Memoed);
 }
+
+/**
+ * Un grand choix : une icône, un titre, une phrase (« Importer le mien », « Un PDF »…). `first` : celui qu'on conseille.
+ * @param {{ icon: string, title: string, sub: string, first?: boolean, onClick: () => void }} props
+ */
+export function Way({ icon, title, sub, first = false, onClick }) {
+  return html`<button type="button" class=${`cb-way${first ? " first" : ""}`} onClick=${onClick}>
+    <span class="cb-way-ico" aria-hidden="true"><${Icon} name=${icon} /></span>
+    <span class="grow stack" style="--gap:2px"><span class="strong">${title}</span><span class="small sub">${sub}</span></span>
+    <${Icon} name="chevron-right" class="chev" />
+  </button>`;
+}
