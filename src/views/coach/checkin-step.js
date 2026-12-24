@@ -139,7 +139,8 @@ const Fact = ({ k, sub, v, d, good }) => html`<li class="ca-fact">
 
 /** « Thomas : 1 séance sur 3. … » sous « Sa semaine » : sans son nom, et le début seulement quand les chiffres sont repliés. @param {string} text @param {string} first @param {boolean} full */
 function weekSaid(text, first, full) {
-  const t = text.startsWith(`${first} : `) ? cap(text.slice(first.length + 3)) : text;
+  const own = [first, first.replace(/ \p{Lu}\.$/u, "")].find(n => text.startsWith(`${n} : `)); // deux Thomas : « Thomas P. » à l'écran, « Thomas » dans le résumé
+  const t = own ? cap(text.slice(own.length + 3)) : text;
   return full ? t : firstWords(t, 125).short;
 }
 

@@ -260,7 +260,7 @@ export function CardWhy({ w, card, now, full = false }) {
   const words = told ? html`<p class="ca-why ca-told wrap-any">${told}</p>` : null;
   if (!all) return words;
   const long = full || more, each = long && card.type === "decision" ? decisionsOfCard(w, card) : []; // plusieurs propositions d'un coup : chacune sa ligne
-  return html`${words}${each.length > 1 ? html`<ul class="ca-each">${each.map(d => html`<li key=${d.id} class="wrap-any">${d.title}</li>`)}</ul>` : null}
+  return html`${words}${each.length > 1 ? html`<ul class="ca-raises">${each.map(d => html`<li key=${d.id} class="wrap-any">${d.title}</li>`)}</ul>` : null}
     <p class=${`ca-why wrap-any${clip && !long ? " clamp2" : ""}`}>${each.length > 1 ? all.slice(firstWords(all, 1).short.length).trim() : long ? all : short}</p>
     ${long && rule && html`<p class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${rule}</span></p>`}
     ${!full && (rest || !!rule) && html`<button type="button" class="ca-link ca-more" aria-expanded=${String(more)} onClick=${() => { setMore(!more); haptic("tick"); }}>${more ? "voir moins" : "voir plus"}</button>`}`;

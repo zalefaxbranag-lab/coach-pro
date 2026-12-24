@@ -85,7 +85,7 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 @keyframes ca-open { from { opacity: 0; transform: translateY(-4px); } }
 .ca-why { margin: 0; color: var(--text-2); font-size: 15px; line-height: 1.45; }
 .ca-told { color: var(--text); }
-.ca-each { display: grid; gap: 4px; margin: 0 0 6px; padding: 0; list-style: none; font-size: 15px; line-height: 1.4; }
+.ca-raises { display: grid; gap: 4px; margin: 0 0 6px; padding: 0; list-style: none; font-size: 15px; line-height: 1.4; }
 .ca-advice { display: flex; align-items: flex-start; gap: 7px; color: var(--text); font-weight: 560; }
 .ca-advice svg { width: 16px; height: 16px; flex: none; margin-top: 3px; color: var(--danger); }
 .ca-more { align-self: flex-start; padding: 12px 12px 12px 0; margin: -14px 0 -12px; }
@@ -219,7 +219,7 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-crow .ca-kind-dot, .ca-table .ca-kind-dot { box-shadow: 0 0 0 1px var(--line); }
 .ca-crow .ca-kind-dot.t-danger, .ca-table .ca-kind-dot.t-danger { box-shadow: 0 0 0 2px var(--surface); }
 .ca-table .ca-alert, .ca-crow .ca-alert { color: var(--danger); }
-.ca-late { display: block; color: var(--warn); font-weight: 620; }
+.ca-table .ca-late { display: block; color: var(--warn); font-weight: 620; }
 .ca-on { width: 20px; height: 20px; color: var(--accent-text); }
 .ca-first { align-items: center; --gap: 6px; }
 .ca-foot-note { text-align: center; margin: 16px 0 0; }
@@ -420,7 +420,7 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 /* « Semaine 8 sur 8 : dernière semaine » peut passer sur deux lignes ; « 6 jours restants » reste sur une, en face de la première. */
 .ca-prog-at > .between { align-items: baseline; }
 .ca-row-acts { display: flex; flex-wrap: wrap; gap: 8px; }
-.ca-row-acts > .btn { max-width: 100%; white-space: normal; line-height: 1.2; padding-block: 6px; } /* « Nadia a commencé : démarrer le suivi » à 320 px : deux lignes, jamais hors de la page */
+.ca-row-acts > .btn, .ca-fhead-acts > .btn { max-width: 100%; white-space: normal; line-height: 1.2; padding-block: 6px; } /* « Nadia a commencé : démarrer le suivi » à 320 px : deux lignes, jamais hors de la page */
 
 /* Santé, activité, notes */
 .ca-yes { display: flex; flex-direction: column; gap: 6px; }
@@ -537,7 +537,7 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 /* Pied : le micro et un seul bouton, à la place de la barre du bas. */
 .ca-ck-foot { flex: none; padding: 10px 16px calc(12px + var(--safe-b)); border-top: 1px solid var(--line); background: var(--glass-bar); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); }
 .ca-ck-btns { display: flex; align-items: center; justify-content: center; gap: 10px; }
-.ca-ck-go { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.ca-ck-go { flex: 1 1 auto; min-width: 0; padding-block: 8px; white-space: normal; line-height: 1.2; text-align: center; overflow-wrap: anywhere; } /* un nom interminable passe à la ligne, il ne couvre pas le micro */
 .ca-ck-go:disabled svg { animation: spin 900ms linear infinite; }
 @container screen (min-width: 900px) {
   .ca-ck-foot { padding: 12px 28px 16px; }
@@ -667,7 +667,7 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
   /* En-tête de la fiche à 320 px : « Séance faite avec moi » tient dans l'écran au lieu de dépasser à droite. */
   .ca-fhead { gap: 12px; }
   .ca-fhead > .avatar { width: 56px; height: 56px; font-size: 19px; }
-  .ca-fhead-acts > .btn { padding: 0 12px; }
+  .ca-fhead-acts > .btn { padding: 6px 12px; }
 }
 /* Séries d'une séance notée par le coach : réglées toutes ensemble, ou une par une. */
 .ca-log-more { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 0 18px; }

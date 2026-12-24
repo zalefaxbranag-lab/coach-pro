@@ -72,6 +72,14 @@ test("un silence se dit comme dans « Aujourd'hui », pas par une étiquette", a
   assert.match(sp(serie("?id=chk_thomas_2026-12-14").text()), /Semaine du 14 décembre N'a rien noté depuis 3 jours/);
 });
 
+test("deux personnes du même prénom : « Thomas P. » à l'écran, et sa semaine ne répète pas son nom", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: NOW });
+  await load({ ...DEMO, clients: DEMO.clients.map(c => (c.id === "paul" ? { ...c, firstName: "Thomas" } : c)) });
+  const said = sp(serie("?id=chk_thomas_2026-12-14").text());
+  assert.match(said, /Ta réponse à Thomas P\./);
+  assert.match(said, /Sa semaine 1 séance sur 3/);
+});
+
 test("pendant la série, la barre du bas laisse la place à la réponse ; ailleurs, elle est là", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: NOW });
   await load(DEMO);
