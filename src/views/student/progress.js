@@ -1,8 +1,9 @@
 // @ts-check
-/* Progrès (`…/progres`) : records (les plus récents d'abord), charges par exercice (records marqués), régularité
-   semaine par semaine depuis l'arrivée de l'élève (et la série en cours), poids (tendance sur 7 jours, sans jugement),
-   mensurations, photos privées. Pas de courbe avant 3 séances ; en Essentiel, des mots simples (« 10 répétitions à 20 kg », EQ-28) : les
-   mots du glossaire « Les mots du sport », jamais « passage » ni « mouvements » (NE-14). */
+/* Progrès (`…/progres`) : une phrase forte et vraie (progress-said.js), puis trois lignes, chacune ouvre sa page : « Mes records »
+   (`progres/records` : records et charges par exercice), « Poids et photos » (`progres/poids` : poids, tendance sur 7 jours sans
+   jugement, mensurations, photos privées), « Ma régularité » (`progres/regularite` : semaine par semaine depuis l'arrivée).
+   Pas de courbe avant 3 séances ; en Essentiel, des mots simples (« 10 répétitions à 20 kg », EQ-28) : les mots du glossaire
+   « Les mots du sport », jamais « passage » ni « mouvements » (NE-14). */
 import { html, useState, useMemo } from "../../lib/html.js";
 import { useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
@@ -12,17 +13,19 @@ import * as E from "../../engine/index.js";
 import { WeighCard, weighPlace, weighShown } from "./today-parts.js";
 import { getExercise } from "../../domain/exercises.js";
 import { fmtSec } from "../../domain/program.js";
-import { Card, Chip, Empty, PageHead, Button, Select } from "../../ui/components.js";
+import { NB } from "./settings-words.js";
+import { Badge, Card, Chip, Empty, List, PageHead, Button, Row, Select, TopBar } from "../../ui/components.js";
 import { BarChart, LineChart } from "../../ui/charts.js";
 import { Icon } from "../../ui/icons.js";
 import { LoadChart } from "./progress-chart.js";
 import { WeighFix } from "./past-day.js";
 import { PhotosSection } from "./progress-photos.js";
 import { setText } from "./session-plan.js";
-import { LossNote } from "./weight-care.js";
+import { LossNote, lossOf } from "./weight-care.js";
 import { HideWeightLink, hiddenText } from "./weight-hide.js";
 import { MyMeasures, measuresOffered } from "./my-measures.js";
 import { useShowPart } from "./show-part.js";
+import { progressSaid } from "./progress-said.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 
@@ -69,8 +72,13 @@ export function regularityWeeks(arrival, today) {
   return Math.max(1, Math.min(12, Math.floor(diffDays(mondayOf(arrival), mondayOf(today)) / 7) + 1));
 }
 
-/** @param {{ base: string, mode: 'demo'|'solo' }} props */
-export function ProgressView({ base, mode }) {
+/** Les pages de Progrès, et leur titre. @type {Record<string, string>} */
+const PARTS = { records: "Mes records", poids: "Poids et photos", regularite: "Ma régularité" };
+/** L'assistant mène ici (`?voir=…`), la dictée aussi (`?mesures=1`) : à la page qui répond. @type {Record<string, string>} */
+const SHOWS = { poids: "poids", photos: "poids" };
+
+/** @param {{ base: string, mode: 'demo'|'solo', part?: string }} props `part` : la page ouverte (« records »…), vide pour la phrase et les lignes */
+export function ProgressView({ base, mode, part = "" }) {
   const w = useWorld();
   const now = useNow(60000);
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
@@ -78,11 +86,11 @@ export function ProgressView({ base, mode }) {
     return html`<div class="scroll"><div class="page"><${PageHead} title="Progrès" />
       <${Empty} icon="user" title="Aucun profil élève" text="Choisis un élève dans le menu de la démo." /></div></div>`;
   }
-  return html`<${Progress} base=${base} mode=${mode} me=${me} now=${now} />`;
+  return html`<${Progress} base=${base} mode=${mode} part=${part} me=${me} now=${now} />`;
 }
 
-/** @param {{ base: string, mode: 'demo'|'solo', me: Client, now: number }} p */
-function Progress({ base, mode, me, now }) {
+/** @param {{ base: string, mode: 'demo'|'solo', part: string, me: Client, now: number }} p */
+function Progress({ base, mode, part, me, now }) {
   const w = useWorld();
   const nav = useNav();
   const page = useShowPart(nav.params.voir);
@@ -103,35 +111,92 @@ function Progress({ base, mode, me, now }) {
     // Séances avec le coach que personne n'a notées : ni faites ni manquées (VC-12).
     const adherence = program ? E.weeklyAdherence(me, program, days, weeks, today).map(a => E.withoutUnsaid(w, me, a)) : [];
     const weights = E.weightSeries(days, addDays(today, -89), today);
-    return { records, exercises, adherence, weights, fromArrival: weeks < 12 };
+    const said = progressSaid({ days, today, adherence, sinceArrival: weeks < 12, gentle: !!E.pregnancyCare(me) });
+    return { records, exercises, adherence, weights, said, fromArrival: weeks < 12 };
   }, [days, program, me, today]);
-  const { records, exercises, adherence, weights, fromArrival } = data;
-  const nothing = !records.length && !exercises.length && !adherence.some(a => a.done > 0) && !weights.some(x => typeof x.kg === "number") && !Object.values(E.daysOf(w, me.id) || {}).some(d => E.hasMeasure(d));
-
+  const { records, exercises, adherence, weights, said, fromArrival } = data, plain = level === "essentiel";
   // Niveau Essentiel, jamais pesé : pas de section Poids d'office (ED-04), un lien discret qui l'ouvre.
   const place = weighPlace(me, days, today, !w.coach), ask = place === "lien" && !weigh;
+  const here = PARTS[part] ? part : nav.params.mesures ? "poids" : SHOWS[nav.params.voir || ""] || "";
+  /** @type {Record<string, () => any>} */
+  const pages = {
+    records: () => html`${(records.length > 0 || !exercises.length) && html`<${Records} records=${records} today=${today} plain=${plain} />`}<${Loads} exercises=${exercises} days=${days} level=${level} />`,
+    poids: () => html`${!ask && html`<${Weight} me=${me} w=${w} weights=${weights} today=${today} asked=${weigh} />`}
+      <${MyMeasures} base=${base} me=${me} w=${w} now=${now} />
+      ${ask && measuresOffered(me, days, today) && html`<div class="sh-entry center"><button type="button" class="sa-link sh-quiet" onClick=${() => setWeigh(true)}><${Icon} name="scale" size=${16} />Noter mon poids</button></div>`}
+      <${PhotosSection} base=${base} me=${me} w=${w} mode=${mode} />`,
+    regularite: () => html`<${Regularity} adherence=${adherence} today=${today} streak=${E.regularWeeks(w, me.id, now).now} fromArrival=${fromArrival} />`,
+  };
+  if (here) {
+    return html`<div class="scroll" ref=${page}><${TopBar} title=${here === "records" && !records.length && exercises.length ? "Mes exercices" : PARTS[here]} fallback=${`${base}/progres`} /><div class="page">${pages[here]()}</div></div>`;
+  }
+  const rec = records[0], regular = regularLine({ adherence, streak: E.regularWeeks(w, me.id, now).now, fromArrival, told: said.kind === "rythme" });
+  /** @param {string} id */
+  const open = id => nav.go(`${base}/progres/${id}`);
   return html`<div class="scroll" ref=${page}>
-    <div class="page wide sa-prog">
+    <div class="page">
       <${PageHead} title="Progrès" />
-      ${nothing && html`<${Card} pad="l" class="sa-first">
-        <${Empty} icon="trending-up" title="Tes progrès arrivent" text="Fais ta première séance : records, charges et régularité s'afficheront ici."
-          action=${program && html`<${Button} icon="dumbbell" onClick=${() => nav.go(`${base}/seances`)}>Voir mes séances<//>`} />
-      <//>`}
-      <div class="sa-prog-grid">
-        <div class="sa-prog-col">
-          <${Records} records=${records} today=${today} plain=${level === "essentiel"} />
-          <${Loads} exercises=${exercises} days=${days} level=${level} />
-        </div>
-        <div class="sa-prog-col">
-          <${Regularity} adherence=${adherence} today=${today} streak=${E.regularWeeks(w, me.id, now).now} fromArrival=${fromArrival} />
-          ${!ask && html`<${Weight} me=${me} w=${w} weights=${weights} today=${today} asked=${weigh} />`}
-          <${MyMeasures} base=${base} me=${me} w=${w} now=${now} />
-          ${ask && measuresOffered(me, days, today) && html`<div class="sh-entry center"><button type="button" class="sa-link sh-quiet" onClick=${() => setWeigh(true)}><${Icon} name="scale" size=${16} />Noter mon poids</button></div>`}
-          <${PhotosSection} base=${base} me=${me} w=${w} mode=${mode} />
-        </div>
-      </div>
+      <${Strong} said=${said} onSessions=${said.kind === "debut" && program ? () => nav.go(`${base}/seances`) : undefined} />
+      ${lossOf(w, me, today) && html`<div class="mt16"><${LossNote} me=${me} w=${w} today=${today} /></div>`}
+      <section class="section">
+        <${List}>
+          ${(rec || exercises.length > 0) && html`<${Row} icon="trophy" tone="warn" title=${rec ? PARTS.records : "Mes exercices"} sub=${rec ? `${rec.name}${NB}: ${(plain ? plainSet(/** @type {any} */ (rec)) : setText(/** @type {any} */ (rec))).replace(/ /g, NB)}` : "Séance après séance"}
+            right=${rec && diffDays(rec.date, today) < 7 ? html`<${Badge} tone="accent">Nouveau<//>` : undefined} onClick=${() => open("records")} />`}
+          <${Row} icon="scale" title="Poids et photos" sub=${weightLine(me, days, weights, today, !w.coach)} onClick=${() => open("poids")} />
+          ${regular && html`<${Row} icon="flame" tone="ok" title="Ma régularité" sub=${regular} onClick=${() => open("regularite")} />`}
+        <//>
+      </section>
     </div>
   </div>`;
+}
+
+/**
+ * La phrase forte, son chiffre en couleur ; dessous, un exemple : la même chose avant et maintenant, en deux barres.
+ * @param {{ said: import("./progress-said.js").Said, onSessions?: () => void }} p
+ */
+function Strong({ said, onSessions }) {
+  const g = said.gain;
+  return html`<${Card} pad="l" class="sa-strong">
+    <h2 class="sa-strong-t">${said.lead}<b>${said.big}</b>${said.tail}</h2>
+    ${said.sub && html`<p class="sub">${said.sub}</p>`}
+    ${g && html`<div class="sa-gain" role="img" aria-label=${`${g.name} : ${g.from} ${g.since.startsWith("le ") ? "" : "en "}${g.since}, ${g.to} maintenant`}>
+      <div class="sa-gain-n">${g.name}</div>
+      <div class="sa-gain-l"><span class="small muted">${cap(g.since)}</span><span class="tnum">${g.from}</span></div>
+      <div class="sa-gain-b"><i style=${`width:${Math.max(4, Math.round(g.share * 100))}%`}></i></div>
+      <div class="sa-gain-l"><span class="small muted">Maintenant</span><span class="tnum strong">${g.to}</span></div>
+      <div class="sa-gain-b now"><i></i></div>
+    </div>`}
+    ${onSessions && html`<${Button} class="mt16" icon="dumbbell" onClick=${onSessions}>Voir mes séances<//>`}
+  <//>`;
+}
+
+/** Sous « Poids et photos » : la tendance et ce qui a bougé, ou ce qu'on y trouve. @param {Client} me @param {Record<string, any>} days
+ * @param {{ date: string, kg?: number, avg7?: number }[]} weights @param {string} today @param {boolean} solo */
+function weightLine(me, days, weights, today, solo) {
+  if (E.scaleAside(me, days, today) === "alimentaire") return "Tes photos, pour toi";
+  if (E.hidesWeight(me)) return "Ton poids est caché";
+  const t = trendOf(weights, today);
+  if (!t) return weighPlace(me, days, today, solo) === "lien" ? "Mensurations et photos, si tu veux" : "Pas encore de pesée";
+  return `${fmtKg(t.kg)}${t.change === null || !t.since ? "" : Math.abs(t.change) < 0.3 ? ", stable" : `, ${signed(t.change, 1)}${NB}kg depuis le ${fmtDM(t.since)}`}`;
+}
+
+/** La tendance (moyenne sur 7 jours, sinon la dernière pesée) et ce qui a bougé en 5 semaines. @param {{ date: string, kg?: number, avg7?: number }[]} weights @param {string} today */
+function trendOf(weights, today) {
+  const has = weights.filter(x => typeof x.kg === "number"), avg = weights.filter(x => typeof x.avg7 === "number");
+  if (!has.length) return null;
+  const last = avg[avg.length - 1], past = avg.find(x => diffDays(x.date, today) <= 35);
+  const change = last && past && last !== past ? Math.round(((last.avg7 || 0) - (past.avg7 || 0)) * 10) / 10 : null;
+  return { kg: last ? Math.round((last.avg7 || 0) * 10) / 10 : /** @type {number} */ (has[has.length - 1].kg), change, since: past ? past.date : "" };
+}
+
+/** Sous « Ma régularité » : la série de semaines complètes, ou les 4 dernières semaines finies. Vide : rien à montrer. `told` : la phrase du haut l'a déjà dit.
+ * @param {{ adherence: { planned: number, done: number }[], streak: number, fromArrival: boolean, told: boolean }} p */
+function regularLine({ adherence, streak, fromArrival, told }) {
+  if (!adherence.some(a => a.done > 0)) return "";
+  if (streak > 1) return `${streak} semaines complètes d'affilée`;
+  const last = fromArrival && adherence.length <= 4 ? adherence : adherence.slice(-5, -1);
+  const done = last.reduce((n, a) => n + a.done, 0), planned = last.reduce((n, a) => n + a.planned, 0);
+  return told || !planned ? "Semaine après semaine" : `${E.doneOf(done, planned)} ${last === adherence ? "depuis ton arrivée" : "en 4 semaines"}`;
 }
 
 /** @param {{ records: ReturnType<typeof E.recordsOf>, today: string, plain?: boolean }} p */
@@ -238,7 +303,7 @@ function Regularity({ adherence, today, streak, fromArrival = false }) {
   const bars3 = !fromArrival || adherence.length >= 3;
   // La période, à droite du titre : jamais « 1 semaine » seul, qui se lit comme une semaine réussie (NE-14). Depuis
   // l'arrivée et moins de 4 semaines : la ligne « Depuis ton arrivée : … » le dit déjà.
-  const head = !fromArrival ? "12 semaines" : recent ? "" : "Depuis ton arrivée";
+  const head = !fromArrival ? "Sur 12 semaines" : recent ? "" : "Depuis ton arrivée";
   const bars = adherence.map(a => {
     const cur = a.week === mondayOf(today);
     return {
@@ -249,8 +314,8 @@ function Regularity({ adherence, today, streak, fromArrival = false }) {
       full: `Semaine du ${fmtShort(a.week)}`,
     };
   });
-  return html`<section class="section" aria-labelledby="sa-reg-h">
-    <div class="section-head"><h2 class="h3" id="sa-reg-h">Régularité</h2>${head && html`<span class="small muted">${head}</span>`}</div>
+  return html`<section class="section" aria-label="Ma régularité">
+    ${head && html`<div class="section-head"><h2 class="h3">${head}</h2></div>`}
     <${Card}>
       <div class="stack" style="--gap:12px">
         <div class="sa-reg-head">
@@ -295,10 +360,7 @@ function Weight({ me, w, weights, today, asked = false }) {
   }
   // Jours de pesée seulement : une courbe lisible (pas de trous entre deux pesées).
   const span = has;
-  const trend = [...weights].reverse().find(x => typeof x.avg7 === "number");
-  const lastKg = has[has.length - 1];
-  const past = weights.find(x => typeof x.avg7 === "number" && diffDays(x.date, today) <= 35);
-  const change = trend && past && trend !== past && typeof trend.avg7 === "number" && typeof past.avg7 === "number" ? trend.avg7 - past.avg7 : null;
+  const t = trendOf(weights, today);
   return html`<section class="section" aria-labelledby="sa-wt-h" data-part="poids">
     <div class="section-head"><h2 class="h3" id="sa-wt-h">Poids</h2><span class="small muted">${plural(has.length, "pesée")} en 90 jours</span></div>
     <div class="sc-losswrap"><${LossNote} me=${me} w=${w} today=${today} /></div>
@@ -308,9 +370,9 @@ function Weight({ me, w, weights, today, asked = false }) {
         <div class="sa-load-head">
           <div class="stack" style="--gap:2px">
             <span class="small muted">Ta tendance</span>
-            <span class="mid-num">${trend && typeof trend.avg7 === "number" ? fmtKg(Math.round(trend.avg7 * 10) / 10) : fmtKg(/** @type {number} */ (lastKg.kg))}</span>
+            <span class="mid-num">${t ? fmtKg(t.kg) : "—"}</span>
           </div>
-          ${change !== null && Math.abs(change) >= 0.05 && past && html`<span class="badge neutral"><span class="tnum">${signed(Math.round(change * 10) / 10, 1)} kg depuis le ${fmtDM(past.date)}</span></span>`}
+          ${t && t.change !== null && Math.abs(t.change) >= 0.05 && html`<span class="badge neutral"><span class="tnum">${signed(t.change, 1)} kg depuis le ${fmtDM(t.since)}</span></span>`}
         </div>
         <div class="sa-clip"><${LineChart} points=${span.map(x => ({ x: x.date, y: x.kg }))} avg=${span.map(x => ({ x: x.date, y: x.avg7 }))}
           goal=${me.goal && typeof me.goal.targetKg === "number" ? me.goal.targetKg : null} height=${170}

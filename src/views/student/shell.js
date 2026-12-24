@@ -61,7 +61,7 @@ export function StudentShell({ base, mode }) {
   else if (a === "dicter") view = html`<${DictationView} ...${p} />`;
   else if (a === "seances") { tab = "seances"; view = html`<${SessionsView} ...${p} />`; }
   else if (a === "seance" && b) { tab = "seances"; immersive = true; view = html`<${SessionRunner} ...${p} key=${b} />`; }
-  else if (a === "progres") { tab = "progres"; view = html`<${ProgressView} ...${p} />`; }
+  else if (a === "progres") { tab = "progres"; view = html`<${ProgressView} ...${p} part=${b} />`; }
   else if (a === "fil") { tab = "fil"; view = html`<${ThreadView} ...${p} />`; }
   else if (a === "assistant") { tab = "fil"; view = html`<${AssistantView} ...${p} />`; }
   else if (a === "bilan") view = html`<${WeeklyView} ...${p} />`;

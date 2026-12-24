@@ -278,13 +278,16 @@
 .sa-hist-note p { font-size: 14px; margin-top: 2px; }
 
 /* ================= Progrès ================= */
-.sa-prog-grid { display: block; }
-.sa-prog-col > .section:first-child { margin-top: 0; }
-@container screen (max-width: 999px) { .sa-prog-col + .sa-prog-col > .section:first-child { margin-top: 28px; } }
-@container screen (min-width: 1000px) {
-  .sa-prog-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
-}
-.sa-prog > .card + .sa-prog-grid { margin-top: 20px; }
+.sa-strong-t { font-family: var(--font-display); font-size: 28px; font-weight: 740; letter-spacing: -.025em; line-height: 1.18; margin: 0; text-wrap: balance; }
+.sa-strong-t b { font-weight: inherit; color: var(--accent-text); }
+.sa-strong > .sub { margin: 8px 0 0; }
+.sa-gain { margin-top: 22px; }
+.sa-gain-n { font-weight: 660; font-size: 15.5px; margin-bottom: 10px; overflow-wrap: anywhere; }
+.sa-gain-l { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 15px; }
+.sa-gain-b { height: 12px; margin: 5px 0 12px; border-radius: 6px; background: var(--surface-2); overflow: hidden; }
+.sa-gain-b:last-child { margin-bottom: 0; }
+.sa-gain-b > i { display: block; height: 100%; width: 100%; border-radius: 6px; background: color-mix(in srgb, var(--accent) 34%, var(--surface-2)); }
+.sa-gain-b.now > i { background: var(--accent); }
 .sa-rec-meta { align-items: flex-end; flex: none; text-align: right; }
 .sa-load-head { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 8px 12px; }
 .sa-sw-pr { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2.5px solid var(--warn); vertical-align: middle; margin-right: 6px; background: var(--surface); }
