@@ -6647,6 +6647,7 @@ J("C36", "coach", "Charges « Modifier pour Julie » : la fiche et l'éditeur mo
     ok(!/28\s?kg/.test(tir) && !/\b6\s?kg/.test(fen), `la fiche montre encore les charges du modèle : « ${tir} » / « ${fen} »`);
   });
   await t.step("« Modifier pour Julie » : 32 → 30 kg et 14 → 4 kg par haltère, avec l'aide qui dit ce que Julie fera", async () => {
+    await P.waitForTimeout(700); // la séance vient de s'ouvrir : un toucher au même endroit, aussitôt, compterait comme le second du même geste
     await t.tap(/^Modifier pour Julie$/);
     await P.waitForFunction(() => /#\/coach\/programme\//.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("« Modifier pour Julie » n'ouvre pas l'éditeur de son programme"); });
     await t.settle();
