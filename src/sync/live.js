@@ -16,6 +16,10 @@ import * as db from "./db.js";
 import { call, getFile, isOffline, putFile } from "./api.js";
 import { createAccounts } from "./account.js";
 import { createEngine } from "./engine.js";
+import { announce } from "./notice.js";
+import { sealPush } from "./seal-push.js";
+import { createPush, pushWay, shared, shareId } from "./push.js";
+import { registerSW } from "../lib/update.js";
 import { ring, setDoors, setLost, setState, syncState, watch } from "./state.js";
 import { afterArrival, afterGone } from "./after.js";
 import { DEFAULT_RULES } from "../engine/util.js";
@@ -26,8 +30,21 @@ import { DEFAULT_RULES } from "../engine/util.js";
 
 export const accounts = createAccounts({ db, call });
 
-/** @type {{ acct: Acct, engine: ReturnType<typeof createEngine> }|null} */
+const NO_PUSH = /** @type {import("./push.js").Prefs} */ ({ on: false, off: [] });
+/** @type {{ acct: Acct, engine: ReturnType<typeof createEngine>, push: import("./push.js").Prefs }|null} */
 let live = null;
+/** Les notifications de cet appareil (src/sync/push.js). */
+const pushes = createPush({
+  kvGet: db.kvGet, kvSet: db.kvSet,
+  call: (a, op, x = {}) => call(op, { t: a.token, ...x }),
+  others: async ns => (await Promise.all(["pro", "suivi"].filter(x => x !== ns).map(x => accounts.read(/** @type {LinkedNs} */ (x))))).flatMap(o => (o && o.state === "ok" && o.device ? [o.device] : [])),
+  // Première visite : le service worker s'installe d'habitude en dernier ; ici, on en a besoin tout de suite.
+  worker: () => { void registerSW(); return Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => { setTimeout(() => no(new Error("service worker")), 30000); })]); },
+});
+/** Ce que cet appareil partage de lui dans chaque suivi : de quoi le prévenir. Rien à changer : rien ne part. */
+function tellMine() { const l = live; if (l && l.acct.device) void l.engine.share(shareId(l.acct.device), shared(l.acct, l.push)).catch(e => logError("prévenir", e)); }
+/** @param {Acct} a @param {import("./push.js").Prefs|null} next */
+function setPush(a, next) { if (!next || !live || live.acct.token !== a.token) return; live.push = next; tellMine(); ring(); }
 // Réseau perdu ou revenu, tout est parti : ce que disent les écrans (« Envoyé », « Pas de réseau ») suit.
 watch(redraw);
 /** Plus rien d'allumé. */
@@ -52,7 +69,7 @@ function light(a) {
   const ns = a.ns;
   const e = createEngine({
     acct: a, store, db, api: { call, putFile, getFile }, log: logError,
-    tell: s => { if (live && live.engine === e) setState(s); },
+    tell: s => { if (live && live.engine === e) { setState(s); if (s.ready) tellMine(); } },
     onOut: () => { void accounts.out(ns).catch(err => logError("liaison-fermée", err)); ring(); },
     onGone: cid => {
       setLost(cid);
@@ -62,9 +79,10 @@ function light(a) {
     },
     blobs: { get: id => /** @type {Promise<Blob|undefined>} */ (idbGet("blobs", `${ns}:${id}`)), set: (id, b) => idbSet("blobs", `${ns}:${id}`, b), drop: id => dropBlob(id, ns) },
     after: afterArrival(a.role),
+    announce: (cid, rows) => announce({ role: a.role, w: store.get(), cid, rows, devices: e.side(cid, "x-push:"), now: Date.now() }),
     visible: () => typeof document === "undefined" || document.visibilityState !== "hidden",
   });
-  live = { acct: a, engine: e };
+  live = { acct: a, engine: e, push: NO_PUSH };
   setDoors({
     link: cid => { const l = a.role === "coach" && !e.stopped ? e.link(cid) : null, k = store.has() ? store.get().coach : null; return l ? { url: coachLink(l.secret, k ? k.firstName : ""), live: l.live } : null; },
     relink: async (cid, cut) => { if (cut) { const r = await e.kick(cid); if (r.error) return r; } return (await e.newLink(cid)) ? {} : { error: "space" }; },
@@ -72,9 +90,35 @@ function light(a) {
     pass: () => iconPass(ns, true),
     mail: () => (live && live.acct.mail) || "",
     codeless: () => codeless(ns),
+    push: {
+      way: pushWay,
+      get prefs() { return live && live.engine === e ? live.push : NO_PUSH; },
+      async on() { const r = await pushes.turnOn(a); setPush(a, r.prefs); return r.prefs ? "ok" : r.why || "rien"; },
+      async off() { setPush(a, await pushes.turnOff(a)); },
+      async choose(off) { setPush(a, await pushes.choose(a, off)); },
+      async test() {
+        const p = live && live.push;
+        if (!p || !p.on || !p.p || !p.a || !a.device) return false;
+        const b = await sealPush(p.p, p.a, JSON.stringify({ t: "Élan", b: "Les notifications marchent.", u: `/${ns}`, g: "essai", k: "msg" }));
+        const r = await call("notify", { t: a.token, s: a.space, to: [{ d: a.device, b }], urg: "high", ttl: 120 });
+        return !!r.sent && r.sent.includes(a.device);
+      },
+    },
   });
   setBlobSource(e.fetchBlob);
   void e.start().catch(err => logError("liaison-départ", err));
+  void pushes.read(ns).then(p => { setPush(a, p); return pushes.check(a); }).then(p => setPush(a, p), err => { if (!isOffline(err)) logError("notifications", err); });
+  void quiet(ns);
+}
+/** L'espace est sous les yeux : ce que ses notifications disaient se lit ici. Elles se referment, le compteur de l'icône repart de zéro. @param {LinkedNs} ns */
+async function quiet(ns) {
+  try {
+    if (document.visibilityState === "hidden" || !("serviceWorker" in navigator)) return;
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg || !reg.getNotifications) return;
+    for (const n of await reg.getNotifications()) if (n.data && typeof n.data.u === "string" && n.data.u.startsWith(`/${ns}`)) n.close();
+    await /** @type {any} */ (navigator).clearAppBadge?.();
+  } catch { /* pas de notifications ici */ }
 }
 /** @type {Set<(cid: string) => void>} */
 const goneSubs = new Set();
@@ -173,7 +217,7 @@ export const forgetHere = (ns, away) => quit(ns, away, () => accounts.forget(ns)
 /** Efface le compte partout, puis ici. @param {LinkedNs} ns @param {() => void} away */
 export const destroyAccount = (ns, away) => quit(ns, away, () => accounts.destroy(ns));
 
-const PASS_AT = `${LS_PREFIX}passage-le`;
+const PASS_KEY = `${LS_PREFIX}passage-le`;
 /**
  * Dans Safari, sur iPhone et iPad : de quoi retrouver ce compte dans l'icône de l'écran d'accueil (lib/link.js). Renouvelé une fois par
  * jour, et juste avant d'ajouter l'icône (`now`). @param {LinkedNs} ns @param {boolean} [now] @returns {Promise<string>} le secret, « » s'il n'y en a pas de neuf
@@ -182,11 +226,11 @@ export async function iconPass(ns, now = false) {
   if (!isIos() || isStandalone()) return "";
   const was = readPass();
   try {
-    if (!now && was && was.ns === ns && Date.now() - Number(localStorage.getItem(PASS_AT) || 0) < 86400000) return "";
+    if (!now && was && was.ns === ns && Date.now() - Number(localStorage.getItem(PASS_KEY) || 0) < 86400000) return "";
     const secret = await accounts.newPass(ns);
     if (!secret) return "";
     keepPass(ns, secret);
-    localStorage.setItem(PASS_AT, String(Date.now()));
+    localStorage.setItem(PASS_KEY, String(Date.now()));
     return secret;
   } catch (e) { if (!isOffline(e)) logError("passage", e); return ""; }
 }
@@ -199,7 +243,7 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
     const e = engine();
     if (!e) return;
-    if (document.visibilityState === "hidden") void e.flush(); else e.wake();
+    if (document.visibilityState === "hidden") void e.flush(); else { e.wake(); if (live) void quiet(live.acct.ns); }
   });
   store.onTabs(() => {
     if (!live) return;

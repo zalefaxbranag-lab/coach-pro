@@ -17,6 +17,7 @@ import { ArrivalHello } from "./views/shared/arrival-hello.js";
 import { realInvite } from "./lib/link.js";
 import { lazy, partsOf, warm } from "./ui/lazy.js";
 import { registerSW } from "./lib/update.js";
+import { onPing } from "./lib/pings.js";
 import { TabGuard, usePassive, installAppAlerts } from "./ui/app-overlays.js";
 
 const CoachRoom = lazy("coach", () => import("./views/coach/room.js"), m => m.CoachRoom);
@@ -58,6 +59,8 @@ function Router() {
   const seg = nav.path.split("/")[1] || "";
   // Dernier espace ouvert : à la réouverture, l'accueil y ramène l'élève (lien d'invitation, solo) au lieu de la vitrine.
   useEffect(() => { rememberSpace(seg); }, [seg]);
+  // Une notification touchée mène à ce qu'elle dit, app ouverte ou fermée.
+  useEffect(() => onPing(to => nav.go(to)), []);
   /** @type {any} */
   let content;
   if (seg === "") content = html`<${Screen} noTabs><${Entry} /><//>`;

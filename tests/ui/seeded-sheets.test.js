@@ -36,7 +36,8 @@ async function open(route) {
   await ctx.route(/supabase\.co|anthropic/, (/** @type {any} */ r) => r.abort());
   const P = await ctx.newPage();
   await P.goto(`${site?.url}#/`);
-  await P.getByRole("button", { name: /Je suis coach/ }).click({ timeout: 20000 });
+  await P.getByRole("button", { name: "Voir la démo" }).click({ timeout: 20000 });
+  await P.getByRole("button", { name: /Côté coach/ }).click();
   const enter = P.getByRole("button", { name: /Entrer avec Léa Martin/ });
   if (await enter.waitFor({ timeout: 5000 }).then(() => true, () => false)) await enter.click();
   await P.waitForFunction(() => location.hash.startsWith("#/coach"), null, { timeout: 15000 });

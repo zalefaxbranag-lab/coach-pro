@@ -771,6 +771,6 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -1
 .link-top button { flex: none; min-height: 44px; margin: -6px -8px -6px 0; padding: 0 10px; border: 0; background: none; font: inherit; font-weight: 700; color: var(--accent-text); cursor: pointer; }
 .link-top.tip { gap: 6px; padding-top: calc(var(--safe-t) + 2px); padding-bottom: 2px; background: var(--accent-soft); }
 .link-top.tip svg { color: var(--accent-text); }
-.link-top.tip .tip-go { margin: 0; text-align: left; font-weight: 600; }
+.link-top.tip .tip-go { flex: 1; min-width: 0; margin: 0; text-align: left; font-weight: 600; }
 .link-top.tip .tip-x { margin: 0 -10px 0 0; width: 44px; padding: 0; display: grid; place-items: center; }
 .link-top + .space-body { --safe-t: 0px; }

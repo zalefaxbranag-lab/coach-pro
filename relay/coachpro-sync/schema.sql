@@ -570,7 +570,9 @@ begin
   if d.id is null then return '{"error":"device"}'; end if;
   if coalesce(a ->> 'endpoint', '') = '' then delete from coachpro_sync.pushes where device = d.id; return '{"ok":true}'; end if;
   if length(a ->> 'endpoint') > 1024 then return '{"error":"bad_request"}'; end if;
-  delete from coachpro_sync.pushes where endpoint = a ->> 'endpoint' and device <> d.id;   -- même navigateur, compte d'avant
+  -- Même navigateur, compte d'avant : il n'y est plus. Un coach et un élève ouverts sur le même appareil (« keep ») gardent chacun le leur.
+  delete from coachpro_sync.pushes where endpoint = a ->> 'endpoint' and device <> d.id
+    and device::text not in (select jsonb_array_elements_text(coalesce(a -> 'keep', '[]')));
   insert into coachpro_sync.pushes (device, endpoint) values (d.id, a ->> 'endpoint')
     on conflict (device) do update set endpoint = excluded.endpoint, fails = 0, status = null;
   return jsonb_build_object('ok', true, 'device', d.id);

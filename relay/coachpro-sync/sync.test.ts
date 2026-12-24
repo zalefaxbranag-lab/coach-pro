@@ -354,6 +354,41 @@ if (PG) {
     await srv.shutdown();
   });
 
+  Deno.test("l'envoi prévient l'autre téléphone, une seule fois, et jamais à la place de ce qu'il range", opt, async () => {
+    const got: string[] = [];
+    const srv = Deno.serve({ port: 0, hostname: "127.0.0.1", onListen: () => {} }, (r) => {
+      got.push(new URL(r.url).pathname + " " + r.headers.get("urgency"));
+      return new Response(null, { status: 201 });
+    });
+    const at = `http://127.0.0.1:${(srv.addr as Deno.NetAddr).port}`;
+    const { coach, eleve, id } = await pair(h);
+    await call(h, { op: "push_set", t: coach.token, endpoint: at + "/coach" });
+    const i = rnd(), n = { i, to: [{ d: coach.device, b: rnd(200) }], urg: "high" }, send = { op: "push", t: eleve.token, s: id, r: [{ i, v: 0, b: "message" }], n };
+    const until = async (k: number) => { for (let j = 0; j < 60 && got.length < k; j++) await new Promise((r) => setTimeout(r, 25)); };
+    eq((await call(h, send)).r[0].c, undefined, "rangé");
+    await until(1);
+    eq(got, ["/coach high"]);
+    // La réponse s'est perdue, le téléphone renvoie : déjà rangé, rien de neuf à annoncer.
+    ok((await call(h, send)).r[0].c, "déjà là");
+    // Une annonce illisible, ou pour un enregistrement qui n'est pas dans l'envoi : ce qui est envoyé se range quand même.
+    for (const bad of [{ i, to: [] }, { i: "?", to: n.to }, { ...n, i: rnd() }, "x"]) eq((await call(h, { ...send, r: [{ i: rnd(), v: 0, b: "x" }], n: bad })).r[0].c, undefined);
+    await until(2);
+    await new Promise((r) => setTimeout(r, 120));
+    eq(got.length, 1, "une seule annonce");
+    await srv.shutdown();
+  });
+
+  Deno.test("un coach et un élève sur le même appareil : chacun garde ses notifications", opt, async () => {
+    const { coach, eleve } = await pair(h), at = "https://web.push.apple.com/" + rnd(), n = async () => (await svc.sql`select count(*)::int as n from coachpro_sync.pushes where endpoint = ${at}`)[0].n;
+    await call(h, { op: "push_set", t: coach.token, endpoint: at });
+    eq((await call(h, { op: "push_set", t: eleve.token, endpoint: at, keep: [coach.device] })).ok, true);
+    eq(await n(), 2);
+    // Sans rien garder : l'appareil a changé de mains, le compte d'avant n'y reçoit plus rien.
+    await call(h, { op: "push_set", t: eleve.token, endpoint: at });
+    eq(await n(), 1);
+    eq((await call(h, { op: "push_set", t: eleve.token, endpoint: at, keep: ["x"] })).status, 400);
+  });
+
   Deno.test("la base ne contient aucun jeton ni secret en clair", opt, async () => {
     const login = hex(), auth = rnd(), rec = rnd();
     const c = await person(h, "coach", { login, auth, kdf: { v: 1, iter: 600000, salt: rnd(16) }, wrap: "w", rec, rec_wrap: "r" });

@@ -117,5 +117,7 @@ if (getEnv("COACHPRO_NO_SERVE") !== "1") {
   const { rpc, files } = project(getEnv);
   const push = createPusher({ rpc, allowLocal });
   const log = (o: Record<string, unknown>) => console.log(JSON.stringify(o));
-  Deno.serve(createHandler({ rpc, files, push, log }));
+  // Ce qui se finit après la réponse garde l'instance en vie (fourni par la plateforme).
+  const edge = (globalThis as { EdgeRuntime?: { waitUntil?: (p: Promise<unknown>) => void } }).EdgeRuntime;
+  Deno.serve(createHandler({ rpc, files, push, log, later: (p) => edge?.waitUntil?.(p) }));
 }

@@ -49,6 +49,8 @@ export interface Deps {
   tickMs?: number;
   log?: (o: Json) => void;
   limits?: Partial<Limits>;
+  /** Garde l'instance en vie pour ce qui se finit après la réponse (prévenir l'autre téléphone). */
+  later?: (p: Promise<unknown>) => void;
 }
 
 /** Limites par adresse IP (au mieux : mémoire de l'instance). Larges : une salle entière peut partager une adresse. */
@@ -172,6 +174,23 @@ const text = (x: unknown, max: number): string => {
   return x as string;
 };
 
+/** Des notifications à envoyer : un texte déjà chiffré par appareil visé (RFC 8291). */
+interface Notice {
+  msgs: { d: string; b: string }[];
+  urgency: string;
+  topic: string | null;
+  ttl: number;
+}
+function notice(a: Json): Notice {
+  need(Array.isArray(a.to) && a.to.length > 0 && a.to.length <= 24);
+  return {
+    msgs: (a.to as Json[]).map((x) => ({ d: str(x?.d, UUID), b: str(x?.b, /^[A-Za-z0-9_-]{138,5600}$/) })),
+    urgency: ["very-low", "low", "normal", "high"].includes(a.urg as string) ? (a.urg as string) : "normal",
+    topic: typeof a.topic === "string" && /^[A-Za-z0-9_-]{1,32}$/.test(a.topic) ? a.topic : null,
+    ttl: Math.max(60, Math.min(259_200, Math.round(Number(a.ttl) || 86_400))),
+  };
+}
+
 /** Réglages de dérivation d'un mot de passe : bornés, pour ne jamais ranger ni rendre autre chose. */
 function kdf(x: unknown): Json {
   need(x && typeof x === "object");
@@ -189,6 +208,23 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
   const perAll = slidingWindow(lim.allPer10Min, 600_000);
   const perDoor = slidingWindow(lim.doorPer10Min, 600_000);
   const perAccount = slidingWindow(lim.accountPerHour, 3_600_000);
+
+  /** Après la réponse : l'erreur se dit dans le journal, jamais au téléphone. */
+  const later = (p: Promise<unknown>) => {
+    const q = p.catch((e) => deps.log?.({ op: "deliver", error: String((e as Error)?.message ?? e).slice(0, 160) }));
+    if (deps.later) deps.later(q);
+  };
+  /** Envoie à chaque appareil visé, s'il est à quelqu'un du même espace. `off` : il ne reçoit plus rien, son adresse est oubliée. */
+  async function deliver(t: string, s: string, n: Notice): Promise<Json> {
+    const r = await deps.rpc("push_to", { t, s, to: n.msgs.map((m) => m.d) });
+    if (r.error) return r;
+    const to = (r.to ?? {}) as Record<string, string>;
+    const done = await Promise.all(
+      n.msgs.filter((m) => typeof to[m.d] === "string").map(async (m) => ({ d: m.d, st: await deps.push.send(to[m.d], unb64u(m.b), { ttl: n.ttl, urgency: n.urgency, topic: n.topic }) })),
+    );
+    if (done.length) await deps.rpc("push_done", { r: done }).catch(() => ({}));
+    return { ok: true, sent: done.filter((x) => x.st >= 200 && x.st < 300).map((x) => x.d), off: done.filter((x) => x.st === 404 || x.st === 410).map((x) => x.d) };
+  }
 
   /* ---------- Attente : une seule relecture de la base pour tous les téléphones qui attendent ici ---------- */
 
@@ -337,6 +373,15 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
         });
         const res = await deps.rpc("push", { t, s, r });
         if (typeof res.q === "number") news({ [s]: res.q }, false);
+        // Prévenir l'autre part avec l'envoi : un téléphone verrouillé juste après n'a rien de plus à faire. Seulement si
+        // l'enregistrement annoncé vient d'entrer (un envoi rejoué ne prévient pas deux fois) ; mal formé, il ne bloque pas l'envoi.
+        if (a.n && !res.error && Array.isArray(res.r)) {
+          let n: Notice & { i: string } | null = null;
+          try {
+            n = { ...notice(a.n as Json), i: str((a.n as Json).i, OPAQUE) };
+          } catch { /* rien à annoncer */ }
+          if (n && (res.r as Json[]).some((x) => x.i === n.i && !x.c)) later(deliver(t, s, n));
+        }
         return res;
       }
       case "me":
@@ -394,24 +439,11 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
       case "push_set": {
         if (a.endpoint === null) return await deps.rpc("push_set", { t });
         need(deps.push.okEndpoint(a.endpoint));
-        return await deps.rpc("push_set", { t, endpoint: a.endpoint });
+        need(a.keep === undefined || (Array.isArray(a.keep) && a.keep.length <= 4));
+        return await deps.rpc("push_set", { t, endpoint: a.endpoint, keep: ((a.keep as unknown[] | undefined) ?? []).map((x) => str(x, UUID)) });
       }
-      case "notify": {
-        const s = str(a.s, UUID);
-        need(Array.isArray(a.to) && a.to.length > 0 && a.to.length <= 24);
-        const msgs = (a.to as Json[]).map((x) => ({ d: str(x?.d, UUID), b: str(x?.b, /^[A-Za-z0-9_-]{138,5600}$/) }));
-        const urgency = ["very-low", "low", "normal", "high"].includes(a.urg as string) ? (a.urg as string) : "normal";
-        const topic = typeof a.topic === "string" && /^[A-Za-z0-9_-]{1,32}$/.test(a.topic) ? a.topic : null;
-        const ttl = Math.max(60, Math.min(259_200, Math.round(Number(a.ttl) || 86_400)));
-        const r = await deps.rpc("push_to", { t, s, to: msgs.map((m) => m.d) });
-        if (r.error) return r;
-        const to = (r.to ?? {}) as Record<string, string>;
-        const done = await Promise.all(
-          msgs.filter((m) => typeof to[m.d] === "string").map(async (m) => ({ d: m.d, st: await deps.push.send(to[m.d], unb64u(m.b), { ttl, urgency, topic }) })),
-        );
-        if (done.length) await deps.rpc("push_done", { r: done }).catch(() => ({}));
-        return { ok: true, sent: done.filter((x) => x.st >= 200 && x.st < 300).map((x) => x.d), off: done.filter((x) => x.st === 404 || x.st === 410).map((x) => x.d) };
-      }
+      case "notify":
+        return await deliver(t, str(a.s, UUID), notice(a));
     }
     return { error: "bad_request" };
   }

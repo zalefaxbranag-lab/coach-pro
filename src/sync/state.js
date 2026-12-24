@@ -9,8 +9,9 @@ import { useEffect, useReducer } from "../lib/html.js";
  * Ce que l'espace ouvert sait faire. `link` : le vrai lien d'un élève du coach. `relink` : un lien neuf pour un élève (`cut` : l'ancien
  * accès est coupé d'abord ; rejette hors ligne). `unsent` : écrit ici, pas encore parti (`cid` "" : l'espace privé). `pass` : un secret de
  * connexion à usage unique, posé là où l'icône de l'écran d'accueil le trouvera (« » : pas de réseau). `mail` : l'adresse du compte, s'il en a
- * une. `codeless` : pas encore de code de secours (false aussi quand on ne sait pas).
- * @typedef {{ link: (cid: string) => ClientLink|null, relink: (cid: string, cut: boolean) => Promise<{ error?: string }>, unsent: (cid: string, id: string) => boolean, pass: () => Promise<string>, mail: () => string, codeless: () => Promise<boolean> }} Doors
+ * une. `codeless` : pas encore de code de secours (false aussi quand on ne sait pas). `push` : les notifications de cet appareil.
+ * @typedef {{ way: () => import("./push.js").PushWay, readonly prefs: import("./push.js").Prefs, on: () => Promise<'ok'|'refus'|'rien'>, off: () => Promise<void>, choose: (off: import("./notice.js").Kind[]) => Promise<void>, test: () => Promise<boolean> }} PushDoor
+ * @typedef {{ link: (cid: string) => ClientLink|null, relink: (cid: string, cut: boolean) => Promise<{ error?: string }>, unsent: (cid: string, id: string) => boolean, pass: () => Promise<string>, mail: () => string, codeless: () => Promise<boolean>, push: PushDoor }} Doors
  */
 
 /** @type {SyncState} */
@@ -59,3 +60,5 @@ export const codeMissing = () => (doors ? doors.codeless() : Promise.resolve(fal
 export const iconPass = () => (doors ? doors.pass() : Promise.resolve(""));
 /** Écrit ici et pas encore parti ? Hors d'un vrai espace : jamais, rien ne part. @param {string} cid @param {string} id */
 export const unsent = (cid, id) => !!doors && doors.unsent(cid, id);
+/** Les notifications de l'espace ouvert (null hors d'un vrai espace). Rejettent hors ligne. @returns {PushDoor|null} */
+export const pushDoor = () => (doors ? doors.push : null);

@@ -27,8 +27,8 @@ test("le coach l'apprend une fois, avec les mots justes ; plus rien d'autre ne l
   const gone = cards.filter(x => x.id === `c-act-gone-${cid}`);
   assert.equal(gone.length, 1);
   assert.match(gone[0].title, /a effacé son compte$/);
-  assert.match(gone[0].text, /^Ses séances, ses messages et ses mesures ne sont plus là\. Tu gardes son nom, ses paiements et tes notes\./);
-  assert.deepEqual(cards.map(x => x.kind), ["activite"], "ni séance manquée, ni bilan, ni alerte");
+  assert.match(gone[0].why, /^Ses séances, ses messages et ses mesures ne sont plus là\. Tu gardes son nom, ses paiements et tes notes\./);
+  assert.deepEqual(cards.map(x => x.type), ["activite"], "ni séance manquée, ni bilan, ni alerte");
   assert.match(E.clientState(w, cid, NOW + 60000).sentence, /a effacé son compte\.$/);
 });
 

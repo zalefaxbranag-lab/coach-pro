@@ -44,7 +44,10 @@ function settle() {
   for (const f of [...readySubs]) { try { f(); } catch (e) { logError("mise-a-jour", e); } }
 }
 
-export async function registerSW() {
+let asking = /** @type {Promise<void>|null} */ (null);
+/** Une seule fois par ouverture, qui que ce soit qui le demande (le démarrage, ou les notifications qui en ont besoin tout de suite). */
+export const registerSW = () => (asking ||= install());
+async function install() {
   if (!("serviceWorker" in navigator)) return;
   const local = location.hostname === "localhost" || location.hostname === "127.0.0.1";
   if (location.protocol !== "https:" && !local) return;

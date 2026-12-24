@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "6b9ff03ae469";
+const BUILD = "9de71c30314f";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",
@@ -172,6 +172,7 @@ const FILES = [
   "src/lib/memo.js",
   "src/lib/nav.js",
   "src/lib/phone.js",
+  "src/lib/pings.js",
   "src/lib/rng.js",
   "src/lib/scroll.js",
   "src/lib/store.js",
@@ -187,7 +188,10 @@ const FILES = [
   "src/sync/here.js",
   "src/sync/live.js",
   "src/sync/merge.js",
+  "src/sync/notice.js",
   "src/sync/proj.js",
+  "src/sync/push.js",
+  "src/sync/seal-push.js",
   "src/sync/state.js",
   "src/theme-early.js",
   "src/ui/app-overlays.js",
@@ -308,6 +312,7 @@ const FILES = [
   "src/views/shared/live-controls.js",
   "src/views/shared/measures-sheet.js",
   "src/views/shared/move-sheet.js",
+  "src/views/shared/notify.js",
   "src/views/shared/outside-links.js",
   "src/views/shared/personalize.js",
   "src/views/shared/phone-field.js",
@@ -427,7 +432,7 @@ async function precache() {
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
     for (const key of await caches.keys()) {
-      if (key.startsWith("elan1-") && key !== CACHE) await caches.delete(key);
+      if (key.startsWith("elan1-") && key !== CACHE && key !== GO) await caches.delete(key);
     }
     await self.clients.claim();
   })());
@@ -489,3 +494,35 @@ async function asset(req, url) {
     return Response.error();
   }
 }
+
+/* ---------- Notifications ---------- */
+// Le texte arrive chiffré d'un téléphone à l'autre (src/sync/notice.js) : seul ce navigateur sait le lire. Chaque envoi reçu montre quelque
+// chose, toujours : l'iPhone retire l'autorisation à une app qui reçoit sans rien montrer.
+const GO = "elan1-go";
+/** Seulement une adresse de l'app. */
+const inside = u => (typeof u === "string" && /^\/(?:pro|suivi)(?:[/?][\w./?=&%~-]{0,240})?$/.test(u) ? u : "/");
+self.addEventListener("push", event => {
+  let p = null;
+  try { p = event.data ? event.data.json() : null; } catch { /* illisible */ }
+  if (!p || typeof p.t !== "string" || !p.t) p = { t: "Élan", b: "Du nouveau dans ton suivi." };
+  event.waitUntil((async () => {
+    await self.registration.showNotification(p.t.slice(0, 80), {
+      body: typeof p.b === "string" ? p.b.slice(0, 800) : "", tag: typeof p.g === "string" ? p.g.slice(0, 120) : undefined,
+      icon: "icons/icon-192.png", lang: "fr", data: { u: inside(p.u) },
+    });
+    try { const n = (await self.registration.getNotifications()).length; if (n && navigator.setAppBadge) await navigator.setAppBadge(n); } catch { /* pas de compteur ici */ }
+  })());
+});
+// Touchée : l'app s'ouvre au bon endroit. L'iPhone ouvre parfois seulement l'accueil de l'icône, ou perd le mot envoyé à une app endormie :
+// l'endroit est aussi laissé là où la page le trouvera (src/lib/pings.js).
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  const to = inside(event.notification.data && event.notification.data.u);
+  event.waitUntil((async () => {
+    try { await (await caches.open(GO)).put("./go", new Response(JSON.stringify({ to, at: Date.now() }))); } catch { /* le mot suffira */ }
+    const all = (await self.clients.matchAll({ type: "window", includeUncontrolled: true })).filter(c => { const u = new URL(c.url); return APP_PAGES.has(u.origin + u.pathname); });
+    const c = all.find(x => x.visibilityState === "visible") || all[0];
+    if (c) { c.postMessage({ type: "go", to }); try { await c.focus(); return; } catch { /* on en ouvre une autre */ } }
+    if (self.clients.openWindow) await self.clients.openWindow(`./#${to}`);
+  })());
+});

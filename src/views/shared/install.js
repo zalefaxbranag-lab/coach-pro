@@ -167,7 +167,7 @@ function RealIphone({ ns }) {
       <div class="stack" style="--gap:8px">${give}</div>`;
   }
   return html`
-    <p class="sub install-lead">${auto ? `Trois gestes, une seule fois. ${ns === "pro" ? "Ton espace" : "Ton suivi"} sera déjà dans l'icône.` : "Une seule fois. Copie ton lien, ajoute l'icône, puis colle-le dedans."}</p>
+    <p class="sub install-lead">${auto ? `Trois gestes, une seule fois. ${ns === "pro" ? "Ton espace" : "Ton suivi"} sera déjà dans l'icône, et c'est elle qui te prévient des messages.` : "Une seule fois. Copie ton lien, ajoute l'icône, puis colle-le dedans."}</p>
     <ol class="install-steps">
       ${!auto && html`<${Step} key="lien" n=${1}><span class="grow stack" style="--gap:10px"><span>Copie ton lien.</span>${give}</span><//>`}
       ${IPHONE_STEPS.map((s, i) => html`<${Step} key=${i} n=${i + (auto ? 1 : 2)} icon=${s.icon}><span class="grow">${s.text}</span><//>`)}

@@ -1,4 +1,4 @@
-// Les deux seuls conseils donnés d'office dans un vrai espace (src/views/shared/link-tips.js), et la reprise de l'accueil (entry.js).
+// Les seuls conseils donnés d'office dans un vrai espace (src/views/shared/link-tips.js), et la reprise de l'accueil (entry.js).
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { tipOf } from "../../src/views/shared/link-tips.js";
@@ -22,6 +22,17 @@ test("coach : rien avant son premier élève, puis l'icône, puis le code de sec
   assert.equal(tipOf({ ...p, way: "deja", w: pro([HERE]) }), "code");
   assert.equal(tipOf({ ...p, way: "ordi", w: pro([HERE]) }), "code", "sur un ordinateur, pas d'icône à ajouter");
   assert.equal(tipOf({ ...p, way: "deja", w: pro([HERE]), code: false }), "", "il a déjà son code");
+});
+
+test("les notifications : après l'icône, avant le code, et seulement si on peut les demander ici", () => {
+  const p = { ns: "pro", code: true, push: true, quiet: never }, me = suivi({ code: "A", sentAt: 1, joinedAt: 2 });
+  assert.equal(tipOf({ ...p, way: "deja", w: pro([]) }), "", "personne à attendre encore");
+  assert.equal(tipOf({ ...p, way: "android", w: pro([NEW]) }), "icone");
+  assert.equal(tipOf({ ...p, way: "deja", w: pro([NEW]) }), "notif", "l'élève invité peut arriver d'une minute à l'autre");
+  assert.equal(tipOf({ ...p, way: "ordi", w: pro([HERE]) }), "notif");
+  assert.equal(tipOf({ ...p, way: "deja", w: pro([HERE]), quiet: k => k === "notif" }), "code");
+  assert.equal(tipOf({ ...p, ns: "suivi", way: "deja", w: me }), "notif");
+  assert.equal(tipOf({ ...p, ns: "suivi", way: "deja", w: me, push: false }), "");
 });
 
 test("élève : l'icône, une fois les questions de départ passées ; jamais le code de secours", () => {

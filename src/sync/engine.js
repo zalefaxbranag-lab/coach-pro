@@ -60,8 +60,10 @@ const REMOVED_WINS = ["msg", "decision", "program", "checkin", "assistant", "car
  * @param {{ acct: Acct, store: any, db: typeof import("./db.js"), api: { call: typeof import("./api.js").call, putFile: typeof import("./api.js").putFile, getFile: typeof import("./api.js").getFile },
  *   log: (where: string, e: unknown) => void, tell?: (s: SyncState) => void, onOut?: () => void, onGone?: (cid: string) => void,
  *   blobs?: { get: (id: string) => Promise<Blob|undefined>, set: (id: string, b: Blob) => Promise<any>, drop: (id: string) => Promise<any> },
- *   after?: (before: World, after: World) => World, visible?: () => boolean, now?: () => number }} deps
- * `after` : ce qu'un appareil a calculé sans ce qui vient d'arriver se remet d'accord, dans le même changement (pur).
+ *   after?: (before: World, after: World) => World, visible?: () => boolean, now?: () => number,
+ *   announce?: (cid: string, rows: import("./notice.js").Going[]) => ReturnType<typeof import("./notice.js").announce> }} deps
+ * `after` : ce qu'un appareil a calculé sans ce qui vient d'arriver se remet d'accord, dans le même changement (pur) ;
+ * `announce` : la notification qui part avec cet envoi (src/sync/notice.js).
  */
 export function createEngine(deps) {
   const { acct, store, db, log } = deps, { ns, role } = acct;
@@ -250,7 +252,10 @@ export function createEngine(deps) {
         size += b.length;
       }
       if (!rows.length) continue;
-      const res = await call("push", { s: S.id, r: rows.map(x => (x.val === undefined ? { i: x.o, v: x.v, d: true } : { i: x.o, v: x.v, b: x.b })) });
+      // Prévenir l'autre téléphone part dans le même envoi : verrouillé juste après, celui-ci n'a rien de plus à faire.
+      const say = deps.announce && S.cid ? await deps.announce(S.cid, rows.map(x => { const r = S.recs.get(x.id); return { id: x.id, val: x.val, base: r && r.b, fresh: !r }; })).catch(e => { log("prévenir", e); return null; }) : null;
+      const about = say && rows.find(x => x.id === say.id);
+      const res = await call("push", { s: S.id, r: rows.map(x => (x.val === undefined ? { i: x.o, v: x.v, d: true } : { i: x.o, v: x.v, b: x.b })), ...(say && about ? { n: { i: about.o, to: say.to, urg: say.urg, ttl: say.ttl } } : {}) });
       if (res.error) { await refused(S, res.error); return false; }
       const by = new Map(rows.map(x => [x.o, x]));
       /** @type {Rec[]} */
@@ -713,6 +718,18 @@ export function createEngine(deps) {
       await db.saveRecs([], marks());
       changed(); wake();
       return true;
+    },
+    /** Le même enregistrement à part dans chaque suivi (de quoi prévenir cet appareil). Déjà partout : rien ne bouge. @param {string} id @param {any} value undefined : retiré */
+    async share(id, value) {
+      if (!id.startsWith("x-") || stopped || !ready || behind()) return false;
+      let hit = false;
+      for (const S of spaces.values()) {
+        if (!S.cid || S.gone || eq(S.side.get(id), value)) continue;
+        if (value === undefined) { S.side.delete(id); if (S.recs.get(id)?.b !== undefined) S.dirty.set(id, undefined); } else S.side.set(id, value);
+        hit = true;
+      }
+      if (hit) { await db.saveRecs([], marks()); changed(); }
+      return hit;
     },
     /** L'aperçu d'un écran change le monde puis le remet : pendant ce temps, rien ne part ni n'arrive. @param {boolean} on */
     hold(on) { if (paused === on) return; paused = on; if (!on) { changed(); wake(); } },

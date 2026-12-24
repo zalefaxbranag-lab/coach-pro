@@ -8,6 +8,7 @@ import { copyText } from "../../lib/clipboard.js";
 import { fmtAgo } from "../../lib/dates.js";
 import { haptic } from "../../lib/haptics.js";
 import { passLink } from "../../lib/link.js";
+import { deNom } from "../../lib/elision.js";
 import * as E from "../../engine/index.js";
 import { accounts, allSent, destroyAccount, newCode, setPassword, signOut } from "../../sync/live.js";
 import { useSync } from "../../sync/state.js";
@@ -20,6 +21,7 @@ import { useConfirm, useToast } from "../../ui/screen.js";
 import { MailField, PasswordField } from "./account-screens.js";
 import { PASS_MIN, trouble, troubleOf } from "./account-words.js";
 import { noteReal } from "./kept.js";
+import { NotifyCard } from "./notify.js";
 
 /** @typedef {import("../../sync/live.js").LinkedNs} LinkedNs */
 /** @typedef {import("./account-words.js").Trouble} Trouble */
@@ -58,7 +60,7 @@ export function AccountPage({ ns }) {
     const ok = await confirm({
       title: "Te déconnecter ici ?",
       text: safe ? "Tout reste en ligne. Reviens quand tu veux avec ton e-mail et ton mot de passe."
-        : `Tu n'as pas de mot de passe${NB}: seul un nouveau lien de ${coach || "ton coach"} te ramènera, et ce que tu n'as pas partagé sera perdu. Choisis plutôt un mot de passe d'abord.`,
+        : `Tu n'as pas de mot de passe${NB}: seul un nouveau lien ${deNom(coach || "ton coach")} te ramènera, et ce que tu n'as pas partagé sera perdu. Choisis plutôt un mot de passe d'abord.`,
       confirmLabel: safe ? "Me déconnecter" : "Me déconnecter quand même", danger: !safe,
     });
     if (!ok) return;
@@ -84,6 +86,7 @@ export function AccountPage({ ns }) {
           ${me.password && html`<${Row} icon="user" title=${mail || "E-mail et mot de passe"} sub="Changer d'e-mail ou de mot de passe" onClick=${() => setOpen("mdp")} />`}
           <${Row} icon="lock" title="Code de secours" sub=${me.recovery ? "Tu en as un. Perdu ? Refais-le." : "Il te ramène ici si tu oublies ton mot de passe."} onClick=${() => setOpen("code")} />
         <//>
+        <${NotifyCard} ns=${ns} coach=${coach} />
         <section class="stack" style="--gap:10px"><${SectionHead} title="Mes appareils" />
           <${List}>
             ${me.devices.map((/** @type {any} */ d) => html`<${Row} key=${d.id} icon=${/Mac|PC|Chromebook/.test(d.label) ? "laptop" : "smartphone"} tone="neutral" title=${d.label || "Appareil"}
