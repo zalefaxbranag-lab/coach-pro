@@ -202,6 +202,7 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 
 /* ================= Élèves ================= */
 .ca-tools { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+.ca-clients .page-head { align-items: center; }
 .ca-clients .page-head .hstack { gap: 4px; }
 .ca-clients .page-head .icon-btn { margin-right: -8px; }
 @container screen (max-width: 345px) { .ca-long { display: none; } }
@@ -468,7 +469,10 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-ck-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 .ca-ck-name .ca-go { flex: none; width: 18px; height: 18px; color: var(--text-3); }
 .ca-ck-sub { margin: 2px 0 0; font-size: 15px; color: var(--text-2); overflow-wrap: anywhere; }
-.ca-ck-flag { display: flex; margin: 8px 0 0; }
+.ca-ck-flag { display: flex; align-items: flex-start; gap: 6px; margin: 6px 0 0; font-size: 15px; font-weight: 600; line-height: 1.35; }
+.ca-ck-flag > svg { width: 17px; height: 17px; flex: none; margin-top: 2px; }
+.ca-ck-flag.t-danger { color: var(--danger); }
+.ca-ck-flag.t-warn > svg { color: var(--warn); }
 .ca-ck-grid, .ca-ck-col { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 @container screen (min-width: 900px) {
   .ca-ck-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: start; }

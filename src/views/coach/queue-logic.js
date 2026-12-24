@@ -773,12 +773,6 @@ export function savedOf(auto) {
 /** Minutes gagnées arrondies à 5 (c'est une estimation : pas de fausse précision). @param {number} m */
 export const roundMin = m => (Number.isFinite(m) && m > 0 ? Math.max(5, Math.round(m / 5) * 5) : 0);
 
-/** « 4 séances décalées » → { n: "4", words: "séances décalées" }. @param {string} label */
-export function splitCount(label) {
-  const m = /^(\d+)\s+(.*)$/.exec(String(label || ""));
-  return m ? { n: m[1], words: m[2] } : { n: "", words: String(label || "") };
-}
-
 /* ---------------- Bilans ---------------- */
 
 /**

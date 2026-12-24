@@ -152,7 +152,6 @@ function Fiche({ w, client, now, base }) {
   useLayoutEffect(() => {
     const el = rootRef.current;
     if (!el || was.current === page) return;
-    if (page && !was.current) kept.current = el.scrollTop;
     el.scrollTop = page ? 0 : kept.current;
     was.current = page;
   }, [page]);
@@ -191,7 +190,7 @@ function Fiche({ w, client, now, base }) {
   // Le fil va de lui-même au dernier message.
   useLayoutEffect(() => { if (picked && tab !== "fil") showFromTabs(tabsRef.current, colsRef.current); }, [picked]);
   /** Ouvre la page d'une ligne : une adresse à elle, que « Retour » quitte. @param {string} p */
-  const openPage = p => { mine.current = true; nav.go(`${nav.path}?tab=${p}`); };
+  const openPage = p => { mine.current = true; if (!page && rootRef.current) kept.current = rootRef.current.scrollTop; nav.go(`${nav.path}?tab=${p}`); };
   const write = () => { haptic("tap"); setTab("fil"); setFocusKey(x => x + 1); };
   const invite = () => { setMenu(false); haptic("tap"); nav.go(`${base}/inviter?eleve=${encodeURIComponent(id)}`); };
 
@@ -254,8 +253,8 @@ function Fiche({ w, client, now, base }) {
 
   /** @type {Record<string, () => any>} */
   const bodies = {
-    aujourdhui: () => html`<${SuiviTab} w=${w} client=${client} now=${now} base=${base} waiting=${waiting} far=${far} onOpen=${openSession} onPage=${openPage} />`,
-    programme: () => html`<${ProgramSection} w=${w} client=${client} base=${base} now=${now} onPage=${openPage} />`,
+    aujourdhui: () => html`<${SuiviTab} w=${w} client=${client} now=${now} base=${base} waiting=${waiting} far=${far} busy=${led()} onOpen=${openSession} onPage=${openPage} />`,
+    programme: () => html`<${ProgramSection} w=${w} client=${client} base=${base} now=${now} busy=${led()} onPage=${openPage} />`,
     fil: () => html`<${ThreadSection} w=${w} client=${client} now=${now} focusKey=${focusKey} />`,
     dossier: () => html`<${InfosTab} w=${w} client=${client} now=${now} who=${who} waiting=${waiting} away=${away} notShared=${notShared} onEdit=${openEdit} onPage=${openPage} />`,
     semaine: () => html`<${WeekSection} w=${w} client=${client} now=${now} onOpen=${openSession} />`,
@@ -279,6 +278,8 @@ function Fiche({ w, client, now, base }) {
   const endDay = client.status === "termine" && Number.isFinite(client.endedAt) ? dayKey(/** @type {number} */ (client.endedAt), client.timezone || "Europe/Paris") : "";
   // La phrase du haut. « Tout roule », « Séance faite » : le détail du jour est juste dessous, dans « Suivi ». Une alerte garde sa couleur et ses gestes.
   const alarm = state.tone === "danger", calm = state.label === "Tout roule";
+  /** Le haut de la fiche a déjà son bouton plein (appeler, reprendre, envoyer le lien) : ceux d'en dessous restent discrets. */
+  const led = () => alarm || paused || (waiting && toSend);
   const said = waiting ? (toSend ? "Son lien est prêt, il reste à l'envoyer." : client.invite && Number.isFinite(client.invite.sentAt) ? `Invitation ${sentWords(client.invite).toLowerCase().replace("whatsapp", "WhatsApp").replace("sms", "SMS")} ${fmtAgo(client.invite.sentAt, now)}, pas encore ouverte.` : "Invitation pas encore ouverte.")
     : client.status === "termine" ? `Suivi terminé${endDay ? ` le ${fmtLong(endDay)}` : ""}`
     : client.status === "en_pause" ? (isKey(client.pausedUntil) ? `En pause jusqu'au ${fmtLong(/** @type {string} */ (client.pausedUntil))}` : "En pause, sans date de reprise")
@@ -341,7 +342,7 @@ function Fiche({ w, client, now, base }) {
         </div>`
       : html`<div class="ca-menu-call">
           <${Button} kind="soft" icon="phone" block onClick=${openEdit}>Ajouter son numéro<//>
-                  </div>`}
+        </div>`}
       ${items.map(it => html`<button key=${it.label} type="button" class="row" onClick=${it.go}><span class="tile neutral" aria-hidden="true"><${Icon} name=${it.icon} /></span>
         <span class="grow stack" style="--gap:2px"><span class="title">${it.label}</span>${it.sub && html`<span class="subline">${it.sub}</span>`}</span></button>`)}
       ${!tel && html`<div class="ca-menu-link"><${LinkButton} href=${links.whatsapp} kind="secondary" block=${true} icon="external-link" label=${`Continuer sur WhatsApp avec ${who} (nouvel onglet)`}>Continuer sur WhatsApp<//></div>

@@ -105,9 +105,10 @@ export function comebackNote(w, client, now) {
 
 /**
  * Onglet « Programme » : où il en est, ses séances, et ce qui le règle (consignes, règles, max), une ligne chacun. `onPage` : ouvrir une page.
- * @param {{ w: World, client: Client, base: string, now: number, onPage?: (page: string) => void }} props
+ * `busy` : le haut de la fiche a déjà son bouton plein.
+ * @param {{ w: World, client: Client, base: string, now: number, busy?: boolean, onPage?: (page: string) => void }} props
  */
-export function ProgramSection({ w, client, base, now, onPage }) {
+export function ProgramSection({ w, client, base, now, busy = false, onPage }) {
   const nav = useNav();
   const toast = useToast();
   const p = programFor(w, client.id);
@@ -138,7 +139,7 @@ export function ProgramSection({ w, client, base, now, onPage }) {
     // Pas encore de programme, mais un cycle prévu (début à une date choisie) : sa carte, pas « Choisir un programme ».
     if (card) return html`<${NextCycle} clientId=${client.id} base=${base} />`;
     return html`<${Empty} icon="clipboard-list" title=${`${first} n'a pas encore de programme`} text="Choisis un modèle de ta bibliothèque et adapte-le en deux minutes."
-      action=${html`<${Button} kind="primary" icon="plus" onClick=${() => nav.go(`${base}/programmes?pour=${encodeURIComponent(client.id)}`)}>Choisir un programme<//>`} />`;
+      action=${html`<${Button} kind=${busy ? "soft" : "primary"} icon="plus" onClick=${() => nav.go(`${base}/programmes?pour=${encodeURIComponent(client.id)}`)}>Choisir un programme<//>`} />`;
   }
   const update = () => {
     if (!t) return;

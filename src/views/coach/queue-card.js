@@ -128,7 +128,7 @@ export function useCardActions({ w, now, base, onSplit }) {
     const tz = coachTzOf(w);
     const t = Date.now();
     const when = dayKey(until, tz) === dayKey(t, tz) ? `à ${fmtTime(until, tz)}` : `le ${fmtDM(dayKey(until, tz))} à ${fmtTime(until, tz)}`;
-    leaveThen(card, () => { resolveNow(card, "plus_tard", { until }, `Reporté : la carte revient ${when}.`); });
+    leaveThen(card, () => { resolveNow(card, "plus_tard", { until }, `Reporté : ce sujet revient ${when}.`); });
   };
 
   const renewing = renew ? clientOf(w, renew.clientId) : null;

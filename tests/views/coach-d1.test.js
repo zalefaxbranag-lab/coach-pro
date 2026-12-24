@@ -10,7 +10,7 @@ import { simulate } from "../../src/demo/simulate.js";
 import { queue, pendingCheckins, autopilot, clientOf, coachTzOf, speaksToStudent } from "../../src/engine/index.js";
 import {
   effortOf, effortLabel, aboutMinutes, gesturesOf, actionToast, foldText, matchesQuery, searchFields, monthYear,
-  answerWord, withoutLabel, asSeenBy, roundMin, splitCount, checkinOrder, savedMinutes, fmtElapsed,
+  answerWord, withoutLabel, asSeenBy, roundMin, checkinOrder, savedMinutes, fmtElapsed,
   nextCheckinDay, groupBy, cut, trimFacts, safe,
 } from "../../src/views/coach/queue-logic.js";
 import { shareableMetrics, checkinKpis, prTxt } from "../../src/views/coach/checkin-step.js";
@@ -89,8 +89,6 @@ test("mots et dates affichés", () => {
   assert.equal(answerWord("sleep", 4)?.tone, "ok");
   assert.equal(answerWord("hunger", 6), null);
   assert.equal(answerWord("energy", 2.5), null);
-  assert.deepEqual(splitCount("4 séances décalées"), { n: "4", words: "séances décalées" });
-  assert.deepEqual(splitCount("Rien"), { n: "", words: "Rien" });
   assert.equal(cut("  un   texte   assez long ", 10), "un texte…");
   assert.deepEqual(trimFacts(["a", "a", "", 3, "b"]), ["a", "b"]);
   assert.equal(trimFacts(Array.from({ length: 30 }, (_, i) => `fait ${i}`)).length, 12);

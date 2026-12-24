@@ -21,6 +21,7 @@ import { reducedMotion } from "../../lib/scroll.js";
 import { checkinOrder, savedMinutes, fmtElapsed, nextCheckinDay, deNom, endDot, isOldBilan, validateBilan } from "./queue-logic.js";
 import { activeNowOf } from "./activity-data.js";
 import { clearDraft, saveDraft, replyKey } from "./queue-drafts.js";
+import { sayOf } from "./queue-card.js";
 import { CheckinStep } from "./checkin-step.js";
 import { prefetchBilan } from "./queue-ai.js";
 import { EstimateSheet } from "./autopilot.js";
@@ -177,11 +178,11 @@ export function CheckinFlow({ base }) {
   /** @param {string} id */
   const skip = id => { haptic("tap"); setSkipped(s => (s.includes(id) ? s : [...s, id])); };
 
-  const flagOf = (/** @type {string} */ clientId) => {
-    const types = cards.filter(c => c.clientId === clientId).map(c => c.type);
-    if (types.includes("securite")) return { tone: /** @type {'danger'} */ ("danger"), icon: "shield-alert", label: "Sécurité" };
-    if (types.includes("decrochage")) return { tone: /** @type {'warn'} */ ("warn"), icon: "clock", label: "À relancer" };
-    return null;
+  /** À savoir avant de répondre : son alerte, ou son silence, dits comme dans « Aujourd'hui ». @param {string} clientId */
+  const flagOf = clientId => {
+    const of = (/** @type {string} */ type) => cards.find(c => c.clientId === clientId && c.type === type), alert = of("securite"), quiet = of("decrochage");
+    return alert ? { tone: /** @type {'danger'} */ ("danger"), icon: "shield-alert", label: sayOf(w, alert).say }
+      : quiet ? { tone: /** @type {'warn'} */ ("warn"), icon: "clock", label: sayOf(w, quiet).say } : null;
   };
 
   const elapsed = (endedAt.current || Date.now()) - startedAt.current;

@@ -18,7 +18,7 @@ import { useReveal } from "../../ui/reveal.js";
 import { detectDangerIn } from "../../ai/safety.js";
 import { FLAGS } from "../../config.js";
 import { fullName, longName } from "./queue-data.js";
-import { answerWord, cut, firstWords, shareableMetrics, prTxt, approvedToast, lightOf, checkinNotes, deNom, endDot, keepUnits, openQuestion, bilanLateDays } from "./queue-logic.js";
+import { answerWord, cut, firstWords, shareableMetrics, prTxt, approvedToast, lightOf, checkinNotes, deNom, queNom, endDot, keepUnits, openQuestion, bilanLateDays } from "./queue-logic.js";
 import { useCopilot, summaryOr, bilanCard, bilanRequests, readyCopilot, copilotOn, autoBilans, COACH_DANGER_NOTE } from "./queue-ai.js";
 import { useReply, CardContext } from "./queue-reply.js";
 import { useAskedDay } from "./reply-move.js";
@@ -361,7 +361,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, wide, focus, de
   </section>`;
 
   const said = (win || hard || scores.length > 0) && html`<section class="ca-ck-sec" aria-labelledby=${`ck-a-${chk.id}`}>
-    <h3 class="ca-sec2-h" id=${`ck-a-${chk.id}`}>Ce que ${first} en dit</h3>
+    <h3 class="ca-sec2-h" id=${`ck-a-${chk.id}`}>Ce ${queNom(first)} en dit</h3>
     <div class="card pad ca-ck-said">
       ${win && html`<figure><${Icon} name="smile" class="ok" /><div><figcaption class="small muted">Sa victoire</figcaption><blockquote class="pre wrap-any">${win}</blockquote></div></figure>`}
       ${hard && html`<figure><${Icon} name="meh" /><div><figcaption class="small muted">Ce qui a été dur</figcaption><blockquote class="pre wrap-any">${hard}</blockquote></div></figure>`}
@@ -410,7 +410,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, wide, focus, de
           <div class="grow">
             <h2 class=${`h2 wrap-any ca-ck-name${longName(fullName(client)) ? " long" : ""}`} tabindex="-1" ref=${headRef}><button type="button" title="Ouvrir sa fiche" onClick=${onOpenClient}>${fullName(client)}<${Icon} name="chevron-right" class="ca-go" /></button></h2>
             <p class="ca-ck-sub">Semaine du ${weekTxt}</p>
-            ${flag && html`<p class="ca-ck-flag"><${Status} tone=${flag.tone} icon=${flag.icon} label=${flag.label} /></p>`}
+            ${flag && !(care && flag.tone === "danger") && html`<p class=${`ca-ck-flag t-${flag.tone}`}><${Icon} name=${flag.icon} /><span class="wrap-any">${flag.tone === "danger" && html`<span class="sr-only">Sécurité : </span>`}${flag.label}</span></p>`}
           </div>
         </header>
         ${blocked && !care && html`<${Notice} tone="danger" icon="shield-alert" title="Signe grave dans ses réponses">${COACH_DANGER_NOTE}<//>`}

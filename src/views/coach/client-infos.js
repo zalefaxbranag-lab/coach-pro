@@ -52,7 +52,7 @@ export function InfosTab({ w, client, now, who, waiting, away, notShared, onEdit
     </ul>
     <ul class="list">
       <${Line} icon="heart" tone=${health.tone || "neutral"} title="Santé" sub=${health.text} onClick=${() => onPage("sante")} />
-      <${Line} icon="utensils" title="Repas" sub=${food.sub} onClick=${() => onPage("nutrition")} />
+      <${Line} icon="utensils" title="Repas" sub=${mode === "aucune" ? food.label : food.sub} onClick=${() => onPage("nutrition")} />
       <${Line} icon="circle-check" title="Habitudes" sub=${habits.length ? cap(joinFr(habits.map(h => h.toLowerCase()))) : "Aucune pour l'instant"} onClick=${() => onPage("habitudes")} />
       <${Line} icon="euro" tone=${money.tone || "neutral"} title="Formule et paiements" sub=${money.text} onClick=${() => onPage("activite")} />
       <${Line} icon="notebook-pen" title="Notes privées" sub=${note ? firstWords(note.text, 60).short : "Visibles par toi seulement"} onClick=${() => onPage("notes")} />

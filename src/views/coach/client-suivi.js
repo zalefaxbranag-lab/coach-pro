@@ -51,7 +51,7 @@ function Change({ r, first, now, onUndo }) {
     ${open && html`<div class="ca-did-why">
       <p class="small sub wrap-any">${asSeenBy(r.text, first)}</p>
       ${d.rule && html`<p class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></p>`}
-      ${r.canUndo && html`<${Button} kind="secondary" size="s" icon="undo-2" label=${`Annuler : ${decisionTitle(d)}`} onClick=${onUndo}>Annuler ce changement<//>`}
+      ${r.canUndo && html`<${Button} kind="secondary" size="s" icon="undo-2" label=${`Annuler ce changement : ${decisionTitle(d)}`} onClick=${onUndo}>Annuler ce changement<//>`}
     </div>`}
   </li>`;
 }
@@ -79,9 +79,10 @@ export function Changes({ w, client, now }) {
 
 /**
  * L'onglet « Suivi ». `waiting` : invitation pas encore ouverte ; `far` : son app est sur un autre téléphone, rien n'en arrive.
- * @param {{ w: World, client: Client, now: number, base: string, waiting: boolean, far: boolean, onOpen: (date: string, logId: string) => void, onPage: (page: string) => void }} props
+ * `busy` : le haut de la fiche a déjà son bouton plein.
+ * @param {{ w: World, client: Client, now: number, base: string, waiting: boolean, far: boolean, busy?: boolean, onOpen: (date: string, logId: string) => void, onPage: (page: string) => void }} props
  */
-export function SuiviTab({ w, client, now, base, waiting, far, onOpen, onPage }) {
+export function SuiviTab({ w, client, now, base, waiting, far, busy = false, onOpen, onPage }) {
   const nav = useNav();
   const first = client.firstName || "Ton élève", k = minuteOf(now);
   const past = useMemo(() => pastOf(w, client, now), [w, client.id, k]), cycle = coachCycleView(w, client.id, now);
@@ -92,10 +93,10 @@ export function SuiviTab({ w, client, now, base, waiting, far, onOpen, onPage })
     ${past.length > 0 && html`<${Line} icon="calendar-check" title="Séances passées" sub=${`${plural(past.length, "séance")}, la dernière ${fmtShort(past[0].date)}`} onClick=${() => onPage("passees")} />`}
   </ul>`;
   // Pas encore de programme : une phrase, et le seul geste utile. Suivi terminé : son historique suffit.
-  if (!programFor(w, client.id) && !waiting) return html`<div class="ca-tabbody">
-    ${client.status !== "termine" && html`<${Empty} icon="clipboard-list" title=${`${first} n'a pas encore de programme`} text="Choisis-en un : sa semaine s'affichera ici."
-      action=${html`<${Button} kind="primary" icon="plus" onClick=${() => nav.go(`${base}/programmes?pour=${encodeURIComponent(client.id)}`)}>Choisir un programme<//>`} />`}
-    ${today}${more}
+  if (!programFor(w, client.id)) return html`<div class="ca-tabbody">
+    ${client.status !== "termine" && html`<${Empty} icon="clipboard-list" title=${`${first} n'a pas encore de programme`} text=${waiting ? "Choisis-en un : sa première séance l'attendra à son arrivée." : "Choisis-en un : sa semaine s'affichera ici."}
+      action=${html`<${Button} kind=${busy ? "soft" : "primary"} icon="plus" onClick=${() => nav.go(`${base}/programmes?pour=${encodeURIComponent(client.id)}`)}>Choisir un programme<//>`} />`}
+    ${!waiting && today}${more}
   </div>`;
   return html`<div class="ca-tabbody">
     ${!waiting && !far && client.status !== "termine" && html`<${WeekCard} w=${w} client=${client} now=${now} onPage=${onPage} />`}
