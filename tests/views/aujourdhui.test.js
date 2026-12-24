@@ -70,6 +70,7 @@ test("une alerte dit d'abord les mots de la personne, sans rien ouvrir ; rien d'
   assert.match(sp(r.text()), /Prends des nouvelles maintenant, par téléphone si tu peux\./);
   assert.deepEqual(toldIn("Signalé hier. Mme Leroy précise : « ça serre ». Depuis : 2/10.", "Mme Leroy"), { told: "« ça serre »", rest: "Signalé hier. Depuis : 2/10." });
   assert.deepEqual(toldIn("Signalé hier.", "Julie"), { told: "", rest: "Signalé hier." });
+  assert.deepEqual(toldIn("Julie précise : « il m'a dit « repose-toi » hier ». Prends des nouvelles.", "Julie"), { told: "« il m'a dit « repose-toi » hier »", rest: "Prends des nouvelles." });
 });
 
 test("Aujourd'hui, compte tout neuf : trois pas qui se cochent, un seul bouton, celui du moment", async () => {

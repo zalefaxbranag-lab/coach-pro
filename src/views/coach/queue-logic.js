@@ -220,9 +220,13 @@ export function firstWords(text, max = 110) {
  */
 export function toldIn(why, first) {
   const t = String(why || ""), flat = t.replace(/[\u00a0\u202f]/g, " "), key = `${first} précise : `;
-  const i = flat.indexOf(`${key}« `), end = i < 0 ? -1 : flat.indexOf(" »", i);
+  const i = flat.indexOf(`${key}« `);
+  if (i < 0) return { told: "", rest: t };
+  // Une citation dans sa phrase (« il m'a dit « repose-toi » ») : on ferme le bon guillemet.
+  let end = flat.indexOf("»", i), depth = 0;
+  for (let k = i + key.length; k < flat.length; k++) if (flat[k] === "«") depth++; else if (flat[k] === "»" && --depth === 0) { end = k; break; }
   if (end < 0) return { told: "", rest: t };
-  return { told: t.slice(i + key.length, end + 2), rest: `${t.slice(0, i)}${t.slice(end + 2).replace(/^\.?\s*/, "")}`.trim() };
+  return { told: t.slice(i + key.length, end + 1), rest: `${t.slice(0, i)}${t.slice(end + 1).replace(/^\.?\s*/, "")}`.trim() };
 }
 
 /** L'action demande-t-elle une rédaction (feuille « Répondre ») ? @param {string} actionId */

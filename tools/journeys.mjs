@@ -462,14 +462,17 @@ function makeT({ page, ctx, base, rec, ctxDef, browser, shotDir, def }) {
       await c.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("« Aujourd'hui » est vide"); });
       return t.cardSays(c);
     },
+    /** La liste ignore les touchers un court instant après avoir bougé (double toucher, NC-04) : on attend qu'elle réponde, comme une personne qui lit. */
+    async calm() { await page.waitForFunction(() => !document.querySelector(".ca-q.held"), null, { timeout: 4000 }).catch(() => {}); },
     /** Ouvre un sujet s'il est fermé (une ligne touchée) et rend l'endroit où sont ses gestes : sa carte ; sur grand écran, la colonne de droite. */
     async openCard(re) {
       const c = t.card(re), item = c.locator(".ca-item");
       const others = page.getByRole("button", { name: /^Voir les \d+ autres/ }).locator("visible=true").first();
       await page.locator(".ca-qwrap").first().waitFor({ state: "visible", timeout: 8000 }).catch(() => {});
-      if (!(await c.count()) && (await others.count())) { await others.click(); await page.waitForTimeout(250); } // repliés sous « Voir les 2 autres »
+      if (!(await c.count()) && (await others.count())) { await t.calm(); await others.click(); await page.waitForTimeout(250); } // repliés sous « Voir les 2 autres »
       await c.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check(`pas de sujet « ${re} » dans « Aujourd'hui »`); });
       if (!/\b(open|selected)\b/.test((await item.getAttribute("class")) || "")) {
+        await t.calm();
         await c.locator(".ca-hit").click();
         await c.locator(".ca-item.open, .ca-item.selected").waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`« ${re} » ne s'ouvre pas`); });
       }
@@ -7689,7 +7692,7 @@ const cardsOf = async (t, re) => (await t.page.locator(".ca-qwrap").evaluateAll(
 async function unfold(t) {
   await t.page.locator(".ca-qwrap").first().waitFor({ state: "visible", timeout: 8000 });
   const more = t.page.getByRole("button", { name: /^Voir (?:les \d+ autres|l'autre)/ }).locator("visible=true").first();
-  if (await more.count()) { await more.click(); await t.page.waitForTimeout(250); }
+  if (await more.count()) { await t.calm(); await more.click(); await t.page.waitForTimeout(250); }
 }
 /** Rouvre l'app plus tard, un autre jour. @param {any} t @param {string} at */
 const later = async (t, at) => { await t.page.clock.setSystemTime(new Date(at)); await t.reload(); };
@@ -13932,6 +13935,30 @@ J("C137", "coach", "Entre deux séances, les gestes de tous les jours, touchers 
   await task("retrouver ce que l'app a fait toute seule", 1, async () => { await home(); await tap(/^Déjà fait/); await t.see(/Par l'app, toute seule/); });
   await task("noter une séance faite ensemble (jusqu'à la feuille)", 1, async () => { await t.go("#/coach/eleve/sophie"); await tap(/^Séance faite avec moi$/); await t.sheetOpen(/Séance faite avec moi/); await t.page.keyboard.press("Escape"); await t.sheetClosed(); });
   await task("écrire à plusieurs élèves d'un coup (jusqu'à la feuille)", 3, async () => { await t.go("#/coach"); await tap(/^Élèves$/); await tap(/^Autres gestes pour tes élèves$/); await t.page.waitForTimeout(700); await tap(/^Écrire à plusieurs/, t.sheet()); await t.sheetOpen(/plusieurs/i); });
+});
+
+J("C138", "coach", "Une ligne d'« Aujourd'hui » touchée pile quand l'écran vient de se redessiner (un message arrive, la minute tourne) s'ouvre quand même, et la précédente se ferme", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  await t.step("cinq lignes, chacune touchée juste après un nouveau dessin : cinq sujets ouverts, un seul à la fois", async () => {
+    const said = await t.page.evaluate(async () => {
+      const { store } = await import(new URL("./src/lib/store.js", location.href).href);
+      const wait = (/** @type {number} */ ms) => new Promise(r => setTimeout(r, ms)), at = (/** @type {string} */ id) => document.querySelector(`[data-card="${CSS.escape(id)}"]`);
+      const ids = [...document.querySelectorAll(".ca-qwrap")].map(x => x.getAttribute("data-card") || "").filter(id => !/^(~|c-q-)/.test(id)).slice(0, 5), out = [];
+      for (const id of ids.reverse()) {
+        await wait(900); // la liste répond de nouveau (NC-04)
+        store.update("un message arrive", (/** @type {any} */ w) => ({ ...w }));
+        for (let i = 0; i < 5; i++) await Promise.resolve(); // redessinée, pas encore montrée
+        /** @type {HTMLElement} */ (/** @type {Element} */ (at(id)).querySelector(".ca-hit")).click();
+        await wait(300);
+        const open = [...document.querySelectorAll(".ca-qwrap")].filter(x => x.querySelector(".ca-item.open, .ca-item.selected")).map(x => x.getAttribute("data-card"));
+        out.push({ id, open: open.join() });
+      }
+      return out;
+    });
+    ok(said.length === 5 && said.every((/** @type {any} */ x) => x.open === x.id), `touchés et ouverts : ${JSON.stringify(said)}`);
+    await t.shot("la-derniere-touchee");
+  });
 });
 
 /* ============================== Exécution ============================== */

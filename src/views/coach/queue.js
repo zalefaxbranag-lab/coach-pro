@@ -73,7 +73,9 @@ export function QueueView({ base }) {
   let at = list.findIndex(x => x.id === cur.current.id);
   if (at < 0) at = Math.min(cur.current.i, list.length - 1);
   const shown = list[at] || null, shownId = shown ? shown.id : "";
-  useEffect(() => { cur.current = { id: shownId, i: Math.max(0, at) }; kept.id = shownId; kept.until = Date.now() + 5 * 60000; });
+  // Noté pendant le dessin, pas après : un toucher arrivé juste avant la fin du dessin serait effacé par ce qu'on montrait avant.
+  cur.current = { id: shownId, i: Math.max(0, at) };
+  useEffect(() => { kept.id = shownId; kept.until = Date.now() + 5 * 60000; });
   const stay = useStay(shownId);
   /** @param {string} id @param {Event} [e] */
   const show = (id, e) => { if (e) stay(e); cur.current = { ...cur.current, id }; redraw(x => x + 1); };
