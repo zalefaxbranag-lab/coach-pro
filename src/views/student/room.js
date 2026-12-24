@@ -5,11 +5,18 @@ import { html } from "../../lib/html.js";
 import { Screen } from "../../ui/screen.js";
 import { DemoTop, TrialTop } from "../shared/demo-bar.js";
 import { Space, DemoAge } from "../shared/spaces.js";
+import { LinkedSpace, LinkTop } from "../shared/linked.js";
 import { StudentShell } from "./shell.js";
 import { SoloOnboarding } from "./onboarding.js";
 
-/** @param {{ solo?: boolean }} props */
-export function StudentRoom({ solo = false }) {
+/** `real` : l'app d'un élève relié à son coach ; `solo` : sans coach ; sinon la démo. @param {{ solo?: boolean, real?: boolean }} props */
+export function StudentRoom({ solo = false, real = false }) {
+  if (real) {
+    return html`<${LinkedSpace} ns="suivi"><${Screen} class="text-scale">
+      <${LinkTop} ns="suivi" />
+      <div class="space-body"><${StudentShell} base="/suivi" mode="demo" /></div>
+    <//><//>`;
+  }
   if (solo) {
     return html`<${Space} ns="solo" fallback=${html`<${Screen} noTabs class="text-scale"><${SoloOnboarding} base="/solo" /><//>`}>
       <${Screen} class="text-scale">

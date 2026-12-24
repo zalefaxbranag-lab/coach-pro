@@ -1,10 +1,12 @@
 // @ts-check
-/* Ce que le coach reçoit vraiment de ce téléphone. En V1, rien ne passe d'un appareil à l'autre : sur le téléphone
-   d'un élève invité (monde `inv-…`), le coach ne reçoit ni message, ni séance, ni douleur, ni alerte. L'app ne dit
-   donc jamais « Envoyé », « est au courant » ou « Alerte envoyée » là où rien ne part : elle dit de prévenir le coach
-   soi-même. Dans la démo partagée (coach et élève sur le même appareil), tout arrive vraiment. En solo, pas de coach :
-   aucune de ces phrases. */
-import { coachOnDevice } from "../shared/spaces.js";
+/* Ce que le coach reçoit vraiment de ce téléphone. L'app ne dit jamais « Envoyé », « est au courant » ou « Alerte envoyée » là où
+   rien ne part : elle dit de prévenir le coach soi-même.
+   - Un vrai suivi (deux téléphones reliés) : tout part tout seul. Sans réseau, rien n'est parti : c'est dit, avec de quoi appeler.
+   - La démo partagée (coach et élève sur le même appareil) : tout arrive vraiment.
+   - La démo ouverte par un lien sur un autre téléphone (monde `inv-…`) : rien n'arrive.
+   - En solo, pas de coach : aucune de ces phrases. */
+import { coachOnDevice, linked } from "../../engine/reach.js";
+import { syncState, unsent } from "../../sync/state.js";
 import { phoneOf } from "../../lib/phone.js";
 import { cap, joinFr } from "../../lib/format.js";
 import { NB } from "./settings-words.js";
@@ -14,8 +16,14 @@ import { NB } from "./settings-words.js";
 /** Le coach reçoit-il ce que l'élève note ici ? @param {World|null|undefined} w */
 export const coachReceives = w => coachOnDevice(w);
 
-/** Téléphone d'un élève qui a un coach, mais d'où rien ne lui parvient (lien d'invitation). @param {World|null|undefined} w */
+/** Téléphone d'un élève qui a un coach, mais d'où rien ne lui parvient (démo ouverte par un lien). @param {World|null|undefined} w */
 export const coachUnreached = w => !!(w && w.coach) && !coachOnDevice(w);
+
+/** Un vrai suivi, mais pas de réseau en ce moment : ce qui est noté partira tout seul, plus tard. @param {World|null|undefined} w */
+export const coachLater = w => linked(w) && syncState().phase === "off";
+
+/** Là, maintenant, le coach n'en saura rien : c'est à l'élève de le prévenir si ça presse. @param {World|null|undefined} w */
+export const coachAway = w => coachUnreached(w) || coachLater(w);
 
 /**
  * À dire là où l'app laisserait croire que le coach est prévenu ; vide quand il l'est vraiment (ou en solo).
@@ -25,20 +33,33 @@ export function notReceivedLine(w, name) {
   return coachUnreached(w) ? `Démo${NB}: ${name} ne reçoit pas ce que tu notes sur ce téléphone. Préviens ${name} toi-même (SMS ou appel).` : "";
 }
 
-/** « {coach} est au courant » seulement quand c'est vrai. @param {World|null|undefined} w @param {string} name */
+/**
+ * « {coach} est au courant » seulement quand c'est vrai. Relié, c'est envoyé, pas encore lu : on ne le fait pas croire.
+ * @param {World|null|undefined} w @param {string} name
+ */
 export function awareLine(w, name) {
+  if (coachLater(w)) return `Pas de réseau${NB}: ça partira tout seul dès que tu en retrouves. Ça presse${NB}? Appelle ${name}.`;
+  if (linked(w)) return `C'est envoyé à ${name}.${phoneOf(w && w.coach) ? ` Ça presse${NB}? Appelle.` : ""}`;
   if (coachReceives(w)) return `${name} est au courant.`;
   return notReceivedLine(w, name);
 }
 
 /** Après une alerte (douleur forte, malaise) : partie pour de vrai, ou à transmettre soi-même. @param {World|null|undefined} w @param {string} name */
 export function alertLine(w, name) {
+  if (coachLater(w)) return `Pas de réseau${NB}: l'alerte partira dès que tu en retrouves. Préviens ${name} toi-même.`;
   if (coachReceives(w)) return `Alerte envoyée à ${name}.`;
   return coachUnreached(w) ? `Démo${NB}: cette alerte ne part pas de ce téléphone. Préviens ${name} toi-même (SMS ou appel).` : "";
 }
 
-/** Étiquette d'un message de l'élève dans le fil. @param {World|null|undefined} w */
-export const sentLabel = w => (coachUnreached(w) ? "Gardé sur ce téléphone" : "Envoyé");
+/**
+ * Étiquette d'un message de l'élève dans le fil. Relié : « Envoyé » quand il est vraiment parti. `id` : ce message.
+ * @param {World|null|undefined} w @param {string} [id]
+ */
+export function sentLabel(w, id) {
+  if (coachUnreached(w)) return "Gardé sur ce téléphone";
+  if (!w || !id || !linked(w) || !unsent(w.me.clientId || "", `msg:${id}`)) return "Envoyé";
+  return syncState().phase === "off" ? "En attente du réseau" : "Envoi…";
+}
 
 /* ---------- Prévenir le coach soi-même (SMS, WhatsApp) : le message est déjà écrit ---------- */
 

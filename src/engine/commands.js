@@ -38,11 +38,12 @@ import {
 import { laSeance, effortWordLow, deNom } from "./words.js";
 import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
 import { ALERT_LABELS, BUTTON_SIGNS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText, pressedByMistake, mistakeEventText, nameable, namedEventText, clearanceWait } from "./alerts.js";
-import { invitedPhone, studentAway } from "./reach.js";
+import { invitedPhone, linked, studentAway } from "./reach.js";
+import { isErased } from "./erased.js";
 import { cents, payFor, dueCovered, paymentsOfDue, duePaid, paidAhead, dueOnArrival, nextDueAfter, dueDayOf, onDueDay, deMoisOf, onDue, shiftDues, withRests, restPayment, correctionOf, onHold, PAY_KINDS } from "./payments.js";
 import { AHEAD_LABEL, apartOf, familyOf, fitRests, onPaidDay, paymentsOf, withAmounts, withoutPayments } from "./payments.js";
 import { forfaitCounted, renewPlan } from "./forfait.js";
-import { pushPayment, withCount, forfaitMemory, forfaitUses, chargeAbsence, releaseAbsence, releaseSession, countSession, waiveSession, unwaiveSession, forgetCard, tidyMoney, dueItems, payPlan, overLabel, forfaitLabel, billingWithout, settleAbsence } from "./charges.js";
+import { pushPayment, withCount, forfaitMemory, forfaitUses, chargeAbsence, releaseAbsence, releaseSession, countSession, uncountedSessions, waiveSession, unwaiveSession, forgetCard, tidyMoney, dueItems, payPlan, overLabel, forfaitLabel, billingWithout, settleAbsence } from "./charges.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
 import { dueMoved } from "./pause.js";
 import { formulaWas, withWas, keepPack, freshFormula, forgetFormula, recount, resumePack, settlePack } from "./formule.js";
@@ -1885,7 +1886,9 @@ export function startNextProgram(w, clientId, now) {
   let n = keepOpen(w, setClient(w, c.id, x => { const { nextProgram, ...rest } = x; return prog ? { ...leaveProgram(rest, old, shift(nx.startsOn, -1)), programId: prog.id } : rest; }), now);
   // Écrit quand l'app est ouverte, parfois des jours après : on dit alors quand il a commencé (jamais « aujourd'hui »).
   const when = todayOf(c, now) === nx.startsOn ? "commence aujourd'hui" : `a commencé le ${fmtLong(nx.startsOn)}`;
-  if (prog) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${prog.name} ${when}.` }, now);
+  // Le même identifiant sur le téléphone du coach et sur celui de l'élève : le premier ouvert l'écrit, l'autre ne le redit pas.
+  const id = `m_${c.id}_debut_${nx.programId}_${nx.startsOn}`;
+  if (prog && !arr(n.messages).some(m => m && m.id === id)) n = addMessage(n, { id, clientId: c.id, from: "app", at: now, kind: "evenement", text: `${prog.name} ${when}.` }, now);
   return n;
 }
 
@@ -2769,7 +2772,7 @@ export const editNote = cmd((w, a, now) => {
  */
 export const setClientStatus = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
-  if (!c || !["actif", "en_pause", "termine"].includes(a.status)) return w;
+  if (!c || !["actif", "en_pause", "termine"].includes(a.status) || isErased(c)) return w; // compte effacé : plus rien à reprendre
   const today = todayOf(c, now);
   const until = a.status === "en_pause" && a.until !== undefined && a.until !== null && a.until !== "" ? a.until : null;
   if (until !== null && (!isKey(until) || until <= today)) return w;
@@ -3278,9 +3281,23 @@ export const setCoach = cmd((w, a) => {
 
 /* ================= Synchronisation ================= */
 
+/** Le téléphone de l'élève tient son suivi à jour : au-delà, l'appareil du coach prend le relais. */
+const AUTO_AWAY_MS = 36 * 3600000, AUTO_MARK_MS = 6 * 3600000;
+/**
+ * Vrai suivi (`linked`) : un seul des deux téléphones écrit ce que l'app fait toute seule, celui de l'élève tant qu'il s'ouvre
+ * (`client.autoAt`, posé par lui). Ici, chez le coach : est-ce lui qui le fait ? @param {World} w @param {Client} c @param {number} now
+ */
+const doneThere = (w, c, now) => w.ns === "pro" && !!c.invite && isNum(c.invite.joinedAt) && now - Math.max(c.invite.joinedAt, isNum(c.autoAt) ? c.autoAt : 0) < AUTO_AWAY_MS;
+/**
+ * Séances terminées sur le téléphone de l'élève et arrivées chez le coach : décomptées une fois, comme `finishSession` le fait quand
+ * les deux partagent le même monde (l'argent reste chez le coach). @param {World} w @param {Client} c @param {number} now
+ */
+const billArrived = (w, c, now) => uncountedSessions(w, c, todayOf(c, now)).filter(x => x.log.status === "faite").reverse().reduce((n, x) => countSession(n, c.id, x.date, x.log.id, now), w);
+
 /**
  * Met le monde à jour pour `now` : échéances de paiement atteintes (syncBilling, même en pause), séances oubliées ouvertes
- * (`closeForgotten`), décisions logistiques de l'agenda, bilans hebdomadaires dus (et leurs propositions).
+ * (`closeForgotten`), décisions logistiques de l'agenda, bilans hebdomadaires dus (et leurs propositions). Dans un vrai suivi, l'argent
+ * est l'affaire du coach, et le reste celle du téléphone de l'élève (`doneThere`) ; un bilan dû n'attend pas qu'il l'ouvre.
  * Idempotent : renvoie le même monde s'il n'y a rien à faire.
  * @param {World} world @param {number} now @returns {World}
  */
@@ -3288,16 +3305,25 @@ export function syncWorld(world, now) {
   if (!world || typeof world !== "object" || !isNum(now)) return world;
   try {
     let w = repairDoses(world, id => templateOf(world, id)); // 6 × 20 min de marche déjà enregistrées (ELV-01)
+    /** @type {Set<string>} */
+    const there = new Set();
     for (const c of arr(world.clients)) {
-      if (c) w = syncBilling(w, c.id, now);
-      if (c) w = closeForgotten(w, c.id, now); // laissée ouverte plus de sept jours : close à son jour (settle.js)
-      if (!c || (c.status && c.status !== "actif")) continue;
+      if (!c) continue;
+      if (world.ns !== "suivi") w = syncBilling(w, c.id, now);
+      if (world.ns === "pro") w = billArrived(w, /** @type {Client} */ (clientOf(w, c.id)), now);
+      if (doneThere(w, c, now)) there.add(c.id);
+      else w = closeForgotten(w, c.id, now); // laissée ouverte plus de sept jours : close à son jour (settle.js)
+      if (c.status && c.status !== "actif") continue;
       w = startNextProgram(w, c.id, now);
       if (studentAway(w, clientOf(w, c.id))) continue; // app sur un autre téléphone : rien n'en arrive, ni reçu ni bilan à inventer
-      w = syncAgendaDecisions(w, c.id, now);
-      w = prepareCheckin(w, c.id, now);
+      if (linked(w) && awaitingInvite(clientOf(w, c.id), daysOf(w, c.id))) continue; // lien pas encore ouvert : aucune semaine à juger
+      if (!there.has(c.id)) w = syncAgendaDecisions(w, c.id, now);
+      if (!there.has(c.id) || dayKeyOf(isNum(c.autoAt) ? c.autoAt : 0, tzOf(c)) < todayOf(c, now)) w = prepareCheckin(w, c.id, now);
+      if (world.ns === "suivi" && c.invite && isNum(c.invite.joinedAt) && !(now - (isNum(c.autoAt) ? c.autoAt : 0) < AUTO_MARK_MS)) w = setClient(w, c.id, x => ({ ...x, autoAt: now }));
     }
-    return pruneProposals(pruneRaises(w, now), now);
+    if (!there.size) return pruneProposals(pruneRaises(w, now), now);
+    w = pruneRaises(w, now, id => !there.has(id));
+    return arr(w.clients).reduce((n, c) => (c && !there.has(c.id) ? pruneProposals(n, now, c.id) : n), w);
   } catch {
     return world;
   }

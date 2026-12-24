@@ -240,8 +240,8 @@ export function dayKeyOf(ts, tz) {
 }
 /** Clé du jour de l'élève à l'instant now (journée à 4 h). @param {Client|null|undefined} c @param {number} now */
 export const todayOf = (c, now) => dayKeyOf(now, tzOf(c));
-/** Fuseau du coach : celui du premier élève, sinon Europe/Paris. @param {World} w */
-export const coachTzOf = w => tzOf(w && w.clients && w.clients[0]);
+/** Fuseau du coach : le sien (son téléphone le tient à jour), sinon celui du premier élève, sinon Europe/Paris. @param {World} w */
+export const coachTzOf = w => (w && w.coach && w.coach.timezone && validTz(w.coach.timezone) ? w.coach.timezone : tzOf(w && w.clients && w.clients[0]));
 
 /** @type {Map<string, number>} */
 const k2n = new Map();

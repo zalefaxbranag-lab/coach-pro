@@ -7,7 +7,8 @@ import { tsAt } from "../../src/lib/dates.js";
 import { decodeInvite, inviteWorld } from "../../src/views/shared/invite-link.js";
 import { simulate } from "../../src/demo/simulate.js";
 import { DEMO_SEED } from "../../src/config.js";
-import { coachReceives, coachUnreached, notReceivedLine, awareLine, alertLine, sentLabel, greet, reachText, alertReachText, painReachText, painDayText, sessionReachText, bilanReachText } from "../../src/views/student/coach-reach.js";
+import { setDoors, setState } from "../../src/sync/state.js";
+import { coachReceives, coachUnreached, coachLater, coachAway, notReceivedLine, awareLine, alertLine, sentLabel, greet, reachText, alertReachText, painReachText, painDayText, sessionReachText, bilanReachText } from "../../src/views/student/coach-reach.js";
 import { outsideLinks } from "../../src/views/shared/outside-links.js";
 
 const NOW = tsAt("2026-12-20", 10, 0, "Europe/Paris");
@@ -44,6 +45,34 @@ test("solo : pas de coach, aucune phrase sur un coach", () => {
   assert.equal(awareLine(solo, "Léa"), "");
   assert.equal(alertLine(solo, "Léa"), "");
   assert.equal(sentLabel(solo), "Envoyé");
+});
+
+// Un vrai suivi : deux téléphones reliés. Tout part tout seul, sauf sans réseau, et l'app le dit.
+test("vrai suivi : « Envoyé » quand c'est parti, et la vérité sans réseau, avec de quoi appeler", () => {
+  const demo = simulate({ seed: DEMO_SEED, now: NOW });
+  const w = { ...demo, ns: /** @type {const} */ ("suivi"), coach: { ...demo.coach, phone: "+33612345678" } };
+  const waiting = new Set(["msg:m2"]), SEND = { phase: /** @type {const} */ ("live"), pending: 0, at: NOW, ready: true, heard: true, links: 1 };
+  setDoors({ link: () => null, relink: async () => ({}), unsent: (_, id) => waiting.has(id), pass: async () => "", mail: () => "", codeless: async () => false });
+  try {
+    setState(SEND);
+    assert.equal(coachReceives(w), true);
+    assert.equal(coachUnreached(w), false);
+    assert.equal(coachLater(w), false);
+    assert.equal(coachAway(w), false);
+    assert.equal(awareLine(w, "Léa"), "C'est envoyé à Léa. Ça presse\u00a0? Appelle.");
+    assert.equal(awareLine({ ...w, coach: { ...w.coach, phone: undefined } }, "Léa"), "C'est envoyé à Léa.", "pas de numéro : on ne dit pas d'appeler");
+    assert.equal(alertLine(w, "Léa"), "Alerte envoyée à Léa.");
+    assert.equal(sentLabel(w, "m1"), "Envoyé");
+    assert.equal(sentLabel(w, "m2"), "Envoi…");
+    setState({ ...SEND, phase: "off", pending: 1 });
+    assert.equal(coachUnreached(w), false, "ce n'est pas la démo : ça partira");
+    assert.equal(coachAway(w), true);
+    assert.match(awareLine(w, "Léa"), /^Pas de réseau\u00a0: ça partira tout seul/);
+    assert.match(alertLine(w, "Léa"), /^Pas de réseau.*Préviens Léa toi-même\.$/);
+    assert.equal(sentLabel(w, "m2"), "En attente du réseau");
+    assert.equal(sentLabel(w, "m1"), "Envoyé");
+    assert.equal(awareLine(demo, "Léa"), "Léa est au courant.", "la démo ne dépend pas du réseau");
+  } finally { setDoors(null); }
 });
 
 // P2-8 : l'élève invité prévient son coach lui-même ; le message est déjà écrit, sans genre supposé ni seconde salutation.

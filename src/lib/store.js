@@ -1,6 +1,8 @@
 // @ts-check
 /**
- * L'état d'un espace (démo ou solo) : un « monde » immuable en mémoire, écrit dans IndexedDB par lots.
+ * L'état d'un espace : un « monde » immuable en mémoire, écrit dans IndexedDB par lots. Quatre espaces, un seul ouvert à la fois :
+ * « demo » (coach et élèves fictifs), « solo » (quelqu'un qui s'entraîne sans coach), « pro » (un vrai coach) et « suivi » (un vrai
+ * élève et son coach) ; ces deux derniers sont reliés aux autres téléphones par src/sync.
  * Règle : on ne modifie JAMAIS un objet du monde ; on en produit un nouveau (partage structurel), ce qui rend
  * l'annulation gratuite et sûre.
  *
@@ -21,10 +23,11 @@ import { LS_PREFIX } from "../config.js";
 /** @typedef {import("./types.js").World} World */
 /** @typedef {import("./types.js").Client} Client */
 /** @typedef {import("./types.js").Day} Day */
+/** @typedef {import("./types.js").Ns} Ns */
 /**
  * Problème de stockage signalé aux écrans : `write` (écriture refusée, retentée), `unavailable` (stockage refusé :
  * l'espace tourne en mémoire), `conflict` (une annulation n'a pas pu être gardée face à un autre onglet).
- * @typedef {{ kind: 'write'|'unavailable'|'conflict', ns: 'demo'|'solo', error?: unknown }} StoreError
+ * @typedef {{ kind: 'write'|'unavailable'|'conflict', ns: Ns, error?: unknown }} StoreError
  */
 /** Repère de `store.mark()` : le numéro de changement, le chargement et le monde de cet instant. @typedef {{ seq: number, gen: number, rebases: number, world: World|null }} StoreMark */
 
@@ -36,7 +39,7 @@ const HISTORY_MAX = 60;
 const SAVE_MS = 50;
 /** @type {World|null} */
 let world = null;
-/** @type {'demo'|'solo'} */
+/** @type {Ns} */
 let ns = "demo";
 /**
  * Historique des changements : chaque entrée garde l'état d'avant, celui d'après et la fonction pure qui l'a produit.
@@ -82,13 +85,15 @@ const errorSubs = new Set();
 /** @type {Set<() => void>} */
 const tabSubs = new Set();
 
-/** Monde vide et valide. @param {'demo'|'solo'} n @returns {World} */
+/** Un espace où quelqu'un range sa vraie vie (pas la démo, qui se refait à volonté). @param {Ns} n */
+const isReal = n => n === "solo" || n === "pro" || n === "suivi";
+/** Monde vide et valide. @param {Ns} n @returns {World} */
 export function emptyWorld(n) {
   return { v: 1, ns: n, createdAt: Date.now(), coach: null, clients: [], programs: [], days: {}, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: null } };
 }
 /**
  * Répare une forme abîmée sans jamais tout jeter : chaque champ invalide reprend sa valeur vide.
- * @param {any} w @param {'demo'|'solo'} n @returns {World}
+ * @param {any} w @param {Ns} n @returns {World}
  */
 export function repair(w, n) {
   const e = emptyWorld(n);
@@ -129,7 +134,7 @@ export const store = {
   /**
    * Charge un espace. Renvoie false s'il n'existe pas encore (ou si le stockage est refusé : il tournera en mémoire).
    * Une lecture en échec REJETTE : ce n'est jamais « pas de données », et rien n'est écrit.
-   * @param {'demo'|'solo'} n @returns {Promise<boolean>}
+   * @param {Ns} n @returns {Promise<boolean>}
    */
   load(n) {
     if (inflight && inflight.n === n) return inflight.p;
@@ -138,8 +143,8 @@ export const store = {
     return p;
   },
   /**
-   * Installe un monde neuf (démo générée, solo créé ou restauré) à la place de celui qui est rangé.
-   * Solo : rejette si l'écriture échoue, sans rien changer (l'accueil et la restauration le disent).
+   * Installe un monde neuf (démo générée, espace créé ou restauré) à la place de celui qui est rangé.
+   * Vrais espaces (solo, coach, suivi) : rejette si l'écriture échoue, sans rien changer (l'accueil et la restauration le disent).
    * Démo : installée tout de suite ; si l'écriture échoue, elle tourne en mémoire, c'est signalé et retenté.
    * Venant de l'autre espace avec des changements qui n'ont pas pu être écrits : rejette `UnsavedChanges` (`settle`).
    * @param {World} w
@@ -150,7 +155,7 @@ export const store = {
     await settle(ns !== n);
     loads++; inflight = null;
     const keepMemory = memoryOnly && ns === n;
-    if (n === "solo") {
+    if (isReal(n)) {
       if (keepMemory) { const e = new Error("stockage refusé sur ce navigateur"); e.name = "StorageUnavailable"; throw e; }
       const run = chain.then(() => idbWriteWorld(n, fresh));
       chain = run.then(() => {}, () => {});
@@ -242,7 +247,7 @@ export const store = {
   subscribe(fn) { subs.add(fn); return () => { subs.delete(fn); }; },
   /**
    * Avant de passer à l'espace `n` (lien d'invitation…) : écrit ce qui attend dans l'espace ouvert, et rejette
-   * `UnsavedChanges` si ça ne part pas, sans rien toucher (voir `settle`). @param {'demo'|'solo'} n @returns {Promise<void>}
+   * `UnsavedChanges` si ça ne part pas, sans rien toucher (voir `settle`). @param {Ns} n @returns {Promise<void>}
    */
   leaveFor(n) { return settle(ns !== n); },
   /** Écrit maintenant ce qui attend. Ne rejette jamais : un échec est signalé (`onError`) et retenté. @returns {Promise<void>} */
@@ -255,10 +260,10 @@ export const store = {
   /**
    * Efface un espace (sans argument : les deux) : son monde et ses fichiers (notes vocales, photos).
    * Rejette si l'effacement n'a pas pu se faire : cet espace reste alors tel quel, ouvert s'il l'était (ses fichiers
-   * aussi), pour que l'écran puisse le dire au lieu de faire croire que tout est effacé. @param {'demo'|'solo'} [n]
+   * aussi), pour que l'écran puisse le dire au lieu de faire croire que tout est effacé. @param {Ns} [n]
    */
   async wipe(n) {
-    /** @type {('demo'|'solo')[]} */
+    /** @type {Ns[]} */
     const list = n ? [n] : ["demo", "solo"];
     /** @type {unknown} */
     let err = null;
@@ -307,7 +312,7 @@ export const store = {
   /**
    * Range un monde dans un espace qui n'est pas ouvert ici (l'espace solo, préparé pendant un suivi) et prévient les autres onglets.
    * `expect` : la version qu'on vient de lire ; false si un autre onglet a écrit depuis : rien n'est rangé. Rejette si l'écriture échoue.
-   * @param {'demo'|'solo'} n @param {World} w @param {number} expect @returns {Promise<boolean>}
+   * @param {Ns} n @param {World} w @param {number} expect @returns {Promise<boolean>}
    */
   async put(n, w, expect) {
     if (held && n === ns) throw new Error("cet espace est ouvert ici");
@@ -317,9 +322,22 @@ export const store = {
   },
   /** Relit le monde rangé s'il a changé depuis notre lecture (autre onglet). Renvoie true s'il a changé. */
   refresh() { return refresh(false); },
+  /**
+   * Écrit ce qui attend, et dit si TOUT est rangé sur l'appareil. La liaison (src/sync) n'avance son repère qu'après : un appareil qui
+   * s'éteint entre les deux relit, il ne perd rien. Stockage refusé (l'espace tourne en mémoire) : rien de plus à garder, true.
+   * @returns {Promise<boolean>}
+   */
+  async persisted() {
+    for (let i = 0; i < 3; i++) {
+      await store.flush();
+      if (!world || passive) return false;
+      if (memoryOnly || !unsaved()) return true;
+    }
+    return false;
+  },
 };
 
-/** @param {'demo'|'solo'} n @returns {Promise<boolean>} */
+/** @param {Ns} n @returns {Promise<boolean>} */
 async function loadNow(n) {
   await settle(true); // l'espace d'avant d'abord : écrit, sinon rien n'est remplacé
   const my = ++loads;
@@ -361,7 +379,7 @@ async function settle(keep) {
 }
 
 /** Installe l'état d'un espace (monde ou null) ; tout ce qui concernait le précédent est oublié. */
-/** @param {'demo'|'solo'} n @param {World|null} w @param {number} r */
+/** @param {Ns} n @param {World|null} w @param {number} r */
 function install(n, w, r) {
   if (timer) { clearTimeout(timer); timer = null; }
   gen++;
@@ -519,6 +537,10 @@ function behind(r) {
   if (!mirrorTimer) mirrorTimer = setTimeout(() => { mirrorTimer = null; refresh(false); }, 250);
 }
 function emit() { if (world) for (const f of [...subs]) { try { f(world); } catch (e) { logError("subscriber", e); } } }
+/** @type {Set<() => void>} */
+const drawSubs = new Set();
+/** Les écrans qui lisent le monde se redessinent, sans qu'il ait changé : la liaison vient de perdre ou de retrouver le réseau. */
+export const redraw = () => { for (const f of [...drawSubs]) { try { f(); } catch (e) { logError("redessin", e); } } };
 
 /* ---------- Plusieurs onglets ---------- */
 const inBrowser = typeof window !== "undefined" && typeof document !== "undefined";
@@ -596,11 +618,11 @@ function report(kind, error) {
 const PERSIST_KEY = `${LS_PREFIX}persist-at`;
 let persistAsked = false;
 /**
- * Demande que le navigateur garde les données de l'espace solo (Safari efface sinon après 7 jours sans visite) :
+ * Demande que le navigateur garde les données d'un vrai espace (Safari efface sinon après 7 jours sans visite) :
  * à la création et au premier vrai geste de la session, au plus une fois tous les 30 jours (Firefox pose la question).
  */
 function askPersist() {
-  if (persistAsked || ns !== "solo" || memoryOnly) return;
+  if (persistAsked || !isReal(ns) || memoryOnly) return;
   persistAsked = true;
   try {
     const last = Number(localStorage.getItem(PERSIST_KEY) || 0);
@@ -702,8 +724,15 @@ export const setCoach = (w, patch) => ({ ...w, coach: w.coach ? { ...w.coach, ..
 /* ---------- Fichiers (notes vocales, photos), par espace ---------- */
 /** @param {Blob} blob @returns {Promise<string>} */
 export async function putBlob(blob) { const id = uid("b"); await idbSet("blobs", `${ns}:${id}`, blob); return id; }
-/** @param {string} id @returns {Promise<Blob|undefined>} */
-export const getBlob = id => /** @type {Promise<Blob|undefined>} */ (idbGet("blobs", `${ns}:${id}`));
+/** Où chercher un fichier écrit sur un autre téléphone (src/sync/live.js) ; il se range ici en arrivant. @type {((id: string) => Promise<Blob|undefined>)|null} */
+let farBlobs = null;
+/** @param {typeof farBlobs} fn */
+export const setBlobSource = fn => { farBlobs = fn; };
+/** Le fichier d'une note vocale, d'une photo. Pas ici : demandé à l'autre téléphone (rejette sans réseau). @param {string} id @returns {Promise<Blob|undefined>} */
+export async function getBlob(id) {
+  const here = /** @type {Blob|undefined} */ (await idbGet("blobs", `${ns}:${id}`));
+  return here || !farBlobs ? here : farBlobs(id);
+}
 /** Efface un fichier que plus rien ne cite (message retiré). @param {string} id @param {string} [n] l'espace @returns {Promise<void>} */
 export async function dropBlob(id, n = ns) { try { await idbDel("blobs", `${n}:${id}`); } catch (e) { logError("idb-blobs", e); } }
 /** Le fichier d'un message retiré (photo, note vocale) : effacé une fois « Annuler » passé, si plus rien ne le cite. @param {string|undefined} id */
@@ -715,7 +744,7 @@ export function forgetBlob(id) {
   }, 15000);
   if (typeof t === "object" && t && "unref" in t) /** @type {any} */ (t).unref(); // hors navigateur (tests) : n'empêche pas de finir
 }
-/** Supprime tous les fichiers d'un espace (monde recréé ou effacé). @param {'demo'|'solo'} n */
+/** Supprime tous les fichiers d'un espace (monde recréé ou effacé). @param {Ns} n */
 export async function clearBlobs(n) {
   try {
     const keys = /** @type {unknown[]} */ ((await idbKeys("blobs")) || []);
@@ -736,9 +765,10 @@ export function useWorld() {
   const drawn = useRef(w);
   drawn.current = w;
   useEffect(() => {
-    const off = store.subscribe(() => force(0));
+    const again = () => force(0), off = store.subscribe(again);
+    drawSubs.add(again);
     if (store.get() !== drawn.current) force(0);
-    return off;
+    return () => { off(); drawSubs.delete(again); };
   }, []);
   return w;
 }

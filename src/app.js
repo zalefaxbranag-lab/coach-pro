@@ -1,7 +1,8 @@
 // @ts-check
 /* Démarrage : thème, barrières d'erreur, routes, service worker. Routes :
-   #/  accueil · #/coach/… espace coach (démo) · #/eleve/… app élève (démo) · #/solo/… entraînement seul (réel)
-   #/presentation  coach + téléphone côte à côte · #/mentions · #/rejoindre?i=…  lien d'invitation (QR code) */
+   #/  accueil · #/pro/… l'espace d'un coach · #/suivi/… l'app de son élève (deux comptes reliés) · #/solo/… sans coach
+   #/coach/… et #/eleve/… la démo · #/presentation  les deux côte à côte · #/mentions
+   #/creer, #/connexion, #/secours, #/passage?k=…  le compte · #/rejoindre?k=…  le lien d'un coach (?v=… ou ?i=… : la démo) */
 import { html, render, useEffect } from "./lib/html.js";
 import { HashNav, useNav } from "./lib/nav.js";
 import { logError } from "./lib/store.js";
@@ -12,6 +13,8 @@ import { Entry } from "./views/shared/entry.js";
 import { Legal } from "./views/shared/legal.js";
 import { rememberSpace } from "./views/shared/kept.js";
 import { InviteHello } from "./views/shared/invite-hello.js";
+import { ArrivalHello } from "./views/shared/arrival-hello.js";
+import { realInvite } from "./lib/link.js";
 import { lazy, partsOf, warm } from "./ui/lazy.js";
 import { registerSW } from "./lib/update.js";
 import { TabGuard, usePassive, installAppAlerts } from "./ui/app-overlays.js";
@@ -19,6 +22,8 @@ import { TabGuard, usePassive, installAppAlerts } from "./ui/app-overlays.js";
 const CoachRoom = lazy("coach", () => import("./views/coach/room.js"), m => m.CoachRoom);
 const StudentRoom = lazy("eleve", () => import("./views/student/room.js"), m => m.StudentRoom);
 const InviteLanding = lazy("rejoindre", () => import("./views/shared/invite-link.js"), m => m.InviteLanding, InviteHello);
+const Arrival = lazy("arrivee", () => import("./views/shared/arrival.js"), m => m.Arrival, ArrivalHello, { ownFail: true });
+const AccountScreens = lazy("compte", () => import("./views/shared/account-screens.js"), m => m.AccountScreens);
 const Presentation = lazy("presentation", () => import("./views/shared/presentation.js"), m => m.Presentation);
 
 /** @param {HTMLElement} root */
@@ -37,7 +42,8 @@ export function start(root) {
 }
 
 /** Routes qui affichent un espace : un seul onglet l'écrit à la fois (src/lib/store.js). */
-const SPACE_ROUTES = new Set(["coach", "eleve", "solo", "presentation"]);
+const SPACE_ROUTES = new Set(["coach", "eleve", "solo", "presentation", "pro", "suivi"]);
+const ACCOUNT_ROUTES = new Set(["creer", "connexion", "secours", "passage"]);
 
 /** L'app ; figée sous « Ouvert dans un autre onglet » quand un autre onglet écrit l'espace affiché. */
 function App() {
@@ -57,7 +63,10 @@ function Router() {
   if (seg === "") content = html`<${Screen} noTabs><${Entry} /><//>`;
   else if (seg === "mentions") content = html`<${Screen} noTabs><${Legal} /><//>`;
   else if (seg === "presentation") content = html`<${Presentation} />`;
-  else if (seg === "rejoindre") content = html`<${Screen} noTabs class="text-scale"><${InviteLanding} /><//>`;
+  else if (seg === "rejoindre") content = html`<${Screen} noTabs class="text-scale">${realInvite(nav.params) ? html`<${Arrival} key=${nav.params.k} />` : html`<${InviteLanding} />`}<//>`;
+  else if (ACCOUNT_ROUTES.has(seg)) content = html`<${Screen} noTabs><${AccountScreens} page=${seg} /><//>`;
+  else if (seg === "pro") content = html`<${CoachRoom} real />`;
+  else if (seg === "suivi") content = html`<${StudentRoom} real />`;
   else if (seg === "coach") {
     content = html`<${CoachRoom} />`;
   } else if (seg === "eleve") {

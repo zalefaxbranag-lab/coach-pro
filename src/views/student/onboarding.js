@@ -31,7 +31,8 @@ import { dayName, fmtDayRel, weekday, phoneTz } from "../../lib/dates.js";
 import { FlowFrame, Chrono, StepTitle, BigChoice, PendingButton, pointTo, HOLD_MS } from "./onboarding-flow.js";
 import { HealthQuestions, HealthAdvice, allAnswered, answeredCount, zonesAsked } from "./health-questions.js";
 import { ScopeRow } from "./privacy-rows.js";
-import { TOGGLE_SCOPES, consentPreset, formeSafety, laterAsk, mealsWhat, restPrivate, sharedSummary, scopeOf } from "./privacy-scopes.js";
+import { isLinked } from "../../lib/link.js";
+import { TOGGLE_SCOPES, consentPreset, formeSafety, mealsWhat, sharedSummary, scopeOf } from "./privacy-scopes.js";
 import {
   buildSoloWorld, recommendTemplates, equipmentOf, EXPERIENCE, GOAL_ICON, EQUIP_CHOICES, EQUIP_EXTRAS, equipLabel,
 } from "./onboarding-solo.js";
@@ -184,6 +185,8 @@ export function joinWorld(w0, a, now) {
    ================================================================================================================ */
 
 const JOIN_STEPS = ["Bienvenue", "Ton prénom", "Ta santé", "Ce que ton coach voit", "C'est parti"];
+/** Ce que le coach voit toujours, en une ligne : sans ça, pas de programme adapté. */
+const ALWAYS = { ...scopeOf("seances"), title: "Séances et santé", what: "Ce que tu fais, ton ressenti et tes réponses santé.", why: "" };
 /** Étape « Ce que ton coach voit » : un accord se lit ; « J'ai lu, continuer » attend un peu plus (ED-03). */
 const SHARE_HOLD_MS = 800;
 /** Aide sous le champ du prénom (ED-34) : la limite est dite avant, jamais découverte en coupant le prénom. */
@@ -214,6 +217,8 @@ export function JoinFlow({ base, clientId }) {
   const [draft] = useState(() => readJoinDraft(clientId));
   // Prénom provisoire (« Nouvel élève », invitation sans prénom) : champ vide, l'élève écrit le sien.
   const provisional = !!me && me.provisionalName === true;
+  // Vrai lien : la page d'arrivée a déjà souhaité la bienvenue (shared/arrival.js), et le prénom est connu s'il était dans le lien.
+  const real = isLinked(w.ns), open0 = !real ? 0 : me && !provisional && clean(me.firstName, 40) ? 2 : 1;
   const [name, setName] = useState(() => (draft ? draft.name : me && !provisional ? me.firstName : ""));
   const [answers, setAnswers] = useState(/** @type {HealthForm} */ (draft ? draft.answers : {}));
   const [zones, setZones] = useState(/** @type {string[]} */ (draft ? draft.zones : []));
@@ -230,8 +235,8 @@ export function JoinFlow({ base, clientId }) {
   // Ouverture sans étape dans l'adresse avec un brouillon : on reprend à son étape (`boot`, le temps de refaire
   // l'historique des étapes d'avant).
   const [boot, setBoot] = useState(() => (nav.params.e === undefined && draft && draft.step > 0 ? draft.step : -1));
-  const want = boot >= 0 ? boot : nav.params.e === undefined ? 0 : Number(nav.params.e);
-  const step = joinStepFor(want, { name, answers });
+  const want = boot >= 0 ? boot : nav.params.e === undefined ? open0 : Number(nav.params.e);
+  const step = Math.max(real ? 1 : 0, joinStepFor(want, { name, answers }));
   // Sens de la transition : seulement quand l'étape change (le reste du temps, la classe ne bouge pas).
   const motion = useRef({ step, dir: 1, resumeAt: draft && draft.step > 0 ? step : -1 });
   if (motion.current.step !== step) motion.current = { step, dir: step > motion.current.step ? 1 : -1, resumeAt: -1 };
@@ -251,7 +256,7 @@ export function JoinFlow({ base, clientId }) {
   // jusqu'à ce que l'adresse la porte.
   useLayoutEffect(() => {
     if (boot < 0) return;
-    for (let i = 1; i <= step; i++) nav.go(pathOf(i));
+    for (let i = 1 + open0; i <= step; i++) nav.go(pathOf(i));
   }, []);
   // Adresse alignée sur l'étape montrée (étape demandée pas encore permise : prénom ou réponses manquants).
   const urlStep = nav.params.e === undefined ? 0 : Number(nav.params.e);
@@ -269,7 +274,7 @@ export function JoinFlow({ base, clientId }) {
 
   if (!me) {
     return html`<div class="scroll"><div class="page top-safe">
-      <${Empty} icon="user" title="Invitation introuvable" text="Choisis un élève dans le menu de la démo." />
+      <${Empty} icon="user" title="Invitation introuvable" text=${real ? "Rouvre le lien envoyé par ton coach." : "Choisis un élève dans le menu de la démo."} />
     </div></div>`;
   }
   const coach = w.coach;
@@ -364,20 +369,16 @@ export function JoinFlow({ base, clientId }) {
     body = html`
       <${StepTitle}>Ce ${E.queNom(coachName)} voit<//>
       <p class="sc-lead">${unreached
-        ? `Tu choisis ce que tu acceptes de partager, et tu pourras changer d'avis dans Moi. Démo${NB}: ${coachName} ne reçoit rien de ce téléphone.`
-        : "Tu choisis ce que tu partages. Tu pourras changer d'avis à tout moment dans Moi."}</p>
+        ? `Tu choisis ce que tu acceptes de partager. Démo${NB}: ${coachName} ne reçoit rien de ce téléphone.`
+        : "Tu choisis, et tu peux changer d'avis dans Moi."}</p>
       <div class="sc-scopes">
-        <${ScopeRow} scope=${scopeOf("seances")} on=${true} coach=${coachName} />
-        <${ScopeRow} scope=${scopeOf("sante")} on=${true} coach=${coachName} />
-        ${TOGGLE_SCOPES.map(id => html`<${ScopeRow} key=${id} scope=${scopeOf(id, habits)} on=${!!share[id]} coach=${coachName}
-          what=${id === "nutrition" ? mealsWhat(E.nutritionModeOf(me), habits) : undefined}
-          why=${id === "forme" ? `${scopeOf(id).why} ${formeSafety(coachName, E.rulesOf(w, clientId).painThreshold, unreached)}` : undefined}
+        <${ScopeRow} scope=${ALWAYS} on=${true} coach=${coachName} />
+        ${TOGGLE_SCOPES.map(id => html`<${ScopeRow} key=${id} scope=${scopeOf(id, habits)} on=${!!share[id]} coach=${coachName} why=""
+          what=${id === "nutrition" ? mealsWhat(E.nutritionModeOf(me), habits) : id === "corps" ? "Ton poids et tes mensurations." : undefined}
           onChange=${(/** @type {boolean} */ v) => setShare({ ...share, [id]: v })} />`)}
-        ${showCycle && html`<${ScopeRow} scope=${scopeOf("cycle")} on=${false} coach=${coachName}
-          what="Rien n'est partagé." why=${`Si tu suis ton cycle dans Moi, c'est toi qui choisis ce ${E.queNom(coachName)} en voit.`}
-          right=${html`<${Badge} icon="lock">Privé<//>`} />`}
       </div>
-      ${!share.corps && html`<p class="sc-note"><${Icon} name="scale" />${laterAsk(Coach)}</p>`}`;
+      <p class="sc-note"><${Icon} name="shield-alert" />${formeSafety(coachName, E.rulesOf(w, clientId).painThreshold, unreached)}</p>
+      ${showCycle && html`<p class="sc-note"><${Icon} name="lock" />Ton cycle, si tu le suis, reste privé tant que tu ne choisis pas de le partager.</p>`}`;
     footer = html`<${Button} kind="primary" size="l" block onClick=${next}>J'ai lu, continuer<//>`;
   } else {
     center = true;
@@ -408,16 +409,14 @@ export function JoinFlow({ base, clientId }) {
             ${first.why && html`<div class="sc-first-s">${first.why}</div>`}`
           : html`<div class="sc-first-t">${Coach} la prépare en ce moment.</div>`}
       </div>
-      <p class="sc-note"><${Icon} name=${unreached ? "smartphone" : "eye"} />${unreached
-        ? `Tu acceptes de partager${NB}: ${lowerFirst(sharedSummary({ ...share, seances: true, cycle: "rien" }, false, habits))}. Démo${NB}: rien ne part de ce téléphone.`
-        : `${Coach} voit${NB}: ${lowerFirst(sharedSummary({ ...share, seances: true, cycle: "rien" }, false, habits))}. ${restPrivate(share)}`}</p>
+      ${unreached && html`<p class="sc-note"><${Icon} name="smartphone" />Tu acceptes de partager${NB}: ${lowerFirst(sharedSummary({ ...share, seances: true, cycle: "rien" }, false, habits))}. Démo${NB}: rien ne part de ce téléphone.</p>`}
       ${flagged && html`<${HealthAdvice} form=${answers} coach=${coach ? coach.firstName : null} zones=${zones} title="Avant ta première séance" />`}`;
     footer = html`<${Button} kind="primary" size="l" block loading=${saving} iconRight="arrow-right" onClick=${finish}>C'est parti<//>
       ${!presenting && installWay !== "deja" && html`<${Button} kind="ghost" block icon="smartphone" onClick=${() => setInstallOpen(true)}>Garde ${APP_NAME} sous la main<//>`}`;
   }
 
-  return html`<${FlowFrame} label=${`Accueil : ${JOIN_STEPS[step]}`} step=${step} count=${JOIN_STEPS.length} dir=${motion.current.dir}
-    center=${center} onBack=${step > 0 ? () => go(step - 1) : null} footer=${footer} hold=${step === 3 ? SHARE_HOLD_MS : HOLD_MS}
+  return html`<${FlowFrame} label=${`Accueil : ${JOIN_STEPS[step]}`} step=${step - (real ? 1 : 0)} count=${JOIN_STEPS.length - (real ? 1 : 0)} dir=${motion.current.dir}
+    center=${center} onBack=${step > (real ? 1 : 0) ? () => go(step - 1) : null} footer=${footer} hold=${step === 3 ? SHARE_HOLD_MS : HOLD_MS}
     aside=${presenting && step < last ? html`<${Chrono} start=${t0.current} />` : null}>
     ${resumed && html`<div class="sc-resume" role="status"><${Icon} name="rotate-ccw" />On reprend où tu en étais${NB}: tes réponses sont gardées.</div>`}
     ${body}<//>

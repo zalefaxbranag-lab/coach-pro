@@ -58,7 +58,7 @@ test("envoyée : par où et quand ; finalement non : à envoyer de nouveau ; arr
   const n = invited(demo()), id = by(n, "Nadia").id;
   const sent = markSent(n, id, "whatsapp", NOW + 5 * MIN);
   assert.deepEqual([by(sent, "Nadia").invite.sentAt, by(sent, "Nadia").invite.by, "toSend" in by(sent, "Nadia").invite], [NOW + 5 * MIN, "whatsapp", false]);
-  assert.deepEqual([label(sent, id), sentWords(by(sent, "Nadia").invite)], ["Invitation envoyée", "Envoyée par WhatsApp"]);
+  assert.deepEqual([label(sent, id), sentWords(by(sent, "Nadia").invite)], ["Invitation envoyée", "Envoyé par WhatsApp"]);
   assert.deepEqual(toSendOf(sent).map(c => c.firstName), ["Marc", "Paul", "Zoé"]);
   assert.equal(markSent(sent, id, "whatsapp", NOW + 9 * MIN), sent, "touchée deux fois : l'heure du premier envoi reste");
   assert.equal(by(markSent(sent, id, "sms", NOW + 9 * MIN), "Nadia").invite.by, "sms", "renvoyée autrement");

@@ -162,10 +162,10 @@ function closeRaises(world, clientId, log) {
 /**
  * Hausses sans réponse que le temps a rendues sans objet (synchronisation) : l'exercice n'est plus dans le programme de
  * l'élève (programme modifié, nouveau cycle), ou l'élève n'a plus fait de séance depuis deux semaines (sa reprise sera
- * plus légère, engine/reprise.js). Même monde sinon.
- * @param {World} world @param {number} now @returns {World}
+ * plus légère, engine/reprise.js). Même monde sinon. `mine` : seulement ces élèves (les autres se tiennent à jour ailleurs).
+ * @param {World} world @param {number} now @param {(clientId: string) => boolean} [mine] @returns {World}
  */
-export function pruneRaises(world, now) {
+export function pruneRaises(world, now, mine) {
   if (!arr(world.decisions).some(isOpenRaise)) return world;
   /** @type {Map<string, Set<string>|null>} */
   const items = new Map();
@@ -179,7 +179,7 @@ export function pruneRaises(world, now) {
     }
     return v;
   };
-  const keep = (/** @type {Decision} */ d) => { if (!isOpenRaise(d)) return true; const v = live(d.clientId); return !!v && !!d.data && v.has(d.data.itemId); };
+  const keep = (/** @type {Decision} */ d) => { if (!isOpenRaise(d) || (mine && !mine(d.clientId))) return true; const v = live(d.clientId); return !!v && !!d.data && v.has(d.data.itemId); };
   return world.decisions.every(keep) ? world : { ...world, decisions: world.decisions.filter(keep) };
 }
 

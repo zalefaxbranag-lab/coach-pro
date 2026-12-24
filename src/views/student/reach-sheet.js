@@ -11,10 +11,12 @@ import { Sheet } from "../../ui/sheet.js";
 import { Button, TextArea } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { store } from "../../lib/store.js";
+import { store, useWorld } from "../../lib/store.js";
 import { linksTo } from "../shared/outside-links.js";
 import { CallButton } from "../shared/call.js";
-import { coachUnreached, sendItSelf } from "./coach-reach.js";
+import { coachAway, coachLater, sendItSelf } from "./coach-reach.js";
+import { linked } from "../../engine/reach.js";
+import { NB } from "./settings-words.js";
 import { useFieldSaid } from "./health-said.js";
 
 /**
@@ -69,7 +71,7 @@ export function ReachSheet({ open, coach, text, onClose, title, lead, back = nul
   return html`<${Sheet} open=${open} onClose=${onClose} title=${title || `Prévenir ${coach}`}
       footer=${html`${back && html`<${Button} kind="ghost" block icon="rotate-ccw" onClick=${back.onClick}>${back.label}<//>`}<${Button} kind="secondary" block onClick=${onClose}>Fermer<//>`}>
     <div class="stack sb-reach-sheet" style="--gap:12px">
-      <p class="small sub" style="margin:0">${lead || `Cette app n'envoie rien à ${coach} depuis ce téléphone. ${sendItSelf(store.get(), coach)}`}</p>
+      <p class="small sub" style="margin:0">${lead || (coachLater(w) ? `Pas de réseau${NB}: ça partira tout seul plus tard. Un SMS ou un appel passe souvent quand même.` : `Cette app n'envoie rien à ${coach} depuis ce téléphone. ${sendItSelf(w, coach)}`)}</p>
       <${TextArea} value=${msg} onInput=${setMsg} rows=${4} maxLength=${1000} label=${`Message pour ${coach}`} />
       ${said.card}
       <${ReachButtons} coach=${coach} text=${msg} onSend=${read} />
@@ -80,12 +82,16 @@ export function ReachSheet({ open, coach, text, onClose, title, lead, back = nul
 
 /**
  * « Prévenir {coach} » : le bouton posé sous « Préviens Léa toi-même », et sa feuille avec le message déjà écrit. Une consigne sans
- * bouton laissait l'élève chercher comment faire, juste après un malaise. Rien quand le coach reçoit tout (démo partagée), ni en solo.
- * @param {{ coach: string|null|undefined, text: string, label?: string, kind?: 'primary'|'secondary'|'soft'|'ghost', icon?: string, class?: string }} p
+ * bouton laissait l'élève chercher comment faire, juste après un malaise. Vrai suivi : c'est parti tout seul, reste « Appeler {coach} »
+ * s'il a donné son numéro (`call` false : rien ne presse, un bilan) ; sans réseau, tout le message à envoyer autrement. Rien dans la
+ * démo partagée (il reçoit tout), ni en solo.
+ * @param {{ coach: string|null|undefined, text: string, label?: string, kind?: 'primary'|'secondary'|'soft'|'ghost', icon?: string, class?: string, call?: boolean }} p
  */
-export function TellCoach({ coach, text, label, kind = "secondary", icon = "send", class: extra = "" }) {
-  const [open, setOpen] = useState(false);
-  if (!coach || !coachUnreached(store.get())) return null;
+export function TellCoach({ coach, text, label, kind = "secondary", icon = "send", class: extra = "", call = true }) {
+  const [open, setOpen] = useState(false), w = useWorld();
+  if (!coach) return null;
+  // Le réseau revient pendant que la feuille est ouverte : elle reste, le message est peut-être en cours d'écriture.
+  if (!open && !coachAway(w)) return call && linked(w) ? html`<${CallButton} person=${w.coach} name=${coach} class=${`block ${extra}`.trim()} />` : null;
   const name = label || `Prévenir ${coach}`;
   return html`<${Button} kind=${kind} block icon=${icon} class=${extra} onClick=${() => setOpen(true)}>${name}<//>
     <${ReachSheet} open=${open} coach=${coach} text=${text} title=${name} onClose=${() => setOpen(false)} />`;

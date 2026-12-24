@@ -17,7 +17,7 @@ const PROFILE_KEY = `${LS_PREFIX}demo-profile`;
 const SOLO_ACCENT_KEY = `${LS_PREFIX}solo-accent`;
 const LAST_SPACE_KEY = `${LS_PREFIX}last-space`;
 /** Espaces dont on retient le dernier ouvert (reprise à la réouverture de l'app, ED-02). */
-const SPACES = ["coach", "eleve", "solo", "presentation"];
+const SPACES = ["coach", "eleve", "solo", "presentation", "pro", "suivi"];
 
 /** Retient le dernier espace ouvert sur cet appareil. @param {string} seg */
 export function rememberSpace(seg) {
@@ -27,6 +27,23 @@ export function rememberSpace(seg) {
 /** Dernier espace ouvert sur cet appareil (« » si aucun). @returns {string} */
 export function lastSpace() {
   try { const v = localStorage.getItem(LAST_SPACE_KEY) || ""; return SPACES.includes(v) ? v : ""; } catch { return ""; }
+}
+
+/** Les vrais espaces de cet appareil, en deux mots, pour que l'accueil les nomme sans les ouvrir. `name` : la personne ; `coach` : le sien. @typedef {{ name: string, coach?: string }} RealHint */
+const REAL_KEY = `${LS_PREFIX}espaces`;
+/** @returns {{ pro?: RealHint, suivi?: RealHint }} */
+export function realHints() {
+  try {
+    const v = JSON.parse(localStorage.getItem(REAL_KEY) || "{}"), one = (/** @type {any} */ h) => (h && typeof h === "object" ? { name: clean(h.name || "", 30), ...(h.coach ? { coach: clean(h.coach, 30) } : {}) } : undefined);
+    return { ...(v.pro ? { pro: one(v.pro) } : {}), ...(v.suivi ? { suivi: one(v.suivi) } : {}) };
+  } catch { return {}; }
+}
+/** @param {'pro'|'suivi'} ns @param {RealHint|null} hint null : cet espace n'est plus sur cet appareil */
+export function noteReal(ns, hint) {
+  try {
+    const was = localStorage.getItem(REAL_KEY) || "{}", next = JSON.stringify({ ...realHints(), [ns]: hint || undefined });
+    if (next !== was) localStorage.setItem(REAL_KEY, next);
+  } catch { /* rien */ }
 }
 
 /** Nom, couleur et numéro choisis pour la démo (ou null : Léa Martin). @returns {DemoProfile|null} */
@@ -56,7 +73,7 @@ export async function wipeSolo() {
 }
 
 /**
- * Espaces rangés sur cet appareil (« demo », « solo »). Navigateur qui n'enregistre rien (navigation privée :
+ * Espaces rangés sur cet appareil (« demo », « solo », « pro » : vrai coach, « suivi » : vrai élève). Navigateur qui n'enregistre rien (navigation privée :
  * `isUnavailable`) : aucun, rien ne peut y être caché. Rejette si le stockage n'a pas répondu : ce n'est PAS une absence,
  * l'appelant ne crée ni n'efface rien à la place (il le dit et propose de réessayer).
  * @returns {Promise<string[]>}
@@ -145,5 +162,5 @@ export async function soloDoor(confirm) {
 }
 /** Espaces affichés, à relire sur demande. @type {Set<(ns: string) => void>} */
 export const shown = new Set();
-/** L'espace affiché vient d'être effacé : son écran repart de ce qui est rangé (en solo : l'accueil). @param {'demo'|'solo'} ns */
+/** L'espace affiché vient d'être effacé : son écran repart de ce qui est rangé (en solo : l'accueil). @param {import("../../lib/types.js").Ns} ns */
 export const reopen = ns => { for (const fn of [...shown]) fn(ns); };

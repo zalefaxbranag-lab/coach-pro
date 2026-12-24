@@ -1,4 +1,5 @@
 // Petit serveur statique pour les tests (types MIME corrects, pas de cache HTTP). Usage : node tools/serve.mjs [port]
+// ELAN_SYNC=http://127.0.0.1:8787 : la liaison entre comptes passe par ce banc (relay/coachpro-sync/local.ts), jamais par le vrai serveur.
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { join, normalize, extname } from "node:path";
@@ -10,11 +11,25 @@ const TYPES = {
   ".css": "text/css; charset=utf-8", ".json": "application/json", ".webmanifest": "application/manifest+json",
   ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8", ".md": "text/plain; charset=utf-8",
 };
-/** Démarre le serveur ; `prefix` imite le sous-dossier de GitHub Pages (/coach-pro/). */
-export function serve({ port = 0, prefix = "/coach-pro/" } = {}) {
+/** Relaie une demande de liaison telle quelle. @param {import("node:http").IncomingMessage} req @param {import("node:http").ServerResponse} res @param {string} to */
+async function relay(req, res, to) {
+  const gone = new AbortController();
+  res.on("close", () => gone.abort());
+  try {
+    const parts = [];
+    for await (const c of req) parts.push(c);
+    const r = await fetch(to, { method: req.method, headers: { "Content-Type": String(req.headers["content-type"] || "text/plain"), Origin: String(req.headers.origin || "") }, body: req.method === "POST" ? Buffer.concat(parts) : undefined, signal: gone.signal });
+    const body = Buffer.from(await r.arrayBuffer());
+    res.writeHead(r.status, { "Content-Type": r.headers.get("content-type") || "application/json", ...(r.headers.get("retry-after") ? { "Retry-After": String(r.headers.get("retry-after")) } : {}) });
+    res.end(body);
+  } catch { if (!res.headersSent) res.writeHead(502); res.end(); }
+}
+/** Démarre le serveur ; `prefix` imite le sous-dossier de GitHub Pages (/coach-pro/) ; `sync` : le banc de liaison. */
+export function serve({ port = 0, prefix = "/coach-pro/", sync = process.env.ELAN_SYNC || "" } = {}) {
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url || "/", "http://x");
+      if (sync && url.pathname === "/__sync") { await relay(req, res, sync); return; }
       if (!url.pathname.startsWith(prefix)) { res.writeHead(404); res.end("hors du site"); return; }
       let p = decodeURIComponent(url.pathname.slice(prefix.length)) || "index.html";
       if (p.endsWith("/")) p += "index.html";

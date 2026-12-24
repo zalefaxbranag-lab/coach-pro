@@ -3,8 +3,8 @@
 /** @typedef {'essentiel'|'complet'|'expert'} Level */
 /** @typedef {'remise_en_forme'|'perte_de_poids'|'prise_de_muscle'|'force'|'course'|'sante_bien_etre'|'performance'} GoalType */
 /** @typedef {{ id:string, firstName:string, lastName:string, brand:{color:string}, word:'élève'|'client'|'athlète',
- *   rules:CoachRules, phone?:string, proCard?:string, replyDelay?:string, revenueBefore?:Record<string, number> }} Coach
- * phone : son numéro, que ses élèves voient (lib/phone.js) ;
+ *   rules:CoachRules, phone?:string, proCard?:string, replyDelay?:string, revenueBefore?:Record<string, number>, timezone?:string }} Coach
+ * phone : son numéro, que ses élèves voient (lib/phone.js) ; timezone : fuseau de son téléphone (vrai compte) ;
  * replyDelay : délai de réponse annoncé (« sous 24 h en semaine », 60 caractères au plus) ;
  * revenueBefore : € encaissés dans l'année avant Élan, par année (« 2026 » → 21000). */
 /** @typedef {{ missed:'decaler'|'sauter'|'rattraper_weekend', progression:'double'|'lineaire'|'ressenti',
@@ -21,9 +21,9 @@
  *   status:'actif'|'en_pause'|'termine', programId:string, consent:Consent, health:Health,
  *   nutrition?:NutritionMode, targets?:{kcal:number, protein:number}, habits?:string[], billing:Billing, notes:Note[],
  *   cycle?:{enabled:boolean, regular:boolean, unsure?:boolean, share:'rien'|'phase', showOnHome?:boolean}, tags:string[], weekly:{day:number},
- *   provisionalName?:boolean, endedBy?:'eleve'|'coach', endedAt?:number, coachDays?:number[], equipment?:string[],
+ *   provisionalName?:boolean, endedBy?:'eleve'|'coach', endedAt?:number, erasedAt?:number, coachDays?:number[], equipment?:string[],
  *   pausedUntil?:string, pausedOn?:string, breaks?:{from:string, to:string}[], rules?:ClientRules,
- *   maxes?:Record<string, {kg:number, at:number}>, lossSeen?:string, hideWeight?:boolean,
+ *   maxes?:Record<string, {kg:number, at:number}>, lossSeen?:string, hideWeight?:boolean, autoAt?:number,
  *   nextProgram?:{programId:string, startsOn:string, wait?:number},
  *   pastPrograms?:PastProgram[],
  *   tzBefore?:{tz:string, to:number}[],
@@ -34,7 +34,8 @@
  *   `{kcal, protein}` encore lue comme une cible. targets : cible fixée par le coach.
  * provisionalName : nom neutre (« Nouvel élève ») en attendant le prénom donné à l'arrivée.
  * cycle.unsure : « cycle régulier ? » répondu « je ne sais pas » (regular reste false : pas d'estimation de date).
- * endedBy / endedAt : qui a arrêté le suivi, et quand. coachDays : jours (1–7) des séances en présentiel d'un hybride.
+ * endedBy / endedAt : qui a arrêté le suivi, et quand. erasedAt : l'élève a effacé son compte, il ne reste que ce que le coach avait
+ *   écrit pour lui-même (engine/erased.js). coachDays : jours (1–7) des séances en présentiel d'un hybride.
  * pausedUntil : jour de reprise prévu d'un suivi en pause (facultatif ; la reprise reste un geste du coach).
  * pausedOn : premier jour de la pause en cours ; breaks : périodes passées sans suivi (pause, ou fin puis reprise),
  *   `[from, to)`, 24 au plus (src/engine/pause.js).
@@ -43,6 +44,8 @@
  *   estimé d'après ses séries (src/engine/max.js).
  * lossSeen : jour où l'élève a lu « Ton poids baisse vite » (« Compris ») : pas redit avant une semaine (engine/weight.js).
  * hideWeight : l'élève cache son poids dans son app (pesées gardées, aucun chiffre à l'écran ni dans ce qu'on lui prépare).
+ * autoAt : vrai suivi (deux téléphones reliés) : dernière fois que celui de l'élève a tenu son suivi à jour tout seul (agenda, séances
+ *   oubliées, bilan) ; l'appareil du coach ne le fait qu'après 36 h sans lui (`syncWorld`).
  * invite.toSend : créée, mais pas encore envoyée (absent : partie, à `sentAt`). invite.by : par où elle est partie.
  * invite.welcome : mot de bienvenue du coach (lien d'invitation). invite.away : son app est sur un autre téléphone, d'où
  *   rien n'arrive en V1 (« Lucas a commencé : démarrer le suivi » ; engine/reach.js, `studentAway`).
@@ -281,7 +284,10 @@
 /** État gardé d'une carte. done : dernier geste ; log : tous les gestes d'une carte qui revient ; snoozedUntil : « Plus
  *   tard » ; reopened : « Remettre » touché à cet instant.
  * @typedef {{ done?:number, snoozedUntil?:number, log?:Gesture[], reopened?:number }} CardState */
-/** @typedef {{ v:1, ns:'demo'|'solo', seed?:number, appVersion?:string, createdAt:number, coach:Coach|null, clients:Client[],
+/** Espace de données : démo, sans coach, vrai coach, vrai élève relié à son coach. @typedef {'demo'|'solo'|'pro'|'suivi'} Ns */
+/** `sid` : identité de ce monde pour la liaison (src/sync/engine.js) : remplacé, il se relit au lieu de passer pour des effacements.
+ * `owner` : le compte à qui il est (src/sync/live.js).
+ * @typedef {{ v:1, ns:Ns, seed?:number, appVersion?:string, createdAt:number, sid?:string, owner?:string, coach:Coach|null, clients:Client[],
  *   programs:Program[], days:Record<string, Record<string, Day>>, messages:Message[], checkins:Checkin[],
  *   decisions:Decision[], cards:Record<string,CardState>, me:{clientId:string|null},
  *   live?:LiveRun, assistant?:Record<string, AssistantTurn[]> }} World */

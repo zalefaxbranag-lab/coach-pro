@@ -91,6 +91,7 @@ export {
 // Élève dont l'app vit sur un autre téléphone (V1, sans synchronisation) : rien n'y part d'ici, rien n'en arrive.
 import { sessionsUnseen } from "./reach.js";
 export { studentAway, sessionsUnseen } from "./reach.js";
+export { eraseStudent, isErased } from "./erased.js";
 // Fiche corrigée en route (C17) : format et niveau de chaque jour, silence compté depuis le changement, poids visé le plus bas.
 export { aloneSince, withCoachSince, minTargetKg, renameIn } from "./fiche.js";
 export { ficheAt, sessionOfLog, programOn } from "./util.js";

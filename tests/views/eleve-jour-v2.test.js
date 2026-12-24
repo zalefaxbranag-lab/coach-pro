@@ -182,7 +182,7 @@ test("EN-12 ce que le coach a vraiment reçu : questionnaire santé et « Efface
   assert.equal(healthIntro("Léa", false), HEALTH_INTRO.replace("ton coach", "Léa"));
   const inv = healthIntro("Léa", true);
   assert.doesNotMatch(inv, /aident Léa/);
-  assert.match(inv, /^Sept questions rapides avant de commencer\./);
+  assert.match(inv, new RegExp(`^Si tu hésites, réponds «${NB}Je ne sais pas${NB}»`));
   assert.match(inv, /Tes réponses adaptent tes séances sur ce téléphone\./);
   assert.match(inv, new RegExp(`Démo${NB}: Léa ne les reçoit pas, dis-lui toi-même ce qui compte\\.$`));
   assert.equal(wipeNothingElsewhere("Léa"), `Léa n'a rien reçu de ce téléphone${NB}: ce que tu effaces ici disparaît pour de bon. Pour pouvoir y revenir, fais d'abord une sauvegarde.`);

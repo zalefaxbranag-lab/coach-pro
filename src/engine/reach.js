@@ -1,5 +1,12 @@
 // @ts-check
 /**
+ * Un vrai suivi, relié d'un téléphone à l'autre (src/sync/) : l'espace d'un coach (« pro ») ou celui de son élève (« suivi »). Ce que
+ * l'un écrit arrive chez l'autre.
+ * @param {import("../lib/types.js").World|null|undefined} w
+ */
+export const linked = w => !!w && (w.ns === "pro" || w.ns === "suivi");
+
+/**
  * Le coach reçoit-il ce que l'élève note dans ce monde ? Oui quand son espace vit dans ce même monde : la démo
  * partagée (Julie, ou un lien d'invitation ouvert là où il a été créé). Non sur le téléphone d'un élève invité (élève
  * courant `inv-…`, monde fabriqué par src/views/shared/invite-link.js) : en V1, rien ne passe d'un appareil à l'autre,
@@ -25,10 +32,11 @@ export const invitedPhone = w => !!(w && w.me && typeof w.me.clientId === "strin
  * L'app de cet élève vit-elle sur un AUTRE appareil que celui du coach ? Élève invité depuis cet espace dont l'invitation n'est
  * pas encore ouverte (seul le lien est parti), ou que le coach a déclaré « a commencé » (`invite.away`) : ce que le coach
  * écrit ici n'y arrive pas, et ce que l'élève note n'arrive pas ici. L'app ne dit donc ni « envoyé », ni « n'a rien noté »,
- * et ne juge aucune semaine. Non pour les élèves de la démo, une arrivée simulée, ou un lien ouvert sur cet appareil.
+ * et ne juge aucune semaine. Non pour les élèves de la démo, une arrivée simulée, un lien ouvert sur cet appareil, ni dans un vrai
+ * suivi (`linked`) : là, tout passe d'un téléphone à l'autre.
  * @param {import("../lib/types.js").World|null|undefined} w @param {import("../lib/types.js").Client|null|undefined} c
  */
-export const studentAway = (w, c) => !!w && !!c && !!c.invite && (c.invite.away === true || (typeof c.invite.joinedAt !== "number" && c.invite.sentAt >= w.createdAt));
+export const studentAway = (w, c) => !!w && !linked(w) && !!c && !!c.invite && (c.invite.away === true || (typeof c.invite.joinedAt !== "number" && c.invite.sentAt >= w.createdAt));
 
 /**
  * Ses séances se font-elles là où ce monde ne les voit pas ? App sur un autre téléphone et séances sans le coach (à distance,

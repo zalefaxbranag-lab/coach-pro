@@ -29,9 +29,15 @@ export function preload(name) {
 }
 
 /** Ce que demande chaque adresse, en plus de l'accueil. @type {Record<string, string[]>} */
-const ROUTES = { coach: ["coach"], eleve: ["eleve"], solo: ["eleve"], presentation: ["presentation"], rejoindre: ["rejoindre", "eleve"] };
-/** Les morceaux de l'adresse ouverte (« #/rejoindre?i=… »). @param {string} hash */
-export const partsOf = hash => ROUTES[(/^#?\/([a-z]+)/.exec(hash || "") || [])[1] || ""] || [];
+const ROUTES = {
+  coach: ["coach"], eleve: ["eleve"], solo: ["eleve"], presentation: ["presentation"], rejoindre: ["rejoindre", "eleve"],
+  pro: ["coach"], suivi: ["eleve"], creer: ["compte", "coach"], connexion: ["compte"], secours: ["compte"], passage: ["compte"],
+};
+/** Les morceaux de l'adresse ouverte. Le vrai lien d'un coach (`k=…`) n'attend pas la démo, une invitation de la démo si. @param {string} hash */
+export const partsOf = hash => {
+  const seg = (/^#?\/([a-z]+)/.exec(hash || "") || [])[1] || "";
+  return seg === "rejoindre" && /[?&]k=/.test(hash) && !/[?&][vi]=/.test(hash) ? ["arrivee", "eleve"] : ROUTES[seg] || [];
+};
 /** Leurs fichiers, dès le départ (boot.js), sans attendre que l'app démarre. @param {string} hash */
 export function preloadRoute(hash) { for (const name of partsOf(hash)) preload(name); }
 

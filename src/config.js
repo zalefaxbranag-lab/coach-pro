@@ -6,6 +6,8 @@ export const VERSION = "1.0.0";
 export const LS_PREFIX = "elan1.";
 export const IDB_NAME = "elan1-data";
 export const RELAY_URL = "https://otyavxlxfswmchnmtyno.supabase.co/functions/v1/coachpro-ai";
+/** Liaison coach–élève (relay/coachpro-sync) : ne reçoit que du contenu chiffré par les téléphones. */
+export const SYNC_URL = "https://otyavxlxfswmchnmtyno.supabase.co/functions/v1/coachpro-sync";
 /** Démo : graine fixe pour que deux démos se ressemblent, dates relatives à aujourd'hui. */
 export const DEMO_SEED = 20261220;
 export const DEFAULT_TZ = "Europe/Paris";

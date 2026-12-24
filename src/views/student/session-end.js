@@ -20,7 +20,7 @@ import { Button, LinkButton, Notice, TextArea, TopBar, Stat } from "../../ui/com
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen, useConfirm } from "../../ui/screen.js";
 import { RPE_SIMPLE, rpeWord, sessionRecords, tonnage, clock, countRecords, alertView, finishGate, painWord, sessionAbout, exerciseCount, endModeLine, workSetsOf } from "./session-plan.js";
-import { coachReceives, coachUnreached, notReceivedLine, awareLine, alertLine, alertReachText, painDayText, sessionReachText } from "./coach-reach.js";
+import { coachAway, coachReceives, coachUnreached, awareLine, alertLine, alertReachText, painDayText, sessionReachText } from "./coach-reach.js";
 import { TellCoach } from "./reach-sheet.js";
 import { painsToTell } from "./severe-steps.js";
 import { mistakeAgain } from "./emergency-mistake.js";
@@ -404,10 +404,10 @@ function PainStopped({ base, me, w, today, coach }) {
           <ol class="sa-howto-steps">${E.painAdvice(p.zone).steps.map(t => html`<li key=${t}>${t}</li>`)}</ol></div>`)}
         <div class="mt12"><${LinkButton} href="tel:15" kind="danger-soft" block icon="phone" label="Appeler le 15">Appeler le 15<//></div>
       </div>
-      ${coach && (coachReceives(w)
+      ${coach && (!coachAway(w)
         ? html`<${Notice} tone="info" icon="message-circle">${awareLine(w, coach.firstName)}<//>
             <${Button} block icon="message-circle" onClick=${() => nav.go(`${base}/fil`)}>Écrire à ${coach.firstName}<//>`
-        : html`<${Notice} tone="warn" icon="smartphone">${notReceivedLine(w, coach.firstName)}<//>
+        : html`<${Notice} tone="warn" icon="smartphone">${awareLine(w, coach.firstName)}<//>
             <${TellCoach} kind="primary" coach=${coach.firstName} text=${painDayText(coach.firstName, me.firstName, { pains: painsToTell(strong), end: log ? "J'ai arrêté ma séance." : "" })} />`)}
       <${Button} kind="secondary" block icon="pencil" onClick=${() => nav.go(`${base}/forme`)}>Corriger la douleur notée<//>
       <${Button} kind="ghost" block icon="arrow-left" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>

@@ -53,7 +53,7 @@ export function blobIdsOf(w) {
  * - « reuni » : ce que la personne avait noté sans coach et son suivi ne font plus qu'un (`joinSolo`) ;
  * - « garde » : un élève fictif de la démo ne touche pas au vrai espace de quelqu'un ; rien n'est rangé ;
  * - « pret » : il n'y en avait pas, ou c'était un essai né de la démo, qui laisse la place.
- * @param {World} solo monde solo (`E.soloWorldFrom`) @param {'demo'|'solo'} [from] espace d'origine @param {number} [now]
+ * @param {World} solo monde solo (`E.soloWorldFrom`) @param {import("../../lib/types.js").Ns} [from] espace d'origine @param {number} [now]
  * @returns {Promise<'pret'|'reuni'|'garde'|''>} « » si rien n'a pu être rangé
  */
 export async function saveSoloFrom(solo, from = store.ns, now = Date.now()) {
@@ -401,7 +401,7 @@ export function Space({ ns, fallback = null, children }) {
 }
 
 /** Applique la couleur du coach (ou celle choisie en solo) à toute l'interface. */
-function AccentSync() {
+export function AccentSync() {
   const w = useWorld();
   const color = w.coach?.brand?.color || (w.ns === "solo" ? soloAccent() : "");
   useEffect(() => { applyAccent(color); }, [color]);

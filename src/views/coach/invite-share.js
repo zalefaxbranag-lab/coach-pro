@@ -1,26 +1,29 @@
 // @ts-check
-/* Écran de partage d'une invitation : carte aux couleurs du coach avec le QR code (lien qui reconstruit la démo sur
-   l'autre téléphone), WhatsApp, SMS, copie du lien, message modifiable, sa première séance (version découverte), et
-   « Voir ce que reçoit {Prénom} » : un aperçu dans une feuille, par-dessus l'invitation, qu'on ferme d'un geste.
-   L'état « arrivé » se met à jour tout seul dès que l'élève a fini son accueil ; en démo, « Simuler son arrivée »
-   le montre sans deuxième téléphone. « {Prénom} a commencé : démarrer le suivi » (fiche) : `StartFollowButton`. */
-import { html, useState, useSeeded, useMemo } from "../../lib/html.js";
+/* Le lien d'un élève : un bouton pour l'envoyer, un code à scanner s'il est à côté, et l'écran dit tout seul quand la personne est
+   arrivée. Espace d'un vrai coach : le lien relie vraiment les deux téléphones (sync/live.js), et se refait (nouveau téléphone, lien
+   parti chez quelqu'un d'autre). Démo : il montre l'app de l'élève sur un autre téléphone, sans rien relier, et c'est dit. */
+import { html, useState, useSeeded } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
-import { haptic } from "../../lib/haptics.js";
 import { fmtAgo } from "../../lib/dates.js";
-import { TopBar, Card, Button, LinkButton, Badge, Notice, Empty, TextArea, Status } from "../../ui/components.js";
+import { phoneOf } from "../../lib/phone.js";
+import { copyText } from "../../lib/clipboard.js";
+import { isLinked } from "../../lib/link.js";
+import { haptic } from "../../lib/haptics.js";
+import { APP_NAME } from "../../config.js";
+import { TopBar, Button, Collapsible, LinkButton, Empty, TextArea, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { QrCode } from "../../ui/qr.js";
-import { useToast } from "../../ui/screen.js";
-import { linksTo } from "../shared/outside-links.js";
-import { ownPhone } from "../../lib/phone.js";
+import { useToast, useConfirm } from "../../ui/screen.js";
 import { pickStudent } from "../shared/demo-bar.js";
-import { LEVEL_INFO, goalLabel, inviteMessage, withLink, linkOf, markSent, sentWords, toSendOf, knownFirst, simulateArrival, DEMO_ARRIVAL_NAME, discoveryOf, discoveryText, startFollow } from "./invite-data.js";
+import { linksTo } from "../shared/outside-links.js";
+import { clientLink, relink, useSync } from "../../sync/state.js";
+import { isOffline } from "../../sync/api.js";
+import { DEMO_ARRIVAL_NAME, dropInvite, inviteMessage, knownFirst, linkOf, markSent, sentWords, simulateArrival, startFollow, toSendOf, withLink } from "./invite-data.js";
+import { InvitePeek } from "./invite-peek.js";
 import { nb } from "./activity-data.js";
 import { deNom } from "./queue-logic.js";
-import { InvitePeek } from "./invite-peek.js";
 
 /** @param {{ base: string, id: string }} props */
 export function InviteShare({ base, id }) {
@@ -28,8 +31,9 @@ export function InviteShare({ base, id }) {
   const nav = useNav();
   const toast = useToast();
   const now = useNow(15000);
+  const sync = useSync();
   const c = w.clients.find(x => x.id === id) || null;
-  const coach = w.coach;
+  const coach = w.coach, real = isLinked(w.ns);
   const presenting = nav.root !== "/";
   // Message réécrit par le coach pour CET élève ; null : celui de l'app, refait avec le lien (dès le premier affichage).
   const [own, setOwn] = useSeeded(id, () => /** @type {string|null} */ (null));
@@ -38,45 +42,38 @@ export function InviteShare({ base, id }) {
   // Aperçu de ce que reçoit l'élève : une feuille par-dessus l'invitation (« Fermer l'aperçu », geste retour).
   const [peek, setPeek] = useState(false);
   const word = coach?.word || "élève";
-  const program = c ? E.programFor(w, c.id) : null;
-  const first = c ? knownFirst(c) : "";
-  const mine = ownPhone(coach);
-  const link = c ? linkOf(w, c) : "";
-  const msg = own ?? (c ? inviteMessage(first, link, !!program) : "");
-  // Sa première séance, si c'est une version découverte : les chiffres que l'élève verra (moteur).
-  const disco = useMemo(() => (c ? discoveryOf(w, c.id, now) : null), [w, c && c.id, Math.floor(now / 60000)]);
-
   if (!c || !coach) {
     return html`<div class="scroll">
-      <${TopBar} title="Invitation" fallback=${`${base}/eleves`} />
-      <div class="page"><${Empty} icon="user-plus" title="Cette invitation n'existe plus" text="Elle a peut-être été annulée."
-        action=${html`<${Button} icon="user-plus" onClick=${() => nav.go(`${base}/inviter`, { replace: true })}>Nouvelle invitation<//>`} /></div>
+      <${TopBar} title="Son lien" fallback=${`${base}/eleves`} />
+      <div class="page"><${Empty} icon="user-plus" title="Ce lien n'existe plus" text="Cet ajout a été annulé."
+        action=${html`<${Button} icon="user-plus" onClick=${() => nav.go(`${base}/inviter`, { replace: true })}>Ajouter un ${word}<//>`} /></div>
     </div>`;
   }
-  const name = `${c.firstName} ${c.lastName}`.trim();
-  const who = first || `ton ${word}`;
-  const joinedAt = c.invite?.joinedAt;
-  const joined = typeof joinedAt === "number";
-  const level = LEVEL_INFO.find(l => l.value === c.level);
-  const text = withLink(msg, link), out = linksTo(w, c, text);
-  const demo = w.ns === "demo";
-  // Prête, mais pas encore partie ; et celles qui attendent aussi leur tour (liste collée).
-  const fresh = !joined && !!c.invite?.toSend, others = toSendOf(w).filter(x => x.id !== c.id).length;
-  /** L'app ne voit pas ce qui se passe dans WhatsApp : elle note le geste, et on peut revenir dessus. @param {import("./invite-data.js").SentBy|null} by */
-  const sentBy = by => { haptic(by ? "success" : "tick"); store.update(by ? "Invitation envoyée" : "Invitation à envoyer", x => markSent(x, c.id, by, Date.now())); };
+  const first = knownFirst(c), who = first || `ton ${word}`, link = linkOf(w, c);
+  const joinedAt = c.invite?.joinedAt, joined = typeof joinedAt === "number";
+  // Un vrai lien s'ouvre une fois déposé : une seconde de réseau. Jusque-là, il ne part pas.
+  const made = real ? clientLink(c.id) : null, live = real ? !!made && made.live : true, cut = real && !live && sync.phase === "off";
+  // Déjà arrivé : le lien ne sert plus, sauf refait exprès (nouveau téléphone).
+  const [again, setAgain] = useSeeded(id, () => false), sending = !joined || again;
+  const program = E.programFor(w, c.id);
+  const msg = own ?? (again && joined ? `${first ? `${first}, ` : ""}${first ? "voici" : "Voici"} ton nouveau lien ${APP_NAME} : ${link}` : inviteMessage(first, link, !!program, real));
+  const text = withLink(msg, link), out = linksTo(w, c, text), phone = !!phoneOf(c);
+  const canShare = typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const others = toSendOf(w).filter(x => x.id !== c.id).length, fresh = !joined && !!c.invite?.toSend;
+  /** L'app ne voit pas ce qui se passe dans WhatsApp : elle note le geste. @param {import("./invite-data.js").SentBy|null} by */
+  const sentBy = by => { haptic(by ? "success" : "tick"); if (!joined) store.update(by ? "Lien envoyé" : "Lien à envoyer", x => markSent(x, c.id, by, Date.now())); };
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(link);
-      sentBy("copie");
-      toast("Lien copié.", { tone: "ok", icon: "copy" });
-    } catch {
-      setShowLink(true);
-      requestAnimationFrame(() => {
-        const el = /** @type {HTMLInputElement|null} */ (document.getElementById("cc-inv-link"));
-        try { el?.focus(); el?.select(); } catch { /* rien */ }
-      });
-      toast(nb("Copie automatique impossible ici : le lien est sélectionné, copie-le."), { icon: "copy" });
-    }
+    if (await copyText(link)) { sentBy("copie"); toast("Lien copié.", { tone: "ok", icon: "copy" }); return; }
+    setShowLink(true);
+    requestAnimationFrame(() => {
+      const el = /** @type {HTMLInputElement|null} */ (document.getElementById("cc-inv-link"));
+      try { el?.focus(); el?.select(); } catch { /* rien */ }
+    });
+    toast(nb("Copie automatique impossible ici : le lien est sélectionné, copie-le."), { icon: "copy" });
+  };
+  const share = async () => {
+    haptic("tap");
+    try { await navigator.share({ text }); sentBy("copie"); } catch (e) { if (/** @type {any} */ (e)?.name !== "AbortError") void copy(); }
   };
   const viewAs = () => {
     haptic("tap");
@@ -84,82 +81,110 @@ export function InviteShare({ base, id }) {
     if (presenting) { pickStudent(c.id); setLooking(true); } else setPeek(true);
   };
   const arrive = () => {
-    const t = Date.now();
-    const as = first || DEMO_ARRIVAL_NAME;
+    const t = Date.now(), as = first || DEMO_ARRIVAL_NAME;
     const token = store.update(`Arrivée de ${as}`, x => simulateArrival(x, c.id, as, t));
     if (!token) { toast("L'arrivée n'a pas pu être simulée. Réessaie.", { tone: "danger" }); return; }
     haptic("success");
     toast(`${as} a rejoint ton suivi.`, { tone: "ok", undo: () => store.revert(token) });
   };
+  const drop = () => {
+    const token = store.update(`Ajout ${deNom(who)} annulé`, x => dropInvite(x, c.id, Date.now()));
+    if (!token) return;
+    haptic("tick");
+    nav.go(`${base}/eleves`, { replace: true });
+    toast(`${first || "Cet ajout"} : annulé.`, { undo: () => store.revert(token) });
+  };
+  const file = () => nav.go(`${base}/eleve/${encodeURIComponent(c.id)}`);
   return html`<div class="scroll">
-    <${TopBar} title="Invitation" fallback=${`${base}/eleves`} />
-    <div class="page wide cc-share">
-      <div class="cc-share-grid">
-        <div class="stack" style="--gap:12px">
-          <div class="card hero pad-l cc-share-card">
-            <div class="cc-share-head">
-              <div class="stack" style="--gap:2px;min-width:0">
-                <span class="eyebrow">Invitation pour</span>
-                <span class="h2 wrap-any">${name}</span>
-                <span class="small cc-share-sub wrap-any">${[level?.label, goalLabel(c.goal?.type || "remise_en_forme"), program?.name].filter(Boolean).join(" · ")}</span>
-              </div>
-            </div>
-            <div class="cc-qr"><${QrCode} text=${link} size=${208} label=${`Code QR de l'invitation${first ? ` ${deNom(first)}` : ""}`} /></div>
-            <p class="small cc-share-scan">${nb(`Scanne avec un autre téléphone : tu vois ce que reçoit ${who}.`)}</p>
-          </div>
-          <div class=${`cc-arrival${joined ? " ok" : ""}`} role="status" data-toast-clear>
-            ${joined
-              ? html`<div class="cc-arrival-line">
-                  <${Status} tone="ok" label=${`A rejoint · ${fmtAgo(/** @type {number} */ (joinedAt), Math.max(now, /** @type {number} */ (joinedAt)))}`} />
-                  <span class="small">${nb(`${c.firstName} est dans l'app. Ses premières saisies arriveront dans À traiter.`)}</span>
-                </div>`
-              : html`<div class="cc-arrival-line">
-                  <${Status} tone=${fresh ? "info" : "neutral"} icon=${fresh ? "send" : "clock"} label=${fresh ? "À envoyer" : "En attente"} />
-                  <span class="small">${fresh ? nb(`Envoie le lien à ${who}, ou fais scanner ce code.`)
-                    : nb(`${c.invite && c.invite.by ? `${sentWords(c.invite)} ${fmtAgo(c.invite.sentAt, Math.max(now, c.invite.sentAt))}. ` : ""}En démo, rien ne passe entre ton app et son téléphone : tu ne vois pas d'ici quand ${who} ouvre le lien.`)}</span>
-                </div>
-                ${fresh ? html`<${Button} kind="secondary" size="s" icon="check" class="cc-arrival-sim" onClick=${() => sentBy("main")}>Code scanné : c'est donné<//>`
-                  : c.invite && c.invite.by && html`<${Button} kind="ghost" size="s" icon="undo-2" class="cc-arrival-sim" onClick=${() => sentBy(null)}>Pas partie : à envoyer<//>`}
-                ${demo && html`<${Button} kind="secondary" size="s" icon="play" class="cc-arrival-sim" onClick=${arrive}>Simuler son arrivée (démo)<//>`}`}
-          </div>
-          ${disco && html`<p class="small cc-disco"><${Icon} name="sparkles" size=${16} /><span>${nb(discoveryText(disco, who))}</span></p>`}
-        </div>
+    <${TopBar} title=${first ? `Le lien ${deNom(first)}` : "Son lien"} fallback=${`${base}/eleves`} />
+    <div class="page li-send">
+      ${joined ? html`<section class="card li-in" role="status" data-toast-clear>
+          <span class="li-say-ico ok" aria-hidden="true"><${Icon} name="check" /></span>
+          <h2 class="h2 wrap-any">${`${c.firstName} est là${"\u00a0"}!`}</h2>
+          <p class="sub">${nb(real ? `Vos deux téléphones sont reliés. Ce ${E.queNom(first || who)} note arrive ici tout de suite.` : `Arrivée ${fmtAgo(/** @type {number} */ (joinedAt), Math.max(now, /** @type {number} */ (joinedAt)))}.`)}</p>
+          <${Button} size="l" block iconRight="arrow-right" onClick=${file}>Ouvrir sa fiche<//>
+        </section>`
+        : html`<header class="li-send-head">
+          <h2 class="h1 wrap-any">${first ? `Envoie ce lien à ${first}` : "Envoie ce lien"}</h2>
+          <p class="sub">${nb(real ? `Un toucher dessus, et vos deux téléphones sont reliés.` : `${first || cap(who)} l'ouvre et découvre son app, à tes couleurs.`)}</p>
+        </header>`}
 
-        <div class="stack" style="--gap:14px">
-          <div class="stack" style="--gap:8px" data-toast-clear>
-            <${LinkButton} kind="primary" size="l" block icon="message-circle" href=${out.whatsapp} onClick=${() => sentBy("whatsapp")}>Envoyer par WhatsApp<//>
-            <div class="grid2">
-              <${Button} kind="secondary" icon="copy" onClick=${copy}>Copier le lien<//>
-              <${LinkButton} kind="secondary" icon="message-square-text" href=${out.sms} onClick=${() => sentBy("sms")}>Par SMS<//>
-            </div>
-            ${showLink && html`<input id="cc-inv-link" class="input cc-link-input" readonly value=${link} aria-label="Lien d'invitation" />`}
-          </div>
+      ${sending && html`<div class="stack" style="--gap:10px" data-toast-clear>
+        ${cut && html`<${Notice} tone="warn" icon="wifi-off">Il faut du réseau, une seconde, pour préparer ce lien.<//>`}
+        ${!live && !cut ? html`<${Button} size="l" block disabled icon="loader-circle">Un instant…<//>`
+          : !live ? null
+          : phone ? html`<${LinkButton} kind="primary" size="l" block icon="message-circle" href=${out.whatsapp} onClick=${() => sentBy("whatsapp")}>Envoyer par WhatsApp<//>`
+          : canShare ? html`<${Button} size="l" block icon="send" onClick=${share}>Envoyer le lien<//>`
+          : html`<${Button} size="l" block icon="copy" onClick=${copy}>Copier le lien<//>`}
+        ${live && html`<div class="grid2">
+          ${phone || !canShare ? html`<${LinkButton} kind="secondary" icon="message-square-text" href=${out.sms} onClick=${() => sentBy("sms")}>Par SMS<//>`
+            : html`<${LinkButton} kind="secondary" icon="message-circle" href=${out.whatsapp} onClick=${() => sentBy("whatsapp")}>WhatsApp<//>`}
+          ${phone || canShare ? html`<${Button} kind="secondary" icon="copy" onClick=${copy}>Copier le lien<//>`
+            : html`<${LinkButton} kind="secondary" icon="message-circle" href=${out.whatsapp} onClick=${() => sentBy("whatsapp")}>WhatsApp<//>`}
+        </div>`}
+        ${showLink && html`<input id="cc-inv-link" class="input cc-link-input" readonly value=${link} aria-label="Lien d'invitation" />`}
+        ${real && live && html`<p class="small muted text-center li-safe"><${Icon} name="lock" size=${14} />${nb(`Il ouvre son suivi : ne l'envoie qu'à ${first || "cette personne"}.`)}</p>`}
+      </div>`}
 
-          <${Card}>
-            <div class="field">
-              <div class="between">
-                <span class="label" aria-hidden="true">Message</span>
-                <${Badge} icon="file-text" title="Texte type, à adapter si besoin">modèle<//>
-              </div>
-              <${TextArea} value=${msg} onInput=${v => setOwn(v)} rows=${4} maxLength=${1500} label="Message d'invitation" />
-              <span class="hint">${nb("Modifie-le à ta façon : le lien est toujours ajouté.")}</span>
-            </div>
-          <//>
+      ${sending && live && html`<section class="card pad li-qr">
+        <div class="cc-qr"><${QrCode} text=${link} size=${180} label=${`Code QR du lien${first ? ` ${deNom(first)}` : ""}`} /></div>
+        <p class="small sub text-center">${nb(first ? `${first} est à côté de toi ? Fais scanner ce code.` : "La personne est à côté de toi ? Fais-lui scanner ce code.")}</p>
+      </section>`}
 
-          <div class="stack" style="--gap:8px">
-            <${Button} kind="soft" icon="eye" block onClick=${viewAs}>Voir ce que reçoit ${who}<//>
-            ${looking && presenting && html`<p class="small cc-look" role="status">Regarde le téléphone à droite <${Icon} name="arrow-right" size=${16} /></p>`}
-            ${joined && html`<${Button} kind="ghost" icon="user" block onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(c.id)}`)}>Voir sa fiche<//>`}
-            ${others > 0 && html`<${Button} kind=${fresh ? "ghost" : "secondary"} icon="send" block onClick=${() => nav.go(`${base}/inviter?envoyer=1`)}>${others > 1 ? `Envoyer les ${others} autres` : "Envoyer la suivante"}<//>`}
-            <${Button} kind="ghost" icon="user-plus" block onClick=${() => nav.go(`${base}/inviter`, { replace: true })}>Inviter quelqu'un d'autre<//>
-          </div>
+      ${!joined && html`<p class="small muted text-center li-wait" role="status">${fresh ? (real ? nb(`Cet écran te dit dès ${E.queNom(first || who)} arrive.`) : "")
+        : nb(`${c.invite && c.invite.by ? `${sentWords(/** @type {any} */ (c.invite))} ${fmtAgo(c.invite.sentAt, Math.max(now, c.invite.sentAt))}. ` : ""}${real ? `En attente ${deNom(who)}…` : `Démo : le lien montre l'app ${deNom(who)}, il ne relie pas vos téléphones.`}`)}</p>`}
+      ${!real && !joined && html`<div class="stack" style="--gap:8px">
+        <${Button} kind="soft" icon="eye" block onClick=${viewAs}>Voir ce que reçoit ${who}<//>
+        ${looking && presenting && html`<p class="small cc-look" role="status">Regarde le téléphone à droite <${Icon} name="arrow-right" size=${16} /></p>`}
+        <${Button} kind="secondary" icon="play" block onClick=${arrive}>Simuler son arrivée (démo)<//>
+      </div>`}
 
-          <${Notice} icon="lock">${nb("En démo, il n'y a pas de serveur : le lien contient seulement son prénom, son niveau, son objectif, son programme de départ, son lieu d'entraînement, le suivi des repas, ton mot de bienvenue, ton nom, " + (mine ? "ton numéro, " : "") + "tes couleurs et le code de l'invitation.")}<//>
-        </div>
+      ${sending && live && html`<${Collapsible} title="Changer le message">
+        <${TextArea} value=${msg} onInput=${(/** @type {string} */ v) => setOwn(v)} rows=${5} maxLength=${1500} label="Message d'invitation" />
+        <p class="small muted" style="margin:8px 0 0">Le lien est toujours ajouté à la fin.</p>
+      <//>`}
+      <div class="stack" style="--gap:4px">
+        ${others > 0 && html`<${Button} kind="ghost" icon="send" block onClick=${() => nav.go(`${base}/inviter?envoyer=1`)}>${others > 1 ? `Envoyer les ${others} autres` : "Envoyer le suivant"}<//>`}
+        <${Button} kind="ghost" icon="user-plus" block onClick=${() => nav.go(`${base}/inviter`, { replace: true })}>Ajouter quelqu'un d'autre<//>
+        ${!joined && !fresh && c.invite && c.invite.by && html`<${Button} kind="ghost" icon="undo-2" block onClick=${() => sentBy(null)}>Finalement pas envoyé<//>`}
+        ${fresh && html`<${Button} kind="ghost" icon="x" block onClick=${drop}>Annuler cet ajout<//>`}
+        ${real && joined && html`<${Relink} client=${c} first=${first} onDone=${() => { setOwn(null); setAgain(true); }} />`}
       </div>
     </div>
-    <${InvitePeek} open=${peek && !presenting} clientId=${c.id} who=${who} onClose=${() => setPeek(false)} />
+    ${!real && html`<${InvitePeek} open=${peek && !presenting} clientId=${c.id} who=${who} onClose=${() => setPeek(false)} />`}
   </div>`;
+}
+/** @param {string} s */
+const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
+/**
+ * Élève déjà relié : refaire son lien. Un nouveau téléphone (l'ancien garde l'accès), ou quelqu'un d'autre est entré (tout le monde
+ * dehors, puis un lien neuf). @param {{ client: import("../../lib/types.js").Client, first: string, onDone: () => void }} props
+ */
+function Relink({ client, first, onDone }) {
+  const confirm = useConfirm(), toast = useToast(), [busy, setBusy] = useState(false);
+  const who = first || "cette personne";
+  /** @param {boolean} cut */
+  const make = async cut => {
+    if (busy) return;
+    if (cut && !(await confirm({ title: "Couper l'accès ?", text: nb(`Tous les téléphones entrés avec l'ancien lien perdent l'accès au suivi ${deNom(who)}, tout de suite. Ce qui est déjà noté reste chez toi.`), confirmLabel: "Couper l'accès", cancelLabel: "Annuler", danger: true }))) return;
+    setBusy(true);
+    try {
+      const r = await relink(client.id, cut);
+      if (r.error) throw new Error(r.error);
+      haptic("success");
+      onDone();
+      toast(cut ? "Accès coupé. Voici un lien neuf." : "Voici un lien neuf.", { tone: "ok" });
+    } catch (x) { toast(isOffline(x) ? "Pas de réseau : rien n'a changé. Réessaie." : "Ça n'a pas marché. Réessaie dans un instant.", { tone: "danger" }); }
+    finally { setBusy(false); }
+  };
+  return html`<${Collapsible} title="Refaire son lien">
+    <div class="stack" style="--gap:10px">
+      <p class="small sub" style="margin:0">${nb(first ? `${first} change de téléphone, ou quelqu'un d'autre a ouvert le lien ?` : "Un nouveau téléphone, ou quelqu'un d'autre a ouvert le lien ?")}</p>
+      <${Button} kind="secondary" block icon="smartphone" disabled=${busy} onClick=${() => make(false)}>Nouveau téléphone<//>
+      <${Button} kind="secondary" block icon="lock" disabled=${busy} onClick=${() => make(true)}>Couper l'accès, puis un lien neuf<//>
+    </div>
+  <//>`;
 }
 
 /**

@@ -43,6 +43,7 @@ import { silenceOf, silenceTitle, silenceWhy } from "./silence.js";
 import { painsOf, painTitle, painOver } from "./pains.js";
 import { coachDaysOf, swapSpares } from "./shared.js";
 import { studentAway } from "./reach.js";
+import { isErased } from "./erased.js";
 import { alertsToSee, alertCardId, alertCovers, alertUnseen, healthOf, clearanceOf, lossOf, latePaymentsOf, owedTogether, spentForfaitOf } from "./subjects.js";
 import { unnotedOf, coachNotedSince } from "./presence.js";
 import { rdvSaid } from "./rdv.js"; // un planning changé depuis : la question dit par quoi la séance était prévue (V5C-01)
@@ -212,8 +213,9 @@ function cardsFor(world, c, now, msgsBy) {
   if (c.status === "termine" && c.endedBy === "eleve" && isNum(c.endedAt) && c.endedAt <= now && now - c.endedAt < 14 * 86400000) {
     const pays = b ? arr(b.payments).filter(p => p && p.status !== "paye" && !beforeSession(p)).length : 0, early = askedEarlyText({ months: 0, sessions: askedEarly(c, now).sessions });
     const more = (forfaitUsage(b) || { over: 0 }).over; // séances au-delà du forfait : dues, même après son départ
-    out.push(card(c, "activite", `c-act-left-${c.id}-${c.endedAt}`, `${first} a arrêté son suivi`,
-      `Arrêté ${whenTxt(c.endedAt, now, tz)}, depuis son app. Son historique reste dans sa fiche.${b && b.formula === "mensuel" && b.price > 0 ? " Pense à arrêter son abonnement." : ""}${pays ? ` ${pays > 1 ? `${pays} paiements` : "Un paiement"} encore en attente.` : ""}${early && ` ${early}`}${more ? ` ${plural(more, "séance")} au-delà du forfait, encore ${more > 1 ? "dues" : "due"}.` : ""} ${prepaidText(prepaidOf(c, now))}`.trim(),
+    const gone = isErased(c); // compte effacé : tout ce qui venait de son app est parti avec (engine/erased.js)
+    out.push(card(c, "activite", gone ? `c-act-gone-${c.id}` : `c-act-left-${c.id}-${c.endedAt}`, gone ? `${first} a effacé son compte` : `${first} a arrêté son suivi`,
+      `${gone ? "Ses séances, ses messages et ses mesures ne sont plus là. Tu gardes son nom, ses paiements et tes notes." : `Arrêté ${whenTxt(c.endedAt, now, tz)}, depuis son app. Son historique reste dans sa fiche.`}${b && b.formula === "mensuel" && b.price > 0 ? " Pense à arrêter son abonnement." : ""}${pays ? ` ${pays > 1 ? `${pays} paiements` : "Un paiement"} encore en attente.` : ""}${early && ` ${early}`}${more ? ` ${plural(more, "séance")} au-delà du forfait, encore ${more > 1 ? "dues" : "due"}.` : ""} ${prepaidText(prepaidOf(c, now))}`.trim(),
       cap(c.endedAt), [{ id: "vu", label: "Vu", primary: true }, { id: "ouvrir", label: "Ouvrir la fiche" }], { kind: "depart", endedAt: c.endedAt }));
   }
   // ---------- 1. Sécurité : alerte signalée par l'élève (K1), quel que soit le consentement « forme », en tête de file,

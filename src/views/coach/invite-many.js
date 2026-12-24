@@ -20,7 +20,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { homeOf } from "../shared/outside-links.js";
 import { PhoneField } from "../shared/phone-field.js";
-import { LEVEL_INFO, initialForAll, formOf, createInvites, goalLabel, usualPrice, parsePrice, priceText, priceLine } from "./invite-data.js";
+import { LEVEL_INFO, initialForAll, formOf, createInvites, goalLabel, usualPrice, priceOf, priceText, priceLine } from "./invite-data.js";
 import { readList, replaceLines, splitName, splitPeople } from "./invite-list.js";
 import { loadDraft, saveDraft, clearDraft } from "./queue-drafts.js";
 import { nb } from "./activity-data.js";
@@ -107,20 +107,20 @@ export function InviteMany({ base }) {
     toast("Liste effacée.", { undo: () => write(was) });
   };
   const create = () => {
-    if (parsePrice(priceRaw) === null) { setMore(true); toast("Indique un prix pour tous, par exemple 120 ou 59,90.", { tone: "danger" }); return; }
+    if (priceOf(w, priceRaw) === null) { setMore(true); toast("Indique un prix pour tous, par exemple 120 ou 59,90.", { tone: "danger" }); return; }
     if (!chosen.length) return;
     const world = store.get(), forms = chosen.map(p => formOf(world, p, all)), now = Date.now(), n = forms.length, was = text;
-    const token = store.update(n > 1 ? `${n} invitations` : "Invitation créée", x => createInvites(x, forms, now));
-    if (!token) { toast("Les invitations n'ont pas pu être créées. Réessaie.", { tone: "danger" }); return; }
+    const token = store.update(n > 1 ? `Ajout de ${n} ${words}` : "Ajout", x => createInvites(x, forms, now));
+    if (!token) { toast("Rien n'a pu être ajouté. Réessaie.", { tone: "danger" }); return; }
     // Une liste plus longue que ce que l'app lit d'un coup : la suite attend ici.
     if (read.rest) saveDraft(token, LIST_KEY, read.rest); else clearDraft(token, LIST_KEY);
     haptic("success");
     nav.go(`${base}/inviter?envoyer=1`, { replace: true });
-    toast(n > 1 ? `${n} invitations prêtes.` : "Invitation prête.", { tone: "ok", undo: () => { if (store.revert(token)) saveDraft(token, LIST_KEY, was); } });
+    toast(n > 1 ? `${n} liens prêts.` : "Lien prêt.", { tone: "ok", undo: () => { if (store.revert(token)) saveDraft(token, LIST_KEY, was); } });
   };
 
   const level = LEVEL_INFO.find(l => l.value === all.level), tpl = templates.find(t => t.id === all.program);
-  const summary = [level ? `Suivi ${level.label}` : "", (FORMATS.find(f => f.value === all.format) || FORMATS[0]).label, priceLine(all), goalLabel(all.goal),
+  const summary = [level ? `Suivi ${level.label}` : "", (FORMATS.find(f => f.value === all.format) || FORMATS[0]).label, all.price > 0 ? priceLine(all) : "prix à noter plus tard", goalLabel(all.goal),
     tpl ? tpl.name : all.program ? "programme selon l'objectif" : "programme choisi plus tard"].filter(Boolean).join(" · ");
   const n = chosen.length, some = read.people.length > 0;
   return html`<div class="scroll cc-inv-scroll">
@@ -170,7 +170,7 @@ export function InviteMany({ base }) {
         </div>
       </div>
       ${some && html`<div class="cc-inv-cta">
-        <${Button} kind="primary" size="l" block icon="user-plus" disabled=${!n} onClick=${create}>${n > 1 ? `Créer ${n} invitations` : n ? "Créer l'invitation" : "Coche au moins une personne"}<//>
+        <${Button} kind="primary" size="l" block icon="user-plus" disabled=${!n} onClick=${create}>${n > 1 ? `Créer leurs ${n} liens` : n ? "Créer son lien" : "Coche au moins une personne"}<//>
         <p class="xs muted cc-many-note">${nb("Rien ne part tout seul : tu les envoies ensuite.")}</p>
       </div>`}
     </div>
@@ -187,9 +187,9 @@ export function InviteMany({ base }) {
 function PersonRow({ p, f, word, checked, onCheck, onOpen }) {
   // Pas encore une personne : sa ligne, telle quelle.
   const raw = unclear(p), name = (raw ? "" : `${p.firstName} ${p.lastName}`.trim()) || short(p.text), issue = issueText(p, word, checked), sure = checked && p.issue === "peutetre";
-  const said = raw ? "" : [p.phone && showPhone(p.phone), (p.price !== null || p.formula) && priceLine(f), p.goal && goalLabel(p.goal), p.format && (FORMATS.find(x => x.value === p.format) || { label: "" }).label].filter(Boolean).join(" · ");
+  const said = raw ? "" : [p.phone && showPhone(p.phone), (p.price !== null || p.formula && f.price > 0) && priceLine(f), p.goal && goalLabel(p.goal), p.format && (FORMATS.find(x => x.value === p.format) || { label: "" }).label].filter(Boolean).join(" · ");
   return html`<li class=${`cc-many-row${checked ? "" : " off"}`}>
-    <${Check} checked=${checked} onChange=${onCheck} label=${`Inviter ${name}`} />
+    <${Check} checked=${checked} onChange=${onCheck} label=${`Ajouter ${name}`} />
     <button type="button" class="cc-many-who" onClick=${onOpen} aria-label=${`Corriger ${name}${issue ? `. ${issue}` : ""}`}>
       <span class="grow stack" style="--gap:2px">
         <span class="strong wrap-any">${name}</span>
@@ -220,7 +220,7 @@ function FixSheet({ p, f, word, onClose, onFix, onLines }) {
   const [price, setPrice] = useState(f ? priceText(f.price) : "");
   const [note, setNote] = useState(p ? p.left : "");
   const [strict, setStrict] = useState(false);
-  const cost = parsePrice(price);
+  const cost = priceOf(store.get(), price);
   const save = () => {
     if (raw) { haptic("success"); onLines(lines); return; }
     if (!clean(first, 40) || !phoneOk(phone) || cost === null) { setStrict(true); haptic("warn"); return; }
@@ -245,7 +245,7 @@ function FixSheet({ p, f, word, onClose, onFix, onLines }) {
         <${Field} label="Prénom" error=${strict && !clean(first, 40) ? "Écris son prénom." : null}><${Input} value=${first} onInput=${setFirst} maxLength=${40} enterKeyHint="done" /><//>
         <${Field} label="Nom (facultatif)"><${Input} value=${last} onInput=${setLast} maxLength=${60} enterKeyHint="done" /><//>
       </div>
-      <${PhoneField} value=${phone} onInput=${setPhone} strict=${strict} hint="L'invitation s'ouvre dans la bonne conversation." />
+      <${PhoneField} value=${phone} onInput=${setPhone} strict=${strict} hint="Pour envoyer le lien directement dans la bonne conversation." />
       <${Field} label="Objectif"><${Select} label="Objectif" value=${goal} onChange=${setGoal} options=${[{ value: "", label: "Comme pour tous" }, ...GOALS.map(g => ({ value: g.id, label: g.label }))]} /><//>
       <div class="field"><span class="label">Formule</span><${Segmented} label="Formule" value=${formula} onChange=${setFormula} options=${FORMULAS} /></div>
       <${PriceFields} formula=${formula} sessions=${sessions} setSessions=${setSessions} raw=${price} setRaw=${setPrice} />
@@ -260,7 +260,7 @@ function PriceFields({ formula, sessions, setSessions, raw, setRaw }) {
   return html`<div class="cc-inv-prices">
     ${formula === "forfait" && html`<div class="field"><span class="label">Séances</span>
       <${Stepper} label="Nombre de séances du forfait" value=${sessions} min=${1} max=${100} step=${1} decimals=${0} onChange=${(/** @type {number|null} */ v) => { if (v != null) setSessions(Math.round(v)); }} /></div>`}
-    <${Field} label=${`${label} (€)`} error=${parsePrice(raw) !== null ? null : "Indique un montant, par exemple 120 ou 59,90."}>
+    <${Field} label=${`${label} (€)`} error=${priceOf(store.get(), raw) !== null ? null : "Indique un montant, par exemple 120 ou 59,90."}>
       <${Input} value=${raw} onInput=${setRaw} inputMode="decimal" placeholder="120" label=${`${label} en euros`} enterKeyHint="done" />
     <//>
   </div>`;
@@ -294,7 +294,7 @@ function AllFields({ all, setAll, priceRaw, setPriceRaw, templates, word }) {
       <div class="field"><span class="label">Formule</span><${Segmented} label="Formule" value=${all.formula} options=${FORMULAS}
         onChange=${(/** @type {ForAll['formula']} */ v) => { const price = usualPrice(store.get(), v); setPriceRaw(priceText(price)); set({ formula: v, price }); }} /></div>
       <${PriceFields} formula=${all.formula} sessions=${all.sessions} setSessions=${(/** @type {number} */ n) => set({ sessions: n })} raw=${priceRaw}
-        setRaw=${(/** @type {string} */ v) => { setPriceRaw(v); const p = parsePrice(v); if (p !== null) set({ price: p }); }} />
+        setRaw=${(/** @type {string} */ v) => { setPriceRaw(v); const p = priceOf(store.get(), v); if (p !== null) set({ price: p }); }} />
       <span class="small muted">${nb(all.formula === "mensuel" ? "Première échéance le jour où chacun commence, puis chaque mois. Rien n'est dû avant."
         : all.formula === "forfait" ? "Forfait à payer le jour où chacun commence. Rien n'est dû avant." : "Chaque séance faite est due. Rien n'est dû avant.")}</span>
     </div>

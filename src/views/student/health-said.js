@@ -30,7 +30,7 @@ import { Button, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { useReveal } from "../../ui/reveal.js";
-import { coachReceives, coachUnreached, alertLine, alertReachText } from "./coach-reach.js";
+import { coachReceives, coachAway, alertLine, alertReachText } from "./coach-reach.js";
 import { ReachButtons } from "./reach-sheet.js";
 import { askWho, raiseSaid, SOLO_ALERT } from "./danger-ask.js";
 import { stopEcho } from "./echo.js";
@@ -136,7 +136,7 @@ export function HealthSaid({ me, text, read, link, past = false, more = "", once
   }
   const c = careSaid(r, E.helpWho(me, E.todayOf(me, Date.now())));
   if (!c) return null;
-  const told = toldOf(w, me, text), away = coachUnreached(w);
+  const told = toldOf(w, me, text), away = coachAway(w);
   // Un accident sans alerte (« un haltère sur le pied ») : la zone se note, et ses séances la ménagent.
   const hitZone = onPain && r.kind === "alerte" && r.accident && r.zone && !c.tell && !painNoted(w, me, r.zone) ? r.zone : null;
   if (r.kind === "proche" && !told && once && readIds().includes(saidId(me, text, once))) return null;

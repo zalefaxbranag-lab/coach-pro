@@ -7,6 +7,8 @@ import { clean, eur, parseNum, plural } from "../../lib/format.js";
 import { polite } from "../../lib/greet.js";
 import { cleanPhone, ownPhone, worldPhone } from "../../lib/phone.js";
 import { dayKey, tsAt } from "../../lib/dates.js";
+import { isLinked } from "../../lib/link.js";
+import { clientLink } from "../../sync/state.js";
 import { GOALS } from "../../domain/program.js";
 import { APP_NAME } from "../../config.js";
 import { defaultWelcome, cleanWelcome, withWelcome, postWelcome, inviteLink, storedWelcome, NO_TEMPLATE } from "../shared/invite-link.js";
@@ -54,14 +56,14 @@ export const PLACE_INFO = /** @type {{ value: EquipPreset, label: string, icon: 
 const DEFAULT_PRICE = { mensuel: 100, forfait: 450, seance: 50 };
 const DEFAULT_SESSIONS = 10;
 
-/** Médiane (arrondie à 5 €) des prix que le coach pratique déjà pour une formule, sinon un prix courant. @param {World} w @param {Formula} formula */
+/** Médiane (arrondie à 5 €) des prix que le coach pratique déjà pour une formule, sinon un prix courant ; 0 dans l'espace d'un vrai coach : on n'invente pas son tarif. @param {World} w @param {Formula} formula */
 export function usualPrice(w, formula) {
   const list = (Array.isArray(w.clients) ? w.clients : [])
     .map(c => c && c.billing)
     .filter(b => b && b.formula === formula && typeof b.price === "number" && Number.isFinite(b.price) && b.price > 0)
     .map(b => /** @type {number} */ (b.price))
     .sort((a, b) => a - b);
-  if (!list.length) return DEFAULT_PRICE[formula];
+  if (!list.length) return isLinked(w.ns) ? 0 : DEFAULT_PRICE[formula];
   const m = list.length % 2 ? list[(list.length - 1) / 2] : (list[list.length / 2 - 1] + list[list.length / 2]) / 2;
   return Math.max(5, Math.round(m / 5) * 5);
 }
@@ -213,6 +215,8 @@ export function createInvite(w, f, id, now) {
  * « » (choisi plus tard) ou un modèle.
  * @typedef {{ level: Level, format: Format, formula: Formula, price: number, sessions: number, goal: GoalType, program: string }} ForAll
  */
+/** Dans l'espace d'un vrai coach, un prix peut attendre : vide, il vaut 0 et rien n'est compté. @param {World} w @param {string} raw @returns {number|null} null : illisible */
+export const priceOf = (w, raw) => (isLinked(w.ns) && !raw.trim() ? 0 : parsePrice(raw));
 /** « 100 €/mois », « Forfait 10 séances · 450 € », « 50 € la séance ». @param {{ formula: Formula, price: number, sessions: number }} f */
 export function priceLine(f) {
   if (f.formula === "mensuel") return `${eur(f.price)}/mois`;
@@ -243,10 +247,11 @@ export const createInvites = (w, forms, now) => forms.reduce((n, f, i) => create
 
 /** Invitations créées et pas encore envoyées, dans l'ordre où elles ont été créées. @param {World} w @returns {Client[]} */
 export const toSendOf = w => (Array.isArray(w.clients) ? w.clients : []).filter(c => c && c.status !== "termine" && E.inviteToSend(c, E.daysOf(w, c.id)));
-/** Le lien d'invitation d'un élève, « » sans coach. Jamais le numéro de l'élève. @param {World} w @param {Client} c */
+/** Le lien d'un élève, « » sans coach. Espace d'un vrai coach : celui qui relie les deux téléphones. Jamais le numéro de l'élève. @param {World} w @param {Client} c */
 export function linkOf(w, c) {
   const coach = w.coach;
   if (!coach) return "";
+  if (isLinked(w.ns)) { const l = clientLink(c.id); return l ? l.url : ""; }
   const program = E.programFor(w, c.id), place = presetOf(/** @type {any} */ (c).equipment), mine = ownPhone(coach);
   return inviteLink({
     coach: { firstName: coach.firstName, lastName: coach.lastName, color: coach.brand?.color || "", word: coach.word || "élève", ...(mine ? { phone: worldPhone(mine, homeOf(w)) } : {}) },
@@ -287,16 +292,17 @@ export function dropInvite(w, id, now) {
   return n;
 }
 /** Par où elle est partie, en mots. @param {NonNullable<Client["invite"]>} invite */
-export const sentWords = invite => ({ whatsapp: "Envoyée par WhatsApp", sms: "Envoyée par SMS", copie: "Copiée", main: "Donnée en main propre" })[/** @type {SentBy} */ (invite.by)] || "Envoyée";
+export const sentWords = invite => ({ whatsapp: "Envoyé par WhatsApp", sms: "Envoyé par SMS", copie: "Copié", main: "Donné en main propre" })[/** @type {SentBy} */ (invite.by)] || "Envoyé";
 
 /**
  * Message d'invitation prérempli (modifiable). Une seule promesse de durée, la même que l'accueil de l'élève
  * (« 2 minutes, pas plus »), et le geste pour retrouver l'app ensuite.
  * @param {string} first prénom, ou « » @param {string} link @param {boolean} [hasProgram] programme de départ choisi
+ * @param {boolean} [real] vrai lien : il ouvre le suivi de cette personne, il ne se fait pas suivre
  */
-export const inviteMessage = (first, link, hasProgram = true) =>
+export const inviteMessage = (first, link, hasProgram = true, real = false) =>
   polite(`Salut${first ? ` ${first}` : ""} ! ${hasProgram ? `Je t'ai préparé ton programme sur ${APP_NAME}.` : `Je t'invite sur ${APP_NAME} : je prépare ton programme.`} `
-  + `Ouvre ce lien, ça prend 2 minutes, pas plus : ${link}\nEnsuite, ajoute l'app à ton écran d'accueil pour la retrouver en un geste.`);
+  + `Ouvre ce lien, ça prend 2 minutes, pas plus : ${link}\n${real ? "Garde-le pour toi : il ouvre ton suivi." : "Ensuite, ajoute l'app à ton écran d'accueil pour la retrouver en un geste."}`);
 
 /** Le message envoyé contient toujours le lien, même si le coach l'a effacé en le retouchant. @param {string} text @param {string} link */
 export const withLink = (text, link) => {

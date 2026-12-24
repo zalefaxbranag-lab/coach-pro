@@ -93,9 +93,10 @@ function forgetClipboard() {
  * « Coller mon suivi » : l'app de l'écran d'accueil reçoit le suivi copié dans Safari, ou le lien du coach. `saved` : sur un
  * nouveau téléphone, « J'ai une sauvegarde » : un fichier, rien à coller.
  * `stored` : les espaces déjà rangés ici (« demo », « solo ») ; ceux que le suivi contient aussi seront remplacés.
- * @param {{ open: boolean, onClose: () => void, stored?: string[], saved?: boolean }} p
+ * `first` : un texte déjà collé ailleurs, lu tout de suite.
+ * @param {{ open: boolean, onClose: () => void, stored?: string[], saved?: boolean, first?: string }} p
  */
-export function PasteSheet({ open, onClose, stored = [], saved = false }) {
+export function PasteSheet({ open, onClose, stored = [], saved = false, first = "" }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState(/** @type {Pasted|null} */ (null));
@@ -103,7 +104,7 @@ export function PasteSheet({ open, onClose, stored = [], saved = false }) {
   const files = useRef(/** @type {import("./transfer.js").FileMedia|null} */ (null));
   const input = useRef(/** @type {HTMLInputElement|null} */ (null));
   const [step, setStep] = useState(/** @type {{ done: number, total: number }|null} */ (null));
-  useEffect(() => { if (!open) { setText(""); setRes(null); setBusy(false); setStep(null); files.current = null; } }, [open]);
+  useEffect(() => { if (!open) { setText(""); setRes(null); setBusy(false); setStep(null); files.current = null; } else if (first) void check(first); }, [open]);
   /** @param {string} v */
   const check = async v => {
     files.current = null;

@@ -17,7 +17,7 @@ import { LS_PREFIX } from "../../config.js";
 import { blobIdsOf } from "./spaces.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
-/** @typedef {'demo'|'solo'} Ns */
+/** @typedef {import("../../lib/types.js").Ns} Ns */
 /** Un fichier cité par un monde. `label` : la pose d'une photo de progrès. @typedef {{ ns: Ns, id: string, what: 'photo'|'vocal', at: number, date: string, label: string }} Media */
 /** Combien, et leur poids. @typedef {{ photos: number, vocaux: number, octets: number }} Count */
 /** Ce que le fichier emporte, ce qu'il laisse (trop lourd), et ce qui n'est plus sur l'appareil. @typedef {{ kept: Count, left: Count, lost: Count, leftList: Media[] }} Load */
@@ -45,7 +45,7 @@ const POSES = /** @type {Record<string, string>} */ ({ face: "Face", profil: "Pr
 export function mediaOf(w, clientId) {
   /** @type {Map<string, Media>} */
   const out = new Map();
-  const ns = /** @type {Ns} */ (w && w.ns === "solo" ? "solo" : "demo");
+  const ns = /** @type {Ns} */ ((w && w.ns) || "demo");
   /** @param {unknown} id @param {'photo'|'vocal'} what @param {unknown} at @param {string} date @param {string} [label] */
   const add = (id, what, at, date, label = "") => { if (typeof id === "string" && id && !out.has(id)) out.set(id, { ns, id, what, at: typeof at === "number" ? at : 0, date, label }); };
   for (const [cid, days] of Object.entries((w && w.days) || {})) {

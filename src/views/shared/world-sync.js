@@ -9,32 +9,43 @@ import * as LIVE from "../../demo/live.js";
 import { phoneTz } from "../../lib/dates.js";
 import { followDemo } from "./spaces.js";
 
+/** @typedef {import("../../lib/types.js").World} World */
+/** @typedef {import("../../lib/types.js").Ns} Ns */
+
 /**
- * Téléphone de l'élève lui-même (espace solo, ou arrivé par un lien) : sa journée suit l'heure de son téléphone, en
- * voyage aussi (C14). Jamais dans la démo partagée : le téléphone du coach n'est pas celui de l'élève. Le moteur garde les
- * jours déjà notés et leurs heures d'alors (`moveZone`, engine/fuseau.js).
- * @param {import("../../lib/types.js").World} w @param {'demo'|'solo'} ns @param {string|undefined} tz @param {number} now
+ * Téléphone de l'élève lui-même (espace solo, vrai suivi, ou arrivé par un lien de la démo) : sa journée suit l'heure de son
+ * téléphone, en voyage aussi (C14). Jamais dans la démo partagée : le téléphone du coach n'est pas celui de l'élève. Le moteur garde
+ * les jours déjà notés et leurs heures d'alors (`moveZone`, engine/fuseau.js). Chez un vrai coach, c'est son heure à lui qui suit : elle
+ * sert à ses mois, à ses échéances, et aux élèves qu'il ajoute.
+ * @param {World} w @param {Ns} ns @param {string|undefined} tz @param {number} now
  */
 export function followPhone(w, ns, tz, now) {
+  if (ns === "pro") return tz && w.coach && w.coach.timezone !== tz ? { ...w, coach: { ...w.coach, timezone: tz } } : w;
   const me = w.me ? E.clientOf(w, w.me.clientId) : null;
-  if (!me || !tz || me.timezone === tz || !(ns === "solo" || invitedPhone(w))) return w;
+  if (!me || !tz || me.timezone === tz || !(ns === "solo" || ns === "suivi" || invitedPhone(w))) return w;
   return E.moveZone(w, { clientId: me.id, timezone: tz }, now);
 }
 
-/** @param {'demo'|'solo'} ns */
-function syncNow(ns) {
+/** L'heure du téléphone à la dernière lecture. @type {string|undefined} */
+let zone;
+/** @param {Ns} ns @param {boolean} [back] l'espace vient de s'ouvrir, ou d'être retrouvé */
+function syncNow(ns, back = false) {
   if (!store.has() || store.ns !== ns) return;
-  const now = Date.now(), before = store.get();
-  store.update("Mise à jour", w => E.syncWorld(followPhone(w, ns, phoneTz(), now), now), { undoable: false });
+  const now = Date.now(), before = store.get(), tz = phoneTz();
+  // L'heure du téléphone se relit en ouvrant l'app, ou quand elle change : deux appareils de la même personne, restés ouverts dans deux
+  // pays, ne se la disputent pas chaque minute.
+  const moved = back || tz !== zone;
+  zone = tz;
+  store.update("Mise à jour", w => E.syncWorld(followPhone(w, ns, moved ? tz : undefined, now), now), { undoable: false });
   if (ns === "demo") followDemo(before, store.get());
 }
 
-/** @param {{ ns: 'demo'|'solo' }} props */
+/** @param {{ ns: Ns }} props */
 export function WorldSync({ ns }) {
   useEffect(() => {
-    syncNow(ns);
+    syncNow(ns, true);
     const t = setInterval(() => syncNow(ns), 60000);
-    const onShow = () => { if (document.visibilityState === "visible") syncNow(ns); };
+    const onShow = () => { if (document.visibilityState === "visible") syncNow(ns, true); };
     document.addEventListener("visibilitychange", onShow);
     return () => { clearInterval(t); document.removeEventListener("visibilitychange", onShow); };
   }, [ns]);

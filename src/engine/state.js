@@ -23,6 +23,7 @@ import { whyShared } from "./shared.js";
 import { noRaise } from "./care.js";
 import { flaggedAnswers } from "../domain/health.js";
 import { sessionsUnseen } from "./reach.js";
+import { isErased } from "./erased.js";
 import { shownName } from "./names.js";
 import { gestureWords, hiddenAs } from "./follow.js";
 import { lastActivityAt, silenceOf, silenceTitle, silenceDone } from "./silence.js";
@@ -130,7 +131,7 @@ export function clientState(world, clientId, now) {
   const severe = pains.find(p => p.shown && p.note.severe);
   if (severe) return out("danger", "Sécurité", "shield-alert", painSentence(severe, first, today));
   if (c.status === "en_pause") return out("info", "En pause", "moon", pauseSentence(c, first, today));
-  if (c.status === "termine") return out("info", "Terminé", "moon", c.endedBy === "eleve" ? `${first} a arrêté son suivi.` : `Suivi terminé avec ${endDot(first)}`);
+  if (c.status === "termine") return out("info", "Terminé", "moon", isErased(c) ? `${first} a effacé son compte.` : c.endedBy === "eleve" ? `${first} a arrêté son suivi.` : `Suivi terminé avec ${endDot(first)}`);
   if (inviteToSend(c, days)) return out("info", "À envoyer", "send", "Invitation prête, pas encore envoyée.");
   if (awaitingInvite(c, days)) return out("info", "Invitation envoyée", "clock", "Invitation envoyée, en attente de son arrivée.");
   // Sécurité
