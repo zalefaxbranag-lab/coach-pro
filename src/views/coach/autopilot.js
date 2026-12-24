@@ -149,7 +149,7 @@ function SeenToday({ w, now, list }) {
     const t = Date.now(), ids = idsOf(card), abs = ids.length === 1 ? absenceOfCard(ids[0]) : null;
     const left = abs && card.ref && card.ref.left ? leftLog(daysOf(w, abs.clientId)[abs.date]) : null; // commencée par l'élève, pas terminée (V5C-05)
     const said = !abs ? "" : left ? leftBackText(clientOf(store.get(), abs.clientId), left, abs.date) : absenceBackText(clientOf(store.get(), abs.clientId), abs.date);
-    const token = store.update("Carte remise dans la file", x => ids.reduce((y, id) => cardBack(y, { cardId: id }, t), x));
+    const token = store.update("Sujet remis dans « Aujourd'hui »", x => ids.reduce((y, id) => cardBack(y, { cardId: id }, t), x));
     if (!token) return;
     haptic("tap");
     toast(said || "Remis dans « Aujourd'hui ».", { icon: "undo-2", undo: () => store.revert(token) });

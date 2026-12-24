@@ -13,6 +13,8 @@ import { store } from "../../src/lib/store.js";
 import { MemoryNav } from "../../src/lib/nav.js";
 import { EXERCISES } from "../../src/domain/exercises.js";
 import { TodaySection, WeekSection } from "../../src/views/coach/client-today.js";
+import { SuiviTab } from "../../src/views/coach/client-suivi.js";
+import { InfosTab } from "../../src/views/coach/client-infos.js";
 import { HealthSection } from "../../src/views/coach/client-health.js";
 import { TrendsSection } from "../../src/views/coach/client-trends.js";
 import { ThreadSection } from "../../src/views/coach/client-thread.js";
@@ -64,6 +66,8 @@ async function coachReads(w, id, now) {
   /** @param {any} View @param {any} [props] */
   const see = (View, props = {}) => rendu(() => html`<${MemoryNav} start="/coach"><${View} w=${x} client=${c} now=${now} base="/coach" onOpen=${() => {}} onAction=${() => {}} ...${props} /><//>`).nodes().forEach(n => add([n.props["aria-label"], n.props.title, n.props.placeholder, typeof n.props.value === "string" ? n.props.value : "", n.own ? n.text.trim() : ""]));
   for (const View of [TodaySection, WeekSection, HealthSection, TrendsSection, ThreadSection, ProgramSection]) see(View);
+  see(SuiviTab, { waiting: false, far: false, onPage: () => {} });
+  see(InfosTab, { who: c.firstName, waiting: false, away: false, notShared: "", onEdit: () => {}, onPage: () => {} });
   for (const card of cards) { see(QueueContext, { card }); see(QueuePreview, { card }); }
   see(AutopilotView);
   for (const l of (E.daysOf(x, id)[DAY] || { sessions: [] }).sessions || []) see(SessionSheet, { clientId: id, date: DAY, logId: l.id, onClose: () => {} });

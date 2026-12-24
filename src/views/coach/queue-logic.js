@@ -448,11 +448,11 @@ export const FICHE_TABS = [
   { id: "fil", label: "Messages" },
   { id: "dossier", label: "Infos" },
 ];
-/** Anciennes sections (liens « ?tab=sante »…) → onglet qui les contient. @type {Record<string, string>} */
-const TAB_OF = { semaine: "aujourdhui", tendances: "programme", sante: "dossier", nutrition: "dossier", habitudes: "dossier", activite: "dossier", notes: "dossier", reglages: "dossier" };
+/** Pages de la fiche (« ?tab=sante »…) → onglet où se trouve leur ligne. @type {Record<string, string>} */
+const TAB_OF = { semaine: "aujourdhui", tendances: "aujourdhui", passees: "aujourdhui", regles: "programme", sante: "dossier", nutrition: "dossier", habitudes: "dossier", activite: "dossier", notes: "dossier", reglages: "dossier" };
 
 /**
- * Onglet à ouvrir pour un paramètre `?tab=` (nouveaux et anciens noms), et la section à montrer dedans.
+ * Onglet à ouvrir pour un paramètre `?tab=` (nouveaux et anciens noms), et la page à montrer.
  * @param {unknown} param @returns {{ tab: string, section: string|null }}
  */
 export function ficheTab(param) {
@@ -460,12 +460,6 @@ export function ficheTab(param) {
   if (FICHE_TABS.some(t => t.id === p)) return { tab: p, section: null };
   if (Object.prototype.hasOwnProperty.call(TAB_OF, p)) return { tab: TAB_OF[p], section: p };
   return { tab: "aujourdhui", section: null };
-}
-
-/** « Pas encore noté aujourd'hui : forme, poids et repas » (vide si tout est noté). @param {string[]} parts */
-export function nothingLine(parts) {
-  const p = (Array.isArray(parts) ? parts : []).filter(x => typeof x === "string" && x);
-  return p.length ? `Pas encore noté aujourd'hui : ${joinFr(p)}.` : "";
 }
 
 /**

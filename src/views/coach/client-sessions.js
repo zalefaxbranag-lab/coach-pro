@@ -15,7 +15,7 @@ import {
 } from "../../engine/index.js";
 import { forfaitOf } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
-import { Badge, Button, Collapsible, Notice } from "../../ui/components.js";
+import { Badge, Button, Empty, Notice } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
@@ -62,7 +62,7 @@ export function refundLine(w, clientId, date, log, now, short = false) {
     if (!ch.cashed) return `Son paiement de ${eur(ch.amount)} en attente est retiré.`;
     // Payée d'avance : cet argent redevient une séance d'avance (RC-10).
     if (ch.payments.some(p => p.ahead)) return `Les ${eur(ch.cashed)} payés d'avance comptent de nouveau pour sa prochaine séance.${left > 0 && !short ? ` Les ${eur(left)} encore à payer seront demandés avec elle.` : ""}`;
-    return short ? `Les ${eur(ch.cashed)} déjà encaissés ${a.billing.formula === "seance" ? "régleront sa prochaine séance" : "restent notés"}.` : keptText(a, ch.cashed, left, "dans « Activité et paiements »");
+    return short ? `Les ${eur(ch.cashed)} déjà encaissés ${a.billing.formula === "seance" ? "régleront sa prochaine séance" : "restent notés"}.` : keptText(a, ch.cashed, left, "dans « Formule et paiements »");
   }
   const u = forfaitUsage(forfaitOf(a)), v = forfaitUsage(forfaitOf(b)); // forfait quitté, mais gardé : il la récupère (VC-09)
   if (!u || !v) return "";
@@ -278,17 +278,24 @@ function TheirsSheet({ w, client, date, log, now, onClose, finish, done, onWrite
 /** Séances montrées d'un coup. */
 const PAGE = 10;
 /**
- * « Séances passées (24) » : toutes les séances, la plus récente d'abord, chacune ouvrable (lire, corriger, retirer).
+ * Toutes les séances d'un élève, la plus récente en haut, sans celle en cours en ce moment ; quittée sans être terminée (ELV-09), elle y est,
+ * et dite pour ce qu'elle est.
+ * @param {World} w @param {Client} client @param {number} now
+ */
+export function pastOf(w, client, now) {
+  const going = sessionInProgress(w, client.id, now), liveId = going ? going.log.id : "";
+  return sessionList(daysOf(w, client.id), 500, programFor(w, client.id)).filter(s => s.log.id !== liveId);
+}
+
+/**
+ * Page « Séances passées » : une séance, une ligne ; la toucher l'ouvre (lire ses séries, corriger ou retirer celle que le coach a notée).
  * @param {{ w: World, client: Client, now: number, onOpen: (date: string, logId: string) => void }} props
  */
 export function PastSessions({ w, client, now, onOpen }) {
   const [show, setShow] = useState(PAGE);
-  const days = daysOf(w, client.id), program = programFor(w, client.id), today = todayOf(client, now);
-  // Quittée sans être terminée (ELV-09) : elle est là, et dite pour ce qu'elle est ; seule celle d'en ce moment attend.
-  const going = sessionInProgress(w, client.id, now), liveId = going ? going.log.id : "";
-  const list = useMemo(() => sessionList(days, 500, program).filter(s => s.log.id !== liveId), [days, program, liveId]);
-  if (!list.length) return null;
-  return html`<${Collapsible} title="Séances passées" count=${list.length}>
+  const today = todayOf(client, now), list = useMemo(() => pastOf(w, client, now), [w, client.id, Math.floor(now / 60000)]);
+  if (!list.length) return html`<${Empty} icon="calendar" title="Aucune séance pour l'instant" text="Chaque séance faite se range ici." />`;
+  return html`<div class="stack" style="--gap:12px">
     <ul class="list plain ca-past">
       ${list.slice(0, show).map(s => {
         const mine = s.log.by === "coach", what = [s.log.status === "en_cours" ? "pas finie" : s.log.status === "abandonnee" ? "arrêtée en route" : "", s.log.short ? "version courte" : "", s.sets ? plural(s.sets, "série") : "", typeof s.log.rpe === "number" ? `effort ${s.log.rpe}/10` : "", mine ? "avec toi" : ""].filter(Boolean).join(" · ");
@@ -300,6 +307,6 @@ export function PastSessions({ w, client, now, onOpen }) {
         </button></li>`;
       })}
     </ul>
-    ${list.length > show && html`<button type="button" class="btn ghost ca-tap" onClick=${() => setShow(n => n + 2 * PAGE)}>Voir les séances d'avant (${list.length - show})</button>`}
-  <//>`;
+    ${list.length > show && html`<button type="button" class="btn ghost ca-more-btn" onClick=${() => setShow(n => n + 2 * PAGE)}>Voir les séances d'avant (${list.length - show})</button>`}
+  </div>`;
 }

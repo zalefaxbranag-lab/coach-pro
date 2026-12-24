@@ -42,14 +42,14 @@ const fiche = (View, w, id, props = {}) => rendu(() => html`<${MemoryNav} start=
 
 test("« j'ai mal dormi », dicté : la fiche le dit, et ne dit plus « rien noté » de la forme", () => {
   const w = E.saveReadiness(START, { clientId: "julie", sleep: 1 }, T(8, 30)), t = fiche(TodaySection, w, "julie");
-  assert.match(t, /Forme du jour Mauvaise nuit Pas dit : énergie et douleur/);
-  assert.match(t, /Pas encore noté aujourd'hui : poids, repas et habitudes\./);
+  assert.match(t, /Forme du jour Mauvaise nuit, pas dit : énergie et douleur/);
   assert.doesNotMatch(t, /Aucune douleur/);
   // Le dossier exporté aussi : une nuit dite en un mot n'y manquait pas moins.
   assert.match(clientDossier(w, "julie", NOW), /21\/12\/2026 : nuit mauvaise$/m);
   const none = fiche(TodaySection, START, "julie");
-  assert.match(none, /Pas encore noté aujourd'hui : forme, poids, repas et habitudes\./);
-  assert.doesNotMatch(none, /Forme du jour/);
+  // Rien de noté : rien à l'écran, sauf la séance du jour. Jamais une liste de ce qui manque.
+  assert.match(none, /Prévu aujourd'hui : Séance B/);
+  assert.doesNotMatch(none, /Forme du jour|Poids|Repas|Habitudes|Pas encore noté/);
 });
 
 /* ================= RC-05 : « Séance faite avec moi » ================= */
@@ -272,8 +272,8 @@ test("aujourd'hui, nutrition, tendances et règles : rien de ce que l'app ne peu
   assert.doesNotMatch(food, /voit de ses repas|ne partage pas/);
   assert.match(fiche(NutritionSection, START, "julie"), /Ce que Julie voit de ses repas dans son app\./);
   const R = E.rulesOf(START);
-  assert.match(clientRuleTexts(R, R, "Nadia").pain, /tu reçois une carte Sécurité/);
-  assert.doesNotMatch(clientRuleTexts(R, R, "Nadia", true).pain, /tu reçois/);
+  assert.match(clientRuleTexts(R, R, "Nadia").pain, /«\sAujourd'hui\s» te prévient/);
+  assert.doesNotMatch(clientRuleTexts(R, R, "Nadia", true).pain, /te prévient/);
 });
 
 test("« Nadia a commencé », dit par le coach : la carte ne dit pas « invitation ouverte », l'app n'en sait rien", () => {
@@ -311,7 +311,7 @@ test("liste des élèves : jamais « aucune saisie » pour quelqu'un dont l'app 
   await store.init({ ...nadia(), ns: "test" }).catch(() => {});
   const row = rendu(() => html`<${MemoryNav} start="/coach/eleves"><${ClientsView} base="/coach" /><//>`).nodes(n => n.type === "li" && /Nadia/.test(n.text)).map(n => n.text.replace(/[\s\u00a0]+/g, " "));
   assert.equal(row.length, 1);
-  assert.match(row[0], /saisies sur son téléphone/);
+  assert.match(row[0], /Suit son programme sur son téléphone/);
   assert.doesNotMatch(row[0], /aucune saisie/);
 });
 

@@ -3,7 +3,7 @@
    pour l'aperçu de la file sur grand écran. Le poids n'apparaît que si l'élève le partage. */
 import { html, useMemo, useState } from "../../lib/html.js";
 import { fmtDM, fmtShort, addDays, mondayOf } from "../../lib/dates.js";
-import { kg as fmtKg, num, signed, pct } from "../../lib/format.js";
+import { kg as fmtKg, num, plural, signed, pct } from "../../lib/format.js";
 import { daysOf, coachDaysOf, programFor, todayOf, exerciseSeries, weightSeries, weeklyAdherence, withoutUnsaid, exercisesOf, recordsOf, metrics, studentAway, sessionsUnseen, stillAhead, unsaidSaid, hidesWeight } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { fmtSec } from "../../domain/program.js"; // une durée se lit comme chez l'élève : « 15 min 31 », jamais « 931 s »
@@ -50,7 +50,31 @@ export function trendsPeriod(adh, today) {
 }
 
 /**
- * Section « Tendances ».
+ * Les chiffres du haut de la page : séances faites sur prévues (semaine en cours comprise pour un suivi récent, V5C-07), et records, la semaine
+ * en cours comprise (un record battu ce matin compte tout de suite).
+ * @param {World} w @param {Client} client @param {number} now
+ */
+function periodOf(w, client, now) {
+  const days = daysOf(w, client.id), today = todayOf(client, now), program = programFor(w, client.id);
+  // Séances en présentiel pas notées : ni faites ni manquées, dites à part, comme au bilan (VC-12).
+  const adh = weeklyAdherence(client, program, days, 12, today).map(a => withoutUnsaid(w, client, a)), per4 = trendsPeriod(adh, today);
+  const m = withoutUnsaid(w, client, metrics(client, days, per4.from, per4.to, { program, today, viewer: "coach", names, begun: true }));
+  // Semaine en cours comprise : les totaux des barres, semaine entière, et ce qui reste à venir (V5C-07).
+  const since = per4.to === today ? adh.filter(a => a.week >= per4.from) : [], sum = (/** @type {'planned'|'done'|'unsaid'|'ahead'} */ f) => since.reduce((n, a) => n + (a[f] || 0), 0);
+  const m4 = since.length ? { ...m, planned: sum("planned"), done: sum("done"), unsaid: sum("unsaid"), ahead: sum("ahead") } : { ...m, ahead: 0 };
+  const prs = (per4.to === today ? m : metrics(client, days, per4.from, today, { program, today, viewer: "coach", names, begun: true })).prs.length;
+  return { adh, per4, m4, prs };
+}
+
+/** « 11 séances sur 12 en 4 semaines, 5 records » : la ligne « Ses progrès » de la fiche. Rien de fait encore : "". @param {World} w @param {Client} client @param {number} now */
+export function trendsSay(w, client, now) {
+  const { per4, m4, prs } = periodOf(w, client, now), when = per4.to === todayOf(client, now) ? "depuis son arrivée" : "en 4 semaines";
+  if (!m4.done) return exercisesOf(daysOf(w, client.id), names).length ? "Ses charges, son poids, sa régularité" : "";
+  return `${plural(m4.done, "séance")}${m4.planned && !sessionsUnseen(w, client) ? ` sur ${m4.planned}` : ""} ${when}${prs ? `, ${plural(prs, "record")}` : ""}`;
+}
+
+/**
+ * Page « Ses progrès ».
  * @param {{ w: World, client: Client, now: number }} props
  */
 export function TrendsSection({ w, client, now }) {
@@ -69,18 +93,8 @@ export function TrendsSection({ w, client, now }) {
   // Les pesées que l'élève partage, sans celles d'une période restée privée (VE-10).
   const weights = useMemo(() => (consent.corps === false ? [] : weightSeries(coachDaysOf(w, client.id), addDays(today, -89), today)), [days, today, client.consent]);
   const weighed = weights.filter(p => Number.isFinite(p.kg));
-  // Séances en présentiel pas notées : ni faites ni manquées, dites à part, comme au bilan (VC-12).
-  const adh = useMemo(() => weeklyAdherence(client, programFor(w, client.id), days, 12, today).map(a => withoutUnsaid(w, client, a)), [w, client.id, k]);
+  const { adh, per4, m4, prs } = useMemo(() => periodOf(w, client, now), [w, client.id, k]);
   const recs = useMemo(() => recordsOf(days, names).slice(0, 6), [days]);
-  const per4 = trendsPeriod(adh, today);
-  const m4 = useMemo(() => {
-    const m = withoutUnsaid(w, client, metrics(client, days, per4.from, per4.to, { program: programFor(w, client.id), today, viewer: "coach", names, begun: true }));
-    // Semaine en cours comprise : les totaux des barres, semaine entière, et ce qui reste à venir (V5C-07).
-    const since = per4.to === today ? adh.filter(a => a.week >= per4.from) : [], sum = (/** @type {'planned'|'done'|'unsaid'|'ahead'} */ f) => since.reduce((n, a) => n + (a[f] || 0), 0);
-    return since.length ? { ...m, planned: sum("planned"), done: sum("done"), unsaid: sum("unsaid"), ahead: sum("ahead") } : { ...m, ahead: 0 };
-  }, [w, client.id, k]);
-  // Un record battu ce matin compte tout de suite : la semaine en cours aussi, et c'est dit.
-  const prs = useMemo(() => (per4.to === today ? m4 : metrics(client, days, per4.from, today, { program: programFor(w, client.id), today, viewer: "coach", names, begun: true })).prs.length, [m4]);
   const last = series[series.length - 1], firstP = series[0];
   const delta = last && firstP && series.length > 1 ? (pick(last, unit) || 0) - (pick(firstP, unit) || 0) : null;
   const wFirst = weighed[0], wLast = weighed[weighed.length - 1];
@@ -88,15 +102,16 @@ export function TrendsSection({ w, client, now }) {
   // App sur un autre téléphone (RC-06) : ce qui s'y note n'arrive pas ici. Ni « 0 sur 8 prévues », ni assiduité, ni « pas
   // assez de pesées » : on ne sait pas. En présentiel, le coach note les séances ici, elles comptent.
   const away = studentAway(w, client), unseen = sessionsUnseen(w, client);
+  const more = m4.tonnagePrev && m4.tonnage ? Math.round(((m4.tonnage - m4.tonnagePrev) / m4.tonnagePrev) * 100) : null;
+  const moved = more === null ? "au total" : more === 0 ? "comme avant" : `${num(Math.abs(more), 0)} % de ${more > 0 ? "plus" : "moins"} qu'avant`;
 
   return html`<div class="stack" style="--gap:18px">
     <section class="stack" style="--gap:10px" aria-label=${per4.title}>
     <h3 class="ca-h4">${per4.title}</h3>
-    <div class="kpis">
-      <${Stat} k="Séances" v=${`${m4.done}`} sub=${`${unseen ? "notées ici" : m4.planned ? `sur ${m4.planned} ${m4.planned > 1 ? "prévues" : "prévue"}` : "faites"}${unseen ? "" : `${aheadWord(m4.ahead)}${unsaidWord(m4.unsaid)}`}${stoppedWord(m4.abandoned)}`} />
-      <${Stat} k="Assiduité" v=${m4.planned - m4.ahead > 0 && !unseen ? pct(Math.min(1, m4.done / (m4.planned - m4.ahead))) : "—"} sub=${unseen ? "en partie sur son téléphone" : m4.ahead ? "des séances déjà passées" : "des séances prévues"} />
-      <${Stat} k="Volume soulevé" v=${m4.tonnage ? `${num(Math.round(m4.tonnage / 100) / 10, 1)} t` : "—"} sub=${m4.tonnagePrev ? `${signed(Math.round(((m4.tonnage - m4.tonnagePrev) / m4.tonnagePrev) * 100), 0)} % vs avant` : "au total"} />
+    <div class="kpis ca-k3">
+      <${Stat} k="Séances" v=${`${m4.done}`} sub=${`${unseen ? "notées ici, le reste est sur son téléphone" : m4.planned ? `sur ${m4.planned} ${m4.planned > 1 ? "prévues" : "prévue"}${m4.ahead || m4.done >= m4.planned ? "" : `, soit ${pct(m4.done / m4.planned)}`}` : "faites"}${unseen ? "" : `${aheadWord(m4.ahead)}${unsaidWord(m4.unsaid)}`}${stoppedWord(m4.abandoned)}`} />
       <${Stat} k="Records" v=${`${prs}`} sub=${per4.to === today ? "au total" : "cette semaine comprise"} />
+      <${Stat} k="Total soulevé" v=${m4.tonnage ? `${num(Math.round(m4.tonnage / 100) / 10, 1)} t` : "—"} sub=${moved} />
     </div>
     </section>
 

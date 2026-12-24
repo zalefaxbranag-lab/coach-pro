@@ -1,6 +1,6 @@
 // @ts-check
 /* Fiche élève : « Programme » (avancement, cycle suivant prévu, séances dépliables, mise à jour depuis le modèle,
-   modifier pour l'élève). */
+   modifier pour l'élève) ; ses règles ont leur page. */
 import { html, useState, useMemo } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
@@ -10,13 +10,14 @@ import { programFor, templateOf, propagateTemplate, propagationPreview, tzOf, to
   repriseOf, repriseCut, breakSaid, resumePlanned, sessionsUnseen } from "../../engine/index.js";
 import { describeItem, describeBlock, programSummary, sessionMinutes } from "../../domain/program.js";
 import { Button, Notice, Empty, ProgressBar, Badge } from "../../ui/components.js";
-import { progressText, cycleEnding, deNom } from "./queue-logic.js";
+import { progressText, cycleEnding, deNom, firstWords } from "./queue-logic.js";
 import { NextCycle, nextCycleOf, ChangeList, propagationNote, quote, ConflictChoices, withTake } from "./programs-bits.js";
 import { Icon } from "../../ui/icons.js";
 import { useReveal } from "../../ui/reveal.js";
 import { useToast } from "../../ui/screen.js";
 import { useDrafts } from "./editor-drafts.js";
-import { ClientRulesCard } from "./client-rules.js";
+import { rulesSay } from "./client-rules.js";
+import { Line } from "./client-today.js";
 import { awayTail } from "./away.js";
 import { perHandText } from "./editor-plan.js";
 import { MaxRow } from "./client-maxes.js";
@@ -26,32 +27,46 @@ import { ProgramBack } from "./program-back.js";
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Session} Session */
 
-/** Une séance dépliable. @param {{ s: Session, open: boolean, onToggle: () => void }} props */
+/** Une séance : son nom et une phrase ; ses exercices s'ouvrent dessous. @param {{ s: Session, open: boolean, onToggle: () => void }} props */
 function SessionItem({ s, open, onToggle }) {
   const min = sessionMinutes(s);
   const n = exercisesWords(sessionCounts(s)); // « 5 exercices + mobilité », comme chez l'élève (NE-07)
   const id = `ca-ses-${s.id}`, box = useReveal(open, { atMount: false });
   return html`<li class="ca-ses" ref=${box}>
     <button type="button" class="row" aria-expanded=${String(open)} aria-controls=${id} onClick=${() => { haptic("tick"); onToggle(); }}>
-      <span class="tile" aria-hidden="true"><${Icon} name="dumbbell" /></span>
+      <span class="tile neutral" aria-hidden="true"><${Icon} name="dumbbell" /></span>
       <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${s.name}</span>
-        <span class="subline">${[s.focus, min ? fmtDuration(min) : "", n].filter(Boolean).join(" · ")}</span></span>
+        <span class="subline">${[min ? fmtDuration(min) : "", n].filter(Boolean).join(", ")}</span></span>
       <${Icon} name=${open ? "chevron-up" : "chevron-down"} class="chev" />
     </button>
     ${open && html`<div id=${id} class="ca-ses-body">
+      ${s.focus && html`<p class="small sub wrap-any">${s.focus}</p>`}
       ${(s.blocks || []).map(b => html`<div key=${b.id} class="ca-block">
         ${b.type !== "series" && html`<div class="xs strong ca-block-h">${describeBlock(b)}</div>`}
         ${b.type === "texte" && b.text && html`<p class="small pre wrap-any">${b.text}</p>`}
         <ul class="ca-items">
-          ${(b.items || []).map(it => html`<li key=${it.id} class="ca-item">
+          ${(b.items || []).map(it => html`<li key=${it.id} class="ca-exo">
             <span class="small strong wrap-any">${it.name}</span>
-            <span class="xs sub tnum">${perHandText(describeItem(it), it.exerciseId) || "—"}</span>
-            ${it.note && html`<span class="xs muted wrap-any">${it.note}</span>`}
+            <span class="small sub tnum">${perHandText(describeItem(it), it.exerciseId) || "—"}</span>
+            ${it.note && html`<span class="small muted wrap-any">${it.note}</span>`}
           </li>`)}
         </ul>
       </div>`)}
-      ${s.notes && html`<p class="xs muted pre wrap-any">${s.notes}</p>`}
+      ${s.notes && html`<p class="small muted pre wrap-any">${s.notes}</p>`}
     </div>`}
+  </li>`;
+}
+
+/** Une ligne qui s'ouvre sur un texte : ses consignes, les notes du coach. @param {{ icon: string, title: string, sub?: string, text: string }} p */
+function Fold({ icon, title, sub = "", text }) {
+  const [open, setOpen] = useState(false), box = useReveal(open, { atMount: false });
+  return html`<li class="ca-ses" ref=${box}>
+    <button type="button" class="row" aria-expanded=${String(open)} onClick=${() => { haptic("tick"); setOpen(!open); }}>
+      <span class="tile neutral" aria-hidden="true"><${Icon} name=${icon} /></span>
+      <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${title}</span>${!open && html`<span class="subline wrap-any">${sub}</span>`}</span>
+      <${Icon} name=${open ? "chevron-up" : "chevron-down"} class="chev" />
+    </button>
+    ${open && html`<div class="ca-ses-body"><p class="small sub pre wrap-any">${text}</p></div>`}
   </li>`;
 }
 
@@ -89,10 +104,10 @@ export function comebackNote(w, client, now) {
 }
 
 /**
- * Section « Programme ».
- * @param {{ w: World, client: Client, base: string, now: number }} props
+ * Onglet « Programme » : où il en est, ses séances, et ce qui le règle (consignes, règles, max), une ligne chacun. `onPage` : ouvrir une page.
+ * @param {{ w: World, client: Client, base: string, now: number, onPage?: (page: string) => void }} props
  */
-export function ProgramSection({ w, client, base, now }) {
+export function ProgramSection({ w, client, base, now, onPage }) {
   const nav = useNav();
   const toast = useToast();
   const p = programFor(w, client.id);
@@ -135,31 +150,28 @@ export function ProgramSection({ w, client, base, now }) {
     haptic("success");
     toast([`Programme ${deNom(first)} mis à jour.`, awayTail(token, [client.id])].filter(Boolean).join(" "), { tone: "ok", undo: () => store.revert(token) });
   };
-  return html`<div class="stack" style="--gap:14px">
-    <div class="card pad flat">
-      <div class="between" style="align-items:flex-start">
-        <div class="stack grow" style="--gap:2px">
-          <span class="strong wrap-any">${p.name}</span>
-          <span class="small sub">${programSummary(p)}${p.weeks && !progTxt ? ` · ${p.weeks} semaines` : ""}</span>
-          <span class="xs muted">Version ${p.version || 1} du ${fmtShort(dayKey(p.updatedAt || now, tzOf(client)))}${t ? ` · d'après «\u00a0${t.name}\u00a0»` : ""}</span>
-          ${drafts.has(p.id) && html`<span class="cb-draft-badge"><${Badge} tone="warn" icon="pencil">Brouillon non enregistré<//></span>`}
-        </div>
+  const made = `Version ${p.version || 1} du ${fmtShort(dayKey(p.updatedAt || now, tzOf(client)))}${t ? `, d'après «\u00a0${t.name}\u00a0»` : ""}`;
+  return html`<div class="ca-tabbody">
+    <div class="card pad ca-prog">
+      <div class="stack" style="--gap:3px">
+        <h2 class="ca-prog-t wrap-any">${p.name}</h2>
+        <p class="small sub">${programSummary(p)}${p.weeks && !progTxt ? `, ${p.weeks} semaines` : ""}</p>
+        ${drafts.has(p.id) && html`<span class="cb-draft-badge"><${Badge} tone="warn" icon="pencil">Brouillon non enregistré<//></span>`}
       </div>
-      ${progTxt && html`<div class=${`stack ca-prog${ending ? " end" : ""}`} style="--gap:6px">
-        <div class="between small"><span class="strong">${progTxt}</span>${prog && !prog.over && Number.isFinite(prog.daysLeft) && prog.daysLeft > 0 && html`<span class="xs muted tnum ca-nw">${prog.daysLeft > 1 ? `${prog.daysLeft} jours restants` : "1 jour restant"}</span>`}</div>
+      ${progTxt && html`<div class=${`stack ca-prog-at${ending ? " end" : ""}`} style="--gap:8px">
         <${ProgressBar} value=${prog.over ? 1 : Math.min(1, prog.week / prog.weeks)} tone=${tone} label=${progTxt} />
+        <div class="between small"><span class="strong">${progTxt}</span>${prog && !prog.over && Number.isFinite(prog.daysLeft) && prog.daysLeft > 0 && html`<span class="muted tnum ca-nw">${prog.daysLeft > 1 ? `${prog.daysLeft} jours restants` : "1 jour restant"}</span>`}</div>
       </div>`}
-      <div class="ca-row-acts mt12">
+      <div class="ca-row-acts">
         ${ending && html`<${Button} kind="primary" icon="repeat" onClick=${() => nav.go(`${base}/assigner/${encodeURIComponent(p.templateId || p.id)}?eleve=${encodeURIComponent(client.id)}&cycle=1`)}>Nouveau cycle<//>`}
         <${Button} kind="secondary" icon="pencil" onClick=${() => nav.go(`${base}/programme/${encodeURIComponent(p.id)}`)}>Modifier pour ${first}<//>
         <${ProgramBack} w=${w} client=${client} now=${now} />
       </div>
     </div>
     ${comeback && html`<${Notice} tone="info" icon="circle-play" title="Reprise en douceur">${comeback}<//>`}
-    <${MaxRow} w=${w} client=${client} now=${now} />
     <${NextCycle} clientId=${client.id} base=${base} />
     ${t && (changes.length > 0 || conflicts.length > 0) && html`<${Notice} tone="info" icon="layers" title="Nouvelle version du modèle"
-        action=${html`<${Button} kind="primary" icon="repeat" onClick=${update}>${changes.length ? "Mettre à jour" : "Valider mes choix"}<//>`}>
+        action=${html`<${Button} kind=${ending ? "secondary" : "primary"} icon="repeat" onClick=${update}>${changes.length ? "Mettre à jour" : "Valider mes choix"}<//>`}>
       <div class="stack" style="--gap:8px">
         <span>${quote(t.name)} a changé. ${propagationNote([{ clientId: client.id, firstName: first, conflicts }])}</span>
         ${changes.length > 0 && html`<${ChangeList} changes=${changes} compact=${true} />`}
@@ -167,17 +179,16 @@ export function ProgramSection({ w, client, base, now }) {
           onPick=${(/** @type {any} */ c, /** @type {boolean} */ on) => setTake(x => withTake(x, c, on))} />`}
       </div>
     <//>`}
-    <ul class="list ca-sessions">
-      ${((shown || p).sessions || []).map(s => html`<${SessionItem} key=${s.id} s=${s} open=${open === s.id} onToggle=${() => setOpen(open === s.id ? null : s.id)} />`)}
+    <section class="ca-sec2"><h2 class="ca-sec2-h">Ses séances</h2>
+      <ul class="list ca-sessions">
+        ${((shown || p).sessions || []).map(s => html`<${SessionItem} key=${s.id} s=${s} open=${open === s.id} onToggle=${() => setOpen(open === s.id ? null : s.id)} />`)}
+      </ul></section>
+    <${MaxRow} w=${w} client=${client} now=${now} />
+    <ul class="list ca-lines">
+      ${p.notes && html`<${Fold} icon="message-circle" title=${`Consignes pour ${first}`} sub=${firstWords(p.notes, 60).short} text=${p.notes} />`}
+      ${p.coachNotes && html`<${Fold} icon="lock" title="Tes notes sur ce programme" sub=${`${first} ne les voit pas`} text=${p.coachNotes} />`}
+      <${Line} icon="sliders-horizontal" title=${`Règles pour ${first}`} sub=${rulesSay(w, client)} onClick=${() => onPage && onPage("regles")} />
     </ul>
-    ${p.notes && html`<div class="cb-phead-notes-box">
-      <span class="xs cb-phead-lbl"><${Icon} name="message-circle" size=${13} />Consignes pour ${first}</span>
-      <p class="small sub pre wrap-any cb-phead-notes">${p.notes}</p>
-    </div>`}
-    ${p.coachNotes && html`<div class="cb-phead-notes-box is-private">
-      <span class="xs cb-phead-lbl"><${Icon} name="lock" size=${13} />Notes pour toi, ${first} ne les voit pas</span>
-      <p class="small sub pre wrap-any cb-phead-notes">${p.coachNotes}</p>
-    </div>`}
-    <${ClientRulesCard} w=${w} client=${client} />
+    <p class="small muted ca-foot-note">${made}</p>
   </div>`;
 }

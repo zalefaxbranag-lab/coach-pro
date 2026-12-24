@@ -9,8 +9,8 @@
 /* ---------- Cibles tactiles : les zones de 44 px des composants partagés sont dans styles.css ---------- */
 .ca-tap { min-height: 44px; }
 .ca-scope ul.list, .ca-scope ol.list { margin: 0; padding: 0; list-style: none; }
-.ca-clist, .ca-agenda, .ca-sessions, .ca-yes, .ca-notes, .ca-habits, .ca-hab, .ca-sets, .ca-items, .ca-prs, .ca-pains, .ca-kinds,
-.ca-decs, .ca-ck-people { margin: 0; padding: 0; list-style: none; }
+.ca-clist, .ca-agenda, .ca-sessions, .ca-yes, .ca-notes, .ca-hab, .ca-sets, .ca-items, .ca-prs, .ca-pains, .ca-kinds,
+.ca-ck-people { margin: 0; padding: 0; list-style: none; }
 .ca-link { border: 0; background: none; padding: 10px 2px; margin: -6px 0; min-height: 44px; color: var(--accent-text); font: inherit; font-size: 14px; font-weight: 620; cursor: pointer; text-align: left; }
 .ca-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .ca-inline { width: 15px; height: 15px; flex: none; display: inline-block; vertical-align: -3px; margin-right: 5px; }
@@ -22,9 +22,6 @@
 .ca-up { color: var(--ok); }
 .ca-down { color: var(--danger); }
 .ca-note { margin: 0; }
-.ca-pill { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); font-size: 12.5px; font-weight: 620; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; flex: none; }
-.ca-pill svg { width: 14px; height: 14px; flex: none; }
-.ca-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .ca-rule { display: flex; align-items: flex-start; gap: 6px; margin: 2px 0 0; font-size: 12.5px; line-height: 1.35; color: var(--text-3); }
 .ca-rule svg { width: 14px; height: 14px; flex: none; margin-top: 1px; }
 
@@ -171,12 +168,7 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 /* Aperçu et fiche : phrase d'état */
 .ca-state { display: flex; flex-direction: column; gap: 6px; }
 .ca-state p { margin: 0; }
-.ca-state-s { margin: 0; font-family: var(--font-display); font-size: 17px; font-weight: 650; letter-spacing: -.01em; line-height: 1.35; }
 .ca-state.t-danger { background: var(--danger-bg); border-color: transparent; box-shadow: none; }
-.ca-state.t-warn { background: var(--warn-bg); border-color: transparent; box-shadow: none; }
-.ca-state.t-ok { background: color-mix(in srgb, var(--ok-bg) 70%, var(--surface)); border-color: transparent; box-shadow: none; }
-.ca-state.t-info { background: color-mix(in srgb, var(--info-bg) 70%, var(--surface)); border-color: transparent; box-shadow: none; }
-.ca-state .badge { background: var(--surface); }
 .ca-cycle { margin: 0; }
 .ca-plan { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); min-width: 0; }
 
@@ -242,8 +234,6 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-table tbody tr:hover td { background: var(--surface-2); }
 .ca-table tbody tr:last-child td { border-bottom: 0; }
 .ca-fiche .topbar .title { transition: opacity .16s ease; }
-/* « Appeler », « Écrire », « ⋯ » : la place des trois quand son numéro est noté. */
-.ca-fiche .topbar .side.r:has(a.icon-btn) { width: 128px; }
 .ca-fiche:not(.ca-bar-name) .topbar .title { opacity: 0; }
 .ca-cell-name { display: flex; align-items: center; gap: 14px; width: 100%; min-width: 0; min-height: 52px; padding: 4px 0; border: 0; background: none; text-align: left; color: inherit; font: inherit; cursor: pointer; }
 .ca-mweek { display: inline-flex; gap: 4px; }
@@ -256,20 +246,25 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-mweek i.today { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* ================= Fiche élève ================= */
-.ca-fiche .page { padding-top: 16px; }
-.ca-fhead { display: flex; gap: 16px; align-items: flex-start; min-width: 0; }
+/* En haut : un visage, un nom, une phrase ; puis « Écrire ». Le reste attend dans « ⋯ ». */
+.ca-fiche .page { padding-top: 12px; }
+.ca-fhead { display: flex; gap: 14px; align-items: center; min-width: 0; }
 .ca-fname { font-size: 26px; line-height: 1.12; }
 /* Nom très long : plus petit, pour qu'un mot (« Vandenbroucke ») ne se coupe pas au milieu. */
 .ca-fname.long, .ca-ck-name.long { font-size: 21px; line-height: 1.18; }
 @container screen (max-width: 340px) { .ca-fname.long, .ca-ck-name.long { font-size: 18.5px; } }
-/* État de la fiche : quand la phrase n'a plus la place à côté du badge (petit iPhone), le badge passe au-dessus. */
-.ca-fiche .ca-state > .between { flex-wrap: wrap-reverse; align-items: flex-end !important; gap: 8px 12px; }
-.ca-fiche .ca-state > .between > .ca-state-s { flex: 1 1 190px; min-width: 0; }
-.ca-goal { margin: 0; display: flex; align-items: center; gap: 2px; font-size: 15px; }
-.ca-fhead-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
-.ca-invite-wait .ca-row-acts { margin-top: 6px; }
-.ca-fiche .ca-state { margin-top: 16px; }
-.ca-ftabs { position: sticky; top: calc(var(--top-h) + var(--safe-t)); z-index: 10; margin: 16px -16px 0; padding: 8px 16px; background: var(--glass); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); border-bottom: 1px solid var(--line); }
+.ca-fstate { display: flex; align-items: flex-start; gap: 6px; margin: 5px 0 0; color: var(--text-2); font-size: 16px; line-height: 1.35; }
+.ca-fstate > svg { width: 18px; height: 18px; flex: none; margin-top: 2px; color: var(--text-3); }
+.ca-fstate.t-ok > svg { color: var(--ok); }
+.ca-fstate.t-warn > svg { color: var(--warn); }
+.ca-fstate.t-info > svg { color: var(--info); }
+/* Une alerte ne se fond pas dans l'en-tête : sa carte, sa couleur, et la page qui dit tout. */
+.ca-fiche .ca-state { margin-top: 16px; align-items: flex-start; gap: 12px; }
+.ca-state .ca-fstate { margin: 0; color: var(--text); font-weight: 600; }
+.ca-state .ca-fstate > svg { color: var(--danger); }
+.ca-fnote { margin: 12px 0 0; line-height: 1.45; }
+.ca-fhead-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.ca-ftabs { position: sticky; top: calc(var(--top-h) + var(--safe-t)); z-index: 10; margin: 12px -16px 0; padding: 8px 16px; background: var(--glass); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); border-bottom: 1px solid var(--line); }
 /* Quatre onglets tiennent sur un iPhone, pastille comprise (sinon le dernier est coupé). */
 .ca-ftabs .chips { gap: 6px; justify-content: space-between; }
 .ca-ftabs .chip { padding: 0 11px; min-width: 44px; justify-content: center; }
@@ -282,9 +277,21 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
   .ca-fname { font-size: 30px; }
   .ca-fname.long { font-size: 24px; }
 }
-.ca-sec { min-width: 0; scroll-margin-top: calc(var(--top-h) + 72px); }
-.ca-sec-h { font-family: var(--font-display); font-size: 18px; font-weight: 720; letter-spacing: -.015em; margin: 0 2px 12px; }
-.ca-menu .row[disabled] { opacity: .45; pointer-events: none; }
+.ca-sec { min-width: 0; }
+.ca-side > .ca-sec2-h { margin-bottom: 14px; }
+/* Un onglet : des blocs bien séparés ; une ligne par sujet, chacune ouvre sa page. */
+.ca-tabbody { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.ca-pagehead { display: flex; align-items: center; gap: 2px; margin: -6px 0 12px -10px; }
+.ca-pagehead > .ca-sec2-h { margin: 0; }
+.ca-lines > li, .ca-today > li { min-width: 0; }
+.kpis.ca-k3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.ca-week { position: relative; display: flex; flex-direction: column; gap: 14px; }
+.ca-week-h { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; margin: -4px 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ca-week-h::after { content: ""; position: absolute; inset: 0; border-radius: var(--r); } /* toute la carte ouvre la semaine */
+.ca-week-h .title { display: block; font-weight: 650; font-size: 16px; }
+.ca-week-h .subline { display: block; margin-top: 2px; color: var(--text-2); font-size: 14px; }
+.ca-week-h .chev { width: 18px; height: 18px; flex: none; color: var(--text-3); }
+.ca-week:active { background: var(--surface-2); }
 
 /* « Séance faite avec moi » */
 .ca-log-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); }
@@ -318,23 +325,10 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-sub { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--text-2); line-height: 1.4; }
 .ca-sub svg { width: 14px; height: 14px; flex: none; margin-top: 1px; color: var(--accent-text); }
 .ca-done { min-width: 0; }
-.ca-done .ca-ok { width: 18px; height: 18px; flex: none; }
+.ca-done > .ca-quote { margin: 0 14px 14px 68px; }
 .ca-empty-line { display: flex; align-items: center; gap: 6px; margin: 0; }
 .ca-empty-line svg { width: 16px; height: 16px; flex: none; }
-.ca-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-@container screen (max-width: 359px) { .ca-grid2 { grid-template-columns: minmax(0, 1fr); } }
-.ca-tile { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.ca-tile p { margin: 0; }
-.ca-tile-h { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 650; color: var(--text-3); }
-.ca-tile-h svg { width: 15px; height: 15px; flex: none; }
-.ca-form { display: flex; align-items: center; gap: 6px; font-size: 13.5px; min-width: 0; }
-.ca-form svg { width: 16px; height: 16px; flex: none; }
-.ca-form.ok svg { color: var(--ok); }
-.ca-form.warn { color: var(--warn); }
-.ca-form.danger { color: var(--danger); }
-.ca-habits { display: flex; flex-direction: column; gap: 6px; }
-.ca-habits svg { width: 16px; height: 16px; flex: none; }
-/* Habitudes du Dossier : une par ligne, avec ses sept derniers jours (aujourd'hui cerclé). */
+/* Page « Habitudes » : une par ligne, avec ses sept derniers jours (aujourd'hui cerclé). */
 .ca-hab { display: flex; flex-direction: column; gap: 10px; }
 .ca-hab > li { display: flex; align-items: center; gap: 12px; }
 .ca-hab > li + li { border-top: 1px solid var(--line); padding-top: 10px; }
@@ -373,7 +367,6 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-receipt { align-items: flex-start; }
 .ca-receipt .tile { margin-top: 2px; }
 .ca-receipt.off .ca-dec-title { text-decoration: line-through; text-decoration-color: var(--text-3); color: var(--text-2); }
-.ca-receipt .ca-decrow-foot { margin-top: 2px; }
 
 /* Tendances */
 .ca-minis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -383,7 +376,7 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-select { width: 220px; max-width: 58%; }
 .ca-select .select { min-height: 44px; padding-top: 8px; padding-bottom: 8px; font-size: 14px; }
 
-/* Fil */
+/* Messages */
 .ca-thread { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .ca-older { align-self: center; }
 .ca-tday { display: flex; flex-direction: column; gap: 8px; }
@@ -417,12 +410,17 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-photo.ph svg { width: 24px; height: 24px; }
 
 /* Programme */
-.ca-sessions > .ca-ses + .ca-ses { border-top: 1px solid var(--line); }
 .ca-ses-body { padding: 0 14px 14px 64px; display: flex; flex-direction: column; gap: 12px; }
 .ca-block { display: flex; flex-direction: column; gap: 6px; }
 .ca-block-h { color: var(--text-2); }
 .ca-items { display: flex; flex-direction: column; gap: 8px; }
-.ca-item { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ca-exo { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ca-prog { display: flex; flex-direction: column; gap: 16px; }
+.ca-prog p { margin: 0; }
+.ca-prog-t { margin: 0; font-family: var(--font-display); font-size: 19px; font-weight: 720; letter-spacing: -.016em; line-height: 1.25; }
+.ca-prog-at.end { padding: 12px 14px; border-radius: var(--r-s); background: var(--warn-bg); }
+/* « Semaine 8 sur 8 : dernière semaine » peut passer sur deux lignes ; « 6 jours restants » reste sur une, en face de la première. */
+.ca-prog-at > .between { align-items: baseline; }
 .ca-row-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .ca-row-acts > .btn { max-width: 100%; white-space: normal; line-height: 1.2; padding-block: 6px; } /* « Nadia a commencé : démarrer le suivi » à 320 px : deux lignes, jamais hors de la page */
 
@@ -565,15 +563,14 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-dayh { margin: 0 4px 8px; font-size: 14px; font-weight: 600; color: var(--text-3); }
 .ca-more-btn { display: flex; margin-inline: auto; }
 /* Une ligne : qui, une phrase ; « Annuler » à droite ; le pourquoi, la règle et l'heure s'ouvrent dessous. */
-.ca-gere .list > li { position: relative; }
-.ca-gere .list > li + li::before { content: ""; position: absolute; top: 0; left: 68px; right: 0; height: 1px; background: var(--line); }
+.ca-gere .list > li, .ca-tabbody .list > li { position: relative; }
+.ca-gere .list > li + li::before, .ca-tabbody .list > li + li::before { content: ""; position: absolute; z-index: 1; top: 0; left: 68px; right: 0; height: 1px; background: var(--line); }
 .ca-did { display: flex; flex-wrap: wrap; align-items: center; }
 .ca-did > .row { flex: 1 1 0; min-width: 0; width: auto; }
 .ca-did > .btn { flex: none; margin-right: 6px; padding: 0 12px; font-size: 14px; }
 .ca-did.off .ca-dec-title { text-decoration: line-through; text-decoration-color: var(--text-3); }
-.ca-did-why { flex: 1 0 100%; padding: 0 16px 14px 68px; animation: ca-open 200ms var(--ease) both; }
+.ca-did-why { flex: 1 0 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 0 16px 14px 68px; animation: ca-open 200ms var(--ease) both; }
 .ca-did-why p { margin: 0; }
-.ca-did-why .ca-rule { margin-top: 6px; }
 
 /* ---------- Estimation du temps gagné (détail du calcul) ---------- */
 .ca-est-list { border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
@@ -593,10 +590,6 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-bcast svg { width: 13px; height: 13px; }
 
 /* ---------- Fiche : avancement du programme, nutrition ---------- */
-.ca-prog { margin-top: 12px; padding: 12px 14px; border-radius: var(--r-s); background: var(--surface-2); }
-.ca-prog.end { background: var(--warn-bg); }
-/* « Semaine 8 sur 8 : dernière semaine » peut passer sur deux lignes ; « 6 jours restants » reste sur une, en face de la première. */
-.ca-prog > .between { align-items: baseline; }
 .ca-nut-target { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--r-s); background: var(--surface-2); }
 .ca-nut-edit { padding: 12px 14px; border-radius: var(--r-s); border: 1px solid var(--line); }
 .ca-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
@@ -660,10 +653,6 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 /* Élèves, ligne d'un élève sur téléphone (NC-10) : « 2 sujets à voir » d'abord, puis le suivi et la dernière saisie ;
    la ligne passe à la ligne entre deux morceaux, jamais au milieu d'un morceau, et rien n'est coupé à 320 px. */
 /* lot v5-fiche */
-/* « Modifier la fiche » (C17) : le crayon à côté du nom, sur la première ligne d'un nom long. */
-.ca-fname-row { display: flex; align-items: flex-start; gap: 2px; min-width: 0; }
-.ca-fname-row > .ca-fname { flex: 0 1 auto; min-width: 0; padding-top: 6px; }
-.ca-fname-row > .icon-btn { flex: none; color: var(--text-2); }
 .ca-edit-names { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
 .ca-edit .field > .ca-days { margin-top: 8px; }
 .ca-edit-fx { margin: 0; padding: 12px 14px; list-style: none; display: flex; flex-direction: column; gap: 8px; border-radius: var(--r); background: var(--surface-2); }
@@ -693,12 +682,6 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 /* lot v4-file : « À suivre », carte de plusieurs séances en présentiel pas notées */
 /* iPhone SE : l'étiquette, « Nouveau », l'âge et « Plus tard » ne tiennent pas sur une ligne ; « Nouveau » suffit. */
 /* /lot v4-file */
-
-/* lot v6-fiche : forme du jour, ce qui n'est pas dit, et des lignes longues (« Nuque : pas de nouvelles depuis hier ») */
-.ca-form.off { color: var(--text-3); }
-.ca-tile .ca-form { align-items: flex-start; line-height: 1.35; }
-.ca-tile .ca-form svg { margin-top: 1px; }
-/* /lot v6-fiche */
 
 /* lot v7-fiche : exercice mis de côté ce jour-là (à cocher s'il a été fait, donc pas barré) ; effort réglé, ou retiré */
 .ca-log-item.aside .strong, .ca-log-item.aside .sub { text-decoration: none; }

@@ -1,29 +1,32 @@
 // @ts-check
-/* Fiche élève : tout ce que le coach doit savoir d'un coup d'œil (état, aujourd'hui en direct, semaine, tendances,
-   programme, fil, santé, activité, notes). Téléphone : quatre onglets collants (Aujourd'hui, Programme, Fil, Dossier) ;
-   grand écran : deux colonnes avec toutes les sections. */
+/* Fiche élève : « où en est cette personne, et qu'est-ce que je fais ? » (docs/SIMPLE.md). Un visage, un nom, une phrase ; « Écrire » ; le
+   reste des gestes dans « ⋯ ». Quatre onglets (Suivi, Programme, Messages, Infos) ; le détail d'une ligne est sa page (`?tab=sante`), avec
+   son retour. Grand écran : l'onglet à gauche, vos messages à droite. */
 import { html, useState, useEffect, useLayoutEffect, useMemo, useRef } from "../../lib/html.js";
 import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
-import { scrollInto, showFromTabs } from "../../lib/scroll.js";
+import { showFromTabs } from "../../lib/scroll.js";
 import { fmtAgo, fmtLong, isKey, dayKey, addDays } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
 import { tonMot, motOf } from "../../lib/elision.js";
 import { isFictional, phoneOf, showPhone, telHref } from "../../lib/phone.js";
-import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, coachCycleView, programFor, daysOf, todayOf, programProgress, withCoachSince, studentAway, unnotedOpen, inviteToSend, habitsOf } from "../../engine/index.js";
+import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, programFor, daysOf, todayOf, withCoachSince, studentAway, unnotedOpen, inviteToSend, habitsOf } from "../../engine/index.js";
 import { farAway, willRead } from "./away.js";
-import { TopBar, IconButton, Avatar, Badge, Status, Notice, Button, Empty, Tabs, LinkButton } from "../../ui/components.js";
+import { TopBar, IconButton, Avatar, Button, Empty, Tabs, LinkButton } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { CallIcon } from "../shared/call.js";
 import { linksTo } from "../shared/outside-links.js";
+import { CallButton } from "../shared/call.js";
 import { useClock, stateOf, useWide, fullName, longName } from "./queue-data.js";
-import { LEVEL_LABEL, FORMAT_LABEL, monthYear, withoutLabel, detailWithout, FICHE_TABS, ficheTab, progressText, withProgress, extraTags, keepUnits, deNom, queNom, openQuestion } from "./queue-logic.js";
-import { TodaySection, WeekSection, LogSessionSheet, lastUnnoted } from "./client-today.js";
+import { withoutLabel, FICHE_TABS, ficheTab, deNom, queNom, openQuestion } from "./queue-logic.js";
+import { WeekSection, LogSessionSheet, lastUnnoted } from "./client-today.js";
+import { SuiviTab } from "./client-suivi.js";
+import { InfosTab } from "./client-infos.js";
 import { TrendsSection } from "./client-trends.js";
 import { ProgramSection } from "./client-program.js";
+import { ClientRulesCard } from "./client-rules.js";
 import { ThreadSection } from "./client-thread.js";
 import { HealthSection } from "./client-health.js";
 import { ActivitySection, NotesSection, NutritionSection } from "./client-admin.js";
@@ -32,7 +35,7 @@ import { hasDraft, replyKey } from "./queue-drafts.js";
 import { PauseSheet, EndSheet, exportDossier, TAP_GUARD_MS } from "./client-status.js";
 import { resumeAskText } from "./money-words.js";
 import { EditSheet } from "./client-edit.js";
-import { SessionSheet } from "./client-sessions.js";
+import { PastSessions, SessionSheet } from "./client-sessions.js";
 import { StartFollowButton } from "./invite-share.js";
 import { sentWords } from "./invite-data.js";
 
@@ -40,25 +43,22 @@ import { sentWords } from "./invite-data.js";
 /** @typedef {import("../../lib/types.js").Client} Client */
 
 /**
- * Encadré d'un suivi en pause (la phrase du haut dit déjà jusqu'à quand) : ce que la pause change, ce que l'élève en
- * voit, et la reprise, qui reste un geste du coach (NC-07).
+ * Suivi en pause (la phrase du haut dit déjà jusqu'à quand) : ce que la pause change, ce que l'élève en voit, et la reprise, qui reste un geste
+ * du coach (NC-07).
  * @param {Client} client @param {string} first @param {string} today @param {boolean} [away] son app est sur un autre téléphone
  */
 export function pauseNotice(client, first, today, away = false) {
   const until = isKey(client.pausedUntil) ? /** @type {string} */ (client.pausedUntil) : "";
-  const next = !until ? "Tu reprends quand tu veux." : until > today ? "Le jour prévu, une carte « À traiter » te propose de reprendre." : "Une carte « À traiter » te propose de reprendre.";
-  return `Rien ne compte comme manqué et l'app ne relance pas pendant la pause.${away ? "" : ` ${first} voit la pause${until ? " et la date de reprise" : ""} dans son app.`} ${next}`;
+  const next = !until ? "Tu reprends quand tu veux." : until > today ? "Le jour prévu, « Aujourd'hui » te propose de reprendre." : "« Aujourd'hui » te propose de reprendre.";
+  return `Rien n'est compté comme manqué.${away ? "" : ` ${first} voit la pause${until ? " et la date" : ""} dans son app.`} ${next}`;
 }
 
-/** Toutes les sections (grand écran : deux colonnes ; téléphone : rangées dans les quatre onglets). @type {Record<string, string>} */
-const SECTIONS = {
-  aujourdhui: "Aujourd'hui", semaine: "Semaine", tendances: "Tendances", programme: "Programme",
-  fil: "Fil", sante: "Santé", nutrition: "Nutrition", habitudes: "Habitudes", activite: "Activité et paiements", notes: "Notes privées",
+/** Les pages rangées derrière une ligne d'un onglet, par leur adresse (`?tab=sante`) : leur titre, avec le nom. @type {Record<string, (who: string) => string>} */
+const PAGES = {
+  semaine: who => `Semaine ${deNom(who)}`, tendances: who => `Progrès ${deNom(who)}`, passees: who => `Séances ${deNom(who)}`,
+  regles: who => `Règles pour ${who}`, sante: who => `Santé ${deNom(who)}`, nutrition: who => `Repas ${deNom(who)}`, habitudes: who => `Habitudes ${deNom(who)}`,
+  activite: who => `Paiements ${deNom(who)}`, notes: who => `Notes sur ${who}`,
 };
-const LEFT = ["aujourdhui", "semaine", "tendances", "programme"];
-const RIGHT = ["fil", "sante", "nutrition", "habitudes", "activite", "notes"];
-/** Onglet du téléphone → ses sections, dans l'ordre. @type {Record<string, string[]>} */
-const IN_TAB = { aujourdhui: ["aujourdhui", "semaine"], programme: ["programme", "tendances"], fil: ["fil"], dossier: ["sante", "nutrition", "habitudes", "activite", "notes"] };
 
 /** Périmètres partagés, pour « vu par ton coach ». @param {Client} c */
 function sharedScopes(c) {
@@ -110,8 +110,17 @@ function Fiche({ w, client, now, base }) {
   const toast = useToast();
   const rootRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   const wide = useWide(rootRef);
-  const start = ficheTab(nav.params.tab);
+  // L'adresse dit la page (« ?tab=sante ») ou l'onglet ; l'onglet touché ensuite se garde ici, le retour d'une page le retrouve.
+  const start = ficheTab(nav.params.tab), page = start.section && PAGES[start.section] ? start.section : "";
   const [tab, setTab] = useState(start.tab);
+  // Une adresse venue d'ailleurs choisit l'onglet ; une page ouverte d'ici, et son retour, laissent celui où l'on était.
+  const param = useRef(nav.params.tab), mine = useRef(false);
+  useEffect(() => {
+    if (param.current === nav.params.tab) return;
+    if (!mine.current && !ficheTab(param.current).section) setTab(start.tab);
+    param.current = nav.params.tab;
+    mine.current = false;
+  }, [nav.params.tab]);
   const [picked, setPicked] = useState(0); // un onglet vient d'être touché
   const [menu, setMenu] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
@@ -128,24 +137,25 @@ function Fiche({ w, client, now, base }) {
   const [guard, setGuard] = useState(0);
   useEffect(() => { if (!guard) return undefined; const id = setTimeout(() => setGuard(0), TAP_GUARD_MS); return () => clearTimeout(id); }, [guard]);
   const [focusKey, setFocusKey] = useState(start.tab === "fil" ? 1 : 0);
-  // Grand titre façon iOS : le nom ne passe dans la barre du haut qu'une fois le grand nom sorti de l'écran.
+  // Grand titre façon iOS : le nom ne passe dans la barre du haut qu'une fois le grand nom sorti de l'écran. Une page a le sien, toujours là.
   const nameRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   const [barName, setBarName] = useState(false);
   useEffect(() => {
     const root = rootRef.current, el = nameRef.current;
-    if (!root || !el || typeof IntersectionObserver !== "function") { setBarName(true); return; }
+    if ((page && !wide) || !root || !el || typeof IntersectionObserver !== "function") { setBarName(true); return; }
     const io = new IntersectionObserver(([e]) => setBarName(!e.isIntersecting), { root, rootMargin: "-60px 0px 0px 0px", threshold: 0 });
     io.observe(el);
     return () => io.disconnect();
-  }, []);
-  // Lien direct vers une section rangée dans un onglet (« ?tab=sante ») : on la montre.
-  useEffect(() => {
-    if (!start.section) return undefined;
-    const t = setTimeout(() => {
-      scrollInto(rootRef.current && rootRef.current.querySelector(`#ca-sec-${start.section}`), "start");
-    }, 120);
-    return () => clearTimeout(t);
-  }, []);
+  }, [page, wide]);
+  // Une page s'ouvre en haut ; le retour retrouve l'onglet où on l'avait laissé.
+  const kept = useRef(0), was = useRef(page);
+  useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (!el || was.current === page) return;
+    if (page && !was.current) kept.current = el.scrollTop;
+    el.scrollTop = page ? 0 : kept.current;
+    was.current = page;
+  }, [page]);
   const id = client.id;
   const first = client.firstName || "Ton élève";
   /** Son app est sur un autre téléphone (V1) : rien ne passe d'une app à l'autre, la fiche le dit. */
@@ -153,7 +163,6 @@ function Fiche({ w, client, now, base }) {
   const name = fullName(client);
   const state = stateOf(w, id, now);
   const live = !!sessionInProgress(w, id, now);
-  const cycle = coachCycleView(w, id, now);
   const notShared = away ? "" : notSharedText(client); // app sur un autre téléphone : ses choix de partage n'arrivent pas ici
   const paused = client.status === "en_pause" || client.status === "termine";
   // Invité qui n'a pas encore ouvert son lien (K11 : statut du moteur, sinon invitation sans arrivée ni saisie).
@@ -169,18 +178,20 @@ function Fiche({ w, client, now, base }) {
     store.update(`Fiche ${deNom(first)} ouverte`, x => coachViewed(x, { clientId: id, scopes: sharedScopes(client) }, t), { undoable: false });
   }, [id]);
   useEffect(() => {
-    // « Vu » chez l'élève seulement quand ses messages sont vraiment à l'écran : le fil (onglet Fil, ou grand écran où
-    // le fil est affiché). Ouvrir la fiche sur un autre onglet ne marque rien.
-    if (!unseen || !(wide || tab === "fil")) return;
+    // « Vu » chez l'élève seulement quand ses messages sont vraiment à l'écran : l'onglet « Messages », ou un grand écran, où
+    // ils sont toujours là. Ouvrir la fiche sur un autre onglet ne marque rien.
+    if (!unseen || !(wide || (tab === "fil" && !page))) return;
     const t = Date.now();
     store.update(`Messages ${deNom(first)} lus`, x => markSeen(x, { clientId: id, by: "coach" }, t), { undoable: false });
-  }, [unseen, tab, wide]);
+  }, [unseen, tab, page, wide]);
 
   /** @param {string} t */
   const select = t => { setTab(t); setPicked(x => x + 1); haptic("tick"); };
   const tabsRef = useRef(/** @type {HTMLDivElement|null} */ (null)), colsRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   // Le fil va de lui-même au dernier message.
   useLayoutEffect(() => { if (picked && tab !== "fil") showFromTabs(tabsRef.current, colsRef.current); }, [picked]);
+  /** Ouvre la page d'une ligne : une adresse à elle, que « Retour » quitte. @param {string} p */
+  const openPage = p => { mine.current = true; nav.go(`${nav.path}?tab=${p}`); };
   const write = () => { haptic("tap"); setTab("fil"); setFocusKey(x => x + 1); };
   const invite = () => { setMenu(false); haptic("tap"); nav.go(`${base}/inviter?eleve=${encodeURIComponent(id)}`); };
 
@@ -228,94 +239,93 @@ function Fiche({ w, client, now, base }) {
   const who = provisional ? tonMot(w) : first;
   const tel = phoneOf(client), links = linksTo(w, client, provisional ? "Bonjour, " : `Bonjour ${first}, `);
 
+  /** « ⋯ » : tout ce qui n'est pas « Écrire », du plus courant au plus rare. @type {{ icon: string, label: string, sub?: string, go: () => void }[]} */
+  const items = /** @type {any} */ ([
+    (canLogLate || left.length > 0) && { icon: "users", label: "Séance faite avec moi", sub: "Aujourd'hui ou un jour oublié", go: openLog },
+    { icon: "pencil", label: "Modifier la fiche", sub: "Nom, téléphone, objectif, format, taille, âge", go: openEdit },
+    !!programFor(w, id) && { icon: "clipboard-list", label: "Modifier son programme", go: () => { setMenu(false); nav.go(`${base}/programme/${encodeURIComponent((programFor(w, id) || { id: "" }).id)}`); } },
+    !!client.invite && { icon: "share-2", label: "Revoir l'invitation", sub: "Son QR code et son lien", go: invite },
+    !waiting && (client.status === "actif" || !client.status) && { icon: "pause", label: "Mettre en pause le suivi", go: () => askStatus("pause") },
+    !waiting && paused && { icon: "play", label: "Reprendre le suivi", go: () => setStatus("actif") },
+    client.status === "en_pause" && { icon: "calendar", label: "Changer la date de reprise", sub: isKey(client.pausedUntil) ? `Prévue le ${fmtLong(/** @type {string} */ (client.pausedUntil))}` : "Aucune date prévue", go: () => askStatus("pause") },
+    !waiting && { icon: "file-text", label: "Exporter son dossier", sub: "Un fichier à lire, sans tes notes privées", go: dossier },
+    client.status !== "termine" && { icon: "circle-x", label: "Terminer le suivi", sub: waiting ? "L'invitation n'a plus lieu d'être" : "Son historique reste consultable", go: () => askStatus("fin") },
+  ].filter(Boolean));
+
   /** @type {Record<string, () => any>} */
   const bodies = {
-    aujourdhui: () => html`<${TodaySection} w=${w} client=${client} now=${now} waiting=${waiting} onOpen=${openSession} />`,
-    semaine: () => html`<${WeekSection} w=${w} client=${client} now=${now} onOpen=${openSession} />`,
-    tendances: () => html`<${TrendsSection} w=${w} client=${client} now=${now} />`,
-    programme: () => html`<${ProgramSection} w=${w} client=${client} base=${base} now=${now} />`,
+    aujourdhui: () => html`<${SuiviTab} w=${w} client=${client} now=${now} base=${base} waiting=${waiting} far=${far} onOpen=${openSession} onPage=${openPage} />`,
+    programme: () => html`<${ProgramSection} w=${w} client=${client} base=${base} now=${now} onPage=${openPage} />`,
     fil: () => html`<${ThreadSection} w=${w} client=${client} now=${now} focusKey=${focusKey} />`,
+    dossier: () => html`<${InfosTab} w=${w} client=${client} now=${now} who=${who} waiting=${waiting} away=${away} notShared=${notShared} onEdit=${openEdit} onPage=${openPage} />`,
+    semaine: () => html`<${WeekSection} w=${w} client=${client} now=${now} onOpen=${openSession} />`,
+    passees: () => html`<${PastSessions} w=${w} client=${client} now=${now} onOpen=${openSession} />`,
+    tendances: () => html`<${TrendsSection} w=${w} client=${client} now=${now} />`,
+    regles: () => html`<${ClientRulesCard} w=${w} client=${client} />`,
     sante: () => html`<${HealthSection} w=${w} client=${client} now=${now} />`,
     nutrition: () => html`<${NutritionSection} w=${w} client=${client} now=${now} />`,
     habitudes: () => html`<${HabitsSection} w=${w} client=${client} now=${now} waiting=${waiting} toSend=${toSend} />`,
     activite: () => html`<${ActivitySection} w=${w} client=${client} now=${now} onLog=${programFor(w, id) && !waiting ? logDayOf : undefined} />`,
     notes: () => html`<${NotesSection} w=${w} client=${client} now=${now} />`,
   };
-  /** @param {string} sid */
-  const render = sid => {
-    if ((waiting || far) && (sid === "semaine" || sid === "tendances")) return null;
-    // Sur téléphone, le titre de la première section d'un onglet est celui de l'onglet.
-    const hidden = !wide && sid === tab;
-    return html`<section key=${sid} class="ca-sec" id=${`ca-sec-${sid}`} aria-labelledby=${`ca-h-${sid}`}>
-      <h2 class=${`ca-sec-h${hidden ? " sr-only" : ""}`} id=${`ca-h-${sid}`}>${SECTIONS[sid] || ""}</h2>
-      ${bodies[sid]()}
-    </section>`;
-  };
+  // Grand écran : les messages ont leur colonne, l'onglet « Messages » n'y sert pas.
+  const at = wide && tab === "fil" ? "aujourdhui" : tab;
   const flagged = client.health && client.health.flagged && !client.health.coachAck;
-  // Un message commencé dans le Fil reste en brouillon : l'onglet le signale (crayon) quand on est ailleurs.
+  // Un message commencé reste en brouillon : l'onglet « Messages » le signale (crayon) quand on est ailleurs.
   const drafting = tab !== "fil" && hasDraft(w, replyKey(id));
-  const tabs = FICHE_TABS.map(t => ({ ...t,
+  const tabs = FICHE_TABS.filter(t => !wide || t.id !== "fil").map(t => ({ ...t,
     label: t.id === "fil" && drafting ? html`${t.label}<span class="ca-tab-draft" title="Brouillon en cours"><${Icon} name="pencil" /><span class="sr-only"> (brouillon en cours)</span></span>` : t.label,
     count: t.id === "fil" && pendingQ ? (pendingQ.ref && Array.isArray(pendingQ.ref.messageIds) ? pendingQ.ref.messageIds.length : 1) : t.id === "dossier" && flagged ? 1 : null }));
-  // Avancement du programme (K7, `E.programProgress` dès que le moteur l'exporte) : « Semaine 6 sur 8 ».
-  const prog = waiting ? null : programProgress(w, id, now);
-  // En pause ou terminé : rien n'est prévu, donc pas de « 0 séance sur 3 » ; l'encadré dit la date de reprise ou de fin.
-  const detail = paused ? "" : keepUnits(withProgress(detailWithout(state.detail, state.sentence), progressText(prog, todayOf(client, now))));
   const endDay = client.status === "termine" && Number.isFinite(client.endedAt) ? dayKey(/** @type {number} */ (client.endedAt), client.timezone || "Europe/Paris") : "";
+  // La phrase du haut. « Tout roule », « Séance faite » : le détail du jour est juste dessous, dans « Suivi ». Une alerte garde sa couleur et ses gestes.
+  const alarm = state.tone === "danger", calm = state.label === "Tout roule";
+  const said = waiting ? (toSend ? "Son lien est prêt, il reste à l'envoyer." : client.invite && Number.isFinite(client.invite.sentAt) ? `Invitation ${sentWords(client.invite).toLowerCase().replace("whatsapp", "WhatsApp").replace("sms", "SMS")} ${fmtAgo(client.invite.sentAt, now)}, pas encore ouverte.` : "Invitation pas encore ouverte.")
+    : client.status === "termine" ? `Suivi terminé${endDay ? ` le ${fmtLong(endDay)}` : ""}`
+    : client.status === "en_pause" ? (isKey(client.pausedUntil) ? `En pause jusqu'au ${fmtLong(/** @type {string} */ (client.pausedUntil))}` : "En pause, sans date de reprise")
+    : calm ? "Tout roule" : state.label === "Séance faite" ? "Séance faite aujourd'hui" : withoutLabel(state.sentence, state.label);
+  const stateLine = html`<p class=${`ca-fstate t-${waiting ? "info" : state.tone}`}><${Icon} name=${waiting ? (toSend ? "send" : "clock") : state.icon} /><span class="wrap-any">${!calm && !waiting && html`<span class="sr-only">${state.label} : </span>`}${said}</span></p>`;
+  const notes = [
+    waiting && [away ? `Tu ne vois pas son arrivée d'ici : dès ${queNom(who)} te le dit, démarre le suivi.` : "", provisional ? "Nom provisoire : son prénom s'affichera dès son arrivée." : ""].filter(Boolean).join(" "),
+    paused && (client.status === "termine" ? "Son historique reste consultable." : pauseNotice(client, first, todayOf(client, now), away)),
+    away && !waiting && (state.label === "Sur son téléphone" ? `Ce que tu changes ici n'arrive pas non plus sur son téléphone : préviens ${first} toi-même.`
+      : `En démo, rien ne passe entre ton app et le téléphone ${deNom(first)} : préviens ${first} toi-même de ce que tu changes ici.`),
+  ].filter(Boolean);
+  // Un seul bouton plein : l'invitation tant que le lien n'est pas parti, sinon la reprise d'un suivi arrêté. « Écrire » reste discret.
+  const acts = [
+    waiting && html`<${Button} key="lien" kind=${toSend ? "primary" : "soft"} icon=${toSend ? "send" : "share-2"} onClick=${invite}>${toSend ? "Envoyer son lien" : "Renvoyer son lien"}<//>`,
+    waiting && client.status !== "en_pause" && html`<${StartFollowButton} key="demarrer" client=${client} who=${who} />`,
+    paused && html`<${Button} key="reprendre" kind="primary" icon="play" onClick=${() => setStatus("actif")}>Reprendre le suivi<//>`,
+    !waiting && at !== "fil" && html`<${Button} key="ecrire" kind=${paused ? "secondary" : "soft"} icon="message-circle" onClick=${write}>Écrire<//>`,
+    logTop && html`<${Button} key="noter" kind="secondary" icon="users" onClick=${openLog}>Séance faite avec moi<//>`,
+  ].filter(Boolean);
+  const more = html`<${IconButton} icon="ellipsis" label="Plus d'actions" onClick=${() => { haptic("tap"); setMenu(true); }} />`;
+  const pageTitle = page ? PAGES[page](provisional ? who : first) : "";
+  const thread = html`<section class="ca-sec ca-side" id="ca-sec-fil" aria-label="Messages"><h2 class="ca-sec2-h">Messages</h2>${bodies.fil()}</section>`;
 
-  return [html`<div class=${`scroll ca-scope ca-fiche${barName ? " ca-bar-name" : ""}`} ref=${rootRef} key="fiche">
-    <${TopBar} title=${name} fallback=${`${base}/eleves`}
-      right=${html`<${CallIcon} person=${client} name=${who} /><${IconButton} icon="message-circle" label=${`Écrire à ${first}`} onClick=${write} />
-        <${IconButton} icon="ellipsis" label="Plus d'actions" onClick=${() => { haptic("tap"); setMenu(true); }} />`} />
+  return [html`<div class=${`scroll ca-scope ca-fiche${barName ? " ca-bar-name" : ""}${page ? " ca-onpage" : ""}`} ref=${rootRef} key="fiche">
+    <${TopBar} title=${page && !wide ? pageTitle : name} fallback=${page ? `${nav.path}?tab=${tab}` : `${base}/eleves`} right=${page && !wide ? null : more} />
     <div class="page wide">
+      ${page && !wide ? html`<section class="ca-sec ca-subpage" id=${`ca-sec-${page}`} key=${page} aria-label=${pageTitle}>${bodies[page]()}</section>` : html`
       <header class="ca-fhead">
-        <${Avatar} person=${client} size="xl" presence=${live ? "live" : null} />
-        <div class="grow stack" style="--gap:6px">
-          <div class="ca-fname-row"><div class=${`h2 wrap-any ca-fname${longName(name) ? " long" : ""}`} ref=${nameRef}>${name}</div>
-            <${IconButton} icon="pencil" label="Modifier la fiche" onClick=${openEdit} /></div>
-          ${client.goal && client.goal.label && html`<p class="sub wrap-any ca-goal"><${Icon} name="target" class="ca-inline" />${client.goal.label}</p>`}
-          <div class="ca-chips">
-            <${Badge} tone="accent">${LEVEL_LABEL[client.level] || "Essentiel"}<//>
-            ${client.since && monthYear(client.since) && !waiting && html`<span class="ca-pill">Depuis ${monthYear(client.since)}</span>`}
-            ${client.format && html`<span class="ca-pill">${FORMAT_LABEL[client.format] || ""}</span>`}
-            ${extraTags(client).map(t => html`<span key=${t} class="ca-pill">${cap(t)}</span>`)}
-          </div>
-          ${logTop && html`<div class="ca-fhead-acts"><${Button} kind="secondary" icon="users" onClick=${openLog}>Séance faite avec moi<//></div>`}
+        <${Avatar} person=${client} size="l" presence=${live ? "live" : null} />
+        <div class="grow">
+          <div class=${`h2 wrap-any ca-fname${longName(name) ? " long" : ""}`} ref=${nameRef}>${name}</div>
+          ${!alarm && stateLine}
         </div>
       </header>
+      ${alarm && html`<div class="card pad ca-state t-danger" role="status">${stateLine}
+        <div class="ca-row-acts"><${CallButton} person=${client} name=${first} kind="primary" /><${Button} kind="secondary" onClick=${() => openPage("sante")}>Voir le détail<//></div></div>`}
+      ${notes.map(t => html`<p key=${t} class="small sub ca-fnote wrap-any">${t}</p>`)}
+      ${acts.length > 0 && html`<div class="ca-fhead-acts">${acts}</div>`}
 
-      ${waiting ? html`<div class="card pad ca-state t-info ca-invite-wait">
-          <div class="between" style="align-items:flex-start">
-            <p class="ca-state-s wrap-any">${toSend ? "Invitation prête, pas encore envoyée." : "Invitation envoyée."}</p>
-            <${Status} tone="info" icon=${toSend ? "send" : "clock"} label=${toSend ? "À envoyer" : "En attente"} />
-          </div>
-          <p class="small sub wrap-any">${client.invite && !toSend && Number.isFinite(client.invite.sentAt) ? `${sentWords(client.invite)} ${fmtAgo(client.invite.sentAt, now)}. ` : ""}Rien n'est prévu avant son arrivée : son programme démarre quand ${who} ouvre le lien.${away ? ` Tu ne le vois pas d'ici : dès ${queNom(who)} te le dit, démarre le suivi.` : ""}${provisional ? " Nom provisoire : son prénom s'affichera dès son arrivée." : ""}</p>
-          <div class="ca-row-acts"><${Button} kind="primary" icon=${toSend ? "send" : "share-2"} onClick=${invite}>${toSend ? "Envoyer l'invitation" : "Revoir le QR / renvoyer"}<//>${client.status !== "en_pause" && html`<${StartFollowButton} client=${client} who=${who} />`}</div>
-        </div>`
-      : html`<div class=${`card pad ca-state t-${state.tone}`}>
-          <div class="between" style="align-items:flex-start">
-            <p class="ca-state-s wrap-any">${withoutLabel(state.sentence, state.label)}</p>
-            <${Status} tone=${state.tone} icon=${state.icon} label=${state.label} />
-          </div>
-          ${detail && html`<p class="small sub wrap-any">${detail}</p>`}
-          ${away && html`<p class="small sub wrap-any">${state.label === "Sur son téléphone" ? `Ce que tu changes ici n'arrive pas non plus sur son téléphone : préviens ${first} toi-même.`
-            : `En démo, rien ne passe entre ton app et le téléphone ${deNom(first)} : préviens ${first} toi-même de ce que tu changes ici.`}</p>`}
-          ${cycle && html`<p class="xs muted ca-cycle"><${Icon} name="circle-dot" class="ca-inline" />${cycle.label}</p>`}
-        </div>`}
+      <div class="ca-ftabs" ref=${tabsRef}><${Tabs} label="Sections de la fiche" tabs=${tabs} active=${at} onSelect=${select} /></div>
 
-      ${paused && html`<${Notice} tone="info" icon="moon" title=${client.status === "termine" ? "Suivi terminé" : "Suivi en pause"}
-        action=${html`<${Button} kind="secondary" icon="play" onClick=${() => setStatus("actif")}>Reprendre le suivi<//>`}>
-        ${client.status === "termine" ? `${endDay ? `Le suivi avec ${first} s'est terminé le ${fmtLong(endDay)}.` : `Le suivi avec ${first} est terminé.`} Son historique reste consultable.` : pauseNotice(client, first, todayOf(client, now), away)}
-      <//>`}
-      ${notShared && html`<div class="ca-mt12"><${Notice} icon="lock">${notShared}<//></div>`}
-
-      ${!wide && html`<div class="ca-ftabs" ref=${tabsRef}><${Tabs} label="Sections de la fiche" tabs=${tabs} active=${tab} onSelect=${select} /></div>`}
-
-      ${wide ? html`<div class="ca-fcols">
-          <div class="ca-fcol">${LEFT.map(render)}</div>
-          <div class="ca-fcol">${RIGHT.map(render)}</div>
-        </div>`
-      : html`<div class="ca-fcols" ref=${colsRef}><div class="ca-fcol">${(IN_TAB[tab] || IN_TAB.aujourdhui).map(render)}</div></div>`}
+      <div class="ca-fcols" ref=${colsRef}>
+        <div class="ca-fcol">${page ? html`<section class="ca-sec" id=${`ca-sec-${page}`} key=${page} aria-label=${pageTitle}>
+            <div class="ca-pagehead"><${IconButton} icon="chevron-left" label="Revenir" onClick=${() => nav.back(`${nav.path}?tab=${tab}`)} /><h2 class="ca-sec2-h">${pageTitle}</h2></div>${bodies[page]()}</section>`
+          : html`<section class="ca-sec" id=${`ca-sec-${at}`} key=${at} aria-label=${(FICHE_TABS.find(t => t.id === at) || FICHE_TABS[0]).label}>${(bodies[at] || bodies.aujourdhui)()}</section>`}</div>
+        ${wide && html`<div class="ca-fcol">${thread}</div>`}
+      </div>`}
     </div>
   </div>`,
   menu && html`<div key="menu" class="ca-scope"><${Sheet} open=${true} onClose=${() => setMenu(false)} title=${first}>
@@ -331,25 +341,9 @@ function Fiche({ w, client, now, base }) {
         </div>`
       : html`<div class="ca-menu-call">
           <${Button} kind="soft" icon="phone" block onClick=${openEdit}>Ajouter son numéro<//>
-          <p class="xs muted">Pour l'appeler ou lui écrire d'un geste.</p>
-        </div>`}
-      <button type="button" class="row" onClick=${openEdit}><span class="tile" aria-hidden="true"><${Icon} name="user" /></span>
-        <span class="grow stack" style="--gap:2px"><span class="title">Modifier la fiche</span><span class="subline">Nom, téléphone, format, suivi dans l'app, objectif, taille, âge.</span></span></button>
-      ${(canLogLate || left.length > 0) && html`<button type="button" class="row" onClick=${openLog}><span class="tile" aria-hidden="true"><${Icon} name="users" /></span>
-        <span class="grow stack" style="--gap:2px"><span class="title">Séance faite avec moi</span><span class="subline">Aujourd'hui, ou une séance oubliée des deux dernières semaines.</span></span></button>`}
-      ${client.invite && html`<button type="button" class="row" onClick=${invite}><span class="tile" aria-hidden="true"><${Icon} name="share-2" /></span>
-        <span class="grow stack" style="--gap:2px"><span class="title">Revoir l'invitation</span><span class="subline">${waiting ? "QR code et lien à renvoyer." : "Son QR code et son lien d'invitation."}</span></span></button>`}
-      <button type="button" class="row" onClick=${() => { setMenu(false); nav.go(`${base}/programme/${encodeURIComponent((programFor(w, client.id) || { id: "" }).id)}`); }} disabled=${!programFor(w, client.id)}>
-        <span class="tile" aria-hidden="true"><${Icon} name="pencil" /></span><span class="grow title">Modifier son programme</span></button>
-      ${waiting ? null : client.status === "actif" || !client.status
-        ? html`<button type="button" class="row" onClick=${() => askStatus("pause")}><span class="tile neutral" aria-hidden="true"><${Icon} name="pause" /></span><span class="grow title">Mettre en pause le suivi</span></button>`
-        : html`<button type="button" class="row" onClick=${() => setStatus("actif")}><span class="tile ok" aria-hidden="true"><${Icon} name="play" /></span><span class="grow title">Reprendre le suivi</span></button>`}
-      ${client.status === "en_pause" && html`<button type="button" class="row" onClick=${() => askStatus("pause")}><span class="tile neutral" aria-hidden="true"><${Icon} name="calendar" /></span>
-        <span class="grow stack" style="--gap:2px"><span class="title">Changer la date de reprise</span><span class="subline">${isKey(client.pausedUntil) ? `Prévue le ${fmtLong(/** @type {string} */ (client.pausedUntil))}.` : "Aucune date prévue."}</span></span></button>`}
-      ${client.status !== "termine" && html`<button type="button" class="row" onClick=${() => askStatus("fin")}><span class="tile neutral" aria-hidden="true"><${Icon} name="circle-x" /></span>
-        <span class="grow stack" style="--gap:2px"><span class="title">Terminer le suivi</span><span class="subline">${waiting ? "Pour une invitation qui n'a plus lieu d'être. Annulable juste après." : "Tu confirmes d'abord, avec un dernier message à relire. Son historique reste consultable."}</span></span></button>`}
-      ${!waiting && html`<button type="button" class="row" onClick=${dossier}><span class="tile neutral" aria-hidden="true"><${Icon} name="file-text" /></span>
-        <span class="grow stack" style="--gap:2px"><span class="title">Exporter son dossier</span><span class="subline">Un fichier texte lisible : séances, bilans, messages, paiements (sans tes notes privées).</span></span></button>`}
+                  </div>`}
+      ${items.map(it => html`<button key=${it.label} type="button" class="row" onClick=${it.go}><span class="tile neutral" aria-hidden="true"><${Icon} name=${it.icon} /></span>
+        <span class="grow stack" style="--gap:2px"><span class="title">${it.label}</span>${it.sub && html`<span class="subline">${it.sub}</span>`}</span></button>`)}
       ${!tel && html`<div class="ca-menu-link"><${LinkButton} href=${links.whatsapp} kind="secondary" block=${true} icon="external-link" label=${`Continuer sur WhatsApp avec ${who} (nouvel onglet)`}>Continuer sur WhatsApp<//></div>
       <p class="xs muted ca-menu-note">WhatsApp s'ouvre sans numéro : choisis ${who} dans tes contacts.</p>`}
     </div>
