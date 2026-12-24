@@ -16,7 +16,7 @@ import { Button, Card, IconButton, Input, Notice, ProgressBar } from "../../ui/c
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
-import { NumField } from "./session-ui.js";
+import { NumField, useWeighAsk } from "./session-ui.js";
 import { dayRef } from "./today-follow.js";
 import { useShare } from "./share-ask.js";
 import { coachUnreached } from "./coach-reach.js";
@@ -300,7 +300,7 @@ export function WeighCard({ me, w, today, coach = null, back = [], onDay, onDone
   const [edit, setEdit] = useState(bare);
   const [val, setVal] = useState(/** @type {number|null} */ (hidden ? null : cur ? cur.kg : last ? last.kg : null));
   // Saisie à confirmer (P1-2) : « 698 kg, vraiment ? Tu voulais sans doute dire 69,8 kg. »
-  const [check, setCheck] = useState(/** @type {{ v: number, msg: string, fix: number|null, keep: boolean }|null} */ (null));
+  const [check, setCheck, uncheck] = useWeighAsk();
   /** @param {number} v */
   const write = v => {
     const at = Date.now();
@@ -365,8 +365,8 @@ export function WeighCard({ me, w, today, coach = null, back = [], onDay, onDone
           ${seen && html`<div class="xs muted">${seen}</div>`}</div>
         ${hidden || cur ? html`<${Button} kind="ghost" size="s" onClick=${() => { setEdit(false); setCheck(null); }}>Fermer<//>` : fix}</div>`}
       <div class=${cx("sa-weigh", bare && "tall")}>
-        <${NumField} value=${val} onChange=${(/** @type {number} */ v) => { setVal(v); setCheck(null); }} step=${0.1} min=${0} max=${9999} unit="kg" label="Poids" decimals=${1} big=${bare}
-          placeholder="—" onBad=${() => { setVal(null); setCheck(null); }} from=${hidden ? 70 : last ? last.kg : me.goal && typeof me.goal.targetKg === "number" ? me.goal.targetKg : 70} />
+        <${NumField} value=${val} onChange=${(/** @type {number} */ v) => { setVal(v); uncheck(); }} step=${0.1} min=${0} max=${9999} unit="kg" label="Poids" decimals=${1} big=${bare}
+          placeholder="—" onBad=${() => { setVal(null); uncheck(); }} from=${hidden ? 70 : last ? last.kg : me.goal && typeof me.goal.targetKg === "number" ? me.goal.targetKg : 70} />
         <${Button} icon="check" size=${bare ? "l" : "m"} onClick=${save}>Noter<//>
       </div>
       ${check && html`<${Notice} tone="warn" icon="scale" action=${html`<div class="hstack wrap" style="--gap:8px">

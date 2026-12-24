@@ -328,7 +328,7 @@ function WaitingLine({ base, me, text, onDrop }) {
  * @param {boolean} meals
  */
 export function dictateSub(meals) {
-  return `${meals ? "Séance, repas, sommeil" : "Séance, sommeil, douleur"}${NB}: dis-le, relis`;
+  return `${meals ? "Séance, repas, sommeil" : "Séance, sommeil, douleur"}${NB}: parle et relis`;
 }
 
 /**
@@ -394,15 +394,15 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove, onStart }) {
   // commencé, pas une durée absurde, et la terminer en un geste (le même que « Terminer (j'ai fini) » dans la séance).
   if (plan.inProgress && plan.log) {
     const done = (plan.log.sets || []).length;
-    // Essentiel : l'avancement en exercices (« exercice 2 sur 8 »), pas en séries (« série 1 sur 18 », ED-26).
-    const pw = progressWords(plan, plan.setsDone, essentiel, { part: E.timePart(plan, now) }); // séries de travail, sans l'échauffement (NE-06)
+    // L'avancement, dit comme dans la séance : en exercices (« exercice 2 sur 5 », ED-26) ; la barre suit les séries de travail, sans l'échauffement (NE-06).
+    const at = { part: E.timePart(plan, now) }, bar = progressWords(plan, plan.setsDone, essentiel, at);
     const since = openSince(plan.log.startedAt, now, E.tzOf(me));
     return html`<${Card} hero pad="l" class="sa-hero">
       <div class="stack" style="--gap:10px">
         <div class="eyebrow">${since.text}</div>
         <h2 class="sa-hero-title clamp2 wrap-any" data-toast-avoid>${since.long ? "Ta séance n'est pas terminée" : "Reprendre ta séance"}</h2>
-        <div class="sa-hero-meta tnum wrap-any">${plan.log.name} · ${pw.text}</div>
-        <${ProgressBar} value=${pw.value} label=${pw.label} />
+        <div class="sa-hero-meta tnum wrap-any">${plan.log.name} · ${progressWords(plan, plan.setsDone, true, at).text}</div>
+        <${ProgressBar} value=${bar.value} label=${bar.label} />
         <${Button} kind="inverse" size="l" block icon="play" onClick=${go}>Reprendre<//>
         ${since.long && done > 0 && html`<${Button} kind="secondary" block icon="flag"
           onClick=${() => { haptic("tap"); nav.go(`${base}/seance/aujourdhui?geste=terminer`); }}>Terminer (j'ai fini)<//>`}

@@ -203,6 +203,21 @@ export function NumField({ value, onChange, step, min = 0, max = 9999, unit, uni
   </div>`;
 }
 
+/**
+ * La question posée sous un poids tapé (« 698 kg, vraiment ? ») : la question, la poser (ou l'ôter), la laisser partir.
+ * Un autre nombre tapé puis « Noter » touché : le champ se valide à cet instant. Ôtée tout de suite, la question déplacerait
+ * « Noter » sous le doigt et le toucher tomberait à côté ; elle part donc juste après le geste.
+ * @typedef {{ v: number, msg: string, fix: number|null, keep: boolean }} WeighAsk
+ * @returns {[WeighAsk|null, (q: WeighAsk|null) => void, () => void]}
+ */
+export function useWeighAsk() {
+  const [q, setQ] = useState(/** @type {WeighAsk|null} */ (null)), wait = useRef(0);
+  useEffect(() => () => clearTimeout(wait.current), []);
+  const put = (/** @type {WeighAsk|null} */ x) => { clearTimeout(wait.current); setQ(x); };
+  const leave = () => { clearTimeout(wait.current); wait.current = window.setTimeout(() => setQ(null), 350); };
+  return [q, put, leave];
+}
+
 /* ================= Rangées de séries ================= */
 
 /**

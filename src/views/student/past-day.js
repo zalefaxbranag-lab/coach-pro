@@ -18,7 +18,7 @@ import { Button, Chip, IconButton, Input, Notice } from "../../ui/components.js"
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useStopScreen, useToast } from "../../ui/screen.js";
-import { NumField, PainScale, TWICE_MS } from "./session-ui.js";
+import { NumField, PainScale, TWICE_MS, useWeighAsk } from "./session-ui.js";
 import { noSessionYet, painWord } from "./session-plan.js";
 import { CHEST } from "./session-sheets.js";
 import { HistorySheet } from "./sessions-sheets.js";
@@ -217,7 +217,7 @@ function WeighEdit({ me, w, date, today, day, onDone }) {
   const cur = day && day.weight ? day.weight.kg : null;
   const near = weighNear(E.daysOf(w, me.id), date), hidden = E.hidesWeight(me);
   const [val, setVal] = useState(/** @type {number|null} */ (hidden ? null : cur !== null ? cur : near));
-  const [check, setCheck] = useState(/** @type {{ v: number, msg: string, fix: number|null, keep: boolean }|null} */ (null));
+  const [check, setCheck, uncheck] = useWeighAsk();
   const ask = useReveal(!!check);
   /** @param {number|null} v */
   const write = v => {
@@ -237,8 +237,8 @@ function WeighEdit({ me, w, date, today, day, onDone }) {
   };
   return html`<div class="stack" style="--gap:10px">
     <div class="sa-weigh">
-      <${NumField} value=${val} onChange=${(/** @type {number} */ v) => { setVal(v); setCheck(null); }} step=${0.1} min=${0} max=${9999} unit="kg" label=${`Poids ${ofPast(date, today)}`} decimals=${1} placeholder="—" from=${hidden ? 70 : near ?? 70}
-        onBad=${() => { setVal(null); setCheck(null); }} />
+      <${NumField} value=${val} onChange=${(/** @type {number} */ v) => { setVal(v); uncheck(); }} step=${0.1} min=${0} max=${9999} unit="kg" label=${`Poids ${ofPast(date, today)}`} decimals=${1} placeholder="—" from=${hidden ? 70 : near ?? 70}
+        onBad=${() => { setVal(null); uncheck(); }} />
       <${Button} icon="check" onClick=${save}>Noter<//>
     </div>
     ${check && html`<div ref=${ask}><${Notice} tone="warn" icon="scale" action=${html`<div class="hstack wrap" style="--gap:8px">

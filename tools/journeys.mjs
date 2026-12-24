@@ -2005,6 +2005,7 @@ async function heroMenu(t) {
   await b.click();
   const s = t.sheet();
   await s.waitFor({ state: "visible", timeout: 5000 });
+  await t.page.waitForFunction(() => !document.querySelector(".sheet[data-settling]"), null, { timeout: 3000 }).catch(() => {}); // arrivée finie : Échap la ferme
   const txt = (await textOf(s)).replace(/[\u00a0\u202f]/g, " ").replace(/\s+/g, " ");
   await t.page.keyboard.press("Escape");
   await t.sheetClosed();
@@ -12634,7 +12635,7 @@ J("E127", "élève", "« Je ne veux plus voir mon poids » : l'assistant y mène
   const noKg = async (/** @type {any} */ loc, /** @type {string} */ what) => { const x = await textOf(loc); ok(!/\d ?kg\b/.test(x), `${what} : ${x.slice(0, 200)}`); return x; };
   await t.step("à l'assistant : la réponse tout de suite, et le bouton qui mène au réglage", async () => {
     const s = await openDay(t, "Mon poids");
-    ok(/Dernière : \d+(,\d)? kg/.test(await textOf(s)), "la dernière pesée ne se lit pas dans « Mon poids »");
+    ok(/^\d+(,\d)?$/.test(await s.getByRole("textbox", { name: "Poids (kg)" }).inputValue()), "la pesée du matin ne se lit pas dans « Mon poids »");
     await t.page.keyboard.press("Escape");
     await t.sheetClosed();
     await t.go("#/eleve/assistant");
@@ -12810,7 +12811,9 @@ J("E124", "élève", "Assistant, réseau coupé, élève perdue : « où je note
     await onScreen(last(), "la réponse");
     await t.shot("reponse");
     await t.tap(/^Noter mon poids$/);
-    await onScreen((await t.sheetOpen(/^Mon poids$/)).getByRole("textbox", { name: "Poids (kg)" }), "le champ « Poids (kg) »");
+    const weigh = await t.sheetOpen(/^Mon poids$/);
+    await t.page.waitForTimeout(700); // la feuille est montée
+    await onScreen(weigh.getByRole("textbox", { name: "Poids (kg)" }), "le champ « Poids (kg) »");
     await t.shot("mon-poids");
     await t.page.keyboard.press("Escape");
     await t.sheetClosed();
@@ -13533,15 +13536,13 @@ J("E129", "élève", "« J'ai que 20 minutes » : la version courte dans « ⋯ 
   await t.step("Inès : son circuit au chrono reste, en 12 minutes ; pas trois exercices de gainage à la place", async () => {
     await t.go("#/eleve");
     await t.pickStudent("Inès");
-    await cantToday(t);
-    await t.page.waitForTimeout(700);
-    await t.sheet().getByRole("button", { name: /Juste peu de temps/ }).click();
+    ok(/Version courte : \d+ min/.test(await heroMenu(t)), "pas de version courte dans « ⋯ » de la carte d'Inès");
+    await openPreview(t);
+    await pick(/^Courte/).click();
     await t.see(/Peu de temps\s: l'échauffement, puis un circuit de 12 min\. Elle compte/);
     await t.page.waitForTimeout(300);
     await t.shot("circuit");
-    await t.go("#/eleve");
-    await more(t, /^Version courte/, ".sa-hero");
-    await goSession(t);
+    await startToday(t);
     await warmDone(t);
     await t.see(/Le plus de tours possible/);
     await t.see(/pendant 12 min/);
@@ -13976,7 +13977,8 @@ J("E140", "élève", "En séance : « J'ai mal » toujours sous les yeux, un seu
   });
   await t.step("« Quitter », puis « Reprendre » : la série notée est là", async () => {
     await t.tap(/^Quitter/);
-    await t.see(/En cours/);
+    await t.see(/En cours/i);
+    await t.see(/Séance B · exercice 1 sur 5/);
     ok((await fullButtons(t)).join() === "Reprendre", `boutons pleins : ${await fullButtons(t)}`);
     await t.shot("accueil-en-cours");
     await t.tap(/^Reprendre$/);
