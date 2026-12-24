@@ -1,10 +1,9 @@
 // @ts-check
-/* Un bilan à l'écran : chiffres de la semaine (recalculés tant qu'il n'est pas validé : mêmes chiffres que la fiche),
-   douleurs, réponses de l'élève, résumé (automatique ; celui du copilote sur demande), propositions du moteur (un geste
-   chacune) et réponse (modèle du moteur ; le copilote sur demande). Rien ne part à l'IA sans geste, sauf si le coach a
+/* Un bilan à l'écran, sur une seule page : ce que l'élève en dit, sa semaine en une phrase, ce qui attend une décision, et la
+   réponse, déjà prête. Les chiffres (recalculés tant qu'il n'est pas validé : les mêmes que la fiche) s'ouvrent dessous.
+   Ce qui touche à la santé passe avant tout et reste toujours visible. Rien ne part à l'IA sans geste, sauf si le coach a
    choisi « Bilans préparés » (Moi) : alors résumé et brouillon arrivent seuls à l'ouverture.
-   Bilan d'une semaine déjà ancienne : bandeau « En retard », et « Archiver sans réponse ».
-   Le pied porte l'action dominante « Valider et suivant » (⌘/Ctrl + Entrée sur ordinateur). */
+   Le pied ne porte qu'un bouton : « Envoyer à Julie », ou « Valider sans répondre » (⌘/Ctrl + Entrée sur ordinateur). */
 import { html, useState, useMemo, useEffect, useRef } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
@@ -12,13 +11,14 @@ import { fmtLong, fmtDM, dayName, dayShort, weekday, diffDays, mondayOf, addDays
 import { num, kg as fmtKg, signed, cap, pluralWord } from "../../lib/format.js";
 import { approveDecision, refuseDecision, draftFor, zoneAu, checkinCareNow, careNotice, checkinTold, toldNotice, toldQuiet, checkinDecisions, daysOf, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle, coachWhy, shownName, third, rulesOf, liftedBefore, painWord, stillAhead, unsaidSaid, cmTxt, cmDiff, dateIn, hidesWeight } from "../../engine/index.js";
 import { measureOf } from "../../domain/measures.js";
-import { Avatar, Badge, AiBadge, Status, Notice, Stat, Button, IconButton, Skeleton } from "../../ui/components.js";
+import { Avatar, AiBadge, Status, Notice, Button, IconButton, Skeleton } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
+import { useReveal } from "../../ui/reveal.js";
 import { detectDangerIn } from "../../ai/safety.js";
 import { FLAGS } from "../../config.js";
 import { fullName, longName } from "./queue-data.js";
-import { answerWord, cut, LEVEL_LABEL, shareableMetrics, prTxt, approvedToast, lightOf, checkinNotes, deNom, endDot, keepUnits, openQuestion, bilanLateDays } from "./queue-logic.js";
+import { answerWord, cut, firstWords, shareableMetrics, prTxt, approvedToast, lightOf, checkinNotes, deNom, endDot, keepUnits, openQuestion, bilanLateDays } from "./queue-logic.js";
 import { useCopilot, summaryOr, bilanCard, bilanRequests, readyCopilot, copilotOn, autoBilans, COACH_DANGER_NOTE } from "./queue-ai.js";
 import { useReply, CardContext } from "./queue-reply.js";
 import { useAskedDay } from "./reply-move.js";
@@ -35,7 +35,7 @@ import { canRecord } from "./client-voice.js";
  * @typedef {{ cardId:string, clientId:string, text:string, ai:boolean }} CheckinAnswer */
 /** @typedef {{ key:string, k:string, v:string, delta?:string|null, dir?:'up'|'down'|'flat', good?:boolean|null, sub?:string }} Kpi */
 
-/** Touche de raccourci affichée : ⌘ sur Mac, Ctrl ailleurs. */
+/** Touche du raccourci : ⌘ sur Mac, Ctrl ailleurs. */
 const MOD_KEY = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.userAgent || "") ? "⌘" : "Ctrl";
 
 /** Réponses chiffrées du bilan, dans l'ordre d'affichage. @type {('energy'|'sleep'|'stress'|'hunger')[]} */
@@ -60,7 +60,7 @@ export function missedDays(list) {
 export const formeWord = f => third(f, "Basse", "Correcte", "Bonne");
 
 /**
- * Chiffres clés (4 au plus) : assiduité, volume, poids moyen et forme si partagés, sinon records et jours notés.
+ * Chiffres clés (4 au plus) : séances, total soulevé, poids moyen et forme si partagés, sinon records et jours notés.
  * `light` : semaine allégée (`week`) ou semaine d'avant allégée (`prev`), pour ne pas lire un « +91 % » sans contexte ; charges déjà
  * notées la semaine d'avant (`last`) ou plus tôt (`ever`) : « première semaine notée » seulement si c'est vrai (V5C-10).
  * Semaine pas finie (`m.ahead`) : le total de la fiche, « une encore prévue », et pas de volume comparé à une semaine entière (V5C-07).
@@ -74,17 +74,17 @@ export function checkinKpis(m, c, light = {}) {
   // Présentiel que personne n'a noté : ni fait, ni manqué (la file le demande au coach).
   const un = (m.unnoted || []).length, blank = un ? `${unsaidSaid(un)}${missedDays(m.unnoted)}` : "", left = stillAhead(m.ahead);
   // Arrêtées avant la fin : comptées comme chez l'élève, et dites à côté (VE-13).
-  const early = isNum(m.stopped) && m.stopped > 0 ? ` · ${m.stopped} ${m.stopped > 1 ? "arrêtées" : "arrêtée"} avant la fin` : "";
+  const stop = isNum(m.stopped) && m.stopped > 0 ? `${m.stopped} ${m.stopped > 1 ? "arrêtées" : "arrêtée"} avant la fin` : "", early = stop && ` · ${stop}`;
   out.push({
-    key: "seances", k: "Assiduité", v: planned > 0 && done <= planned ? `${done} sur ${planned}` : String(done),
+    key: "seances", k: "Séances", v: planned > 0 && done <= planned ? `${done} sur ${planned}` : String(done),
     sub: planned > 0 && done > planned ? `${pluralWord(done, "séance faite", "séances faites")} (${planned} ${planned > 1 ? "prévues" : "prévue"})${early}`
-      : planned > 0 ? `séances${early}${left && ` · ${left}`}${missed ? ` · ${missed} pas faite${missed > 1 ? "s" : ""}${missedDays(m.missed)}` : ""}${blank && ` · ${blank}`}` : done ? `${pluralWord(done, "séance faite", "séances faites")}${early}${blank && ` · ${blank}`}` : blank || (m.waiting ? `programme pas commencé, ${m.waiting} ${m.waiting > 1 ? "séances prévues" : "séance prévue"}` : "aucune séance prévue"),
+      : planned > 0 ? [stop, left, missed ? `${missed} pas faite${missed > 1 ? "s" : ""}${missedDays(m.missed)}` : "", blank].filter(Boolean).join(" · ") : done ? `${pluralWord(done, "séance faite", "séances faites")}${early}${blank && ` · ${blank}`}` : blank || (m.waiting ? `programme pas commencé, ${m.waiting} ${m.waiting > 1 ? "séances prévues" : "séance prévue"}` : "aucune séance prévue"),
   });
   const t = isNum(m.tonnage) ? m.tonnage : 0, tp = isNum(m.tonnagePrev) ? m.tonnagePrev : 0;
   if (t > 0 || tp > 0) {
     const d = tp > 0 && t > 0 && !left ? Math.round(((t - tp) / tp) * 100) : null;
     out.push({
-      key: "volume", k: "Volume soulevé", v: t >= 1000 ? `${num(t / 1000, 1)}${NB}t` : `${num(t, 0)}${NB}kg`,
+      key: "volume", k: "Total soulevé", v: t >= 1000 ? `${num(t / 1000, 1)}${NB}t` : `${num(t, 0)}${NB}kg`,
       delta: d === null ? null : d === 0 ? "stable" : `${signed(d, 0)}${NB}%`, dir: d === null || d === 0 ? "flat" : d > 0 ? "up" : "down", good: null,
       sub: !t ? `rien de soulevé${left ? " pour l'instant" : ""}` : left || (d === null && light.last) ? "semaine pas encore finie" : d === null ? (light.ever ? "rien de soulevé la semaine d'avant" : "première semaine notée") : light.week ? "semaine allégée, prévue" : light.prev ? "semaine d'avant allégée" : "par rapport à la semaine d'avant",
     });
@@ -95,7 +95,7 @@ export function checkinKpis(m, c, light = {}) {
     const goal = c.goal && c.goal.type;
     const good = diff === null || diff === 0 ? null : goal === "perte_de_poids" ? diff < 0 : goal === "prise_de_muscle" ? diff > 0 : null;
     out.push({
-      key: "poids", k: "Poids moyen 7 j", v: keepUnits(fmtKg(r1(m.weightAvg))),
+      key: "poids", k: "Poids moyen", v: keepUnits(fmtKg(r1(m.weightAvg))),
       delta: diff === null ? null : diff === 0 ? "stable" : `${signed(diff, 1)}${NB}kg`, dir: diff === null || diff === 0 ? "flat" : diff > 0 ? "up" : "down", good,
       sub: diff === null ? "pas de pesée la semaine d'avant" : "par rapport à la semaine d'avant",
     });
@@ -103,7 +103,7 @@ export function checkinKpis(m, c, light = {}) {
   if (consent.forme !== false && isNum(m.readinessAvg)) {
     // En mots seulement : les réponses du bilan sont notées sur 5, une seule échelle chiffrée à l'écran. Seuils du
     // résumé (≥ 2,5 plutôt bonne, ≥ 1,8 correcte, sinon basse) ; « Basse » et non « En baisse » : c'est une moyenne.
-    out.push({ key: "forme", k: "Forme de la semaine", v: formeWord(m.readinessAvg), sub: "moyenne de sa forme du jour" });
+    out.push({ key: "forme", k: "Forme du jour", v: formeWord(m.readinessAvg), sub: "en moyenne" });
   } else if (consent.forme !== false && m.formHalf) {
     // Dite à moitié : la tuile dit laquelle des deux on connaît, et ce qui manque (RC-04).
     const h = m.formHalf, d = h.sleepDays || 0, e = h.energyDays || 0;
@@ -131,13 +131,33 @@ const DEC_STATUS = {
   annulee: { tone: "neutral", icon: "undo-2", label: "Annulée" },
 };
 
+/** Une ligne de chiffres : le nom et ce qui l'explique, la valeur à droite. @param {{ k: any, sub?: any, v: any, d?: string|null, good?: boolean|null }} p */
+const Fact = ({ k, sub, v, d, good }) => html`<li class="ca-fact">
+  <span class="ca-fact-k wrap-any">${k}${sub && html`<span class="small muted">${sub}</span>`}</span>
+  <span class="ca-fact-v tnum">${v}${d && html`<span class=${`small${good === true ? " ok" : good === false ? " warn" : ""}`}>${d}</span>`}</span>
+</li>`;
+
+/** « Thomas : 1 séance sur 3. … » sous « Sa semaine » : sans son nom, et le début seulement quand les chiffres sont repliés. @param {string} text @param {string} first @param {boolean} full */
+function weekSaid(text, first, full) {
+  const t = text.startsWith(`${first} : `) ? cap(text.slice(first.length + 3)) : text;
+  return full ? t : firstWords(t, 125).short;
+}
+
+/** Une zone qui a fait mal cette semaine : la note la plus haute, et le jour (ou combien de jours). @param {{ p: any, word: string, tone: string, days: number }} props */
+const PainLine = ({ p, word, tone, days }) => html`<p class=${`ca-pain t-${tone}`}>
+  <${Icon} name=${tone === "danger" ? "shield-alert" : tone === "warn" ? "triangle-alert" : "info"} />
+  <span class="grow">${cap(word)} ${zoneAu(p.zone)}, ${days > 1 ? `${days} jours` : dayName(weekday(p.date))}</span>
+  <span class="tnum strong">${p.score}/10</span>
+</p>`;
+
 /**
- * Résumé : le résumé automatique du moteur ; celui du copilote sur demande (« Résumer avec ton copilote »), ou tout
+ * Sa semaine en une phrase : le résumé du moteur ; celui du copilote sur demande (« Résumer avec ton copilote »), ou tout
  * seul à l'ouverture si le coach l'a choisi (souvent déjà prêt : préparé pendant le bilan d'avant). S'il ne répond
- * pas, le résumé automatique reste.
- * @param {{ chk: Checkin, input: any, first: string, blocked: boolean, auto: boolean }} props
+ * pas, la phrase du moteur reste.
+ * @param {{ chk: Checkin, input: any, first: string, blocked: boolean, auto: boolean, full: boolean, children?: any }} props
+ *   `full` : le résumé entier (chiffres ouverts), sinon son début ; `children` : entre la phrase et le copilote
  */
-function SummaryBlock({ chk, input, first, blocked, auto }) {
+function SummaryBlock({ chk, input, first, blocked, auto, full, children }) {
   const cop = useCopilot();
   const base = chk.summary && typeof chk.summary.text === "string" && chk.summary.text.trim() ? chk.summary : null;
   const aiOn = FLAGS.ai && !blocked;
@@ -154,17 +174,16 @@ function SummaryBlock({ chk, input, first, blocked, auto }) {
   else if (st.status === "done") { text = st.text; ai = true; }
   else if (st.status === "fallback" && st.text) { text = st.text; ai = false; }
   const loading = st.status === "loading";
-  return html`<div class="ca-sum stack" style="--gap:10px" aria-busy=${loading ? "true" : undefined}>
+  return html`<div class="ca-sum" aria-busy=${loading ? "true" : undefined}>
     ${loading
       ? html`<span class="hstack ca-ai-wait" role="status"><${Icon} name="loader-circle" class="spin" /><span class="small">Ton copilote résume la semaine…</span></span>
         <div class="stack" style="--gap:6px" aria-hidden="true"><${Skeleton} h=${14} /><${Skeleton} h=${14} /><${Skeleton} h=${14} w="70%" /></div>`
-      : html`
-        <div class="ca-sum-tools">${ai ? html`<${AiBadge} label="Résumé par ton copilote" />` : html`<${Badge} icon="file-text">résumé automatique<//>`}
-          ${aiOn && !ai && st.status !== "fallback" && html`<button type="button" class="btn soft ca-tap ca-ai-btn" onClick=${() => { haptic("tap"); ask(false); }}><${Icon} name="sparkles" />Résumer avec ton copilote</button>`}</div>
-        ${text ? html`<p class="ca-sum-text wrap-any">${text}</p>`
-          : html`<p class="small muted">Pas de résumé pour cette semaine : les chiffres ci-dessus font foi.</p>`}`}
+      : html`${ai && html`<${AiBadge} label="Résumé par ton copilote" />`}
+        ${text ? html`<p class="ca-sum-text wrap-any">${ai ? text : weekSaid(text, first, full)}</p>` : html`<p class="small muted">Rien à résumer cette semaine.</p>`}`}
     ${st.status === "fallback" && html`<p class="xs muted ca-note" role="status">${st.note}</p>`}
     ${st.status === "danger" && !blocked && html`<${Notice} tone="danger" icon="shield-alert">${COACH_DANGER_NOTE}<//>`}
+    ${children}
+    ${!loading && aiOn && !ai && st.status !== "fallback" && html`<button type="button" class="btn ghost ca-tap ca-sum-ai" onClick=${() => { haptic("tap"); ask(false); }}><${Icon} name="sparkles" />Résumer avec ton copilote</button>`}
   </div>`;
 }
 
@@ -176,27 +195,30 @@ function SummaryBlock({ chk, input, first, blocked, auto }) {
 export const proposalTitle = d => decisionTitle(d);
 
 /**
- * Une proposition du moteur : titre, raison, règle, puis Approuver / Refuser (un geste) ou son statut. Une semaine
- * allégée dont la semaine est passée ne s'approuve plus : elle écrirait dans le passé.
+ * Une proposition du moteur : titre, raison (le reste et la règle derrière « voir plus »), puis Approuver / Refuser (un geste)
+ * ou son statut. Une semaine allégée dont la semaine est passée ne s'approuve plus : elle écrirait dans le passé.
  * @param {{ d: Decision, client: Client, today: string, onDecide: (d: Decision, ok: boolean) => void }} props
  */
 function ProposalCard({ d, client, today, onDecide }) {
+  const [more, setMore] = useState(false);
   const data = d.data || {};
   const expired = proposalExpired(d, today);
   const st = expired ? { tone: "neutral", icon: "clock", label: "Semaine passée" } : d.status !== "proposee" ? /** @type {any} */ (DEC_STATUS)[d.status] : null;
   const kcal = d.kind === "calories" && isNum(data.from) && isNum(data.to);
+  const why = coachWhy(client, d), said = firstWords(why);
   return html`<article class=${`card pad ca-prop${st ? " decided" : ""}`}>
     <div class="between">
       <h4 class="ca-h4">${proposalTitle(d)}</h4>
       ${st && html`<${Status} tone=${st.tone} icon=${st.icon} label=${st.label} />`}
     </div>
     ${kcal && html`<p class="ca-kcal tnum"><span>${num(data.from, 0)}</span><${Icon} name="arrow-right" /><span class="strong">${num(data.to, 0)} kcal</span><span class="muted">par jour</span></p>`}
-    <p class="small sub wrap-any">${coachWhy(client, d)}</p>
-    ${d.rule && html`<p class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></p>`}
+    <p class="small sub wrap-any">${more ? why : said.short}</p>
+    ${more && d.rule && html`<p class="ca-rule"><${Icon} name="sliders-horizontal" /><span>${d.rule}</span></p>`}
+    ${(said.more || !!d.rule) && html`<button type="button" class="ca-link ca-more" aria-expanded=${String(more)} onClick=${() => { setMore(!more); haptic("tick"); }}>${more ? "voir moins" : "voir plus"}</button>`}
     ${expired && html`<p class="small strong">${`Elle visait la semaine du ${fmtDM(data.week)}, déjà passée : rien ne change.`}</p>`}
     ${!st && html`<div class="ca-prop-acts">
-      <button type="button" class="btn primary ca-act" onClick=${() => onDecide(d, true)}><${Icon} name="check" />Approuver</button>
-      <button type="button" class="btn secondary ca-act" onClick=${() => onDecide(d, false)}>Refuser</button>
+      <button type="button" class="btn soft" onClick=${() => onDecide(d, true)}><${Icon} name="check" />Approuver</button>
+      <button type="button" class="btn secondary" onClick=${() => onDecide(d, false)}>Refuser</button>
     </div>`}
   </article>`;
 }
@@ -204,13 +226,13 @@ function ProposalCard({ d, client, today, onDecide }) {
 /**
  * Écran d'un bilan.
  * @param {{ w: World, chk: Checkin, client: Client, now: number, flag: {tone:'danger'|'warn', icon:string, label:string}|null,
- *   last: boolean, wide: boolean, focus: boolean,
+ *   wide: boolean, focus: boolean, detail?: boolean, onDetail?: (open: boolean) => void,
  *   onValidate: (reply: CheckinReply|undefined, ai: boolean, answer?: CheckinAnswer) => boolean,
- *   onArchive: () => void, onSkip: () => void, onOpenClient: () => void, holding?: () => boolean }} props
- *   onArchive : range un vieux bilan sans réponse, sans le valider ; holding : vrai juste après l'arrivée du bilan (double
- *   toucher, NC-04) : le raccourci clavier attend aussi.
+ *   onArchive: () => void, onOpenClient: () => void, holding?: () => boolean }} props
+ *   detail : les chiffres de la semaine sont ouverts (gardé d'un bilan à l'autre) ; onArchive : range un vieux bilan sans
+ *   réponse, sans le valider ; holding : vrai juste après l'arrivée du bilan (double toucher, NC-04) : le raccourci clavier attend aussi.
  */
-export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, focus, onValidate, onArchive, onSkip, onOpenClient, holding }) {
+export function CheckinStep({ w, chk: stored, client, now, flag, wide, focus, detail = false, onDetail, onValidate, onArchive, onOpenClient, holding }) {
   const toast = useToast();
   const first = shownName(w, client) || "Ton élève";
   // Réglage lu une fois par bilan : le copilote ne part seul que si le coach l'a demandé.
@@ -262,17 +284,19 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
     return onValidate(reply, !!p.ai && !!reply && reply.kind === "texte", answer);
   };
   const r = useReply({
-    w, clientId: client.id, now, intent: "bilan", draft, card, aiAllowed: !own, sendLabel: "Valider et envoyer",
+    w, clientId: client.id, now, intent: "bilan", draft, card, aiAllowed: !own, sendLabel: `Envoyer à ${first}`, low: true,
     onSend: validate, placeholder: `Ta réponse à ${first}…`, rows: 4, voice: true,
     label: `Ta réponse à ${first}`, submit: () => validateNow(), hideDangerNote: blocked || quoted, auto, follow: true, ctxKey: decKey, draftKey: bilanKey(chk.id), news: own,
   });
   // Réponse à la question (même modèle que la carte « Question », brouillon de l'élève repris s'il y en a un).
   const qr = useReply({
-    w, clientId: client.id, now, intent: "repondre", draft: qDay.draft, card: q, aiAllowed: true, sendLabel: "Valider et envoyer",
+    w, clientId: client.id, now, intent: "repondre", draft: qDay.draft, card: q, aiAllowed: true, low: true,
     onSend: () => false, placeholder: "Ta réponse à sa question…", rows: 3, voice: false, label: `Ta réponse à la question ${deNom(first)}`,
     submit: () => validateNow(), follow: true, ctxKey: q ? `${q.id} ${qDay.key}` : "",
   });
   const validateNow = () => { if (r.busy || r.recording || (answering && qr.busy) || (holding && holding())) return; validate({ text: r.text, ai: r.ai }); };
+  // Ouverts par le coach : les chiffres viennent à l'écran. Ouverts d'office (grand écran, bilan suivant) : rien ne défile.
+  const [asked, setAsked] = useState(false), box = useReveal(detail && asked, { atMount: false });
   const latest = useRef(validateNow);
   latest.current = validateNow;
 
@@ -311,138 +335,104 @@ export function CheckinStep({ w, chk: stored, client, now, flag, last, wide, foc
   const late = lateDays > 7;
   const old = late || weeksAgo >= 2;
   const ago = lateDays > 0 ? ` Bilan attendu le ${fmtDM(dueDay)}, il y a ${lateDays} ${lateDays > 1 ? "jours" : "jour"}.` : "";
-  const prs = m.prs || [];
+  const prs = (m.prs || []).slice(0, 4);
+  // Ce qui a fait mal, toujours à l'écran : une ligne par zone (sauf la douleur que l'encart du haut dit déjà). Le même mot que le résumé
+  // et la réponse : « douleur » dès le seuil du coach, « gêne » en dessous (V5C-09). Le détail jour par jour est avec les chiffres.
   const pains = (m.pains || []).slice().sort((a, b) => (a.date < b.date ? -1 : 1));
-  const scores = answers ? ANSWER_KEYS.map(k => ({ k, v: /** @type {any} */ (answers)[k], a: answerWord(k, /** @type {any} */ (answers)[k]) })).filter(x => x.a) : [];
+  const on = care && cared && cared.kind === "douleur" ? /** @type {any} */ (cared).pain : null;
+  const zones = [...new Set(pains.map(p => p.zone))].map(z => {
+    const all = pains.filter(p => p.zone === z), p = all.reduce((a, b) => (b.score > a.score ? b : a)), word = painWord(p, limit);
+    return { p, word, days: new Set(all.map(x => x.date)).size, tone: p.score >= 7 || word === "douleur forte" ? "danger" : word === "douleur" ? "warn" : "neutral" };
+  }).filter(x => !(on && x.p.zone === on.zone && x.p.score <= on.score));
+  const scores = answers ? ANSWER_KEYS.map(k => answerWord(k, /** @type {any} */ (answers)[k])).filter(Boolean) : [];
   const win = answers && typeof answers.win === "string" && answers.win.trim() ? answers.win.trim() : "";
   const hard = answers && typeof answers.hard === "string" && answers.hard.trim() ? answers.hard.trim() : "";
-  const hasText = !!r.text.trim();
-  const qText = answering && !!qr.text.trim();
-  const hint = r.busy || (answering && qr.busy) ? "Ton copilote écrit…"
-    : hasText && qText ? `Ta réponse au bilan et ta réponse à sa question partent à ${first} avec la validation.`
-      : qText ? `Ta réponse à sa question part à ${first} avec la validation.`
-        : hasText ? `Ta réponse part à ${first} avec la validation.` : "Sans réponse : le bilan est simplement validé.";
+  const sends = !!r.text.trim() || (answering && !!qr.text.trim());
+  const busy = r.busy || (answering && qr.busy);
   // Sa question, en tête de l'étape (CR-03) : « Inès t'a aussi écrit », ses messages, et la réponse si le coach le veut.
-  const question = q && html`<section class="ca-ck-sec ca-mt12" aria-labelledby=${`ck-q-${chk.id}`}>
-    <div class="card pad stack ca-ck-q" style="--gap:10px">
-      <h3 class="ca-ck-q-h" id=${`ck-q-${chk.id}`}><${Icon} name="message-circle" /><span>${q.title.replace(/ t'a /, " t'a aussi ")}</span></h3>
-      <${CardContext} w=${w} card=${q} now=${now} />
-      ${answering
-        ? html`${qr.recording ? null : html`${qDay.body}${qr.body}`}
-          <div class="ca-ck-q-foot">
-            <p class="xs muted">Ta réponse part avec la validation du bilan et ferme sa question.</p>
-            <button type="button" class="ca-link" onClick=${() => { haptic("tap"); setAnswerQ(false); }}>Ne pas répondre maintenant</button>
-          </div>`
-        : html`<div class="ca-ck-q-foot">
-            <${Button} kind="secondary" icon="message-circle" onClick=${() => { haptic("tap"); setAnswerQ(true); }}>Répondre aussi à sa question<//>
-            <p class="xs muted">Sinon, sa question reste dans ta file « À traiter » : la réponse au bilan ne la ferme pas.</p>
-          </div>`}
+  const question = q && html`<section class="card pad ca-ck-q" aria-labelledby=${`ck-q-${chk.id}`}>
+    <h3 class="ca-ck-q-h" id=${`ck-q-${chk.id}`}><${Icon} name="message-circle" /><span>${q.title.replace(/ t'a /, " t'a aussi ")}</span></h3>
+    <${CardContext} w=${w} card=${q} now=${now} />
+    ${answering
+      ? html`${qr.recording ? null : html`${qDay.body}${qr.body}`}
+        <button type="button" class="ca-link" onClick=${() => { haptic("tap"); setAnswerQ(false); }}>Ne pas répondre maintenant</button>`
+      : html`<${Button} kind="secondary" icon="message-circle" onClick=${() => { haptic("tap"); setAnswerQ(true); }}>Répondre aussi à sa question<//>
+        <p class="small muted">Sinon, elle reste dans « Aujourd'hui ».</p>`}
+  </section>`;
+
+  const said = (win || hard || scores.length > 0) && html`<section class="ca-ck-sec" aria-labelledby=${`ck-a-${chk.id}`}>
+    <h3 class="ca-sec2-h" id=${`ck-a-${chk.id}`}>Ce que ${first} en dit</h3>
+    <div class="card pad ca-ck-said">
+      ${win && html`<figure><${Icon} name="smile" class="ok" /><div><figcaption class="small muted">Sa victoire</figcaption><blockquote class="pre wrap-any">${win}</blockquote></div></figure>`}
+      ${hard && html`<figure><${Icon} name="meh" /><div><figcaption class="small muted">Ce qui a été dur</figcaption><blockquote class="pre wrap-any">${hard}</blockquote></div></figure>`}
+      ${scores.length > 0 && html`<p class="ca-ck-scores">${scores.map((/** @type {any} */ x, i) => html`${i ? ", " : ""}<span class=${x.tone === "warn" ? "strong" : undefined}>${i ? x.label.toLowerCase() : x.label} ${x.word}</span>`)}.</p>`}
     </div>
   </section>`;
 
-  const facts1 = html`
-    <section class="ca-ck-sec" aria-labelledby=${`ck-k-${chk.id}`}>
-      <h3 class="ca-ck-h" id=${`ck-k-${chk.id}`}>La semaine en chiffres</h3>
-      <div class="kpis ca-kpis">
-        ${kpis.map(k => html`<div key=${k.key} class="card pad ca-kpi"><${Stat} k=${k.k} v=${k.v} delta=${k.delta} dir=${k.dir || "flat"} good=${k.good ?? null} sub=${k.sub} /></div>`)}
-        ${tape.length > 0 && html`<div class="card pad ca-tape"><div class="k small muted">Mensurations</div>
-          ${tape.map(t => html`<div class="between" key=${t.id}><span class="stack" style="--gap:0"><span class="strong">${t.name}</span><span class="xs muted">${t.sub}</span></span><span class="strong tnum">${t.v}</span></div>`)}</div>`}
-      </div>
-      ${prs.length > 0 && html`<ul class="ca-prs" aria-label="Records de la semaine">
-        ${prs.slice(0, 4).map(p => html`<li key=${p.exerciseId}><${Icon} name="trophy" /><span class="ca-pr-name wrap-any">${p.name}</span><span class="tnum strong">${prTxt(p)}</span></li>`)}
-      </ul>`}
-    </section>
-    ${pains.length > 0 && html`<section class="ca-ck-sec" aria-labelledby=${`ck-p-${chk.id}`}>
-      <h3 class="ca-ck-h" id=${`ck-p-${chk.id}`}>Douleurs de la semaine</h3>
-      <ul class="ca-pains">
-        ${pains.map((p, i) => {
-          // Le même mot que le résumé et la réponse : « douleur » dès le seuil du coach, « gêne » en dessous (V5C-09).
-          const word = painWord(p, limit), tone = p.score >= 7 || word === "douleur forte" ? "danger" : word === "douleur" ? "warn" : "neutral";
-          const glyph = tone === "danger" ? "shield-alert" : "triangle-alert";
-          return html`<li key=${`${p.date}-${p.zone}-${i}`} class=${`ca-pain t-${tone}`}>
-            <${Icon} name=${glyph} />
-            <span class="grow">${cap(word)} ${zoneAu(p.zone)}</span>
-            <span class="small muted">${cap(dayName(weekday(p.date)))}</span>
-            <span class="tnum strong">${p.score}/10</span>
-          </li>`;
-        })}
-      </ul>
-    </section>`}
-    <section class="ca-ck-sec" aria-labelledby=${`ck-a-${chk.id}`}>
-      <h3 class="ca-ck-h" id=${`ck-a-${chk.id}`}>Ses réponses</h3>
-      ${!answers ? html`<${Notice} icon="inbox">Pas de réponse à ce bilan. Les chiffres viennent de ses saisies.<//>`
-        : html`<div class="stack" style="--gap:10px">
-          ${scores.length > 0 && html`<div class="ca-ans-grid">
-            ${scores.map(x => html`<div key=${x.k} class=${`ca-ans t-${/** @type {any} */ (x.a).tone}`}>
-              <${Icon} name=${/** @type {any} */ (x.a).icon} />
-              <span class="xs muted">${/** @type {any} */ (x.a).label}</span>
-              <span class="strong">${cap(/** @type {any} */ (x.a).word)}</span>
-              <span class="xs muted tnum">${x.v} sur 5</span>
-            </div>`)}
-          </div>`}
-          ${win && html`<figure class="ca-quote ok"><figcaption class="xs strong">Sa victoire</figcaption><blockquote class="pre">${win}</blockquote></figure>`}
-          ${hard && html`<figure class="ca-quote"><figcaption class="xs strong">Ce qui a été dur</figcaption><blockquote class="pre">${hard}</blockquote></figure>`}
-          ${!win && !hard && !scores.length && html`<p class="small muted">Réponses vides.</p>`}
-        </div>`}
-    </section>`;
+  const figures = html`<ul class="ca-facts" aria-label="Les chiffres de la semaine">
+    ${kpis.filter(k => k.key !== "records").map(k => html`<${Fact} key=${k.key} k=${k.k} sub=${k.sub} v=${k.v} d=${k.delta} good=${k.good} />`)}
+    ${prs.map(p => html`<${Fact} key=${p.exerciseId} k=${p.name} sub="Record" v=${prTxt(p)} />`)}
+    ${tape.map(t => html`<${Fact} key=${t.id} k=${t.name} sub=${t.sub} v=${t.v} />`)}
+    ${pains.length > zones.length && pains.map((p, i) => html`<${Fact} key=${`${p.date}-${p.zone}-${i}`} k=${`${cap(painWord(p, limit))} ${zoneAu(p.zone)}`} sub=${cap(dayName(weekday(p.date)))} v=${`${p.score}/10`} />`)}
+  </ul>`;
 
-  const facts2 = html`
-    <section class="ca-ck-sec" aria-labelledby=${`ck-s-${chk.id}`}>
-      <h3 class="ca-ck-h" id=${`ck-s-${chk.id}`}>Résumé</h3>
-      <${SummaryBlock} chk=${chk} input=${summaryIn} first=${first} blocked=${blocked || own} auto=${auto} />
-      ${notes.length > 0 && html`<div class="stack ca-mt12" style="--gap:8px">
+  const week = html`<section class="ca-ck-sec" aria-labelledby=${`ck-k-${chk.id}`}>
+    <h3 class="ca-sec2-h" id=${`ck-k-${chk.id}`}>Sa semaine</h3>
+    <div class="card ca-ck-week">
+      <${SummaryBlock} chk=${chk} input=${summaryIn} first=${first} blocked=${blocked || own} auto=${auto} full=${detail}>
+        ${!said && html`<p class="small muted">${answers ? `${first} n'a rien ajouté au bilan.` : `${first} n'a pas répondu au bilan : l'app résume ses saisies.`}</p>`}
+        ${zones.map(z => html`<${PainLine} key=${z.p.zone} ...${z} />`)}
         ${notes.map((n, i) => html`<${Notice} key=${i} tone="warn" icon="triangle-alert" title="À vérifier">${n}<//>`)}
-      </div>`}
-    </section>
-    ${decisions.length > 0 && html`<section class="ca-ck-sec" aria-labelledby=${`ck-d-${chk.id}`}>
-      <h3 class="ca-ck-h" id=${`ck-d-${chk.id}`}>Propositions${open ? html` <span class="muted tnum">(${open})</span>` : null}</h3>
-      ${open > 0 && html`<p class="xs muted ca-mb8">Sans décision, ${open > 1 ? "elles restent" : "elle reste"} dans ta file « À traiter ».</p>`}
-      <div class="stack" style="--gap:10px">${decisions.map(d => html`<${ProposalCard} key=${d.id} d=${d} client=${client} today=${today} onDecide=${decide} />`)}</div>
-    </section>`}
-    ${chk.care && html`<div class="ca-mt12"><${Notice} tone="info" icon="heart" title="Pas de baisse de calories">${chk.care}<//></div>`}
-    <section class="ca-ck-sec" aria-labelledby=${`ck-r-${chk.id}`}>
-      <h3 class="ca-ck-h" id=${`ck-r-${chk.id}`}>Ta réponse à ${first}</h3>
-      ${hidesWeight(client) && isNum(m.weightAvg) && (client.consent || /** @type {any} */ ({})).corps !== false && html`<p class="small sub ca-hides ca-mb8"><${Icon} name="eye-off" size=${16} /><span>${first} cache son poids dans son app${NB}: la réponse n'en cite aucun chiffre.</span></p>`}
-      ${r.recording ? html`<p class="small muted ca-rec-hint"><${Icon} name="mic" />Note vocale en cours, en bas de l'écran.</p>` : r.body}
-    </section>`;
+        ${chk.care && html`<${Notice} tone="info" icon="heart" title="Pas de baisse de calories">${chk.care}<//>`}
+      <//>
+      <button type="button" class="ca-ck-more" aria-expanded=${String(detail)} onClick=${() => { haptic("tick"); setAsked(true); if (onDetail) onDetail(!detail); }}><span>${detail ? "Masquer les chiffres" : "Voir les chiffres"}</span><${Icon} name=${detail ? "chevron-up" : "chevron-down"} /></button>
+      ${detail && html`<div ref=${box}>${figures}</div>`}
+    </div>
+  </section>`;
+
+  const props = decisions.length > 0 && html`<section class="ca-ck-sec" aria-labelledby=${`ck-d-${chk.id}`}>
+    <h3 class="ca-sec2-h" id=${`ck-d-${chk.id}`}>${open ? "À décider" : "Décidé"}</h3>
+    <div class="stack" style="--gap:12px">${decisions.map(d => html`<${ProposalCard} key=${d.id} d=${d} client=${client} today=${today} onDecide=${decide} />`)}</div>
+    ${open > 0 && html`<p class="small muted ca-ck-else">Sinon, ${open > 1 ? "elles restent" : "elle reste"} dans « Aujourd'hui ».</p>`}
+  </section>`;
+
+  const reply = html`<section class="ca-ck-sec" aria-labelledby=${`ck-r-${chk.id}`}>
+    <h3 class="ca-sec2-h" id=${`ck-r-${chk.id}`}>Ta réponse à ${first}</h3>
+    ${hidesWeight(client) && isNum(m.weightAvg) && (client.consent || /** @type {any} */ ({})).corps !== false && html`<p class="small sub ca-hides ca-mb8"><${Icon} name="eye-off" size=${16} /><span>${first} cache son poids dans son app${NB}: la réponse n'en cite aucun chiffre.</span></p>`}
+    ${r.recording ? html`<p class="small muted ca-rec-hint"><${Icon} name="mic" />Note vocale en cours, en bas de l'écran.</p>` : r.body}
+  </section>`;
 
   return html`<div class="ca-ck-step">
     <div class="scroll ca-ck-scroll">
       <div class=${`page ca-ck-page${wide ? " wide" : ""}`}>
         <header class="ca-ck-head">
           <${Avatar} person=${client} size="l" />
-          <div class="grow stack" style="--gap:2px">
-            <h2 class=${`h2 wrap-any ca-ck-name${longName(fullName(client)) ? " long" : ""}`} tabindex="-1" ref=${headRef}>${fullName(client)}</h2>
-            <span class="small sub ca-ck-sub">Semaine du ${weekTxt} · ${LEVEL_LABEL[client.level] || "Essentiel"}</span>
-            ${flag && html`<span class="ca-ck-flag-u"><${Status} tone=${flag.tone} icon=${flag.icon} label=${flag.label} /></span>`}
+          <div class="grow">
+            <h2 class=${`h2 wrap-any ca-ck-name${longName(fullName(client)) ? " long" : ""}`} tabindex="-1" ref=${headRef}><button type="button" title="Ouvrir sa fiche" onClick=${onOpenClient}>${fullName(client)}<${Icon} name="chevron-right" class="ca-go" /></button></h2>
+            <p class="ca-ck-sub">Semaine du ${weekTxt}</p>
+            ${flag && html`<p class="ca-ck-flag"><${Status} tone=${flag.tone} icon=${flag.icon} label=${flag.label} /></p>`}
           </div>
-          ${flag && html`<span class="ca-ck-flag-s"><${Status} tone=${flag.tone} icon=${flag.icon} label=${flag.label} /></span>`}
-          <${IconButton} icon="user" label=${`Ouvrir la fiche ${deNom(first)}`} onClick=${onOpenClient} />
         </header>
-        ${blocked && !care && html`<div class="ca-mt12"><${Notice} tone="danger" icon="shield-alert" title="Signe grave dans ses réponses">${COACH_DANGER_NOTE}<//></div>`}
-        ${care && html`<div class="ca-mt12"><${Notice} tone=${care.tone || "danger"} icon=${care.tone === "info" ? "heart" : "shield-alert"} title=${care.title}>${care.text}${quoted && FLAGS.ai ? " Ton copilote ne lit pas ce bilan." : ""}<//></div>`}
-        ${notice && html`<div class="ca-mt12"><${Notice} tone="info" icon="heart" title=${notice.title}>${notice.text}<//></div>`}
-        ${old && html`<div class="ca-mt12"><${Notice} tone="warn" icon="clock" title=${late ? `En retard : semaine du ${fmtDM(chk.week)}` : `Bilan d'il y a ${weeksAgo} semaines`}
+        ${blocked && !care && html`<${Notice} tone="danger" icon="shield-alert" title="Signe grave dans ses réponses">${COACH_DANGER_NOTE}<//>`}
+        ${care && html`<${Notice} tone=${care.tone || "danger"} icon=${care.tone === "info" ? "heart" : "shield-alert"} title=${care.title}>${care.text}${quoted && FLAGS.ai ? " Ton copilote ne lit pas ce bilan." : ""}<//>`}
+        ${notice && html`<${Notice} tone="info" icon="heart" title=${notice.title}>${notice.text}<//>`}
+        ${old && html`<${Notice} tone="warn" icon="clock" title=${late ? `En retard : semaine du ${fmtDM(chk.week)}` : `Bilan d'il y a ${weeksAgo} semaines`}
           action=${html`<${Button} kind="secondary" icon="inbox" onClick=${() => { if (!(holding && holding())) onArchive(); }}>Archiver sans réponse<//>`}>
           ${`${late ? "" : `Ce bilan porte sur la semaine du ${weekTxt}.`}${ago}${open ? " Vérifie ses propositions avant d'approuver : elles datent de ce bilan." : ""}`.trim()}
-        <//></div>`}
+        <//>`}
         ${question}
         <div class="ca-ck-grid">
-          <div class="ca-ck-col">${facts1}</div>
-          <div class="ca-ck-col">${facts2}</div>
+          <div class="ca-ck-col">${said}${week}</div>
+          <div class="ca-ck-col">${props}${reply}</div>
         </div>
       </div>
     </div>
     <div class=${`ca-ck-foot${r.recording ? " rec" : ""}`} data-toast-clear>
-      ${r.recording ? r.body : html`
-        <p class="xs muted ca-ck-hint" role="status">${hint}</p>
-        <div class="ca-ck-btns">
+      ${r.recording ? r.body : html`<div class="ca-ck-btns">
           ${canRecord() && html`<${IconButton} icon="mic" kind="soft" label=${`Répondre à ${first} par une note vocale`} onClick=${r.startVoice} />`}
-          <button type="button" class="btn ghost ca-tap" onClick=${onSkip}>Passer</button>
-          <${Button} kind="primary" size="l" class="ca-ck-go" icon="check" disabled=${r.busy || (answering && qr.busy)} onClick=${validateNow}>
-            ${last ? "Valider et terminer" : "Valider et suivant"}
+          <${Button} kind="primary" size="l" class="ca-ck-go" icon=${busy ? "loader-circle" : sends ? "send" : "check"} disabled=${busy} title=${wide ? `${MOD_KEY} + Entrée` : undefined} onClick=${validateNow}>
+            ${busy ? "Ton copilote écrit…" : sends ? `Envoyer à ${first}` : "Valider sans répondre"}
           <//>
-          ${wide && html`<span class="ca-kbd" aria-hidden="true"><kbd>${MOD_KEY}</kbd><kbd>Entrée</kbd></span>`}
         </div>`}
     </div>
     ${qDay.sheet}

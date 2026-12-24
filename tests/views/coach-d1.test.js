@@ -11,7 +11,7 @@ import { queue, pendingCheckins, autopilot, clientOf, coachTzOf, speaksToStudent
 import {
   effortOf, effortLabel, aboutMinutes, gesturesOf, actionToast, foldText, matchesQuery, searchFields, monthYear,
   answerWord, withoutLabel, asSeenBy, roundMin, splitCount, checkinOrder, savedMinutes, fmtElapsed,
-  fmtChrono, nextCheckinDay, groupBy, cut, trimFacts, safe,
+  nextCheckinDay, groupBy, cut, trimFacts, safe,
 } from "../../src/views/coach/queue-logic.js";
 import { shareableMetrics, checkinKpis, prTxt } from "../../src/views/coach/checkin-step.js";
 import { plainText, templateOr } from "../../src/views/coach/queue-ai.js";
@@ -130,9 +130,6 @@ test("bilans : ordre, temps gagné, chrono", () => {
   assert.equal(fmtElapsed(30000), "moins d'une minute");
   assert.equal(fmtElapsed(125000), "2 min 05 s");
   assert.equal(fmtElapsed(3 * 3600000 + 60000), "3 h 01");
-  assert.equal(fmtChrono(187000), "3:07");
-  assert.equal(fmtChrono(3787000), "1:03:07");
-  assert.equal(fmtChrono(NaN), "0:00");
   assert.equal(roundMin(469), 470);
   assert.equal(roundMin(2), 5);
   assert.equal(roundMin(NaN), 0);

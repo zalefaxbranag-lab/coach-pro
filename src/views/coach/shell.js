@@ -68,7 +68,7 @@ export function CoachShell({ base }) {
       tabs=${tabs} active=${tab} onSelect=${select} />
     <div class="shell-main">
       <${ErrorBoundary} key=${nav.path} where=${`coach:${a || "a-traiter"}`} onReset=${() => nav.go(base, { replace: true })}>${view}<//>
-      <${TabBar} tabs=${tabs} active=${tab} onSelect=${select} />
+      ${a !== "bilans" && html`<${TabBar} tabs=${tabs} active=${tab} onSelect=${select} />`}
     </div>
   </div>`;
 }

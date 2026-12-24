@@ -191,7 +191,7 @@ export function useReply(o) {
 
   const loading = cop.st.status === "loading";
   const showDanger = alarm || cop.st.status === "danger";
-  const badge = origin === "ia" ? html`<${AiBadge} label="Brouillon IA" />` : origin === "modele" ? html`<${Badge} icon="file-text">modèle<//>`
+  const badge = origin === "ia" ? html`<${AiBadge} label="Brouillon IA" />` : origin === "modele" ? html`<span class="small muted">Texte tout prêt</span>`
     : origin === "brouillon" ? html`<${Badge} icon="pencil">Brouillon<//>` : null;
   const showOwn = !loading && !!own.trim() && text.trim() !== own.trim();
   const waiting = loading && !text.trim();
@@ -201,7 +201,7 @@ export function useReply(o) {
   const tools = (badge || aiOn) && html`<div class="ca-reply-tools">
       <span class="hstack ca-reply-links" style="--gap:6px">${!loading && badge}
         ${showOwn && html`<button type="button" class="ca-link" onClick=${backToOwn}>Revenir à mon texte</button>`}
-        ${!loading && !showOwn && origin === "ia" && o.draft && html`<button type="button" class="ca-link" onClick=${backToModel}>Revenir au modèle</button>`}
+        ${!loading && !showOwn && origin === "ia" && o.draft && html`<button type="button" class="ca-link" onClick=${backToModel}>Revenir au texte tout prêt</button>`}
         ${!loading && origin === "brouillon" && html`<button type="button" class="ca-link" onClick=${forget}>Effacer le brouillon</button>`}</span>
       ${aiOn && (loading
         ? html`<span class="hstack ca-ai-wait" role="status"><${Icon} name="loader-circle" class="spin" /><span class="small">${improving.current ? "Ton copilote relit ton texte…" : "Ton copilote écrit…"}</span>
@@ -220,7 +220,7 @@ export function useReply(o) {
         placeholder=${waiting ? "Ton copilote prépare ta réponse…" : o.placeholder || "Écris ta réponse…"}
         onInput=${(/** @type {string} */ v) => { touched.current = true; typed.current = true; if (loading) cop.cancel(); setText(v); if (origin !== "libre" && origin !== "brouillon") setOrigin("libre"); saveDraft(o.w, key, v, { own }); }} onSubmit=${o.submit || sendText} />
       ${o.low}${o.low && tools}
-      ${cop.st.status === "fallback" && asked.current !== "auto" && html`<p class="xs muted ca-note" role="status">${cop.st.note} ${cop.st.text ? (improving.current ? "Ton texte reste tel quel." : "Modèle proposé à la place.") : ""}</p>`}
+      ${cop.st.status === "fallback" && asked.current !== "auto" && html`<p class="xs muted ca-note" role="status">${cop.st.note} ${cop.st.text ? (improving.current ? "Ton texte reste tel quel." : "Texte tout prêt à la place.") : ""}</p>`}
     </div>`;
 
   const startVoice = () => { cop.cancel(); haptic("tap"); setRecording(true); };

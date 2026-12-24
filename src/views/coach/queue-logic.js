@@ -958,13 +958,6 @@ export function fmtElapsed(ms) {
   return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")}`;
 }
 
-/** Chrono « 3:07 » ou « 1:03:07 ». @param {number} ms */
-export function fmtChrono(ms) {
-  const s = Math.max(0, Math.floor((Number.isFinite(ms) ? ms : 0) / 1000));
-  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
-  return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
-}
-
 const JOURS = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"];
 /**
  * Prochain jour de bilan parmi les élèves actifs (jour de la semaine 1–7 et nombre d'élèves ce jour-là).

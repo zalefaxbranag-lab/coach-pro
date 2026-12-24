@@ -9,16 +9,13 @@
 /* ---------- Cibles tactiles : les zones de 44 px des composants partagés sont dans styles.css ---------- */
 .ca-tap { min-height: 44px; }
 .ca-scope ul.list, .ca-scope ol.list { margin: 0; padding: 0; list-style: none; }
-.ca-clist, .ca-agenda, .ca-sessions, .ca-yes, .ca-notes, .ca-hab, .ca-sets, .ca-items, .ca-prs, .ca-pains, .ca-kinds,
+.ca-clist, .ca-agenda, .ca-sessions, .ca-yes, .ca-notes, .ca-hab, .ca-sets, .ca-items,
 .ca-ck-people { margin: 0; padding: 0; list-style: none; }
 .ca-link { border: 0; background: none; padding: 10px 2px; margin: -6px 0; min-height: 44px; color: var(--accent-text); font: inherit; font-size: 14px; font-weight: 620; cursor: pointer; text-align: left; }
 .ca-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .ca-inline { width: 15px; height: 15px; flex: none; display: inline-block; vertical-align: -3px; margin-right: 5px; }
 .ca-mb8 { margin-bottom: 8px; }
-.ca-mt12 { margin-top: 12px; }
 .ca-h4 { font-family: var(--font-display); font-size: 15px; font-weight: 680; letter-spacing: -.01em; line-height: 1.3; margin: 0; }
-.ca-ok { color: var(--ok); }
-.ca-dim { color: var(--text-3); }
 .ca-up { color: var(--ok); }
 .ca-down { color: var(--danger); }
 .ca-note { margin: 0; }
@@ -184,8 +181,6 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-ctx { margin: 0; }
 .ca-quote { margin: 0; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); border-left: 3px solid var(--line-2); display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ca-quote p, .ca-quote blockquote { margin: 0; }
-.ca-quote.ok { border-left-color: var(--ok); }
-.ca-quote figcaption { color: var(--text-3); }
 
 /* Note vocale : enregistreur et lecteur */
 .ca-rec { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: var(--r); background: var(--surface-2); border: 1px solid var(--line); flex-wrap: wrap; min-width: 0; }
@@ -454,90 +449,95 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 /* ================= Bilans ================= */
 .ca-ck { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; background: var(--bg); }
 .ca-ck-top { flex: none; position: relative; z-index: 5; padding: var(--safe-t) 0 0; background: var(--glass); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); border-bottom: 1px solid var(--line); }
-.ca-ck-bar { display: flex; align-items: center; gap: 8px; min-height: var(--top-h); padding: 0 8px; }
-.ca-ck-title { flex: 1; min-width: 0; text-align: center; font-family: var(--font-display); font-weight: 700; font-size: 16.5px; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ca-chrono { display: inline-flex; align-items: center; justify-content: flex-end; gap: 5px; min-width: 64px; padding-right: 8px; font-size: 14px; font-weight: 650; color: var(--text-2); }
-.ca-chrono svg { width: 16px; height: 16px; flex: none; }
-.ca-chrono-ph { width: 64px; flex: none; }
+.ca-ck-bar { position: relative; display: flex; align-items: center; justify-content: space-between; min-height: var(--top-h); padding: 0 8px; }
+.ca-ck-title { position: absolute; left: 88px; right: 88px; text-align: center; font-family: var(--font-display); font-weight: 700; font-size: 16.5px; letter-spacing: -.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ca-ck-skip { flex: none; padding: 0 12px; }
 .ca-ck-top .bar { border-radius: 0; background: transparent; }
 .ca-ck-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
 .ca-ck-body.ca-motion { animation: ca-slide 200ms var(--ease) both; }
 @keyframes ca-slide { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
 .ca-ck-step { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.ca-ck-page { padding-top: 16px; padding-bottom: 24px; }
-.ca-ck-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.ca-ck-name { outline: none; }
-/* Statut du bilan : sous le nom sur téléphone (le nom ne se coupe plus), à droite dès 560 px */
-.ca-ck-flag-u { display: flex; margin-top: 4px; }
-.ca-ck-flag-s { display: none; flex: none; }
-@container screen (min-width: 560px) { .ca-ck-flag-u { display: none; } .ca-ck-flag-s { display: inline-flex; } }
-.ca-ck-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.ca-ck-grid { display: flex; flex-direction: column; gap: 24px; margin-top: 20px; }
-.ca-ck-col { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+.ca-ck-page { display: flex; flex-direction: column; gap: 24px; padding-top: 16px; padding-bottom: 24px; }
+/* En-tête : le visage, le nom (toute la ligne ouvre la fiche), la semaine du bilan. */
+.ca-ck-head { position: relative; display: flex; align-items: center; gap: 14px; min-width: 0; }
+.ca-ck-name { margin: 0; outline: none; }
+.ca-ck-name > button { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.ca-ck-name > button::after { content: ""; position: absolute; inset: -6px -4px; border-radius: 16px; }
+.ca-ck-name > button:focus-visible { outline: none; }
+.ca-ck-name > button:focus-visible::after { outline: 2px solid var(--accent); }
+.ca-ck-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.ca-ck-name .ca-go { flex: none; width: 18px; height: 18px; color: var(--text-3); }
+.ca-ck-sub { margin: 2px 0 0; font-size: 15px; color: var(--text-2); overflow-wrap: anywhere; }
+.ca-ck-flag { display: flex; margin: 8px 0 0; }
+.ca-ck-grid, .ca-ck-col { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 @container screen (min-width: 900px) {
   .ca-ck-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; align-items: start; }
   .ca-ck-bar { padding: 0 16px; }
 }
-.ca-ck-sec { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.ca-ck-h { font-size: 12.5px; font-weight: 680; letter-spacing: .055em; text-transform: uppercase; color: var(--text-3); margin: 0 2px; }
-.ca-ck-h .muted { letter-spacing: 0; }
-.ca-kpi { padding: 12px 14px; min-width: 0; }
-.ca-kpi .stat .xs { overflow-wrap: anywhere; }
-.ca-tape { grid-column: 1 / -1; display: grid; gap: 8px; padding: 12px 14px; } /* mensurations de la semaine : sous les tuiles, un tour par ligne */
-.ca-prs { display: flex; flex-direction: column; gap: 6px; margin-top: 2px; }
-.ca-prs li { display: flex; align-items: center; gap: 8px; font-size: 14px; min-width: 0; padding: 0 2px; }
-.ca-prs svg { width: 16px; height: 16px; color: var(--ok); flex: none; }
-.ca-prs .ca-pr-name { flex: 1 1 auto; min-width: 0; }
-.ca-prs .tnum { flex: none; }
-.ca-pains { display: flex; flex-direction: column; gap: 6px; }
-.ca-pain { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); font-size: 14px; min-width: 0; }
-.ca-pain svg { width: 16px; height: 16px; flex: none; color: var(--text-3); }
+.ca-ck-sec { min-width: 0; }
+.ca-ck-sec > .ca-sec2-h { margin-bottom: 10px; }
+/* Ce que l'élève en dit : ses mots d'abord, ses notes en une phrase. */
+.ca-ck-said { display: flex; flex-direction: column; gap: 14px; }
+.ca-ck-said figure { display: flex; gap: 12px; align-items: flex-start; margin: 0; min-width: 0; }
+.ca-ck-said figure > svg { flex: none; width: 22px; height: 22px; margin-top: 1px; color: var(--text-3); }
+.ca-ck-said figure > svg.ok { color: var(--ok); }
+.ca-ck-said blockquote { margin: 2px 0 0; font-size: 16px; line-height: 1.45; }
+.ca-ck-scores { margin: 0; font-size: 15px; line-height: 1.5; color: var(--text-2); }
+.ca-ck-scores .strong { color: var(--text); }
+.ca-ck-said > figure + .ca-ck-scores { padding-top: 12px; border-top: 1px solid var(--line); }
+/* Sa semaine : une phrase, ce qui fait mal, puis les chiffres derrière une ligne. */
+.ca-ck-week { overflow: hidden; }
+.ca-sum { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px; }
+.ca-sum > * { max-width: 100%; }
+.ca-sum > :is(.ca-pain, .notice, .stack) { align-self: stretch; }
+.ca-sum p { margin: 0; }
+.ca-sum-text { font-size: 16px; line-height: 1.5; }
+.ca-sum-ai { margin: -4px 0 -8px -12px; padding: 0 12px; font-size: 14.5px; }
+.ca-pain { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; font-size: 15px; min-width: 0; }
+.ca-pain { background: var(--surface-2); }
+.ca-pain svg { width: 18px; height: 18px; flex: none; color: var(--text-3); }
+.ca-pain.t-warn { background: var(--warn-bg); }
 .ca-pain.t-warn svg { color: var(--warn); }
-.ca-pain.t-danger { background: var(--danger-bg); border-color: transparent; }
+.ca-pain.t-danger { background: var(--danger-bg); }
 .ca-pain.t-danger svg { color: var(--danger); }
-.ca-ans-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-@container screen (min-width: 560px) { .ca-ans-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-@container screen (min-width: 900px) and (max-width: 1279px) { .ca-ans-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.ca-ans { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); min-width: 0; }
-.ca-ans svg { width: 18px; height: 18px; color: var(--text-3); margin-bottom: 2px; }
-.ca-ans.t-warn { border-color: color-mix(in srgb, var(--warn) 40%, var(--line)); }
-.ca-ans.t-warn svg { color: var(--warn); }
-.ca-ans.t-ok svg { color: var(--ok); }
-.ca-sum { padding: 14px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); }
-.ca-sum-tools { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; min-height: 44px; }
-.ca-sum-text { margin: 0; font-size: 15px; line-height: 1.5; }
-.ca-sum-text[aria-busy="true"] { opacity: .5; }
+.ca-ck-more { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; min-height: 50px; padding: 0 16px; border: 0; border-top: 1px solid var(--line); background: none; color: var(--text-2); font: inherit; font-size: 15px; font-weight: 600; text-align: left; cursor: pointer; }
+.ca-ck-more:active { background: var(--surface-2); }
+.ca-ck-more svg { width: 18px; height: 18px; color: var(--text-3); }
+.ca-facts { margin: 0; padding: 0 16px 6px; list-style: none; animation: ca-open 200ms var(--ease) both; }
+.ca-fact { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 10px 0; font-size: 15px; min-width: 0; }
+.ca-fact + .ca-fact { border-top: 1px solid var(--line); }
+.ca-fact-k, .ca-fact-v { display: flex; flex-direction: column; min-width: 0; }
+.ca-fact-v { flex: none; align-items: flex-end; font-weight: 650; text-align: right; }
+.ca-fact-v .small { font-weight: 500; color: var(--text-2); }
+.ca-fact-v .ok { color: var(--ok); }
+.ca-fact-v .warn { color: var(--warn); }
+/* À décider : la proposition, sa raison, deux boutons. */
 .ca-prop { display: flex; flex-direction: column; gap: 8px; }
 .ca-prop p { margin: 0; }
 .ca-prop.decided { background: var(--surface-2); box-shadow: none; }
 .ca-prop .between { align-items: flex-start; }
+.ca-prop > .ca-link { align-self: flex-start; margin: -8px 0; padding: 0; }
 .ca-prop-acts { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
-.ca-prop-acts .btn { flex: 1 1 0; min-width: 120px; }
+.ca-prop-acts .btn { flex: 1 1 0; min-width: 116px; }
 .ca-kcal { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .ca-kcal svg { width: 16px; height: 16px; color: var(--text-3); flex: none; }
+.ca-ck-else { margin: 8px 4px 0; }
 /* « Julie cache son poids dans son app » : pourquoi la réponse prête n'en parle pas. */
 .ca-hides { display: flex; align-items: flex-start; gap: 7px; margin: 0; }
 .ca-hides.ca-mb8 { margin-bottom: 8px; }
 .ca-hides > svg { flex: none; margin-top: 2px; color: var(--text-3); }
 .ca-rec-hint { display: flex; align-items: center; gap: 6px; margin: 0; }
 .ca-rec-hint svg { width: 16px; height: 16px; flex: none; color: var(--danger); }
-.ca-ck-foot { flex: none; display: flex; flex-direction: column; gap: 6px; padding: 8px 16px 12px; border-top: 1px solid var(--line); background: var(--glass-bar); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); }
+/* Pied : le micro et un seul bouton, à la place de la barre du bas. */
+.ca-ck-foot { flex: none; padding: 10px 16px calc(12px + var(--safe-b)); border-top: 1px solid var(--line); background: var(--glass-bar); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); }
+.ca-ck-btns { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.ca-ck-go { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.ca-ck-go:disabled svg { animation: spin 900ms linear infinite; }
 @container screen (min-width: 900px) {
   .ca-ck-foot { padding: 12px 28px 16px; }
-  .ca-ck-foot > * { width: 100%; max-width: 1124px; margin-left: auto; margin-right: auto; }
+  .ca-ck-btns { max-width: 1124px; margin: 0 auto; justify-content: flex-end; }
+  .ca-ck-go { flex: 0 1 auto; min-width: 300px; }
 }
-.ca-ck-hint { margin: 0; text-align: center; }
-.ca-ck-btns { display: flex; align-items: center; gap: 8px; }
-.ca-ck-go { flex: 1 1 auto; }
-@container screen (min-width: 900px) {
-  .ca-ck-grid .ca-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .ca-ck-foot:not(.rec) { flex-direction: row; align-items: center; gap: 16px; }
-  .ca-ck-foot:not(.rec) > .ca-ck-hint { flex: 1 1 auto; width: auto; max-width: none; margin: 0; text-align: left; font-size: 13px; }
-  .ca-ck-foot:not(.rec) > .ca-ck-btns { flex: none; width: auto; max-width: none; margin: 0; }
-  .ca-ck-go { flex: none; min-width: 300px; }
-}
-.ca-kbd { display: inline-flex; gap: 4px; flex: none; }
-.ca-kbd kbd { font: 600 12px var(--font); padding: 3px 7px; border-radius: 6px; background: var(--surface-3); color: var(--text-2); border: 1px solid var(--line-2); }
 .ca-ck-end { display: flex; justify-content: center; padding-top: 24px; }
 .ca-ck-recap { width: 100%; max-width: 520px; display: flex; flex-direction: column; gap: 16px; text-align: center; }
 .ca-ck-recap .h1 { font-size: 26px; overflow-wrap: anywhere; }
@@ -631,16 +631,13 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-foot-wrap > .btn { flex: 1 1 0; min-width: max-content; }
 @media (max-width: 359px) { .ca-bc-foot { flex-wrap: wrap; } .ca-bc-foot > .btn { flex: 1 1 auto; } }
 /* lot coach-queue */
-/* Bilan, pied (CR-22) : quand « Valider et suivant » ne tient pas à côté du micro et de « Passer » (iPhone SE), il
-   passe dessous, sur toute la largeur, au lieu de déborder de l'écran. */
-.ca-ck-btns { flex-wrap: wrap; justify-content: center; row-gap: 6px; }
-/* En-tête du bilan : « Semaine du 14 décembre · Complet » en entier, sur deux lignes s'il le faut. */
-.ca-ck-sub { overflow-wrap: anywhere; }
-/* Question restée ouverte, en tête de l'étape du bilan (CR-03). */
-.ca-ck-q-h { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 680; line-height: 1.3; }
-.ca-ck-q-h svg { width: 18px; height: 18px; flex: none; color: var(--info); }
-.ca-ck-q-foot { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
-.ca-ck-q-foot p { margin: 0; }
+/* Question restée ouverte, en tête du bilan (CR-03). */
+.ca-ck-q { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+.ca-ck-q > :not(.btn, .ca-link) { align-self: stretch; }
+.ca-ck-q > p { margin: 0; }
+.ca-ck-q > .ca-link { margin: -6px 0; padding: 0; }
+.ca-ck-q-h { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 16px; font-weight: 680; line-height: 1.3; }
+.ca-ck-q-h svg { width: 20px; height: 20px; flex: none; color: var(--accent-text); }
 /* Fiche, grand écran (CR-21) : le fil défile seul, ouvert sur les derniers messages. */
 @container screen (min-width: 900px) {
   .ca-thread-box.wide { max-height: min(56vh, 560px); overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
