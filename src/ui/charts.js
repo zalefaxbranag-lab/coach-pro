@@ -188,10 +188,12 @@ export function WeekDots({ days, label = "Semaine" }) {
     prevue: "background:transparent;border-color:var(--line-2);color:var(--text-2)",
     suggeree: "background:transparent;border-color:var(--line-2);border-style:dashed;color:var(--text-2)",
     repos: "background:var(--surface-3);border-color:transparent;color:var(--text-3)",
+    malade: "background:var(--surface-3);border-color:transparent;color:var(--text-2)",
+    arret: "background:var(--surface-3);border-color:transparent;color:var(--danger)",
     aujourdhui: "background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text)",
   };
-  const word = { faite: "faite", pasfinie: "pas finie", arretee: "arrêtée en route", manquee: "manquée", pasnotee: "pas notée", prevue: "prévue", suggeree: "suggérée", repos: "repos", aujourdhui: "aujourd'hui" };
-  const mark = { faite: "✓", pasfinie: "–", arretee: "–", manquee: "×", pasnotee: "?", prevue: "", suggeree: "", repos: "", aujourdhui: "•" };
+  const word = { faite: "faite", pasfinie: "pas finie", arretee: "arrêtée en route", manquee: "manquée", pasnotee: "pas notée", prevue: "prévue", suggeree: "suggérée", repos: "repos", malade: "malade, repos", arret: "douleur forte ou signe grave, repos", aujourdhui: "aujourd'hui" };
+  const mark = { faite: "✓", pasfinie: "–", arretee: "–", manquee: "×", pasnotee: "?", prevue: "", suggeree: "", repos: "", malade: "", arret: "!", aujourdhui: "•" };
   return html`<div class="hstack" style="--gap:6px;justify-content:space-between" role="list" aria-label=${label}>
     ${days.map(d => html`<div key=${d.date} role="listitem" class="stack" style="--gap:4px;align-items:center;flex:1"
         aria-label=${`${d.title || d.label} : ${word[d.status] || d.status}`}>

@@ -13,7 +13,7 @@ import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, fmtClock, dayKey } from "../../lib/dates.js";
 import { FLAGS } from "../../config.js";
 import { resolveCard, saysPregnant, sendMessage, shownName, studentAway, clientOf, todayOf, toldMother, tzOf, whenTxt, harmNote, helpWho } from "../../engine/index.js";
-import { keptHere } from "./away.js";
+import { keptHere, sentSaid } from "./away.js";
 import { Button, IconButton, Badge, AiBadge, Notice, TextArea } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
@@ -280,11 +280,11 @@ export function sendForCard(card, actionId, p, first) {
 
 /**
  * Ce que dit l'app après un envoi depuis la file. Élève dont l'app est sur un autre téléphone (V1) : rien n'est parti, et
- * elle le dit, comme dans le fil. @param {World} w @param {Card} card @param {string} actionId @param {string} first @param {ReplyPayload} p
+ * elle le dit, comme dans le fil ; vrai suivi sans réseau : ça partira tout seul. @param {World} w @param {Card} card @param {string} actionId @param {string} first @param {ReplyPayload} p
  */
 export const sentToast = (w, card, actionId, first, p) => (studentAway(w, clientOf(w, card.clientId))
   ? keptHere(first, !!p.blobId)
-  : p.blobId ? endDot(`Note vocale de ${fmtClock(p.sec || 0)} envoyée à ${first}`) : actionToast(card, actionId, first));
+  : sentSaid(w, p.blobId ? endDot(`Note vocale de ${fmtClock(p.sec || 0)} envoyée à ${first}`) : actionToast(card, actionId, first)));
 
 /**
  * Message qui parle de santé (la même lecture que chez l'élève), d'une grossesse, d'une inquiétude ou d'une attente (« j'attends ta

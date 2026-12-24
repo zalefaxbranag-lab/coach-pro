@@ -16,7 +16,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { nb, daysLate, forfaitOf } from "./activity-data.js";
 import { endDot } from "./queue-logic.js";
-import { keptHere, willRead } from "./away.js";
+import { keptHere, sentSaid, willRead } from "./away.js";
 import { linksTo, outsideLinks } from "../shared/outside-links.js";
 
 /** « 8 déc. », « 1er déc. » @param {string} key */
@@ -162,7 +162,7 @@ export function RemindSheet({ target, onClose }) {
     haptic("success");
     onClose();
     // App sur un autre téléphone (V1) : rien ne part d'ici, on ne dit pas « envoyé ».
-    toast(E.studentAway(w, c) ? keptHere(who) : endDot(`Message envoyé à ${who}`), { tone: "ok", undo: () => store.revert(token) });
+    toast(E.studentAway(w, c) ? keptHere(who) : sentSaid(w, endDot(`Message envoyé à ${who}`)), { tone: "ok", undo: () => store.revert(token) });
   };
   /** Le message part par WhatsApp ou SMS : la relance est notée (annulable). @param {string} via */
   const outside = via => {

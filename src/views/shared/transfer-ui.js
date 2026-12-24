@@ -8,6 +8,8 @@ import { Button, Notice, Field, ProgressBar, TextArea } from "../../ui/component
 import { Sheet } from "../../ui/sheet.js";
 import { logError } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
+import { findLink } from "../../lib/link.js";
+import { useNav } from "../../lib/nav.js";
 import { APP_NAME } from "../../config.js";
 import { deNom } from "../../engine/words.js";
 import { makeTransfer, readPasted, applyTransfer, fileCounts, readFile, transferFile, transferFileName, MAX_PASTE } from "./transfer.js";
@@ -97,6 +99,7 @@ function forgetClipboard() {
  * @param {{ open: boolean, onClose: () => void, stored?: string[], saved?: boolean, first?: string }} p
  */
 export function PasteSheet({ open, onClose, stored = [], saved = false, first = "" }) {
+  const nav = useNav();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState(/** @type {Pasted|null} */ (null));
@@ -107,6 +110,9 @@ export function PasteSheet({ open, onClose, stored = [], saved = false, first = 
   useEffect(() => { if (!open) { setText(""); setRes(null); setBusy(false); setStep(null); files.current = null; } else if (first) void check(first); }, [open]);
   /** @param {string} v */
   const check = async v => {
+    // Le vrai lien d'un coach, ou un lien de connexion : il s'ouvre, rien à ranger.
+    const real = findLink(v);
+    if (real) { haptic("success"); onClose(); nav.go(real.path); return; }
     files.current = null;
     setBusy(true);
     try { setRes(await readPasted(v, location)); } catch (e) { logError("transfert-collage", e); setRes({ kind: "rien", why: `Ce texte n'a pas pu être relu. Dans Safari, touche à nouveau «${NB}Copier mon suivi${NB}».` }); }

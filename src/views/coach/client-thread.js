@@ -16,7 +16,8 @@ import { useReply, undoSend } from "./queue-reply.js";
 import { useAskedDay } from "./reply-move.js";
 import { groupBy, openQuestion } from "./queue-logic.js";
 import { useWide } from "./queue-data.js";
-import { AwayBox, keptHere } from "./away.js";
+import { AwayBox, keptHere, sentSaid, waitingLabel } from "./away.js";
+import { useSync } from "../../sync/state.js";
 import { UnsendSheet } from "./thread-unsend.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -62,13 +63,14 @@ export function ThreadList({ w, client, now, limit = 14, onUnsend = null }) {
   const shown = all.slice(-n);
   const groups = groupBy(shown, m => dayKey(m.at, tz));
   const first = client.firstName || "Élève";
+  useSync(); // « En attente du réseau » s'efface quand le message est parti
   const mine = onUnsend ? all.filter(m => m.from === "coach" && m.kind !== "reaction" && m.kind !== "evenement").pop() : null;
   if (!all.length) return html`<${Empty} icon="message-circle" title="Aucun message pour l'instant" text=${studentAway(w, client) ? "Ce que vous vous écrivez par WhatsApp ou SMS n'apparaît pas ici." : `Écris le premier mot à ${first} : ton message s'affichera dans son app.`} />`;
   return html`<div class="ca-thread">
     ${all.length > shown.length && html`<button type="button" class="btn ghost ca-tap ca-older" onClick=${() => setN(x => x + 30)}>Voir les messages précédents</button>`}
     ${groups.map(g => html`<div key=${g.key} class="ca-tday">
       <div class="ca-tsep"><span>${cap(fmtDayRel(g.key, today))}</span></div>
-      ${g.items.map(m => html`<${Bubble} key=${m.id} m=${m} text=${coachEvent(client, m)} tz=${tz} first=${first} onUnsend=${onUnsend} bin=${m.id === picked || (!!mine && m.id === mine.id && !m.seenAt)}
+      ${g.items.map(m => html`<${Bubble} key=${m.id} m=${m} text=${coachEvent(client, m)} tz=${tz} first=${first} wait=${m.from === "coach" && !m.seenAt ? waitingLabel(w, client.id, m.id) : ""} onUnsend=${onUnsend} bin=${m.id === picked || (!!mine && m.id === mine.id && !m.seenAt)}
         onPick=${onUnsend ? () => setPicked(p => (p === m.id ? null : m.id)) : null} />`)}
     </div>`)}
   </div>`;
@@ -78,10 +80,11 @@ export function ThreadList({ w, client, now, limit = 14, onUnsend = null }) {
 const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
 /**
- * Une bulle du fil. `text` : ce que le coach peut en lire (`coachEvent`). `bin` : la corbeille se montre ; `onPick` : la bulle est touchée.
- * @param {{ m: Message, text: string, tz: string, first: string, bin?: boolean, onPick?: (() => void)|null, onUnsend?: ((m: Message) => void)|null }} props
+ * Une bulle du fil. `text` : ce que le coach peut en lire (`coachEvent`). `wait` : pas encore partie (« En attente du réseau »). `bin` : la
+ * corbeille se montre ; `onPick` : la bulle est touchée.
+ * @param {{ m: Message, text: string, tz: string, first: string, wait?: string, bin?: boolean, onPick?: (() => void)|null, onUnsend?: ((m: Message) => void)|null }} props
  */
-function Bubble({ m, text, tz, first, bin = false, onPick = null, onUnsend = null }) {
+function Bubble({ m, text, tz, first, wait = "", bin = false, onPick = null, onUnsend = null }) {
   const time = fmtTime(m.at, tz);
   if (m.from === "app" || m.kind === "evenement") {
     return html`<div class="ca-event"><${Icon} name="info" /><span class="wrap-any">${text || "Mise à jour de l'app"}</span><span class="tnum">${time}</span></div>`;
@@ -106,7 +109,7 @@ function Bubble({ m, text, tz, first, bin = false, onPick = null, onUnsend = nul
       ${mine && m.broadcast && html`<span class="ca-bcast"><${Icon} name="users" />Message à plusieurs</span>`}
       ${mine && m.ai && html`<${AiBadge} label="Copilote" />`}
       <span class="tnum">${time}</span>
-      ${mine && m.seenAt ? html`<span class="ca-seen"><${Icon} name="check" />Vu</span>` : null}
+      ${mine && m.seenAt ? html`<span class="ca-seen"><${Icon} name="check" />Vu</span>` : wait ? html`<span class="ca-wait">${wait}</span>` : null}
       ${mine && onUnsend && html`<button type="button" class=${`ca-bin${bin ? " show" : ""}`} aria-label="Retirer ce message" onClick=${() => onUnsend(m)}><${Icon} name="trash-2" /></button>`}
     </div>
   </div>`;
@@ -148,7 +151,7 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
       });
       if (!token) { toast("Rien n'a été envoyé.", { tone: "danger" }); return false; }
       haptic("success");
-      toast(away ? keptHere(first, !!p.blobId) : p.blobId ? `Note vocale de ${fmtClock(p.sec || 0)} envoyée.` : `Message envoyé à ${first}.`, { tone: "ok", undo: () => undoSend(w, token, client.id, p) });
+      toast(away ? keptHere(first, !!p.blobId) : p.blobId ? sentSaid(w, `Note vocale de ${fmtClock(p.sec || 0)} envoyée.`) : sentSaid(w, `Message envoyé à ${first}.`), { tone: "ok", undo: () => undoSend(w, token, client.id, p) });
       return true;
     },
   });

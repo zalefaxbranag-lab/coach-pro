@@ -79,7 +79,7 @@ export function useDataFiles() {
   return { save, view: html`<${SaveSheet} key=${`${what}-${at}`} name=${name} title=${FILES[what].title}
     lines=${[`Ton programme et tout ton suivi${countWords(own).length ? `${NB}: ${countWords(own).join(", ")}` : ""}.`]}
     hint=${what === "sauvegarde" || what === "complet" ? `Range-la ailleurs que sur ce téléphone${NB}: iCloud, Drive, ou un e-mail à toi-même. ${what === "complet"
-        ? `Sur un nouveau téléphone, ouvre l'app et touche «${NB}J'ai une sauvegarde${NB}»${NB}: tu retrouves tout.` : "Sur un nouveau téléphone, c'est elle qui remet tout."} ${yours ? `Elle contient ${yours}${NB}: garde-la` : "Garde-la"} pour toi.`
+        ? `Sur un nouveau téléphone, ouvre l'app, touche «${NB}J'ai un coach${NB}», puis «${NB}J'ai une sauvegarde${NB}»${NB}: tu retrouves tout.` : "Sur un nouveau téléphone, c'est elle qui remet tout."} ${yours ? `Elle contient ${yours}${NB}: garde-la` : "Garde-la"} pour toi.`
       : `Il contient ${yours} et tout ton suivi${NB}: garde-le pour toi.`}
     make=${(/** @type {(done: number, total: number) => void} */ onStep) => fileOf(what, w, me, at, onStep)}
     onSaved=${(/** @type {string} */ how, /** @type {Load} */ load) => done(what, name, how, at, load)} onClose=${close} />` };

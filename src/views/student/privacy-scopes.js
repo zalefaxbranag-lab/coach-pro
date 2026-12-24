@@ -107,9 +107,6 @@ export function consentPreset(level) {
   return { forme: true, corps: false, nutrition: false, photos: false };
 }
 
-/** Dit sous les réglages de l'accueil : le coach peut demander, l'élève décide. @param {string} coach */
-export const laterAsk = coach => `${coach} te proposera peut-être de partager ton poids plus tard. Tu décides.`;
-
 /**
  * Texte du reçu après un changement : « Léa ne voit plus ton poids ni tes mensurations. ». Sur le téléphone d'un élève invité (`unreached`,
  * EQ-15), rien ne part : le reçu dit le choix de l'élève, jamais « Léa voit maintenant ».

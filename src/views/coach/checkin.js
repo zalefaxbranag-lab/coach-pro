@@ -23,6 +23,7 @@ import { activeNowOf } from "./activity-data.js";
 import { clearDraft, saveDraft, replyKey } from "./queue-drafts.js";
 import { sayOf } from "./queue-card.js";
 import { CheckinStep } from "./checkin-step.js";
+import { noNetwork, sentSaid } from "./away.js";
 import { prefetchBilan } from "./queue-ai.js";
 import { EstimateSheet } from "./autopilot.js";
 
@@ -156,7 +157,7 @@ export function CheckinFlow({ base }) {
       ? (!reply ? `Bilan validé, réponse à sa question envoyée à ${first}` : reply.kind === "vocal" ? `Bilan validé, note vocale et réponse à sa question envoyées à ${first}`
         : `Bilan validé, réponses au bilan et à sa question envoyées à ${first}`)
       : !reply ? `Bilan ${deNom(first)} validé` : reply.kind === "vocal" ? `Bilan validé, note vocale envoyée à ${first}` : `Bilan validé, réponse envoyée à ${first}`);
-    toast(msg, {
+    toast(reply || answer ? sentSaid(w, msg, "Bilan validé.") : msg, {
       icon: "circle-check", tone: "ok",
       undo: () => {
         const ok = store.revert(token);
@@ -207,7 +208,7 @@ export function CheckinFlow({ base }) {
           ${done.map(d => { const c = clientOf(w, d.clientId); return html`<li key=${d.id}>
             <${Avatar} person=${c} size="s" />
             <span class="grow wrap-any">${firstNameOf(w, d.clientId)}</span>
-            <span class="small muted">${d.reply === "vocal" ? "Note vocale envoyée" : d.reply || d.answered ? "Réponse envoyée" : "Validé sans réponse"}</span>
+            <span class="small muted">${(d.reply || d.answered) && noNetwork(w) ? "Réponse en attente du réseau" : d.reply === "vocal" ? "Note vocale envoyée" : d.reply || d.answered ? "Réponse envoyée" : "Validé sans réponse"}</span>
           </li>`; })}
         </ul>
         ${stored > 0 && html`<p class="small muted text-center">${plural(stored, "bilan archivé", "bilans archivés")} sans réponse.</p>`}

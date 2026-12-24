@@ -123,7 +123,7 @@ export function QueueView({ base }) {
   /** Les travaux groupés : quoi, et où ils mènent. @param {string} id */
   const group = id => (id === "~bilans" ? { icon: "clipboard-list", name: `${plural(recent.length, "bilan")} à valider`, say: care || `Environ ${bilansMinutes(recent.length)} min en tout`, alert: !!care,
       act: "Commencer les bilans", go: () => go(`/bilans${late ? "?recents=1" : ""}`) }
-    : id === "~envoi" ? { icon: "send", name: `${plural(unsent.length, "invitation")} à envoyer`, say: `${joinFr(unsent.slice(0, 2).map(c => firstNameOf(w, c.id)))}${unsent.length > 2 ? `, et ${unsent.length - 2} de plus` : ""}`, alert: false,
+    : id === "~envoi" ? { icon: "send", name: `${plural(unsent.length, "lien")} à envoyer`, say: `${joinFr(unsent.slice(0, 2).map(c => firstNameOf(w, c.id)))}${unsent.length > 2 ? `, et ${unsent.length - 2} de plus` : ""}`, alert: false,
       act: unsent.length > 1 ? "Envoyer les liens" : "Envoyer son lien", go: () => go(unsent.length > 1 ? "/inviter?envoyer=1" : `/inviter?eleve=${encodeURIComponent(unsent[0].id)}`) }
       : { icon: "hourglass", name: `${old.length} bilans de plus de 7 jours`, say: oldSpan(old), alert: false, act: "", go: () => {} });
 

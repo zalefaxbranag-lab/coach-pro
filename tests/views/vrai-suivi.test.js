@@ -21,6 +21,9 @@ import { ficheEffects } from "../../src/views/coach/client-edit.js";
 import { formAgain, initialForm } from "../../src/views/coach/invite-data.js";
 import { StudentSettings } from "../../src/views/student/settings.js";
 import { stillHere, coachAway, sentLabel } from "../../src/views/student/coach-reach.js";
+import { groupWords, noNetwork, sentSaid, waitingLabel } from "../../src/views/coach/away.js";
+import { ThreadList } from "../../src/views/coach/client-thread.js";
+import { WeeklyView } from "../../src/views/student/weekly.js";
 import { ownFollowUp, isTrialSolo } from "../../src/views/shared/kept.js";
 import { rendu } from "../rendu.js";
 
@@ -35,11 +38,11 @@ after(() => { console.error = quiet; setDoors(null); });
 
 /** Le monde d'un vrai coach : celui de la démo, dans son espace à lui. @param {World} [w] @returns {World} */
 const pro = (w = DEMO) => /** @type {any} */ ({ ...w, ns: "pro", me: { clientId: null }, live: undefined });
-/** Le monde d'un vrai élève : lui seul, avec son coach. @returns {World} */
-const suivi = () => {
+/** Le monde d'un vrai élève : lui seul, avec son coach. @param {World} [w] @returns {World} */
+const suivi = (w = DEMO) => {
   const only = (/** @type {any[]} */ l) => l.filter(x => x.clientId === cid);
-  return /** @type {any} */ ({ ...DEMO, ns: "suivi", live: undefined, clients: DEMO.clients.filter(c => c.id === cid), days: { [cid]: DEMO.days[cid] },
-    messages: only(DEMO.messages), checkins: only(DEMO.checkins), decisions: only(DEMO.decisions), programs: only(DEMO.programs), cards: {} });
+  return /** @type {any} */ ({ ...w, ns: "suivi", live: undefined, clients: w.clients.filter(c => c.id === cid), days: { [cid]: w.days[cid] },
+    messages: only(w.messages), checkins: only(w.checkins), decisions: only(w.decisions), programs: only(w.programs), cards: {} });
 };
 /** Un écran, à cette adresse, dans ce monde. @param {World} w @param {string} start @param {any} view */
 async function shown(w, start, view) {
@@ -125,6 +128,39 @@ test("vrai suivi, sans réseau : ce qui vient d'être noté n'est jamais dit re�
   assert.equal(coachAway(w), false);
   assert.equal(stillHere(w, NOW + 6000), false);
   assert.equal(stillHere(DEMO, NOW + 6000), false, "en démo, rien n'attend le réseau");
+});
+
+test("vrai coach, sans réseau : jamais « envoyé » ; sous le message, « En attente du réseau », puis plus rien une fois parti", async () => {
+  const w = E.sendMessage(pro(), { clientId: cid, from: "coach", kind: "texte", text: "Bravo pour hier !" }, NOW), mine = /** @type {any} */ (w.messages.filter(m => m.clientId === cid && m.from === "coach").pop());
+  setDoors(/** @type {any} */ ({ link: () => null, unsent: (/** @type {string} */ _c, /** @type {string} */ id) => id === `msg:${mine.id}` }));
+  setState(/** @type {any} */ ({ phase: "off", pending: 1, at: NOW - 1000, ready: true, heard: true, links: 0 }));
+  assert.equal(noNetwork(w), true);
+  assert.equal(sentSaid(w, "Message envoyé à Julie."), "Pas de réseau : ça partira tout seul, dès qu'il revient.");
+  assert.match(sentSaid(w, "Bilan validé, réponse envoyée à Julie.", "Bilan validé."), /^Bilan validé\. Pas de réseau/);
+  assert.doesNotMatch(groupWords(w, [cid], "élève", "élèves").done, /envoyé/);
+  assert.equal(waitingLabel(w, cid, mine.id), "En attente du réseau");
+  const list = await shown(w, `/pro/eleve/${cid}`, html`<${ThreadList} w=${w} client=${julie(w)} now=${NOW + 1000} />`);
+  assert.equal((list.text().match(/En attente du réseau/g) || []).length, 1);
+  setState(/** @type {any} */ ({ phase: "send", pending: 1, at: NOW, ready: true, heard: true, links: 0 }));
+  assert.equal(waitingLabel(w, cid, mine.id), "Envoi…");
+  assert.equal(sentSaid(w, "Message envoyé à Julie."), "Message envoyé à Julie.");
+  setDoors(/** @type {any} */ ({ link: () => null, unsent: () => false }));
+  setState(/** @type {any} */ ({ phase: "ok", pending: 0, at: NOW + 5000, ready: true, heard: true, links: 0 }));
+  assert.equal(waitingLabel(w, cid, mine.id), "");
+  assert.deepEqual([noNetwork(DEMO), waitingLabel(DEMO, cid, mine.id)], [false, ""], "en démo, rien n'attend le réseau");
+});
+
+test("vrai suivi : le bilan rempli sans réseau est dit noté, jamais envoyé ; parti, il le dit", async () => {
+  // L'écran lit l'heure du téléphone : la démo de maintenant, sans son bilan de la semaine.
+  const T = Date.now(), all = suivi(simulate({ now: T })), week = E.currentCheckin(julie(all), E.todayOf(julie(all), T)).week;
+  const base = { ...all, checkins: all.checkins.filter(x => x.week !== week) };
+  const w = E.submitCheckin(base, { clientId: cid, answers: { energy: 3, hunger: 3, stress: 2, sleep: 3 }, week }, T);
+  assert.notEqual(w, base, "le bilan est rempli");
+  const said = async (/** @type {any} */ st) => { setState(st); return (await shown(w, "/suivi/bilan", html`<${WeeklyView} base="/suivi" mode="suivi" />`)).text(); };
+  const off = await said({ phase: "off", pending: 1, at: T - 60000, ready: true, heard: true, links: 0 });
+  assert.match(off, /C'est noté\. Pas de réseau.: ton bilan partira tout seul/);
+  assert.doesNotMatch(off, /Envoyé/);
+  assert.match(await said({ phase: "ok", pending: 0, at: T + 60000, ready: true, heard: true, links: 0 }), /Envoyé\./);
 });
 
 test("continuer sans coach après un vrai suivi : c'est son histoire à lui, jamais prise pour un essai de la démo", () => {

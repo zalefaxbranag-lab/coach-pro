@@ -128,6 +128,14 @@ test("pastilles de la semaine : elles suivent la semaine affichée (« La suivan
   assert.ok(m.every((/** @type {any} */ d) => d.status !== "prevue"));
 });
 
+test("un jour arrêté par une douleur forte, ou malade : jamais la croix rouge d'une séance manquée", () => {
+  const TUE = tsAt("2026-12-22", 9, 0, TZ), dots = (/** @type {any} */ w) => /** @type {any} */ (WeekStrip({ ag: E.agendaFor(w, "julie", TUE) })).props.days;
+  const pain = E.syncWorld(E.saveReadiness(WORLD, { clientId: "julie", sleep: 2, energy: 2, pain: { zone: "genou", score: 9 } }, tsAt("2026-12-21", 10, 0, TZ)), TUE);
+  assert.equal(dots(pain)[0].status, "arret");
+  assert.equal(dayStatus(/** @type {any} */ (E.agendaFor(pain, "julie", TUE)).week[0]).word, "Douleur forte", "la page « Sa semaine » dit la même chose");
+  assert.ok(dots(pain).every((/** @type {any} */ d) => d.status !== "manquee"));
+});
+
 test("première séance d'un invité Essentiel : version découverte, calculée comme après son arrivée", () => {
   const tpl = E.templatesOf(WORLD)[0];
   const w = E.addClient(WORLD, { firstName: "Nadia", level: "essentiel", templateId: tpl.id }, NOW);

@@ -396,6 +396,7 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-ref svg { width: 13px; height: 13px; flex: none; }
 .ca-meta { display: flex; gap: 8px; align-items: center; font-size: 11.5px; color: var(--text-3); padding: 0 4px; }
 .ca-meta .badge { height: 20px; font-size: 11px; padding: 0 7px; }
+.ca-wait { color: var(--text-2); }
 .ca-seen { display: inline-flex; gap: 2px; align-items: center; }
 .ca-seen svg { width: 12px; height: 12px; }
 .ca-bin { position: relative; width: 28px; height: 24px; margin: -4px -6px -4px 0; border: 0; border-radius: 8px; background: transparent; color: var(--text-3); display: grid; place-items: center; opacity: 0; pointer-events: none; transition: opacity var(--dur); }

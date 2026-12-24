@@ -554,11 +554,13 @@ export function inPersonOf(client, d) {
 export function WeekStrip({ ag, days, label, known }) {
   const souple = !!ag.schedule && ag.schedule.mode === "souple";
   const dots = (days || ag.week).map(d => {
-    /** @type {'faite'|'pasfinie'|'arretee'|'manquee'|'pasnotee'|'prevue'|'suggeree'|'repos'|'aujourdhui'} */
+    /** @type {'faite'|'pasfinie'|'arretee'|'manquee'|'pasnotee'|'prevue'|'suggeree'|'repos'|'malade'|'arret'|'aujourdhui'} */
     let status = d.date === ag.date && d.status !== "faite" && d.status !== "manquee" ? "aujourdhui" : d.status === "faite" || d.status === "manquee" || d.status === "prevue" ? d.status : d.kind === "seance" ? "prevue" : "repos";
     if (status === "faite" && !d.inProgress && (d.unfinished || d.abandoned)) status = d.unfinished ? "pasfinie" : "arretee";
     // Avant la toute première séance : rien de manqué (comme chez l'élève).
     if (status === "manquee" && d.before) status = "repos";
+    // Malade, douleur forte : l'app a dit « repos », l'élève a obéi. Jamais une croix rouge.
+    if (d.sick && (status === "manquee" || status === "prevue")) status = d.stop ? "arret" : "malade";
     if (status === "manquee" && d.absent && !(known && known(d.date))) status = "pasnotee";
     if (status === "prevue" && souple && !d.optional) status = "suggeree";
     return { date: d.date, label: dayShort(weekday(d.date)).slice(0, 1).toUpperCase(), title: fmtShort(d.date), status };

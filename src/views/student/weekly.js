@@ -20,12 +20,13 @@ import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { VoicePlayer } from "./thread-voice.js";
 import { frSpace } from "./thread-model.js";
-import { coachReceives, notReceivedLine, bilanReachText } from "./coach-reach.js";
+import { coachReceives, coachLater, stillHere, notReceivedLine, bilanReachText } from "./coach-reach.js";
 import { TellCoach } from "./reach-sheet.js";
 import { sessionsDoneText } from "./session-plan.js";
 import { HealthSaid, HeavySaid } from "./health-said.js";
 import { useGuardTwice } from "./session-ui.js";
 import { NB } from "./settings-words.js";
+import { useSync } from "../../sync/state.js";
 import { healthRead, worstOf, mustCare, stopFor } from "../../ai/health-read.js";
 import { heavyIn } from "../../ai/heavy-read.js";
 
@@ -150,6 +151,7 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
   const nav = useNav();
   const toast = useToast();
   const stop = useStopScreen();
+  useSync(); // écrit sans réseau, il part tout seul : « Envoyé » s'affiche à ce moment-là
   const coachName = coach ? coach.firstName : "";
   // « Envoyé à {coach} » seulement s'il reçoit ce qui est noté ici (EQ-15) : sur le téléphone d'un élève invité, le
   // bilan est gardé ici, et l'écran le dit.
@@ -218,6 +220,7 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
     setEditing(false); kept = null;
     if (danger) { haptic("warn"); stop(stopFor(danger, said, mother), "repos"); return; }
     haptic(heard && mustCare(heard.read) ? "warn" : "success");
+    if (reach && coachLater(store.get())) { toast(`Pas de réseau${NB}: ton bilan partira tout seul, dès que tu en retrouves.`, { tone: "info", icon: "wifi-off", undo: () => store.revert(token) }); return; }
     toast(sent ? (reach ? `Bilan mis à jour pour ${coachName}.` : "Bilan mis à jour.") : reach ? `Bilan envoyé à ${coachName}.` : coach ? "Bilan gardé sur ce téléphone." : "Bilan gardé.",
       { tone: "ok", undo: () => store.revert(token) });
   };
@@ -227,16 +230,18 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
       <${Done} coach=${coach} chk=${/** @type {Checkin} */ (chk)} c=${c} today=${today} nextDue=${nextDue} onThread=${() => nav.go(`${base}/fil`)} />`;
   }
   if (sent && !editing) {
-    const line = reach && coach && chk ? sentLine(coach, chk, now, E.tzOf(c), today) : null;
+    // Vrai suivi, écrit sans réseau : pas encore parti, et c'est dit.
+    const late = reach && !!chk && typeof chk.submittedAt === "number" && stillHere(store.get(), chk.submittedAt);
+    const line = reach && coach && chk && !late ? sentLine(coach, chk, now, E.tzOf(c), today) : null;
     // Un signe raconté dans le bilan parle de la semaine passée : la conduite « après coup ».
     const heard = worstOf([a.win, a.hard], E.isMother(c)), weighs = heard && mustCare(heard.read) ? null : heavyIn([a.hard, a.win], !!E.isMother(c));
     return html`${recap}
       ${heard && mustCare(heard.read) && html`<div class="sb-wk-care" role="status"><${HealthSaid} key=${heard.text} me=${c} text=${heard.text} read=${heard.read} past=${true} once=${`bilan-${week}`} /></div>`}
       <div class="sb-sent card pad-l">
-        <span class="sb-sent-ico" aria-hidden="true"><${Icon} name="circle-check" /></span>
+        <span class="sb-sent-ico" aria-hidden="true"><${Icon} name=${late ? "wifi-off" : "circle-check"} /></span>
         <div class="grow stack" style="--gap:4px">
-          <div class="h3">${reach ? "Envoyé." : "C'est gardé."}</div>
-          <div class="sub">${line ? line.text : coach ? notReceivedLine(store.get(), coachName) : "Ton bilan est gardé dans tes progrès."}</div>
+          <div class="h3">${late ? "C'est noté." : reach ? "Envoyé." : "C'est gardé."}</div>
+          <div class="sub">${late ? `Pas de réseau${NB}: ton bilan partira tout seul, dès que tu en retrouves.` : line ? line.text : coach ? notReceivedLine(store.get(), coachName) : "Ton bilan est gardé dans tes progrès."}</div>
           ${line && line.when && html`<div class="xs muted">${line.when}</div>`}
           ${line && line.write && html`<div class="mt8"><${Button} kind="secondary" icon="message-circle" onClick=${() => nav.go(`${base}/fil`)}>Écrire à ${coachName}<//></div>`}
         </div>

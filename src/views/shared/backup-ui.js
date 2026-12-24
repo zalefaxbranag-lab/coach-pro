@@ -146,7 +146,7 @@ export function PhotosSheet({ list, onClose }) {
 const SOLO = {
   check: raw => (!raw || raw.format !== "elan1-transfert" || !raw.worlds ? validateSoloBackup(raw)
     : raw.worlds.solo ? validateSoloBackup({ format: "elan1-solo", exporteLe: raw.at, world: raw.worlds.solo })
-    : { ok: false, why: `Ce fichier est ton suivi avec ton coach. Ouvre-le depuis l'accueil de l'app${NB}: «${NB}J'ai une sauvegarde de mon suivi${NB}».` }),
+    : { ok: false, why: `Ce fichier est ton suivi avec ton coach. Ouvre-le depuis l'accueil de l'app${NB}: «${NB}J'ai un coach${NB}», puis «${NB}J'ai une sauvegarde${NB}».` }),
   say: r => `Sauvegarde ${deNom(r.firstName)}${r.savedAt ? ` du ${fmtLong(r.savedAt)}` : ""}${NB}: ${plural(r.days, "journée notée", "journées notées")}, ${plural(r.sessions, "séance faite", "séances faites")}`,
   tail: "Elle remplace tout ce qui est sur ce téléphone.",
   note: true,

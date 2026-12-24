@@ -160,7 +160,7 @@ function InviteForm({ base, like }) {
                 </div>
                 <span class="small muted">${nb(free ? "Sans prix, rien n'est compté. Tu pourras le noter depuis sa fiche."
                   : f.formula === "mensuel" ? `Première échéance le jour où ${who} commence, puis chaque mois. Rien n'est dû avant.`
-                  : `${f.formula === "forfait" ? `${plural(f.sessions, "séance")} pour ${eur(f.price)}, à payer le jour où ${who} commence. ` : ""}${countRule(f.formula, f.format, { who, demo: true })}`)}</span>
+                  : `${f.formula === "forfait" ? `${plural(f.sessions, "séance")} pour ${eur(f.price)}, à payer le jour où ${who} commence. ` : ""}${countRule(f.formula, f.format, { who, demo: !isLinked(w.ns) })}`)}</span>
               </div>
               <div class="field">
                 <span class="label" id="cc-inv-format">Vous vous voyez ?</span>

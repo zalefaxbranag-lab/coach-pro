@@ -137,6 +137,8 @@ export function Entry() {
   if (leaving || (resume && found === null)) return html`<${Boot} />`;
 
   const hints = realHints(), link = known ? known.link : null, solo = !!known && known.solo, demo = !!known && known.demo;
+  // L'icône d'un iPhone, encore vide : le suivi copié dans Safari (sans compte) se colle ici, comme l'a dit « Garde Élan sous la main ».
+  const bare = HOME_APP && !!known && !real && !link && !solo;
   return html`<div class="scroll">
     <main class="entry" aria-busy=${settling ? "true" : "false"} style=${settling ? "visibility:hidden" : ""}>
       <div class="hstack" style="--gap:12px"><div class="app-logo" aria-hidden="true">é</div><div class="h2">${APP_NAME}</div></div>
@@ -153,6 +155,7 @@ export function Entry() {
       </div>
       <div class="li-more">
         ${!real && html`<${Button} kind="secondary" block onClick=${() => go("/connexion")}>J'ai déjà un compte<//>`}
+        ${bare && html`<${Button} kind="ghost" block onClick=${() => { haptic("tap"); setPaste("suivi"); }}>Coller mon suivi<//>`}
         <div class="li-pair">
           <${Button} kind="ghost" onClick=${() => { haptic("tap"); setDemos(true); }}>Voir la démo<//>
           ${FLAGS.solo && html`<${Button} kind="ghost" onClick=${enterSolo}>${solo ? "Mon entraînement" : "Sans coach"}<//>`}

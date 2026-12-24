@@ -1,16 +1,19 @@
 // @ts-check
-/* Élève invité dont l'app vit sur un AUTRE téléphone (`studentAway`, engine/reach.js). En V1, rien ne passe d'un appareil à
-   l'autre : ce que le coach écrit ici n'arrive pas chez l'élève, ce que l'élève note n'arrive pas ici. Le pendant, côté
-   coach, de src/views/student/coach-reach.js : jamais « envoyé » là où rien ne part ; le message se transmet par WhatsApp
-   ou SMS, déjà écrit. */
+/* Ce qui part vraiment vers l'élève : le pendant, côté coach, de src/views/student/coach-reach.js. Jamais « envoyé » là où rien
+   ne part.
+   - Démo, élève dont l'app vit sur un AUTRE téléphone (`studentAway`, engine/reach.js) : rien ne passe d'un appareil à l'autre ;
+     le message se transmet par WhatsApp ou SMS, déjà écrit.
+   - Vrai suivi (`linked`) sans réseau : c'est gardé, et ça partira tout seul (`sentSaid`, `waitingLabel`). */
 import { html } from "../../lib/html.js";
 import { haptic } from "../../lib/haptics.js";
 import { cap, joinFr, oneDot } from "../../lib/format.js";
 import { clientOf, daysOf, deNom, sessionsUnseen, shownName, studentAway } from "../../engine/index.js";
+import { linked } from "../../engine/reach.js";
 import { Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { linksTo } from "../shared/outside-links.js";
+import { syncState, unsent } from "../../sync/state.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -41,6 +44,18 @@ const phonesOf = names => (names.length === 1 ? `le téléphone ${deNom(names[0]
 /** Après « Envoyer » dans le fil, la file ou Activité : rien n'est parti, le message est gardé. @param {string} first @param {boolean} [vocal] */
 export const keptHere = (first, vocal = false) => `${vocal ? "Note vocale gardée" : "Message gardé"} ici : rien ne part vers ${phonesOf([first])}.`;
 
+/** Un vrai suivi, mais pas de réseau en ce moment. @param {World|null|undefined} w */
+export const noNetwork = w => linked(w) && syncState().phase === "off";
+
+/**
+ * Ce que l'app dit après un envoi : `said`, sauf sans réseau dans un vrai suivi, où rien n'est encore parti. `done` : ce qui est
+ * fait tout de suite, réseau ou pas (« Bilan validé. »). @param {World} w @param {string} said @param {string} [done]
+ */
+export const sentSaid = (w, said, done = "") => (noNetwork(w) ? `${done ? `${done} ` : ""}Pas de réseau : ça partira tout seul, dès qu'il revient.` : said);
+
+/** Sous un message du coach pas encore parti : « En attente du réseau », « Envoi… » ; "" sinon. @param {World} w @param {string} cid @param {string} id */
+export const waitingLabel = (w, cid, id) => (!linked(w) || !unsent(cid, `msg:${id}`) ? "" : syncState().phase === "off" ? "En attente du réseau" : "Envoi…");
+
 /** Prénoms, parmi ces élèves, de ceux dont l'app est sur un autre téléphone. @param {World} w @param {string[]} ids */
 export const awayNames = (w, ids) => ids.map(id => clientOf(w, id)).filter(c => studentAway(w, c)).map(c => shownName(w, /** @type {Client} */ (c)) || "ton élève");
 
@@ -59,7 +74,7 @@ export function awayTail(w, ids) {
  */
 export function groupWords(w, ids, word, words) {
   const far = awayNames(w, ids), n = ids.length - far.length, who = `${n} ${n > 1 ? words : word}`;
-  const sent = `Message envoyé à ${who}, ${n > 1 ? "chacun " : ""}dans ses messages.`;
+  const sent = sentSaid(w, `Message envoyé à ${who}, ${n > 1 ? "chacun " : ""}dans ses messages.`);
   return {
     who, far: far.length,
     done: !far.length ? sent : !n ? `Message gardé ici : rien ne part vers ${phonesOf(far)}.` : `${sent} Rien ne part vers ${phonesOf(far)}.`,

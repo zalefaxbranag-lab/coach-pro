@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { tsAt } from "../../src/lib/dates.js";
 import {
-  SCOPES, TOGGLE_SCOPES, scopeOf, isShared, sharedSummary, seenLine, consentPreset, consentReceipt, seenText, laterAsk, restPrivate, healthSeen,
+  SCOPES, TOGGLE_SCOPES, scopeOf, isShared, sharedSummary, seenLine, consentPreset, consentReceipt, seenText, restPrivate, healthSeen,
 } from "../../src/views/student/privacy-scopes.js";
 
 const TZ = "Europe/Paris";
@@ -41,7 +41,6 @@ test("réglages proposés à l'accueil : poids, repas et photos privés à tous 
   for (const level of /** @type {const} */ (["essentiel", "complet", "expert", undefined])) {
     assert.deepEqual(consentPreset(level), { forme: true, corps: false, nutrition: false, photos: false }, String(level));
   }
-  assert.equal(laterAsk("Steeve"), "Steeve te proposera peut-être de partager ton poids plus tard. Tu décides.");
 });
 
 test("reçus clairs après un changement", () => {

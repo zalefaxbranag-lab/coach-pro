@@ -6,6 +6,7 @@
 import { cap, eur, plural, joinFr } from "../../lib/format.js";
 import { fmtDM, fmtLong, fmtShort, isKey } from "../../lib/dates.js";
 import { queNom } from "../../lib/elision.js";
+import { linked } from "../../engine/reach.js";
 import { absenceCharge, sessionCharge, forfaitUsage, forfaitUsedText, payFor, cents, duePaid, dueLeft, dueDayOf, nextAskedDue, monthsAhead, monthsText, paidAhead, moisOf, deMoisOf, endDot, correctionOf, onHold, removalOf, receivedOn, prepaidOf, unnotedOpen, todayUnnoted, uncountedSessions, moneyAsks, todayOf, deJour, apartOf, askedAhead, beforeSession, familyOf, missingIn, paidIn, paymentsOf, priceOf, waitingSessions, forfaitOf, packMoney, packOf, clientOf } from "../../engine/index.js";
 import { isLate, daysLate } from "./activity-data.js";
 import { heldRest } from "./activity-data.js";
@@ -46,10 +47,10 @@ export function countRule(formula, format, o = {}) {
 }
 
 /**
- * Élève invité depuis cet espace (pas un élève de la démo, arrivé avant elle) : son app est sans doute sur un autre
- * téléphone, ses séances n'arrivent pas ici. @param {import("../../lib/types.js").World} w @param {Client} c
+ * Démo : élève invité depuis cet espace (pas un de ses élèves de départ), dont l'app est sans doute sur un autre téléphone ; ses
+ * séances n'arrivent pas ici. Dans un vrai suivi (`linked`), elles arrivent. @param {import("../../lib/types.js").World} w @param {Client} c
  */
-export const invitedHere = (w, c) => !!c.invite && c.invite.sentAt >= w.createdAt;
+export const invitedHere = (w, c) => !linked(w) && !!c.invite && c.invite.sentAt >= w.createdAt;
 
 /* ---------------- Prochaine échéance ---------------- */
 
