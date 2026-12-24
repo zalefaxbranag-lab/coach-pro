@@ -9294,6 +9294,7 @@ J("C92", "coach", "Toute sa liste d'un coup : collée telle quelle, les doutes d
     await t.tap(/^Envoyer les 4 invitations/, t.sheet());
     await t.see(/1 envoyée sur 5/);
     await t.go("#/coach"); // la même chose, à un toucher, dans « Aujourd'hui »
+    await t.page.waitForTimeout(700); // au même endroit, moins de 600 ms après un toucher dans une feuille : ce serait le second du même geste
     await t.tap(/4 invitations à envoyer/);
     await t.see(/1 envoyée sur 5/);
   });

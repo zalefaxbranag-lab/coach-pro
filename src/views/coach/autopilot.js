@@ -262,7 +262,7 @@ export function AutopilotView({ base }) {
         ${entries.length > limit && html`<button type="button" class="btn secondary ca-more-btn" onClick=${() => setLimit(l => l + PAGE)}>Voir ${Math.min(PAGE, entries.length - limit)} de plus</button>`}
         <button type="button" class="ca-link" onClick=${() => { haptic("tick"); setPeriod(month ? "semaine" : "mois"); setLimit(PAGE); }}>${month ? "Revenir à cette semaine" : "Voir les 4 dernières semaines"}</button>
       </section>
-      <button type="button" class="ca-foot-line" onClick=${() => { haptic("tap"); nav.go(`${base}/moi`); }}>
+      <button type="button" class="ca-foot-line" onClick=${() => { haptic("tap"); nav.go(`${base}/moi/facon`); }}>
         <span class="ca-foot-ico" aria-hidden="true"><${Icon} name="sliders-horizontal" /></span>
         <span class="grow strong">Choisir ce que l'app fait seule</span><${Icon} name="chevron-right" class="chev" />
       </button>
