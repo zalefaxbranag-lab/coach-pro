@@ -262,6 +262,7 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-state .ca-fstate > svg { color: var(--danger); }
 .ca-fnote { margin: 12px 0 0; line-height: 1.45; }
 .ca-fhead-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.ca-erased > .ca-sec { margin-top: 26px; } /* compte effacé : tout sur une seule page */
 .ca-ftabs { position: sticky; top: calc(var(--top-h) + var(--safe-t)); z-index: 10; margin: 12px -16px 0; padding: 8px 16px; background: var(--glass); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); border-bottom: 1px solid var(--line); }
 /* Quatre onglets tiennent sur un iPhone, pastille comprise (sinon le dernier est coupé). */
 .ca-ftabs .chips { gap: 6px; justify-content: space-between; }

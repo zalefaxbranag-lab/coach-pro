@@ -15,6 +15,7 @@
 //   --only  : expression régulière sur l'identifiant ou l'intitulé (ex. --only "C0[1-4]|import")
 //   --ctx   : iphone (iPhone 393×852 clair, tous les parcours), ecran (1440×900 sombre, parcours clés), se (iPhone SE
 //             320×568 clair, parcours marqués `se`), tout (défaut : les trois)
+//   ELAN_SYNC=http://127.0.0.1:8787 : le banc de liaison, pour les parcours à deux téléphones (L…) ; sans lui, ils sont IGNORÉ
 //   --sw    : laisse le service worker s'installer (bloqué par défaut : chargements reproductibles)
 //   --jour  : instant où l'app s'ouvre (défaut : lundi 21 décembre 2026, 9 h 30, à Paris ; « reel » : l'heure de la machine). La
 //             démo se cale sur ce jour : sans lui, un parcours pourrait passer un lundi et échouer un mardi. Un parcours qui a
@@ -64,7 +65,7 @@ const SUSPICIOUS = /\bundefined\b|\bNaN\b|\[object Object\]|\bInfinity\b|\bnull\
 
 /**
  * @typedef {{ id: string, space: 'coach'|'eleve'|'solo', title: string, key?: boolean, only?: 'iphone'|'ecran'|'se',
- *   se?: boolean, absent?: string, needsAI?: boolean, run?: (t: any) => Promise<void> }} JourneyDef
+ *   se?: boolean, absent?: string, needsAI?: boolean, needsSync?: boolean, run?: (t: any) => Promise<void> }} JourneyDef
  */
 /** @type {JourneyDef[]} */
 const JOURNEYS = [];
@@ -298,6 +299,7 @@ function makeT({ page, ctx, base, rec, ctxDef, browser, shotDir, def }) {
     async sheetOpen(re, { timeout = 8000 } = {}) {
       const s = page.locator(".sheet[role=dialog]").filter({ has: page.locator(".sheet-head", { hasText: nb(re) }) }).last();
       try { await s.waitFor({ state: "visible", timeout }); } catch { throw new Check(`feuille « ${re} » non ouverte`); }
+      await page.waitForTimeout(40); // la feuille écoute le clavier une image après s'être montrée
       return s;
     },
     async sheetClosed({ timeout = 5000 } = {}) {
@@ -3942,7 +3944,7 @@ J("E23", "élève", "Repas et pesée selon le partage : « Léa ne les voit pas 
     await t.tap(/^Fermer$/, t.sheet());
     await t.sheetClosed();
     await t.go("#/eleve/confidentialite");
-    const tg = t.page.getByLabel("Partager avec Léa : corps", { exact: true }).first();
+    const tg = t.page.getByLabel("Partager avec Léa : poids", { exact: true }).first();
     await tg.click();
     await t.page.waitForTimeout(150);
     ok((await consent()).corps === false, "partage du poids non retiré");
@@ -4316,10 +4318,10 @@ J("S01", "solo", "Démarrer seul : questionnaire, programme proposé (choix du 2
     const v = await t.saved("solo", w => ({ first: w.clients[0].firstName, prog: (w.programs.find(x => x.id === w.clients[0].programId) || {}).name, coach: !!w.coach }));
     ok(v.first === "Marc" && v.prog === prog && !v.coach, `monde solo : ${JSON.stringify(v)}`);
   });
-  await t.step("accueil de l'app : « Reprendre mon entraînement »", async () => {
+  await t.step("accueil de l'app : « Mon entraînement »", async () => {
     await t.open("#/");
-    await t.see(/Reprendre mon entraînement/);
-    await t.tap(/Reprendre mon entraînement/);
+    await t.see(/Mon entraînement/);
+    await t.tap(/^Mon entraînement$/);
     await t.see(/Bon(?:jour|soir) Marc/);
   });
   await t.step("rouvrir l'app depuis son icône (#/) : Marc retombe dans son entraînement, sans passer par la vitrine", async () => {
@@ -4434,7 +4436,7 @@ J("S04", "solo", "Solo : exporter ses données, créer une sauvegarde, tout effa
     await t.tap(/^Tout effacer$/, s);
     await t.page.waitForFunction(() => location.hash === "#/" || location.hash === "", null, { timeout: 8000 });
     await t.settle();
-    await t.see(/Je m'entraîne sans coach/);
+    await t.see(/Sans coach/);
   });
   await t.step("restaurer la sauvegarde (nouveau départ → Moi → « Restaurer une sauvegarde »)", async () => {
     await soloStart(t, { first: "Temp" });
@@ -4456,7 +4458,7 @@ J("S04", "solo", "Solo : exporter ses données, créer une sauvegarde, tout effa
   });
 });
 
-J("S05", "solo", "Solo : recharger en pleine séance reprend au même endroit ; quitter puis « Reprendre mon entraînement »", {}, async t => {
+J("S05", "solo", "Solo : recharger en pleine séance reprend au même endroit ; quitter puis « Mon entraînement »", {}, async t => {
   await t.step("démarrer seul, commencer la séance, noter deux séries", async () => {
     await soloStart(t, { first: "Hugo" });
     await startToday(t);
@@ -4476,11 +4478,11 @@ J("S05", "solo", "Solo : recharger en pleine séance reprend au même endroit ; 
     const where2 = await at();
     ok(where2 === where, `étape après rechargement : « ${where2} » (avant : « ${where} »)`);
   });
-  await t.step("« Quitter » : séance gardée ; accueil de l'app → « Reprendre mon entraînement » → la séance", async () => {
+  await t.step("« Quitter » : séance gardée ; accueil de l'app → « Mon entraînement » → la séance", async () => {
     await t.tap(/^Quitter$/);
     await t.see(/Reprendre ta séance/);
     await t.open("#/");
-    await t.tap(/Reprendre mon entraînement/);
+    await t.tap(/^Mon entraînement$/);
     await t.see(/Bon(?:jour|soir) Hugo/);
     await t.tap(/^Reprendre|^Continuer|^Commencer/);
     await t.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la séance en cours ne se rouvre pas depuis l'accueil"); });
@@ -7487,7 +7489,7 @@ J("S07", "solo", "Solo, nouveau téléphone, photos comprises : sauvegarder, tou
     await fc.setFiles(f);
   };
   await t.step("fichier coupé en route (au milieu de la deuxième photo) : annoncé, « Annuler » ne laisse rien ici", async () => {
-    await t.tap(/Je m'entraîne sans coach/);
+    await t.tap(/^Sans coach$/);
     const all = readFileSync(file);
     await restore({ name: "sauvegarde.json", mimeType: "application/json", buffer: all.subarray(0, all.lastIndexOf('"data":"') + 60) });
     const c = await t.sheetOpen(/Restaurer cette sauvegarde|Ce fichier est incomplet/);
@@ -7696,7 +7698,7 @@ J("E67", "élève", "« Je suis enceinte de deux mois » écrit à Léa pendant 
   });
   const low = () => t.saved("demo", (/** @type {any} */ w) => w.decisions.filter((/** @type {any} */ d) => d.kind === "calories" && d.status === "proposee").length);
   await t.step("chez Léa, « −150 kcal par jour ? » attend son accord", async () => {
-    await t.seeCard(/Nadia : .*1 550 kcal par jour \?/);
+    await t.seeCard(/Nadia : −150 kcal par jour \?/);
     ok((await low()) === 1, "pas de proposition de baisse au départ (test impossible)");
   });
   await t.step("Nadia l'écrit dans le fil", async () => {
@@ -7777,8 +7779,8 @@ J("E68", "élève", "Poids repris en partage après trois semaines sans : l'app 
     }
     return w;
   });
-  await t.step("elle rallume « Corps » : la question arrive avant que quoi que ce soit ne parte", async () => {
-    await t.page.getByRole("switch", { name: /corps/i }).first().click();
+  await t.step("elle rallume « Poids » : la question arrive avant que quoi que ce soit ne parte", async () => {
+    await t.page.getByRole("switch", { name: /: poids/i }).first().click();
     const s = await t.sheetOpen(/Et ce que tu as déjà noté \?/);
     await t.see(/21 pesées/);
     await t.shot("deja-note");
@@ -10941,9 +10943,10 @@ J("E103", "élève", "Note d'une douleur : « ca me lance et j'ai la tete qui to
   });
   await t.step("chez Léa : ses mots en tête de carte ; la réponse prend des nouvelles, puis parle du genou", async () => {
     await t.toCoach();
-    const c = await textOf(t.card(/Julie a mal au genou/));
-    ok(/Julie précise : « ca me lance et j'ai la tete qui tourne »/.test(c), `carte : ${c.slice(0, 300)}`);
-    const said = await readyReply(t, /Julie a mal au genou/, /^Répondre$/);
+    await t.seeCard(/Julie a mal au genou/);
+    const c = await textOf(await t.openCard(/Julie a mal au genou/));
+    ok(/^[^]*« ca me lance et j'ai la tete qui tourne »[^]*Douleur signalée/.test(c), `carte : ${c.slice(0, 300)}`);
+    const said = await readyReply(t, /Julie a mal au genou/, /^Écrire$/);
     takesNews(said);
     ok(/genou/.test(said), `le genou a disparu de la réponse : ${said}`);
   });
@@ -12009,7 +12012,7 @@ J("S15", "solo", "Marc s'entraîne pour de vrai, puis essaie « Arrêter mon sui
   });
 });
 
-J("S16", "solo", "Espace d'essai né de la démo : « Essai · données fictives » en haut, l'accueil ne parle pas de « reprendre » ; « Je m'entraîne sans coach » le dit, l'efface et repart de zéro (E5-04)", { key: true, se: true }, async t => {
+J("S16", "solo", "Espace d'essai né de la démo : « Essai · données fictives » en haut, l'accueil ne parle pas de « Mon entraînement » ; « Sans coach » le dit, l'efface et repart de zéro (E5-04)", { key: true, se: true }, async t => {
   await t.step("démo : Julie arrête son suivi, l'espace solo s'ouvre avec son bandeau, gardé après rechargement", async () => {
     await t.enterStudent("Julie");
     await t.go("#/eleve/moi/suivi");
@@ -12030,11 +12033,11 @@ J("S16", "solo", "Espace d'essai né de la démo : « Essai · données fictives
     await t.tap(/^M'entraîner pour de vrai/, k);
     await t.tap(/^Pas maintenant$/, await t.sheetOpen(/Commencer pour de vrai/));
     await t.tap(/^Quitter l'essai/, k);
-    await t.see(/Je m'entraîne sans coach/);
-    await t.notSee(/Reprendre mon entraînement/, "l'accueil propose de « reprendre » un essai");
+    await t.see(/Sans coach/);
+    await t.notSee(/Mon entraînement/, "l'accueil présente un essai comme son entraînement");
   });
-  await t.step("accueil › « Je m'entraîne sans coach » : dit ce qui s'efface, puis le questionnaire de zéro", async () => {
-    await t.tap(/^Je m'entraîne sans coach/);
+  await t.step("accueil › « Sans coach » : dit ce qui s'efface, puis le questionnaire de zéro", async () => {
+    await t.tap(/^Sans coach$/);
     const k = await t.sheetOpen(/Commencer pour de vrai/);
     ok(/essai né de la démo : ses séances sont fictives/.test(await flatOf(k)), `feuille : ${await flatOf(k)}`);
     await t.tap(/^Commencer$/, k);
@@ -12151,14 +12154,13 @@ J("E116", "élève", "« Oui » à la grossesse et à un médicament pour le cœ
     ({ link, cid } = await makeInvite(t, "Emma", { program: "Full body débutant" }));
     await t.page.goto(link);
     await t.settle();
-    last = await joinFlow(t, { coach: "Léa", first: "Emma", answers: ["Non", "Non", "Non", "Non", "Oui", "Oui", "Non"], before: async s => {
-      const note = s.page.locator(".sc-note").locator("visible=true").first();
-      await note.scrollIntoViewIfNeeded();
-      const said = await flatOf(note);
-      ok(said === "Léa voit : séances, questionnaire santé et forme. Le reste est privé.", `dernière page : « ${said} »`);
-      await s.shot("arrivee");
+    last = await joinFlow(t, { coach: "Léa", first: "Emma", answers: ["Non", "Non", "Non", "Non", "Oui", "Oui", "Non"], scopes: async () => {
+      const first = t.page.locator(".sc-scope").first(), said = await flatOf(first);
+      ok(/réponses santé/i.test(said) && /Toujours/.test(said), `« Ce que Léa voit », première ligne : « ${said} »`);
+      ok(!(await first.getByRole("switch").count()), "un interrupteur laisse croire que ça se coupe");
+      await t.shot("arrivee");
     } });
-    ok(/questionnaire santé/.test(last), "l'arrivée ne dit pas que Léa lit le questionnaire santé");
+    ok(/marche et mobilité, sans charge/.test(last), `la dernière page ne dit pas que tout reste doux : ${last.slice(0, 300)}`);
   });
   const row = () => t.page.locator(".sc-scope").filter({ hasText: /Questionnaire santé/ }).first();
   await t.step("Moi › Ce que Léa voit : le questionnaire est « Toujours » partagé, et ne se coupe pas", async () => {
@@ -12949,10 +12951,11 @@ J("E128", "élève", "Le lien de Léa ouvert avec une barre de réseau : l'accue
 J("C127", "coach", "Première ouverture, réseau coupé en route : l'écran le dit et « Réessayer » suffit ; une feuille pas encore arrivée s'ouvre quand même", { se: true, key: true }, async t => {
   await t.page.clock.install({ time: MONDAY_0930 });
   let back = async () => {};
-  await t.step("« J'ai une sauvegarde de mon suivi », touché trop tôt : la feuille s'ouvre, puis se remplit", async () => {
+  await t.step("« J'ai un coach », puis « J'ai une sauvegarde », touché trop tôt : la feuille s'ouvre, puis se remplit", async () => {
     back = await slowFiles(t, /views\/shared\/transfer-ui\.js$/, 3000);
     await t.open("#/");
-    await t.tap(/^J'ai une sauvegarde de mon suivi$/);
+    await t.tap(/^J'ai un coach/);
+    await t.tap(/^J'ai une sauvegarde$/, await t.sheetOpen(/^Ouvre ton lien$/));
     const k = await t.sheetOpen(/^Retrouver mon suivi$/);
     ok(/Un instant, ça se télécharge/.test(await textOf(k)), "la feuille ne dit pas qu'elle arrive");
     await k.getByRole("button", { name: nb(/fichier/i) }).first().waitFor({ state: "visible", timeout: 9000 }).catch(() => { throw new Check("la feuille ne se remplit pas"); });
@@ -12964,7 +12967,7 @@ J("C127", "coach", "Première ouverture, réseau coupé en route : l'écran le d
     await t.page.goto("about:blank"); // une vraie première ouverture : rien n'est déjà en mémoire
     back = await slowFiles(t, /views\/(?:coach\/room|shared\/spaces|coach\/shell)\.js$/, null);
     await t.open("#/");
-    await t.tap(/^Je suis coach/);
+    await t.demoDoor(/^Côté coach/);
     const k = await t.sheetOpen(/^Ta démo à ton nom$/);
     await t.fill(/^Prénom/, "Sacha", k);
     await t.tap(/^Entrer, Sacha$/, k);
@@ -13170,7 +13173,7 @@ J("C126", "coach", "« Il manque sa taille » : le coach l'écrit sur place, la 
     await t.tap(/^J'ai compris$/);
     await t.sheetClosed();
     // Elle ne partage plus son poids.
-    const row = t.page.getByRole("switch", { name: /corps/i }).first();
+    const row = t.page.getByRole("switch", { name: /: poids/i }).first();
     await row.scrollIntoViewIfNeeded();
     await row.click();
     await t.toast(/Léa ne voit plus ton poids/);
@@ -14168,7 +14171,7 @@ J("E123", "élève", "Mensurations : « 34 » lu sur le côté pouces du mètre 
   await t.step("partage du corps arrêté : « Rien que pour toi », et la fiche n'en dit plus rien", async () => {
     await t.pickStudent("Émilie");
     await t.go("#/eleve/confidentialite");
-    await t.page.getByRole("switch", { name: /corps/i }).first().click();
+    await t.page.getByRole("switch", { name: /: poids/i }).first().click();
     await t.toast(/Léa ne voit plus ton poids/);
     await t.go("#/eleve/progres/poids");
     await t.see(/Rien que pour toi : Léa ne voit pas tes mensurations\./);
@@ -14766,6 +14769,551 @@ J("E142", "solo", "Sans coach, les mêmes écrans simples : accueil, Séances, P
 
 /* ============================== Exécution ============================== */
 
+/* ============================== Parcours : vrais comptes, deux téléphones reliés (L…) ============================== */
+// Ils passent par le banc de liaison (relay/coachpro-sync/local.ts : le vrai gestionnaire, la vraie base) : ELAN_SYNC=http://127.0.0.1:8787.
+// Sans lui : IGNORÉ. Chaque personne a son navigateur (`t.spawn`) : rien ne passe de l'un à l'autre que par le service.
+
+const PASSWORD = "motdepasse1";
+/** Champ d'un mot de passe (aucun rôle « textbox ») ou d'un e-mail, par son libellé. @param {any} t @param {string|RegExp} label @param {string} v @param {any} [within] */
+const typeIn = async (t, label, v, within) => {
+  const f = (within || t.page).getByLabel(label).locator("visible=true").first();
+  await f.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check(`champ introuvable : ${label}`); });
+  await f.fill(v);
+};
+/** Attend une adresse. @param {any} t @param {RegExp} re @param {string} msg */
+const atHash = (t, re, msg, timeout = 20000) => t.page.waitForFunction(([s]) => new RegExp(s).test(location.hash), [re.source], { timeout }).catch(() => { throw new Check(msg); }).then(() => t.settle());
+/** Où en est la liaison de ce téléphone. @param {any} t */
+const linkState = t => t.page.evaluate(async (/** @type {string} */ b) => { const { lost, ...s } = (await import(`${b}src/sync/state.js`)).syncState(); return { ...s, lost: [...lost] }; }, t.base);
+/** Tout est parti de ce téléphone. @param {any} t */
+async function allGone(t, timeout = 20000) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    const s = await linkState(t);
+    if (s.phase === "ok" && s.ready && !s.pending) return;
+    if (Date.now() > end) throw new Check(`rien ne part : ${JSON.stringify(s)}`);
+    await t.page.waitForTimeout(150);
+  }
+}
+/** Sans réseau, puis de nouveau. Les demandes qui échouent alors sont voulues. @param {any} t @param {boolean} off */
+async function offline(t, off) { if (off) t.rec.cut = /__sync|ERR_INTERNET_DISCONNECTED/; await t.ctx.setOffline(off); }
+
+/** Accueil → « Je suis coach » → trois champs → son espace, vide. @param {any} t @param {string} [first] → son e-mail */
+async function realCoach(t, first = "Samuel") {
+  const mail = `coach.${Date.now()}${Math.floor(Math.random() * 1e4)}@exemple.fr`;
+  await t.open("#/");
+  await t.tap(/^Je suis coach/);
+  await typeIn(t, "Ton prénom", first);
+  await typeIn(t, "Ton e-mail", mail);
+  await typeIn(t, "Mot de passe", PASSWORD);
+  await t.tap(/^Créer mon espace$/);
+  await atHash(t, /^#\/pro\/?$/, "« Créer mon espace » n'ouvre pas l'espace du coach");
+  return mail;
+}
+/** « Ajouter un élève » → « Créer son lien » → le lien, une fois déposé. @param {any} t @param {string} first @param {{ phone?: string }} [o] → { cid, link } */
+async function realInvite(t, first, { phone = "" } = {}) {
+  if (!/\/pro\/inviter/.test(await t.page.evaluate(() => location.hash))) await t.go("#/pro/inviter");
+  await t.fill(/^Prénom/, first);
+  if (phone) await t.page.getByLabel(/^(?:Numéro|Mobile|Téléphone)/).locator("visible=true").first().fill(phone);
+  await t.tap(/^Créer son lien$/);
+  await atHash(t, /inviter\?eleve=/, "« Créer son lien » n'ouvre pas le lien");
+  const cid = await t.page.evaluate(() => decodeURIComponent(location.hash.split("eleve=")[1].split("&")[0]));
+  await t.tap(/^Copier le lien$/, null, { timeout: 15000 });
+  await t.toast(/Lien copié/);
+  const link = await t.page.evaluate(() => navigator.clipboard.readText());
+  ok(/#\/rejoindre\?de=[^&]+&k=[\w-]{22,}/.test(link), `lien : « ${link.slice(0, 120)} »`);
+  return { cid, link };
+}
+/** L'élève ouvre son lien sur son téléphone : « Commencer », santé, ce que le coach voit, « C'est parti ». @param {any} t @param {string} link @param {{ coach?: string, first: string, answers?: string[] }} o */
+async function realJoin(t, link, { coach = "Samuel", first, answers }) {
+  await t.page.goto(link);
+  await t.settle();
+  await t.see(new RegExp(`${first}, ${coach} t'invite sur Élan`), { timeout: 20000 });
+  await t.tap(/^Commencer$/);
+  await atHash(t, /^#\/suivi/, "« Commencer » n'ouvre pas le suivi");
+  await t.see(/Ta santé, en 7 questions/, { timeout: 20000 }); // son prénom, son coach l'a déjà donné : pas redemandé
+  const groups = t.page.locator(".sc-hq");
+  for (let i = 0; i < 7; i++) await groups.nth(i).getByRole("button", { name: answers ? answers[i] : "Non", exact: true }).click();
+  await t.tap(/^Continuer$/);
+  await t.see(new RegExp(`Ce que ${coach} voit`));
+  await t.tap(/^J'ai lu, continuer$/);
+  await t.see(new RegExp(`Bienvenue, ${first}\\s*!`));
+  await t.tap(/^C'est parti$/);
+  await atHash(t, /^#\/suivi\/?$/, "« C'est parti » ne mène pas à son app");
+  await t.see(new RegExp(`Bon(?:jour|soir) ${first}`));
+}
+/** Un coach, une élève, deux téléphones reliés. @param {any} t @param {{ first?: string, answers?: string[], phone?: string }} [o] */
+async function pair(t, { first = "Nadia", answers, phone = "" } = {}) {
+  let mail = "", cid = "", link = "";
+  await t.step("Samuel crée son espace et le lien de son élève", async () => { mail = await realCoach(t); ({ cid, link } = await realInvite(t, first, { phone })); });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.step(`${first} ouvre son lien, sur son téléphone`, async () => { await realJoin(s, link, { first, answers }); await allGone(s); });
+  await t.step(`Samuel le voit : « ${first} est là ! »`, async () => { await t.see(new RegExp(`${first} est là`), { timeout: 15000 }); });
+  return { s, mail, cid, link };
+}
+/** Fait toute la séance du jour, « Dur », un mot, et l'enregistre. @param {any} s @param {string} said */
+async function wholeSession(s, said) {
+  await startToday(s);
+  await runAllSteps(s);
+  await s.tap(/^Terminer la séance$/, ".sa-dock");
+  await s.see(/Fin de séance/);
+  await s.tap(/^Dur$/);
+  await s.fill(/^Message pour Samuel/, said);
+  await s.tap(/^Enregistrer la séance$/);
+  await s.see(/Séance enregistrée/);
+}
+
+J("L01", "coach", "Vrais comptes : Samuel crée son espace en trois champs, ajoute Nadia, lui envoie son lien ; elle arrive sans e-mail ni mot de passe ; ils s'écrivent ; elle fait sa séance, il lit son mot",
+  { key: true, se: true, needsSync: true }, async t => {
+  await t.step("espace neuf : trois étapes, un seul bouton", async () => {
+    await realCoach(t);
+    await t.see(/Bon(?:jour|soir) Samuel/);
+    await t.see(/Trois étapes pour commencer/);
+    ok(await t.page.locator(".ca-start .btn.primary").locator("visible=true").count() === 1, "plus d'un bouton plein sur l'écran vide");
+    await t.shot("1-espace-vide");
+    await t.tap(/^Ajouter un élève$/, ".ca-start");
+  });
+  let cid = "", link = "";
+  await t.step("un prénom suffit : le lien de Nadia", async () => {
+    ({ cid, link } = await realInvite(t, "Nadia"));
+    await t.see(/Un toucher dessus, et vos deux téléphones sont reliés/);
+    await t.notSee(/démo/i, "un vrai espace parle de démo");
+  });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.step("Nadia l'ouvre sur son téléphone : ni e-mail, ni mot de passe, sa première séance", async () => {
+    await realJoin(s, link, { first: "Nadia" });
+    await s.see(/Ta première séance/);
+    await s.notSee(/démo/i, "un vrai suivi parle de démo");
+    await s.shot("2-nadia");
+  });
+  await t.step("chez Samuel, sans rien toucher : « Nadia est là ! »", async () => {
+    await t.see(/Nadia est là/, { timeout: 15000 });
+    await t.see(/Vos deux téléphones sont reliés/);
+    await t.shot("3-nadia-est-la");
+    await t.tap(/^Ouvrir sa fiche$/);
+    await atHash(t, /\/pro\/eleve\//, "« Ouvrir sa fiche » n'ouvre pas la fiche");
+  });
+  await s.step("elle lui écrit", async () => {
+    await s.go("#/suivi/fil");
+    await s.fill(/^Message à Samuel/, "Coucou ! Je commence tout de suite.");
+    await s.tap(/^Envoyer à Samuel$/);
+    await s.see(/Coucou ! Je commence tout de suite\./);
+  });
+  await t.step("il le lit aussitôt, et répond", async () => {
+    await t.go(`#/pro/eleve/${cid}?tab=fil`);
+    await t.see(/Coucou ! Je commence tout de suite\./, { timeout: 10000 });
+    await t.fill(/^Message à Nadia/, "Parfait. Prends ton temps, je regarde ta séance ce soir.");
+    await t.tap(/^Envoyer$/);
+  });
+  await s.step("sa réponse est là ; la séance entière, son effort, son mot", async () => {
+    await s.see(/Prends ton temps, je regarde ta séance ce soir\./, { timeout: 10000 });
+    await s.go("#/suivi");
+    await wholeSession(s, "Première séance finie, un peu dur sur la fin.");
+    await s.shot("4-seance-faite");
+    await allGone(s);
+  });
+  await t.step("Samuel : son mot et sa séance, sans rien demander", async () => {
+    await t.see(/Première séance finie, un peu dur sur la fin\./, { timeout: 15000 });
+    await t.go(`#/pro/eleve/${cid}`);
+    await t.see(/Séance A/, { timeout: 10000 });
+    const d = await t.world((/** @type {any} */ w, /** @type {string} */ id) => Object.values(w.days[id] || {}).flatMap((/** @type {any} */ x) => (x.sessions || []).map((/** @type {any} */ l) => ({ st: l.status, rpe: l.rpe, sets: (l.sets || []).length }))), cid);
+    ok(d.some((/** @type {any} */ l) => l.st === "faite" && l.rpe === 8 && l.sets > 0), `séance chez Samuel : ${JSON.stringify(d)}`);
+    await t.shot("5-samuel-lit");
+  });
+  await t.step("tout est rangé des deux côtés : rechargés, les deux téléphones disent la même chose", async () => {
+    await t.reload("pro"); await s.reload("suivi");
+    const read = (/** @type {any} */ w, /** @type {string} */ id) => w.messages.filter((/** @type {any} */ m) => m.clientId === id).sort((/** @type {any} */ a, /** @type {any} */ b) => a.at - b.at).map((/** @type {any} */ m) => `${m.from}:${m.text}`).join("|");
+    const [a, b] = [await t.world(read, cid), await s.world(read, cid)];
+    ok(a === b && a.includes("Coucou") && a.includes("ce soir"), `messages : Samuel « ${a.slice(0, 200)} », Nadia « ${b.slice(0, 200)} »`);
+  });
+});
+
+J("L02", "élève", "Sans réseau : la séance se fait quand même, l'app dit que tout est gardé, jamais « envoyé » ; pendant ce temps Samuel change son programme et lui écrit ; le réseau revient : chacun a tout",
+  { key: true, se: true, needsSync: true }, async t => {
+  const { s, cid } = await pair(t);
+  await s.step("plus de réseau à la salle : la séance entière, gardée", async () => {
+    await offline(s, true);
+    await wholeSession(s, "Fait au sous-sol, sans réseau.");
+    await s.notSee(/Samuel (?:a reçu|est au courant)|[Ee]nvoyée? à Samuel/, "l'app dit que c'est envoyé");
+    await s.tap(/^Retour à Aujourd'hui$/);
+    await s.see(/Pas de réseau\. Tout est gardé ici, ça partira tout seul\./, { timeout: 12000 });
+    await s.go("#/suivi/fil");
+    await s.fill(/^Message à Samuel/, "Tu reçois ça ?");
+    await s.tap(/^Envoyer à Samuel$/);
+    await s.see(/En attente du réseau/);
+    await s.shot("1-sans-reseau");
+  });
+  await t.step("pendant ce temps, Samuel lui écrit et change son objectif", async () => {
+    await t.go(`#/pro/eleve/${cid}?tab=fil`);
+    await t.fill(/^Message à Nadia/, "Demain on ajoute le gainage.");
+    await t.tap(/^Envoyer$/);
+    await engineDo(t, "Objectif", `return E.updateClient(w, { clientId: ${JSON.stringify(cid)}, patch: { goal: { type: "sante_bien_etre", label: "Tenir la planche une minute" } } }, now)`);
+    await allGone(t);
+    await t.notSee(/Fait au sous-sol/, "Samuel voit ce qui n'est pas parti");
+  });
+  await s.step("le réseau revient : tout part seul, et le message de Samuel arrive", async () => {
+    await offline(s, false);
+    await s.see(/Demain on ajoute le gainage\./, { timeout: 45000 });
+    await allGone(s, 45000);
+    await s.notSee(/En attente du réseau/, "un message parti est dit en attente");
+  });
+  await t.step("Samuel a tout : la séance, son mot, son message ; Nadia a le nouvel objectif", async () => {
+    await t.see(/Tu reçois ça \?/, { timeout: 15000 });
+    await t.see(/Fait au sous-sol, sans réseau\./);
+    const goal = await s.world((/** @type {any} */ w) => w.clients[0].goal.label);
+    ok(goal === "Tenir la planche une minute", `objectif chez Nadia : « ${goal} »`);
+    const n = await t.world((/** @type {any} */ w, /** @type {string} */ id) => Object.values(w.days[id] || {}).flatMap((/** @type {any} */ x) => (x.sessions || []).filter((/** @type {any} */ l) => l.status === "faite")).length, cid);
+    ok(n === 1, `${n} séance(s) faite(s) chez Samuel`);
+  });
+});
+
+J("L03", "coach", "Samuel change de téléphone : e-mail et mot de passe, tout est là ; un mauvais mot de passe est refusé clairement ; mot de passe oublié : le code de secours rouvre tout",
+  { se: true, needsSync: true }, async t => {
+  let mail = "", cid = "", code = "";
+  await t.step("Samuel : un élève, un code de secours gardé", async () => {
+    mail = await realCoach(t);
+    ({ cid } = await realInvite(t, "Nadia"));
+    await t.go("#/pro/compte");
+    await t.tap(/^Code de secours/);
+    await t.tap(/^Voir mon code$/, t.sheet());
+    await t.page.locator(".li-rec span").first().waitFor({ state: "visible", timeout: 10000 });
+    code = (await t.page.locator(".li-rec span").allTextContents()).join("-");
+    ok(code.replace(/-/g, "").length === 25, `code de secours : ${code.length} caractères`);
+    await t.tap(/^C'est noté$/);
+    await t.see(/Tu en as un/);
+    await allGone(t);
+  });
+  const n = await t.spawn("2e téléphone : ");
+  t.current = n;
+  await n.step("mauvais mot de passe : dit, sans rien ouvrir ; le bon : son espace et son élève", async () => {
+    await n.open("#/");
+    await n.tap(/^J'ai déjà un compte$/);
+    await typeIn(n, "Ton e-mail", mail);
+    await typeIn(n, "Mot de passe", "pas-le-bon");
+    await n.tap(/^Me connecter$/);
+    await n.see(/incorrect/);
+    await typeIn(n, "Mot de passe", PASSWORD);
+    await n.tap(/^Me connecter$/);
+    await atHash(n, /^#\/pro/, "le bon mot de passe n'ouvre pas l'espace");
+    await n.tap(/^Élèves$/);
+    await n.see(/Nadia/, { timeout: 15000 });
+    ok(await n.world((/** @type {any} */ w, /** @type {string} */ id) => w.clients.length === 1 && w.clients[0].id === id, cid), "pas le même élève sur le 2e téléphone");
+  });
+  const m = await t.spawn("3e téléphone : ");
+  t.current = m;
+  await m.step("mot de passe oublié : le code de secours, tapé sans tirets et en minuscules, rouvre tout", async () => {
+    await m.open("#/connexion");
+    await m.tap(/oublié/);
+    await m.tap(/^Entrer mon code$/);
+    await typeIn(m, "Code de secours", code.toLowerCase().replace(/-/g, " "));
+    await m.tap(/^Retrouver mon espace$/);
+    await m.see(/nouveau mot de passe/i, { timeout: 15000 });
+    await m.shot("code-accepte");
+    await m.tap(/^Plus tard$/);
+    await atHash(m, /^#\/pro/, "« Plus tard » n'ouvre pas l'espace");
+    await m.tap(/^Élèves$/);
+    await m.see(/Nadia/, { timeout: 15000 });
+  });
+  await t.step("chez lui : trois appareils, chacun se déconnecte d'un toucher", async () => {
+    await t.go("#/pro");
+    await t.go("#/pro/compte");
+    await t.see(/Mes appareils/);
+    await t.page.waitForFunction(() => document.querySelectorAll("button[aria-label^='Déconnecter']").length === 2 || [...document.querySelectorAll("button")].filter(b => b.innerText.trim() === "Déconnecter").length === 2, null, { timeout: 10000 }).catch(() => { throw new Check("pas deux autres appareils dans « Mes appareils »"); });
+  });
+});
+
+J("L04", "élève", "Douleur à 9/10 : l'app dit quoi faire et propose d'appeler Samuel ; chez lui, l'alerte arrive aussitôt, en tête d'« Aujourd'hui », avec les mots de Nadia",
+  { key: true, se: true, needsSync: true }, async t => {
+  const { s, cid } = await pair(t);
+  await s.step("en séance, « J'ai mal » : genou, 9/10, un mot", async () => {
+    await startToday(s);
+    await s.tap(/^J'ai mal$/);
+    const k = await s.sheetOpen(/^J'ai mal$/);
+    await s.chip("Genou", k);
+    await s.fill(/^Note sur la douleur/, "ça a claqué en descendant", k);
+    await s.page.waitForTimeout(700);
+    await k.getByRole("button", { name: /^9 sur 10/ }).first().click();
+    await s.page.waitForTimeout(400);
+    await k.getByRole("button", { name: /Arrêter|Signaler/ }).first().click();
+    await s.see(/15/);
+    await s.shot("1-nadia");
+    await allGone(s);
+  });
+  await t.step("chez Samuel : l'alerte en premier, avec ses mots", async () => {
+    await t.go("#/pro");
+    await t.see(/Nadia/, { timeout: 15000 });
+    await t.page.waitForFunction(() => /9\/10/.test(document.querySelector(".ca-qwrap")?.textContent || ""), null, { timeout: 15000 }).catch(() => { throw new Check("l'alerte n'est pas le premier sujet d'« Aujourd'hui »"); });
+    const c = await t.firstCard();
+    ok(/ça a claqué en descendant/.test(c), `carte : ${c.slice(0, 300)}`);
+    await t.shot("2-samuel");
+  });
+  await s.step("il lui répond : elle le voit, même en ayant quitté la séance", async () => {
+    await engineDo(t, "Réponse", `return E.sendMessage(w, { clientId: ${JSON.stringify(cid)}, from: "coach", kind: "texte", text: "Je t'appelle dans dix minutes." }, now)`);
+    await s.go("#/suivi/fil");
+    await s.see(/Je t'appelle dans dix minutes\./, { timeout: 15000 });
+  });
+});
+
+J("L05", "élève", "Le poids de Nadia n'est pas partagé d'office : Samuel ne le voit pas ; elle le partage, il arrive ; elle coupe, il disparaît chez Samuel et reste chez elle ; elle le remet, il revient", { needsSync: true }, async t => {
+  const { s, cid } = await pair(t);
+  const kg = (/** @type {any} */ x) => x.world((/** @type {any} */ w, /** @type {string} */ id) => Object.values(w.days[id] || {}).map((/** @type {any} */ d) => d.weight && d.weight.kg).filter(Boolean).join(), cid);
+  const until = async (/** @type {any} */ x, /** @type {string} */ v, /** @type {string} */ msg) => { const end = Date.now() + 15000; while (await kg(x) !== v) { if (Date.now() > end) throw new Check(`${msg} (${await kg(x)})`); await x.page.waitForTimeout(200); } };
+  const weights = () => s.page.locator(".sc-scope").filter({ hasText: /^\s*Poids/ }).first().getByRole("switch");
+  await s.step("une pesée : chez elle seulement", async () => {
+    await openNote(s, /^Mon poids/);
+    const f = s.sheet().getByRole("textbox", { name: "Poids (kg)" }).first();
+    await f.fill("61,4");
+    await f.press("Tab");
+    await s.tap(/^Noter$/, s.sheet());
+    await until(s, "61.4", "la pesée n'est pas notée");
+    await allGone(s);
+    await t.page.waitForTimeout(1500);
+    ok(await kg(t) === "", "son poids est arrivé chez Samuel sans son accord");
+  });
+  await s.step("Moi › Ce que Samuel voit : le poids, partagé ; il arrive, avec la pesée d'avant", async () => {
+    await s.go("#/suivi/confidentialite");
+    ok(await weights().getAttribute("aria-checked") === "false", "le poids est annoncé partagé");
+    await weights().click();
+    await s.tap(/^Montrer aussi ma pesée/, await s.sheetOpen(/^Et ce que tu as déjà noté \?$/));
+    await until(t, "61.4", "le poids partagé n'arrive pas chez Samuel");
+  });
+  await s.step("coupé : il disparaît chez Samuel, pas chez elle ; remis : il revient", async () => {
+    await s.page.waitForTimeout(700);
+    await weights().click();
+    await until(t, "", "le poids reste chez Samuel");
+    await until(s, "61.4", "le poids a disparu de chez Nadia");
+    await s.page.waitForTimeout(700);
+    await weights().click();
+    await until(t, "61.4", "le poids ne revient pas chez Samuel");
+  });
+});
+
+J("L06", "coach", "Quelqu'un d'autre a ouvert le lien : « Couper l'accès, puis un lien neuf » ; l'ancien téléphone l'apprend, l'ancien lien ne marche plus, le neuf rouvre tout", { needsSync: true }, async t => {
+  const { s, cid, link } = await pair(t);
+  let fresh = "";
+  await s.step("Nadia a écrit et fait sa séance", async () => { await wholeSession(s, "Avant la coupure."); await allGone(s); });
+  await t.step("Samuel coupe l'accès et refait le lien", async () => {
+    await t.go(`#/pro/inviter?eleve=${cid}`);
+    await t.tap(/^Refaire son lien/);
+    await t.tap(/^Couper l'accès, puis un lien neuf$/);
+    await t.tap(/^Couper l'accès$/, await t.sheetOpen(/Couper l'accès/));
+    await t.toast(/Accès coupé\. Voici un lien neuf\./, { timeout: 15000 });
+    await t.tap(/^Copier le lien$/, null, { timeout: 15000 });
+    await t.toast(/Lien copié/);
+    fresh = await t.page.evaluate(() => navigator.clipboard.readText());
+    ok(/k=[\w-]{22,}/.test(fresh) && !fresh.includes(link.split("k=")[1].slice(0, 22)), "le lien n'a pas changé");
+  });
+  await s.step("l'ancien téléphone le dit, et garde ce qui y est noté", async () => {
+    await s.go("#/suivi");
+    await s.see(/Ce lien est fermé\. Demande le nouveau à Samuel\./, { timeout: 40000 });
+    await s.shot("ferme");
+  });
+  const x = await t.spawn("autre téléphone : ");
+  t.current = x;
+  await x.step("l'ancien lien ne marche plus ; le neuf rouvre son suivi, séance comprise", async () => {
+    await x.page.goto(link);
+    await x.settle();
+    await x.see(/Ce lien ne marche pas/, { timeout: 20000 });
+    await x.page.goto(fresh);
+    await x.page.reload();
+    await x.settle();
+    await x.see(/Samuel t'invite sur Élan/, { timeout: 20000 });
+    await x.tap(/^Commencer$/);
+    await atHash(x, /^#\/suivi/, "le lien neuf n'ouvre pas le suivi");
+    const end = Date.now() + 15000;
+    while (!(await x.world((/** @type {any} */ w) => w.messages.some((/** @type {any} */ m) => /Avant la coupure/.test(m.text || ""))).catch(() => false))) { if (Date.now() > end) throw new Check("son historique n'est pas revenu"); await x.page.waitForTimeout(200); }
+  });
+});
+
+J("L07", "élève", "Nadia efface son compte : tout s'efface de son téléphone ; Samuel garde son nom et ses paiements, plus ses séances ; il l'ajoute à nouveau d'un toucher", { se: true, needsSync: true }, async t => {
+  const { s, cid } = await pair(t);
+  await t.step("un paiement noté chez Samuel", async () => { await engineDo(t, "Paiement", `return E.addPayment(w, { clientId: ${JSON.stringify(cid)}, amount: 90, date: "2026-12-21", status: "paye" }, now)`); });
+  await s.step("Mon compte › « Effacer mon compte », confirmé en l'écrivant", async () => {
+    await s.go("#/suivi/compte");
+    await s.tap(/^Effacer mon compte$/);
+    const k = await s.sheetOpen(/Effacer mon compte/);
+    ok(await k.getByRole("button", { name: "Effacer pour toujours" }).isDisabled(), "« Effacer pour toujours » s'allume sans rien écrire");
+    await typeIn(s, /^Écris EFFACER/, "effacer", k);
+    await s.tap(/^Effacer pour toujours$/, k);
+    await s.see(/Je suis coach/, { timeout: 30000 });
+  });
+  await t.step("chez Samuel : son nom et ses paiements, rien d'autre", async () => {
+    await t.go(`#/pro/eleve/${cid}`);
+    await t.see(/Compte effacé le/, { timeout: 40000 });
+    await t.see(/90 €/);
+    const d = await t.world((/** @type {any} */ w, /** @type {string} */ id) => ({ days: Object.keys(w.days[id] || {}).length, msgs: w.messages.filter((/** @type {any} */ m) => m.clientId === id).length }), cid);
+    ok(!d.days && !d.msgs, `il reste : ${JSON.stringify(d)}`);
+    await t.shot("fiche-reduite");
+  });
+  await t.step("« Ajouter à nouveau » : son prénom déjà écrit, un lien neuf", async () => {
+    await t.tap(/^Ajouter à nouveau$/);
+    await atHash(t, /inviter\?comme=/, "« Ajouter à nouveau » n'ouvre pas le formulaire");
+    const v = await t.page.getByRole("textbox", { name: /^Prénom/ }).first().inputValue();
+    ok(v === "Nadia", `prénom proposé : « ${v} »`);
+    await t.tap(/^Créer son lien$/);
+    await atHash(t, /inviter\?eleve=/, "pas de lien neuf");
+    await t.btn(/^Copier le lien$/).waitFor({ state: "visible", timeout: 15000 }).catch(() => { throw new Check("le lien neuf n'est pas prêt"); });
+  });
+});
+
+J("L08", "coach", "Le bilan de la semaine, d'un téléphone à l'autre : Nadia l'envoie, Samuel le lit et répond, elle voit sa réponse", { key: true, needsSync: true }, async t => {
+  const { s, cid } = await pair(t);
+  await s.step("lundi suivant : quatre questions, un mot, envoyé", async () => {
+    await wholeSession(s, "Semaine 1 faite.");
+    await allGone(s);
+    for (const x of [t, s]) { await x.page.clock.setSystemTime(new Date("2026-12-28T09:30:00+01:00")); await x.reload(x === t ? "pro" : "suivi"); }
+    await s.go("#/suivi/bilan");
+    await bilanAnswers(s, [4, 3, 2, 4]);
+    await s.fill(/^Ta victoire de la semaine/, "Ma première séance");
+    await s.fill(/^Ce qui a été dur/, "Peu de sommeil mardi");
+    await s.tap(/^Envoyer à Samuel$/);
+    await s.toast(/Bilan envoyé/);
+    await allGone(s);
+    await s.shot("1-bilan-envoye");
+  });
+  await t.step("Samuel : un bilan à lire, il répond", async () => {
+    await t.go("#/pro/bilans");
+    await t.see(/Nadia/, { timeout: 15000 });
+    const area = t.page.getByRole("textbox", { name: /[Rr]éponse|[Mm]essage/ }).locator("visible=true").first();
+    await area.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de réponse à écrire"); });
+    await area.fill("Très bonne première semaine. On garde le même rythme.");
+    await t.tap(/^Envoyer à Nadia/);
+    await allGone(t);
+  });
+  await s.step("Nadia lit sa réponse", async () => {
+    await s.go("#/suivi/fil");
+    await s.see(/Très bonne première semaine\. On garde le même rythme\./, { timeout: 15000 });
+    const st = await t.world((/** @type {any} */ w, /** @type {string} */ id) => w.checkins.filter((/** @type {any} */ c) => c.clientId === id).map((/** @type {any} */ c) => c.status).join(), cid);
+    ok(/valid/.test(st), `bilan chez Samuel : ${st}`);
+  });
+});
+
+J("L09", "élève", "iPhone : Nadia arrive dans Safari, ajoute l'icône ; l'app de l'icône, vide, retrouve son suivi toute seule, au même endroit", { only: "iphone", needsSync: true }, async t => {
+  const { s, cid } = await pair(t);
+  await s.step("Safari : « Garde Élan sur ton écran d'accueil » dit les gestes, et prépare le passage", async () => {
+    await s.tap(/Garde Élan sur ton écran d'accueil/);
+    await s.see(/Sur l'écran d'accueil/);
+    await s.shot("1-gestes");
+    const end = Date.now() + 10000;
+    while (!(await s.ctx.cookies()).some((/** @type {any} */ c) => c.name === "elan1-passage")) { if (Date.now() > end) throw new Check("le passage vers l'icône n'est pas prêt"); await s.page.waitForTimeout(200); }
+  });
+  const h = await t.spawn("icône : ");
+  t.current = h;
+  await h.step("l'icône ne reçoit de Safari que ses cookies : elle s'ouvre sur son suivi", async () => {
+    await h.ctx.addCookies((await s.ctx.cookies()).filter((/** @type {any} */ c) => c.name === "elan1-passage"));
+    await asHomeScreenApp(h);
+    await h.open("#/");
+    await h.see(/Bon(?:jour|soir) Nadia/, { timeout: 20000 });
+    ok(await h.world((/** @type {any} */ w, /** @type {string} */ id) => w.me.clientId === id && w.coach.firstName === "Samuel", cid), "ce n'est pas le même suivi");
+    ok(!(await h.ctx.cookies()).some((/** @type {any} */ c) => c.name === "elan1-passage"), "le passage reste dans l'icône après usage");
+    await h.shot("2-icone");
+  });
+  await h.step("écrit depuis l'icône : Samuel le reçoit", async () => {
+    await h.go("#/suivi/fil");
+    await h.fill(/^Message à Samuel/, "Je suis sur l'icône.");
+    await h.tap(/^Envoyer à Samuel$/);
+    await t.go(`#/pro/eleve/${cid}?tab=fil`);
+    await t.see(/Je suis sur l'icône\./, { timeout: 15000 });
+  });
+});
+
+J("L10", "coach", "Toute sa liste d'un coup : trois lignes collées, un lien chacun ; Nadia et Marc arrivent chacun dans le sien, et ne voient jamais l'autre", { se: true, needsSync: true }, async t => {
+  /** @type {string[]} */
+  const links = [];
+  await t.step("trois lignes collées : trois liens prêts, copiés un par un", async () => {
+    await realCoach(t);
+    await t.go("#/pro/inviter?liste=1");
+    await t.page.locator("textarea").first().fill("Nadia Bernard 06 12 34 56 78 120 €\nMarc Roux, perte de poids, 90 €/mois\nPaul");
+    await t.tap(/^Créer leurs 3 liens$/);
+    await atHash(t, /envoyer=1/, "pas d'écran d'envoi");
+    for (let i = 0; i < 2; i++) {
+      await t.tap(/^Copier$/, null, { timeout: 15000 });
+      await t.page.waitForTimeout(900);
+      links.push(((await t.page.evaluate(() => navigator.clipboard.readText())).match(/https?:\S+/) || [""])[0]);
+    }
+    ok(links.every(l => /k=[\w-]{22,}/.test(l)) && links[0] !== links[1], `liens : ${links.map(l => l.slice(0, 60)).join(" · ")}`);
+  });
+  const a = await t.spawn("Nadia : "), b = await t.spawn("Marc : ");
+  t.current = a;
+  await a.step("Nadia dans son suivi", async () => { await realJoin(a, links[0], { first: "Nadia" }); await allGone(a); });
+  await b.step("Marc dans le sien", async () => { await realJoin(b, links[1], { first: "Marc" }); await allGone(b); });
+  await t.step("chacun ne porte que soi ; Samuel les voit tous les trois", async () => {
+    for (const [x, who] of /** @type {[any, string][]} */ ([[a, "Nadia"], [b, "Marc"]])) {
+      const seen = await x.world((/** @type {any} */ w) => ({ n: w.clients.map((/** @type {any} */ c) => c.firstName).join(), money: JSON.stringify(w.clients[0].billing || {}), notes: (w.clients[0].notes || []).length }));
+      ok(seen.n === who && !/120|90/.test(seen.money) && !seen.notes, `${who} porte : ${JSON.stringify(seen)}`);
+    }
+    await t.go("#/pro/eleves");
+    await t.see(/Nadia[^]*Marc[^]*Paul|Marc[^]*Nadia[^]*Paul/, { timeout: 15000 });
+    const end = Date.now() + 15000;
+    for (;;) {
+      const got = await t.world((/** @type {any} */ w) => w.clients.filter((/** @type {any} */ c) => c.invite && c.invite.joinedAt).map((/** @type {any} */ c) => c.firstName).sort().join());
+      if (got === "Marc,Nadia") break;
+      if (Date.now() > end) throw new Check(`arrivés chez Samuel : ${got}`);
+      await t.page.waitForTimeout(200);
+    }
+  });
+});
+
+J("L11", "élève", "Nadia arrête son suivi : écran de fin, son historique à elle ; Samuel l'apprend ; il le rouvre, son app revient", { needsSync: true }, async t => {
+  const { s, cid } = await pair(t);
+  await s.step("Moi › Mon suivi › « Arrêter mon suivi »", async () => {
+    await s.go("#/suivi/moi/suivi");
+    await s.tap(/^Arrêter mon suivi/);
+    await s.tap(/^Arrêter mon suivi$/, await s.sheetOpen(/Arrêter ton suivi avec Samuel/));
+    await s.see(/suivi (?:avec Samuel )?est terminé/, { timeout: 12000 });
+    await s.shot("1-termine");
+    await allGone(s);
+  });
+  await t.step("chez Samuel : suivi terminé, dit sur sa fiche", async () => {
+    await t.go(`#/pro/eleve/${cid}`);
+    await t.see(/[Tt]erminé/, { timeout: 15000 });
+    ok(await t.world((/** @type {any} */ w, /** @type {string} */ id) => w.clients.find((/** @type {any} */ c) => c.id === id).status, cid) === "termine", "le suivi n'est pas terminé chez Samuel");
+    await engineDo(t, "Reprise", `return E.setClientStatus(w, { clientId: ${JSON.stringify(cid)}, status: "actif" }, now)`);
+  });
+  await s.step("rouvert par Samuel : son app revient", async () => {
+    await s.go("#/suivi");
+    await s.see(/Bon(?:jour|soir) Nadia/, { timeout: 15000 });
+  });
+});
+
+J("L12", "coach", "Deux appareils de Samuel changent la même chose, l'un sans réseau : rien ne se perd, les deux finissent pareils", { needsSync: true }, async t => {
+  const { s, mail, cid } = await pair(t);
+  const p = await t.spawn("ordinateur : ");
+  t.current = p;
+  await p.step("Samuel ouvre aussi son espace sur l'ordinateur", async () => {
+    await p.open("#/connexion");
+    await typeIn(p, "Ton e-mail", mail);
+    await typeIn(p, "Mot de passe", PASSWORD);
+    await p.tap(/^Me connecter$/);
+    await atHash(p, /^#\/pro/, "la connexion n'ouvre pas l'espace");
+    await p.page.waitForFunction(async (/** @type {string} */ b) => { const { store } = await import(`${b}src/lib/store.js`); return store.has() && store.get().clients.length === 1; }, p.base, { timeout: 15000 });
+    await allGone(p);
+  });
+  await p.step("ordinateur coupé : une note et un nouvel objectif ; téléphone : une autre note, un autre numéro", async () => {
+    await offline(p, true);
+    await engineDo(p, "Note", `return E.addNote(w, { clientId: ${JSON.stringify(cid)}, text: "Vue sur l'ordinateur" }, now)`);
+    await engineDo(p, "Objectif", `return E.updateClient(w, { clientId: ${JSON.stringify(cid)}, patch: { goal: { type: "course", label: "Courir 5 km" } } }, now)`);
+    await engineDo(t, "Note", `return E.addNote(w, { clientId: ${JSON.stringify(cid)}, text: "Vue sur le téléphone" }, now)`);
+    await engineDo(t, "Numéro", `return E.updateClient(w, { clientId: ${JSON.stringify(cid)}, patch: { phone: "0612345678" } }, now)`);
+    await allGone(t);
+  });
+  await p.step("le réseau revient : les deux notes, l'objectif et le numéro, partout pareils ; Nadia ne reçoit ni note ni argent", async () => {
+    await offline(p, false);
+    const read = (/** @type {any} */ x) => x.world((/** @type {any} */ w, /** @type {string} */ id) => { const c = w.clients.find((/** @type {any} */ k) => k.id === id); return JSON.stringify({ n: (c.notes || []).map((/** @type {any} */ k) => k.text).sort(), g: c.goal.label, p: String(c.phone || "").replace(/\D/g, "") }); }, cid);
+    const want = JSON.stringify({ n: ["Vue sur l'ordinateur", "Vue sur le téléphone"], g: "Courir 5 km", p: "0612345678" });
+    const end = Date.now() + 45000;
+    for (;;) {
+      const [a, b] = [await read(t), await read(p)];
+      if (a === want && b === want) break;
+      if (Date.now() > end) throw new Check(`téléphone ${a} · ordinateur ${b}`);
+      await p.page.waitForTimeout(250);
+    }
+    const n = await s.world((/** @type {any} */ w) => (w.clients[0].notes || []).length);
+    ok(n === 0, "les notes privées de Samuel sont chez Nadia");
+  });
+});
+
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };
 
 /** Réseau du contexte : localhost seulement ; le relais d'IA est simulé ou coupé ; tout le reste est bloqué. */
@@ -14828,6 +15376,7 @@ const fmtS = ms => `${(ms / 1000).toFixed(1).replace(".", ",")} s`;
 async function runOne(ctxDef, def, browser, base) {
   const rec = { id: def.id, space: def.space, title: def.title, ctx: ctxDef.name, status: "OK", step: "", reason: "", steps: [], errors: [], audit: [], end: [], notes: [], aiCalls: [], shots: {}, ms: 0, current: "ouverture" };
   if (def.absent) { rec.status = "ABSENT"; rec.reason = def.absent; return rec; }
+  if (def.needsSync && (!process.env.ELAN_SYNC || REMOTE)) { rec.status = "IGNORÉ"; rec.reason = "pas de banc de liaison (ELAN_SYNC=http://127.0.0.1:8787, voir relay/coachpro-sync/local.ts)"; return rec; }
   if (def.needsAI && !hasRecordings()) { rec.status = "IGNORÉ"; rec.reason = `réponses IA enregistrées introuvables dans ${AI_DIR} (option --ai)`; return rec; }
   const shotDir = join(OUT, "shots", ctxDef.name);
   mkdirSync(shotDir, { recursive: true });

@@ -40,6 +40,9 @@ test("élève : l'icône, une fois les questions de départ passées ; jamais le
   assert.equal(tipOf({ ...p, way: "iphone", w: suivi({ code: "A", sentAt: 1 }) }), "");
   assert.equal(tipOf({ ...p, way: "android", w: suivi({ code: "A", sentAt: 1, joinedAt: 2 }) }), "icone");
   assert.equal(tipOf({ ...p, way: "deja", w: suivi({ code: "A", sentAt: 1, joinedAt: 2 }) }), "");
+  const over = suivi({ code: "A", sentAt: 1, joinedAt: 2 });
+  over.clients[0].status = "termine";
+  assert.equal(tipOf({ ...p, push: true, way: "android", w: over }), "", "suivi terminé : plus rien à conseiller");
 });
 
 test("« Plus tard » : le conseil se tait, l'autre peut parler, et il revient", t => {
