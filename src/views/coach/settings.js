@@ -1,271 +1,135 @@
 // @ts-check
-/* Moi (onglet coach) : profil, ma marque (couleur et mot pour ses élèves, aperçu en direct), ma façon de coacher,
-   ton copilote (rien ne part sans un geste, sauf si le coach le demande ici), tarifs envisagés (masquables pour la
-   démo), données (sauvegarde complète, restauration avec aperçu, repartir de zéro), affichage, mentions. */
+/* Moi (onglet coach) : une liste courte. Chaque ligne ouvre sa page, `${base}/moi/<id>`, et « Retour » ramène ici.
+   Ajouter une page = ajouter une ligne à `LINES` ; rien d'autre à toucher. Les pages : profil et marque
+   (settings-brand.js), façon de coacher (settings-rules.js), tarifs (settings-prices.js), données (settings-data.js) ;
+   copilote, affichage et aide sont assez courtes pour tenir ici. */
 import { html, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
-import { store, useWorld, logError } from "../../lib/store.js";
-import { APP_NAME, VERSION, ACCENTS, FLAGS } from "../../config.js";
-import { cap, initials, num } from "../../lib/format.js";
-import { fmtLong } from "../../lib/dates.js";
-import { saveText } from "../../lib/csv.js";
-import { haptic } from "../../lib/haptics.js";
-import * as E from "../../engine/index.js";
-import { PageHead, SectionHead, Card, Button, Badge, Segmented, List, Row, ToggleRow, Empty } from "../../ui/components.js";
+import { store, useWorld } from "../../lib/store.js";
+import { APP_NAME, VERSION, FLAGS } from "../../config.js";
+import { initials } from "../../lib/format.js";
+import { PageHead, TopBar, Card, Segmented, List, Row, ToggleRow, Collapsible, Empty } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
-import { useToast, useConfirm } from "../../ui/screen.js";
-import { themePref, setThemePref, applyAccent, isHex } from "../../ui/theme.js";
-import { makeDemo } from "../shared/spaces.js";
-import { RulesCard } from "./settings-rules.js";
-import { PricingSheet, showPrices, setShowPrices, plansLine } from "./settings-pricing.js";
-import { ProfileSheet, updateCoach } from "./settings-profile.js";
-import { nb, activeNowOf } from "./activity-data.js";
+import { useToast } from "../../ui/screen.js";
+import { themePref, setThemePref } from "../../ui/theme.js";
+import { BrandPage } from "./settings-brand.js";
+import { RulesPage } from "./settings-rules.js";
+import { PricesPage } from "./settings-prices.js";
+import { DataPage } from "./settings-data.js";
+import { showPrices, setShowPrices } from "./settings-pricing.js";
+import { nb } from "./activity-data.js";
 import { autoBilans, setAutoBilans } from "./queue-ai.js";
-import { coachBackup, coachBackupName, validateCoachBackup, backupCounts, MAX_COACH_BACKUP_BYTES } from "./settings-backup.js";
-import { buildFile, mediaOf } from "../shared/backup-file.js";
-import { SaveSheet, useRestore } from "../shared/backup-ui.js";
 
+/** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Coach} Coach */
-/** @typedef {'élève'|'client'|'athlète'} Word */
+/** Ce que chaque page reçoit : l'adresse de l'espace, le monde, le profil du coach. @typedef {{ base: string, w: World, coach: Coach }} PageProps */
+/**
+ * Une ligne de « Moi » : `title` (le titre de sa page aussi), `sub` (une phrase courte, ou l'état du réglage), `view` (la page),
+ * `part` : 1 = le métier, 2 = l'app ; `bar` : titre plus court pour la barre du haut. `show` faux : la ligne n'existe pas ici.
+ * @typedef {{ id: string, part: 1|2, icon: string, title: string, bar?: string, sub: (w: World) => string, view: (p: PageProps) => any, show?: () => boolean }} Line
+ */
 
-const WORDS = /** @type {{ value: Word, label: string }[]} */ ([{ value: "élève", label: "Élève" }, { value: "client", label: "Client" }, { value: "athlète", label: "Athlète" }]);
+const THEMES = { auto: "Comme ton appareil", clair: "Toujours clair", sombre: "Toujours sombre" };
 
-/** Ce que la restauration dit d'une sauvegarde de coach. @type {import("../shared/backup-ui.js").BackupKind} */
-const RESTORE = {
-  check: raw => { const r = validateCoachBackup(raw); return "why" in r ? { ...r, why: nb(r.why) } : r; },
-  say: r => nb(`Sauvegarde${r.savedAt ? ` du ${fmtLong(r.savedAt)} ${r.savedAt.slice(0, 4)}` : ""} : ${backupCounts(r, (r.world.coach && r.world.coach.word) || "élève")}`),
-  tail: "Elle remplace tout ce qui est sur cet appareil, côté coach. Pense à faire une sauvegarde d'abord si tu veux garder l'état actuel.",
-  maxPlain: MAX_COACH_BACKUP_BYTES,
-};
+/** Les lignes de « Moi », dans l'ordre où elles se lisent. @type {Line[]} */
+export const LINES = [
+  { id: "profil", part: 1, icon: "user", title: "Mon profil et ma marque", bar: "Profil et marque", sub: () => "", view: BrandPage },
+  { id: "facon", part: 1, icon: "sliders-horizontal", title: "Ma façon de coacher", bar: "Façon de coacher", sub: () => "Séance manquée, charges, douleur", view: RulesPage },
+  { id: "copilote", part: 1, icon: "sparkles", title: "Mon copilote", sub: () => (autoBilans() ? "Il prépare tes bilans" : "Rien ne part sans ton geste"), view: CopilotPage, show: () => !!FLAGS.ai },
+  { id: "tarifs", part: 1, icon: "euro", title: "Mes tarifs", sub: w => `Ce que paie chaque ${(w.coach && w.coach.word) || "élève"}`, view: PricesPage },
+  { id: "donnees", part: 2, icon: "download", title: "Mes données", sub: () => "Sauvegarder, restaurer", view: DataPage },
+  { id: "affichage", part: 2, icon: "sun", title: "Affichage", sub: () => THEMES[themePref()], view: DisplayPage },
+  { id: "aide", part: 2, icon: "circle-help", title: "Aide et mentions", sub: () => "Où trouver quoi, confidentialité", view: HelpPage },
+];
 
-/** @param {{ base: string, mode?: 'demo'|'solo' }} props */
-export function CoachSettings({ base }) {
+/** `page` : l'identifiant d'une ligne (« moi/tarifs ») ; vide : la liste. @param {{ base: string, page?: string, mode?: 'demo'|'solo' }} props */
+export function CoachSettings({ base, page = "" }) {
   const w = useWorld();
   const nav = useNav();
-  const toast = useToast();
-  const confirm = useConfirm();
-  const [profile, setProfile] = useState(false);
-  const [pricing, setPricing] = useState(false);
-  const [prices, setPrices] = useState(showPrices());
-  const [theme, setTheme] = useState(themePref());
-  const [busy, setBusy] = useState(/** @type {''|'json'|'reset'} */ (""));
-  const [auto, setAuto] = useState(() => autoBilans());
-  // Photos et notes vocales comprises (VE-08) : le fichier se prépare dans une feuille (instant du toucher).
-  const [saving, setSaving] = useState(0);
-  const restoring = useRestore({ kind: RESTORE, onDone: () => nav.go(base, { replace: true }) });
   const coach = w.coach;
-  const presenting = nav.root !== "/";
   if (!coach) return html`<div class="scroll"><div class="page"><${PageHead} title="Moi" /><${Empty} icon="user" title="Aucun coach dans cet espace" /></div></div>`;
-  const word = coach.word || "élève";
-  const words = `${word}s`;
-  const active = w.clients.filter(c => activeNowOf(w, c)).length; // comme Activité : une invitation pas encore ouverte ne compte pas
-  const name = `${coach.firstName} ${coach.lastName}`.trim();
-
-  // Sauvegarde complète : un fichier qui se restaure ici (« Restaurer une sauvegarde »), sur ce téléphone ou un autre.
-  const exportJson = async () => {
-    if (busy) return;
-    const t = Date.now();
-    if (mediaOf(store.get()).length) { haptic("tap"); setSaving(t); return; }
-    setBusy("json");
-    try {
-      const name = coachBackupName(t, E.coachTzOf(w));
-      const res = await saveText(name, JSON.stringify(coachBackup(store.get(), t)), "application/json");
-      if (res !== "annule") { haptic("success"); saved(name); }
-    } catch (e) {
-      logError("export-json", e);
-      toast("La sauvegarde n'a pas pu se faire. Réessaie.", { tone: "danger" });
-    } finally { setBusy(""); }
-  };
-  /** @param {string} name */
-  const saved = name => toast(nb(`Sauvegarde prête : ${name}. Garde-la en lieu sûr.`), { tone: "ok", icon: "download" });
-  /** @param {boolean} v */
-  const toggleAuto = v => {
-    setAutoBilans(v); setAuto(autoBilans());
-    toast(v ? "Ton copilote préparera chaque bilan dès son ouverture." : "Ton copilote n'écrit plus rien sans que tu le demandes.", { icon: "sparkles" });
-  };
-  const reset = async () => {
-    const ok = await confirm({ title: "Repartir de zéro ?", text: `La démo revient à son état de départ : tes changements sont effacés. Ton nom et ta couleur restent.`, confirmLabel: "Repartir de zéro", danger: true });
-    if (!ok) return;
-    setBusy("reset");
-    try {
-      await makeDemo();
-      haptic("success");
-      toast("Démo remise à zéro.", { tone: "ok" });
-      nav.go(base, { replace: true });
-    } catch (e) {
-      logError("reinitialiser", e);
-      toast("La démo n'a pas pu être recréée. Réessaie.", { tone: "danger" });
-      setBusy("");
-    }
-  };
-  /** @param {boolean} v */
-  const togglePrices = v => { setShowPrices(v); setPrices(v); toast(v ? "Les tarifs s'affichent dans Moi." : "Tarifs masqués pour la démo.", { icon: v ? "eye" : "eye-off" }); };
-  /** @param {'auto'|'clair'|'sombre'} p */
-  const pickTheme = p => { setThemePref(p); setTheme(p); };
-
-  return html`<div class="scroll"><div class="page cc-moi wrap-rows">
-    <${PageHead} eyebrow="Réglages" title="Moi" />
-
-    <${Card} class="cc-profile">
-      <div class="cc-profile-top">
-        <span class="cc-ink"><${Avatar0} coach=${coach} /></span>
-        <div class="grow stack" style="--gap:4px">
-          <div class="h2 wrap-any">${name}</div>
-          <div class="small muted">Coach · ${active} ${active > 1 ? words : word} ${active > 1 ? "actifs" : "actif"}</div>
-        </div>
-      </div>
-      ${coach.proCard && html`<div class="cc-pro"><${Badge} icon="badge-check" title=${`Carte n° ${coach.proCard}`}>Carte pro renseignée (non vérifiée en démo)<//></div>`}
-      <${Button} kind="secondary" icon="pencil" block onClick=${() => setProfile(true)}>Modifier mon profil<//>
-    <//>
-
-    <section class="section" aria-labelledby="cc-marque">
-      <${SectionHead} id="cc-marque" title="Ma marque" />
-      <${BrandCard} coach=${coach} />
-    </section>
-
-    <section class="section" aria-labelledby="cc-facon">
-      <${SectionHead} id="cc-facon" title="Ma façon de coacher" />
-      <p class="small muted cc-lead">${nb(`Ce que l'app fait seule, pour chaque ${word}, selon tes règles. Tu gardes la main : tout est annulable. Pour un ${word} en particulier : sa fiche › Programme › Règles.`)}</p>
-      <${RulesCard} world=${w} />
-    </section>
-
-    ${FLAGS.ai && html`<section class="section" aria-labelledby="cc-copilote">
-      <${SectionHead} id="cc-copilote" title="Ton copilote" />
-      <${List}>
-        <${ToggleRow} icon="sparkles" tone="neutral" title="Bilans préparés" checked=${auto} onChange=${toggleAuto}
-          sub=${auto ? "Allumé : résumé et brouillon dès l'ouverture." : "Éteint : rien ne part sans ton geste."} />
-      <//>
-      <p class="xs muted cc-lead">${nb(`Allumé : chaque bilan que tu ouvres part à l'IA (ses chiffres partagés, ses réponses et vos derniers messages). Éteint : rien ne part tant que tu ne touches pas « Résumer avec ton copilote » ou « Réécrire ».`)}</p>
-    </section>`}
-
-    ${prices && html`<section class="section" aria-labelledby="cc-tarifs">
-      <${SectionHead} id="cc-tarifs" title="Tarifs" />
-      <${List}>
-        <${Row} icon="euro" title="Tarifs envisagés" sub=${plansLine()} onClick=${() => setPricing(true)} />
-      <//>
-    </section>`}
-
-    <section class="section" aria-labelledby="cc-donnees">
-      <${SectionHead} id="cc-donnees" title="Données" />
-      <${List}>
-        <${Row} icon="download" title="Sauvegarde complète" sub="Tout, dans un fichier à garder en lieu sûr."
-          right=${busy === "json" ? html`<${Icon} name="loader-circle" class="spin" />` : undefined} onClick=${exportJson} />
-        ${!presenting && html`<${Row} icon="upload" title="Restaurer" sub=${nb("Depuis une sauvegarde ; tu confirmes avant.")}
-          right=${restoring.busy ? html`<${Icon} name="loader-circle" class="spin" />` : undefined} onClick=${() => { if (!busy) restoring.pick(); }} />`}
-        ${store.ns === "demo" && html`<${Row} icon="rotate-ccw" tone="warn" title="Repartir de zéro" sub=${nb("Démo d'origine ; ton nom et ta couleur restent.")}
-          right=${busy === "reset" ? html`<${Icon} name="loader-circle" class="spin" />` : undefined} onClick=${reset} />`}
-      <//>
-      <p class="xs muted cc-lead">${nb(`La sauvegarde contient tes ${words}, programmes, messages (photos et notes vocales comprises), paiements et notes ; elle se restaure ici ou sur un autre téléphone. Restaurer remplace ce qui est sur cet appareil, après ta confirmation. Le dossier lisible d'un ${word} (séances, bilans, messages, paiements) se prépare depuis sa fiche, menu « ⋯ ».`)}</p>
-      ${!presenting && restoring.view}
-      ${saving > 0 && html`<${SaveSheet} title="Ta sauvegarde complète" name=${coachBackupName(saving, E.coachTzOf(w))}
-        make=${(/** @type {(done: number, total: number) => void} */ onStep) => buildFile(coachBackup(store.get(), saving), mediaOf(store.get()), onStep)}
-        lines=${[nb(`${w.clients.length} ${w.clients.length > 1 ? words : word}, programmes, messages, paiements et notes.`)]}
-        hint=${nb(`Garde-la en lieu sûr : elle contient tout le suivi de tes ${words}.`)}
-        onSaved=${() => saved(coachBackupName(saving, E.coachTzOf(w)))} onClose=${() => setSaving(0)} />`}
-    </section>
-
-    <section class="section" aria-labelledby="cc-affichage">
-      <${SectionHead} id="cc-affichage" title="Affichage" />
-      <${Card}>
-        <div class="stack" style="--gap:10px">
-          <span class="strong">Thème</span>
-          <${Segmented} label="Thème" value=${theme} onChange=${pickTheme}
-            options=${[{ value: "auto", label: "Auto", icon: "smartphone" }, { value: "clair", label: "Clair", icon: "sun" }, { value: "sombre", label: "Sombre", icon: "moon" }]} />
-          <span class="small muted">${theme === "auto" ? "Suit le réglage de ton appareil." : theme === "clair" ? "Toujours clair." : "Toujours sombre, plus doux le soir."}</span>
-        </div>
-      <//>
-    </section>
-
-    ${store.ns === "demo" && html`<section class="section" aria-labelledby="cc-demo">
-      <${SectionHead} id="cc-demo" title="Démo" />
-      <${List}>
-        <${ToggleRow} icon="euro" tone="neutral" title="Afficher les tarifs" sub="Éteins-le pour présenter sans prix."
-          checked=${prices} onChange=${togglePrices} />
-      <//>
-    </section>`}
-
-    <section class="section">
-      ${!presenting && html`<${List}>
-        <${Row} icon="file-text" tone="neutral" title="Mentions et confidentialité" onClick=${() => nav.go("/mentions")} />
-      <//>`}
-      <p class="xs muted cc-version">${APP_NAME} · version ${VERSION}${store.ns === "demo" ? " · démo" : ""}</p>
-    </section>
-
-    <${ProfileSheet} open=${profile} onClose=${() => setProfile(false)} coach=${coach} />
-    <${PricingSheet} open=${pricing} onClose=${() => setPricing(false)} word=${word} active=${active} />
+  const lines = LINES.filter(l => !l.show || l.show());
+  const at = lines.find(l => l.id === page);
+  if (at) return html`<div class="scroll">
+    <${TopBar} title=${at.bar || at.title} fallback=${`${base}/moi`} />
+    <div class="page cc-moi cc-moi-page"><${at.view} base=${base} w=${w} coach=${coach} /></div>
+  </div>`;
+  /** @param {string} id */
+  const open = id => nav.go(`${base}/moi/${id}`);
+  const me = lines[0], name = `${coach.firstName} ${coach.lastName}`.trim();
+  return html`<div class="scroll"><div class="page cc-moi">
+    <${PageHead} title="Moi" />
+    <button type="button" class="card interactive cc-me" onClick=${() => open(me.id)}>
+      <${CoachAvatar} coach=${coach} />
+      <span class="grow stack" style="--gap:3px"><span class="h2 wrap-any">${name}</span><span class="small sub">${me.title}</span></span>
+      <${Icon} name="chevron-right" class="chev" />
+    </button>
+    ${[1, 2].map(part => html`<${List} key=${part}>
+      ${lines.filter(l => l !== me && l.part === part).map(l => html`<${Row} key=${l.id} icon=${l.icon} tone=${part === 1 ? "accent" : "neutral"}
+        title=${l.title} sub=${nb(l.sub(w))} onClick=${() => open(l.id)} />`)}
+    <//>`)}
+    <p class="xs muted cc-version">${APP_NAME} · version ${VERSION}${store.ns === "demo" ? " · démo" : ""}</p>
   </div></div>`;
 }
 
-/** Initiales du coach sur sa couleur (encre lisible quelle que soit la couleur). @param {{ coach: Coach }} p */
-function Avatar0({ coach }) {
-  return html`<span class="avatar xl" style="background:var(--accent)" role="img" aria-label=${`${coach.firstName} ${coach.lastName}`.trim()}>
-    ${initials(coach.firstName, coach.lastName)}
-  </span>`;
+/** Initiales du coach sur sa couleur (encre lisible quelle que soit la couleur). @param {{ coach: Coach, size?: 'l'|'xl' }} p */
+function CoachAvatar({ coach, size = "l" }) {
+  return html`<span class="cc-ink"><span class=${`avatar ${size}`} style="background:var(--accent)" aria-hidden="true">${initials(coach.firstName, coach.lastName)}</span></span>`;
 }
 
-/** Couleur (6 préréglages + personnalisée, aperçu en direct) et mot pour ses élèves. @param {{ coach: Coach }} p */
-function BrandCard({ coach }) {
+/** Mon copilote : un seul réglage (éteint, rien ne part sans un geste) ; ce qui part à l'IA, derrière une ligne. */
+function CopilotPage() {
   const toast = useToast();
-  const current = isHex(coach.brand?.color) ? /** @type {string} */ (coach.brand.color) : ACCENTS[0].color;
-  const [draft, setDraft] = useState(/** @type {string|null} */ (null));
-  const shown = draft || current;
-  const preset = ACCENTS.find(a => a.color.toLowerCase() === shown.toLowerCase());
-  const word = coach.word || "élève";
-  /** @param {string} color @param {string} label */
-  const commit = (color, label) => {
-    setDraft(null);
-    const undo = updateCoach("Couleur", { color });
-    applyAccent(store.get().coach?.brand?.color);
-    if (!undo) return;
-    haptic("tick");
-    toast(nb(`Couleur : ${label}.`), { tone: "ok", undo });
+  const [auto, setAuto] = useState(() => autoBilans());
+  /** @param {boolean} v */
+  const toggle = v => {
+    setAutoBilans(v); setAuto(autoBilans());
+    toast(v ? "Ton copilote préparera chaque bilan dès son ouverture." : "Ton copilote n'écrit plus rien sans que tu le demandes.", { icon: "sparkles" });
   };
-  /** @param {Word} v */
-  const pickWord = v => {
-    const undo = updateCoach("Mot pour les personnes suivies", { word: v });
-    if (undo) toast(nb(`Tu dis maintenant « ${v} ».`), { tone: "ok", undo });
-  };
-  return html`<${Card}>
-    <div class="stack" style="--gap:16px">
-      <div class="field">
-        <span class="label" id="cc-couleur">Ta couleur</span>
-        <div class="swatches" role="group" aria-labelledby="cc-couleur">
-          ${ACCENTS.map(a => html`<button type="button" key=${a.color} class="swatch" style=${`--sw:${a.color}`}
-            aria-pressed=${String(a.color.toLowerCase() === shown.toLowerCase())} aria-label=${a.name} title=${a.name}
-            onClick=${() => { if (a.color.toLowerCase() !== current.toLowerCase()) commit(a.color, a.name.toLowerCase()); }}></button>`)}
-          <label class=${`swatch custom${preset ? "" : " cc-on"}`} style=${`--sw:${shown}`} title="Autre couleur">
-            <input type="color" value=${shown} aria-label="Autre couleur, au choix"
-              onInput=${(/** @type {any} */ e) => { const v = e.currentTarget.value; if (isHex(v)) { setDraft(v); applyAccent(v); } }}
-              onChange=${(/** @type {any} */ e) => { const v = e.currentTarget.value; if (isHex(v)) commit(v, "personnalisée"); }} />
-          </label>
-        </div>
-        <span class="hint">${preset ? preset.name : "Couleur personnalisée"} · ${shown.toUpperCase()}</span>
-      </div>
-      <${BrandPreview} coach=${coach} />
-      <div class="cc-divider"></div>
-      <div class="stack" style="--gap:10px">
-        <span class="strong">Tu dis plutôt…</span>
-        <${Segmented} label="Mot pour les personnes que tu suis" value=${word} options=${WORDS} onChange=${pickWord} />
-        <span class="small muted">${nb(`Partout dans ton espace : l'onglet « ${cap(word)}s », « Inviter un ${word} », « Par ${word} ».`)}</span>
-      </div>
-    </div>
-  <//>`;
+  return html`
+    <p class="sub cc-page-lead">${auto ? "Ton copilote prépare chaque bilan que tu ouvres." : "Ton copilote n'écrit qu'à ta demande."}</p>
+    <${List}><${ToggleRow} icon="sparkles" title="Bilans préparés" sub="Résumé et réponse déjà prêts." checked=${auto} onChange=${toggle} /><//>
+    <${Collapsible} title="Ce qui part à l'IA">
+      <p class="small sub cc-lead">${nb(`Allumé : chaque bilan que tu ouvres part à l'IA (ses chiffres partagés, ses réponses et vos derniers messages). Éteint : rien ne part tant que tu ne touches pas « Résumer avec ton copilote » ou « Réécrire ».`)}</p>
+    <//>`;
 }
 
-/** Aperçu de l'app de l'élève, aux couleurs choisies (non interactif). @param {{ coach: Coach }} p */
-function BrandPreview({ coach }) {
-  return html`<div class="cc-preview" aria-hidden="true">
-    <div class="cc-preview-top">
-      <span class="app-logo s">${initials(coach.firstName, "")}</span>
-      <span class="small"><b>Ton coach ${coach.firstName}</b><br /><span class="muted">Ce que voient tes ${coach.word || "élève"}s</span></span>
-    </div>
-    <div class="card hero pad cc-preview-hero">
-      <div class="eyebrow">Aujourd'hui</div>
-      <div class="h3">Haut du corps · 45 min</div>
-      <span class="btn inverse s cc-preview-btn"><${Icon} name="play" />Commencer</span>
-    </div>
-    <div class="cc-preview-row">
-      <span class="cc-dot"></span><span class="small">3 séances cette semaine</span><span class="cc-pill">${num(2, 0)}/3</span>
-    </div>
-  </div>`;
+/** Affichage : clair, sombre, ou comme l'appareil ; dans la démo, le prix d'Élan se cache pour une présentation. */
+function DisplayPage() {
+  const toast = useToast();
+  const [theme, setTheme] = useState(themePref());
+  const [prices, setPrices] = useState(showPrices());
+  /** @param {'auto'|'clair'|'sombre'} p */
+  const pick = p => { setThemePref(p); setTheme(p); };
+  /** @param {boolean} v */
+  const toggle = v => { setShowPrices(v); setPrices(v); toast(v ? `Le prix ${nb(`d'${APP_NAME}`)} s'affiche dans « Mes tarifs ».` : "Prix masqué pour la démo.", { icon: v ? "eye" : "eye-off" }); };
+  return html`
+    <${Card}><div class="stack" style="--gap:10px">
+      <span class="strong">Thème</span>
+      <${Segmented} label="Thème" value=${theme} onChange=${pick}
+        options=${[{ value: "auto", label: "Auto", icon: "smartphone" }, { value: "clair", label: "Clair", icon: "sun" }, { value: "sombre", label: "Sombre", icon: "moon" }]} />
+      <span class="small sub">${theme === "auto" ? "Suit le réglage de ton appareil." : theme === "clair" ? "Toujours clair." : "Toujours sombre, plus doux le soir."}</span>
+    </div><//>
+    ${store.ns === "demo" && html`<${List}>
+      <${ToggleRow} icon="euro" tone="neutral" title=${`Afficher le prix d'${APP_NAME}`} sub="Visible dans « Mes tarifs »."
+        checked=${prices} onChange=${toggle} />
+    <//>`}`;
+}
+
+/** Aide : les questions qu'on se pose, chacune mène au bon endroit ; puis les mentions. @param {PageProps} p */
+function HelpPage({ base, coach }) {
+  const nav = useNav();
+  const word = coach.word || "élève";
+  /** @type {[string, string, string, string][]} icône, question, réponse, adresse */
+  const asks = [
+    ["user-plus", `Inviter un ${word}`, "Un lien à lui envoyer.", "/inviter"],
+    ["file-up", "Reprendre mes programmes", "Un PDF, une photo ou un texte.", "/importer"],
+    ["wallet", "Noter un paiement reçu", "Dans « Paiements ».", "/activite"],
+    ["circle-pause", "Mettre un suivi en pause", "Dans sa fiche, bouton « ⋯ ».", "/eleves"],
+  ];
+  return html`
+    <section class="section" aria-labelledby="cc-aide"><div class="section-head"><h2 class="h3" id="cc-aide">Je veux…</h2></div>
+      <${List}>${asks.map(([icon, title, sub, to]) => html`<${Row} key=${to} icon=${icon} title=${title} sub=${nb(sub)} onClick=${() => nav.go(`${base}${to}`)} />`)}<//>
+    </section>
+    ${nav.root === "/" && html`<${List}><${Row} icon="file-text" tone="neutral" title="Mentions et confidentialité" sub="Tes données, l'IA, les crédits." onClick=${() => nav.go("/mentions")} /><//>`}`;
 }

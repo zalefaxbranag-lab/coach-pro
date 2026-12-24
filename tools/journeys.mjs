@@ -1595,14 +1595,15 @@ J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, ex
   });
 });
 
-J("C24", "coach", "Réglages et règles : séance manquée, seuil de douleur, délai de réponse, mot « client », thème", {}, async t => {
+J("C24", "coach", "Réglages et règles : séance manquée, seuil de douleur, délai de réponse, mot « client », thème", { se: true }, async t => {
   await t.enterCoach();
   await t.step("Moi → Séance manquée « Sauter », montée des charges « Avec mon accord »", async () => {
     await t.tap(/^Moi$/);
-    await t.see(/Ma façon de coacher/);
+    await t.tap(/^Ma façon de coacher/);
     await t.tap(/^Sauter$/);
-    await t.see(/Sauter|sautée|n'est pas rattrapée/);
+    await t.see(/Elle est laissée de côté/);
     await t.tap(/^Avec mon accord$/);
+    await t.see(/Chaque hausse attend ton accord dans « Aujourd'hui »/);
   });
   await t.step("seuil de douleur 4 → 5 /10 : l'explication suit", async () => {
     await t.tap("Seuil de douleur, sur 10 : plus");
@@ -1613,6 +1614,8 @@ J("C24", "coach", "Réglages et règles : séance manquée, seuil de douleur, d�
     await t.see(/Répond sous 48 h/);
   });
   await t.step("mot « Client » : l'onglet devient « Clients »", async () => {
+    await t.tap(/^Retour$/);
+    await t.tap(/Mon profil et ma marque$/);
     await t.tap(/^Client$/);
     await t.see(/l'onglet « Clients »/);
     await t.tap(/^Clients$/);
@@ -1621,6 +1624,7 @@ J("C24", "coach", "Réglages et règles : séance manquée, seuil de douleur, d�
   });
   await t.step("thème Sombre puis Auto", async () => {
     await t.tap(/^Moi$/);
+    await t.tap(/^Affichage/);
     await t.tap(/^Sombre$/);
     const dark = await t.page.evaluate(() => document.documentElement.dataset.theme || document.documentElement.className || getComputedStyle(document.body).colorScheme);
     ok(/dark|sombre/i.test(dark), `le thème sombre ne s'applique pas (${dark})`);
@@ -1758,7 +1762,7 @@ J("C27", "coach", "Scénario en direct ×4 : séance de Julie, douleur au genou,
   });
 });
 
-J("C28", "coach", "Mentions et confidentialité : depuis l'accueil et depuis Moi", {}, async t => {
+J("C28", "coach", "Mentions et confidentialité : depuis l'accueil et depuis Moi", { se: true }, async t => {
   await t.step("accueil → « Mentions et confidentialité »", async () => {
     await t.open("#/");
     await t.tap(/^Mentions et confidentialité$/);
@@ -1775,8 +1779,11 @@ J("C28", "coach", "Mentions et confidentialité : depuis l'accueil et depuis Moi
   await t.step("espace coach → Moi → Mentions → retour à Moi", async () => {
     await t.enterCoach();
     await t.tap(/^Moi$/);
-    await t.tap(/^Mentions et confidentialité$/);
+    await t.tap(/^Aide et mentions/);
+    await t.tap(/^Mentions et confidentialité/);
     await t.see(/Tes données/);
+    await t.tap(/^Retour$/);
+    await t.see(/Je veux…/, { msg: "« Retour » ne ramène pas à l'aide" });
     await t.tap(/^Retour$/);
     await t.see(/Ma façon de coacher/, { msg: "« Retour » ne ramène pas à Moi" });
   });
@@ -9102,7 +9109,7 @@ J("C91", "coach", "Joindre la bonne personne d'un geste : « Appeler » sur l'al
     await t.sheetClosed();
   });
   await t.step("Moi : le coach note son propre numéro", async () => {
-    await t.go("#/coach/moi");
+    await t.go("#/coach/moi/profil");
     await t.tap(/^Modifier mon profil$/);
     const s = await t.sheetOpen(/Mon profil/);
     await t.fill(/^Téléphone/, "06 11 22 33 44", s);
@@ -13415,23 +13422,89 @@ J("C128", "coach", "Version courte : Léa la refuse à Julie, puis à tout le mo
     if (!t.wide) { await t.tap(/^Fermer$/, t.sheet()); await t.sheetClosed(); }
   });
   await t.step("« Ma façon de coacher » → Non : plus pour personne ; « Permise » : de nouveau, sauf Julie", async () => {
-    await t.go("#/coach/moi");
+    await t.go("#/coach/moi/facon");
+    await t.tap(/^Plus de réglages/);
     const seg = t.page.getByRole("group", { name: "Version courte", exact: true });
     await seg.getByRole("button", { name: "Non" }).evaluate((/** @type {Element} */ e) => e.scrollIntoView({ block: "center" }));
     await t.page.waitForTimeout(300);
     await seg.getByRole("button", { name: "Non" }).click();
     await t.toast(/Plus de version courte/);
+    await t.tap("En savoir plus : Version courte");
     await t.see(/Pas de version courte\s: l'élève fait la séance entière, ou l'arrête en route/);
     await student("Lucas", false, "Lucas voit encore « Version courte »");
-    await t.go("#/coach/moi");
+    await t.go("#/coach/moi/facon");
+    await t.tap(/^Plus de réglages/);
     await seg.getByRole("button", { name: "Permise" }).evaluate((/** @type {Element} */ e) => e.scrollIntoView({ block: "center" }));
     await t.page.waitForTimeout(300);
     await seg.getByRole("button", { name: "Permise" }).click();
     await t.toast(/Version courte permise/);
+    await t.tap("En savoir plus : Version courte");
     await t.see(/les trois premiers exercices en deux séries, ou le circuit au chrono/);
     await t.shot("regle");
     await student("Lucas", true, "« Permise » ne rend pas la version courte à Lucas");
     await student("Julie", false, "« Permise » pour tous a effacé le refus fait à Julie");
+  });
+});
+
+J("C140", "coach", "Moi, en une liste courte : chaque ligne ouvre sa page et « Retour » y revient ; couleur, règle, tarif, thème et sauvegarde sont à deux touchers", { se: true }, async t => {
+  await t.enterCoach();
+  await t.step("la liste tient dans l'écran : sept lignes, aucun réglage à lire", async () => {
+    await t.tap(/^Moi$/);
+    await t.see(/Mon profil et ma marque/);
+    const n = await t.page.locator(".cc-moi button").count();
+    ok(n === 7, `${n} boutons dans « Moi »`);
+    await t.notSee(/Seuil de douleur|Repartir de zéro/);
+    await t.shot("liste");
+  });
+  /** @param {RegExp} line @param {RegExp} seen */
+  const page = async (line, seen) => { await t.tap(line); await t.see(seen); };
+  const back = async () => { await t.tap(/^Retour$/); await t.see(/Mon profil et ma marque/, { msg: "« Retour » ne ramène pas à la liste" }); };
+  await t.step("ma couleur : deux touchers, l'app la prend aussitôt, « Annuler » la rend", async () => {
+    const accent = () => t.page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--accent").trim());
+    const before = await accent();
+    await page(/Mon profil et ma marque$/, /Ma couleur/);
+    await t.page.locator(".cc-moi .swatch[aria-pressed=false]").first().click();
+    await t.toast(/Couleur/);
+    ok(await accent() !== before, "la couleur n'a pas changé");
+    await t.undoToast(/Couleur/);
+    ok(await accent() === before, "« Annuler » ne rend pas la couleur");
+    await back();
+  });
+  await t.step("une séance manquée : la règle change, la phrase suit, le « ? » dit tout, le reste est sous « Plus de réglages »", async () => {
+    await page(/^Ma façon de coacher/, /Elle passe au prochain jour/);
+    await t.tap(/^Rattraper$/);
+    await t.see(/proposée le week-end, sans obligation/);
+    await t.tap("En savoir plus : Séance manquée");
+    await t.see(/proposée en rattrapage facultatif le week-end, sur un jour de repos/);
+    await t.notSee(/Semaine allégée/);
+    await t.tap(/^Plus de réglages/);
+    await t.see(/Semaine allégée/);
+    ok(await t.saved("demo", w => w.coach.rules.missed) === "rattraper_weekend", "la règle n'est pas enregistrée");
+    await t.shot("facon");
+    await back();
+  });
+  await t.step("le tarif de Julie : sa ligne, son prix, enregistré", async () => {
+    await page(/^Mes tarifs/, /Par mois/);
+    await t.tap(/^Julie Moreau, 150 € : changer son tarif$/);
+    const s = await t.sheetOpen(/Formule et tarif/);
+    await t.page.waitForTimeout(700); // la feuille ignore tout toucher juste après son ouverture
+    await s.getByRole("textbox").first().fill("165");
+    await t.tap(/^Enregistrer/, s);
+    await t.sheetClosed();
+    await t.see(/165 €/);
+    ok(await t.saved("demo", w => w.clients.find((/** @type {any} */ c) => c.id === "julie").billing.price) === 165, "le tarif n'est pas enregistré");
+    await back();
+  });
+  await t.step("sombre, puis comme l'appareil ; sauvegarde prête à garder", async () => {
+    await page(/^Affichage/, /Suit le réglage de ton appareil/);
+    await t.tap(/^Sombre$/);
+    ok(await t.page.evaluate(() => document.documentElement.dataset.theme) === "dark", "« Sombre » sans effet");
+    await t.tap(/^Auto$/);
+    await back();
+    await page(/^Mes données/, /Sauvegarder/);
+    await t.tap(/^Sauvegarder/);
+    await t.toast(/Sauvegarde prête/);
+    await t.shot("sauvegarde");
   });
 });
 

@@ -293,7 +293,7 @@ export function AutopilotView({ base }) {
       </div>`}
   </section>`;
 
-  const link = html`<${Button} kind="soft" icon="sliders-horizontal" iconRight="chevron-right" onClick=${() => nav.go(`${base}/moi`)}>Changer ma façon de coacher<//>`;
+  const link = html`<${Button} kind="soft" icon="sliders-horizontal" iconRight="chevron-right" onClick=${() => nav.go(`${base}/moi/facon`)}>Changer ma façon de coacher<//>`;
 
   const estSheet = html`<${EstimateSheet} open=${est} onClose=${() => setEst(false)} lines=${lines}
     note="Les journées recalculées après un repas ne comptent pas : tu ne les aurais pas faites à la main." />`;

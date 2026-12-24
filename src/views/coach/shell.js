@@ -42,12 +42,12 @@ export function CoachShell({ base }) {
   else if (a === "inviter") { tab = "eleves"; view = html`<${InviteView} base=${base} />`; }
   else if (a === "bilans") view = html`<${CheckinFlow} base=${base} />`;
   else if (a === "gere") view = html`<${AutopilotView} base=${base} />`;
-  else if (a === "programmes") { tab = "programmes"; view = html`<${ProgramsView} base=${base} />`; }
+  else if (a === "programmes") { tab = "programmes"; view = html`<${ProgramsView} base=${base} page=${b} />`; }
   else if (a === "programme" && b) { tab = "programmes"; view = html`<${ProgramEditor} base=${base} key=${b} />`; }
   else if (a === "importer") { tab = "programmes"; view = html`<${ImportView} base=${base} />`; }
   else if (a === "assigner" && b) { tab = "programmes"; view = html`<${AssignView} base=${base} key=${b} />`; }
-  else if (a === "activite") { tab = "activite"; view = html`<${ActivityView} base=${base} />`; }
-  else if (a === "moi") { tab = "moi"; view = html`<${CoachSettings} base=${base} />`; }
+  else if (a === "activite") { tab = "activite"; view = html`<${ActivityView} base=${base} page=${b} />`; }
+  else if (a === "moi") { tab = "moi"; view = html`<${CoachSettings} base=${base} page=${b} />`; }
   else view = html`<${GoTo} to=${base} />`;
   const coach = w.coach;
   const tabs = [
