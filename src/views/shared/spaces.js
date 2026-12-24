@@ -3,7 +3,7 @@
    rien changé, gardée sinon, avec le choix d'en repartir) et le mode solo (données réelles de l'utilisateur, sur son
    appareil). Un seul monde est chargé à la fois dans le store. */
 import { html, useEffect, useRef, useState } from "../../lib/html.js";
-import { store, logError, useWorld, clearBlobs, repair } from "../../lib/store.js";
+import { store, logError, useWorld, clearBlobs, getBlob, repair } from "../../lib/store.js";
 import { idbGet, idbSet, idbReadWorld } from "../../lib/idb.js";
 import { DEMO_SEED, DEFAULT_TZ, LS_PREFIX, VERSION } from "../../config.js";
 import { dayKey, fmtLong } from "../../lib/dates.js";
@@ -59,14 +59,17 @@ export function blobIdsOf(w) {
 export async function saveSoloFrom(solo, from = store.ns, now = Date.now()) {
   if (!solo || solo.ns !== "solo" || from === "solo") return "";
   await store.flush();
-  let cleared = false;
+  let cleared = false, far = from === store.ns; // une photo prise sur un autre appareil se demande ; sans réseau, on n'insiste pas
   for (let i = 0; i < 4; i++) {
     const r = await idbReadWorld("solo"), before = soloOf(r.world), mine = !!before && !isTrialSolo(before);
     if (mine && isTrialSolo(solo)) return "garde";
     if (r.world && !mine && !cleared) { await store.wipe("solo"); cleared = true; continue; } // l'essai et ses fichiers
     for (const id of blobIdsOf(solo)) {
       // Même clé que putBlob (lib/store.js) : « <espace>:<id> ».
-      try { const b = await idbGet("blobs", `${from}:${id}`); if (b) await idbSet("blobs", `solo:${id}`, b); } catch (e) { logError("solo-fichiers", e); }
+      try {
+        const b = (await idbGet("blobs", `${from}:${id}`)) || (far ? await getBlob(id).catch(() => { far = false; }) : undefined);
+        if (b) await idbSet("blobs", `solo:${id}`, b);
+      } catch (e) { logError("solo-fichiers", e); }
     }
     if (await store.put("solo", { ...(mine ? joinSolo(before, solo, now) : solo), appVersion: VERSION }, r.rev)) return mine ? "reuni" : "pret";
   }

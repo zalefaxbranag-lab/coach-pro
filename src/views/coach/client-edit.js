@@ -21,6 +21,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { storedWelcome, welcomeFor, withWelcome } from "../shared/invite-link.js";
+import { isLinked } from "../../lib/link.js";
 import { LEVEL_INFO } from "./invite-data.js";
 import { deNom } from "./queue-logic.js";
 import { countRule, invitedHere } from "./money-words.js";
@@ -165,8 +166,8 @@ export function ficheEffects(w, c, patch, now, waiting) {
     const kept = new Set(n.decisions.map(d => d.id)), gone = w.decisions.find(d => d.clientId === c.id && !kept.has(d.id));
     if (gone) out.push({ icon: "circle-x", text: `La proposition « ${E.decisionTitle(gone)} », calculée sur l'ancien objectif, est retirée.` });
   }
-  if (waiting) { if (patch.firstName || patch.level || patch.goal) out.push({ icon: "share-2", text: "Le lien déjà envoyé garde l'ancienne version : renvoie-le après avoir enregistré." }); }
-  else if (n.messages.length > w.messages.length) out.push({ icon: "message-circle", text: willRead(w, c, `${cap(first)} lira ce changement dans votre fil.`, first) });
+  if (waiting) { if (!isLinked(w.ns) && (patch.firstName || patch.level || patch.goal)) out.push({ icon: "share-2", text: "Le lien déjà envoyé garde l'ancienne version : renvoie-le après avoir enregistré." }); }
+  else if (n.messages.length > w.messages.length) out.push({ icon: "message-circle", text: willRead(w, c, `${cap(first)} lira ce changement dans vos messages.`, first) });
   return out;
 }
 
@@ -211,7 +212,7 @@ export function EditSheet({ w: live, client: c0, now, waiting, onClose }) {
       return;
     }
     if (!patch) return;
-    const t = Date.now(), resend = waiting && !!(patch.firstName || patch.level || patch.goal);
+    const t = Date.now(), resend = waiting && !isLinked(w.ns) && !!(patch.firstName || patch.level || patch.goal);
     const token = store.update(`Fiche ${deNom(first)} modifiée`, x => { const c = E.clientOf(x, client.id); return c ? saveFiche(x, c, patch, t) : x; });
     if (!token) { toast("Rien n'a changé.", { tone: "danger" }); return; }
     haptic("success");
@@ -254,7 +255,7 @@ export function EditSheet({ w: live, client: c0, now, waiting, onClose }) {
         <//>`}
       </div>
       <div class="stack" style="--gap:10px">
-        <div class="stack" style="--gap:2px"><span class="ca-h4">Pour calculer ses calories</span><span class="small sub">Facultatif. ${E.studentAway(w, client) ? "Ces données restent sur cet appareil." : `${cap(first)} lit dans votre fil ce que tu notes ici, et peut te corriger.`}</span></div>
+        <div class="stack" style="--gap:2px"><span class="ca-h4">Pour calculer ses calories</span><span class="small sub">Facultatif. ${E.studentAway(w, client) ? "Ces données restent sur cet appareil." : `${cap(first)} lit dans vos messages ce que tu notes ici, et peut te corriger.`}</span></div>
         <${BodyFields} f=${f} set=${set} today=${today} tried=${tried} />
       </div>
       ${effects.length > 0 && html`<ul class="ca-edit-fx" aria-label="Ce que l'enregistrement change" aria-live="polite">

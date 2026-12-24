@@ -46,15 +46,15 @@ const said = (w, id, now) => sp(backSaid(w, C(w, id), E.programsBefore(w, id, no
 
 test("V5C-01 : « Revenir à … » dit ce qui reste à noter ; le jour même, qu'une séance déjà faite se note d'abord", () => {
   let w = E.assignProgram(START, { templateId: "tpl-fullbody-debutant", clientIds: ["gerard"] }, T(MON, 9, 35));
-  assert.match(said(w, "gerard", T(MON, 9, 50)), /« Full body débutant » s'en va : aucune séance n'a été notée avec\. Gérard le lira dans votre fil\.$/, "repris aussitôt : rien n'a pu avoir lieu");
-  assert.match(said(w, "gerard", T(MON, 18)), /votre fil\. Sa séance d'aujourd'hui avec toi part aussi : si elle a eu lieu, note-la d'abord\.$/);
+  assert.match(said(w, "gerard", T(MON, 9, 50)), /« Full body débutant » s'en va : aucune séance n'a été notée avec\. Gérard le lira dans vos messages\.$/, "repris aussitôt : rien n'a pu avoir lieu");
+  assert.match(said(w, "gerard", T(MON, 18)), /vos messages\. Sa séance d'aujourd'hui avec toi part aussi : si elle a eu lieu, note-la d'abord\.$/);
   w = E.syncWorld(w, T(TUE, 8));
-  assert.match(said(w, "gerard", T(TUE, 8, 5)), /« Full body débutant » s'en va\. Gérard le lira dans votre fil\. La séance d'hier n'est pas notée : elle t'attend toujours dans « À traiter »\.$/);
+  assert.match(said(w, "gerard", T(TUE, 8, 5)), /« Full body débutant » s'en va\. Gérard le lira dans vos messages\. La séance d'hier n'est pas notée : elle t'attend toujours dans « Aujourd'hui »\.$/);
   for (let k = "2026-12-23"; k <= SAT; k = addDays(k, 1)) w = E.syncWorld(w, T(k, 8));
-  assert.match(said(w, "gerard", T(SAT, 9)), /Les séances de lundi, de mercredi et d'hier ne sont pas notées : elles t'attendent toujours dans « À traiter »\.$/);
+  assert.match(said(w, "gerard", T(SAT, 9)), /Les séances de lundi, de mercredi et d'hier ne sont pas notées : elles t'attendent toujours dans « Aujourd'hui »\.$/);
   // Aucune question en attente (déjà répondu) : rien de plus à lire.
   for (const u of E.unnotedOpen(w, C(w, "gerard"), T(SAT, 9))) w = E.resolveCard(w, u.id, "pas_la", T(SAT, 9));
-  assert.doesNotMatch(said(w, "gerard", T(SAT, 9, 5)), /À traiter|note-la/);
+  assert.doesNotMatch(said(w, "gerard", T(SAT, 9, 5)), /Aujourd'hui|note-la/);
 });
 
 test("V5C-01 : la feuille de note, ce jour-là, montre les séances des deux programmes, chacun nommé, et la bonne est déjà choisie", async () => {

@@ -27,7 +27,7 @@ export function mistakeSaid(coach, reach) {
   const head = `Alerte retirée${NB}: ni malaise, ni douleur dans la poitrine, ni souffle anormal.`;
   if (!coach) return head;
   return reach
-    ? `${head} ${coach} a reçu l'alerte${NB}: son fil lui dit maintenant que c'était une erreur.`
+    ? `${head} ${coach} a reçu l'alerte${NB}: tes messages lui disent maintenant que c'était une erreur.`
     : `${head} Rien n'est parti de ce téléphone${NB}: si tu as déjà prévenu ${coach}, dis-lui que c'était une erreur.`;
 }
 

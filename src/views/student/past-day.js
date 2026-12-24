@@ -9,6 +9,7 @@ import { html, useEffect, useRef, useState } from "../../lib/html.js";
 import { store, useNow, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
+import { studentBase } from "../../lib/link.js";
 import { scrollInto } from "../../lib/scroll.js";
 import { cap, kg as fmtKg, plural } from "../../lib/format.js";
 import { dayShort, diffDays, fmtLong, weekday } from "../../lib/dates.js";
@@ -26,8 +27,8 @@ import { ENERGY, MealAsk, NO_GUILT, SLEEP, mealQuestion, mealSubline, readinessW
 import { LateSheet } from "./past-session.js";
 import { useReveal } from "../../ui/reveal.js";
 import { didIt, ofPast, pastTitle, pastWord, weighNear } from "./past-words.js";
-import { awareLine, coachUnreached, painDayText } from "./coach-reach.js";
-import { ReachButtons } from "./reach-sheet.js";
+import { awareLine, coachAway, painDayText } from "./coach-reach.js";
+import { ReachButtons, TellCoach } from "./reach-sheet.js";
 import { SevereAdvice, painsToTell, strongOf } from "./severe-steps.js";
 import { useKeepSaid } from "./keep-said.js";
 import { MealAgain } from "./meal-again.js";
@@ -64,7 +65,7 @@ function useTwiceGuard(on) {
  * Les feuilles des jours passés, hébergées par une vue toujours montée. `days` : les jours encore ouverts, d'hier au plus
  * ancien (vide le jour de l'arrivée : rien à proposer). `openDay` : la feuille d'un jour (`topic` : la ligne ouverte
  * d'emblée) ; `openLate` : « Je l'ai faite » ; `openLog` : le détail d'une séance notée.
- * @param {{ w: World, me: Client|null, now: number, base: string, mode: 'demo'|'solo' }} p
+ * @param {{ w: World, me: Client|null, now: number, base: string, mode: 'demo'|'suivi'|'solo' }} p
  */
 export function usePastFlow({ w, me, now, base, mode }) {
   const [day, setDay] = useState(/** @type {{ date: string, topic: Topic|null }|null} */ (null));
@@ -94,7 +95,7 @@ export function usePastFlow({ w, me, now, base, mode }) {
 
 /**
  * La feuille d'un jour passé.
- * @param {{ me: Client, w: World, now: number, base: string, mode: 'demo'|'solo', days: string[], date: string, topic: Topic|null,
+ * @param {{ me: Client, w: World, now: number, base: string, mode: 'demo'|'suivi'|'solo', days: string[], date: string, topic: Topic|null,
  *   onDate: (date: string) => void, onLate: (date: string, logId?: string) => void, onLog: (id: string) => void, onClose: () => void }} p
  */
 function DaySheet({ me, w, now, base, mode, days, date, topic, onDate, onLate, onLog, onClose }) {
@@ -122,8 +123,9 @@ function DaySheet({ me, w, now, base, mode, days, date, topic, onDate, onLate, o
         ${[...days].reverse().map(d => html`<button type="button" key=${d} aria-pressed=${String(d === date)} aria-label=${cap(diffDays(d, today) === 1 ? `Hier, ${fmtLong(d)}` : fmtLong(d))} onClick=${() => d !== date && onDate(d)}>
           <span aria-hidden="true">${diffDays(d, today) === 1 ? "Hier" : dayShort(weekday(d)).slice(0, 3)}</span><b class="tnum" aria-hidden="true">${Number(d.slice(8))}</b></button>`)}
       </div>`}
-      ${strong.length > 0 && html`<${SevereAdvice} pains=${strong} when=${pastWord(date, today)} aware=${mode === "demo" && w.coach ? awareLine(w, w.coach.firstName) : ""} headRef=${advice}>
-        ${mode === "demo" && w.coach && coachUnreached(w) && html`<${ReachButtons} coach=${w.coach.firstName} text=${painDayText(w.coach.firstName, me.firstName, { pains: painsToTell(strong), when: pastWord(date, today) })} />`}<//>`}
+      ${strong.length > 0 && html`<${SevereAdvice} pains=${strong} when=${pastWord(date, today)} aware=${mode !== "solo" && w.coach ? awareLine(w, w.coach.firstName) : ""} headRef=${advice}>
+        ${mode !== "solo" && w.coach && (coachAway(w) ? html`<${ReachButtons} coach=${w.coach.firstName} text=${painDayText(w.coach.firstName, me.firstName, { pains: painsToTell(strong), when: pastWord(date, today) })} />`
+          : html`<${TellCoach} coach=${w.coach.firstName} text="" />`)}<//>`}
       <div class="list sh-topics">
         <${SessionLine} ...${p} base=${base} onLate=${onLate} onLog=${onLog} onClose=${onClose} />
         ${(weighShown(me, all, today, mode === "solo") || (day && day.weight)) && html`<${Topic} icon="scale" title="Pesée" sub=${day && day.weight ? `${E.hidesWeight(me) ? "Notée, ton poids est caché" : fmtKg(day.weight.kg)}${day.weight.by === "coach" && w.coach ? `, notée par ${w.coach.firstName}` : ""}` : "Rien de noté"}
@@ -317,7 +319,7 @@ function MealsEdit({ me, date, today, meals }) {
 /**
  * Nuit, énergie, douleur de ce jour-là. Une douleur déjà notée reste (elle ne s'efface jamais d'ici : c'est aujourd'hui
  * qu'on dit comment ça va). « Poitrine » : un signe grave, même hier, l'écran d'arrêt et l'alerte comme aujourd'hui.
- * @param {{ me: Client, w: World, date: string, today: string, day: any, mode: 'demo'|'solo', base: string, onDone: () => void, onClose: () => void }} p
+ * @param {{ me: Client, w: World, date: string, today: string, day: any, mode: 'demo'|'suivi'|'solo', base: string, onDone: () => void, onClose: () => void }} p
  */
 function FormEdit({ me, w, date, today, day, onDone, onClose }) {
   const toast = useToast();
@@ -432,8 +434,8 @@ export function PastEntry({ me, w, now, days, onLate }) {
  */
 export function WeighFix() {
   const w = useWorld(), now = useNow(30000);
-  const me = w.clients.find(c => c.id === w.me.clientId) || null, solo = w.ns === "solo";
-  const past = usePastFlow({ w, me, now, base: solo ? "/solo" : "/eleve", mode: solo ? "solo" : "demo" });
+  const me = w.clients.find(c => c.id === w.me.clientId) || null;
+  const past = usePastFlow({ w, me, now, base: studentBase(w.ns), mode: w.ns === "solo" || w.ns === "suivi" ? w.ns : "demo" });
   const all = (me && E.daysOf(w, me.id)) || {}, last = past.days.find(d => all[d] && all[d].weight);
   return html`${last && html`<div class="sh-entry"><button type="button" class="sa-link sh-quiet" onClick=${() => past.openDay(last, "poids")}><${Icon} name="pencil" size=${16} />Corriger une pesée</button></div>`}${past.sheets}`;
 }

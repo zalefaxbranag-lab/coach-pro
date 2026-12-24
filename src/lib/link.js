@@ -7,6 +7,8 @@ import { clean } from "./format.js";
 
 /** Un vrai espace, relié à d'autres téléphones (coach : « pro » ; élève : « suivi ») ? @param {unknown} ns @returns {ns is 'pro'|'suivi'} */
 export const isLinked = ns => ns === "pro" || ns === "suivi";
+/** Où vit l'app d'un élève, d'après son monde : un vrai suivi, sans coach, ou la démo. @param {unknown} ns */
+export const studentBase = ns => (ns === "suivi" ? "/suivi" : ns === "solo" ? "/solo" : "/eleve");
 /** Un secret : 128 bits, 22 caractères. */
 export const SECRET_RE = /^[A-Za-z0-9_-]{22}$/;
 const FIND = /#\/(rejoindre|passage)\?([^\s"'<>]*)/;

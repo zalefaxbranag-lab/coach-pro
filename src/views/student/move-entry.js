@@ -117,7 +117,7 @@ export function moveItem({ w, me, date, now, hasCoach, onOpen }) {
 /**
  * Les feuilles du déplacement, hébergées par une vue toujours montée : `open(date)` fait ce que `moveWay` dit.
  * `me` peut manquer (la vue l'appelle avant de savoir s'il y a un élève) : rien ne s'ouvre alors.
- * @param {{ w: World, me: Client|null, now: number, base: string, mode: 'demo'|'solo' }} p
+ * @param {{ w: World, me: Client|null, now: number, base: string, mode: 'demo'|'suivi'|'solo' }} p
  */
 export function useMoveFlow({ w, me, now, base, mode }) {
   const nav = useNav();
@@ -125,7 +125,7 @@ export function useMoveFlow({ w, me, now, base, mode }) {
   const [moving, setMoving] = useState(/** @type {{ from: string, name: string }|null} */ (null));
   // `back` : la séance vient d'être déplacée (de `from` à `to`) ; la feuille « Prévenir » propose de la remettre (EN-13).
   const [reach, setReach] = useState(/** @type {{ text: string, title?: string, lead?: string, back?: { from: string, to: string, name: string } }|null} */ (null));
-  const coach = mode === "demo" && w.coach ? w.coach.firstName || "ton coach" : null;
+  const coach = mode !== "solo" && w.coach ? w.coach.firstName || "ton coach" : null;
   const unreached = !!coach && coachUnreached(w);
   const hasCoach = !!coach;
 

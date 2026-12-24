@@ -21,7 +21,7 @@ import { talkedDone } from "./talk-words.js";
 import { NB } from "./settings-words.js";
 import { HealthSaid } from "./health-said.js";
 
-/** @param {{ base: string, mode?: 'demo'|'solo' }} props */
+/** @param {{ base: string, mode?: 'demo'|'suivi'|'solo' }} props */
 export function HealthView({ base }) {
   const w = useWorld();
   const toast = useToast();

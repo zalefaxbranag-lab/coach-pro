@@ -42,7 +42,7 @@ export function clientRuleTexts(r, base, first, away = false) {
 export function readBy(before, after) {
   const ids = E.thresholdTold(before, after), near = ids.filter(id => !E.studentAway(after, E.clientOf(after, id)));
   const one = near.length === 1 ? cap(E.shownName(after, /** @type {Client} */ (E.clientOf(after, near[0]))) || "ton élève") : "";
-  return [one ? `${one} le lit dans votre fil.` : near.length ? `${plural(near.length, (after.coach && after.coach.word) || "élève")} le lisent dans leur fil.` : "", awayTail(after, ids)].filter(Boolean).join(" ");
+  return [one ? `${one} le lit dans vos messages.` : near.length ? `${plural(near.length, (after.coach && after.coach.word) || "élève")} le lisent dans leurs messages.` : "", awayTail(after, ids)].filter(Boolean).join(" ");
 }
 
 /** Ses règles à part, en une phrase : « Les mêmes que pour tout le monde », « 1 règle à part ». @param {World} w @param {Client} client */

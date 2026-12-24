@@ -37,7 +37,7 @@ export function PricesPage({ base, w, coach }) {
   const word = coach.word || "élève", groups = pricesOf(w), client = w.clients.find(c => c.id === edit);
   return html`
     ${!groups.length && html`<${Empty} icon="euro" title="Pas encore de tarif" text=${nb(`Tu fixes ton prix en invitant quelqu'un.`)}
-      action=${html`<${Button} kind="primary" icon="user-plus" onClick=${() => nav.go(`${base}/inviter`)}>Inviter un ${word}<//>`} />`}
+      action=${html`<${Button} kind="primary" icon="user-plus" onClick=${() => nav.go(`${base}/inviter`)}>Ajouter un ${word}<//>`} />`}
     ${groups.map(g => html`<section class="section" key=${g.id} aria-labelledby=${`cc-prix-${g.id}`}>
       <${SectionHead} id=${`cc-prix-${g.id}`} title=${g.title} />
       <${List}>${g.clients.map(c => {

@@ -185,7 +185,7 @@ export function RemindSheet({ target, onClose }) {
       <div class="field">
         <span class="label" aria-hidden="true">Message</span>
         <${TextArea} value=${text} onInput=${setText} rows=${6} maxLength=${1000} label="Message" onSubmit=${send} />
-        <span class="hint">${willRead(w, c, `Il arrive dans votre fil de discussion, dans l'app ${E.deNom(c.firstName)}.`, c.firstName)} Modifie-le à ta façon.</span>
+        <span class="hint">${willRead(w, c, `Il arrive dans vos messages, dans l'app ${E.deNom(c.firstName)}.`, c.firstName)} Modifie-le à ta façon.</span>
       </div>
       <div class="stack cc-remind-out" style="--gap:8px">
         <span class="small muted">${nb("Ou envoie le même message hors de l'app :")}</span>

@@ -107,8 +107,8 @@ function Payments({ w, a, now, base, word }) {
 
   if (!a.rows.length) return html`<div class="scroll"><div class="page cc-act">
     <${PageHead} title="Paiements" />
-    <${Card}><${Empty} icon="wallet" title="Tes paiements se suivront ici" text=${nb(`Invite un ${word}, fixe son tarif : l'app te dit qui a payé, et qui relancer.`)}
-      action=${html`<${Button} kind="primary" icon="user-plus" onClick=${go("/inviter")}>Inviter un ${word}<//>`} /><//>
+    <${Card}><${Empty} icon="wallet" title="Tes paiements se suivront ici" text=${nb(`Ajoute un ${word}, fixe son tarif : l'app te dit qui a payé, et qui relancer.`)}
+      action=${html`<${Button} kind="primary" icon="user-plus" onClick=${go("/inviter")}>Ajouter un ${word}<//>`} /><//>
     <div class="mt16"><${List}><${YearRow} a=${a} onClick=${go("/activite/seuils")} /><//></div>
   </div></div>`;
 

@@ -301,7 +301,7 @@ test("import d'exemple : programme v4 valide, chaque exercice relié à une lign
 
 test("réponse automatique : question sans rapport → excuse et transmission au coach ; en solo, rien n'est transmis", () => {
   assert.deepEqual(localAnswer("Quelle est la capitale du Pérou ?", { coachFirstName: "Léa" }), {
-    reply: "Je n'ai pas de réponse toute prête à cette question sans l'IA. Transmets-la à Léa : tu auras sa réponse dans le fil.",
+    reply: "Je n'ai pas de réponse toute prête à cette question sans l'IA. Transmets-la à Léa : tu auras sa réponse dans tes messages.",
     toCoach: true, label: "réponse automatique", generic: true,
   });
   const solo = localAnswer("Quelle est la capitale du Pérou ?", {});

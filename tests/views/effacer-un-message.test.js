@@ -40,7 +40,7 @@ test("l'élève : pas encore lu, deux choix ; « Pour nous deux » le retire par
   const r = erase("J'ai envie de tout plaquer.", id => gone.push(id)), id = find("J'ai envie de tout plaquer.").id, said = sp(r.text());
   assert.match(said, /Effacer ce message \?.*« J'ai envie de tout plaquer\. »/);
   assert.match(said, /De mon téléphone.*Léa le garde\./);
-  assert.match(said, /Pour nous deux.*Léa n'a pas encore ouvert votre fil\./);
+  assert.match(said, /Pour nous deux.*Léa n'a pas encore ouvert vos messages\./);
   assert.match(said, /Le début de ton message a pu s'afficher dans sa liste\./);
   assert.ok(checkVocabulary(said).ok);
   await r.tap(/^Pour nous deux/);
@@ -108,7 +108,7 @@ test("le coach : pas encore lu, il le retire et retrouve son texte ; lu, un mot 
   assert.deepEqual(back, ["On se voit jeudi, Karim."], "son texte revient dans la réponse");
   await load(E.markSeen(say(START, "On se voit jeudi, Karim.", "coach"), { clientId: "julie", by: "eleve" }, NOW + 120000));
   const read = unsend("On se voit jeudi, Karim.", x => back.push(x));
-  assert.match(sp(read.text()), /Julie l'a déjà lu : il reste dans son fil\. Préparer un mot d'excuse/);
+  assert.match(sp(read.text()), /Julie l'a déjà lu : il reste dans ses messages\. Préparer un mot d'excuse/);
   assert.doesNotMatch(sp(read.text()), /Le retirer/);
   await read.tap("Préparer un mot d'excuse");
   assert.equal(back[1], SORRY);

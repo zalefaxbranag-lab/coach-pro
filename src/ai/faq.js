@@ -12,7 +12,8 @@ import { deNom } from "../lib/elision.js";
 import { cap, joinFr, num } from "../lib/format.js";
 import { APP_NAME } from "../config.js";
 import { parseMeal } from "../domain/nutrition.js";
-import { fixWeigh } from "./faq-kit.js";
+import { ahead, fixWeigh, nextLine } from "./faq-kit.js";
+import { LINKED } from "./faq-linked.js";
 import { MORE } from "./faq-more.js";
 import { motifOf, plainAsk, SOFT, topicsOf } from "./faq-read.js";
 import { WITH } from "./faq-with.js";
@@ -30,15 +31,16 @@ import { WITH } from "./faq-with.js";
  *   care : raison de prudence (`E.careOf`) ; food : son suivi des repas et sa cible si l'app en affiche une ; seen : ce que son coach voit ;
  *   weigh : où se note le poids (carte du jour, Progrès, ou le lien « Noter mon poids » de Progrès) ; cycle : « Mon cycle » existe pour cette personne ;
  *   canHabits, hasHabits : choisit-elle ses habitudes, en a-t-elle ; reply : délai de réponse annoncé par le coach ; raise : les hausses se valident-elles ;
- *   goal : son objectif, tel que sa fiche le dit ; why : pourquoi la séance du jour est différente (`modeWhy` du plan) ; newborn : c'est un accouchement récent, pas une grossesse ; shared : démo sur l'appareil du coach ; installed : ouverte depuis l'écran d'accueil ; hidden : poids caché dans son app.
+ *   goal : son objectif, tel que sa fiche le dit ; why : pourquoi la séance du jour est différente (`modeWhy` du plan) ; newborn : c'est un accouchement récent, pas une grossesse ; shared : démo sur l'appareil du coach ; installed : ouverte depuis l'écran d'accueil ; hidden : poids caché dans son app ;
+ *   linked : vraiment relié à son coach (un compte, des notifications, tout gardé en ligne) ; secured : son compte a un e-mail et un mot de passe.
  * @typedef {{ day?: 'seance'|'faite'|'repos'|'malade'|'arret'|'pause'|'aucun', minutes?: number, brief?: number, canShort?: boolean, going?: boolean, perWeek?: number, ahead?: Ahead[], care?: string,
  *   food?: { mode: string, kcal?: number, protein?: number, byCoach?: boolean }, seen?: Record<string, boolean>, weigh?: 'today'|'progres'|'lien', cycle?: boolean,
- *   canHabits?: boolean, hasHabits?: boolean, reply?: string, raise?: 'auto'|'coach', goal?: string, why?: string, newborn?: boolean, shared?: boolean, installed?: boolean, hidden?: boolean, weighed?: 'jour'|'avant'|'' }} FaqCtx
+ *   canHabits?: boolean, hasHabits?: boolean, reply?: string, raise?: 'auto'|'coach', goal?: string, why?: string, newborn?: boolean, shared?: boolean, installed?: boolean, hidden?: boolean, linked?: boolean, secured?: boolean, weighed?: 'jour'|'avant'|'' }} FaqCtx
  */
 /**
  * Qui demande, et ce que l'app en sait. `s` : la question, prête à lire.
- * `expecting` : grossesse en cours, et dite ; `away` : téléphone d'un élève invité, d'où rien ne part vers le coach ; `careful` : ni balance, ni mètre, ni « mange moins » ; `wait` : charges légères.
- * @typedef {{ s: string, all: string, c: Record<string, any>, coach: string, away: boolean, expecting: boolean, care: string, careful: boolean, wait: boolean, missed: string }} Who
+ * `expecting` : grossesse en cours, et dite ; `away` : téléphone d'un élève invité, d'où rien ne part vers le coach ; `linked` : vraiment relié, d'un téléphone à l'autre ; `careful` : ni balance, ni mètre, ni « mange moins » ; `wait` : charges légères.
+ * @typedef {{ s: string, all: string, c: Record<string, any>, coach: string, away: boolean, linked: boolean, expecting: boolean, care: string, careful: boolean, wait: boolean, missed: string }} Who
  */
 
 /** Ces raisons-là : ni balance, ni mètre, ni « mange moins ». */
@@ -49,12 +51,8 @@ const isNum = v => typeof v === "number" && Number.isFinite(v);
 /** Des phrases, sans les vides. @param {(string|false|null|undefined)[]} parts */
 const say = (...parts) => parts.filter(Boolean).join(" ");
 /** Une séance à venir : son jour en mots, son nom, et ce qu'on peut en faire (`moveWay`). @typedef {{ word: string, name: string, move?: string, inPerson?: boolean }} Ahead */
-/** Ses séances à venir, celle du jour d'abord si elle reste à faire. @param {Who} a @returns {Ahead[]} */
-const ahead = a => (Array.isArray(a.c.ahead) ? a.c.ahead.filter((/** @type {any} */ x) => x && typeof x.word === "string" && x.word) : []);
 /** « Pas possible jeudi ? » : le bouton tel qu'il est écrit. @param {string} word */
 const cant = word => `« Pas possible ${word || "aujourd'hui"} ? »`;
-/** La prochaine séance, en une phrase, ou "". @param {Who} a */
-const nextLine = a => { const x = ahead(a).find(d => d.word !== "aujourd'hui"); return x ? `Ta prochaine séance est ${x.word}.` : ""; };
 /** « Plan », « Arrêter là », « Plus le temps » : s'arrêter en route. */
 const STOP_HERE = "quand ton temps est écoulé, touche les trois points en haut, « Arrêter là », puis « Plus le temps » : ce que tu as fait est noté et compte.";
 /** Le temps qui manque : la version courte si elle existe pour lui, avec sa durée ; sinon, comment s'arrêter en route. @param {Who} a @returns {Said} */
@@ -234,7 +232,7 @@ const SAY = {
   progres: () => ({ t: "Dans l'onglet Progrès : tes records, la courbe de chaque exercice et ta régularité. Tes séances passées sont dans Séances, sous « Historique ».", go: "progres" }),
   ouseances: a => (a.c.day === "aucun" ? (a.coach ? { t: `${a.coach} prépare ton programme : tes séances apparaîtront dans l'onglet Séances, rangées par jour.`, go: "seances" }
       : { t: "Tu n'as pas encore de programme : choisis-en un dans Moi, « Mon programme ». Tes séances seront ensuite dans l'onglet Séances.", go: "programme" })
-    : { t: say("Tout est dans l'onglet Séances : ta semaine, ce qui vient, ton programme, et tes séances déjà faites sous « Historique ».", a.c.day === "pause" && "Ton suivi est en pause : rien n'est prévu avant la reprise.", "Une séance notée sur un autre appareil est restée là-bas."), go: "seances" }),
+    : { t: say("Tout est dans l'onglet Séances : ta semaine, ce qui vient, ton programme, et tes séances déjà faites sous « Historique ».", a.c.day === "pause" && "Ton suivi est en pause : rien n'est prévu avant la reprise.", !a.linked && "Une séance notée sur un autre appareil est restée là-bas."), go: "seances" }),
   noterrepas: a => (!a.c.food ? { t: a.coach ? `Ton suivi ne te demande pas de noter tes repas. Si tu aimerais le faire, parles-en à ${a.coach}.` : "Ton profil ne suit pas les repas pour l'instant. Pour commencer : Moi, « Mon profil », puis « Tes repas ».", go: a.coach ? undefined : "profil", toCoach: !!a.coach }
     : { t: say("Sur « Aujourd'hui », dans « Mes repas » : écris ce que tu as mangé avec tes mots, « poulet, riz, haricots verts » par exemple.", a.c.food.mode === "habitudes" || a.careful ? "Rien à peser, rien à compter." : "Une estimation suffit, l'app calcule le reste.", "Un repas oublié, ce n'est pas grave."), go: "repas" }),
   noterpoids: a => (a.careful ? { t: say("Rien ne t'oblige à te peser, et en ce moment mieux vaut ne pas s'arrêter à un chiffre.", a.coach ? `Si la question te préoccupe, parles-en à ${a.coach} ou à un professionnel de santé.` : "Si la question te préoccupe, parles-en à un professionnel de santé.") }
@@ -412,7 +410,7 @@ const SAY = {
   /* ——— Perdu dans l'app ——— */
   video: a => ({ t: /\bdyslexi\w*\b|\bfrancais\b/.test(a.s) ? say("Oui, chaque exercice a son dessin : pendant la séance, touche « Comment faire ? » sous son nom. Le texte tient en quelques lignes.", /\bfrancais\b/.test(a.s) ? "Et demande-moi ici, avec tes mots, même avec des fautes : je réponds court et simple." : "Pour lire plus grand : Moi, sous « Affichage ». Et tu peux dicter au lieu d'écrire.", a.coach && `Dis-le aussi à ${a.coach}, pour des consignes plus courtes.`)
     : say("Pendant la séance, touche « Comment faire ? » sous le nom de l'exercice : le geste en dessin, l'erreur à éviter et à quoi ça sert.", a.coach && "La vidéo de démonstration est à côté, s'il y en a une.", "Tu peux aussi me demander ici : « c'est quoi un squat ? »."), go: "seances" }),
-  marche: a => ({ t: say(`Tout part d'« Aujourd'hui » : ta séance, et comment tu te sens. Touche « Commencer », et l'app te guide exercice par exercice. « Séances » montre ta semaine, « Progrès » le chemin parcouru${a.coach ? `, « ${a.coach} » vos messages` : ""}, et « Moi » tes réglages.`, "Un doute, à n'importe quel moment ? Demande-moi ici."), go: "aujourdhui" }),
+  marche: a => ({ t: say(`Tout part d'« Aujourd'hui » : ta séance, et comment tu te sens. Touche « Commencer », et l'app te guide exercice par exercice. « Séances » montre ta semaine, « Progrès » le chemin parcouru${a.coach ? `, « Messages » tes échanges avec ${a.coach}` : ""}, et « Moi » tes réglages.`, "Un doute, à n'importe quel moment ? Demande-moi ici."), go: "aujourdhui" }),
 };
 
 for (const m of MORE) SAY[m.id] = m.say;
@@ -446,9 +444,9 @@ const SHORT = 16;
 export function faqAnswer(n, c, coach, { coachPlain = "", missed = "", among } = {}) {
   const found = topicsOf(n, coachPlain).filter(x => SAY[x.id]);
   if (!found.length || (among && !found.some(x => among.has(x.id)))) return null;
-  const all = plainAsk(n, coachPlain), care = typeof c.care === "string" ? c.care : "", away = !!coach && c.coachUnreached === true;
+  const all = plainAsk(n, coachPlain), care = typeof c.care === "string" ? c.care : "", away = !!coach && c.coachUnreached === true, linked = !!coach && c.linked === true;
   /** @type {Said[]} */
-  const said = found.map(({ s }, i) => SAY[found[i].id]({ s, all, c, coach, away, expecting: care === "grossesse" && c.newborn !== true, care, careful: CAREFUL.includes(care), wait: care === "grossesse" || care === "feu_vert", missed }));
+  const said = found.map(({ id, s }) => sayFor(id, { s, all, c, coach, away, linked, expecting: care === "grossesse" && c.newborn !== true, care, careful: CAREFUL.includes(care), wait: care === "grossesse" || care === "feu_vert", missed }));
   // Deux questions dans le même message : les deux réponses, si elles tiennent ; une réponse de santé passe d'abord, seule.
   const first = said.findIndex(x => x.care), use = first >= 0 ? [said[first]] : said.length > 1 && said[0].t.length + said[1].t.length < 660 ? said : [said[0]];
   const topics = use.map(x => found[said.indexOf(x)].id), go = use.map(x => x.go).find(Boolean), next = use.map(x => x.next).find(Boolean);
@@ -456,5 +454,7 @@ export function faqAnswer(n, c, coach, { coachPlain = "", missed = "", among } =
   return { reply: use.map(x => x.t).join("\n"), toCoach: !!coach && use.some(x => x.toCoach === true), ...(go ? { go } : {}), ...(next ? { next } : {}), ...(use[0].care ? { care: true } : {}), ...(use[0].health ? { health: true } : {}),
     ...(!use[0].care && words <= SHORT * use.length && !topics.some(t => SOFT.has(t)) ? { quick: true } : {}), topics, by: [...topics.flatMap(t => [motifOf(t) || "", WITH[t] || ""]), ...use.map(x => x.own || "")], heard: use.map(x => found[said.indexOf(x)].s).join(" ") };
 }
+/** La réponse d'un sujet, pour cette personne : reliée à son coach, certaines changent (faq-linked.js). @param {string} id @param {Who} a */
+const sayFor = (id, a) => (a.linked && LINKED[id] ? LINKED[id](a) : null) || SAY[id](a);
 /** Le code d'une réponse : tools/faq-with.mjs y lit les mots dont elle tient compte. @param {string} id */
 export const sayOf = id => SAY[id];

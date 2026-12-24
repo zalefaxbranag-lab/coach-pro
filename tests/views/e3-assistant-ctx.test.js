@@ -6,7 +6,7 @@ import { answersLocally } from "../../src/views/student/assistant-ctx.js";
 import { localAnswer } from "../../src/ai/fallback.js";
 
 const CTX = { firstName: "Julie", coachFirstName: "Léa", level: /** @type {const} */ ("complet"), goal: "Reprendre", planToday: "Repos", recent: [] };
-const SORRY = "Je ne peux pas te répondre pour le moment. Transmets ta question à Léa : tu auras sa réponse dans le fil.";
+const SORRY = "Je ne peux pas te répondre pour le moment. Transmets ta question à Léa : tu auras sa réponse dans « Messages ».";
 
 test("K16 : excuse générique, vide ou sécurité → suggestion masquée ; vraie réponse → montrée", () => {
   /** @param {Record<string, any>} known */

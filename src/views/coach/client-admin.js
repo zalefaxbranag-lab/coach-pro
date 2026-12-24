@@ -24,7 +24,7 @@ import { UnnotedFirst, DropSheet } from "./money-parts.js";
 import { usualPrice } from "./invite-data.js";
 import { useHold } from "./queue-data.js";
 import { useSheetEnd, MoneyOptions, MoneyRow, KeepRow, PlanRows, spillOn, Uncounted } from "./money-parts.js";
-import { studentAway, moneyAsks } from "../../engine/index.js";
+import { isErased, studentAway, moneyAsks } from "../../engine/index.js";
 import { askedEarly, askedEarlyText, beforeSession, dueSuspended } from "../../engine/index.js";
 import { changeFormula, clientOf, closePack, dueBack, freshFormula, packBilling, packOf, packRest, resumePlan } from "../../engine/index.js";
 import { coachNutrition, coachSees, logMeasures } from "../../engine/index.js";
@@ -252,7 +252,7 @@ export function ActivitySection({ w, client, now, onLog }) {
   const off = heldRest(client); // ce qui manque à un mois suspendu par la pause : demandé après elle (VC-10)
   const due = pays.filter(p => p.status !== "paye" && !off(p)).reduce((s, p) => s + cents(p.amount), 0) / 100;
   const late = pays.filter(p => isLate(p, ctoday)).reduce((s, p) => s + cents(p.amount), 0) / 100;
-  const closed = client.status === "termine", asks = asksWords(moneyAsks(w, client, now)), unsaid = unsaidNote(w, client, now);
+  const erased = isErased(client), closed = client.status === "termine", asks = asksWords(moneyAsks(w, client, now)), unsaid = unsaidNote(w, client, now);
   // Payé et pas fait, que plus rien ne fera (suivi terminé, autre formule) : écrit tant que le coach ne l'a pas réglé (RC-09).
   const owes = prepaidText(strandedOf(client, now));
   // Forfait quitté pour une autre formule : gardé tel quel, à reprendre ou à régler (VC-09). Pas encore payé : il se règle par son paiement.
@@ -290,7 +290,7 @@ export function ActivitySection({ w, client, now, onLog }) {
     return `${eur(p.amount)} · ${on}${how ? ` · ${how.toLowerCase()}` : ""}`;
   };
   return html`<div class="stack" style="--gap:14px">
-    ${client.format === "hybride" && html`<${CoachDays} client=${client} />`}
+    ${client.format === "hybride" && !erased && html`<${CoachDays} client=${client} />`}
     <div class=${`card pad flat stack${hold.held ? " ca-uncounted held" : ""}`} style="--gap:10px" onClickCapture=${hold.swallow}>
       <div class="between" style="align-items:flex-start">
         <div class="stack" style="--gap:2px"><span class="strong">${f ? `Forfait de ${plural(f.total, "séance")}` : FORMULA_LABEL[b.formula] || "Formule"}</span>
@@ -316,10 +316,10 @@ export function ActivitySection({ w, client, now, onLog }) {
           label=${`${forfaitUsedText(f)}${f.over ? `, soit ${f.over} au-delà du forfait` : ""}`} />
         <span class=${f.over ? "xs strong" : "xs muted"}>${forfaitText}</span>
       </div>`}
-      <div class="ca-row-acts">
+      ${!erased && html`<div class="ca-row-acts">
         ${f && !closed && html`<${Button} kind=${f.left <= FORFAIT_SOON_LEFT ? "primary" : "secondary"} icon="repeat" onClick=${() => open("forfait")}>Renouveler le forfait<//>`}
         <${Button} kind="secondary" icon="pencil" onClick=${() => open("formule")}>Formule et tarif<//>
-      </div>
+      </div>`}
     </div>
     ${unsaid && html`<${Notice} icon="circle-help" title=${unsaid.title} action=${onLog && html`<${Button} kind="secondary" size="s" icon="check" onClick=${() => { haptic("tap"); onLog(unsaid.date); }}>${unsaid.n > 1 ? "Les noter" : "La noter"}<//>`}>${unsaid.text}<//>`}
     <${Uncounted} w=${w} client=${client} today=${ctoday} onLog=${onLog} />

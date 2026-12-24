@@ -82,7 +82,7 @@ export const unnamed = a => nameable(a) && /** @type {Alert} */ (a).kind === "si
 export const namedEventText = (kind, first) => (kind === "signe" ? `${first} ne sait pas dire lequel : malaise, poitrine ou souffle.` : `${first} précise : ${WHAT[kind]}.`);
 
 /** Événement du fil quand l'élève retire une alerte écrite (vu par l'élève et par le coach). @param {string} first */
-export const withdrawEventText = first => `Alerte retirée par ${first} : « Ce n'était pas un signe grave chez moi. » Son message reste dans le fil.`;
+export const withdrawEventText = first => `Alerte retirée par ${first} : « Ce n'était pas un signe grave chez moi. » Son message reste ici.`;
 
 /**
  * Événement du fil quand l'élève a touché le bouton d'urgence par erreur. @param {string} first

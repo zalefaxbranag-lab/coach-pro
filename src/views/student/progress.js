@@ -77,7 +77,7 @@ const PARTS = { records: "Mes records", poids: "Poids et photos", regularite: "M
 /** L'assistant mène ici (`?voir=…`), la dictée aussi (`?mesures=1`) : à la page qui répond. @type {Record<string, string>} */
 const SHOWS = { poids: "poids", photos: "poids" };
 
-/** @param {{ base: string, mode: 'demo'|'solo', part?: string }} props `part` : la page ouverte (« records »…), vide pour la phrase et les lignes */
+/** @param {{ base: string, mode: 'demo'|'suivi'|'solo', part?: string }} props `part` : la page ouverte (« records »…), vide pour la phrase et les lignes */
 export function ProgressView({ base, mode, part = "" }) {
   const w = useWorld();
   const now = useNow(60000);
@@ -89,7 +89,7 @@ export function ProgressView({ base, mode, part = "" }) {
   return html`<${Progress} base=${base} mode=${mode} part=${part} me=${me} now=${now} />`;
 }
 
-/** @param {{ base: string, mode: 'demo'|'solo', part: string, me: Client, now: number }} p */
+/** @param {{ base: string, mode: 'demo'|'suivi'|'solo', part: string, me: Client, now: number }} p */
 function Progress({ base, mode, part, me, now }) {
   const w = useWorld();
   const nav = useNav();

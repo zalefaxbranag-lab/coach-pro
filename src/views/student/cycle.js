@@ -33,7 +33,7 @@ const WEEK = ["L", "M", "M", "J", "V", "S", "D"];
 /** Réponse « cycle régulier ? » pour le moteur : oui, non, ou « je ne sais pas » gardé tel quel. @param {'oui'|'non'|'nsp'} v */
 const regularArg = v => (v === "nsp" ? "nsp" : v === "oui");
 
-/** @param {{ base: string, mode?: 'demo'|'solo' }} props */
+/** @param {{ base: string, mode?: 'demo'|'suivi'|'solo' }} props */
 export function CycleView({ base }) {
   const w = useWorld();
   const toast = useToast();

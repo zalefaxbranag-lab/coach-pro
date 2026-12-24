@@ -78,14 +78,14 @@ export function sentLine(coach, chk, now, tz, today) {
   const at = typeof chk.submittedAt === "number" ? chk.submittedAt : undefined;
   const day = at === undefined ? "" : dayKey(at, tz);
   const when = at === undefined ? "" : `Envoyé ${diffDays(day, today) < 7 ? fmtDayRel(day, today) : `le ${fmtLong(day)}`} à ${fmtTime(at, tz)}`;
-  if (chk.status === "archive") return { text: `${coach.firstName} n'a pas pu répondre à ce bilan. Si tu veux en parler, écris dans votre fil.`, when, waiting: false, write: true };
+  if (chk.status === "archive") return { text: `${coach.firstName} n'a pas pu répondre à ce bilan. Si tu veux en parler, écris-lui.`, when, waiting: false, write: true };
   const p = E.replyPromise(coach, at, now, tz), said = E.replyWords(coach);
-  if (p.late) return { text: `${coach.firstName} n'a pas encore pu te répondre. Un petit mot dans votre fil peut aider.`, when, waiting: true, write: true };
+  if (p.late) return { text: `${coach.firstName} n'a pas encore pu te répondre. Un petit message peut aider.`, when, waiting: true, write: true };
   // Le délai annoncé reste écrit à côté du jour promis : les mêmes mots que dans le fil.
   return { text: `${coach.firstName} te répond ${p.text}.`, when: [when, p.by && said ? `répond ${said}` : ""].filter(Boolean).join(" · "), waiting: true, write: false };
 }
 
-/** @param {{ base: string, mode?: 'demo'|'solo' }} props */
+/** @param {{ base: string, mode?: 'demo'|'suivi'|'solo' }} props */
 export function WeeklyView({ base, mode = "demo" }) {
   const w = useWorld();
   const now = useNow(60000);
@@ -242,7 +242,7 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
         </div>
       </div>
       ${weighs && html`<div class="sb-wk-care" role="status"><${HeavySaid} key=${weighs.text} me=${c} text=${weighs.text} alone=${!reach} before="Tu as bien fait de l'écrire." /></div>`}
-      ${coach && html`<${TellCoach} kind="primary" class="sb-wk-tell" coach=${coachName} label=${`Envoyer mon bilan à ${coachName}`} text=${bilanReachText(coachName, c.firstName,
+      ${coach && html`<${TellCoach} kind="primary" call=${false} class="sb-wk-tell" coach=${coachName} label=${`Envoyer mon bilan à ${coachName}`} text=${bilanReachText(coachName, c.firstName,
         { range: weekRange(week), lines: [...(m && planned > 0 ? [`Séances : ${sessionsDoneText(done, planned, ahead)}`] : []), ...SCALES.map(s => scaleLine(s, a[s.key])).filter(Boolean)], win: a.win, hard: a.hard })} />`}
       <${Answers} a=${a} coachName=${reach ? coachName : ""} />
       <div class="sb-wk-actions">

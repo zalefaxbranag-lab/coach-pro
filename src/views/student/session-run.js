@@ -98,7 +98,7 @@ function useWakeLock() {
 
 /**
  * `cursor` : direct de la démo (`world.live.cursor`), la série que l'élève fait en ce moment dans cette séance (sinon null).
- * @param {{ base: string, mode: 'demo'|'solo', me: Client, w: World, plan: TodayPlan,
+ * @param {{ base: string, mode: 'demo'|'suivi'|'solo', me: Client, w: World, plan: TodayPlan,
  *   cursor?: {logId:string, itemId:string, exerciseId:string, setIndex:number}|null,
  *   onFinished: (logId: string, date: string) => void }} p
  */
@@ -115,7 +115,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   const progItem = id => (program ? findItem(program, id)?.item || null : null);
   /** Démo vidéo du coach (K4) : celle de l'exercice prévu, jamais après un remplacement. @param {PlanItem} it */
   const video = it => (it.sub ? "" : videoUrlOf(progItem(it.itemId)?.videoUrl));
-  const coachName = mode === "demo" && w.coach ? w.coach.firstName : null;
+  const coachName = mode !== "solo" && w.coach ? w.coach.firstName : null;
   const steps = useMemo(() => buildSteps(plan), [plan]);
   const [run, setRun] = useRunLocal(log.id);
   const closed = useMemo(() => new Set(run.closed), [run]);
@@ -527,7 +527,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     ${sheet?.kind === "pain" && html`<${PainSheet} onClose=${() => setSheet(null)} item=${painItem} me=${me} w=${w} plan=${plan} mode=${mode}
       onStop=${sheet.stopping ? stopForPain : undefined} onEnd=${sheet.stopping ? undefined : stopForPain} withdrawn=${sheet.withdrawn} />`}
     ${sheet?.kind === "painres" && html`<${PainResultSheet} onClose=${() => setSheet(null)} result=${sheet.result} note=${sheet.note}
-      coach=${mode === "demo" ? w.coach : null} w=${w} session=${plan.name} onEnd=${stopForPain} setsDone=${noted} />`}
+      coach=${mode !== "solo" ? w.coach : null} w=${w} session=${plan.name} onEnd=${stopForPain} setsDone=${noted} />`}
     ${sheet?.kind === "stop" && html`<${StopSheet} onClose=${() => setSheet(null)} onPain=${() => setSheet({ kind: "pain", stopping: true })}
       onStopped=${(/** @type {World} */ token, /** @type {string|null} */ _why, /** @type {boolean} */ told) => stopped(token, told)}
       me=${me} w=${w} logId=${log.id} setsDone=${setsDone} warm=${noted > setsDone ? E.warmWord(plan) : null} mode=${mode} />`}

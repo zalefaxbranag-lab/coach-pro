@@ -32,7 +32,7 @@ const remain = c => `${eur(c / 100)} ${c < 200 ? "reste" : "restent"}`;
  */
 export function countRule(formula, format, o = {}) {
   if (formula !== "seance" && formula !== "forfait") return "";
-  const unit = formula === "seance", does = unit ? "s'ajoute « en attente » dans Activité" : "se décompte du forfait";
+  const unit = formula === "seance", does = unit ? "s'ajoute « en attente » dans Paiements" : "se décompte du forfait";
   const who = o.who || "ton élève", here = o.demo === "fiche";
   const far = (/** @type {string} */ what) => (o.demo ? ` En démo, une séance faite sur un autre téléphone n'arrive pas ici : ${what}.` : "");
   const both = `quand tu la notes ou quand ${who} la termine dans son app`;
@@ -554,7 +554,7 @@ export function uncountedLost(w, client, now, n) {
 /** Après la pause ou la fin : ce qui attend toujours, à la suite du message. @param {ReturnType<typeof unnotedNote>} note */
 export const stillUnnoted = note => (note && note.n ? ` ${note.n > 1 ? `${note.n} séances restent` : "Une séance reste"} à noter dans « Aujourd'hui ».` : "");
 /** Séances faites que rien n'a comptées, avant un geste qui les ferait oublier. @param {number} n */
-export const uncountedNote = n => (n ? `${plural(n, "séance pas comptée", "séances pas comptées")} : à toi de voir d'abord, dans « Activité et paiements » de sa fiche.` : "");
+export const uncountedNote = n => (n ? `${plural(n, "séance pas comptée", "séances pas comptées")} : à toi de voir d'abord, dans « Formule et paiements », sur sa fiche.` : "");
 
 /** « Séance A, arrêtée en route (mer. 23 déc.) », « Séance A, pas terminée (ven. 25 déc.) ». @param {{ date: string, log: import("../../lib/types.js").SessionLog }} x */
 export const uncountedName = x => `${x.log.name || "Séance"}${x.log.status === "abandonnee" ? ", arrêtée en route" : x.log.status === "en_cours" ? ", pas terminée" : ""} (${day(x.date)})`;

@@ -55,13 +55,13 @@ test("Paiements, tout le monde à jour : ni rubrique vide, ni zéro en retard", 
 test("Compte neuf : Paiements et Programmes disent par quoi commencer, sans chiffre à zéro ni recherche vide", async () => {
   const pay = await vue(ActivityView, "/coach/activite", EMPTY);
   assert.doesNotMatch(pay.text(), /\b0 €|0 élève|0 séance/);
-  assert.match(pay.text(), /Inviter un élève/);
+  assert.match(pay.text(), /Ajouter un élève/);
   const prog = await vue(ProgramsView, "/coach/programmes", EMPTY);
   assert.match(prog.text(), /Par quoi commencer \?.*Importer le mien.*Partir d'un modèle.*Partir de zéro/);
   assert.equal(prog.nodes(n => n.type === "input").length, 0, "pas de recherche dans une liste vide");
   assert.equal(prog.nodes(n => n.type === "button").length, 3);
   const none = await vue(AssignView, "/coach/assigner/tpl-fullbody-debutant", { ...EMPTY });
-  assert.match(none.text(), /Inviter un élève/, "personne à qui le donner : on invite");
+  assert.match(none.text(), /Ajouter un élève/, "personne à qui le donner : on invite");
 });
 
 test("Programmes : le nom, une phrase, un chevron ; une seule façon d'ajouter", async () => {

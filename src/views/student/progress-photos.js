@@ -82,7 +82,7 @@ async function shrink(file) {
 
 /**
  * Section « Photos » de l'écran Progrès.
- * @param {{ base: string, me: Client, w: World, mode: 'demo'|'solo' }} p
+ * @param {{ base: string, me: Client, w: World, mode: 'demo'|'suivi'|'solo' }} p
  */
 export function PhotosSection({ base, me, w, mode }) {
   const nav = useNav();
@@ -93,7 +93,7 @@ export function PhotosSection({ base, me, w, mode }) {
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(/** @type {Photo|null} */ (null));
   const all = photosOf(w, me.id);
-  const coach = mode === "demo" ? w.coach : null;
+  const coach = mode !== "solo" ? w.coach : null;
   const shared = !!coach && !!(me.consent && me.consent.photos);
   // Téléphone d'un élève invité (EQ-15) : même partagées, les photos ne partent pas d'ici.
   const unreached = shared && coachUnreached(w);

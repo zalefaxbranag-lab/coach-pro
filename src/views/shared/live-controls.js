@@ -170,7 +170,7 @@ export function LiveControls({ onLaunched } = {}) {
     </div>
     <${ProgressBar} value=${s.done ? 1 : s.step / Math.max(1, s.total)} tone=${s.done ? "ok" : "accent"} label="Avancement du direct" />
     ${s.done
-      ? html`<${Notice} tone="ok" icon="circle-check">La carte Sécurité ${E.deNom(name)} et son message t'attendent dans « À traiter ».<//>`
+      ? html`<${Notice} tone="ok" icon="circle-check">La carte Sécurité ${E.deNom(name)} et son message t'attendent dans « Aujourd'hui ».<//>`
       : html`<div class="small muted">${s.paused ? "En pause." : s.next ? `Ensuite : ${s.next.label}, dans ${inText(s.next.inMs)}.` : ""}</div>`}
     ${!s.done && html`<div class="hstack" style="--gap:8px">
       <${Button} kind="secondary" icon=${s.paused ? "play" : "pause"} block
@@ -252,7 +252,7 @@ export function LiveBar() {
       <button type="button" onClick=${() => { haptic("success"); if (!startDirect(speed)) toast("Le direct n'a pas pu démarrer.", { tone: "danger" }); }}><${Icon} name="play" />Lancer</button>
     </div>`;
   }
-  const text = s.done ? "Scénario terminé · regarde « À traiter »"
+  const text = s.done ? "Scénario terminé · regarde « Aujourd'hui »"
     : `${Math.min(s.step + 1, s.total)}/${s.total} · ${s.label}${s.paused ? " · en pause" : s.next ? ` · suite dans ${inText(s.next.inMs)}` : ""}`;
   return html`<div class="livebar" role="group" aria-label="Scénario en direct">
     <span class="lb-text" title=${text}>${text}</span>

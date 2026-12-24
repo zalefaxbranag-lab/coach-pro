@@ -42,7 +42,7 @@ import { deNom } from "./queue-logic.js";
  * l'effort noté sur 10, la pesée et la courbe de poids. Expert : en plus, le RIR de chaque série et le tonnage.
  */
 export const LEVEL_INFO = /** @type {{ value: Level, label: string, sub: string }[]} */ ([
-  { value: "essentiel", label: "Essentiel", sub: "Le plus simple, peu de chiffres : séance guidée, ressenti en mots, forme du jour, progrès et votre fil." },
+  { value: "essentiel", label: "Essentiel", sub: "Le plus simple, peu de chiffres : séance guidée, ressenti en mots, forme du jour, progrès et vos messages." },
   { value: "complet", label: "Complet", sub: "En plus : la raison de chaque charge, les dernières séries, les repos, l'effort sur 10 et le poids." },
   { value: "expert", label: "Expert", sub: "En plus : répétitions en réserve (RIR) à chaque série et tonnage de chaque séance." },
 ]);
@@ -150,6 +150,17 @@ export function initialForm(w) {
     formula: "mensuel", price: usualPrice(w, "mensuel"), sessions: usualSessions(w), templateId: suggestTemplate(w, "essentiel", "remise_en_forme"),
     nutrition: defaultNutrition("essentiel"), welcome: null, place: "salle",
   };
+}
+
+/**
+ * Ajouter à nouveau quelqu'un qui a effacé son compte : son nom, son numéro, sa formule et son prix ; le reste repart de zéro.
+ * @param {World} w @param {string|undefined} id sa fiche d'avant @returns {InviteForm}
+ */
+export function formAgain(w, id) {
+  const f = initialForm(w), c = (id && w.clients.find(x => x && x.id === id)) || null, b = c && c.billing;
+  if (!c) return f;
+  return { ...f, firstName: knownFirst(c), lastName: clean(c.lastName, 60), phone: c.phone || "", ...(c.format ? { format: c.format } : {}),
+    ...(b ? { formula: b.formula, price: b.price > 0 ? b.price : usualPrice(w, b.formula), ...(b.formula === "forfait" && b.sessionsTotal ? { sessions: b.sessionsTotal } : {}) } : {}) };
 }
 
 /** Montant saisi (« 59,90 », « 60 € ») en euros, de 0 à 100 000, au centime ; sinon null. @param {string} s */

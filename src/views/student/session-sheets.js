@@ -226,13 +226,13 @@ export function keptWords(sets, warm) {
  * tourne ») a sa conduite sous le champ, tout de suite (health-said.js, ELV-03). Téléphone d'un élève invité
  * (rien ne part chez le coach, EQ-15) : la raison et le mot sont gardés ici, et l'écran le dit une fois.
  * @param {{ onClose: () => void, onPain: () => void, onStopped: (token: World, why: string|null, told: boolean) => void,
- *   me: Client, w: World, logId: string, setsDone: number, warm?: string|null, mode: 'demo'|'solo' }} p
+ *   me: Client, w: World, logId: string, setsDone: number, warm?: string|null, mode: 'demo'|'suivi'|'solo' }} p
  * `setsDone` : séries de travail notées ; `warm` : « échauffement » ou « mobilité » s'il en est noté (dit à part, NE-06).
  */
 export function StopSheet({ onClose, onPain, onStopped, me, w, logId, setsDone, warm = null, mode }) {
   const toast = useToast();
   const stop = useStopScreen();
-  const coach = mode === "demo" ? w.coach : null;
+  const coach = mode !== "solo" ? w.coach : null;
   const reach = !!coach && coachReceives(w);
   const [why, setWhy] = useState(/** @type {string|null} */ (null));
   const [note, setNote] = useState("");
@@ -357,12 +357,12 @@ export const CHEST = "poitrine";
  * séance (raison « douleur » transmise au coach) ou de continuer. Douleur forte et signe grave : le même chemin qu'ailleurs.
  * `onEnd` : « J'ai mal » en pleine séance ; le résultat propose aussi d'arrêter la séance (EN-03), en secondaire.
  * `withdrawn` : rouverte après « J'ai appuyé par erreur » sur l'écran d'urgence (NE-02) : la phrase du retrait.
- * @param {{ onClose: () => void, item: PlanItem|null, me: Client, w: World, plan: TodayPlan, mode: 'demo'|'solo', onStop?: () => void, onEnd?: () => void, withdrawn?: string }} p
+ * @param {{ onClose: () => void, item: PlanItem|null, me: Client, w: World, plan: TodayPlan, mode: 'demo'|'suivi'|'solo', onStop?: () => void, onEnd?: () => void, withdrawn?: string }} p
  */
 export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, withdrawn }) {
   const toast = useToast(), confirm = useConfirm();
   const stop = useStopScreen();
-  const coach = mode === "demo" ? w.coach : null;
+  const coach = mode !== "solo" ? w.coach : null;
   // Le coach reçoit-il ce qui est noté ici ? Sinon (élève invité, EQ-15), rien ne dit qu'il est prévenu.
   const reach = !!coach && coachReceives(w);
   const R = E.rulesOf(w, me.id);

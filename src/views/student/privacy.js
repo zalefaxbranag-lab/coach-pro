@@ -19,7 +19,7 @@ import { coachUnreached } from "./coach-reach.js";
 
 /** @typedef {import("./privacy-scopes.js").ScopeId} ScopeId */
 
-/** @param {{ base: string, mode?: 'demo'|'solo' }} props */
+/** @param {{ base: string, mode?: 'demo'|'suivi'|'solo' }} props */
 export function PrivacyView({ base }) {
   const w = useWorld();
   const nav = useNav();

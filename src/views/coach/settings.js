@@ -2,7 +2,7 @@
 /* Moi (onglet coach) : une liste courte. Chaque ligne ouvre sa page, `${base}/moi/<id>`, et « Retour » ramène ici.
    Ajouter une page = ajouter une ligne à `LINES` ; rien d'autre à toucher. Les pages : profil et marque
    (settings-brand.js), façon de coacher (settings-rules.js), tarifs (settings-prices.js), données (settings-data.js) ;
-   copilote, affichage et aide sont assez courtes pour tenir ici. */
+   copilote, affichage et aide sont assez courtes pour tenir ici. « Mon compte » (vrai espace) a la sienne : shared/account-page.js. */
 import { html, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
@@ -16,6 +16,7 @@ import { BrandPage } from "./settings-brand.js";
 import { RulesPage } from "./settings-rules.js";
 import { PricesPage } from "./settings-prices.js";
 import { DataPage } from "./settings-data.js";
+import { InstallSheet, useInstallWay } from "../shared/install.js";
 import { showPrices, setShowPrices } from "./settings-pricing.js";
 import { nb } from "./activity-data.js";
 import { autoBilans, setAutoBilans } from "./queue-ai.js";
@@ -26,7 +27,8 @@ import { autoBilans, setAutoBilans } from "./queue-ai.js";
 /**
  * Une ligne de « Moi » : `title` (le titre de sa page aussi), `sub` (une phrase courte, ou l'état du réglage), `view` (la page),
  * `part` : 1 = le métier, 2 = l'app ; `bar` : titre plus court pour la barre du haut. `show` faux : la ligne n'existe pas ici.
- * @typedef {{ id: string, part: 1|2, icon: string, title: string, bar?: string, sub: (w: World) => string, view: (p: PageProps) => any, show?: () => boolean }} Line
+ * `to` : la page vit ailleurs, à cette adresse de l'espace.
+ * @typedef {{ id: string, part: 1|2, icon: string, title: string, bar?: string, sub: (w: World) => string, view?: (p: PageProps) => any, to?: string, show?: () => boolean }} Line
  */
 
 const THEMES = { auto: "Comme ton appareil", clair: "Toujours clair", sombre: "Toujours sombre" };
@@ -37,7 +39,8 @@ export const LINES = [
   { id: "facon", part: 1, icon: "sliders-horizontal", title: "Ma façon de coacher", bar: "Façon de coacher", sub: () => "Séance manquée, charges, douleur", view: RulesPage },
   { id: "copilote", part: 1, icon: "sparkles", title: "Mon copilote", sub: () => (autoBilans() ? "Il prépare tes bilans" : "Rien ne part sans ton geste"), view: CopilotPage, show: () => !!FLAGS.ai },
   { id: "tarifs", part: 1, icon: "euro", title: "Mes tarifs", sub: w => `Ce que paie chaque ${(w.coach && w.coach.word) || "élève"}`, view: PricesPage },
-  { id: "donnees", part: 2, icon: "download", title: "Mes données", sub: () => "Sauvegarder, restaurer", view: DataPage },
+  { id: "compte", part: 2, icon: "lock", title: "Mon compte", sub: () => "Connexion, notifications, appareils", to: "/compte", show: () => store.ns === "pro" },
+  { id: "donnees", part: 2, icon: "download", title: "Mes données", sub: w => (w.ns === "pro" ? "En garder une copie" : "Sauvegarder, restaurer"), view: DataPage },
   { id: "affichage", part: 2, icon: "sun", title: "Affichage", sub: () => THEMES[themePref()], view: DisplayPage },
   { id: "aide", part: 2, icon: "circle-help", title: "Aide et mentions", sub: () => "Où trouver quoi, confidentialité", view: HelpPage },
 ];
@@ -49,7 +52,7 @@ export function CoachSettings({ base, page = "" }) {
   const coach = w.coach;
   if (!coach) return html`<div class="scroll"><div class="page"><${PageHead} title="Moi" /><${Empty} icon="user" title="Aucun coach dans cet espace" /></div></div>`;
   const lines = LINES.filter(l => !l.show || l.show());
-  const at = lines.find(l => l.id === page);
+  const at = lines.find(l => l.view && l.id === page);
   if (at) return html`<div class="scroll">
     <${TopBar} title=${at.bar || at.title} fallback=${`${base}/moi`} />
     <div class="page wrap-rows cc-moi cc-moi-page"><${at.view} base=${base} w=${w} coach=${coach} /></div>
@@ -66,7 +69,7 @@ export function CoachSettings({ base, page = "" }) {
     </button>
     ${[1, 2].map(part => html`<${List} key=${part}>
       ${lines.filter(l => l !== me && l.part === part).map(l => html`<${Row} key=${l.id} icon=${l.icon} tone=${part === 1 ? "accent" : "neutral"}
-        title=${l.title} sub=${nb(l.sub(w))} onClick=${() => open(l.id)} />`)}
+        title=${l.title} sub=${nb(l.sub(w))} onClick=${() => (l.to ? nav.go(`${base}${l.to}`) : open(l.id))} />`)}
     <//>`)}
     <p class="xs muted cc-version">${APP_NAME} · version ${VERSION}${store.ns === "demo" ? " · démo" : ""}</p>
   </div></div>`;
@@ -118,18 +121,21 @@ function DisplayPage() {
 
 /** Aide : les questions qu'on se pose, chacune mène au bon endroit ; puis les mentions. @param {PageProps} p */
 function HelpPage({ base, coach }) {
-  const nav = useNav();
+  const nav = useNav(), way = useInstallWay();
+  const [icon, setIcon] = useState(false);
   const word = coach.word || "élève";
   /** @type {[string, string, string, string][]} icône, question, réponse, adresse */
   const asks = [
-    ["user-plus", `Inviter un ${word}`, "Un lien à lui envoyer.", "/inviter"],
+    ["user-plus", `Ajouter un ${word}`, "Un lien à lui envoyer.", "/inviter"],
     ["file-up", "Reprendre mes programmes", "Un PDF, une photo ou un texte.", "/importer"],
     ["wallet", "Noter un paiement reçu", "Dans « Paiements ».", "/activite"],
     ["circle-pause", "Mettre un suivi en pause", "Dans sa fiche, bouton « ⋯ ».", "/eleves"],
   ];
   return html`
     <section class="section" aria-labelledby="cc-aide"><div class="section-head"><h2 class="h3" id="cc-aide">Je veux…</h2></div>
-      <${List}>${asks.map(([icon, title, sub, to]) => html`<${Row} key=${to} icon=${icon} title=${title} sub=${nb(sub)} onClick=${() => nav.go(`${base}${to}`)} />`)}<//>
+      <${List}>${asks.map(([icon, title, sub, to]) => html`<${Row} key=${to} icon=${icon} title=${title} sub=${nb(sub)} onClick=${() => nav.go(`${base}${to}`)} />`)}
+        ${nav.root === "/" && way !== "deja" && html`<${Row} icon="smartphone" title=${`Ouvrir ${APP_NAME} d'un geste`} sub="L'icône sur ton écran d'accueil." onClick=${() => setIcon(true)} />`}<//>
     </section>
+    <${InstallSheet} open=${icon} onClose=${() => setIcon(false)} coach=${null} />
     ${nav.root === "/" && html`<${List}><${Row} icon="file-text" tone="neutral" title="Mentions et confidentialité" sub="Tes données, l'IA, les crédits." onClick=${() => nav.go("/mentions")} /><//>`}`;
 }

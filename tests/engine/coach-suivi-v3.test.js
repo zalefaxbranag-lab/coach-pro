@@ -57,10 +57,10 @@ test("NC-05 : arrivée un jour de repos : même objectif de semaine pour la fich
   // Ce que la fiche dit d'aujourd'hui : ce que voit l'élève (« prévue demain, tu peux aussi la faire maintenant »).
   assert.equal(E.todayTitle(ag.today, ag.date, ag.next), `Première séance prévue demain (${ag.next.name}), possible dès aujourd'hui`);
   assert.equal(ag.next.date, "2026-12-25");
-  assert.equal(ag.next.name, "Séance C");
+  assert.equal(ag.next.name, "Séance A", "arriver un jeudi ne fait pas commencer par la dernière séance");
   const plan = E.todayFor(w, "nadia", t);
   assert.ok(plan);
-  assert.equal(E.todayTitle(plan.agenda.today, plan.date, plan.agenda.next), "Première séance prévue demain (Séance C), possible dès aujourd'hui");
+  assert.equal(E.todayTitle(plan.agenda.today, plan.date, plan.agenda.next), "Première séance prévue demain (Séance A), possible dès aujourd'hui");
 });
 
 test("NC-05 : la première séance faite le jour d'arrivée compte, l'objectif ne bouge pas : « 1 séance sur 2 » des deux côtés", () => {
@@ -279,14 +279,14 @@ test("NC-08 : la feuille de pause dit ce qui arrive à l'argent, avec la règle 
   assert.ok(julie);
   const s = pauseSheetText(julie, "2027-01-04", "2026-12-21");
   assert.equal(s.plan, "Pendant la pause, rien n'est prévu pour Julie, rien ne compte comme manqué et l'app ne relance pas.");
-  assert.equal(s.seen, "Julie voit la pause et la date de reprise dans son app, et un mot s'ajoute à votre fil.");
+  assert.equal(s.seen, "Julie voit la pause et la date de reprise dans son app, et un mot s'ajoute à vos messages.");
   assert.equal(sp(s.money), "Son abonnement est suspendu : l'échéance du lun. 28 déc. (150 €) ne sera pas demandée. Prochaine échéance demandée : jeu. 28 janv. (150 €).");
-  assert.doesNotMatch(s.money, /restent dans Activité/, "aucune promesse sur un paiement qui n'existe pas");
+  assert.doesNotMatch(s.money, /restent dans Paiements/, "aucune promesse sur un paiement qui n'existe pas");
   assert.equal(sp(pauseSheetText(julie, null, "2026-12-21").money), "Son abonnement est suspendu : aucune échéance n'est demandée tant que le suivi est en pause, à commencer par celle du lun. 28 déc.");
   // Thomas a un paiement en attente (9 déc.) : il reste dû, et la feuille le dit.
   const thomas = E.clientOf(w, "thomas");
   assert.ok(thomas);
-  assert.match(sp(pauseSheetText(thomas, "2027-01-04", "2026-12-21").money), /Aucune échéance ne tombe pendant la pause\. Prochaine échéance : sam\. 9 janv\. \(150 €\)\. Ses paiements déjà en attente \(150 €\) restent dus, dans Activité\.$/);
+  assert.match(sp(pauseSheetText(thomas, "2027-01-04", "2026-12-21").money), /Aucune échéance ne tombe pendant la pause\. Prochaine échéance : sam\. 9 janv\. \(150 €\)\. Ses paiements déjà en attente \(150 €\) restent dus, dans Paiements\.$/);
   // Forfait : rien n'est décompté.
   const sophie = E.clientOf(w, "sophie");
   assert.ok(sophie);

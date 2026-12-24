@@ -49,7 +49,7 @@ export function UnsendSheet({ w, client, m, onClose, onWrite }) {
     footer=${state === "lu" ? html`<${Button} kind="primary" block icon="pencil" onClick=${() => { haptic("tap"); onClose(); onWrite(SORRY); }}>Préparer un mot d'excuse<//>` : null}>
     ${x && html`<div class="stack" style="--gap:12px">
       <p class="small sub clamp2 wrap-any">${what}</p>
-      ${state === "lu" ? html`<p>${first} l'a déjà lu : il reste dans son fil.</p>` : html`<${List}>
+      ${state === "lu" ? html`<p>${first} l'a déjà lu : il reste dans ses messages.</p>` : html`<${List}>
         <${Row} icon="trash-2" tone="danger" title=${copies > 1 ? `Pour ${first} seulement` : "Le retirer"} chevron=${false}
           onClick=${() => go((n, now) => E.unsend(n, { ...id, by: "coach" }, now), bilan ? "Message retiré : son bilan est de nouveau à valider." : "Message retiré.")}
           sub=${away ? "Il n'est que dans ton espace." : "Pas encore lu : il disparaît de son app."} />

@@ -152,7 +152,7 @@ test("première séance d'un invité Essentiel : version découverte, calculée 
   assert.equal(E.firstSessionPreview(WORLD, "julie", NOW), null);
 
   const line = waitingLine("Nadia", pv, "Essentiel");
-  assert.match(line, /^Dès que Nadia ouvre l'invitation, sa première séance l'attend en version découverte, plus courte, car Nadia est au niveau Essentiel : /);
+  assert.match(line, /^Dès que Nadia ouvre son lien, sa première séance l'attend en version découverte, plus courte, car Nadia est au niveau Essentiel : /);
   assert.ok(line.includes(`${pv.name} en ${pv.minutes} min au lieu de ${pv.fullMinutes} min`), line);
   assert.ok(line.includes(`puis ${pv.exercises} exercices`), line);
   assert.doesNotMatch(line, BAD);
@@ -164,12 +164,12 @@ test("première séance d'un invité Essentiel : version découverte, calculée 
   assert.equal(pc.discovery, false);
   assert.equal(pc.minutes, pc.fullMinutes);
   const lc = waitingLine("Nadia", pc, "Complet");
-  assert.match(lc, /^Dès que Nadia ouvre l'invitation, sa première séance l'attend : /);
+  assert.match(lc, /^Dès que Nadia ouvre son lien, sa première séance l'attend : /);
   assert.doesNotMatch(lc, /découverte/);
   assert.doesNotMatch(lc, BAD);
   // Sans programme calculable : la phrase d'avant, sans chiffre inventé.
-  assert.equal(waitingLine("Nadia", null), "Sa première séance l'attend dès que Nadia ouvre l'invitation.");
-  assert.equal(waitingLine("Inès", null), "Sa première séance l'attend dès qu'Inès ouvre l'invitation.");
+  assert.equal(waitingLine("Nadia", null), "Sa première séance l'attend dès que Nadia ouvre son lien.");
+  assert.equal(waitingLine("Inès", null), "Sa première séance l'attend dès qu'Inès ouvre son lien.");
 });
 
 test("liste : les suivis en pause et les invitations pas encore ouvertes ne comptent pas comme suivis", () => {

@@ -1,6 +1,7 @@
 // @ts-check
 /* Moi › Mes données : sauvegarde complète (un fichier, photos et notes vocales comprises), restauration avec aperçu et
-   accord, dossier d'une seule personne (dans sa fiche), et, dans la démo, repartir de zéro. */
+   accord, dossier d'une seule personne (dans sa fiche), et, dans la démo, repartir de zéro. Vrai espace : tout est déjà gardé en
+   ligne ; le fichier est une copie, et rien ne se restaure par-dessus (les élèves écrivent en même temps). */
 import { html, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, logError } from "../../lib/store.js";
@@ -38,7 +39,7 @@ export function DataPage({ base, w, coach }) {
   // Photos et notes vocales comprises (VE-08) : le fichier se prépare dans une feuille (instant du toucher).
   const [saving, setSaving] = useState(0);
   const restoring = useRestore({ kind: RESTORE, onDone: () => nav.go(base, { replace: true }) });
-  const presenting = nav.root !== "/";
+  const presenting = nav.root !== "/", real = w.ns === "pro";
   const word = coach.word || "élève", words = `${word}s`;
 
   // Sauvegarde complète : un fichier qui se restaure ici (« Restaurer »), sur ce téléphone ou un autre.
@@ -75,9 +76,10 @@ export function DataPage({ base, w, coach }) {
   };
 
   return html`
+    ${real && html`<p class="sub cc-page-lead">Tout est déjà gardé en ligne, chiffré : rien à faire. Un téléphone perdu ne perd rien.</p>`}
     <${List}>
-      <${Row} icon="download" title="Sauvegarder" sub="Tout, dans un fichier à garder." right=${busy === "json" ? spin() : undefined} onClick=${save} />
-      ${!presenting && html`<${Row} icon="upload" title="Restaurer" sub="Depuis un fichier, avec ton accord."
+      <${Row} icon="download" title=${real ? "En garder une copie" : "Sauvegarder"} sub="Tout, dans un fichier à garder." right=${busy === "json" ? spin() : undefined} onClick=${save} />
+      ${!presenting && !real && html`<${Row} icon="upload" title="Restaurer" sub="Depuis un fichier, avec ton accord."
         right=${restoring.busy ? spin() : undefined} onClick=${() => { if (!busy) restoring.pick(); }} />`}
     <//>
     <${List}>
@@ -85,8 +87,8 @@ export function DataPage({ base, w, coach }) {
       ${store.ns === "demo" && html`<${Row} icon="rotate-ccw" tone="warn" title="Repartir de zéro" sub="La démo d'origine, à ton nom."
         right=${busy === "reset" ? spin() : undefined} onClick=${reset} />`}
     <//>
-    <${Collapsible} title="Ce que contient la sauvegarde">
-      <p class="small sub cc-lead">${nb(`Tes ${words}, programmes, messages (photos et notes vocales comprises), paiements et notes. Elle se restaure ici ou sur un autre téléphone, et remplace alors ce qui est sur l'appareil, après ta confirmation. Le dossier d'un ${word} (séances, bilans, messages, paiements) se lit, lui, comme un texte.`)}</p>
+    <${Collapsible} title=${real ? "Ce que contient la copie" : "Ce que contient la sauvegarde"}>
+      <p class="small sub cc-lead">${nb(`Tes ${words}, programmes, messages (photos et notes vocales comprises), paiements et notes. ${real ? "" : "Elle se restaure ici ou sur un autre téléphone, et remplace alors ce qui est sur l'appareil, après ta confirmation. "}Le dossier d'un ${word} (séances, bilans, messages, paiements) se lit, lui, comme un texte.`)}</p>
     <//>
     ${!presenting && restoring.view}
     ${saving > 0 && html`<${SaveSheet} title="Ta sauvegarde complète" name=${coachBackupName(saving, E.coachTzOf(w))}

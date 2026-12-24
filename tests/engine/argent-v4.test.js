@@ -506,7 +506,7 @@ test("C04 : monde d'avant : les séances jamais comptées sont proposées, sauf 
 
 test("C04 : ce que disent l'invitation, « Formule et tarif » et la fiche est ce que fait le moteur", () => {
   assert.equal(countRule("mensuel", "distance"), "");
-  assert.equal(countRule("seance", "distance", { who: "Tom" }), "Chaque séance que Tom termine dans son app s'ajoute « en attente » dans Activité.");
+  assert.equal(countRule("seance", "distance", { who: "Tom" }), "Chaque séance que Tom termine dans son app s'ajoute « en attente » dans Paiements.");
   assert.match(countRule("seance", "distance", { who: "Tom", demo: true }), /En démo, une séance faite sur un autre téléphone n'arrive pas ici : ajoute alors son paiement depuis sa fiche\.$/);
   assert.match(countRule("forfait", "distance", { who: "Tom", demo: "fiche" }), /n'arrive pas ici : corrige alors le compte à la main, « Formule et tarif »\.$/);
   assert.equal(countRule("forfait", "presentiel", { who: "Tom" }), "Chaque séance avec toi se décompte du forfait, quand tu la notes ou quand Tom la termine dans son app.");

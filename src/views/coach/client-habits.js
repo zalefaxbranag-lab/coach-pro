@@ -6,6 +6,7 @@ import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { addDays, dayName, weekday } from "../../lib/dates.js";
 import { cap, plural } from "../../lib/format.js";
+import { isLinked } from "../../lib/link.js";
 import { tonMot } from "../../lib/elision.js";
 import * as E from "../../engine/index.js";
 import { Button, Notice } from "../../ui/components.js";
@@ -27,11 +28,12 @@ function Week({ days, today, label }) {
 }
 
 /**
- * Ce que fait l'enregistrement, dit avant. `sent` : l'invitation est déjà partie, son lien garde l'ancienne liste.
+ * Ce que fait l'enregistrement, dit avant. `sent` : le lien est déjà parti ; en démo il garde l'ancienne liste, dans un vrai espace il
+ * suit tout seul.
  * @param {World} w @param {Client} c @param {string} first @param {boolean} waiting @param {boolean} sent
  */
-export const habitsEffect = (w, c, first, waiting, sent) => (waiting ? (sent ? "Le lien déjà envoyé garde l'ancienne liste : renvoie-le après avoir enregistré." : "Son lien d'invitation les emporte.")
-  : willRead(w, c, `${cap(first)} lira ce changement dans votre fil et pourra les cocher dès aujourd'hui.`, first));
+export const habitsEffect = (w, c, first, waiting, sent) => (waiting ? (sent && !isLinked(w.ns) ? "Le lien déjà envoyé garde l'ancienne liste : renvoie-le après avoir enregistré." : `${cap(first)} les verra en arrivant.`)
+  : willRead(w, c, `${cap(first)} lira ce changement dans vos messages et pourra les cocher dès aujourd'hui.`, first));
 
 /** @param {{ w: World, client: Client, now: number, waiting: boolean, toSend: boolean }} props `toSend` : invitation prête, pas encore partie */
 export function HabitsSection({ w, client, now, waiting, toSend }) {
@@ -47,7 +49,7 @@ export function HabitsSection({ w, client, now, waiting, toSend }) {
     if (!token) { toast("Rien n'a changé.", { tone: "danger" }); return; }
     haptic("success");
     const what = next.length ? `${plural(next.length, "habitude")} à cocher chaque jour` : "plus rien à cocher";
-    toast(`${cap(first)} : ${what}. ${waiting ? (toSend ? "Son lien d'invitation les emporte." : "Renvoie-lui le lien : l'ancien garde l'ancienne liste.") : willRead(w, client, `${cap(first)} le lira dans votre fil.`, first)}`,
+    toast(`${cap(first)} : ${what}. ${waiting ? (toSend || isLinked(w.ns) ? `${cap(first)} les verra en arrivant.` : "Renvoie-lui le lien : l'ancien garde l'ancienne liste.") : willRead(w, client, `${cap(first)} le lira dans vos messages.`, first)}`,
       { tone: "ok", undo: () => store.revert(token) });
   };
   return html`<div class="card pad flat stack" style="--gap:12px">

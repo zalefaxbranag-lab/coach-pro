@@ -27,7 +27,7 @@ async function moi(page, w = WORLD) {
 }
 
 test("Moi : une ligne par page, un titre, une phrase courte, une icône qui existe ; sept boutons en tout", async () => {
-  assert.deepEqual(LINES.map(l => l.id), ["profil", "facon", "copilote", "tarifs", "donnees", "affichage", "aide"]);
+  assert.deepEqual(LINES.map(l => l.id), ["profil", "facon", "copilote", "tarifs", "compte", "donnees", "affichage", "aide"]);
   for (const l of LINES) {
     const sub = l.sub(WORLD);
     assert.ok(/** @type {any} */ (ICONS)[l.icon], l.icon);
@@ -42,7 +42,7 @@ test("Moi : une ligne par page, un titre, une phrase courte, une icône qui exis
 test("Moi : chaque page s'ouvre avec son titre et « Retour » ; une adresse inconnue montre la liste", async () => {
   const seen = { profil: /Modifier mon profil.*Ma couleur.*Tu dis plutôt.*Mot de bienvenue/, facon: /Séance manquée.*Montée des charges.*Seuil de douleur.*Délai de réponse.*Plus de réglages/,
     copilote: /Bilans préparés.*Ce qui part à l'IA/, tarifs: /Par mois.*Au forfait.*À la séance.*Le prix d'Élan/, donnees: /Sauvegarder.*Le dossier d'un élève.*Ce que contient la sauvegarde/,
-    affichage: /Thème.*Auto.*Clair.*Sombre/, aide: /Je veux….*Inviter un élève.*Noter un paiement reçu/ };
+    affichage: /Thème.*Auto.*Clair.*Sombre/, aide: /Je veux….*Ajouter un élève.*Noter un paiement reçu/ };
   for (const [id, re] of Object.entries(seen)) {
     const v = await moi(id);
     assert.match(v.text(), re, id);
@@ -83,5 +83,5 @@ test("Mes tarifs : chacun sous sa formule, une seule fois ; un suivi terminé n'
   await v.tap(/^Julie Moreau, 150 € : changer son tarif$/);
   assert.match(v.text(), /Formule et tarif/, "la même feuille que dans sa fiche");
   const none = await moi("tarifs", /** @type {any} */ ({ ...WORLD, clients: [] }));
-  assert.match(none.text(), /Pas encore de tarif.*Inviter un élève/);
+  assert.match(none.text(), /Pas encore de tarif.*Ajouter un élève/);
 });

@@ -354,11 +354,12 @@ function walk(client, program, days, rules, today, overrides) {
   // Rythme fixe avec autant de séances que de jours (ou un multiple) : la séance i tombe le jour days[i] la première
   // semaine, quel que soit le jour où le programme commence (attribution, début différé, nouveau cycle). Le premier jour
   // d'entraînement reçoit la séance de son jour (« lundi A, mardi C, jeudi B, samedi D » est respecté), puis la rotation
-  // continue dans l'ordre. Autres cas : le tour commence à la première séance de la liste.
+  // continue dans l'ordre. Autres cas, et tout premier programme en suite (« Séance A, B, C » : `fromFirst`, arrival.js) : le tour
+  // commence à la première séance de la liste.
   /** @type {Round|null} */
   let round = null;
   const sc0 = scAt(progDn), fixedDays = sc0.mode === "fixe" ? sc0.days : [];
-  if (n && fixedDays.length && n % fixedDays.length === 0) {
+  if (n && fixedDays.length && n % fixedDays.length === 0 && !(program && program.fromFirst === true)) {
     for (let d = progDn; d < progDn + 7; d++) {
       const i = fixedDays.indexOf(wdn(d));
       if (i >= 0) { round = { a: i, done: 0, n: 0 }; break; }

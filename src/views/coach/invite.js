@@ -18,7 +18,7 @@ import { Icon } from "../../ui/icons.js";
 import { useReveal } from "../../ui/reveal.js";
 import { useToast } from "../../ui/screen.js";
 import {
-  LEVEL_INFO, NUTRITION_INFO, PLACE_INFO, initialForm, suggestTemplate, placeNote, defaultNutrition, newClientId, createInvite,
+  LEVEL_INFO, NUTRITION_INFO, PLACE_INFO, formAgain, suggestTemplate, placeNote, defaultNutrition, newClientId, createInvite,
   goalLabel, usualPrice, welcomeText, parsePrice, priceOf, priceText, priceLine, startName, discoveryForForm, discoveryText,
 } from "./invite-data.js";
 import { WELCOME_MAX, defaultWelcome } from "../shared/invite-link.js";
@@ -39,17 +39,17 @@ const FORMAT_LABEL = { distance: "À distance", presentiel: "Présentiel", hybri
 
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
 export function InviteView({ base }) {
-  const { eleve: id, liste, envoyer } = useNav().params;
+  const { eleve: id, liste, envoyer, comme } = useNav().params;
   return id ? html`<${InviteShare} base=${base} id=${id} />` : envoyer ? html`<${InviteSend} base=${base} />`
-    : liste ? html`<${InviteMany} base=${base} />` : html`<${InviteForm} base=${base} />`;
+    : liste ? html`<${InviteMany} base=${base} />` : html`<${InviteForm} base=${base} like=${comme} />`;
 }
 
-/** @param {{ base: string }} props */
-function InviteForm({ base }) {
+/** `like` : la fiche d'une personne déjà suivie, ajoutée à nouveau. @param {{ base: string, like?: string }} props */
+function InviteForm({ base, like }) {
   const w = useWorld();
   const nav = useNav();
   const toast = useToast();
-  const [f, setF] = useState(() => initialForm(store.get()));
+  const [f, setF] = useState(() => formAgain(store.get(), like));
   const [tplTouched, setTplTouched] = useState(false);
   const [foodTouched, setFoodTouched] = useState(false);
   const [more, setMore] = useState(false), moreBox = useReveal(more);

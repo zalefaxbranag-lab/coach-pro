@@ -444,7 +444,7 @@ test("question : effort medium, réponse bornée à 90 mots, jamais au nom du co
 
   const coach = setup(() => message({ ...QUESTION_OUT, reply: "Je suis ton coach : passe à 5 séries." }));
   assert.deepEqual((await read(await coach.handle(req("question", QUESTION_IN)))).result, {
-    reply: "Je préfère que Marc te réponde directement : transmets-lui ta question, tu auras sa réponse dans le fil.",
+    reply: "Je préfère que Marc te réponde directement : transmets-lui ta question, tu auras sa réponse dans « Messages ».",
     toCoach: true,
   });
 

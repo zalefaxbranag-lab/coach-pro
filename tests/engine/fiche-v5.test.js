@@ -511,8 +511,8 @@ test("feuille « Modifier la fiche » : ce qu'elle annonce est ce qui se passe (
   const fixed = E.updateClient(w, { clientId: "sophie", targets: { kcal: 2000, protein: 110 } }, now);
   assert.ok(say({ goal }, fixed).includes("Son programme, ses charges et sa cible de 2 000 kcal ne bougent pas."));
   assert.deepEqual(say({ lastName: "Autre" }), [], "un nom de famille : rien à annoncer");
-  assert.ok(say({ firstName: "Anna" }).every(t => !/fil/.test(t)), "un prénom corrigé n'écrit rien dans le fil");
-  assert.ok(say({ level: "expert" }).includes("Sophie lira ce changement dans votre fil."));
+  assert.ok(say({ firstName: "Anna" }).every(t => !/votre fil|vos messages/.test(t)), "un prénom corrigé n'écrit rien dans les messages");
+  assert.ok(say({ level: "expert" }).includes("Sophie lira ce changement dans vos messages."));
   assert.equal(said(V.saveFiche(w, S(w), { level: "expert" }, now)).slice(-1)[0], "Léa a mis à jour ton suivi : ton app passe au niveau Expert (plus de détails).");
 });
 

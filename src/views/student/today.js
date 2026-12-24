@@ -52,7 +52,7 @@ import { FIRST_OFFER_TITLE, firstOfferLine, midWeekLine, planCount, shortWords, 
 /** Une phrase courte pour une ligne : coupée au mot, jamais au milieu. @param {string} t @param {number} [max] */
 const brief = (t, max = 68) => { const x = t.trim().replace(/\s+/g, " "); return x.length <= max ? x : `${x.slice(0, max).replace(/\s+\S*$/, "")}…`; };
 
-/** @param {{ base: string, mode: 'demo'|'solo' }} props */
+/** @param {{ base: string, mode: 'demo'|'suivi'|'solo' }} props */
 export function TodayView({ base, mode }) {
   const w = useWorld();
   const nav = useNav();
@@ -81,7 +81,7 @@ export function TodayView({ base, mode }) {
       <${Empty} icon="user" title="Aucun profil élève" text="Choisis un élève dans le menu de la démo." />
     </div></div>`;
   }
-  const coach = mode === "demo" ? w.coach : null, coachName = coach ? coach.firstName : null;
+  const coach = mode !== "solo" ? w.coach : null, coachName = coach ? coach.firstName : null;
   const today = plan.date;
   const days = E.daysOf(w, me.id) || {};
   const dark = darkText(pendingDictationText(me.id)); // écrit dans la dictée, jamais envoyé
@@ -298,7 +298,7 @@ function CoachLine({ base, coach, msgs, quiet = false }) {
   const nav = useNav(), ref = msgs[0].ref;
   const title = msgs.length > 1 ? `${msgs.length} messages ${E.deNom(coach.firstName)}` : ref && ref.type === "bilan" && !quiet ? `${coach.firstName} a répondu à ton bilan` : coach.firstName;
   return html`<${Row} avatar=${html`<${Avatar} person=${coach} color=${safeColor(coach)} />`} title=${title}
-    sub=${quiet ? "Ouvre votre fil pour le lire." : msgWords(msgs[0])} onClick=${() => nav.go(`${base}/fil`)} />`;
+    sub=${quiet ? "Touche pour le lire." : msgWords(msgs[0])} onClick=${() => nav.go(`${base}/fil`)} />`;
 }
 
 /**
@@ -348,7 +348,7 @@ function SoftHero({ icon, tone = "", title, items = [], menu, children, foot }) 
 
 /**
  * L'action dominante du jour. `onMove` : « Pas possible {jour} » (move-entry.js) ; `onStart` : « Commencer » (start.js).
- * @param {{ base: string, mode: 'demo'|'solo', me: Client, w: World, plan: TodayPlan, now: number, hasCoach: boolean,
+ * @param {{ base: string, mode: 'demo'|'suivi'|'solo', me: Client, w: World, plan: TodayPlan, now: number, hasCoach: boolean,
  *   onMove: (date: string) => void, onStart: (o?: import("./start.js").StartOpts) => void }} p
  */
 function Hero({ base, mode, me, w, plan, now, hasCoach, onMove, onStart }) {
@@ -413,9 +413,9 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove, onStart }) {
   if (plan.agenda.today.paused) return html`<${SoftHero} icon="circle-pause" title="Suivi en pause"><p class="sub sa-p">${plan.why}</p><//>`;
 
   // Alerte de sécurité aujourd'hui (K1) : pas de séance, le coach est prévenu, les numéros restent à un geste.
-  if (plan.agenda.today.alert) return html`<${AlertHero} me=${me} w=${w} plan=${plan} coach=${mode === "demo" && w.coach ? w.coach.firstName : null} />`;
+  if (plan.agenda.today.alert) return html`<${AlertHero} me=${me} w=${w} plan=${plan} coach=${mode !== "solo" && w.coach ? w.coach.firstName : null} />`;
   // Douleur forte aujourd'hui : pas de séance, et quoi faire.
-  if (plan.agenda.today.painStop) return html`<${PainStopHero} base=${base} me=${me} w=${w} plan=${plan} coach=${mode === "demo" && w.coach ? w.coach.firstName : null} />`;
+  if (plan.agenda.today.painStop) return html`<${PainStopHero} base=${base} me=${me} w=${w} plan=${plan} coach=${mode !== "solo" && w.coach ? w.coach.firstName : null} />`;
 
   // Malade : repos, et « Je vais mieux ».
   if (plan.sick) {

@@ -232,6 +232,7 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 /* Exemples : jamais coupés au bord de l'écran ; une puce longue passe sur deux lignes. */
 .sb-examples .chips { flex-wrap: wrap; overflow: visible; }
 .sb-examples .chip { height: auto; min-height: 36px; max-width: 100%; white-space: normal; text-align: left; line-height: 1.3; padding: 8px 14px; }
+.sb-says { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; color: var(--text-2); line-height: 1.4; }
 /* Titre long (« Dis-moi ce que tu as fait ») : sur téléphone, la flèche seule (son nom « Retour » reste annoncé).
    Largeur de 44 px : la zone de tap globale du bouton retour ne s'étend qu'en hauteur. */
 .sb-dict-scroll > .topbar .side { width: 48px; }

@@ -23,7 +23,7 @@ import { useToast, useConfirm, useStopScreen } from "../../ui/screen.js";
 import { NumField, useSettled } from "./session-ui.js";
 import { painWord } from "./session-plan.js";
 import { SLEEP, ENERGY } from "./today-parts.js";
-import { coachReceives, coachUnreached, awareLine, alertLine, painDayText } from "./coach-reach.js";
+import { coachReceives, coachAway, awareLine, alertLine, painDayText } from "./coach-reach.js";
 import { TellCoach } from "./reach-sheet.js";
 import { ALERT_BUTTON, CHEST, painAlertNote } from "./session-sheets.js";
 import { PainsField, AskRow, startRows, savedRows, saidOf, formMissing, optionalLeft, halfRow, rowsWords, graveOf } from "./pains-field.js";
@@ -56,7 +56,7 @@ const p13 = v => { const n = Number(v); return Number.isInteger(n) && n >= 1 && 
  */
 export const zoneParam = q => (q && q.douleur === "1" && isZone(q.zone) ? q.zone : null);
 
-/** @param {{ base: string, mode: 'demo'|'solo' }} props */
+/** @param {{ base: string, mode: 'demo'|'suivi'|'solo' }} props */
 export function ReadinessView({ base, mode }) {
   const w = useWorld();
   const now = useNow(30000);
@@ -70,7 +70,7 @@ export function ReadinessView({ base, mode }) {
 }
 
 /**
- * @param {{ base: string, mode: 'demo'|'solo', me: Client, plan: TodayPlan, top: any }} p
+ * @param {{ base: string, mode: 'demo'|'suivi'|'solo', me: Client, plan: TodayPlan, top: any }} p
  */
 function ReadinessForm({ base, mode, me, plan, top }) {
   const nav = useNav();
@@ -78,7 +78,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   const confirm = useConfirm();
   const stop = useStopScreen();
   const w = useWorld();
-  const coach = mode === "demo" ? w.coach : null;
+  const coach = mode !== "solo" ? w.coach : null;
   // La note part chez le coach seulement s'il reçoit ce qui est noté ici (EQ-15) ; sinon, elle reste avec la douleur.
   const reach = !!coach && coachReceives(w);
   const r = plan.readiness && (plan.readiness.sleep || plan.readiness.energy) ? plan.readiness : null;
@@ -349,9 +349,9 @@ function ResultView({ base, me, result, coach, onEdit, top }) {
           <div class="section-head"><h2 class="h3" id="sa-res-do">Ce que tu fais maintenant</h2></div>
           <${SevereSteps} pains=${sv} />
         </section>
-        ${result.coachAware && coach && html`<div class="mt16">${coachUnreached(w)
-          ? html`<${Notice} tone="warn" icon="smartphone">${alertLine(w, coach.firstName)}<//>${tell(sv)}`
-          : html`<${Notice} tone="info" icon="message-circle">${awareLine(w, coach.firstName)}<//>`}</div>`}
+        ${result.coachAware && coach && html`<div class="mt16">${coachAway(w)
+          ? html`<${Notice} tone="warn" icon="smartphone">${alertLine(w, coach.firstName)}<//>`
+          : html`<${Notice} tone="info" icon="message-circle">${awareLine(w, coach.firstName)}<//>`}${tell(sv)}</div>`}
         <div class="stack mt24" style="--gap:10px">
           <${Button} size="l" block onClick=${() => go(base)}>Retour à Aujourd'hui<//>
           <${Button} kind="ghost" block icon="pencil" onClick=${onEdit}>Modifier mes réponses<//>
@@ -377,9 +377,8 @@ function ResultView({ base, me, result, coach, onEdit, top }) {
         <ul class="sa-list card pad">${result.changes.map(c => html`<li key=${c}>${c}</li>`)}</ul>
       </section>`}
       <div class="stack mt16" style="--gap:10px">
-        ${result.coachAware && coach && (coachUnreached(w)
-          ? html`<${Notice} tone="warn" icon="smartphone">${awareLine(w, coach.firstName)}<//>${tell(E.painListOf((E.daysOf(w, me.id)[E.todayOf(me, Date.now())] || {}).readiness))}`
-          : html`<${Notice} tone="info" icon="message-circle">${awareLine(w, coach.firstName)}<//>`)}
+        ${result.coachAware && coach && html`<${Notice} tone=${coachAway(w) ? "warn" : "info"} icon=${coachAway(w) ? "smartphone" : "message-circle"}>${awareLine(w, coach.firstName)}<//>
+          ${tell(E.painListOf((E.daysOf(w, me.id)[E.todayOf(me, Date.now())] || {}).readiness))}`}
         ${result.consult && html`<${Notice} tone="warn" icon="info">${result.consult}<//>`}
       </div>
       <div class="stack mt24" style="--gap:10px">

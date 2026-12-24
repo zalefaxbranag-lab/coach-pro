@@ -13,6 +13,7 @@ import { setClientStatus, sendMessage, todayOf, coachTzOf, programProgress, endD
 import { askedEarly, askedEarlyText, inviteToSend } from "../../engine/index.js";
 import { alreadyPaid, dropInvite } from "./invite-data.js";
 import { willRead } from "./away.js";
+import { isLinked } from "../../lib/link.js";
 import { Button, Chip, Chips, Field, Notice, TextArea, ToggleRow, List, Row } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
@@ -94,8 +95,8 @@ export function pauseSheetText(client, until, today, prog = null, rep = null, wh
   const next = { ...client, status: "en_pause", pausedOn: already && isKey(client.pausedOn) ? client.pausedOn : today };
   if (until) next.pausedUntil = until; else delete next.pausedUntil;
   const plan = `Pendant la pause, rien n'est prévu pour ${first}, rien ne compte comme manqué et l'app ne relance pas.`;
-  const seen = already ? `${cap1(first)} voit ${until ? "la nouvelle date" : "que la pause n'a plus de date"} dans son app, et un mot s'ajoute à votre fil.`
-    : `${cap1(first)} voit la pause${until ? " et la date de reprise" : ""} dans son app, et un mot s'ajoute à votre fil.`;
+  const seen = already ? `${cap1(first)} voit ${until ? "la nouvelle date" : "que la pause n'a plus de date"} dans son app, et un mot s'ajoute à vos messages.`
+    : `${cap1(first)} voit la pause${until ? " et la date de reprise" : ""} dans son app, et un mot s'ajoute à vos messages.`;
   return { plan, seen, money: pauseMoneyText(next, today, { future: true }), program: programWaits(client, until, today, prog),
     back: !rep ? "" : until ? `À la reprise, la première semaine est allégée : une série de moins, charges −${Math.round(repriseCut(rep.days) * 100)} %. Elles remontent ensuite de séance en séance.`
       : "Après deux semaines ou plus sans séance, sa première semaine sera allégée, puis ses charges remonteront de séance en séance." };
@@ -234,6 +235,7 @@ export function EndSheet({ w, client, now, waiting, onClose, onLog, onGone }) {
       footer=${html`<div class="ca-foot-wrap"><${Button} kind="secondary" onClick=${onClose}>Annuler<//><${Button} kind="danger" icon="circle-x" onClick=${go}>${waiting ? "Retirer l'invitation" : say && msg && !away ? "Envoyer et terminer" : "Terminer le suivi"}<//></div>`}>
     <div class="stack ca-scope" style="--gap:14px">
       <p class="small sub" style="margin:0">${unsent ? `Personne n'a reçu son lien : il ne reste rien de cette invitation${paid ? ", sauf ce qui est déjà payé, gardé dans Paiements" : ""}. Annulable juste après.`
+        : waiting && isLinked(w.ns) ? "Son lien ne marchera plus. Annulable juste après."
         : waiting ? `Cette invitation ne compte plus ici. Annulable juste après.${away ? ` Le lien déjà envoyé, lui, marche encore sur son téléphone : préviens ${first} toi-même.` : ""}`
         : `Plus de séances prévues, de bilans ni de relances. Son historique reste dans sa fiche, et tu peux reprendre le suivi plus tard.${unpaid ? ` ${plural(unpaid, "paiement encore en attente", "paiements encore en attente")} : ${unpaid > 1 ? "ils restent" : "il reste"} dans Paiements.` : ""}`}</p>
       ${todo && html`<p class="small sub" style="margin:0">${todo}</p>`}
@@ -243,7 +245,7 @@ export function EndSheet({ w, client, now, waiting, onClose, onLog, onGone }) {
         sub=${`${f && f.over > 1 ? `Ses ${f.over} séances` : "Sa séance"} au-delà du forfait${charge ? ", « en attente » dans Paiements." : f && f.over > 1 ? " : elles ne seront plus demandées." : " : elle ne sera plus demandée."}`} />`}
       ${!waiting && html`<${List}>
         <${ToggleRow} title="Un dernier message" checked=${say} onChange=${setSay}
-          sub=${say ? willRead(w, client, "Relis-le : il part dans votre fil quand tu termines.", first) : "Rien ne part : le suivi se termine sans message."} />
+          sub=${say ? willRead(w, client, "Relis-le : il part dans vos messages quand tu termines.", first) : "Rien ne part : le suivi se termine sans message."} />
       <//>`}
       ${!waiting && say && html`<${Field} label="Ton dernier message">
         <${TextArea} value=${text} onInput=${setText} rows=${4} maxLength=${2000} label="Ton dernier message" />

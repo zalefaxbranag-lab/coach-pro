@@ -80,7 +80,7 @@ export function CareCard({ w, client, now = Date.now(), program = null }) {
   };
   const talked = async () => {
     if (!(await confirm({ title: `${cap(first)} en a parlé à un professionnel de santé${NB}?`,
-      text: `${backSaid(client)}${care && !leads ? `${NB}: ${PREGNANCY_WITHOUT}` : ""}. ${willRead(w, client, `${cap(first)} le voit dans son fil.`, first)}`, confirmLabel: "Oui, c'est fait", cancelLabel: "Pas encore" }))) return;
+      text: `${backSaid(client)}${care && !leads ? `${NB}: ${PREGNANCY_WITHOUT}` : ""}. ${willRead(w, client, `${cap(first)} le voit dans ses messages.`, first)}`, confirmLabel: "Oui, c'est fait", cancelLabel: "Pas encore" }))) return;
     act(`${cap(first)} en a parlé`, (x, t) => E.talkHealth(x, { clientId: client.id, by: "coach" }, t), `Noté${NB}: ${backSaid(client).replace(/^S/, "s")}.`);
   };
   const lead = async () => {

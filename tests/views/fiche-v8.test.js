@@ -116,7 +116,7 @@ test("« Modifier la fiche » : ce que l'enregistrement fera est dit avant, avec
   assert.match(say(w, { ...all, year: "2010" })[0], /a moins de 18 ans.*aucune baisse de calories/, "mineur : aucune cible, et c'est dit");
   const done = saveFiche(w, C(w), fichePatch(C(w), { ...ficheForm(C(w)), ...all }, DAY), NOW);
   assert.match(say(done, { cm: "175" })[0], /^Sa cible du jour, calculée avec sa fiche, passe de 1 \d{3} à 1 \d{3} kcal\.$/);
-  assert.match(say(w, all).at(-1) || "", /lira ce changement dans votre fil/);
+  assert.match(say(w, all).at(-1) || "", /lira ce changement dans vos messages/);
   // Le plus petit poids visé suit la taille écrite juste à côté.
   assert.match(sp(ficheErrors(C(w), { ...ficheForm(C(w)), kg: 45, cm: "170" }, DAY).kg), /^53,5 kg au moins/);
   assert.equal(ficheErrors(C(w), { ...ficheForm(C(w)), kg: 45, cm: "150" }, DAY).kg, "");

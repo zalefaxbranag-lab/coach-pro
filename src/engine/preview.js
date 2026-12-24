@@ -7,6 +7,7 @@
  */
 import { todayPlan } from "./session.js";
 import { usualMinutes } from "./care-plan.js";
+import { fromFirst } from "./arrival.js";
 import { clientOf, daysOf, programFor, rulesOf, awaitingInvite, sessionOf, isNum } from "./util.js";
 
 /** @typedef {import("../lib/types.js").World} World */
@@ -29,7 +30,7 @@ export function firstSessionPreview(world, clientId, now) {
   if (!c || !c.invite || !isNum(now)) return null;
   const days = daysOf(world, c.id);
   if (!awaitingInvite(c, days)) return null;
-  const program = programFor(world, c.id);
+  const program = fromFirst(programFor(world, c.id), days);
   if (!program || !Array.isArray(program.sessions) || !program.sessions.length) return null;
   // Arrivée simulée maintenant : un autre objet élève, le monde n'est pas touché.
   const arrived = { ...c, invite: { ...c.invite, joinedAt: now } };

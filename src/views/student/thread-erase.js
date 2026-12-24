@@ -51,7 +51,7 @@ export function EraseSheet({ w, m, coachName, onClose, onGone }) {
         <${Row} icon="smartphone" title="De mon téléphone" onClick=${hide} chevron=${false}
           sub=${alone ? "Il n'est qu'ici : il disparaît pour de bon." : keeps(state, coachName)} />
         ${state === "ok" && !alone && html`<${Row} icon="trash-2" tone="danger" title="Pour nous deux" onClick=${unsend} chevron=${false}
-          sub=${`${coachName} n'a pas encore ouvert votre fil.`} />`}
+          sub=${`${coachName} n'a pas encore ouvert vos messages.`} />`}
       <//>
       ${state === "ok" && !alone && html`<p class="xs muted">Le début de ton message a pu s'afficher dans sa liste.</p>`}
     </div>`}

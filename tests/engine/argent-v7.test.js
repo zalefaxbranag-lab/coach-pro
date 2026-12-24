@@ -549,7 +549,7 @@ test("VC-10 : mois payé en partie, puis pause : ce qui en manque est demandé a
   assert.deepEqual([back("2026-12-28"), back("2026-12-27")], [["Le reste de son échéance d'aujourd'hui (50 €) est demandé.", "50 € attendus aujourd'hui"], ["", "50 € attendus aujourd'hui"]]);
   // Reprise prévue avant l'échéance : elle est demandée, son reste aussi.
   const soon = at("2026-12-27", "2026-12-28");
-  assert.deepEqual([says(soon, "2026-12-28").split(". ").at(-1), owed(soon, "2026-12-28"), was - activityOf(at("2026-12-27", NEXT), T(NEXT, 11)).expected], ["Ses paiements déjà en attente (50 €) restent dus, dans Activité.", "50 € attendus aujourd'hui", 0]);
+  assert.deepEqual([says(soon, "2026-12-28").split(". ").at(-1), owed(soon, "2026-12-28"), was - activityOf(at("2026-12-27", NEXT), T(NEXT, 11)).expected], ["Ses paiements déjà en attente (50 €) restent dus, dans Paiements.", "50 € attendus aujourd'hui", 0]);
 });
 
 test("VC-10 : jour d'échéance changé pendant la pause : la nouvelle échéance suit la même règle, l'ancienne n'est jamais inventée", () => {

@@ -298,11 +298,11 @@ test("règles pour Julie : le seuil baissé dit qu'il vaut pour la suite et que 
   const s = await coach(ClientRulesCard, knee(2)), was = store.get(), less = "Seuil de douleur pour Julie, sur 10 : moins";
   assert.match(s.v.text(), /À partir de 4\/10, .* « Aujourd'hui » te prévient\. Un seuil changé ne vaut que pour la suite\./);
   await s.tap(less);
-  assert.match(s.v.text(), /Seuil de douleur de Julie : 3\/10\. Julie le lit dans votre fil\./);
+  assert.match(s.v.text(), /Seuil de douleur de Julie : 3\/10\. Julie le lit dans vos messages\./);
   const one = store.get();
   await s.tap(less);
   assert.equal(E.rulesOf(store.get(), "julie").painThreshold, 2);
-  assert.match(s.v.text(), /Seuil de douleur de Julie : 2\/10\. Julie le lit dans votre fil\./);
+  assert.match(s.v.text(), /Seuil de douleur de Julie : 2\/10\. Julie le lit dans vos messages\./);
   assert.match(String(store.get().messages.slice(-1)[0].text), /à partir de 2\/10 \(avant : 4\/10\)/);
   assert.equal(store.get().messages.length, one.messages.length, "deux touches, un mot");
   const undo = s.v.nodes(n => n.type === "button" && n.text.trim() === "Annuler");
@@ -315,7 +315,7 @@ test("règles pour Julie : le seuil baissé dit qu'il vaut pour la suite et que 
   // Le lendemain, c'est un nouveau réglage : le seuil revient à celui du coach, et c'est dit.
   const next = await coach(ClientRulesCard, E.updateClient(knee(2), { clientId: "julie", patch: { rules: { painThreshold: 2 } } }, T(TUE, 8, 30)), T(TUE, 9) + 86400000);
   await next.tap("Mes règles");
-  assert.match(next.v.text(), /Julie suit de nouveau tes règles\. Seuil de douleur : 4\/10\. Julie le lit dans votre fil\./);
+  assert.match(next.v.text(), /Julie suit de nouveau tes règles\. Seuil de douleur : 4\/10\. Julie le lit dans vos messages\./);
   assert.match(String(store.get().messages.slice(-1)[0].text), /à partir de 4\/10 \(avant : 2\/10\)/);
   await next.v.act(() => next.v.nodes(n => n.type === "button" && n.text.trim() === "Mon accord")[0].props.onClick({}));
   assert.doesNotMatch(next.v.text(), /Julie le lit/, "le mot d'avant ne se redit pas pour une autre règle");
@@ -331,7 +331,7 @@ test("règles pour Julie : suivi terminé ou app sur un autre téléphone, on ne
   const less = "Seuil de douleur pour Julie, sur 10 : moins", done = await coach(ClientRulesCard, E.setClientStatus(TUESDAY, { clientId: "julie", status: "termine" }, T(TUE, 8, 30)));
   await done.tap(less);
   assert.match(done.v.text(), /Seuil de douleur de Julie : 3\/10\. /);
-  assert.doesNotMatch(done.v.text(), /votre fil/);
+  assert.doesNotMatch(done.v.text(), /vos messages/);
   const away = /** @type {any} */ ({ ...TUESDAY, clients: TUESDAY.clients.map(c => (c.id === "julie" ? { ...c, invite: { .../** @type {any} */ (c.invite), away: true } } : c)) }), far = await coach(ClientRulesCard, away);
   await far.tap(less);
   assert.match(far.v.text(), /Seuil de douleur de Julie : 3\/10\. En démo, rien ne part vers le téléphone de Julie : préviens Julie toi-même\./);
@@ -339,18 +339,18 @@ test("règles pour Julie : suivi terminé ou app sur un autre téléphone, on ne
   assert.match(every.v.text(), /À partir de 4\/10 : séance prudente, et une alerte pour toi\./);
   await every.tap("En savoir plus : Seuil de douleur");
   assert.match(every.v.text(), /Tu reçois une carte Sécurité\. Un seuil changé ne vaut que pour la suite\./);
-  assert.doesNotMatch(every.v.text(), /dans (son|leur|votre) fil/, "rien de promis avant de savoir à qui");
+  assert.doesNotMatch(every.v.text(), /dans (ses|leurs|vos) messages/, "rien de promis avant de savoir à qui");
   await every.tap("Seuil de douleur, sur 10 : moins");
   // Le compte annoncé est celui des fils où le mot arrive vraiment, chez un élève dont l'app est ici.
   const got = store.get().messages.filter(m => typeof m.seuil === "number").map(m => m.clientId), here = got.filter(id => id !== "julie");
   assert.ok(here.length > 5 && got.includes("julie"));
-  assert.match(every.v.text(), new RegExp(`Seuil de douleur : 3/10\\. ${here.length} élèves le lisent dans leur fil\\. En démo, rien ne part vers le téléphone de Julie : préviens Julie toi-même\\.`));
+  assert.match(every.v.text(), new RegExp(`Seuil de douleur : 3/10\\. ${here.length} élèves le lisent dans leurs messages\\. En démo, rien ne part vers le téléphone de Julie : préviens Julie toi-même\\.`));
   await every.tap("Seuil de douleur, sur 10 : plus");
   assert.match(every.v.text(), /Seuil de douleur : 4\/10\.(?! (\d+ élèves|En démo))/, "revenu au départ : plus rien dans les fils, plus rien n'est annoncé");
   // Un seul élève : son prénom ; son app ailleurs : rien n'est promis.
   const alone = (/** @type {World} */ w) => ({ ...w, clients: w.clients.filter(c => c.id === "julie") }), one = await coach(RulesCard, alone(TUESDAY));
   await one.tap("Seuil de douleur, sur 10 : moins");
-  assert.match(one.v.text(), /Seuil de douleur : 3\/10\. Julie le lit dans votre fil\./);
+  assert.match(one.v.text(), /Seuil de douleur : 3\/10\. Julie le lit dans vos messages\./);
   const gone = await coach(RulesCard, alone(away));
   await gone.tap("Seuil de douleur, sur 10 : moins");
   assert.match(gone.v.text(), /Seuil de douleur : 3\/10\. En démo, rien ne part vers le téléphone de Julie/);
@@ -405,7 +405,7 @@ test("assigné par erreur : la fiche propose de revenir au programme d'avant, à
   assert.match(s.v.text(), /Haut \/ Bas 4 jours/);
   await s.tap(/^Revenir à/);
   assert.match(s.v.text(), /Revenir à « Full body débutant » \?/);
-  assert.match(s.v.text(), /Il reprend à la semaine 6 sur 10, avec ses réglages\. « Haut \/ Bas 4 jours » s'en va : aucune séance n'a été commencée avec\. Julie le lira dans votre fil\./);
+  assert.match(s.v.text(), /Il reprend à la semaine 6 sur 10, avec ses réglages\. « Haut \/ Bas 4 jours » s'en va : aucune séance n'a été commencée avec\. Julie le lira dans vos messages\./);
   assert.equal(E.programFor(store.get(), "julie")?.name, "Haut / Bas 4 jours", "rien avant la confirmation");
   await s.tap("Garder l'actuel");
   assert.equal(E.programFor(store.get(), "julie")?.name, "Haut / Bas 4 jours");
@@ -427,7 +427,7 @@ test("« Revenir à … » : ce qui est dit suit ce qui se passera vraiment", ()
   /** @type {any} */
   const x = { programId: "p", name: "Sèche", leftOn: TUE, week: 3, weeks: 8, over: false, replaces: { name: "Haut / Bas", kept: true }, next: null };
   const say = (/** @type {any} */ o, w = TUESDAY, id = "julie") => backSaid(w, C(w, id), { ...x, ...o }).replace(/[\u00a0\u202f]/g, " "), name = (/** @type {any} */ o) => backLabel({ ...x, ...o }).replace(/\u00a0/g, " ");
-  assert.equal(say({}), "Il reprend à la semaine 3 sur 8, avec ses réglages. « Haut / Bas » s'arrête là, son historique reste intact. Julie le lira dans votre fil.");
+  assert.equal(say({}), "Il reprend à la semaine 3 sur 8, avec ses réglages. « Haut / Bas » s'arrête là, son historique reste intact. Julie le lira dans vos messages.");
   assert.match(say({ week: null, weeks: null, replaces: null }), /^Il reprend là où il en était, avec ses réglages\. Julie/);
   assert.match(say({ over: true, week: 8 }), /^Ses 8 semaines étaient faites : il revient tel quel, avec ses réglages\./);
   assert.match(say({ next: { name: "Force", startsOn: "2027-01-23" } }), /Ensuite : « Force », dès le samedi 23 janv\. Julie/);
@@ -435,7 +435,7 @@ test("« Revenir à … » : ce qui est dit suit ce qui se passera vraiment", ()
   assert.deepEqual([name({}), name({ week: null }), name({ over: true })], ["Revenir à « Sèche » (semaine 3)", "Revenir à « Sèche »", "Revenir à « Sèche » (terminé)"]);
   // Élève dont l'app vit sur un autre téléphone : rien ne lui arrive d'ici, on ne le promet pas.
   const far = /** @type {any} */ ({ ...TUESDAY, clients: TUESDAY.clients.map(c => (c.id === "julie" ? { ...c, invite: { ...c.invite, sentAt: 1, joinedAt: 1 } } : c)) });
-  assert.equal(/votre fil/.test(say({}, far)), !E.studentAway(far, C(far, "julie")));
+  assert.equal(/vos messages/.test(say({}, far)), !E.studentAway(far, C(far, "julie")));
 });
 
 test("dossier exporté : les jours d'une assignation par erreur ne sont pas un programme de plus", () => {

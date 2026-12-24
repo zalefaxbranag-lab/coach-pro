@@ -54,7 +54,7 @@ export function ruleTexts(r, word) {
       : `Pas de version courte : ${the} fait la séance entière, ou l'arrête en route. Seule la reprise après une pause reste plus courte, en Essentiel.`,
     pain: `À partir de ${r.painThreshold}/10, la séance passe en mode prudent et l'exercice qui sollicite la zone est remplacé par ton alternative (sinon retiré). Tu reçois une carte Sécurité. Un seuil changé ne vaut que pour la suite.`,
     assistant: r.assistant === "saisies"
-      ? `L'assistant aide ${the} à noter séance, forme et repas ; les questions te sont posées à toi, dans le fil.`
+      ? `L'assistant aide ${the} à noter séance, forme et repas ; les questions te sont posées à toi, par message.`
       : `L'assistant répond aussi aux questions pratiques sur ton plan (exercice, horaire, matériel) ; le reste, ${the} peut te l'envoyer d'un geste.`,
   };
   for (const k of /** @type {(keyof typeof t)[]} */ (Object.keys(t))) t[k] = nb(t[k] || "");
@@ -100,8 +100,8 @@ export function replyText(delay, hours, word) {
   if (!d) return nb(`Rien n'est annoncé : ${the} ne sait pas quand attendre ta réponse.`);
   const shown = d[0].toLowerCase() + d.slice(1);
   // Le bilan envoyé dit la même chose que le fil (engine/reply.js) : le jour promis, compté depuis l'envoi, ou ton texte.
-  return nb(hours ? `Dans votre fil, sous ton nom, ${the} lit « Répond ${shown} » ; après l'envoi de son bilan, le jour promis. Chaque question en attente te montre le temps qui reste.`
-    : `Dans votre fil, sous ton nom, et après l'envoi de son bilan, ${the} lit « Répond ${shown} ». Chaque question en attente te rappelle ta promesse.`);
+  return nb(hours ? `Dans vos messages, sous ton nom, ${the} lit « Répond ${shown} » ; après l'envoi de son bilan, le jour promis. Chaque question en attente te montre le temps qui reste.`
+    : `Dans vos messages, sous ton nom, et après l'envoi de son bilan, ${the} lit « Répond ${shown} ». Chaque question en attente te rappelle ta promesse.`);
 }
 
 /** Ce que l'élève lit, en une phrase courte. @param {string} delay @param {string} word */

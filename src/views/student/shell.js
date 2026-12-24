@@ -26,7 +26,7 @@ import { JoinFlow } from "./onboarding.js";
 const AssistantView = lazy("assistant", () => import("./assistant.js"), m => m.AssistantView);
 const DictationView = lazy("dictee", () => import("./dictation.js"), m => m.DictationView);
 
-/** @param {{ base: string, mode: 'demo'|'solo' }} props */
+/** @param {{ base: string, mode: 'demo'|'suivi'|'solo' }} props */
 export function StudentShell({ base, mode }) {
   const w = useWorld();
   const nav = useNav();
@@ -38,13 +38,13 @@ export function StudentShell({ base, mode }) {
       <${Empty} icon="user" title="Aucun profil élève" text="Choisis un élève dans le menu de la démo." />
     </div></div></div></div>`;
   }
-  if (mode === "demo" && me.invite && !me.invite.joinedAt) {
+  if (mode !== "solo" && me.invite && !me.invite.joinedAt) {
     return html`<div class="shell"><div class="shell-main">
       <${ErrorBoundary} key=${`join-${me.id}`} where="eleve:accueil"><${JoinFlow} base=${base} clientId=${me.id} /><//>
     </div></div>`;
   }
   // Suivi terminé (K2) : plus d'app de suivi, l'historique continue dans l'espace solo.
-  if (mode === "demo" && me.status === "termine") {
+  if (mode !== "solo" && me.status === "termine") {
     return html`<div class="shell"><div class="shell-main">
       <${ErrorBoundary} key=${`fin-${me.id}`} where="eleve:fin"><${EndedView} /><//>
     </div></div>`;

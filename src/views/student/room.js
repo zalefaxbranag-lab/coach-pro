@@ -14,7 +14,7 @@ export function StudentRoom({ solo = false, real = false }) {
   if (real) {
     return html`<${LinkedSpace} ns="suivi"><${Screen} class="text-scale">
       <${LinkTop} ns="suivi" />
-      <div class="space-body"><${StudentShell} base="/suivi" mode="demo" /></div>
+      <div class="space-body"><${StudentShell} base="/suivi" mode="suivi" /></div>
     <//><//>`;
   }
   if (solo) {

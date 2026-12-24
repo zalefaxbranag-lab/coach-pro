@@ -192,7 +192,7 @@ function MineSheet({ w, client, date, log, now, onClose, finish, done }) {
     const after = removeSession(w, a, now).messages, told = after.length > 0 && after[after.length - 1].at === now && after[after.length - 1].clientId === client.id;
     const ok = await confirm({
       title: `Retirer ${name} ${date === today ? "d'aujourd'hui" : `du ${fmtLong(date)}`} ?`,
-      text: [theirs.length ? `Ce que tu y as ajouté s'en va. Ce ${queNom(first)} avait noté dans son app revient, pas terminé.` : `Elle disparaît du journal ${deNom(first)}, de ses records et de ses prochaines charges.`, money, told ? willRead(w, client, `${cap(first)} le lira dans votre fil.`, first) : ""].filter(Boolean).join(" "),
+      text: [theirs.length ? `Ce que tu y as ajouté s'en va. Ce ${queNom(first)} avait noté dans son app revient, pas terminé.` : `Elle disparaît du journal ${deNom(first)}, de ses records et de ses prochaines charges.`, money, told ? willRead(w, client, `${cap(first)} le lira dans vos messages.`, first) : ""].filter(Boolean).join(" "),
       confirmLabel: "Retirer la séance", cancelLabel: "La garder", danger: true,
     });
     if (!ok) return;
@@ -263,7 +263,7 @@ function TheirsSheet({ w, client, date, log, now, onClose, finish, done, onWrite
       footer=${html`<${Button} kind="secondary" onClick=${onClose}>Fermer<//>${onWrite && html`<${Button} kind="primary" icon="message-circle" onClick=${() => { onClose(); onWrite(); }}>Écrire à ${first}<//>`}`}>
     <div class="stack ca-scope ca-log" style="--gap:14px">
       <div class="stack" style="--gap:4px"><${Facts} client=${client} date=${date} log=${log} now=${now} />
-        <p class="small" style="margin:0">${live ? `${cap(first)} est en séance en ce moment.` : left ? `Quittée avant la fin, jamais terminée. ${first} peut encore garder ce qui est fait, ou la compléter, dans son app.` : `Notée par ${first} dans son app : c'est son journal, cette séance ne se corrige pas d'ici. Un chiffre te paraît faux ? ${canFix ? `Écris-lui : ${first} peut le corriger dans son app.` : "Parlez-en dans votre fil."}`}</p></div>
+        <p class="small" style="margin:0">${live ? `${cap(first)} est en séance en ce moment.` : left ? `Quittée avant la fin, jamais terminée. ${first} peut encore garder ce qui est fait, ou la compléter, dans son app.` : `Notée par ${first} dans son app : c'est son journal, cette séance ne se corrige pas d'ici. Un chiffre te paraît faux ? ${canFix ? `Écris-lui : ${first} peut le corriger dans son app.` : "Parlez-en par message."}`}</p></div>
       ${join && html`<${Notice} icon="users" action=${html`<${Button} kind="secondary" size="s" icon="check" disabled=${done} onClick=${() => { haptic("tap"); /** @type {(d: string) => void} */ (onLog)(date); }}>La noter faite avec moi<//>`}>${live ? "Vous la faites ensemble ?" : "Vous l'avez finie ensemble ?"} Ce qui est déjà noté reste, tu ajoutes la suite.<//>`}
       ${(log.sets || []).length ? html`<${SetsRead} w=${w} clientId=${client.id} log=${log} />` : html`<${Notice} icon="dumbbell">Aucune série notée pour cette séance.<//>`}
       ${typeof log.rpe === "number" && html`<p class="small" style="margin:0">Effort ressenti : ${log.rpe}/10, ${effortWordLow(log.rpe)}.</p>`}

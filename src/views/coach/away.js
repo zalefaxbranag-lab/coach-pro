@@ -59,11 +59,11 @@ export function awayTail(w, ids) {
  */
 export function groupWords(w, ids, word, words) {
   const far = awayNames(w, ids), n = ids.length - far.length, who = `${n} ${n > 1 ? words : word}`;
-  const sent = `Message envoyé à ${who}, ${n > 1 ? "chacun " : ""}dans son fil.`;
+  const sent = `Message envoyé à ${who}, ${n > 1 ? "chacun " : ""}dans ses messages.`;
   return {
     who, far: far.length,
     done: !far.length ? sent : !n ? `Message gardé ici : rien ne part vers ${phonesOf(far)}.` : `${sent} Rien ne part vers ${phonesOf(far)}.`,
-    hint: !far.length ? "" : `${oneDot(`En démo, ce message n'arrive pas sur ${phonesOf(far)}.`)} Envoie-le aussi par WhatsApp ou SMS, depuis ${far.length > 1 ? "leur" : "son"} fil.`,
+    hint: !far.length ? "" : `${oneDot(`En démo, ce message n'arrive pas sur ${phonesOf(far)}.`)} Envoie-le aussi par WhatsApp ou SMS, depuis ${far.length > 1 ? "leurs messages" : "ses messages"}.`,
   };
 }
 

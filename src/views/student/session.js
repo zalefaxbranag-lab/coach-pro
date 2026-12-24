@@ -75,7 +75,7 @@ export function gearOfPlan(plan) {
 /** @param {string} path @param {string} base */
 const routeId = (path, base) => decodeURIComponent((path.startsWith(base) ? path.slice(base.length) : path).split("/").filter(Boolean)[1] || "aujourdhui");
 
-/** @param {{ base: string, mode: 'demo'|'solo' }} props */
+/** @param {{ base: string, mode: 'demo'|'suivi'|'solo' }} props */
 export function SessionRunner({ base, mode }) {
   const w = useWorld();
   const nav = useNav();
@@ -129,7 +129,7 @@ export function shortCount(plan) {
 
 /**
  * Avant de commencer : ce que la séance contient, et « Commencer ». Le rare (matériel, mots du sport, séance normale) est dans « ⋯ ».
- * @param {{ base: string, mode: 'demo'|'solo', me: Client, w: World, id: string, today: TodayPlan, now: number }} p
+ * @param {{ base: string, mode: 'demo'|'suivi'|'solo', me: Client, w: World, id: string, today: TodayPlan, now: number }} p
  */
 function BeforeStart({ base, mode, me, w, id, today, now }) {
   const nav = useNav();
@@ -143,7 +143,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
   const short = !!brief && nav.params.court === "1", plan = short ? brief : full;
   const check = E.canStartSession(w, me.id, now, chosen);
   const program = E.programFor(w, me.id);
-  const coach = mode === "demo" ? w.coach : null;
+  const coach = mode !== "solo" ? w.coach : null;
   const level = me.level || "essentiel";
   // Une douleur forte ou un signe grave d'un jour d'avant attend des nouvelles (VE-01) : la question est en tête, et revient
   // si on touche « Commencer » sans avoir répondu (start.js).

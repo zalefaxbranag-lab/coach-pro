@@ -87,7 +87,7 @@ export function HealthSection({ w, client, now }) {
   const clear = async () => {
     const soon = stoppedToday(store.get(), client, Date.now()) ? " dès demain" : "";
     const ok = await confirm({ title: `Feu vert médical ${deNom(first)} reçu\u00a0?`,
-      text: `${backSaid(client, { soon })}. ${willRead(w, client, `${cap(first)} le voit dans son fil.`, first)}`, confirmLabel: "Feu vert reçu", cancelLabel: "Pas encore" });
+      text: `${backSaid(client, { soon })}. ${willRead(w, client, `${cap(first)} le voit dans ses messages.`, first)}`, confirmLabel: "Feu vert reçu", cancelLabel: "Pas encore" });
     if (!ok) return;
     const t = Date.now();
     const token = store.update(`Feu vert médical ${deNom(first)}`, x => clearHealth(x, { clientId: client.id, by: "coach" }, t));
@@ -98,7 +98,7 @@ export function HealthSection({ w, client, now }) {
   /** Feu vert noté ou déclaré par erreur : il se reprend, d'ici aussi (ELV-07). */
   const unclear = async () => {
     const ok = await confirm({ title: `Retirer le feu vert ${deNom(first)}\u00a0?`,
-      text: `Ses séances redeviennent douces (marche et mobilité, sans charge) jusqu'à l'avis d'un médecin. ${willRead(w, client, `${cap(first)} le voit dans son fil.`, first)}`, confirmLabel: "Retirer le feu vert", cancelLabel: "Le garder" });
+      text: `Ses séances redeviennent douces (marche et mobilité, sans charge) jusqu'à l'avis d'un médecin. ${willRead(w, client, `${cap(first)} le voit dans ses messages.`, first)}`, confirmLabel: "Retirer le feu vert", cancelLabel: "Le garder" });
     if (!ok) return;
     const t = Date.now();
     const token = store.update(`Feu vert ${deNom(first)} retiré`, x => unclearHealth(x, { clientId: client.id, by: "coach" }, t));

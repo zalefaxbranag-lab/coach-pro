@@ -16,6 +16,10 @@ export const any = (...parts) => new RegExp(parts.join("|"));
 export const say = (...parts) => parts.filter(Boolean).join(" ");
 /** Un numéro ne se coupe pas en fin de ligne. @param {string} n */
 export const tel = n => n.replace(/ /g, "\u00a0");
+/** Ses séances à venir, celle du jour d'abord si elle reste à faire. @param {Who} a @returns {import("./faq.js").Ahead[]} */
+export const ahead = a => (Array.isArray(a.c.ahead) ? a.c.ahead.filter((/** @type {any} */ x) => x && typeof x.word === "string" && x.word) : []);
+/** La prochaine séance, en une phrase, ou "". @param {Who} a */
+export const nextLine = a => { const x = ahead(a).find(d => d.word !== "aujourd'hui"); return x ? `Ta prochaine séance est ${x.word}.` : ""; };
 /** « Dis-le à Léa », ou rien en solo. @param {Who} a @param {string} text */
 export const tell = (a, text) => (a.coach ? text : "");
 /**

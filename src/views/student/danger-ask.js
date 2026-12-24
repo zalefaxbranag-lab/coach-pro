@@ -8,6 +8,7 @@ import { store } from "../../lib/store.js";
 import { cleanText } from "../../lib/format.js";
 import { signOf } from "../../ai/health-read.js";
 import * as E from "../../engine/index.js";
+import { coachLater } from "./coach-reach.js";
 
 const NB = "\u00a0";
 /** Solo : ce que change un malaise noté, à dire une fois. */
@@ -35,12 +36,12 @@ export function raiseSaid({ me, kind, text, link, undoable = false }) {
  * @returns {import("../../ui/screen.js").StopOpts|undefined}
  */
 export function askWho({ me, kind, text, coach, reach, after, link }) {
-  const told = !!coach && reach, dark = kind === "idees_noires";
+  const told = !!coach && reach, dark = kind === "idees_noires", when = told && store.has() && coachLater(store.get()) ? " dès que tu as du réseau" : "";
   if (dark && !told) return undefined;
   const onYes = () => { raiseSaid({ me, kind, text, link }); if (after) after(); };
-  if (dark) return { me: { question: `Tu veux ${E.queNom(coach)} le sache${NB}?`, yes: `Oui, préviens ${coach}`, no: "Pas maintenant", note: `${coach} reçoit une alerte, avec tes mots.`, onYes } };
+  if (dark) return { me: { question: `Tu veux ${E.queNom(coach)} le sache${NB}?`, yes: `Oui, préviens ${coach}`, no: "Pas maintenant", note: `${coach} reçoit une alerte${when}, avec tes mots.`, onYes } };
   return { me: {
     question: `C'est de toi que tu parles${NB}?`, yes: told ? `Oui, préviens ${coach}` : "Oui, c'est moi", no: "Non",
-    note: `Si c'est oui${NB}: repos aujourd'hui, puis des séances douces jusqu'à l'avis d'un médecin${told ? `, et ${coach} reçoit une alerte` : ""}.`, onYes,
+    note: `Si c'est oui${NB}: repos aujourd'hui, puis des séances douces jusqu'à l'avis d'un médecin${told ? `, et ${coach} reçoit une alerte${when}` : ""}.`, onYes,
   } };
 }

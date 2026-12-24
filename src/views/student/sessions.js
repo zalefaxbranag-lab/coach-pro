@@ -117,7 +117,7 @@ export const weekSaid = g => (g.done > 0 || g.of < 1 || g.unsaid ? g.text : `${p
 /** Les pages de Séances, et leur titre. @type {Record<string, string>} */
 const PARTS = { programme: "Mon programme", historique: "Historique" };
 
-/** @param {{ base: string, mode: 'demo'|'solo', part?: string }} props `part` : la page ouverte (« programme »…), vide pour la semaine */
+/** @param {{ base: string, mode: 'demo'|'suivi'|'solo', part?: string }} props `part` : la page ouverte (« programme »…), vide pour la semaine */
 export function SessionsView({ base, mode, part = "" }) {
   const w = useWorld();
   const nav = useNav();
@@ -151,7 +151,7 @@ export function SessionsView({ base, mode, part = "" }) {
   const history = E.sessionList(days, 60, program);
   const frees = E.freeList(days, 60);
   const rows = mergeHistory(history, frees);
-  const coach = mode === "demo" ? w.coach : null;
+  const coach = mode !== "solo" ? w.coach : null;
   const long = rows.length > 9, shown = more || !long ? rows : rows.slice(0, 8);
   /** La séance d'un jour passé (celle de l'agenda, même restée ouverte). @param {{date: string, logId?: string}} d */
   const histOf = d => (d.logId && history.find(h => h.log.id === d.logId)) || history.find(h => h.date === d.date && h.log.status !== "en_cours") || null;

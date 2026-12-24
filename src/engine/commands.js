@@ -53,7 +53,7 @@ import { closeForgotten } from "./settle.js";
 import { keepFiche, renameTexts, dropGoalProposals, tagsAfterFormat, tellFiche } from "./fiche.js";
 import { cleanHabits } from "./habits.js";
 import { takeBack, correctSession, settleAfter } from "./retrait.js";
-import { startedOn } from "./arrival.js";
+import { startedOn, fromFirst } from "./arrival.js";
 import { closeOthers, leftAt, leftLog, takenOver } from "./left-open.js";
 import { leaveProgram, nextAside, takeProgramBack, worthKeeping } from "./program-back.js";
 import { keepRdv } from "./rdv.js"; // la séance d'aujourd'hui avec le coach, pas notée, ne part pas avec l'ancien planning (V5C-01)
@@ -1674,6 +1674,9 @@ export const acceptInvite = cmd((w, a, now) => {
       return y;
     });
   }
+  // Sa toute première séance est la première du programme, même en arrivant un vendredi.
+  const p = fresh ? programFor(n, c.id) : null, p2 = fromFirst(p, daysOf(n, c.id));
+  if (p && p2 && p2 !== p) n = { ...n, programs: n.programs.map(x => (x === p ? p2 : x)) };
   if (fresh && n.coach) {
     const name = rename ? first : c.firstName;
     n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${name} a rejoint le suivi ${deNom(coachName(n))}.` }, now);
@@ -1841,9 +1844,11 @@ export const assignProgram = cmd((w, a, now) => {
     // Début différé : daté du jour choisi (4 h), et l'élève garde son programme jusque-là (`nextProgram`, voir syncWorld).
     const from = startKey ? at(startKey, 4, 0, tzOf(c)) : now;
     /** @type {Program} */
-    const copy = /** @type {any} */ ({ ...cloneForClient(t, { clientId: cid, id, now }), assignedAt: from });
+    let copy = /** @type {any} */ ({ ...cloneForClient(t, { clientId: cid, id, now }), assignedAt: from });
     delete copy.rhythms; // plannings d'avant : ceux d'une autre copie
+    delete copy.fromFirst;
     if (shown) copy.name = shown;
+    copy = fromFirst(copy, daysOf(n, cid)); // tout premier programme : par sa première séance, quel que soit le jour
     const today = todayOf(c, now), old = programFor(n, cid), keep = !startKey && !!old && worthKeeping(n, c, old);
     // Un cycle déjà en attente est remplacé : sa copie, jamais commencée, est retirée ; gardée de côté avec le programme
     // d'aujourd'hui tant que le coach peut y revenir (assignation par erreur, program-back.js).
@@ -2052,7 +2057,8 @@ const behind = (t, p) => (t.version || 1) > (isNum(p.templateVersion) ? p.templa
  */
 function keepAssigned(old, next) {
   const at = old ? /** @type {any} */ (old).assignedAt : undefined;
-  return isNum(at) && !isNum(/** @type {any} */ (next).assignedAt) ? /** @type {any} */ ({ ...next, assignedAt: at }) : next;
+  const n = isNum(at) && !isNum(/** @type {any} */ (next).assignedAt) ? /** @type {any} */ ({ ...next, assignedAt: at }) : next;
+  return old && old.fromFirst === true && n.fromFirst !== true ? { ...n, fromFirst: true } : n; // il a commencé par sa première séance (arrival.js)
 }
 
 /**
@@ -2918,6 +2924,7 @@ export function soloWorldFrom(world, clientId, now) {
   };
   if (mine.length) out.assistant = { [c.id]: mine };
   if (world.appVersion) out.appVersion = world.appVersion;
+  if (world.ns === "suivi") out.real = true;
   return out;
 }
 

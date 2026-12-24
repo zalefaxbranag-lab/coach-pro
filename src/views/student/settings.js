@@ -2,6 +2,8 @@
 /* « Moi » : quelques lignes, une par question, chacune ouvre sa page (mon suivi, ce que le coach voit, ma santé, mon cycle,
    mes données, affichage, aide). Les pages d'ici : `moi/suivi`, `moi/donnees`, `moi/affichage`, `moi/aide`.
    Élève suivi : arrêter son suivi (K2 : l'historique part dans un espace solo), effacer ses données de ce téléphone.
+   Vrai suivi (relié à son coach) : son compte (shared/account-page.js) porte la connexion, les notifications, les appareils et
+   l'effacement ; ici, une ligne y mène.
    En solo (pas de coach) : changer de programme, sauvegarder, restaurer, effacer, couleur de l'app. */
 import { html, useEffect, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
@@ -14,7 +16,8 @@ import { appToast, useConfirm, useToast } from "../../ui/screen.js";
 import { applyAccent, setThemePref, themePref, setTextSizePref, textSizePref } from "../../ui/theme.js";
 import { haptic } from "../../lib/haptics.js";
 import { coachOnDevice, ownFollowUp, saveSoloAccent, saveSoloFrom, soloAccent, soloSpace, wipeSolo } from "../shared/spaces.js";
-import { coachUnreached } from "./coach-reach.js";
+import { coachLater, coachUnreached } from "./coach-reach.js";
+import { accountMail, unsent, useSync } from "../../sync/state.js";
 import { APP_NAME, VERSION, ACCENTS, DEFAULT_ACCENT } from "../../config.js";
 import { fmtLong } from "../../lib/dates.js";
 import { plural } from "../../lib/format.js";
@@ -65,7 +68,7 @@ const PARTS = { suivi: "Mon suivi", donnees: "Mes données", affichage: "Afficha
 /** L'assistant mène ici (`?voir=…`) : à la page qui répond. @type {Record<string, string>} */
 const SHOWS = { suivi: "suivi", donnees: "donnees", affichage: "affichage", cacher: "affichage", installer: "aide" };
 
-/** @param {{ base: string, mode?: 'demo'|'solo', part?: string }} props `part` : la page ouverte (« donnees »…), vide pour la liste */
+/** @param {{ base: string, mode?: 'demo'|'suivi'|'solo', part?: string }} props `part` : la page ouverte (« donnees »…), vide pour la liste */
 export function StudentSettings({ base, mode, part = "" }) {
   const w = useWorld();
   const nav = useNav();
@@ -96,7 +99,7 @@ export function StudentSettings({ base, mode, part = "" }) {
       <${Empty} icon="user" title="Aucun profil" text="Choisis un élève dans le menu de la démo." /></div></div>`;
   }
   const coach = w.coach;
-  const solo = mode === "solo" || !coach;
+  const solo = mode === "solo" || !coach, real = mode === "suivi";
   const tz = E.tzOf(me);
   const today = E.todayOf(me, now);
   const program = w.programs.find(p => p.id === me.programId) || null;
@@ -110,7 +113,7 @@ export function StudentSettings({ base, mode, part = "" }) {
   // Mode présentation : l'espace coach partage ce monde ; on ne change pas d'espace et on n'efface rien ici.
   const presenting = nav.root !== "/";
   // Démo sur l'appareil du coach : effacer remet toute la démo à zéro, espace du coach compris (dit avant, jamais caché).
-  const sharedDevice = !solo && coachOnDevice(w);
+  const sharedDevice = !solo && !real && coachOnDevice(w);
   // Téléphone d'un élève invité : le coach n'a rien reçu d'ici (EN-12).
   const unreached = !solo && coachUnreached(w);
   // Sa sauvegarde à lui contient tout ce qui est sur ce téléphone ; celle du mode solo n'a pas ce suivi.
@@ -166,6 +169,8 @@ export function StudentSettings({ base, mode, part = "" }) {
     }
     setLeaveOpen(false);
     haptic("success");
+    // Vrai suivi : l'écran « Ton suivi est terminé » reste là, le temps que le coach l'apprenne ; l'espace solo est à un toucher.
+    if (real) { nav.go(base, { replace: true }); return; }
     // Élève de la démo, et un vrai espace solo sur ce téléphone (E5-04) : on reste dans la démo, sur « Ton suivi est terminé ».
     if (r === "garde") toast(`Suivi arrêté, dans la démo : ${name} le voit dans son espace. Ton vrai espace solo n'a pas changé.`, { tone: "ok" });
     else if (presenting) toast(`Suivi arrêté : ${name} le voit dans son espace. Ton espace solo est prêt.`, { tone: "ok" });
@@ -252,6 +257,7 @@ export function StudentSettings({ base, mode, part = "" }) {
 
     <section class="section">
       <${List}>
+        ${real && html`<${Row} icon="lock" tone=${accountMail() ? "neutral" : "warn"} title="Mon compte" sub=${accountMail() ? "Connexion, notifications, appareils" : "À protéger : choisis un mot de passe"} onClick=${() => nav.go(`${base}/compte`)} />`}
         <${Row} icon="smartphone" tone="neutral" title="Mes données" sub="Les garder, les effacer" onClick=${() => open("donnees")} />
         <${Row} icon="sun" tone="neutral" title="Affichage" sub="Clair, sombre, taille du texte" onClick=${() => open("affichage")} />
         <${Row} icon="circle-help" tone="neutral" title="Aide" sub="Les mots du sport, installer l'app" onClick=${() => open("aide")} />
@@ -299,11 +305,13 @@ export function StudentSettings({ base, mode, part = "" }) {
       <p class="sc-hint">${solo
         ? `Tout reste sur ce téléphone${NB}: seule une sauvegarde te suit sur un nouveau.`
         : unreached ? `Tout reste sur ce téléphone${NB}: en démo, ${name} n'en reçoit rien. Seule une sauvegarde te suit sur un nouveau.`
+        : real ? `Tout est aussi gardé en ligne, chiffré. Nouveau téléphone${NB}? « Mon compte » te rend tout.`
         : `Tes données servent uniquement à ton suivi avec ${name}.`}</p>
     </section>
     ${(solo || !presenting) && html`<section class="section">
       <${List}>
         ${solo ? html`<${Row} icon="trash-2" tone="danger" title="Effacer mes données" sub="Tout ce qui est sur ce téléphone, pour de bon." onClick=${() => { haptic("tap"); setWiping(true); }} />`
+          : real ? html`<${Row} icon="trash-2" tone="danger" title="Effacer mes données" sub=${`Ici, en ligne et chez ${name}${NB}: dans « Mon compte ».`} onClick=${() => nav.go(`${base}/compte`)} />`
           : html`<${Row} icon="trash-2" tone="danger" title="Effacer mes données"
               sub=${sharedDevice ? `Démo : tout repart de zéro, l'espace ${E.deNom(name)} compris.` : unreached ? `Tout ce qui est sur ce téléphone, pour de bon${NB}: ${name} n'en a rien reçu.` : `Tout ce qui est sur ce téléphone. ${name} garde son dossier.`}
               onClick=${wipeCoached} />`}
@@ -350,7 +358,7 @@ export function StudentSettings({ base, mode, part = "" }) {
         ${!presenting && installWay !== "deja" && html`<${Row} icon="smartphone" title=${`Garder ${APP_NAME} sous la main`} sub="Mets l'app sur ton écran d'accueil." onClick=${() => setInstallOpen(true)} />`}
         <${Row} icon="file-text" tone="neutral" title="Mentions et confidentialité" sub="Ce que fait l'app, où vont tes données." onClick=${openLegal} />
       <//>
-      <p class="sc-version">${APP_NAME} · version ${VERSION}${solo ? "" : " · démo, personnes fictives"}</p>
+      <p class="sc-version">${APP_NAME} · version ${VERSION}${mode === "demo" ? " · démo, personnes fictives" : ""}</p>
     </section>
   </div>`;
   /** @type {Record<string, () => any>} */
@@ -367,7 +375,7 @@ export function StudentSettings({ base, mode, part = "" }) {
     ${solo && html`<${ProgramSheet} open=${programsOpen} onClose=${shut(setProgramsOpen)} w=${w} me=${me} current=${program} onPick=${changeProgram}
       before=${before} onBack=${(/** @type {ProgramBefore} */ x) => { setProgramsOpen(false); goBack(x); }} />`}
     ${!solo && html`<${LeaveSheet} open=${leaveOpen} onClose=${() => setLeaveOpen(false)} name=${name} program=${program}
-      busy=${leaving} onExport=${exportData} onLeave=${leave} unreached=${coachUnreached(w)} own=${ownFollowUp(w)} />`}
+      busy=${leaving} onExport=${exportData} onLeave=${leave} unreached=${coachUnreached(w)} own=${ownFollowUp(w)} real=${real} />`}
     ${wiping && html`<${WipeSheet} w=${w} me=${me} now=${now} onClose=${() => setWiping(false)} onWipe=${wipe}
       onBackup=${() => { setWiping(false); files.save(w, me, "sauvegarde"); }} onPhotos=${() => { setWiping(false); files.save(w, me, "photos"); }} />`}
     ${files.view}
@@ -383,11 +391,11 @@ export function StudentSettings({ base, mode, part = "" }) {
  * @returns {Promise<'ok'|'solo'|'leave'|'garde'>}
  */
 async function continueSolo(clientId, name, leave) {
-  const t = Date.now();
+  const t = Date.now(), from = store.ns;
   const solo = E.soloWorldFrom(store.get(), clientId, t);
   /** @type {Awaited<ReturnType<typeof saveSoloFrom>>} */
   let saved = "";
-  try { if (solo) saved = await saveSoloFrom(solo, "demo", t); } catch (e) { logError("suivi-solo", e); }
+  try { if (solo) saved = await saveSoloFrom(solo, from, t); } catch (e) { logError("suivi-solo", e); }
   if (!saved) return "solo";
   if (leave) {
     const token = store.update(`Suivi avec ${name} arrêté`, x => E.leaveCoach(x, { clientId }, t), { undoable: false });
@@ -422,9 +430,10 @@ const soloHeld = n => (n > 1 ? `Les ${n} séances déjà dans ton espace solo` :
  * Confirmation d'arrêt du suivi : ce que tu gardes, ce que le coach garde, export proposé d'abord. Un espace solo déjà là n'est jamais
  * effacé (E5-04) : ses séances et le suivi sont réunis, et c'est la première ligne ; dans la démo (`own` faux), il ne bouge pas.
  * `unreached` : rien ne part de ce téléphone vers le coach : la feuille ne dit pas qu'il garde quelque chose (ELV-11).
- * @param {{ open: boolean, onClose: () => void, name: string, program: Program|null, busy: boolean, onExport: () => void, onLeave: () => void, unreached?: boolean, own?: boolean }} p
+ * `real` : un vrai suivi ; effacer aussi chez le coach se fait dans « Mon compte ».
+ * @param {{ open: boolean, onClose: () => void, name: string, program: Program|null, busy: boolean, onExport: () => void, onLeave: () => void, unreached?: boolean, own?: boolean, real?: boolean }} p
  */
-function LeaveSheet({ open, onClose, name, program, busy, onExport, onLeave, unreached = false, own = false }) {
+function LeaveSheet({ open, onClose, name, program, busy, onExport, onLeave, unreached = false, own = false, real: linked = false }) {
   const { space, again } = useSoloSpace(open);
   const known = space !== "lecture" && space !== "error", real = known && !!space && !space.trial ? space : null;
   const apart = own ? null : real; // élève de la démo, et un vrai espace solo sur ce téléphone
@@ -449,7 +458,7 @@ function LeaveSheet({ open, onClose, name, program, busy, onExport, onLeave, unr
       </ul>` : html`<div class="sc-keep-h"><${Icon} name="user" />${name} garde</div>
       <ul class="sc-bullets">
         <li><${Icon} name="message-circle" /><span>Les messages échangés, tes bilans et ce que tu as partagé jusqu'ici.</span></li>
-        <li><${Icon} name="eye-off" /><span>${`Plus rien de nouveau ne lui parvient. Tu peux lui demander d'effacer ton dossier.`}</span></li>
+        <li><${Icon} name="eye-off" /><span>${`Plus rien de nouveau ne lui parvient. ${linked ? "Pour tout effacer là-bas aussi, c'est dans « Mon compte »." : "Tu peux lui demander d'effacer ton dossier."}`}</span></li>
       </ul>`}
     </div>
     ${!apart && html`<${Button} kind="secondary" icon="download" block onClick=${onExport}>Exporter mes données d'abord<//>`}
@@ -468,11 +477,13 @@ export function EndedView() {
   // « error » : le stockage n'a pas répondu, on ne sait pas si un espace solo est déjà là (rien n'est créé par-dessus).
   const { space, again, set } = useSoloSpace();
   const [busy, setBusy] = useState(false);
-  const files = useDataFiles();
+  const files = useDataFiles(), sync = useSync();
   const me = w ? w.clients.find(c => c.id === w.me.clientId) || null : null;
   if (!w || !me) return null;
-  const name = w.coach ? w.coach.firstName : "ton coach";
+  const name = w.coach ? w.coach.firstName : "ton coach", follow = w.ns === "suivi";
   const byMe = me.endedBy === "eleve";
+  /** Arrêté sans réseau : le coach ne le sait pas encore. */
+  const untold = follow && byMe && sync.phase === "off" && unsent(me.id, "client");
   const when = typeof me.endedAt === "number" ? fmtLong(E.todayOf(me, me.endedAt)) : "";
   const presenting = nav.root !== "/";
   const openSolo = () => {
@@ -494,7 +505,7 @@ export function EndedView() {
   const rejoin = async () => {
     const later = typeof me.endedAt === "number" && E.todayOf(me, me.endedAt) !== E.todayOf(me, Date.now());
     const ok = await confirm({ title: `Reprendre avec ${name}${NB}?`, confirmLabel: "Reprendre mon suivi", cancelLabel: "Non",
-      text: `Tu retrouves ton suivi comme tu l'as laissé.${later ? " Ce que tu as noté en solo depuis reste dans ton espace solo." : ""} ${coachUnreached(w) ? `Préviens ${name} toi-même${NB}: rien ne part de ce téléphone.` : `${name} le voit dans votre fil.`}` });
+      text: `Tu retrouves ton suivi comme tu l'as laissé.${later ? " Ce que tu as noté en solo depuis reste dans ton espace solo." : ""} ${coachUnreached(w) ? `Préviens ${name} toi-même${NB}: rien ne part de ce téléphone.` : coachLater(w) ? `${name} le verra dès que tu as du réseau.` : `${name} le voit dans tes messages.`}` });
     if (!ok) return;
     const token = store.update(`Suivi avec ${name} repris`, x => E.rejoinCoach(x, { clientId: me.id }, Date.now()), { undoable: false });
     if (!token) { toast("Ton suivi n'a pas pu reprendre. Réessaie.", { tone: "danger" }); return; }
@@ -514,6 +525,7 @@ export function EndedView() {
         ? "C'est la démo : rien n'est ajouté à ton vrai espace solo."
         : byMe ? "Ton historique continue dans ton espace solo." : "Tu peux continuer en solo, avec ton historique."}</p>
       <div class="stack sc-ended-actions" style="--gap:10px">
+        ${untold && html`<${Notice} tone="warn" icon="wifi-off">${`Pas de réseau${NB}: ${name} ne le sait pas encore. Rouvre cette page quand il revient.`}<//>`}
         ${space === "error" && html`<${Notice} tone="warn" icon="triangle-alert" title="Le stockage du téléphone n'a pas répondu">
           Impossible de vérifier si ton espace solo est déjà là. Rien n'a été effacé.<//>`}
         ${ready
@@ -523,6 +535,7 @@ export function EndedView() {
             : html`<${Button} kind="primary" size="l" block icon="arrow-right" loading=${busy} disabled=${space === "lecture"} onClick=${start}>Continuer en solo<//>`}
         ${byMe && html`<${Button} kind="secondary" size="l" block icon="undo-2" onClick=${rejoin}>${`Reprendre avec ${name}`}<//>`}
         <${Button} kind="ghost" size="l" block icon="download" onClick=${exportData}>Exporter mes données<//>
+        ${follow && html`<${Button} kind="ghost" size="l" block icon="lock" onClick=${() => nav.go("/suivi/compte")}>Mon compte<//>`}
       </div>
       ${!ready && known && !!space && html`<p class="sc-hint">${space.trial ? TRIAL_LEAVES : `${soloHeld(space.sessions)}${NB}: rien n'est effacé, tout est réuni.`}</p>`}
     </div>

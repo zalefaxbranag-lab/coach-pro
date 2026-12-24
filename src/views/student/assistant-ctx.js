@@ -12,6 +12,8 @@ import { addDays, diffDays, weekday, dayName, fmtLong } from "../../lib/dates.js
 import { num } from "../../lib/format.js";
 import { coachOnDevice } from "../../engine/reach.js";
 import { coachUnreached } from "./coach-reach.js";
+import { isLinked } from "../../lib/link.js";
+import { accountMail } from "../../sync/state.js";
 import { moveWay } from "./move-entry.js";
 import { canPickHabits } from "./my-habits.js";
 import { weighPlace } from "./today-parts.js";
@@ -166,6 +168,7 @@ function lifeCtx(w, c, plan, now) {
   if (n) x.food = { mode: n.mode, ...(n.target ? { ...(isNum(n.target.kcal) ? { kcal: n.target.kcal } : {}), ...(isNum(n.target.protein) ? { protein: n.target.protein } : {}), byCoach: n.target.byCoach === true } : {}) };
   if (w.coach && typeof w.coach.replyDelay === "string") x.reply = w.coach.replyDelay;
   if (w.coach && coachOnDevice(w)) x.shared = true;
+  if (w.coach && isLinked(w.ns)) { x.linked = true; if (accountMail()) x.secured = true; }
   if (E.hidesWeight(c)) x.hidden = true;
   // Une pesée à corriger : celle du jour se change sur sa carte, une plus ancienne (sept jours au plus) dans Progrès.
   const weigh = E.lastWeighIn(days, today);
@@ -255,6 +258,7 @@ export const PLACES = {
   habitudes: { path: "/moi?habitudes=1", icon: "circle-check", label: "Choisir mes habitudes" },
   suivi: { path: "/moi?voir=suivi", icon: "user", label: "Voir mon suivi", coached: true },
   donnees: { path: "/moi?voir=donnees", icon: "download", label: "Voir mes données" },
+  compte: { path: "/compte", icon: "lock", label: "Ouvrir Mon compte", coached: true },
   affichage: { path: "/moi?voir=affichage", icon: "eye", label: "Régler l'affichage" },
   installer: { path: "/moi?voir=installer", icon: "smartphone", label: "Voir comment faire" },
   profil: { path: "/moi?voir=profil", icon: "user", label: "Ouvrir mon profil", solo: true },

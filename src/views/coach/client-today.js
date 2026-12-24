@@ -138,15 +138,15 @@ export const shortWords = x => (x.discovery ? "version découverte (1re séance)
 
 /**
  * Ce qui attend un invité à son arrivée, d'après le moteur (`firstSessionPreview` : même calcul que l'agenda). Version
- * découverte (niveau Essentiel, CB-13) : « Dès que Nadia ouvre l'invitation, sa première séance l'attend en version
+ * découverte (niveau Essentiel, CB-13) : « Dès que Nadia ouvre son lien, sa première séance l'attend en version
  * découverte, plus courte, car Nadia est au niveau Essentiel : Séance A en 20 min au lieu de 40 min (un échauffement,
  * puis 3 exercices). La séance entière viendra la fois suivante. » Aucun chiffre écrit à la main.
  * @param {string} f prénom (ou « ton élève ») @param {import("../../engine/preview.js").FirstSession|null} pv
  * @param {string} [level] niveau en mots (« Essentiel »)
  */
 export function waitingLine(f, pv, level = "Essentiel") {
-  if (!pv) return `Sa première séance l'attend dès ${queNom(f)} ouvre l'invitation.`;
-  const des = `Dès ${queNom(f)} ouvre l'invitation`;
+  if (!pv) return `Sa première séance l'attend dès ${queNom(f)} ouvre son lien.`;
+  const des = `Dès ${queNom(f)} ouvre son lien`;
   const dur = pv.minutes ? fmtDuration(pv.minutes) : "";
   if (pv.discovery) {
     const instead = dur && pv.fullMinutes && pv.minutes && pv.fullMinutes > pv.minutes ? ` au lieu de ${fmtDuration(pv.fullMinutes)}` : "";

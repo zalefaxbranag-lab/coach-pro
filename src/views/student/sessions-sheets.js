@@ -80,7 +80,7 @@ export function SessionPreviewSheet({ base, me, w, sessionId, now, onClose, asid
  * `entry.sets` : séries de travail ; `entry.warm` : séries d'échauffement ou de mobilité, dites à part (NE-06).
  * `onDay` : le reste de ce jour-là (pesée, repas, forme).
  * @param {{ me: Client, w: World, entry: {date: string, log: SessionLog, name: string, sets: number, warm?: number, tonnage: number, prs: number, minutes?: number},
- *   mode: 'demo'|'solo', base: string, now: number, onClose: () => void, onComplete?: () => void, onDay?: (() => void)|null }} p
+ *   mode: 'demo'|'suivi'|'solo', base: string, now: number, onClose: () => void, onComplete?: () => void, onDay?: (() => void)|null }} p
  */
 export function HistorySheet({ me, w, entry, mode, base, now, onClose, onComplete, onDay = null }) {
   const nav = useNav();
@@ -181,7 +181,7 @@ export function HistorySheet({ me, w, entry, mode, base, now, onClose, onComplet
         ${level === "expert" && entry.tonnage > 0 && html`<span role="listitem"><b>${num(entry.tonnage, 0)}</b><small>kg soulevés</small></span>`}
       </div>`}
       ${typeof log.rpe === "number" && html`<div class="small"><span class="muted">Effort ressenti : </span><b>${rpeWord(log.rpe)}</b>${level === "expert" ? html` <span class="muted tnum">(${log.rpe}/10)</span>` : null}</div>`}
-      ${log.note && html`<div class="sa-hist-note"><div class="xs muted">${mode === "demo" ? "Ton mot" : "Ta note"}</div><p class="pre wrap-any sa-p">${log.note}</p></div>`}
+      ${log.note && html`<div class="sa-hist-note"><div class="xs muted">${mode !== "solo" ? "Ton mot" : "Ta note"}</div><p class="pre wrap-any sa-p">${log.note}</p></div>`}
       ${fix && groups.length > 0 && html`<p class="small sub sa-p">Une erreur ? Touche une série pour la corriger.</p>`}
       ${groups.length
         ? html`<div class="list sa-hist">

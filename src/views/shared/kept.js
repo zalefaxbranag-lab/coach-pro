@@ -106,15 +106,16 @@ export async function linkStudent() {
 }
 /** Une démo existe-t-elle déjà sur cet appareil ? Rejette si le stockage n'a pas répondu (`storedSpaces`). */
 export async function hasDemo() { return (await storedSpaces()).includes("demo"); }
-/** Le suivi ouvert est-il celui de la personne qui tient ce téléphone (arrivée par un lien), et pas un élève fictif de la démo ? @param {World|null|undefined} w */
-export const ownFollowUp = w => !!w && w.ns === "demo" && typeof w.me?.clientId === "string" && w.me.clientId.startsWith("inv-");
+/** Le suivi ouvert est-il celui de la personne qui tient ce téléphone (un vrai suivi, ou une démo arrivée par un lien), et pas un élève fictif ? @param {World|null|undefined} w */
+export const ownFollowUp = w => !!w && (w.ns === "suivi" || (w.ns === "demo" && typeof w.me?.clientId === "string" && w.me.clientId.startsWith("inv-")));
 /**
  * Espace solo né de la démo (« Arrêter mon suivi » essayé avec Julie) : ses séances sont fictives, on ne les fait jamais passer pour
- * de vraies (E5-04). Celui d'une personne a l'élève « moi » (son accueil), ou « inv-… » (après un suivi). @param {World|null|undefined} w
+ * de vraies (E5-04). Celui d'une personne a l'élève « moi » (son accueil), « inv-… » (démo reçue par un lien), ou la marque `real`
+ * (après un vrai suivi). @param {World|null|undefined} w
  */
 export function isTrialSolo(w) {
   const id = w && w.ns === "solo" ? w.me?.clientId || w.clients[0]?.id || "" : "";
-  return !!id && id !== "moi" && !id.startsWith("inv-");
+  return !!id && id !== "moi" && !id.startsWith("inv-") && !(w && w.real);
 }
 /** Espace solo rangé ici. `trial` : un essai né de la démo ; `sessions` : séances de son historique. @typedef {{ trial: boolean, sessions: number }} SoloKept */
 /** @param {any} raw @returns {World|null} */

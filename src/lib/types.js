@@ -137,7 +137,7 @@
  *   sessions:Session[], notes?:string, coachNotes?:string, audience?:'debutant'|'intermediaire'|'confirme',
  *   source?:{kind:'bibliotheque'|'import'|'manuel', title?:string, lines?:string[]},
  *   version:number, updatedAt:number, templateId?:string, templateVersion?:number, clientId?:string,
- *   assignedAt?:number, rhythms?:{to:string, schedule:Schedule}[], templateItems?:Record<string, string>,
+ *   assignedAt?:number, fromFirst?:boolean, rhythms?:{to:string, schedule:Schedule}[], templateItems?:Record<string, string>,
  *   templateHead?:{ name?:string, weeks?:string, notes?:string, goal?:string, level?:string, coachNotes?:string, audience?:string },
  *   templateSessions?:TemplateSession[] }} Program
  * name : le nom que l'élève voit (pour une copie d'élève, il peut différer du nom du modèle : nom nettoyé à
@@ -146,6 +146,8 @@
  * élève…), jamais montrées à l'élève, jamais dans un message ni dans la liste des changements envoyée à l'élève.
  * level : niveau de suivi dans l'app (Essentiel, Complet, Expert : ce que l'app montre et demande à l'élève).
  * audience : public visé (niveau sportif : débutant, intermédiaire, confirmé), facultatif.
+ * fromFirst (copie d'un élève) : son tout premier programme est une suite (« Séance A, B, C ») : il commence par la A, quel que soit le jour
+ * de son arrivée (engine/arrival.js).
  * rhythms (copie d'un élève) : plannings d'avant, quand le coach a changé les jours en route : `to`, dernier jour où il
  * valait (12 au plus) ; chaque jour passé se juge avec le sien (`scheduleAt`, engine/agenda.js).
  * assignedAt : assignation à l'élève (début du programme). Empreintes d'une copie d'élève : le modèle tel qu'il était
@@ -286,8 +288,8 @@
  * @typedef {{ done?:number, snoozedUntil?:number, log?:Gesture[], reopened?:number }} CardState */
 /** Espace de données : démo, sans coach, vrai coach, vrai élève relié à son coach. @typedef {'demo'|'solo'|'pro'|'suivi'} Ns */
 /** `sid` : identité de ce monde pour la liaison (src/sync/engine.js) : remplacé, il se relit au lieu de passer pour des effacements.
- * `owner` : le compte à qui il est (src/sync/live.js).
- * @typedef {{ v:1, ns:Ns, seed?:number, appVersion?:string, createdAt:number, sid?:string, owner?:string, coach:Coach|null, clients:Client[],
+ * `owner` : le compte à qui il est (src/sync/live.js). `real` (solo) : la suite d'un vrai suivi, jamais un essai né de la démo.
+ * @typedef {{ v:1, ns:Ns, seed?:number, appVersion?:string, createdAt:number, sid?:string, owner?:string, real?:boolean, coach:Coach|null, clients:Client[],
  *   programs:Program[], days:Record<string, Record<string, Day>>, messages:Message[], checkins:Checkin[],
  *   decisions:Decision[], cards:Record<string,CardState>, me:{clientId:string|null},
  *   live?:LiveRun, assistant?:Record<string, AssistantTurn[]> }} World */

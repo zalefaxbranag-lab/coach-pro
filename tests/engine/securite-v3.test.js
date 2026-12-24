@@ -189,7 +189,7 @@ test("NE-02 « par erreur » jamais pour une alerte écrite, les idées noires, 
 });
 
 test("NE-02 la phrase du retrait est vraie sur ce téléphone, jamais accordée", () => {
-  assert.match(mistakeSaid("Léa", true), /Léa a reçu l'alerte\u00a0: son fil lui dit maintenant que c'était une erreur\./);
+  assert.match(mistakeSaid("Léa", true), /Léa a reçu l'alerte\u00a0: tes messages lui disent maintenant que c'était une erreur\./);
   assert.match(mistakeSaid("Léa", false), /Rien n'est parti de ce téléphone\u00a0: si tu as déjà prévenu Léa, dis-lui que c'était une erreur\./);
   assert.doesNotMatch(mistakeSaid("Léa", false), /reçu/);
   for (const t of [mistakeSaid(null, false), mistakeSaid("Léa", true), mistakeSaid("Léa", false)]) assert.doesNotMatch(t, /trompée?|désolée?|sûre?\b/);

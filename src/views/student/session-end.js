@@ -60,14 +60,14 @@ function Records({ log }) {
 /**
  * Fin de séance : le récapitulatif et deux questions faciles. Rien n'est enregistré tant que l'élève n'a pas validé ;
  * « Reprendre » revient à la séance.
- * @param {{ base: string, mode: 'demo'|'solo', me: Client, w: World, plan: TodayPlan, log: SessionLog,
+ * @param {{ base: string, mode: 'demo'|'suivi'|'solo', me: Client, w: World, plan: TodayPlan, log: SessionLog,
  *   onBack: () => void, onDone: () => void }} p
  */
 export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
   const toast = useToast();
   const stop = useStopScreen();
   const now = useNow(15000);
-  const coach = mode === "demo" ? w.coach : null;
+  const coach = mode !== "solo" ? w.coach : null;
   // Le mot de fin part chez le coach seulement s'il reçoit ce qui est noté ici (EQ-15) : sinon, une note pour soi.
   const reach = !!coach && coachReceives(w);
   const level = me.level || "essentiel";
@@ -204,7 +204,7 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
 /**
  * Félicitations, sobres et chaleureuses. Un mot de fin qui parle d'un signe (tête qui tourne, nausée, cœur, souffle…) n'est
  * jamais félicité (ELV-03) : ni trophée, ni « Bien joué », la conduite d'abord. Une gêne : où la noter.
- * @param {{ base: string, mode: 'demo'|'solo', me: Client, w: World, logId: string, date: string }} p
+ * @param {{ base: string, mode: 'demo'|'suivi'|'solo', me: Client, w: World, logId: string, date: string }} p
  */
 export function Congrats({ base, mode, me, w, logId, date }) {
   const nav = useNav();
@@ -213,7 +213,7 @@ export function Congrats({ base, mode, me, w, logId, date }) {
   const log = day ? (day.sessions || []).find(l => l.id === logId) || null : null;
   const said = sessionSaid(w, me.id, log), care = !!said && mustCare(said.read);
   useEffect(() => { if (!care) haptic("success"); }, []);
-  const coach = mode === "demo" ? w.coach : null;
+  const coach = mode !== "solo" ? w.coach : null;
   const ag = E.agendaFor(w, me.id, now);
   const next = ag && ag.next;
   // Essentiel : ce que la prochaine séance travaille et sa durée, sous son nom (ED-26).
@@ -355,7 +355,7 @@ export function WithdrawAlert({ me, alert, coach }) {
   const go = async () => {
     const ok = await confirm({
       title: "Retirer l'alerte ?",
-      text: `Garde-la si tu as eu une douleur dans la poitrine, un malaise ou un souffle anormal, même passés. Retire-la si tu parlais d'une peur ou de quelqu'un d'autre${coach && coachReceives(store.get()) ? ` : ${coach} le verra dans le fil` : ""}.`,
+      text: `Garde-la si tu as eu une douleur dans la poitrine, un malaise ou un souffle anormal, même passés. Retire-la si tu parlais d'une peur ou de quelqu'un d'autre${coach && coachReceives(store.get()) ? ` : ${coach} le verra dans vos messages` : ""}.`,
       confirmLabel: "Retirer l'alerte", cancelLabel: "Garder l'alerte",
     });
     if (!ok) return;

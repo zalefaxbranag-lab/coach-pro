@@ -205,7 +205,7 @@ function cardsFor(world, c, now, msgsBy) {
   if (c.status === "en_pause" && isKey(c.pausedUntil) && /** @type {string} */ (c.pausedUntil) <= today) {
     const day = /** @type {string} */ (c.pausedUntil);
     out.push({ ...card(c, "activite", `c-act-reprise-${c.id}-${day}`, `${first} : reprise prévue ${day === today ? "aujourd'hui" : `le ${fmtDM(day)}`}`,
-      `Son suivi est ${day === today ? "en pause" : `toujours en pause, date de reprise passée (le ${fmtDM(day)})`}. Reprends-le : son programme et les rappels repartent, et un mot s'ajoute à votre fil. Pour repousser, change la date depuis sa fiche.`,
+      `Son suivi est ${day === today ? "en pause" : `toujours en pause, date de reprise passée (le ${fmtDM(day)})`}. Reprends-le : son programme et les rappels repartent, et un mot s'ajoute à vos messages. Pour repousser, change la date depuis sa fiche.`,
       cap(at(day, 8, 0, tz)), [{ id: "reprendre", label: "Reprendre le suivi", primary: true }, { id: "ouvrir", label: "Ouvrir la fiche" }, { id: "plus_tard", label: "Plus tard" }],
       { kind: "reprise", until: day }), rank: RANK.decision });
   }

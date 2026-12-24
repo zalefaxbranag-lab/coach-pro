@@ -11,7 +11,7 @@ import { fmtAgo, fmtLong, isKey, dayKey, addDays } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
 import { tonMot, motOf } from "../../lib/elision.js";
 import { isFictional, phoneOf, showPhone, telHref } from "../../lib/phone.js";
-import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, programFor, daysOf, todayOf, withCoachSince, studentAway, unnotedOpen, inviteToSend, habitsOf } from "../../engine/index.js";
+import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, programFor, daysOf, todayOf, withCoachSince, studentAway, unnotedOpen, inviteToSend, habitsOf, isErased } from "../../engine/index.js";
 import { farAway, willRead } from "./away.js";
 import { TopBar, IconButton, Avatar, Button, Empty, Tabs, LinkButton } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -31,6 +31,7 @@ import { ThreadSection } from "./client-thread.js";
 import { HealthSection } from "./client-health.js";
 import { ActivitySection, NotesSection, NutritionSection } from "./client-admin.js";
 import { HabitsSection } from "./client-habits.js";
+import { ErasedFiche } from "./client-erased.js";
 import { hasDraft, replyKey } from "./queue-drafts.js";
 import { PauseSheet, EndSheet, exportDossier, TAP_GUARD_MS } from "./client-status.js";
 import { resumeAskText } from "./money-words.js";
@@ -104,7 +105,7 @@ export function ClientView({ base }) {
         action=${html`<${Button} kind="primary" onClick=${() => nav.go(`${base}/eleves`, { replace: true })}>Voir la liste<//>`} /></div>
     </div>`;
   }
-  return html`<${Fiche} w=${w} client=${client} now=${now} base=${base} />`;
+  return isErased(client) ? html`<${ErasedFiche} w=${w} client=${client} now=${now} base=${base} />` : html`<${Fiche} w=${w} client=${client} now=${now} base=${base} />`;
 }
 
 /** @param {{ w: World, client: Client, now: number, base: string }} props */
@@ -211,8 +212,8 @@ function Fiche({ w, client, now, base }) {
     const thread = store.has() ? (store.get().messages || []).filter(m => m && m.clientId === id) : [];
     const last = thread[thread.length - 1];
     const added = !!last && last.from === "app" && last.kind === "evenement" && !last.pause && last.at === t;
-    const back = away ? "" : !added ? "le mot de la pause, posé juste avant, est retiré de votre fil"
-      : programFor(store.get(), id) ? `${first} le voit dans votre fil, avec sa prochaine séance` : `${first} le voit dans votre fil`;
+    const back = away ? "" : !added ? "le mot de la pause, posé juste avant, est retiré de vos messages"
+      : programFor(store.get(), id) ? `${first} le voit dans vos messages, avec sa prochaine séance` : `${first} le voit dans vos messages`;
     const msg = s === "actif" ? away ? `Suivi ${deNom(first)} repris. ${willRead(store.get(), client, "", first)}` : `Suivi ${deNom(first)} repris : ${back}.` : s === "termine" ? `Suivi ${deNom(first)} terminé : son historique reste consultable.` : `Suivi ${deNom(first)} en pause : rien de prévu, aucune relance.`;
     // L'échéance du jour est demandée dès la reprise : dit ici (VC-10).
     const asked = s === "actif" ? resumeAskText(client, clientOf(token, id), todayOf(client, t)) : "";

@@ -114,12 +114,12 @@ function linkOf(link, base, coachName) {
     case "seances": return { to: `${base}/seances`, label: "Voir mes séances" };
     case "forme": return { to: `${base}/forme`, label: "Voir ma forme" };
     case "progres": return { to: `${base}/progres`, label: "Voir mes progrès" };
-    case "fil": return { to: `${base}/fil`, label: `Voir le fil avec ${coachName}` };
+    case "fil": return { to: `${base}/fil`, label: `Voir mes messages avec ${coachName}` };
     default: return { to: base, label: "Voir ma journée" };
   }
 }
 
-/** @param {{ base: string, mode?: 'demo'|'solo' }} props */
+/** @param {{ base: string, mode?: 'demo'|'suivi'|'solo' }} props */
 export function DictationView({ base, mode = "demo" }) {
   const w = useWorld();
   const nav = useNav();
@@ -182,7 +182,7 @@ export function DictationView({ base, mode = "demo" }) {
   /** Le jour où le texte retrouvé a été dit. */
   const saidDay = me ? E.todayOf(me, origin.current.said) : "";
   const minute = Math.floor(now / 60000);
-  const examples = useMemo(() => (me && mode === "demo" ? examplesFor(w, me.id, now) : []), [w, me, mode, minute]);
+  const examples = useMemo(() => (me ? examplesFor(w, me.id, now) : []), [w, me, minute]);
   // Essai à blanc (pur : rien n'est écrit) : où chaque ligne sera notée, et ce qui ne pourra pas l'être.
   const trial = useMemo(() => (me && res && phase === "preview"
     ? applyActionsReport(w, { clientId: me.id, date: res.ctx.date, text: res.text }, dated(res.actions), Math.max(now, Date.now()))
@@ -536,7 +536,7 @@ export function DictationView({ base, mode = "demo" }) {
       ${coach && lost.length > 0 && html`<div class="mt16"><${Notice} tone="info" icon="circle-help"
           title=${`Pas compris : ${lost.slice(0, 3).join(", ")}${lost.length > 3 ? "…" : ""}`}
           action=${html`<${Button} kind="secondary" icon="message-circle" onClick=${() => nav.go(`${base}/fil?texte=${encodeURIComponent(res.text)}`)}>Le dire à ${coachName}<//>`}>
-        Ton texte est repris dans le fil : tu le relis avant d'envoyer.
+        Ton texte est repris dans Messages : tu le relis avant d'envoyer.
       <//></div>`}
       <div class="sb-dict-actions">
         <${Button} kind="primary" size="l" block onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
@@ -682,7 +682,9 @@ export function DictationView({ base, mode = "demo" }) {
       ${len > MAX - 200 && html`<div class="sb-dict-foot xs tnum sb-count warn">${num(len, 0)} / ${num(MAX, 0)}</div>`}
     </div>
     ${examples.length > 0 && !busy && html`<div class="sb-examples">${ideas
-      ? html`<${Chips} label="Exemples à essayer">${examples.map(ex => html`<${Chip} key=${ex} icon="plus" onClick=${() => addExample(ex)}>${ex}<//>`)}<//>`
+      ? mode === "demo" ? html`<${Chips} label="Exemples à essayer">${examples.map(ex => html`<${Chip} key=${ex} icon="plus" onClick=${() => addExample(ex)}>${ex}<//>`)}<//>`
+        // Pour de vrai : des phrases à dire, jamais à toucher. Un doigt curieux noterait un repas qui n'a pas eu lieu.
+        : html`<ul class="sb-says" aria-label="Exemples">${examples.map(ex => html`<li key=${ex}>${`«${NB}${ex}${NB}»`}</li>`)}</ul>`
       : html`<button type="button" class="sa-link" onClick=${() => { haptic("tick"); setIdeas(true); }}>Voir des exemples</button>`}</div>`}
     ${!online && html`<div class="mt12"><${Notice} tone="info" icon=${offline ? "wifi-off" : "smartphone"}>${offline
       ? "Hors ligne : ton téléphone te lit, en plus simple."

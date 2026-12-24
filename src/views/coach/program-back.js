@@ -33,14 +33,14 @@ export function backSaid(w, client, x, now = Date.now()) {
       : `Il reprend ${x.week ? `à la semaine ${x.week} sur ${x.weeks}` : "là où il en était"}, avec ses réglages.`,
     r && (r.kept ? `${quote(r.name)} s'arrête là, son historique reste intact.` : x.asked ? `${quote(r.name)} s'en va.` : `${quote(r.name)} s'en va : aucune séance n'a été ${withCoachSince(client, x.leftOn) ? "notée" : "commencée"} avec.`),
     nx && dot(`Ensuite : ${quote(nx.name)}, ${nx.startsOn ? `dès le ${dayLabel(nx.startsOn)}` : "après la reprise du suivi"}`),
-    willRead(w, client, `${first} le lira dans votre fil.`, first),
+    willRead(w, client, `${first} le lira dans vos messages.`, first),
     x.asked ? askedSaid(x.asked, todayOf(client, now)) : "", todaySaid(w, client, x, now),
   ].filter(Boolean).join(" ");
 }
 
-/** « La séance de lundi n'est pas notée : elle t'attend toujours dans « À traiter ». » @param {string[]} days @param {string} today */
-export const askedSaid = (days, today) => (days.length === 1 ? `La séance ${deJour(days[0], today)} n'est pas notée : elle t'attend toujours dans « À traiter ».`
-  : `Les séances ${joinFr(days.map(d => deJour(d, today)))} ne sont pas notées : elles t'attendent toujours dans « À traiter ».`);
+/** « La séance de lundi n'est pas notée : elle t'attend toujours dans « Aujourd'hui ». » @param {string[]} days @param {string} today */
+export const askedSaid = (days, today) => (days.length === 1 ? `La séance ${deJour(days[0], today)} n'est pas notée : elle t'attend toujours dans « Aujourd'hui ».`
+  : `Les séances ${joinFr(days.map(d => deJour(d, today)))} ne sont pas notées : elles t'attendent toujours dans « Aujourd'hui ».`);
 /** Programme assigné il y a moins d'une demi-heure : aucune séance n'a pu avoir lieu avec lui. */
 const JUST_MS = 30 * 60000;
 /** Celle d'aujourd'hui avec le coach, que le retour retire sans rien garder. @param {World} w @param {Client} client @param {ProgramBefore} x @param {number} now */

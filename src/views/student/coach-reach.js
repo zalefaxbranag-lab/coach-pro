@@ -22,6 +22,9 @@ export const coachUnreached = w => !!(w && w.coach) && !coachOnDevice(w);
 /** Un vrai suivi, mais pas de réseau en ce moment : ce qui est noté partira tout seul, plus tard. @param {World|null|undefined} w */
 export const coachLater = w => linked(w) && syncState().phase === "off";
 
+/** Un vrai suivi, et ceci (écrit à `at`, après le dernier contact) attend encore le réseau ? @param {World|null|undefined} w @param {number} at */
+export const stillHere = (w, at) => coachLater(w) && at > syncState().at;
+
 /** Là, maintenant, le coach n'en saura rien : c'est à l'élève de le prévenir si ça presse. @param {World|null|undefined} w */
 export const coachAway = w => coachUnreached(w) || coachLater(w);
 

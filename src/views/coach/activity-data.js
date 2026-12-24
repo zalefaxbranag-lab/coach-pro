@@ -245,7 +245,7 @@ export function pauseMoneyText(c, today, o = {}) {
   }
   const open = paymentsOf(c).filter(p => p.status !== "paye"), sum = (/** @type {Payment[]} */ l) => l.reduce((n, p) => n + cents(p.amount), 0);
   const off = heldRest(c), early = sum(open.filter(beforeSession)), pending = sum(open.filter(p => !beforeSession(p) && !off(p)));
-  if (pending > 0 && o.pending !== false) parts.push(`Ses paiements déjà en attente (${eur(pending / 100)}) restent dus, dans Activité.`);
+  if (pending > 0 && o.pending !== false) parts.push(`Ses paiements déjà en attente (${eur(pending / 100)}) restent dus, dans Paiements.`);
   // Pour une séance pas encore faite : rien n'est dû d'ici là.
   if (early > 0 && o.pending !== false) parts.push(`${eur(early / 100)} attendent sa prochaine séance, à la reprise.`);
   return parts.join(" ");

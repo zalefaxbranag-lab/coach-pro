@@ -20,6 +20,7 @@ import { haptic } from "../../lib/haptics.js";
 import { addDays, fmtDM, tsAt } from "../../lib/dates.js";
 import { joinFr, plural } from "../../lib/format.js";
 import { APP_NAME } from "../../config.js";
+import { isLinked } from "../../lib/link.js";
 import * as E from "../../engine/index.js";
 import { awayTail } from "./away.js";
 import { programSummary, cleanProgramName, firstNamesIn } from "../../domain/program.js";
@@ -380,7 +381,7 @@ function Assign({ base, t, eleve, cycle }) {
     if (!ids.length || doneRef.current) return;
     const now = Date.now();
     const copyId = uid("prg");
-    const token = store.update(`${isCycle ? "Nouveau cycle" : "Programme assigné"} : ${shownName}`,
+    const token = store.update(`${isCycle ? "Nouveau cycle" : "Programme donné"} : ${shownName}`,
       x => assignFrom(x, t, ids, copyId, now, late ? laterOf(x, ids, now).map(l => l.id) : [], shownName));
     if (!token) { toast("Rien n'a changé : réessaie dans un instant.", { tone: "info" }); return; }
     doneRef.current = true;
@@ -449,8 +450,8 @@ function Assign({ base, t, eleve, cycle }) {
         ${!single && away > 0 && html`<p class="xs muted cb-as-away">${away > 1 ? `Les ${studentsLabel(away, word)} en pause ou au suivi terminé n'apparaissent pas ici.` : `Un ${word} en pause ou au suivi terminé n'apparaît pas ici.`}</p>`}
       </section>`
     : html`<div class="card cb-empty-card"><${Empty} icon="users" title=${`Aucun ${word} actif pour l'instant`}
-        text=${`Invite un ${word} : ce programme l'attendra.`}
-        action=${html`<${Button} kind="primary" icon="plus" onClick=${() => nav.go(`${base}/inviter`)}>${`Inviter un ${word}`}<//>`} /></div>`;
+        text=${`Ajoute un ${word} : ce programme l'attendra.`}
+        action=${html`<${Button} kind="primary" icon="plus" onClick=${() => nav.go(`${base}/inviter`)}>${`Ajouter un ${word}`}<//>`} /></div>`;
 
   const when = later.length > 0 && html`<${WhenChoice} value=${start} onChange=${setPick} chosen=${chosen} later=${later} current=${current} sheet=${!inline} />`;
   const others = chosen.slice(1);
@@ -462,7 +463,7 @@ function Assign({ base, t, eleve, cycle }) {
     again=${again} word=${word} cycle=${isCycle && !!first && !!target && first.id === target.id} progress=${progress}
     startsOn=${firstLate && preview ? preview.startsOn : null} othersLate=${othersLate} pending=${pending}
     checks=${checks.filter(c => c.id !== "deja")} name=${shownName} far=${far} unseen=${E.studentAway(w, first)}
-    resend=${!!first && E.awaitingInvite(first, E.daysOf(w, first.id))} />`;
+    resend=${!!first && !isLinked(w.ns) && E.awaitingInvite(first, E.daysOf(w, first.id))} />`;
   const nameCard = naming && html`<${ShownName} value=${typed ?? proposed} source=${t.name} leak=${leak} word=${word}
     onChange=${(/** @type {string} */ v) => setTyped(v)} />`;
 

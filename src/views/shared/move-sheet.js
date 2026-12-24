@@ -106,11 +106,11 @@ export function MoveSheet({ w, clientId, from, now, by, onClose, onDone, tellAft
   };
   // Élève : le coach le voit dans le fil… sauf sur le téléphone d'un élève invité, d'où rien ne part (pas de synchro en V1).
   const who = by === "coach"
-    ? `${cap(first)} voit le nouveau jour dans son agenda${coach ? ", et un mot s'ajoute à votre fil" : ""}.`
+    ? `${cap(first)} voit le nouveau jour dans son agenda${coach ? ", et un mot s'ajoute à vos messages" : ""}.`
     : !coach ? ""
       : coachUnreached(w)
         ? `Démo${NB}: ${coach} ne reçoit rien de ce téléphone. ${tellAfter ? "Juste après, tu pourras lui envoyer un message déjà écrit (SMS, WhatsApp)." : `Préviens ${coach} toi-même (SMS ou appel).`}`
-        : `${coach} le voit dans votre fil.`;
+        : `${coach} le voit dans vos messages.`;
   /** Titre du jour : « Demain », « Jeudi », « Mardi prochain », sinon « Dimanche 3 janvier ». @param {string} d */
   const titleOf = d => { const x = dayWord(d, today); return x.startsWith("le ") ? cap(fmtLong(d)) : cap(x); };
 

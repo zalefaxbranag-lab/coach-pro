@@ -8,6 +8,7 @@ import { awaitingInvite, dayKeyOf, hasCounted, isKey, isNum, logDays, tzAt } fro
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Day} Day */
+/** @typedef {import("../lib/types.js").Program} Program */
 
 /** Sa première journée avec une séance qui compte, « » sans aucune. @param {Record<string, Day>} days */
 const firstDone = days => { let k = ""; for (const e of logDays(days)) if (hasCounted(e.day) && (!k || e.key < k)) k = e.key; return k; };
@@ -20,6 +21,24 @@ export function startedOn(c, days, today) {
   const first = firstDone(days), day = first && first < today ? first : today;
   return isKey(c.since) && c.since > day ? c.since : day;
 }
+
+/**
+ * « Séance A, B, C », « Jour 1 : dos, Jour 2 : jambes », « A · semaine 1, B · semaine 1, A · semaine 2… » : une suite, dont l'ordre compte
+ * et pas le jour. « Haut A, Bas A, Haut B, Bas B » n'en est pas une. @param {Program|null|undefined} p
+ */
+export function inSeries(p) {
+  const cut = (p && Array.isArray(p.sessions) ? p.sessions : []).map(s => /^(.*?)\s*\b([a-g]|\d{1,2})\b(?:\s*[-–—:·,(].*)?$/i.exec(String((s && s.name) || "").trim()));
+  const head = cut[0] ? cut[0][1].toLowerCase() : "";
+  const rank = cut.map(m => (!m || m[1].toLowerCase() !== head ? 0 : /\d/.test(m[2]) ? Number(m[2]) : m[2].toUpperCase().charCodeAt(0) - 64));
+  const again = rank.indexOf(1, 1), turn = again < 0 ? rank.length : again;
+  return turn > 1 && rank.every((r, i) => r === (i % turn) + 1);
+}
+
+/**
+ * Le programme de quelqu'un qui arrive, sans séance faite : une suite commence par sa première séance, même un vendredi. Sans ça, une
+ * débutante découvrirait l'app sur « Séance C ». @template {Program|null|undefined} P @param {P} p @param {Record<string, Day>} days @returns {P}
+ */
+export const fromFirst = (p, days) => (p && p.fromFirst !== true && !firstDone(days) && inSeries(p) ? { ...p, fromFirst: true } : p);
 
 /**
  * Depuis quand sa formule compte : le jour où elle a été choisie (`from`, celui de la formule en cours), jamais avant son arrivée. « » tant

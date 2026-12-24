@@ -36,7 +36,7 @@ const UNDO_MS = 8000;
 const refIcon = ref => (ref && { seance: "circle-check", alerte: "shield-alert", bilan: "clipboard-list", serie: "dumbbell" }[String(ref.type)]) || "info";
 const reduced = () => { try { return matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } };
 
-/** @param {{ base: string, mode?: 'demo'|'solo' }} props */
+/** @param {{ base: string, mode?: 'demo'|'suivi'|'solo' }} props */
 export function ThreadView({ base, mode = "demo" }) {
   const w = useWorld();
   const nav = useNav();
@@ -243,7 +243,8 @@ function Thread({ base, me, coach, prefill }) {
   const coachName = coach.firstName;
   /** Téléphone d'un élève invité (EQ-15) : rien ne part d'ici ; le fil le dit avant qu'on écrive, et après (« Gardé sur ce téléphone »). */
   const unreached = coachUnreached(w);
-  const sentTxt = sentLabel(w);
+  /** « Envoyé » quand il est vraiment parti ; sinon, qu'il attend le réseau. */
+  const sentTxt = sentLabel(w, lastMine || undefined);
   /** Délai de réponse annoncé par le coach (« sous 24 h en semaine ») : dit discrètement sous son nom, et sous le bilan. */
   const delay = E.replyWords(coach);
   /** Envoi groupé (K3) : dit en tête de la bulle. */
@@ -306,7 +307,7 @@ function Thread({ base, me, coach, prefill }) {
       title=${viewer ? `Photo ${viewer.m.from === "coach" ? E.deNom(coachName) : "envoyée"} · ${fmtTime(viewer.m.at, tz)}` : "Photo"}
       footer=${viewer && html`<${Button} kind="ghost" icon="trash-2" onClick=${() => { const m = viewer.m; setViewer(null); setErase(m); }}>Effacer cette photo<//>`}>
       ${viewer && html`<div class="sb-viewer">
-        <img src=${viewer.url} alt=${viewer.m.text ? viewer.m.text : "Photo du fil"} />
+        <img src=${viewer.url} alt=${viewer.m.text ? viewer.m.text : "Photo"} />
         ${viewer.m.text && html`<p class="pre sub">${frSpace(viewer.m.text)}</p>`}
       </div>`}
     <//>

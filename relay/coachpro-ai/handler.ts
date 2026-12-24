@@ -379,7 +379,7 @@ function finishQuestion(d: Record<string, unknown>, coach: string): Outcome {
   let reply = para(d.reply, 1500);
   let toCoach = d.toCoach === true;
   if (!reply || !checkVocabulary(reply).ok || claimsCoach(reply)) {
-    reply = `Je préfère que ${coach || "ton coach"} te réponde directement : transmets-lui ta question, tu auras sa réponse dans le fil.`;
+    reply = `Je préfère que ${coach || "ton coach"} te réponde directement : transmets-lui ta question, tu auras sa réponse dans « Messages ».`;
     toCoach = true;
   }
   return { ok: true, result: { reply: limitWords(reply, 90), toCoach } };

@@ -60,7 +60,7 @@ export const leadLine = (me, coach, mode) => (byCoach(me, coach) && E.pregnancyC
  * @param {World} w @param {Client} me @param {string|null} coach
  */
 export function talkConfirm(w, me, coach) {
-  const tell = !coach ? "" : !coachReceives(w) ? ` ${notReceivedLine(w, coach)}` : E.careHushed(me) ? ` ${coach} ne le voit pas${NB}: tu choisis de lui en parler, ou non.` : ` ${coach} le verra dans ton fil.`;
+  const tell = !coach ? "" : !coachReceives(w) ? ` ${notReceivedLine(w, coach)}` : E.careHushed(me) ? ` ${coach} ne le voit pas${NB}: tu choisis de lui en parler, ou non.` : ` ${coach} le verra dans tes messages.`;
   return `${backWords(me, coach)}. Arrête-toi si quelque chose ne va pas.${tell}`;
 }
 
