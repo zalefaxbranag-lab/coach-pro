@@ -70,7 +70,7 @@ export function ActivityView({ base, page = "" }) {
     : page === "seuils" ? { title: "Seuils de l'année", view: html`<${YearPage} a=${a} />` } : null;
   if (at) return html`<div class="scroll">
     <${TopBar} title=${at.title} fallback=${`${base}/activite`} />
-    <div class=${`page cc-act cc-act-page${at.wide ? " wide" : ""}`}>${at.view}</div>
+    <div class=${`page wrap-rows cc-act cc-act-page${at.wide ? " wide" : ""}`}>${at.view}</div>
   </div>`;
   return html`<${Payments} w=${w} a=${a} now=${now} base=${base} word=${word} />`;
 }
@@ -112,7 +112,7 @@ function Payments({ w, a, now, base, word }) {
     <div class="mt16"><${List}><${YearRow} a=${a} onClick=${go("/activite/seuils")} /><//></div>
   </div></div>`;
 
-  return html`<div class="scroll"><div class="page wide cc-act">
+  return html`<div class="scroll"><div class="page wide wrap-rows cc-act">
     <${PageHead} title="Paiements" />
     <div class="cc-act-grid">
       <div class="cc-act-col">

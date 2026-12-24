@@ -52,12 +52,12 @@ export function CoachSettings({ base, page = "" }) {
   const at = lines.find(l => l.id === page);
   if (at) return html`<div class="scroll">
     <${TopBar} title=${at.bar || at.title} fallback=${`${base}/moi`} />
-    <div class="page cc-moi cc-moi-page"><${at.view} base=${base} w=${w} coach=${coach} /></div>
+    <div class="page wrap-rows cc-moi cc-moi-page"><${at.view} base=${base} w=${w} coach=${coach} /></div>
   </div>`;
   /** @param {string} id */
   const open = id => nav.go(`${base}/moi/${id}`);
   const me = lines[0], name = `${coach.firstName} ${coach.lastName}`.trim();
-  return html`<div class="scroll"><div class="page cc-moi">
+  return html`<div class="scroll"><div class="page wrap-rows cc-moi">
     <${PageHead} title="Moi" />
     <button type="button" class="card interactive cc-me" onClick=${() => open(me.id)}>
       <${CoachAvatar} coach=${coach} />

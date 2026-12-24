@@ -225,11 +225,11 @@ function PlanBlock({ b, act, selId, readOnly, last, issue, mark }) {
   }
   return html`<div class=${`cb-blk${chained ? " is-chain" : ""}${selected ? " is-sel" : ""}${hl}`} data-type=${b.type} data-node=${b.id}>
     ${readOnly
-      ? html`<div class="cb-blk-head"><${Icon} name=${BLOCK_ICON[b.type] || "list"} /><span class="clamp1">${head}</span></div>`
+      ? html`<div class="cb-blk-head"><${Icon} name=${BLOCK_ICON[b.type] || "list"} /><span class="cb-blk-t">${head}</span></div>`
       : html`<div class="cb-blk-top">
           <button type="button" class="cb-blk-head" aria-current=${selected ? "true" : undefined} data-nav="1"
             onClick=${() => act.select("block", b.id)} aria-label=${`Bloc ${head}, modifier`}>
-            <${Icon} name=${BLOCK_ICON[b.type] || "list"} /><span class="clamp1">${head}</span>
+            <${Icon} name=${BLOCK_ICON[b.type] || "list"} /><span class="cb-blk-t">${head}</span>
             ${mark && !b.items.some(it => act.markOf(it.id)) && html`<span class="cb-mark">${mark}</span>`}
             ${issue && html`<span class="cb-warn" title=${issue}><${Icon} name="triangle-alert" /><span class="sr-only">${issue}</span></span>`}
           </button>

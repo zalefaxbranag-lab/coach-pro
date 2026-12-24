@@ -114,7 +114,7 @@ function Mine({ base, mine, table, head, pour }) {
   <//>`;
 
   return html`<div class="scroll">
-    <div class="page wide cb-programs">
+    <div class="page wide wrap-rows cb-programs">
       <${PageHead} title="Programmes" right=${mine.length > 0 && html`<${Button} kind="soft" icon="plus" label="Ajouter un programme" onClick=${() => { haptic("tap"); setAdding(true); }}><span class="cb-add-t">Ajouter</span><//>`} />
       <div class="cb-stackpage">
         ${head}
@@ -165,7 +165,7 @@ function Models({ base, mine, table, head }) {
   const also = f.words.length ? mine.filter(f.keep) : [];
   return html`<div class="scroll">
     <${TopBar} title="Modèles" fallback=${`${base}/programmes`} />
-    <div class="page wide cb-programs">
+    <div class="page wide wrap-rows cb-programs">
       <div class="cb-stackpage">
         ${head}
         <${Finder} f=${f} all=${TEMPLATES} goals />

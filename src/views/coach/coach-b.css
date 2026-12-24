@@ -149,7 +149,7 @@
 .cb-title-input:focus { background: var(--surface); box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-soft); }
 .cb-title-input::placeholder { color: var(--text-3); }
 .cb-phead-row { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
-@container screen (max-width: 340px) { .cb-phead-row { flex-wrap: wrap; } .cb-phead-row > .cb-title-input, .cb-phead-row > .h2 { flex: 1 1 100%; } }
+@container screen (max-width: 340px) { .cb-phead-row { flex-wrap: wrap; } .cb-phead-row > .cb-title-input, .cb-phead-row > .h2 { flex: 1 1 100%; } .cb-phead-row > .cb-title-input { margin-bottom: 0; } }
 .cb-phead-btn { flex: none; min-width: 44px; min-height: 44px; padding: 0 12px; }
 /* « Réglages » écrit aussi sur téléphone (CP-12) ; un peu plus serré sur iPhone SE. */
 .cb-phead-btn-t { display: inline; }
@@ -198,13 +198,14 @@
 .cb-ses-empty { margin: 0 4px; }
 .cb-ses-add { display: flex; flex-direction: column; align-items: center; }
 .cb-ses-more { min-height: 44px; padding: 0 12px; color: var(--text-2); font-weight: 560; }
+.cb-ses-more::after { inset: 0; } /* déjà 44 px : la zone agrandie des liens prendrait le bas du bouton du dessus */
 
 /* Bloc : un intitulé discret, puis ses exercices en une seule liste */
 .cb-blk { display: flex; flex-direction: column; gap: 2px; }
 .cb-blk-top { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .cb-blk-head { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; width: 100%; min-height: 36px; padding: 6px 8px; border: 0; border-radius: 12px; background: none; color: var(--text-2); font-size: 13.5px; font-weight: 650; text-align: left; }
 .cb-blk-head > svg { width: 16px; height: 16px; flex: none; color: var(--accent-text); }
-.cb-blk-head > .clamp1 { flex: 1 1 auto; }
+.cb-blk-t { flex: 1 1 auto; min-width: 0; line-height: 1.3; overflow-wrap: break-word; }
 button.cb-blk-head { min-height: 44px; }
 @media (hover: hover) { button.cb-blk-head:hover { background: var(--surface-2); } }
 .cb-blk-head[aria-current="true"] { background: var(--accent-soft); color: var(--accent-text); }
