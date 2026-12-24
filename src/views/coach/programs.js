@@ -1,8 +1,9 @@
 // @ts-check
 /**
- * Programmes (onglet racine du coach) : importer un programme existant (action dominante), mes programmes,
- * bibliothèque intégrée. Recherche (nom, objectif, exercices) et filtres objectif / public / suivi dans l'app.
- * Sur ordinateur, la liste devient un tableau lisible (requête de conteneur sur la liste).
+ * Programmes (onglet racine du coach) : « Qu'est-ce que je donne à mes élèves ? ». Mes programmes tout de suite, une
+ * phrase chacun ; « Ajouter » propose trois chemins (importer le mien, partir d'un modèle, partir de zéro), les mêmes,
+ * en grand, tant qu'il n'y a aucun programme. Les modèles prêts à l'emploi ont leur page (`/programmes/modeles`), avec
+ * la recherche et les filtres. Sur ordinateur, la liste devient un tableau lisible (requête de conteneur).
  */
 import { html, useMemo, useState, useEffect } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
@@ -11,25 +12,25 @@ import { haptic } from "../../lib/haptics.js";
 import { cap, plural } from "../../lib/format.js";
 import { fmtAgo } from "../../lib/dates.js";
 import { APP_NAME } from "../../config.js";
-import { Button, IconButton, Chip, Chips, Empty, PageHead, SearchInput, SectionHead, Badge, Notice } from "../../ui/components.js";
+import { Button, IconButton, Chip, Chips, Empty, List, PageHead, Row, SearchInput, SectionHead, Badge, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
+import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import * as E from "../../engine/index.js";
-import { TEMPLATES } from "../../domain/templates.js";
+import { TEMPLATES, getTemplate } from "../../domain/templates.js";
 import { newProgram, programSummary, itemsOf, GOALS, LEVELS, AUDIENCES } from "../../domain/program.js";
-import { getTemplate } from "../../domain/templates.js";
 import { normText, exercisesNamed } from "../../domain/exercises.js";
-import { goalIcon, goalLabel, levelLabel, levelFact, audienceLabel, programFacts, AvatarStack, memo, approxMin, followersByTemplate, followText, followShort, NO_FOLLOW, dot, nameOf } from "./programs-bits.js";
+import { goalIcon, goalLabel, levelLabel, levelFact, audienceLabel, programFacts, programLine, perWeek, AvatarStack, memo, approxMin, followersByTemplate, followText, followShort, NO_FOLLOW, nameOf } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
 import { useDrafts } from "./editor-drafts.js";
 import { loadKept } from "./import-keep.js";
 
-/** Espace insécable : « Remise en forme · Suivi Complet » ne se coupe qu'après le point médian (NC-10). */
-const NB = "\u00a0";
-
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
+
+/** Recherche dans « Mes programmes » : à partir de ce nombre. En dessous, tout se voit d'un coup d'œil. */
+const SEARCH_FROM = 8;
 
 /** Texte de recherche d'un programme : nom, objectif, public, suivi, séances et exercices. @param {Program} p */
 function haystack(p) {
@@ -41,60 +42,15 @@ function haystack(p) {
   return ` ${normText(parts.join(" "))} `;
 }
 
-/** @param {{ base: string, mode?: 'demo'|'solo' }} props */
-export function ProgramsView({ base }) {
+/** @param {{ base: string, page?: string, mode?: 'demo'|'solo' }} props */
+export function ProgramsView({ base, page }) {
   const w = useWorld();
   const nav = useNav();
-  const toast = useToast();
-  const [q, setQ] = useState("");
-  const [goal, setGoal] = useState(/** @type {string|null} */ (null));
-  const [level, setLevel] = useState(/** @type {string|null} */ (null));
-  const [audience, setAudience] = useState(/** @type {string|null} */ (null));
-  const word = w.coach?.word;
-  // Programmes modifiés sans être enregistrés (brouillon gardé, CP-35) : badge « Brouillon ».
-  const drafts = useDrafts();
-  // Relecture d'import pas encore enregistrée (rechargement, app fermée par iOS) : on peut la reprendre (CP-08).
-  const [kept, setKept] = useState(/** @type {import("./import-keep.js").KeptReview|null} */ (null));
-  useEffect(() => { let alive = true; loadKept().then(r => { if (alive) setKept(r); }); return () => { alive = false; }; }, []);
-
   const mine = useMemo(() => (w.programs || [])
     .filter(p => p && !p.clientId && !getTemplate(p.id))
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)), [w.programs]);
   const followers = useMemo(() => followersByTemplate(w), [w]);
-  const index = useMemo(() => {
-    /** @type {Map<string, string>} */
-    const m = new Map();
-    for (const p of [...mine, ...TEMPLATES]) m.set(p.id, haystack(p));
-    return m;
-  }, [mine]);
-
-  const all = useMemo(() => [...mine, ...TEMPLATES], [mine]);
-  const goals = useMemo(() => GOALS.filter(g => all.some(p => p.goal === g.id)), [all]);
-  const levels = useMemo(() => LEVELS.filter(l => all.some(p => p.level === l.id)), [all]);
-  // Public (niveau sportif) : seulement ceux que le coach a précisés sur ses programmes.
-  const audiences = useMemo(() => AUDIENCES.filter(a => all.some(p => p.audience === a.id)), [all]);
-
-  const words = normText(q).split(" ").filter(Boolean);
-  // Les exercices que la recherche nomme, sigles compris (« DC », « HT », « SDT ») : un programme qui en contient un
-  // correspond aussi (CP-21).
-  const named = useMemo(() => exercisesNamed(q), [q]);
-  const withNamed = useMemo(() => {
-    const ids = new Set(named.map(e => e.id));
-    /** @type {Set<string>} */
-    const out = new Set();
-    if (ids.size) for (const p of all) if ((p.sessions || []).some(s => itemsOf(s).some(it => !!it.exerciseId && ids.has(it.exerciseId)))) out.add(p.id);
-    return out;
-  }, [named, all]);
-  /** @param {Program} p */
-  const filters = p => (!goal || p.goal === goal) && (!level || p.level === level) && (!audience || p.audience === audience);
-  /** @param {Program} p */
-  const keep = p => filters(p) && (words.every(t => (index.get(p.id) || "").includes(t)) || withNamed.has(p.id));
-  const shownMine = mine.filter(keep);
-  const shownLib = TEMPLATES.filter(keep);
-  const filtering = words.length > 0 || !!goal || !!level || !!audience;
-  const nNamed = all.filter(p => filters(p) && withNamed.has(p.id)).length;
-
-  // Venu de la fiche d'un élève (CP-32, `?pour=<id>`) : chaque programme s'ouvre prêt à lui être assigné.
+  // Venu de la fiche d'un élève (CP-32, `?pour=<id>`) : chaque programme s'ouvre prêt à lui être donné.
   const pour = useMemo(() => {
     const id = nav.params.pour;
     return id ? (w.clients || []).find(c => !!c && c.id === id && (!c.status || c.status === "actif")) || null : null;
@@ -104,6 +60,37 @@ export function ProgramsView({ base }) {
     haptic("tap");
     nav.go(pour ? `${base}/assigner/${encodeURIComponent(p.id)}?eleve=${encodeURIComponent(pour.id)}` : `${base}/programme/${encodeURIComponent(p.id)}`);
   };
+  const table = { followers, word: w.coach?.word, onOpen: open, pour: pour ? nameOf(pour) : "" };
+  const For = pour ? html`<${ForWho} client=${pour} base=${base} />` : null;
+  return page === "modeles"
+    ? html`<${Models} base=${base} mine=${mine} table=${table} head=${For} />`
+    : html`<${Mine} base=${base} mine=${mine} table=${table} head=${For} pour=${pour} />`;
+}
+
+/** @typedef {{ followers: Map<string, import("./programs-bits.js").Follow>, word?: string, onOpen: (p: Program) => void, pour: string }} Shared Ce que partagent les listes */
+
+/** Le programme cherché est pour quelqu'un : on le dit, et on peut revenir à sa fiche. @param {{ client: Client, base: string }} props */
+function ForWho({ client, base }) {
+  const nav = useNav();
+  return html`<div class="cb-for">
+    <p class="strong">Choisis un programme pour ${nameOf(client)}.</p>
+    <button type="button" class="link small" onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(client.id)}?tab=programme`, { replace: true })}>Retour à sa fiche</button>
+  </div>`;
+}
+
+/* ================= Mes programmes ================= */
+
+/** @param {{ base: string, mine: Program[], table: Shared, head: any, pour: Client|null }} props */
+function Mine({ base, mine, table, head, pour }) {
+  const nav = useNav();
+  const toast = useToast();
+  const [adding, setAdding] = useState(false);
+  // Programmes modifiés sans être enregistrés (brouillon gardé, CP-35) : badge « Brouillon ».
+  const drafts = useDrafts();
+  // Relecture d'import pas encore enregistrée (rechargement, app fermée par iOS) : on peut la reprendre (CP-08).
+  const [kept, setKept] = useState(/** @type {import("./import-keep.js").KeptReview|null} */ (null));
+  useEffect(() => { let alive = true; loadKept().then(r => { if (alive) setKept(r); }); return () => { alive = false; }; }, []);
+  const f = useFinder(mine);
 
   const create = () => {
     const now = Date.now();
@@ -113,92 +100,173 @@ export function ProgramsView({ base }) {
     haptic("success");
     nav.go(`${base}/programme/${encodeURIComponent(p.id)}?nouveau=1`);
   };
-  const reset = () => { setQ(""); setGoal(null); setLevel(null); setAudience(null); };
+  const models = `${base}/programmes/modeles${pour ? `?pour=${encodeURIComponent(pour.id)}` : ""}`;
+  /** @param {string} id */
+  const start = id => {
+    setAdding(false);
+    if (id === "zero") { create(); return; }
+    haptic("tap");
+    nav.go(id === "modele" ? models : `${base}/importer`);
+  };
+  const back = kept && html`<${List}>
+    <${Row} icon="file-text" title="Reprendre ta relecture" sub=${`${kept.review.fileName}, ${fmtAgo(kept.at, Date.now())}`}
+      onClick=${() => { haptic("tap"); nav.go(`${base}/importer?reprendre=1`); }} />
+  <//>`;
 
   return html`<div class="scroll">
     <div class="page wide cb-programs">
-      <${PageHead} title="Programmes"
-        right=${html`<${IconButton} icon="plus" kind="accent" label="Créer un programme" onClick=${create} />`} />
-
-      ${pour && html`<${Notice} tone="info" icon="user" title=${`Choisir un programme pour ${nameOf(pour)}`}
-        action=${html`<${Button} kind="secondary" size="s" icon="arrow-left" onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(pour.id)}?tab=programme`, { replace: true })}>Retour à sa fiche<//>`}>
-        ${dot(`Touche un programme : tu verras ses prochaines séances avant de l'assigner à ${nameOf(pour)}`)}
-      <//>`}
-      ${kept && html`<${Notice} tone="info" icon="file-text" title="Relecture en cours"
-        action=${html`<${Button} kind="primary" size="s" icon="arrow-right" onClick=${() => { haptic("tap"); nav.go(`${base}/importer?reprendre=1`); }}>Reprendre la relecture<//>`}>
-        <span class="wrap-any">${kept.review.fileName}</span> · ${fmtAgo(kept.at, Date.now())}. Tes corrections sont gardées.
-      <//>`}
-      <section class="card cb-hero" aria-labelledby="cb-hero-t">
-        <span class="cb-hero-ico" aria-hidden="true"><${Icon} name="file-up" /></span>
-        <div class="cb-hero-text">
-          <h2 class="h2" id="cb-hero-t">Apporte ton programme</h2>
-          <p class="sub">PDF, photo ou texte collé : ton copilote le met en forme, tu relis, c'est prêt.</p>
-        </div>
-        <div class="cb-hero-go">
-          <${Button} kind="primary" icon="file-up" onClick=${() => { haptic("tap"); nav.go(`${base}/importer`); }}>Importer<//>
-        </div>
-      </section>
-
-      <div class="cb-filters">
-        <${SearchInput} value=${q} onInput=${setQ} placeholder="Nom, objectif ou exercice" label="Rechercher un programme" />
-        <div class="cb-filter-rows">
-          ${goals.length > 1 && html`<${Chips} label="Filtrer par objectif">
-            ${goals.map(g => html`<${Chip} key=${g.id} icon=${goalIcon(g.id)} pressed=${goal === g.id}
-              onClick=${() => setGoal(goal === g.id ? null : g.id)}>${g.label}<//>`)}
-          <//>`}
-          ${audiences.length > 0 && html`<${Chips} label="Filtrer par public">
-            ${audiences.map(a => html`<${Chip} key=${a.id} icon="user" pressed=${audience === a.id}
-              onClick=${() => setAudience(audience === a.id ? null : a.id)}>${a.label}<//>`)}
-          <//>`}
-          ${levels.length > 1 && html`<${Chips} label="Filtrer par suivi dans l'app">
-            ${levels.map(l => html`<${Chip} key=${l.id} icon="smartphone" pressed=${level === l.id}
-              onClick=${() => setLevel(level === l.id ? null : l.id)}>${levelFact(l.id)}<//>`)}
-          <//>`}
-        </div>
-        ${nNamed > 0 && html`<p class="small sub cb-named" aria-live="polite">
-          <${Icon} name="dumbbell" />
-          <span>${plural(nNamed, "programme")} ${nNamed > 1 ? "contiennent" : "contient"} <span class="strong">${named[0].name}</span>${named.length > 1 ? " ou une variante" : ""}.</span>
-        </p>`}
-      </div>
-
-      <section class="section" aria-labelledby="cb-mine">
-        <${SectionHead} id="cb-mine" title=${html`Mes programmes <span class="muted tnum">${mine.length ? `(${mine.length})` : ""}</span>`} />
+      <${PageHead} title="Programmes" right=${mine.length > 0 && html`<${Button} kind="soft" icon="plus" label="Ajouter un programme" onClick=${() => { haptic("tap"); setAdding(true); }}><span class="cb-add-t">Ajouter</span><//>`} />
+      <div class="cb-stackpage">
+        ${head}
+        ${back}
         ${!mine.length
-          ? html`<div class="card cb-empty-card"><${Empty} icon="clipboard-list" title="Aucun programme à toi pour l'instant"
-              text="Importe ton premier programme ou pars d'un modèle."
-              action=${html`<${Button} kind="secondary" icon="plus" onClick=${create}>Créer un programme<//>`} /></div>`
-          : !shownMine.length
-            ? html`<p class="sub small cb-none">Aucun de tes programmes ne correspond.</p>`
-            : html`<${ProgramTable} list=${shownMine} followers=${followers} word=${word} onOpen=${open} label="Mes programmes" draftOf=${drafts.has} pour=${pour ? nameOf(pour) : ""} />`}
-      </section>
+          ? html`<section aria-labelledby="cb-first">
+              <h2 class="h2 cb-first" id="cb-first">Par quoi commencer ?</h2>
+              <${StartWays} big onPick=${start} />
+            </section>`
+          : html`
+            <section aria-labelledby="cb-mine">
+              <${SectionHead} id="cb-mine" title="Mes programmes" />
+              ${mine.length >= SEARCH_FROM && html`<${Finder} f=${f} all=${mine} />`}
+              ${f.shown.length
+                ? html`<${ProgramTable} ...${table} list=${f.shown} label="Mes programmes" draftOf=${drafts.has} />`
+                : html`<${NoMatch} reset=${f.reset} />`}
+            </section>
+            <${List}>
+              <${Row} icon="layers" title="Modèles prêts à l'emploi" sub=${`${plural(TEMPLATES.length, "programme")} à adapter`} onClick=${() => { haptic("tap"); nav.go(models); }} />
+            <//>`}
+      </div>
+    </div>
+    <${Sheet} open=${adding} onClose=${() => setAdding(false)} title="Ajouter un programme">
+      <${StartWays} onPick=${start} />
+    <//>
+  </div>`;
+}
 
-      <section class="section" aria-labelledby="cb-lib">
-        <${SectionHead} id="cb-lib" title=${`Bibliothèque ${APP_NAME}`} />
-        ${shownLib.length
-          ? html`<${ProgramTable} list=${shownLib} followers=${followers} word=${word} onOpen=${open} lib=${true} label=${`Bibliothèque ${APP_NAME}`} pour=${pour ? nameOf(pour) : ""} />`
-          : html`<p class="sub small cb-none">Aucun modèle de la bibliothèque ne correspond.</p>`}
-      </section>
+/** Trois chemins pour avoir un programme ; celui du coach d'abord. @type {[string, string, string, string][]} */
+const WAYS = [
+  ["importer", "file-up", "Importer le mien", "Un PDF, une photo ou un texte."],
+  ["modele", "layers", "Partir d'un modèle", "Un programme prêt, à ta façon."],
+  ["zero", "pencil", "Partir de zéro", "Tu composes chaque séance."],
+];
+/** @param {{ onPick: (id: string) => void, big?: boolean }} props */
+function StartWays({ onPick, big = false }) {
+  return html`<div class=${`cb-ways${big ? " big" : ""}`}>
+    ${WAYS.map(([id, icon, title, sub], i) => html`<button key=${id} type="button" class=${`cb-way${i ? "" : " first"}`} onClick=${() => onPick(id)}>
+      <span class="cb-way-ico" aria-hidden="true"><${Icon} name=${icon} /></span>
+      <span class="grow stack" style="--gap:2px"><span class="strong">${title}</span><span class="small sub">${sub}</span></span>
+      <${Icon} name="chevron-right" class="chev" />
+    </button>`)}
+  </div>`;
+}
 
-      ${filtering && !shownMine.length && !shownLib.length && html`<div class="mt16">
-        <${Empty} icon="search" title="Rien ne correspond" text="Essaie un autre mot, ou retire les filtres."
-          action=${html`<${Button} kind="secondary" onClick=${reset}>Tout afficher<//>`} />
-      </div>`}
+/* ================= Modèles prêts à l'emploi ================= */
+
+/** @param {{ base: string, mine: Program[], table: Shared, head: any }} props */
+function Models({ base, mine, table, head }) {
+  const f = useFinder(TEMPLATES);
+  // Une recherche regarde aussi les programmes du coach : « lequel de mes programmes a un hip thrust ? ».
+  const also = f.words.length ? mine.filter(f.keep) : [];
+  return html`<div class="scroll">
+    <${TopBar} title="Modèles" fallback=${`${base}/programmes`} />
+    <div class="page wide cb-programs">
+      <div class="cb-stackpage">
+        ${head}
+        <${Finder} f=${f} all=${TEMPLATES} goals />
+        ${also.length > 0 && html`<section aria-labelledby="cb-also">
+          <${SectionHead} id="cb-also" title="Dans mes programmes" />
+          <${ProgramTable} ...${table} list=${also} label="Dans mes programmes" />
+        </section>`}
+        ${f.shown.length
+          ? html`<section aria-label=${`Modèles ${APP_NAME}`}>
+              ${also.length > 0 && html`<${SectionHead} title="Modèles" />`}
+              <${ProgramTable} ...${table} list=${f.shown} lib label=${`Modèles ${APP_NAME}`} />
+            </section>`
+          : !also.length && html`<${NoMatch} reset=${f.reset} />`}
+      </div>
     </div>
   </div>`;
 }
 
+/* ================= Recherche et filtres ================= */
+
+/** @param {{ reset: () => void }} props */
+const NoMatch = ({ reset }) => html`<${Empty} icon="search" title="Rien ne correspond" text="Essaie un autre mot, ou retire les filtres."
+  action=${html`<${Button} kind="secondary" onClick=${reset}>Tout afficher<//>`} />`;
+
 /**
- * Liste des programmes ; tableau sur grand écran.
- * `pour` : prénom de l'élève à qui chaque programme sera assigné (CP-32), dit dans le nom accessible des rangées.
- * @param {{ list: Program[], followers: Map<string, import("./programs-bits.js").Follow>, word?: string, onOpen: (p: Program) => void, lib?: boolean, label: string, draftOf?: (id: string) => boolean, pour?: string }} props
+ * Recherche (nom, objectif, exercice, sigles compris) et filtres (objectif, public, suivi dans l'app) d'une liste.
+ * @param {Program[]} all
+ */
+function useFinder(all) {
+  const [q, setQ] = useState("");
+  const [goal, setGoal] = useState(/** @type {string|null} */ (null));
+  const [level, setLevel] = useState(/** @type {string|null} */ (null));
+  const [audience, setAudience] = useState(/** @type {string|null} */ (null));
+  const words = useMemo(() => normText(q).split(" ").filter(Boolean), [q]);
+  // Les exercices que la recherche nomme, sigles compris (« DC », « HT », « SDT ») : un programme qui en contient un
+  // correspond aussi (CP-21).
+  const named = useMemo(() => exercisesNamed(q), [q]);
+  const ids = useMemo(() => new Set(named.map(e => e.id)), [named]);
+  /** @param {Program} p */
+  const has = p => ids.size > 0 && (p.sessions || []).some(s => itemsOf(s).some(it => !!it.exerciseId && ids.has(it.exerciseId)));
+  /** @param {Program} p */
+  const kind = p => (!goal || p.goal === goal) && (!level || p.level === level) && (!audience || p.audience === audience);
+  /** @param {Program} p */
+  const keep = p => { if (!kind(p)) return false; if (!words.length || has(p)) return true; const h = haystack(p); return words.every(t => h.includes(t)); };
+  const shown = useMemo(() => all.filter(keep), [all, words, ids, goal, level, audience]);
+  const nNamed = ids.size ? all.filter(p => kind(p) && has(p)).length : 0;
+  const reset = () => { setQ(""); setGoal(null); setLevel(null); setAudience(null); };
+  return { q, setQ, goal, setGoal, level, setLevel, audience, setAudience, words, named, nNamed, keep, shown, reset };
+}
+
+/**
+ * Le champ de recherche ; les filtres derrière un bouton, sauf les objectifs quand on choisit un modèle (`goals`).
+ * @param {{ f: ReturnType<typeof useFinder>, all: Program[], goals?: boolean }} props
+ */
+function Finder({ f, all, goals = false }) {
+  const [more, setMore] = useState(false);
+  const gs = GOALS.filter(g => all.some(p => p.goal === g.id)), ls = LEVELS.filter(l => all.some(p => p.level === l.id));
+  // Public (niveau sportif) : seulement ceux que le coach a précisés sur ses programmes.
+  const as = AUDIENCES.filter(a => all.some(p => p.audience === a.id));
+  const n = (f.level ? 1 : 0) + (f.audience ? 1 : 0) + (!goals && f.goal ? 1 : 0);
+  const goalChips = gs.length > 1 && html`<${Chips} label="Filtrer par objectif">
+    ${gs.map(g => html`<${Chip} key=${g.id} icon=${goalIcon(g.id)} pressed=${f.goal === g.id} onClick=${() => f.setGoal(f.goal === g.id ? null : g.id)}>${g.label}<//>`)}
+  <//>`;
+  return html`<div class="cb-find">
+    <div class="cb-find-top">
+      <${SearchInput} value=${f.q} onInput=${f.setQ} placeholder="Nom, objectif ou exercice" label="Rechercher un programme" />
+      <${IconButton} icon="sliders-horizontal" label=${more ? "Masquer les filtres" : "Plus de filtres"} pressed=${more} badge=${!more && n ? n : undefined} onClick=${() => { haptic("tick"); setMore(!more); }} />
+    </div>
+    ${goals && goalChips}
+    ${more && html`<div class="cb-find-more">
+      ${!goals && goalChips}
+      ${as.length > 0 && html`<${Chips} label="Filtrer par public">
+        ${as.map(a => html`<${Chip} key=${a.id} icon="user" pressed=${f.audience === a.id} onClick=${() => f.setAudience(f.audience === a.id ? null : a.id)}>${a.label}<//>`)}
+      <//>`}
+      ${ls.length > 1 && html`<${Chips} label="Filtrer par suivi dans l'app">
+        ${ls.map(l => html`<${Chip} key=${l.id} icon="smartphone" pressed=${f.level === l.id} onClick=${() => f.setLevel(f.level === l.id ? null : l.id)}>${levelFact(l.id)}<//>`)}
+      <//>`}
+    </div>`}
+    ${f.nNamed > 0 && html`<p class="small sub cb-named" aria-live="polite">
+      <${Icon} name="dumbbell" />
+      <span>${plural(f.nNamed, "programme")} ${f.nNamed > 1 ? "contiennent" : "contient"} <span class="strong">${f.named[0].name}</span>${f.named.length > 1 ? " ou une variante" : ""}.</span>
+    </p>`}
+  </div>`;
+}
+
+/* ================= La liste ================= */
+
+/**
+ * Liste des programmes, une phrase chacun ; tableau sur grand écran.
+ * `pour` : prénom de l'élève à qui le programme sera donné (CP-32), dit dans le nom accessible des rangées.
+ * @param {Shared & { list: Program[], lib?: boolean, label: string, draftOf?: (id: string) => boolean }} props
  */
 function ProgramTable({ list, followers, word, onOpen, lib, label, draftOf, pour }) {
-  // La colonne dit « Utilisé par 2 élèves » ou « À venir pour 1 élève… » : son titre reste neutre (« Élèves »).
-  const head = cap(wordPlural(word || "élève"));
   return html`<div class="cb-lib">
     <div class="list cb-table" role="list" aria-label=${label}>
       <div class="cb-thead" aria-hidden="true">
-        <span>Programme</span><span>Planning</span><span>Durée</span><span>Suivi</span><span>${head}</span>
+        <span>Programme</span><span>Séances</span><span>Durée</span><span>${cap(wordPlural(word || "élève"))}</span>
       </div>
       ${list.map(p => html`<${ProgramRow} key=${p.id} p=${p} follow=${followers.get(p.id) || NO_FOLLOW} word=${word} onOpen=${onOpen} lib=${!!lib} draft=${!!draftOf && draftOf(p.id)} pour=${pour} />`)}
     </div>
@@ -210,32 +278,21 @@ const ProgramRow = memo(function ProgramRow({ p, follow, word, onOpen, lib, draf
   const f = programFacts(p);
   const summary = programSummary(p);
   // Suivi (programme en cours) et à venir (cycle suivant prévu, K7) : « Utilisé par 2 élèves · 1 à venir ».
-  const who = followText(follow, word) || `Aucun ${word || "élève"}`;
-  const anyone = follow.following.length + follow.upcoming.length > 0;
-  const dur = f.minutes ? approxMin(f.minutes) : "—";
-  // Suivi dans l'app (« Suivi Expert ») ≠ public visé (« Débutant ») : jamais un « Expert » tout seul sur téléphone (CP-12).
-  const aud = audienceLabel(p.audience);
-  const lvl = p.level === "tous" ? "" : levelFact(p.level);
-  const aria = [p.name, draft ? "brouillon non enregistré" : "", lib ? `modèle ${APP_NAME}` : "", goalLabel(p.goal), aud, levelFact(p.level), summary, f.minutes ? `séance d'environ ${f.minutes} minutes` : "", who,
-    pour ? `à assigner à ${pour}` : ""].filter(Boolean).join(", ");
+  const who = followText(follow, word), short = followShort(follow, word);
+  const aria = [p.name, draft ? "brouillon non enregistré" : "", lib ? `modèle ${APP_NAME}` : "", goalLabel(p.goal), audienceLabel(p.audience), levelFact(p.level), summary, f.minutes ? `séance d'environ ${f.minutes} minutes` : "", who || `Aucun ${word || "élève"}`,
+    pour ? `à donner à ${pour}` : ""].filter(Boolean).join(", ");
   return html`<div role="listitem" class="cb-li">
     <button type="button" class="row cb-prow" onClick=${() => onOpen(p)} aria-label=${aria}>
       <span class="tile cb-prow-ico" aria-hidden="true"><${Icon} name=${goalIcon(p.goal)} /></span>
       <span class="cb-prow-name">
-        <span class="title cb-prow-title wrap-any">${p.name}</span>
-        <span class="subline clamp1 cb-prow-sub"><span class="cb-nw">${goalLabel(p.goal)}</span>${aud ? html`<span class="cb-only-wide"> · ${aud}</span>` : ""}${lvl ? html`<span class="cb-only-narrow">${NB}· <span class="cb-nw">${lvl}</span></span>` : ""}</span>
-        ${draft && html`<span class="cb-draft-badge"><${Badge} tone="warn" icon="pencil">Brouillon<//></span>`}
+        <span class="title wrap-any">${p.name}</span>
+        <span class="subline cb-only-narrow">${lib ? `${perWeek(p)}${f.minutes ? `, ${f.minutes}\u00a0min` : ""}` : programLine(p, follow, word)}</span>
+        <span class="subline cb-only-wide">${goalLabel(p.goal)}</span>
       </span>
-      <span class="cb-prow-plan subline">${summary}${f.minutes ? html`<span class="cb-only-narrow"> · ${dur}</span>` : ""}</span>
-      <span class="cb-prow-dur tnum subline">${dur}</span>
-      <span class="cb-prow-lvl">
-        ${aud && html`<span class="cb-only-narrow"><${Badge}>${aud}<//></span>`}
-        <span class="cb-only-wide"><${Badge}>${p.level === "tous" ? "Tout suivi" : levelLabel(p.level)}<//></span>
-      </span>
-      <span class=${`cb-prow-who subline${anyone ? "" : " muted"}`}>
-        <${AvatarStack} people=${follow.following} later=${follow.upcoming} />
-        <span class="clamp2">${anyone ? html`<span class="cb-only-narrow">${who}</span><span class="cb-only-wide">${followShort(follow, word)}</span>` : who}</span>
-      </span>
+      <span class="cb-prow-draft">${draft && html`<${Badge} tone="warn" icon="pencil">Brouillon<//>`}</span>
+      <span class="cb-prow-plan subline">${summary}</span>
+      <span class="cb-prow-dur tnum subline">${f.minutes ? approxMin(f.minutes) : ""}</span>
+      <span class="cb-prow-who subline"><${AvatarStack} people=${follow.following} later=${follow.upcoming} /><span class="clamp2">${short}</span></span>
       <${Icon} name="chevron-right" class="chev" />
     </button>
   </div>`;

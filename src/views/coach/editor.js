@@ -5,7 +5,7 @@
  *  - copie d'un élève : modifiable (l'élève reçoit un message), rappel du modèle d'origine et de ses changements ;
  *    programme en cours ou cycle prévu : chaque charge et chaque durée tenue montrées sont celles de sa prochaine séance
  *    (`E.showLoads`), et une valeur changée devient la cible de cette séance (NC-01) ;
- *  - modèle de la bibliothèque : lecture seule, « Dupliquer pour l'adapter ».
+ *  - modèle de la bibliothèque : lecture seule, « L'adapter » en fait un de mes programmes.
  * Brouillon local (rien n'est écrit dans le monde avant « Enregistrer »), gardé si l'on change d'écran, recharge la
  * page ou si iOS ferme l'app (`editor-drafts.js`). Téléphone : édition dans des feuilles ; ordinateur (≥ 860 px) : plan
  * à gauche, panneau d'édition à droite. Ctrl/Cmd + S enregistre.
@@ -26,16 +26,16 @@ import { useToast, useConfirm } from "../../ui/screen.js";
 import * as E from "../../engine/index.js";
 import { awayTail, willRead } from "./away.js";
 import { getTemplate } from "../../domain/templates.js";
-import { programSummary, isBlankProgram } from "../../domain/program.js";
+import { isBlankProgram } from "../../domain/program.js";
 import { duplicateProgram, programToSave, rebaseDraft, sameContent } from "./editor-model.js";
 import { getDraft, putDraft, dropDraft, restoreOf, useDrafts, draftsAtRisk, flushDrafts } from "./editor-drafts.js";
 import { useWidth } from "./editor-fields.js";
-import { Plan, ProgramHead, IssuesBox } from "./editor-plan.js";
+import { Plan, ProgramHead, NotesBox, IssuesBox } from "./editor-plan.js";
 import { NodePanel } from "./editor-panels.js";
 import { PropagateSheet } from "./editor-sheets.js";
 import { keptText } from "./kept-days.js";
 import { useWorkspace, useLocal } from "./editor-workspace.js";
-import { goalLabel, levelFact, audienceLabel, programFacts, AvatarStack, quote, approxMin, NextCycle, nextCycleOf, useNextCycle, dayLabel, deNom, queNom, dot,
+import { goalLabel, levelFact, audienceLabel, programSentence, AvatarStack, quote, NextCycle, nextCycleOf, useNextCycle, dayLabel, deNom, queNom, dot,
   propagationGroups, propagationNote, ChangeList, appliedText, followersOf, followText, removeCopiesText, removeRowSub, NO_FOLLOW,
   ConflictChoices, withTake, leMot } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
@@ -90,13 +90,12 @@ function LibraryView({ base, t }) {
   // Suivi (programme en cours) ou à venir (cycle suivant prévu, K7) : « Utilisé par 2 élèves · 1 à venir ».
   const follow = useMemo(() => followersOf(w, t.id), [w, t.id]);
   const followed = followText(follow, word);
-  const [collapsed, setCollapsed] = useState(/** @type {Set<string>} */ (new Set()));
+  const [opened, setOpened] = useState(/** @type {Set<string>} */ (new Set()));
   // Toucher un exercice ouvre la fiche « Comment faire ? » que lit l'élève (CP-22).
   const [howto, setHowto] = useState(/** @type {import("../../lib/types.js").Item|null} */ (null));
-  const f = programFacts(t);
   /** @type {Act} */
   const act = useMemo(() => /** @type {any} */ ({
-    toggle: (/** @type {string} */ id) => setCollapsed(c => { const x = new Set(c); if (x.has(id)) x.delete(id); else x.add(id); return x; }),
+    toggle: (/** @type {string} */ id) => setOpened(c => { const x = new Set(c); if (x.has(id)) x.delete(id); else x.add(id); return x; }),
     issueOf: () => "", markOf: () => "", doubtOf: () => "", confirmLink: () => {}, isHl: () => false, select: () => {}, addSession: () => {},
     addBlock: () => {}, addItem: () => {},
     howto: (/** @type {import("../../lib/types.js").Item} */ it) => { haptic("tap"); setHowto(it); },
@@ -113,30 +112,22 @@ function LibraryView({ base, t }) {
     nav.go(`${base}/programme/${encodeURIComponent(copy.id)}`, { replace: true });
   };
   const assign = () => nav.go(`${base}/assigner/${encodeURIComponent(t.id)}`);
-  const facts = [goalLabel(t.goal), audienceLabel(t.audience), t.level === "tous" ? "" : levelFact(t.level), programSummary(t), f.minutes ? `${approxMin(f.minutes)} par séance` : "", t.weeks ? plural(t.weeks, "semaine") : ""].filter(Boolean);
   return html`<div class="scroll cb-ro" ref=${rootRef}>
-    <${TopBar} title=${t.name} fallback=${`${base}/programmes`} />
-    <div class="page wide cb-ro-page">
-      <div class="card cb-ro-head">
-        <div class="eyebrow">Modèle ${APP_NAME}</div>
+    <${TopBar} title=${`Modèle ${APP_NAME}`} fallback=${`${base}/programmes/modeles`} />
+    <div class="page cb-ro-page">
+      <div class="cb-ro-head">
         <h2 class="h2 wrap-any">${t.name}</h2>
-        <p class="sub small cb-facts">${facts.join(" · ")}</p>
-        ${t.notes && html`<p class="small pre wrap-any cb-ro-notes">${t.notes}</p>`}
-        <div class="cb-ro-who small">
-          ${followed
-            ? html`<${AvatarStack} people=${follow.following} later=${follow.upcoming} /><span>${followed}</span>`
-            : html`<span class="muted">Aucun ${word || "élève"} ne le suit pour l'instant.</span>`}
-        </div>
+        <p class="cb-ro-say">${programSentence(t)}</p>
+        <p class="small muted cb-facts">${[goalLabel(t.goal), audienceLabel(t.audience), t.level === "tous" ? "" : levelFact(t.level)].filter(Boolean).join(" · ")}</p>
+        ${followed && html`<p class="cb-who small sub"><${AvatarStack} people=${follow.following} later=${follow.upcoming} /><span>${followed}</span></p>`}
       </div>
-      <${Notice} tone="info" icon="lock">Ce modèle ne se modifie pas : duplique-le pour l'adapter, ta copie rejoint ${quote("Mes programmes")}. Touche un exercice pour voir la fiche que lit ${leMot(word || "élève")}.<//>
-      <div class="cb-ro-plan">
-        <${Plan} program=${t} act=${act} selId="" selSession="" open=${(/** @type {string} */ id) => !collapsed.has(id)} extKeys=${NO_KEYS} readOnly=${true} />
-      </div>
+      <${Plan} program=${t} act=${act} selId="" selSession="" open=${(/** @type {string} */ id) => opened.has(id)} extKeys=${NO_KEYS} readOnly=${true} />
+      ${t.notes && html`<${NotesBox} id=${`cb-notes-${t.id}`} label=${`Ce que lira ${leMot(word || "élève")}`} icon="message-circle" text=${t.notes} full=${false} />`}
     </div>
     <div class="cb-bar">
       <div class="cb-bar-in">
-        <${Button} kind="secondary" icon="users" onClick=${assign}>Assigner<//>
-        <${Button} kind="primary" icon="copy" onClick=${duplicate}>Dupliquer pour l'adapter<//>
+        <${Button} kind="secondary" icon="users" onClick=${assign}>Donner à mes ${words}<//>
+        <${Button} kind="primary" icon="pencil" onClick=${duplicate}>L'adapter<//>
       </div>
     </div>
     <${HowToPreview} item=${howto} onClose=${() => setHowto(null)} />
@@ -413,7 +404,7 @@ function EditView({ base, saved }) {
   const goAssign = () => nav.go(`${base}/assigner/${encodeURIComponent(id)}`);
   const assign = async () => {
     if (!dirty) { goAssign(); return; }
-    const ok = await confirm({ title: "Enregistrer avant d'assigner ?", text: `Tes ${words} recevront la version enregistrée.`,
+    const ok = await confirm({ title: "Enregistrer d'abord ?", text: `Tes ${words} recevront la version enregistrée.`,
       confirmLabel: "Enregistrer et continuer", cancelLabel: "Rester ici" });
     if (ok) save({ then: goAssign });
   };
@@ -521,7 +512,7 @@ function EditView({ base, saved }) {
     <${Plan} ...${ws.planProps} />`;
 
   const right = html`
-    ${isTemplate && html`<${IconButton} icon="users" label=${`Assigner à des ${words}`} onClick=${assign} />`}
+    ${isTemplate && html`<${IconButton} icon="users" label=${`Donner à mes ${words}`} onClick=${assign} />`}
     <${IconButton} icon="ellipsis" label="Plus d'actions" onClick=${() => setMenu(true)} />`;
 
   const nIssues = ws.issues.length;
@@ -553,7 +544,7 @@ function EditView({ base, saved }) {
       take=${take} onTake=${(/** @type {any} */ c, /** @type {boolean} */ on) => setTake(t => withTake(t, c, on))} />
     <${Sheet} open=${menu} onClose=${() => setMenu(false)} title=${current.name || "Programme"}>
       <${List} plain=${true}>
-        ${isTemplate && html`<${Row} icon="users" title=${`Assigner à des ${words}`} onClick=${() => { setMenu(false); assign(); }} />`}
+        ${isTemplate && html`<${Row} icon="users" title=${`Donner à mes ${words}`} onClick=${() => { setMenu(false); assign(); }} />`}
         ${client && html`<${Row} icon="user" title=${`Voir la fiche ${deNom(who)}`} onClick=${() => { setMenu(false); nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`); }} />`}
         ${isTemplate && html`<${Row} icon="copy" title="Dupliquer ce programme" sub=${dirty ? "Enregistre d'abord tes modifications." : `La copie rejoint ${quote("Mes programmes")}.`}
           onClick=${dirty ? undefined : duplicate} />`}

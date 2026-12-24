@@ -371,6 +371,28 @@ export function followText(f, word) {
  */
 export const followShort = (f, word) => followText(f, word).replace(/^Utilisé par /, "");
 
+/** Séances par semaine, jours fixes ou libres. @param {Program} p */
+function weekly(p) {
+  const sc = p.schedule, days = sc && sc.mode === "fixe" && Array.isArray(sc.days) ? new Set(sc.days).size : 0;
+  return days || (sc && sc.mode === "souple" && sc.perWeek) || Math.min(7, Math.max(1, (p.sessions || []).length));
+}
+/** « 3 séances par semaine ». @param {Program} p */
+export const perWeek = p => `${plural(weekly(p), "séance")} par semaine`;
+/** Un programme en une phrase : « 3 séances de 40 min par semaine, pendant 8 semaines. » @param {Program} p */
+export function programSentence(p) {
+  const m = programFacts(p).minutes;
+  return `${plural(weekly(p), "séance")}${m ? ` de ${m}\u00a0min` : ""} par semaine${p.weeks ? `, pendant ${plural(p.weeks, "semaine")}` : ""}.`;
+}
+/**
+ * Un de mes programmes en une phrase : « 3 séances par semaine, 3 élèves ». Personne ne le suit : on n'en parle pas.
+ * @param {Program} p @param {Follow} f @param {string} [word]
+ */
+export function programLine(p, f, word) {
+  const n = f.following.length, m = f.upcoming.length;
+  if (!(p.sessions || []).length) return "Encore vide";
+  return `${perWeek(p)}${n ? `, ${studentsLabel(n, word).replace(" ", "\u00a0")}${m ? ` et ${m}\u00a0à\u00a0venir` : ""}` : m ? `, bientôt ${studentsLabel(m, word)}` : ""}`;
+}
+
 /**
  * Supprimer un modèle : ce que deviennent les copies des élèves (elles restent). "" quand personne n'en a.
  * « 2 élèves le suivent, 1 va le commencer : leurs copies restent, rien ne change de leur côté. »

@@ -37,6 +37,7 @@ export function HowToPreview({ item, onClose }) {
   }, [id]);
   const ex = getExercise(id);
   const video = item && typeof item.videoUrl === "string" ? demoLinkOf(item.videoUrl) : "";
+  const alts = ((item && item.alternatives) || []).map(a => getExercise(a)?.name).filter(Boolean);
   const demo = coach ? `Voir la démo ${deNom(coach)}` : "Voir la démo";
   return html`<${Sheet} open=${!!item} onClose=${onClose} title=${item ? item.name : ""}
     footer=${html`<${Button} kind="secondary" block onClick=${onClose}>Fermer<//>`}>
@@ -49,6 +50,7 @@ export function HowToPreview({ item, onClose }) {
       ${how === null && (ex && ex.cue
         ? html`<p class="sub">${ex.cue}</p>`
         : html`<p class="sub">Pas encore de fiche pour cet exercice : ${leMot(word)} lit ${`« demande à ${coach || "ton coach"} comment le faire »`}.${video ? "" : " Un lien vers ta démo l'aidera."}</p>`)}
+      ${alts.length > 0 && html`<p class="small sub wrap-any" style="margin:0"><span class="strong">À la place, au choix :</span> ${alts.join(", ")}.</p>`}
       ${video && html`<div class="stack" style="--gap:6px">
         <${LinkButton} href=${video} kind="secondary" icon="circle-play" block label=${`${demo} (nouvel onglet)`}>${demo}<//>
         <p class="xs muted text-center">S'ouvre dans un nouvel onglet.</p>

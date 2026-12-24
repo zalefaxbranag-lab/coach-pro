@@ -11,10 +11,10 @@ import { IconButton } from "../../ui/components.js";
 import { useReveal } from "../../ui/reveal.js";
 import { describeItem, describeBlock, sessionMinutes, programSummary, BLOCK_TYPES } from "../../domain/program.js";
 import { getExercise, isPerHand } from "../../domain/exercises.js";
-import { plural } from "../../lib/format.js";
-import { sessionCounts, exercisesWords, agenda, clientOf, daysOf, programFor, rulesOf } from "../../engine/index.js";
+import { cap, plural } from "../../lib/format.js";
+import { sessionCounts, agenda, clientOf, daysOf, programFor, rulesOf } from "../../engine/index.js";
 import { letterOf, isChained, setsFromBlock, realDays, weekPlan, weekPlanParts, DAY_SHORT, DAY_LONG } from "./editor-model.js";
-import { goalLabel, levelFact, audienceLabel, memo, approxMin, useWord, leMot } from "./programs-bits.js";
+import { goalLabel, levelFact, audienceLabel, memo, useWord, leMot } from "./programs-bits.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Session} Session */
@@ -80,7 +80,7 @@ export function ProgramHead({ p, act, selected, readOnly, nameRef, fullNotes }) 
  * Notes de l'en-tête : un intitulé (pour qui elles sont), deux lignes et « Lire tout » quand elles sont longues.
  * @param {{ id: string, label: string, icon: string, text: string, full: boolean, private?: boolean }} props
  */
-function NotesBox({ id, label, icon, text, full, private: own }) {
+export function NotesBox({ id, label, icon, text, full, private: own }) {
   const [more, setMore] = useState(full);
   const long = text.length > 140 || text.split("\n").length > 2;
   return html`<div class=${`cb-phead-notes-box${own ? " is-private" : ""}`}>
@@ -166,8 +166,10 @@ export function Plan({ program, act, selId, selSession, open, extKeys, readOnly 
  */
 const PlanSession = memo(function PlanSession({ s, index, day, act, open, selId, readOnly }) {
   const mins = sessionMinutes(s);
-  const count = sessionCounts(s); // « 5 exercices + mobilité », comme chez l'élève (NE-07)
-  const facts = [s.focus || "", mins ? approxMin(mins) : "", exercisesWords(count) || count.warm || plural(0, "exercice")].filter(Boolean).join(" · ");
+  const count = sessionCounts(s);
+  // Une phrase courte : « 5 exercices, 40 min » ; ce qu'on y travaille d'abord quand le nom ne le dit pas (« Séance A »).
+  const what = count.exercises ? plural(count.exercises, "exercice") : count.warm ? cap(count.warm) : "Encore vide";
+  const facts = [/^s[ée]ance\s+\S{1,2}$/i.test(s.name) && s.focus ? s.focus : "", what, mins ? `${mins}\u00a0min` : ""].filter(Boolean).join(", ").replace(/(\d) exercice/, "$1\u00a0exercice");
   const issue = act.issueOf(s.id);
   const selected = selId === s.id;
   const bodyId = `cb-ses-${s.id}`, box = useReveal(open, { atMount: false });
@@ -272,7 +274,6 @@ function PlanItem({ it, act, selected, readOnly, free, fromBlock, issue, mark, h
   const linked = !!(it.exerciseId && getExercise(it.exerciseId));
   // Relecture d'un import : liaison faite par devinette (« Step up bas » → Montée sur banc).
   const doubt = act.doubtOf(it.id);
-  const alts = readOnly && Array.isArray(it.alternatives) ? it.alternatives.map(a => getExercise(a)?.name).filter(Boolean) : [];
   // La note se lit dans le plan : « par jambe », « Minutes impaires », « max », « 2 × 14 kg »… ; une longue note
   // s'arrête à deux lignes (« … »), elle se lit en entier dans l'exercice (CP-27).
   const note = typeof it.note === "string" ? it.note.trim() : "";
@@ -283,7 +284,6 @@ function PlanItem({ it, act, selected, readOnly, free, fromBlock, issue, mark, h
         ? html`<span class="cb-item-desc"><${Chunks} desc=${desc} /></span>`
         : !free && html`<span class="cb-item-desc muted">${readOnly ? "Libre" : "À préciser"}</span>`}
       ${note && html`<span class="cb-item-note wrap-any">${note}</span>`}
-      ${alts.length > 0 && html`<span class="cb-item-alts xs muted wrap-any">ou : ${alts.join(", ")}</span>`}
     </span>
     ${mark && html`<span class="cb-mark">${mark}</span>`}
     ${!linked && !readOnly && html`<span class="cb-free" title="Exercice libre, hors bibliothèque">libre</span>`}
