@@ -76,7 +76,7 @@ test("« Relancer » un paiement : le message est déjà là quand la feuille s'
 
 test("« Modifier mon profil » : prénom et nom déjà remplis à l'ouverture", { timeout: 120000 }, async t => {
   if (missing(t)) return;
-  const { ctx, P } = await open("/coach/moi");
+  const { ctx, P } = await open("/coach/moi/profil"); // Moi › la carte en haut
   try {
     await P.getByRole("button", { name: /Modifier mon profil/ }).click();
     await P.locator("input[autocomplete='given-name']").waitFor({ timeout: 10000 });

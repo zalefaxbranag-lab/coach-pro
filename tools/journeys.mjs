@@ -8822,7 +8822,7 @@ J("C84", "coach", "Julie a payé trois mois d'avance : « Terminer le suivi » d
 J("C85", "coach", "Sophie à 13 séances sur 10 : « Forfait dépassé » se lit pareil dans la fiche et dans Activité, et ces séances comptent dans l'attendu (RC-11)", { key: true }, async t => {
   await t.page.clock.install({ time: MONDAY_0930 });
   await t.enterCoach();
-  const waited = async () => { await t.tap(/^Activité/); await t.see(/€ attendus/); await t.page.waitForTimeout(300); const m = /Encore ([\d ]+) € attendus/.exec((await t.text()).replace(/\n+/g, " ")); return m ? Number(m[1].replace(/\s/g, "")) : NaN; };
+  const waited = async () => { await t.tap(/^(Activité|Paiements)/); await t.see(/€ attendus/); await t.page.waitForTimeout(300); const m = /Encore ([\d ]+) € attendus/.exec((await t.text()).replace(/\n+/g, " ")); return m ? Number(m[1].replace(/\s/g, "")) : NaN; };
   const a0 = await waited();
   await engineDo(t, "13 sur 10", `const c = w.clients.find(x => x.id === "sophie"), b = c.billing; return { ...w, clients: w.clients.map(x => x.id === "sophie" ? { ...x, billing: { ...b, sessionsUsed: b.sessionsTotal + 3 } } : x) };`);
   await t.step("Activité : « Forfait dépassé », et les séances au-delà dans l'attendu", async () => {
@@ -13590,7 +13590,7 @@ J("C141", "coach", "Paiements d'un vrai coach : noter ce que Julie vient de paye
   await t.enterCoach();
   const paidOf = (/** @type {string} */ id) => t.world((/** @type {any} */ w, /** @type {any} */ i) => w.clients.find((/** @type {any} */ c) => c.id === i).billing.payments.filter((/** @type {any} */ p) => p.status === "paye").reduce((/** @type {number} */ n, /** @type {any} */ p) => n + p.amount, 0), id);
   await t.step("un grand chiffre, une phrase, un seul bouton plein, et à qui écrire", async () => {
-    await t.tap(/^Activité/);
+    await t.tap(/^(Activité|Paiements)/);
     await t.see(/Encaissé ce mois-ci\s+1 365 €\s+Encore 1 620 € attendus, dont 150 € en retard\./);
     await t.see(/À relancer\s+(TP\s+)?Thomas Petit\s+En retard de 12 jours\s+150 €/);
     ok(await t.page.locator(".cc-act .btn.primary").count() === 1, "plus d'un bouton plein");

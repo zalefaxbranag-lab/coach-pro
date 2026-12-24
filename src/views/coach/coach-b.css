@@ -51,9 +51,11 @@
 /* Cibles tactiles : les zones de 44 px des boutons, puces et segments partagés sont dans styles.css. */
 
 /* ================= Programmes ================= */
-.cb-stackpage { display: flex; flex-direction: column; gap: 24px; padding-top: 4px; container: cbprog / inline-size; }
+.cb-stackpage { display: flex; flex-direction: column; gap: 24px; padding-top: 8px; container: cbprog / inline-size; }
 .cb-stackpage > * { min-width: 0; }
 .scroll > .topbar + .cb-programs { padding-top: 16px; }
+/* « Ajouter » à la hauteur du titre, sans le pousser plus bas que celui des autres onglets */
+.cb-programs > .page-head > .none { align-self: center; margin-block: -8px; }
 
 /* Trois chemins pour avoir un programme : dans la feuille « Ajouter », et en grand tant qu'il n'y en a aucun. */
 @container screen (max-width: 359px) { .cb-add-t { display: none; } }

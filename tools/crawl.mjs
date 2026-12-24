@@ -132,7 +132,7 @@ function routesFor(space, id) {
     if (id.programId) r.push(`programme/${id.programId}`);
     r.push("importer");
     if (id.templateId) r.push(`assigner/${id.templateId}`);
-    r.push("activite", "moi");
+    r.push("activite", "moi", "programmes/modeles", "activite/mois", "activite/eleves", "activite/seuils", "moi/profil", "moi/facon", "moi/copilote", "moi/tarifs", "moi/donnees", "moi/affichage", "moi/aide");
     return r.map(x => `/coach${x ? "/" + x : ""}`);
   }
   const r = ["", "forme", "dicter", "seances"];
