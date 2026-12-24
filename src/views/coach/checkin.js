@@ -23,7 +23,7 @@ import { activeNowOf } from "./activity-data.js";
 import { clearDraft, saveDraft, replyKey } from "./queue-drafts.js";
 import { CheckinStep } from "./checkin-step.js";
 import { prefetchBilan } from "./queue-ai.js";
-import { EstimateSheet, EstimateButton } from "./autopilot.js";
+import { EstimateSheet } from "./autopilot.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Checkin} Checkin */
@@ -215,7 +215,7 @@ export function CheckinFlow({ base }) {
       <div class=${`card pad-l ca-ck-recap${motion ? " ca-pop" : ""}`}>
         <span class="ca-ck-end-ico" aria-hidden="true"><${Icon} name="circle-check" /></span>
         <h2 class="h1 text-center">${done.length} ${pluralWord(done.length, "bilan validé", "bilans validés")} en ${fmtElapsed(elapsed)}</h2>
-        ${saved > 0 && html`<p class="ca-ck-saved"><span class="mid-num">≈ ${fmtDuration(saved)}</span><span class="small sub">gagnées <${EstimateButton} onClick=${() => setEst(true)} /></span></p>`}
+        ${saved > 0 && html`<p class="small sub text-center ca-ck-saved">Environ ${fmtDuration(saved)} gagnées. <button type="button" class="ca-link" onClick=${() => setEst(true)}>Comment c'est compté</button></p>`}
         <p class="small sub text-center">${replies === 1 ? "1 réponse envoyée, elle est dans son fil." : replies > 1 ? `${replies} réponses envoyées, chacune dans son fil.` : "Aucune réponse envoyée cette fois."}</p>
         <ul class="ca-ck-people" aria-label="Bilans validés">
           ${done.map(d => { const c = clientOf(w, d.clientId); return html`<li key=${d.id}>

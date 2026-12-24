@@ -1,8 +1,9 @@
 // @ts-check
-/* Élèves : recherche sans accents, filtres (à voir, tous, en pause, terminés). Téléphone : liste ; grand écran :
-   vrai tableau (niveau, semaine, dernière saisie, formule, statut) à en-têtes collants. Un sujet ouvert dans la file
-   prime sur « Tout roule ». « Message à plusieurs » : un même message à tous, à la liste affichée ou aux élèves
-   cochés (un message par fil, annulable). */
+/* Élèves : « Comment va untel ? ». Une ligne par élève : son visage, son nom, une phrase, et une petite icône posée sur le
+   visage quand il y a quelque chose à voir. « Tous » ou « À voir » ; la recherche (sans accents : nom, objectif, étiquette,
+   numéro, « retard ») arrive avec le huitième élève. Le reste est dans « ⋯ » : écrire à plusieurs (un message par fil,
+   annulable), envoyer les invitations, coller une liste, trier, impayés, en pause, terminés. Grand écran : un tableau, avec
+   la semaine, la dernière saisie et la formule. */
 import { html, useState, useMemo, useRef } from "../../lib/html.js";
 import { deNom } from "../../lib/elision.js";
 import { store, useWorld } from "../../lib/store.js";
@@ -13,18 +14,16 @@ import { phoneMatches, phoneOf } from "../../lib/phone.js";
 import { cap, eur, plural } from "../../lib/format.js";
 import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf, awaitingInvite, daysOf, weekGoal, absenceKnown, nextAskedDue, studentAway, sessionsUnseen } from "../../engine/index.js";
 import { farAway, groupWords } from "./away.js";
-import { PageHead, Avatar, Status, SearchInput, Chips, Chip, Empty, Button, IconButton, Segmented, TextArea, Check, Notice, Select } from "../../ui/components.js";
+import { PageHead, Avatar, SearchInput, Empty, Button, Segmented, TextArea, Check, Notice } from "../../ui/components.js";
+import { More } from "../../ui/more.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
 import { useClock, queueOf, stateOf, minuteOf, useWide, fullName, firstNameOf } from "./queue-data.js";
-import { matchesQuery, searchFields, LEVEL_LABEL, FORMULA_LABEL, withoutLabel, wordPlural, topicState, cardSubjects, endDot } from "./queue-logic.js";
+import { matchesQuery, searchFields, FORMULA_LABEL, wordPlural, topicState, rowSay, endDot } from "./queue-logic.js";
 import { paymentsOf, isLate, cents } from "./activity-data.js";
 import { loadDraft, saveDraft, clearDraft, GROUP_KEY } from "./queue-drafts.js";
-import { ToSendBar } from "./invite-bar.js";
-
-/** Espace insécable : « Complet · il y a 2 h » ne se coupe qu'après un point médian (NC-10). */
-const NB = "\u00a0";
+import { toSendOf } from "./invite-data.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -37,9 +36,9 @@ const NB = "\u00a0";
 const reachable = c => !c.status || c.status === "actif";
 
 /**
- * En-tête de la liste : « 17 élèves suivis · 1 en pause · 1 invitation en attente ». Un suivi en pause, ou une invitation
+ * Bas de la liste : « 17 élèves suivis · 1 en pause · 1 invitation en attente ». Un suivi en pause, ou une invitation
  * que personne n'a encore ouverte (`awaitingInvite`, la règle de l'arrivée), ne compte pas comme suivi ; chacun est dit à
- * part. Les suivis terminés n'y figurent pas (filtre « Terminés »). Espaces insécables : sur un écran étroit, la ligne
+ * part. Les suivis terminés n'y figurent pas (« ⋯ » › « Voir les suivis terminés »). Espaces insécables : sur un écran étroit, la ligne
  * se coupe entre deux parties, jamais dans « 1 en pause ».
  * @param {World} w @param {string} [word] mot du coach pour ses élèves
  */
@@ -63,7 +62,7 @@ export function audienceOf(who, all, listed, picked) {
 }
 
 /**
- * Feuille « Message à plusieurs » : à qui (tous, la liste affichée, ou cocher), le texte, « Envoyer à 12 élèves ».
+ * Feuille « Écrire à plusieurs » : à qui (tous, la liste affichée, ou cocher), le texte, « Envoyer à 12 élèves ».
  * @param {{ w: World, listed: Client[], word: string, words: string, onClose: () => void }} props
  */
 function BroadcastSheet({ w, listed, word, words, onClose }) {
@@ -84,7 +83,7 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
   const close = () => {
     if (!sent.current && text.trim()) {
       saveDraft(w, GROUP_KEY, text);
-      toast("Brouillon gardé : tu le retrouveras en rouvrant « Message à plusieurs ».", { icon: "file-text", action: { label: "Effacer", onClick: () => clearDraft(w, GROUP_KEY) } });
+      toast("Brouillon gardé : tu le retrouveras en rouvrant « Écrire à plusieurs ».", { icon: "file-text", action: { label: "Effacer", onClick: () => clearDraft(w, GROUP_KEY) } });
     }
     onClose();
   };
@@ -120,7 +119,7 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
     <button type="button" class="btn ghost ca-tap" onClick=${close}>Fermer</button>
     <${Button} kind="primary" icon="send" disabled=${!can} onClick=${send}>${allFar ? "Garder ce message" : n > 0 ? `Envoyer à ${toWho}` : "Envoyer"}<//>
   </div>`;
-  return html`<${Sheet} open=${true} onClose=${close} title="Message à plusieurs" footer=${footer}>
+  return html`<${Sheet} open=${true} onClose=${close} title="Écrire à plusieurs" footer=${footer}>
     <div class="stack ca-scope ca-bc" style="--gap:14px">
       <div class="stack" style="--gap:8px">
         <span class="ca-field-l">À qui ?</span>
@@ -174,7 +173,7 @@ function MiniWeek({ ag, goal, known }) {
 }
 
 /**
- * Paiements d'un élève : centimes en retard (même règle que la file et Activité) et prochaine échéance à payer.
+ * Paiements d'un élève : centimes en retard (même règle que la file et Paiements) et prochaine échéance à payer.
  * @param {Client} c @param {number} now @returns {{ late: number, due: string }}
  */
 export function moneyOf(c, now) {
@@ -185,13 +184,13 @@ export function moneyOf(c, now) {
     if (isLate(p, today)) late += cents(p.amount);
     if (!due || p.date < due) due = p.date;
   }
-  // Mensuel : la prochaine échéance vraiment demandée (ni payée d'avance, ni suspendue), la même qu'Activité.
+  // Mensuel : la prochaine échéance vraiment demandée (ni payée d'avance, ni suspendue), la même que dans Paiements.
   const next = c.billing && c.billing.formula === "mensuel" ? nextAskedDue(c) : c.billing && c.billing.nextDue;
   return { late, due: due || next || "" };
 }
 
 /**
- * Ordre de la liste. « priorite » : celui de la file À traiter (sécurité d'abord, puis questions, bilans…), puis les
+ * Ordre de la liste. « priorite » : celui d'« Aujourd'hui » (sécurité d'abord, puis questions, bilans…), puis les
  * autres par dernière activité ; « prenom » ; « activite » (dernière saisie d'abord) ; « echeance » (retards d'abord,
  * puis la prochaine échéance). Pure, testée.
  * @template {{ c: Client, order: number, last: number|null, late: number, due: string }} R
@@ -207,8 +206,24 @@ export function sortRows(rows, sort) {
   return list.sort((a, b) => a.order - b.order || recent(a, b) || name(a, b));
 }
 
-/** Les filtres, comme sur leurs puces. @type {Record<Filter, string>} */
+/** Les filtres, comme ils s'affichent. @type {Record<Filter, string>} */
 const FILTER_LABEL = { avoir: "À voir", tous: "Tous", retard: "Impayés", pause: "En pause", termines: "Terminés" };
+/** @type {{ value: Sort, label: string }[]} */
+const SORTS = [{ value: "priorite", label: "Ceux à voir d'abord" }, { value: "prenom", label: "Par prénom" }, { value: "activite", label: "Dernière activité d'abord" }, { value: "echeance", label: "Prochain paiement d'abord" }];
+/** L'icône d'un sujet, la même que dans « Aujourd'hui ». @type {Record<string, string>} */
+const ROW_ICON = { Question: "message-circle", "À relancer": "clock", "À noter": "calendar-check", "Sans programme": "clipboard-list", "En pause": "circle-pause", "Terminé": "flag", "Invitation envoyée": "hourglass" };
+/** Le prix, comme on le dit : « 120 € par mois ». @param {Client["billing"]} b */
+const priceSay = b => (!b ? "—" : b.price > 0 ? `${eur(b.price)} ${b.formula === "mensuel" ? "par mois" : b.formula === "forfait" ? "le forfait" : "la séance"}` : FORMULA_LABEL[b.formula] || "—");
+/** La recherche arrive avec le huitième élève ; « Tous / À voir », avec le quatrième. */
+const SEARCH_FROM = 8, FILTER_FROM = 4;
+
+/** « Trier la liste ». @param {{ value: Sort, onPick: (s: Sort) => void, onClose: () => void }} props */
+const SortSheet = ({ value, onPick, onClose }) => html`<${Sheet} open=${true} onClose=${onClose} title="Trier la liste" size="auto">
+  <div class="list ca-scope" role="group" aria-label="Trier la liste">
+    ${SORTS.map(o => html`<button type="button" key=${o.value} class="row" aria-pressed=${String(o.value === value)} onClick=${() => { haptic("tick"); onPick(o.value); onClose(); }}>
+      <span class="grow">${o.label}</span>${o.value === value && html`<${Icon} name="check" class="ca-on" />`}</button>`)}
+  </div>
+<//>`;
 
 /** @param {{ base: string }} props */
 export function ClientsView({ base }) {
@@ -218,12 +233,10 @@ export function ClientsView({ base }) {
   const k = minuteOf(now);
   const rootRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   const wide = useWide(rootRef);
-  // Le tableau et ses six colonnes, seulement quand le nom y tient : sur une tablette, la liste (la colonne de gauche prend 248 px).
-  const table = useWide(rootRef, 1120);
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState(/** @type {Filter} */ ("tous"));
   const [sort, setSort] = useState(/** @type {Sort} */ ("priorite"));
-  const [bcOpen, setBcOpen] = useState(false);
+  const [sheet, setSheet] = useState(/** @type {''|'ecrire'|'trier'} */ (""));
   const word = (w.coach && w.coach.word) || "élève";
   const words = wordPlural(word);
 
@@ -241,11 +254,8 @@ export function ClientsView({ base }) {
       }
     });
     return (w.clients || []).filter(Boolean).map(c => {
-      const mine = see.get(c.id) || [];
-      const money = moneyOf(c, now);
-      // Chaque bilan est un sujet, comme dans la file et le badge « À traiter » (lot coach-queue, CR-06).
-      return { c, st: topicState(stateOf(w, c.id, now), mine), last: lastActivityAt(w, c, now), see: mine.length > 0, topics: mine.reduce((n, x) => n + cardSubjects(x, c.id), 0),
-        order: order.has(c.id) ? /** @type {number} */ (order.get(c.id)) : 1e6, late: money.late, due: money.due };
+      const mine = see.get(c.id) || [], money = moneyOf(c, now), st = topicState(stateOf(w, c.id, now), mine);
+      return { c, st, last: lastActivityAt(w, c, now), see: mine.length > 0, order: order.has(c.id) ? /** @type {number} */ (order.get(c.id)) : 1e6, late: money.late, due: money.due };
     });
   }, [w, k]);
   const agendas = useMemo(() => (wide ? new Map(rows.map(r => [r.c.id, agendaFor(w, r.c.id, now)])) : new Map()), [w, k, wide]);
@@ -253,52 +263,51 @@ export function ClientsView({ base }) {
 
   const count = {
     avoir: rows.filter(r => r.see).length,
-    tous: rows.filter(r => r.c.status !== "termine").length,
     retard: rows.filter(r => r.late > 0).length,
     pause: rows.filter(r => r.c.status === "en_pause").length,
     termines: rows.filter(r => r.c.status === "termine").length,
   };
-  // Invitation pas encore ouverte : pas encore suivi (dite à part, comme dans Activité).
-  /** @param {{c: Client, see: boolean, late: number}} r */
-  const inFilter = r => (filter === "avoir" ? r.see : filter === "retard" ? r.late > 0 : filter === "pause" ? r.c.status === "en_pause" : filter === "termines" ? r.c.status === "termine" : r.c.status !== "termine");
-  /** « retard », « impayé » : trouvent les élèves qui doivent de l'argent. @param {{late: number}} r */
-  const extra = r => (r.late > 0 ? ["retard", "paiement en retard", "impayé"] : []);
-  /** Le nom, l'objectif, une étiquette… ou le numéro de téléphone (« qui vient de m'appeler ? »). @param {{ c: Client, late: number }} r */
-  const found = r => matchesQuery(searchFields(r.c, extra(r)), q) || phoneMatches(phoneOf(r.c), q);
+  /** @typedef {(typeof rows)[number]} R */
+  const inFilter = (/** @type {R} */ r) => (filter === "avoir" ? r.see : filter === "retard" ? r.late > 0 : filter === "pause" ? r.c.status === "en_pause" : filter === "termines" ? r.c.status === "termine" : r.c.status !== "termine");
+  /** « retard », « impayé » : trouvent les élèves qui doivent de l'argent. */
+  const owes = (/** @type {R} */ r) => r.late > 0 && matchesQuery(["retard", "paiement en retard", "impayé"], q);
+  /** Le nom, l'objectif, une étiquette… ou le numéro de téléphone (« qui vient de m'appeler ? »). */
+  const found = (/** @type {R} */ r) => matchesQuery(searchFields(r.c), q) || owes(r) || phoneMatches(phoneOf(r.c), q);
   const shown = sortRows(rows.filter(r => inFilter(r) && found(r)), sort);
   /** Rien dans ce filtre, mais la personne existe : on dit où (« Terminés »), au lieu de « aucun élève ». */
   const elsewhere = q.trim() && !shown.length ? rows.filter(found) : [];
-  /** Pastille « 150 € en retard » (rouge). @param {number} late centimes */
-  const latePill = late => (late > 0 ? html`<span class="ca-latepill"><${Icon} name="euro" />${eur(late / 100)} en retard</span>` : null);
+  /** Une phrase par élève ; dans « Impayés », ou quand on cherche « retard », ce qui est dû. */
+  const sayFor = (/** @type {R} */ r) => (r.late > 0 && (filter === "retard" || (q.trim() && owes(r))) ? `${eur(r.late / 100)} en retard` : rowSay(r.st, firstNameOf(w, r.c.id)));
+  /** L'icône posée sur le visage : seulement quand il y a quelque chose à voir, ou pas encore de suivi. */
+  const dotOf = (/** @type {R} */ r) => (r.st.label === "En séance" || (!r.see && r.st.tone === "ok") ? null : html`<i class=${`ca-kind-dot t-${r.see ? r.st.tone : "info"}`} aria-hidden="true"><${Icon} name=${ROW_ICON[r.st.label] || r.st.icon} /></i>`);
+  const faceOf = (/** @type {R} */ r) => html`<span class="ca-face"><${Avatar} person=${r.c} presence=${r.st.label === "En séance" ? "live" : null} />${dotOf(r)}</span>`;
+  const alarm = (/** @type {R} */ r) => r.see && r.st.tone === "danger";
   /** @param {string} id */
   const go = id => { haptic("tap"); nav.go(`${base}/eleve/${encodeURIComponent(id)}`); };
   /** @param {Filter} f */
   const pick = f => { haptic("tick"); setFilter(f); };
+  const add = () => { haptic("tap"); nav.go(`${base}/inviter`); };
+
+  const toSend = toSendOf(w), n = toSend.length;
+  const filters = [{ value: /** @type {Filter} */ ("tous"), label: "Tous" }, { value: /** @type {Filter} */ ("avoir"), label: count.avoir ? `À voir (${count.avoir})` : "À voir" }];
+  if (filter !== "tous" && filter !== "avoir") filters.push({ value: filter, label: FILTER_LABEL[filter] });
+  const more = html`<${More} title=${cap(words)} label=${`Autres gestes pour tes ${words}`} kind="plain" items=${[
+    rows.some(r => reachable(r.c)) && { icon: "send", label: "Écrire à plusieurs", sub: "Un même message, dans chaque conversation.", onClick: () => setSheet("ecrire") },
+    n > 0 && { icon: "user-plus", label: n > 1 ? `Envoyer les ${n} invitations` : `Envoyer l'invitation ${deNom(firstNameOf(w, toSend[0].id))}`, onClick: () => nav.go(n > 1 ? `${base}/inviter?envoyer=1` : `${base}/inviter?eleve=${encodeURIComponent(toSend[0].id)}`) },
+    { icon: "clipboard-list", label: "Coller toute une liste", sub: "Tes élèves actuels, d'un coup.", onClick: () => nav.go(`${base}/inviter?liste=1`) },
+    rows.length >= FILTER_FROM && { icon: "sliders-horizontal", label: "Trier la liste", sub: `${(SORTS.find(o => o.value === sort) || SORTS[0]).label}.`, onClick: () => setSheet("trier") },
+    count.retard > 0 && filter !== "retard" && { icon: "euro", label: "Voir les impayés", sub: plural(count.retard, word, words), onClick: () => pick("retard") },
+    count.pause > 0 && filter !== "pause" && { icon: "circle-pause", label: "Voir les suivis en pause", sub: plural(count.pause, word, words), onClick: () => pick("pause") },
+    count.termines > 0 && filter !== "termines" && { icon: "flag", label: "Voir les suivis terminés", sub: plural(count.termines, word, words), onClick: () => pick("termines") },
+  ]} />`;
 
   return html`<div class="scroll ca-scope ca-clients" ref=${rootRef}>
     <div class=${`page${wide ? " wide" : ""}`}>
-      <${PageHead} eyebrow=${followLine(w, word)} title=${cap(words)}
-        right=${html`<div class="hstack ca-head-acts">
-          ${rows.some(r => reachable(r.c)) && (wide
-            ? html`<${Button} kind="secondary" icon="send" onClick=${() => { haptic("tap"); setBcOpen(true); }}>Message à plusieurs<//>`
-            : html`<${IconButton} icon="send" kind="filled" label="Message à plusieurs" onClick=${() => { haptic("tap"); setBcOpen(true); }} />`)}
-          <${Button} kind="soft" icon="user-plus" onClick=${() => { haptic("tap"); nav.go(`${base}/inviter`); }} label=${`Inviter un ${word}`}>Inviter<//>
-        </div>`} />
-      <${ToSendBar} w=${w} base=${base} />
-      <div class="ca-tools">
-        <${SearchInput} value=${q} onInput=${setQ} placeholder=${table ? "Nom, objectif…" : "Prénom, objectif, retard…"} label=${`Rechercher un ${word}`} />
-        <${Chips} label="Filtrer la liste">
-          <${Chip} pressed=${filter === "avoir"} count=${`· ${count.avoir} ${count.avoir > 1 ? words : word}`} onClick=${() => pick("avoir")}>À voir<//>
-          <${Chip} pressed=${filter === "tous"} count=${count.tous} onClick=${() => pick("tous")}>Tous<//>
-          ${(count.retard > 0 || filter === "retard") && html`<${Chip} pressed=${filter === "retard"} count=${count.retard} onClick=${() => pick("retard")}>Impayés<//>`}
-          ${(count.pause > 0 || filter === "pause") && html`<${Chip} pressed=${filter === "pause"} count=${count.pause} onClick=${() => pick("pause")}>En pause<//>`}
-          ${count.termines > 0 && html`<${Chip} pressed=${filter === "termines"} count=${count.termines} onClick=${() => pick("termines")}>Terminés<//>`}
-        <//>
-        <label class="ca-sort"><span class="xs muted">Trier :</span>
-          <${Select} label="Trier la liste" value=${sort} onChange=${(/** @type {Sort} */ v) => { haptic("tick"); setSort(v); }}
-            options=${[{ value: "priorite", label: "Priorité (comme À traiter)" }, { value: "prenom", label: "Prénom" }, { value: "activite", label: "Dernière activité" }, { value: "echeance", label: "Échéance de paiement" }]} />
-        </label>
-      </div>
+      <${PageHead} title=${cap(words)} right=${rows.length > 0 && html`<${Button} kind="soft" icon="user-plus" onClick=${add} label=${`Ajouter un ${word}`}><span>Ajouter<span class="ca-long">${` un ${word}`}</span></span><//>${more}`} />
+      ${rows.length >= FILTER_FROM && html`<div class="ca-tools">
+        ${rows.length >= SEARCH_FROM && html`<${SearchInput} value=${q} onInput=${setQ} placeholder=${`Rechercher un ${word}`} label=${`Rechercher un ${word}`} />`}
+        <${Segmented} label="Qui montrer" value=${filter} onChange=${pick} options=${filters} />
+      </div>`}
 
       ${!shown.length ? html`<div class="card pad-l">
           ${elsewhere.length
@@ -307,56 +316,41 @@ export function ClientsView({ base }) {
                 text=${elsewhere.length > 1 ? elsewhere.slice(0, 3).map(r => `${fullName(r.c)}${r.c.status === "termine" ? " (suivi terminé)" : ""}`).join(", ") + (elsewhere.length > 3 ? "…" : "") : ""}
                 action=${html`<${Button} kind="secondary" onClick=${() => pick(elsewhere.every(r => r.c.status === "termine") ? "termines" : "tous")}>${elsewhere.length > 1 ? "Les voir" : "Voir sa ligne"}<//>`} />`
             : q.trim()
-            ? html`<${Empty} icon="search" title=${`Aucun ${word} ne correspond à « ${q.trim()} ».`} text="Vérifie l'orthographe, ou cherche un objectif, une étiquette, un numéro."
+            ? html`<${Empty} icon="search" title=${`Personne ne correspond à « ${q.trim()} ».`} text="Essaie un prénom, un objectif ou un numéro."
                 action=${html`<${Button} kind="secondary" onClick=${() => setQ("")}>Effacer<//>`} />`
-            : filter === "avoir" ? html`<${Empty} icon="circle-check" title="Personne à voir pour l'instant." text="Tout roule : l'app te préviendra." />`
-            : filter === "pause" ? html`<${Empty} icon="moon" title="Aucun suivi en pause." />`
-            : filter === "retard" ? html`<${Empty} icon="circle-check" title="Aucun paiement en retard." text="Tout est à jour." />`
+            : filter === "avoir" ? html`<${Empty} icon="circle-check" title="Personne à voir pour l'instant." />`
+            : filter === "retard" ? html`<${Empty} icon="circle-check" title="Aucun paiement en retard." />`
+            : filter === "pause" ? html`<${Empty} icon="circle-pause" title="Aucun suivi en pause." />`
             : filter === "termines" ? html`<${Empty} icon="flag" title="Aucun suivi terminé." />`
-            : html`<${Empty} icon="users" title=${`Pas encore ${deNom(words)}`} text=${`Invite ton premier ${word} : un lien, et son programme est dans son téléphone. Tu en suis déjà plusieurs ? Colle ta liste.`}
-                action=${html`<div class="hstack cc-first-acts"><${Button} kind="primary" icon="user-plus" onClick=${() => nav.go(`${base}/inviter`)}>Inviter<//>
-                  <${Button} kind="secondary" icon="clipboard-list" onClick=${() => nav.go(`${base}/inviter?liste=1`)}>Coller ma liste<//></div>`} />`}
+            : rows.length ? html`<${Empty} icon="flag" title="Tous tes suivis sont terminés." action=${html`<${Button} kind="secondary" onClick=${() => pick("termines")}>Les voir<//>`} />`
+            : html`<${Empty} icon="users" title=${`Pas encore ${deNom(word)}`} text="Un prénom suffit pour commencer."
+                action=${html`<div class="stack ca-first"><${Button} kind="primary" size="l" icon="user-plus" onClick=${add}>${`Ajouter un ${word}`}<//>
+                  <button type="button" class="ca-link" onClick=${() => { haptic("tap"); nav.go(`${base}/inviter?liste=1`); }}>Coller toute une liste</button></div>`} />`}
         </div>`
-      : table ? html`<div class="card ca-table-wrap">
+      : wide ? html`<div class="card ca-table-wrap">
           <table class="ca-table">
-            <thead><tr>
-              <th scope="col">${cap(word)}</th><th scope="col">Suivi dans l'app</th><th scope="col">Cette semaine</th>
-              <th scope="col">Dernière saisie</th><th scope="col">Formule</th><th scope="col">Statut</th>
-            </tr></thead>
+            <thead><tr><th scope="col">${cap(word)}</th><th scope="col">Cette semaine</th><th scope="col">Dernière saisie</th><th scope="col">Formule</th></tr></thead>
             <tbody>
-              ${shown.map(({ c, st, last, see, topics, late }) => html`<tr key=${c.id} class=${see ? "see" : ""} onClick=${() => go(c.id)}>
-                <td><button type="button" class="ca-cell-name" onClick=${(/** @type {Event} */ e) => { e.stopPropagation(); go(c.id); }}>
-                  <${Avatar} person=${c} size="s" presence=${st.label === "En séance" ? "live" : null} />
-                  <span class="stack" style="--gap:1px;min-width:0"><span class="strong clamp1">${fullName(c)}</span><span class="xs sub clamp2">${withoutLabel(st.sentence, st.label)}</span></span>
+              ${shown.map(r => html`<tr key=${r.c.id} onClick=${() => go(r.c.id)}>
+                <td><button type="button" class="ca-cell-name" onClick=${(/** @type {Event} */ e) => { e.stopPropagation(); go(r.c.id); }}>
+                  ${faceOf(r)}<span class="stack" style="--gap:1px;min-width:0"><span class="strong clamp1">${fullName(r.c)}</span><span class=${`small sub ${alarm(r) ? "ca-alert clamp2" : "clamp1"}`}>${sayFor(r)}</span></span>
                 </button></td>
-                <td><span class="ca-pill">${LEVEL_LABEL[c.level] || "Essentiel"}</span></td>
-                <td>${farAway(w, c) ? html`<span class="xs muted">Sur son téléphone</span>` : html`<${MiniWeek} ag=${agendas.get(c.id) || null} goal=${sessionsUnseen(w, c) ? { text: "en partie sur son téléphone" } : goals.get(c.id) || null} known=${(/** @type {string} */ d) => absenceKnown(w, c.id, d)} />`}</td>
-                <td class="tnum small">${last ? fmtAgo(last, now) : html`<span class="muted">${studentAway(w, c) ? "Sur son téléphone" : "Jamais"}</span>`}</td>
-                <td class="small"><span class="stack" style="--gap:4px;align-items:flex-start"><span class="clamp1">${c.billing ? `${FORMULA_LABEL[c.billing.formula] || "—"}${c.billing.price > 0 ? ` · ${eur(c.billing.price)}` : ""}` : "—"}</span>
-                  ${latePill(late)}</span></td>
-                <td><span class="stack" style="--gap:4px;align-items:flex-start"><${Status} tone=${st.tone} icon=${st.icon} label=${st.label} />
-                  ${topics > 0 && html`<span class="xs ca-see-n">${topics} ${topics > 1 ? "sujets" : "sujet"} à voir</span>`}</span></td>
+                <td>${farAway(w, r.c) ? html`<span class="small muted">Sur son téléphone</span>` : html`<${MiniWeek} ag=${agendas.get(r.c.id) || null} goal=${sessionsUnseen(w, r.c) ? { text: "en partie sur son téléphone" } : goals.get(r.c.id) || null} known=${(/** @type {string} */ d) => absenceKnown(w, r.c.id, d)} />`}</td>
+                <td class="tnum small">${r.last ? fmtAgo(r.last, now) : html`<span class="muted">${studentAway(w, r.c) ? "Sur son téléphone" : "Jamais"}</span>`}</td>
+                <td class="small">${priceSay(r.c.billing)}${r.late > 0 && html`<span class="ca-late">${eur(r.late / 100)} en retard</span>`}</td>
               </tr>`)}
             </tbody>
           </table>
         </div>`
       : html`<ul class="list ca-clist" aria-label=${cap(words)}>
-          ${shown.map(({ c, st, last, topics, late }) => html`<li key=${c.id}>
-            <button type="button" class="row ca-crow" onClick=${() => go(c.id)}>
-              <${Avatar} person=${c} presence=${st.label === "En séance" ? "live" : null} />
-              <span class="grow stack" style="--gap:3px">
-                <span class="ca-crow-top"><span class="title wrap-any">${fullName(c)}</span><${Status} tone=${st.tone} icon=${st.icon} label=${st.label} /></span>
-                <span class="subline clamp2">${withoutLabel(st.sentence, st.label)}</span>
-                ${latePill(late)}
-                <span class="xs muted ca-crow-meta">${topics > 0 && html`<span class="ca-see-n ca-nw">${topics} ${topics > 1 ? "sujets" : "sujet"} à voir</span>${NB}· `}<span class="ca-lvl ca-nw">${LEVEL_LABEL[c.level] || "Essentiel"}</span>${NB}· <span class="ca-nw">${last ? fmtAgo(last, now) : studentAway(w, c) ? "saisies sur son téléphone" : "aucune saisie"}</span></span>
-              </span>
-              <${Icon} name="chevron-right" class="chev" />
-            </button>
-          </li>`)}
+          ${shown.map(r => html`<li key=${r.c.id}><button type="button" class="row ca-crow" onClick=${() => go(r.c.id)}>
+            ${faceOf(r)}<span class="grow stack" style="--gap:1px"><span class="title clamp1">${fullName(r.c)}</span> <span class=${`subline ${alarm(r) ? "ca-alert clamp2" : "clamp1"}`}>${sayFor(r)}</span></span>
+            <${Icon} name="chevron-right" class="chev" />
+          </button></li>`)}
         </ul>`}
-      ${shown.length > 0 && html`<p class="xs muted ca-foot-note">${shown.length} ${shown.length > 1 ? words : word} · mis à jour à l'instant</p>`}
+      ${shown.length > 0 && !q.trim() && filter === "tous" && rows.length >= FILTER_FROM && html`<p class="small muted ca-foot-note">${followLine(w, word)}</p>`}
     </div>
-    ${bcOpen && html`<${BroadcastSheet} w=${w} listed=${shown.map(r => r.c)} word=${word} words=${words} onClose=${() => setBcOpen(false)} />`}
+    ${sheet === "ecrire" && html`<${BroadcastSheet} w=${w} listed=${shown.map(r => r.c)} word=${word} words=${words} onClose=${() => setSheet("")} />`}
+    ${sheet === "trier" && html`<${SortSheet} value=${sort} onPick=${setSort} onClose=${() => setSheet("")} />`}
   </div>`;
 }
-

@@ -415,8 +415,8 @@ function makeT({ page, ctx, base, rec, ctxDef, browser, shotDir, def }) {
     /** Ouvre la fiche d'un élève depuis l'onglet Élèves (recherche par prénom). */
     async openClient(first) {
       await t.tap(/^Élèves$/);
-      await t.see(/Rechercher|Élèves/);
-      const all = page.getByRole("button", { name: /^Tous\b/ }).locator("visible=true").first();
+      await t.see(/Élèves/);
+      const all = page.getByRole("button", { name: /^Tous$/ }).locator("visible=true").first();
       if (await all.isVisible().catch(() => false)) await all.click();
       const q = page.getByRole("searchbox", { name: /Rechercher un/ }).first();
       if (await q.isVisible().catch(() => false)) await q.fill(first);
@@ -441,8 +441,46 @@ function makeT({ page, ctx, base, rec, ctxDef, browser, shotDir, def }) {
       await h.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check(`ni onglet ni section « ${name} » dans la fiche`); });
       await h.scrollIntoViewIfNeeded().catch(() => {});
     },
-    /** Carte de la file « À traiter » contenant `re`. */
-    card(re) { return page.locator(".ca-qwrap").filter({ hasText: nb(re) }).first(); },
+    /** Un sujet d'« Aujourd'hui », ouvert ou fermé : par son titre entier (celui que dit un lecteur d'écran : « Inès t'a écrit. »), ou son texte. */
+    card(re) { const all = page.locator(".ca-qwrap"); return all.filter({ has: page.getByLabel(nb(re)) }).or(all.filter({ hasText: nb(re) })).first(); },
+    /** Tout ce que dit un sujet ouvert : son titre entier, puis sa carte dépliée (sur grand écran, son détail à droite). @param {any} c */
+    async cardSays(c) {
+      const box = ctxDef.wide ? page.locator(".ca-ctxcol").first() : c;
+      const more = box.getByRole("button", { name: "voir plus", exact: true });
+      if (await more.count()) await more.first().click();
+      return `${((await c.locator(".ca-hit").first().getAttribute("aria-label").catch(() => "")) || "").replace(/[\u00a0\u202f]/g, " ")} ${await textOf(box)}`;
+    },
+    /** Le premier sujet, ouvert d'office : tout ce qu'il dit. */
+    async firstCard() {
+      const c = page.locator(".ca-qwrap").first();
+      await c.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("« Aujourd'hui » est vide"); });
+      return t.cardSays(c);
+    },
+    /** Ouvre un sujet s'il est fermé (une ligne touchée) et rend l'endroit où sont ses gestes : sa carte ; sur grand écran, la colonne de droite. */
+    async openCard(re) {
+      const c = t.card(re), item = c.locator(".ca-item");
+      const others = page.getByRole("button", { name: /^Voir les \d+ autres/ }).locator("visible=true").first();
+      await page.locator(".ca-qwrap").first().waitFor({ state: "visible", timeout: 8000 }).catch(() => {});
+      if (!(await c.count()) && (await others.count())) { await others.click(); await page.waitForTimeout(250); } // repliés sous « Voir les 2 autres »
+      await c.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check(`pas de sujet « ${re} » dans « Aujourd'hui »`); });
+      if (!/\b(open|selected)\b/.test((await item.getAttribute("class")) || "")) {
+        await c.locator(".ca-hit").click();
+        await c.locator(".ca-item.open, .ca-item.selected").waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`« ${re} » ne s'ouvre pas`); });
+      }
+      return ctxDef.wide ? page.locator(".ca-ctxcol").first() : c;
+    },
+    /** Un geste du menu « ⋯ » d'un sujet. @param {RegExp} re @param {string|RegExp} name */
+    async cardMore(re, name) {
+      await t.tap(/^Autres gestes/, await t.openCard(re));
+      const s = t.sheet();
+      await s.waitFor({ state: "visible", timeout: 6000 });
+      await t.tap(name, s);
+    },
+    /** Aucun sujet ne porte ce titre, ouvert ou fermé. @param {RegExp} re @param {string} msg */
+    async noCard(re, msg) {
+      await page.waitForFunction(([src, flags]) => { const r = new RegExp(src, flags); return ![...document.querySelectorAll(".ca-qwrap")].some(e => r.test(`${(e.querySelector(".ca-hit") || e).getAttribute("aria-label") || ""} ${(/** @type {HTMLElement} */ (e)).innerText}`.replace(/[\u00a0\u202f]/g, " "))); }, [re.source, re.flags], { timeout: 5000 })
+        .catch(() => { throw new Check(msg); });
+    },
     /** Id d'un élève par son prénom. */
     async clientId(first) { return t.world((w, f) => (w.clients.find(c => c.firstName === f) || {}).id || null, first); },
   };
@@ -450,6 +488,9 @@ function makeT({ page, ctx, base, rec, ctxDef, browser, shotDir, def }) {
 }
 
 /* ============================== Parcours : coach ============================== */
+
+/** « Aujourd'hui » : la ligne des bilans à valider (elle ouvre la série). */
+const BILANS = '[data-card="~bilans"] .ca-hit';
 
 J("C01", "coach", "Première ouverture : entrer dans la démo à son nom et sa couleur", { key: true }, async t => {
   await t.step("accueil sans démo", async () => {
@@ -467,11 +508,11 @@ J("C01", "coach", "Première ouverture : entrer dans la démo à son nom et sa c
     await t.see(/Espace de Samuel Roux/);
     await t.tap(/Entrer, Samuel/, s);
   });
-  await t.step("la file « À traiter » s'ouvre à son nom", async () => {
+  await t.step("« Aujourd'hui » s'ouvre à son nom", async () => {
     await t.page.waitForFunction(() => location.hash.startsWith("#/coach"), null, { timeout: 15000 });
     await t.see(/Bon(?:jour|soir) Samuel/);
     await t.see(/Démo · données fictives/);
-    await t.see(/\d+ sujets? · environ \d+/);
+    await t.see(/\d+ choses? à voir, environ \d+ min\./);
     const n = await t.world(w => ({ coach: `${w.coach.firstName} ${w.coach.lastName}`, color: w.coach.brand?.color, clients: w.clients.length }));
     ok(n.coach === "Samuel Roux", `coach du monde : ${n.coach}`);
     ok(/^#2f6bff$/i.test(n.color || ""), `couleur du coach : ${n.color}`);
@@ -493,17 +534,16 @@ J("C01", "coach", "Première ouverture : entrer dans la démo à son nom et sa c
   });
 });
 
-J("C02", "coach", "File « À traiter » : alerte santé (questionnaire « oui ») vue avec l'élève", {}, async t => {
+J("C02", "coach", "« Aujourd'hui » : alerte santé (questionnaire « oui ») vue avec l'élève", {}, async t => {
   await t.enterCoach();
   let cardText = "";
   await t.step("la carte Sécurité est en tête de file", async () => {
-    const first = t.page.locator(".ca-qwrap").first();
-    cardText = await textOf(first);
+    cardText = await t.firstCard();
     ok(/Sécurité/.test(cardText), `première carte : ${cardText.slice(0, 80)}`);
     ok(/questionnaire santé/.test(cardText), "la carte n'explique pas le questionnaire santé");
   });
   await t.step("« Voir les réponses » ouvre la santé de l'élève", async () => {
-    await t.tap("Voir les réponses", t.card(/questionnaire santé/));
+    await t.cardMore(/questionnaire santé/, "Voir les réponses");
     await t.page.waitForFunction(() => /#\/coach\/eleve\/[^?]+\?tab=sante/.test(location.hash), null, { timeout: 8000 });
     await t.see(/Questionnaire|Santé/);
     await t.page.goBack();
@@ -511,23 +551,22 @@ J("C02", "coach", "File « À traiter » : alerte santé (questionnaire « oui �
     await t.see(/Bon(?:jour|soir)/);
   });
   await t.step("« Vu avec … » retire la carte, toast avec Annuler", async () => {
-    const c = t.card(/questionnaire santé/);
+    const c = await t.openCard(/questionnaire santé/);
     const name = (await c.getByRole("button", { name: /^Vu avec/ }).first().innerText()).trim();
     await t.tap(/^Vu avec/, c);
     await t.toast(/./);
-    await t.page.waitForFunction(() => ![...document.querySelectorAll(".ca-qwrap")].some(e => /questionnaire santé/.test(e.innerText)), null, { timeout: 5000 })
-      .catch(() => { throw new Check(`la carte reste après « ${name} »`); });
+    await t.noCard(/questionnaire santé/, `la carte reste après « ${name} »`);
   });
   await t.step("« Annuler » remet la carte", async () => {
     await t.undoToast();
     await t.see(/questionnaire santé/);
   });
   await t.step("refait, enregistré après rechargement", async () => {
-    await t.tap(/^Vu avec/, t.card(/questionnaire santé/));
+    await t.tap(/^Vu avec/, await t.openCard(/questionnaire santé/));
     await t.toast(/./);
     await t.reload();
     await t.see(/Bon(?:jour|soir)/);
-    await t.notSee(/a répondu « oui » au questionnaire santé/, "la carte santé revient après rechargement");
+    await t.noCard(/a répondu « oui » au questionnaire santé/, "la carte santé revient après rechargement");
     const ack = await t.saved("demo", w => { const c = w.clients.find(x => x.health && x.health.flagged); return c ? { first: c.firstName, ack: !!c.health.coachAck } : null; });
     ok(ack && ack.ack, `accusé de lecture santé non enregistré : ${JSON.stringify(ack)}`);
   });
@@ -538,8 +577,8 @@ J("C03", "coach", "Bilans en série : valider, annuler (toast), finir la série"
   await t.enterCoach();
   let n = 0, firstName = "";
   await t.step("le bandeau des bilans ouvre le premier bilan", async () => {
-    const bar = t.page.locator(".ca-bilans").first();
-    await bar.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("bandeau « bilans à valider » absent"); });
+    const bar = t.page.locator(BILANS).first();
+    await bar.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("ligne « bilans à valider » absente"); });
     n = Number(((await textOf(bar)).match(/(\d+) bilans? à valider/) || [])[1] || 0);
     ok(n >= 2, `seulement ${n} bilan(s) à valider`);
     await bar.click();
@@ -571,7 +610,7 @@ J("C03", "coach", "Bilans en série : valider, annuler (toast), finir la série"
   await t.step("retour à la file : plus de bilan à valider", async () => {
     await t.tap("Retour à la file");
     await t.see(/Bon(?:jour|soir)/);
-    await t.notSee(/bilans? à valider/, "le bandeau des bilans reste affiché");
+    await t.notSee(/bilans? à valider/, "la ligne des bilans reste affichée");
   });
   await t.step("enregistré : bilans validés et réponses dans les fils", async () => {
     await t.reload();
@@ -591,7 +630,7 @@ J("C04", "coach", "Brouillon de réponse au bilan : IA simulée, puis IA coupée
   await t.enterCoach();
   const aiText = recorded("brouillon_bilan").json.result.text;
   await t.step("IA simulée : rien ne part sans un geste ; « Réécrire » : le copilote écrit la réponse (« Brouillon IA »)", async () => {
-    await t.page.locator(".ca-bilans").first().click();
+    await t.page.locator(BILANS).first().click();
     await t.see(/Bilan 1 sur/);
     await t.see(/modèle/);
     await t.page.waitForTimeout(800);
@@ -659,29 +698,28 @@ J("C04", "coach", "Brouillon de réponse au bilan : IA simulée, puis IA coupée
   });
 });
 
-J("C05", "coach", "File « À traiter » : répondre à une question d'élève", {}, async t => {
+J("C05", "coach", "« Aujourd'hui » : répondre à une question d'élève", {}, async t => {
   await t.enterCoach();
   let first = "";
   await t.step("la carte Question montre le message et le délai", async () => {
     const c = t.card(/t'a écrit/);
     await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte « … t'a écrit »"); });
-    const txt = await textOf(c);
-    first = (txt.match(/(\S+) t'a écrit/) || [])[1] || "";
-    ok(/reste|réponds/.test(txt), "délai de réponse absent de la carte");
+    first = (((await c.locator(".ca-hit").getAttribute("aria-label")) || "").match(/(\S+) t'a écrit/) || [])[1] || "";
+    ok(/« .{20,}/.test(await textOf(c)), "la ligne ne montre pas le début de son message");
   });
-  await t.step("« Répondre » ouvre la feuille avec le message de l'élève", async () => {
-    await t.tap("Répondre", t.card(/t'a écrit/));
+  await t.step("un toucher ouvre la feuille, avec le message entier et depuis quand il attend", async () => {
+    await t.card(/t'a écrit/).locator(".ca-hit").click();
     const s = await t.sheetOpen(new RegExp(`Répondre à ${first}`));
+    ok(/il y a \d+/.test(await textOf(s)), "la feuille ne dit pas depuis quand le message attend");
     await t.page.waitForTimeout(200);
     const area = s.getByRole("textbox").first();
     await area.fill("Bonne idée pour dimanche ! Pour le mariage, profite et reprends ton rythme lundi.");
-    await t.tap(/^Envoyer$/, s);
+    await t.tap(new RegExp(`^Envoyer à ${first}$`), s);
     await t.sheetClosed();
     await t.toast(new RegExp(first));
   });
   await t.step("la carte disparaît, le message est dans le fil de l'élève", async () => {
-    await t.page.waitForFunction(() => ![...document.querySelectorAll(".ca-qwrap")].some(e => /t'a écrit/.test(e.innerText)), null, { timeout: 5000 })
-      .catch(() => { throw new Check("la carte Question reste après la réponse"); });
+    await t.noCard(/t'a écrit/, "la carte Question reste après la réponse");
     const id = await t.clientId(first);
     await t.go(`#/coach/eleve/${id}?tab=fil`);
     await t.see(/profite et reprends ton rythme lundi/);
@@ -694,48 +732,46 @@ J("C05", "coach", "File « À traiter » : répondre à une question d'élève",
   });
 });
 
-J("C06", "coach", "File « À traiter » : relancer un élève qui décroche", {}, async t => {
+J("C06", "coach", "« Aujourd'hui » : relancer un élève qui décroche", {}, async t => {
   await t.enterCoach();
   let first = "";
   await t.step("carte Décrochage → « Relancer » avec un message proposé", async () => {
-    const c = t.card(/n'a rien noté depuis/);
-    await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte Décrochage"); });
-    first = ((await textOf(c)).match(/(\S+) n'a rien noté/) || [])[1] || "";
-    await t.tap("Relancer", c);
+    const c = await t.openCard(/n'a rien noté depuis/);
+    first = ((await t.cardSays(t.card(/n'a rien noté depuis/))).match(/(\S+) n'a rien noté/) || [])[1] || "";
+    await t.tap(new RegExp(`^Relancer ${first}$`), c);
     const s = await t.sheetOpen(new RegExp(`Relancer ${first}`));
     const v = await plain(s.getByRole("textbox").first().inputValue());
     ok(v.trim().length > 10, "aucun message proposé pour la relance");
     ok(!/undefined|NaN/.test(v), `message proposé suspect : ${v}`);
-    await t.tap(/^Envoyer$/, s);
+    await t.tap(new RegExp(`^Envoyer à ${first}$`), s);
     await t.sheetClosed();
     await t.toast(/./);
   });
   await t.step("la carte disparaît ; la relance est dans le fil, enregistrée", async () => {
-    await t.page.waitForFunction(() => ![...document.querySelectorAll(".ca-qwrap")].some(e => /n'a rien noté depuis/.test(e.innerText)), null, { timeout: 5000 })
-      .catch(() => { throw new Check("la carte Décrochage reste après la relance"); });
+    await t.noCard(/n'a rien noté depuis/, "la carte Décrochage reste après la relance");
     await t.reload();
-    await t.notSee(/n'a rien noté depuis/, "la carte Décrochage revient après rechargement");
+    await t.see(/Bon(?:jour|soir)/);
+    await t.noCard(/n'a rien noté depuis/, "la carte Décrochage revient après rechargement");
     const r = await t.saved("demo", (w, f) => { const c = w.clients.find(x => x.firstName === f); return c ? w.messages.filter(m => m.clientId === c.id && m.from === "coach" && m.at > Date.now() - 120000).length : -1; }, first);
     ok(r >= 1, `relance non enregistrée dans le fil de ${first}`);
   });
 });
 
-J("C07", "coach", "Décision −150 kcal : approuver, annuler, réapprouver ; « Ce que l'app a géré » : annuler un ajustement", {}, async t => {
+J("C07", "coach", "Décision −150 kcal : approuver, annuler, réapprouver ; « Déjà fait » : annuler un ajustement", {}, async t => {
   await t.enterCoach();
   let first = "";
   await t.step("carte Décision avec sa raison et la règle", async () => {
-    const c = t.card(/kcal par jour \?/);
-    await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte Décision « kcal »"); });
-    const txt = await textOf(c);
+    await t.openCard(/kcal par jour \?/);
+    const txt = await t.cardSays(t.card(/kcal par jour \?/));
     first = (txt.match(/(\S+) : −?\d+ kcal/) || [])[1] || "";
+    ok(/Passer à [\d ]+ kcal par jour \?/.test(txt), `la proposition n'est pas dite en clair : ${txt.slice(0, 160)}`);
     ok(/métabolisme de base|jamais sous/.test(txt), "le plancher calorique n'est pas expliqué");
     ok(/avec ton accord/.test(txt), "la règle « avec ton accord » n'est pas affichée");
   });
   await t.step("« Approuver » puis « Annuler »", async () => {
-    await t.tap("Approuver", t.card(/kcal par jour \?/));
+    await t.tap("Approuver", await t.openCard(/kcal par jour \?/));
     await t.toast(/./);
-    await t.page.waitForFunction(() => ![...document.querySelectorAll(".ca-qwrap")].some(e => /kcal par jour \?/.test(e.innerText)), null, { timeout: 5000 })
-      .catch(() => { throw new Check("la carte Décision reste après « Approuver »"); });
+    await t.noCard(/kcal par jour \?/, "la carte Décision reste après « Approuver »");
     await t.undoToast();
     await t.see(/kcal par jour \?/, { msg: "la carte ne revient pas après « Annuler »" });
     const st = await t.world((w, f) => { const c = w.clients.find(x => x.firstName === f); return w.decisions.filter(d => d.clientId === c.id && /kcal/.test(d.title)).map(d => d.status); }, first);
@@ -744,7 +780,7 @@ J("C07", "coach", "Décision −150 kcal : approuver, annuler, réapprouver ; «
   await t.step("réapprouvée, enregistrée et appliquée aux repères de l'élève", async () => {
     // Cible fixée par le coach : `targets` (ancien format : objet `nutrition`).
     const before = await t.world((w, f) => { const c = w.clients.find(x => x.firstName === f); const tg = c.targets || (typeof c.nutrition === "object" ? c.nutrition : null); return tg ? tg.kcal : null; }, first);
-    await t.tap("Approuver", t.card(/kcal par jour \?/));
+    await t.tap("Approuver", await t.openCard(/kcal par jour \?/));
     await t.toast(/./);
     await t.reload();
     await t.notSee(/kcal par jour \?/, "la carte Décision revient après rechargement");
@@ -754,12 +790,11 @@ J("C07", "coach", "Décision −150 kcal : approuver, annuler, réapprouver ; «
     ok(r.msg, "l'élève n'est pas prévenu du nouvel objectif dans son fil");
   });
   let title = "", who = "";
-  await t.step("« Ce que l'app a géré » : plus rien à approuver, annuler un ajustement automatique", async () => {
-    await t.page.locator(".ca-saved-line").first().click().catch(() => { throw new Check("pas de lien « Ce que l'app a géré pour toi » dans la file"); });
-    await t.see(/Ce que l'app a géré/);
-    await t.see(/ajustements? faits? pour toi/);
-    await t.notSee(/À approuver/, "la décision approuvée est encore « À approuver »");
-    const undo = t.page.locator("button.ca-undo").first();
+  await t.step("« Déjà fait » : ce que l'app a fait toute seule, annuler un ajustement automatique", async () => {
+    await t.tap(/^Déjà fait/).catch(() => { throw new Check("pas de ligne « Déjà fait » en bas d'« Aujourd'hui »"); });
+    await t.see(/Par l'app, toute seule/);
+    await t.see(/Cette semaine : .*\d/);
+    const undo = t.page.locator(".ca-did").getByRole("button", { name: /^Annuler/ }).first();
     await undo.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucun ajustement annulable"); });
     const label = (await undo.getAttribute("aria-label")) || "";
     const m = label.match(/^Annuler pour (\S+) : (.+)$/);
@@ -775,37 +810,36 @@ J("C07", "coach", "Décision −150 kcal : approuver, annuler, réapprouver ; «
   });
 });
 
-J("C08", "coach", "File « À traiter » : féliciter un record", {}, async t => {
+J("C08", "coach", "« Aujourd'hui » : féliciter un record", {}, async t => {
   await t.enterCoach();
   let first = "";
   await t.step("carte Bravo → « Féliciter »", async () => {
-    const c = t.card(/a battu/);
-    await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte Bravo"); });
-    first = ((await textOf(c)).match(/(\S+) a battu/) || [])[1] || "";
-    await t.tap("Féliciter", c);
+    const c = await t.openCard(/a battu/);
+    first = ((await t.cardSays(t.card(/a battu/))).match(/(\S+) a battu/) || [])[1] || "";
+    await t.tap(new RegExp(`^Féliciter ${first}$`), c);
     const s = await t.sheetOpen(new RegExp(`Féliciter ${first}`));
     const v = await plain(s.getByRole("textbox").first().inputValue());
     ok(v.trim().length > 5, "aucun message de félicitations proposé");
-    await t.tap(/^Envoyer$/, s);
+    await t.tap(new RegExp(`^Envoyer à ${first}$`), s);
     await t.sheetClosed();
     await t.toast(/./);
   });
   await t.step("message enregistré dans le fil de l'élève, carte partie", async () => {
     await t.reload();
-    await t.notSee(new RegExp(`${first} a battu`), "la carte Bravo revient");
+    await t.see(/Bon(?:jour|soir)/);
+    await t.noCard(new RegExp(`${first} a battu`), "la carte Bravo revient");
     const n = await t.saved("demo", (w, f) => { const c = w.clients.find(x => x.firstName === f); return w.messages.filter(m => m.clientId === c.id && m.from === "coach" && m.at > Date.now() - 120000).length; }, first);
     ok(n >= 1, "félicitations non enregistrées");
   });
 });
 
-J("C09", "coach", "File « À traiter » : séance en présentiel pas notée, noter la séance faite avec moi", {}, async t => {
+J("C09", "coach", "« Aujourd'hui » : séance en présentiel pas notée, noter la séance faite avec moi", {}, async t => {
   await t.enterCoach();
   let first = "", used0 = 0, coach0 = 0;
   await t.step("carte « séance de … pas notée » (jamais « n'est pas venue ») → « Séance faite : la noter »", async () => {
-    const c = t.card(/ : séance .* pas notée/);
-    await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte de séance en présentiel pas notée"); });
+    const c = await t.openCard(/ : séance .* pas notée/);
     await t.notSee(/n'est pas venue?/, "la file affirme une absence");
-    first = ((await textOf(c)).match(/(\S+) : séance .* pas notée/) || [])[1] || "";
+    first = ((await t.cardSays(t.card(/ : séance .* pas notée/))).match(/(\S+) : séance .* pas notée/) || [])[1] || "";
     const b = await t.world((w, f) => { const c = w.clients.find(x => x.firstName === f); return { used: (c.billing || {}).sessionsUsed || 0, coach: Object.values(w.days[c.id] || {}).flatMap(d => d.sessions || []).filter(s => s.by === "coach").length }; }, first);
     used0 = b.used; coach0 = b.coach;
     await t.tap(/Séance faite : la noter/, c);
@@ -817,7 +851,8 @@ J("C09", "coach", "File « À traiter » : séance en présentiel pas notée, no
   });
   await t.step("carte partie ; séance et forfait enregistrés", async () => {
     await t.reload();
-    await t.notSee(new RegExp(`${first} : séance .* pas notée`), "la carte de la séance pas notée revient");
+    await t.see(/Bon(?:jour|soir)/);
+    await t.noCard(new RegExp(`${first} : séance .* pas notée`), "la carte de la séance pas notée revient");
     const r = await t.saved("demo", (w, f) => {
       const c = w.clients.find(x => x.firstName === f);
       const days = Object.values(w.days[c.id] || {});
@@ -831,13 +866,13 @@ J("C09", "coach", "File « À traiter » : séance en présentiel pas notée, no
   });
 });
 
-J("C10", "coach", "File « À traiter » : fin de programme, prolonger de 4 semaines", {}, async t => {
+J("C10", "coach", "« Aujourd'hui » : fin de programme, prolonger de 4 semaines", {}, async t => {
   await t.enterCoach();
   let first = "", weeks0 = 0;
   await t.step("carte « Programme … : fin dans … » → « Prolonger de 4 semaines »", async () => {
-    const c = t.card(/: fin (?:dans|demain)/);
-    await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte de fin de programme"); });
-    first = ((await textOf(c)).match(/Programme d[e'’]\s?(\S+)\s+: fin/) || [])[1] || "";
+    await unfold(t);
+    const c = await t.openCard(/: fin (?:dans|demain)/);
+    first = ((await t.cardSays(t.card(/: fin (?:dans|demain)/))).match(/Programme d[e'’]\s?(\S+)\s+: fin/) || [])[1] || "";
     ok(first, "la carte ne dit pas de qui est le programme");
     weeks0 = await t.world((w, f) => { const c = w.clients.find(x => x.firstName === f); const p = w.programs.find(p => p.id === c.programId); return p ? p.weeks : 0; }, first);
     await t.tap(/Prolonger de 4 semaines/, c);
@@ -845,20 +880,20 @@ J("C10", "coach", "File « À traiter » : fin de programme, prolonger de 4 sema
   });
   await t.step("programme prolongé, élève prévenu, enregistré", async () => {
     await t.reload();
-    await t.notSee(/: fin (?:dans|demain)/, "la carte de fin de programme revient");
+    await unfold(t);
+    await t.noCard(/: fin (?:dans|demain)/, "la carte de fin de programme revient");
     const r = await t.saved("demo", (w, f) => { const c = w.clients.find(x => x.firstName === f); const p = w.programs.find(p => p.id === c.programId); const m = w.messages.filter(m => m.clientId === c.id && /prolongé de 4 semaines/.test(m.text || "")); return { weeks: p.weeks, msg: m.length }; }, first);
     ok(r.weeks === weeks0 + 4, `durée : ${weeks0} → ${r.weeks} semaines`);
     ok(r.msg >= 1, "l'élève n'est pas prévenu dans son fil");
   });
 });
 
-J("C11", "coach", "File « À traiter » : paiement en retard marqué payé (et visible dans Activité)", {}, async t => {
+J("C11", "coach", "« Aujourd'hui » : paiement en retard marqué payé (et visible dans Paiements)", {}, async t => {
   await t.enterCoach();
   let first = "";
   await t.step("carte « Paiement » (« Thomas : 150 € en retard de 12 jours ») → « Marquer payé » : jour et mode, puis payé", async () => {
-    const c = t.card(/en retard de \d+ jours?/);
-    await c.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte de paiement en retard"); });
-    first = ((await textOf(c)).match(/(\S+) : [\d\s\u00a0\u202f,]+\s?€ en retard de/) || [])[1] || "";
+    const c = await t.openCard(/en retard de \d+ jours?/);
+    first = ((await t.cardSays(t.card(/en retard de \d+ jours?/))).match(/(\S+) : [\d\s\u00a0\u202f,]+\s?€ en retard de/) || [])[1] || "";
     ok(first, "prénom introuvable sur la carte");
     await t.tap("Marquer payé", c);
     const s = await t.sheetOpen(/./);
@@ -867,10 +902,10 @@ J("C11", "coach", "File « À traiter » : paiement en retard marqué payé (et 
     await t.sheetClosed();
     await t.toast(/./);
   });
-  await t.step("Activité : plus de retard pour l'élève", async () => {
-    await t.tap(/^Activité/);
+  await t.step("Paiements : plus de retard pour l'élève", async () => {
+    await t.tap(/^Paiements/);
     await t.see(/Encaissé ce mois/);
-    await t.notSee(new RegExp(`${first} \\w+\\s+En retard`), "l'élève est toujours « En retard » dans Activité");
+    await t.notSee(new RegExp(`${first} \\w+\\s+En retard`), "l'élève est toujours « En retard » dans Paiements");
   });
   await t.step("enregistré après rechargement", async () => {
     await t.reload();
@@ -880,25 +915,22 @@ J("C11", "coach", "File « À traiter » : paiement en retard marqué payé (et 
   });
 });
 
-J("C12", "coach", "File « À traiter » : « Plus tard » remet une carte à demain", {}, async t => {
+J("C12", "coach", "« Aujourd'hui » : « Revoir demain matin » remet une carte à demain", {}, async t => {
   await t.enterCoach();
   let title = "";
-  await t.step("« Plus tard » sur une carte", async () => {
-    const wrap = t.page.locator(".ca-qwrap").filter({ has: t.page.locator(".ca-later") }).first();
-    await wrap.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("aucune carte avec « Plus tard »"); });
-    title = (await textOf(wrap.locator(".ca-hit"))).trim();
-    await wrap.locator(".ca-later").click();
-    const s = await t.sheetOpen(/Plus tard/);
-    await t.tap(/Demain matin/, s);
+  await t.step("« ⋯ » › « Revoir demain matin »", async () => {
+    await t.openCard(/n'a rien noté depuis/);
+    title = (((await t.card(/n'a rien noté depuis/).locator(".ca-hit").getAttribute("aria-label")) || "").replace(/[\u00a0\u202f]/g, " ").match(/^.*? depuis \d+ jours/) || [])[0] || "";
+    ok(title, "aucune carte à remettre à demain");
+    await t.cardMore(/n'a rien noté depuis/, /^Revoir demain matin/);
     await t.sheetClosed();
     await t.toast(/./);
-    await t.page.waitForFunction(tt => ![...document.querySelectorAll(".ca-hit")].some(e => e.innerText.replace(/[\u00a0\u202f]/g, " ").trim() === tt), title, { timeout: 5000 })
-      .catch(() => { throw new Check(`la carte « ${title} » reste après « Plus tard »`); });
+    await t.noCard(new RegExp(title), `la carte « ${title} » reste après « Revoir demain matin »`);
   });
   await t.step("enregistré : la carte reste cachée jusqu'à demain", async () => {
     await t.reload();
     await t.see(/Bon(?:jour|soir)/);
-    await t.notSee(title, `la carte « ${title} » revient après rechargement`);
+    await t.noCard(new RegExp(title), `la carte « ${title} » revient après rechargement`);
     const r = await t.saved("demo", w => Object.values(w.cards || {}).filter(c => c.snoozedUntil > Date.now()).map(c => c.snoozedUntil));
     ok(r.length >= 1, "aucun report enregistré");
     // « Demain » au sens de l'app : sa journée change à 4 h (heure de Paris), donc le report tombe au prochain 4 h,
@@ -1417,9 +1449,9 @@ J("C22", "coach", "Inviter par lien : formulaire, mot de bienvenue, QR, copier l
   await t.enterCoach();
   const hello = "Bienvenue Zoé ! On commence en douceur lundi, je suis là si besoin.";
   let link = "", cid = "";
-  await t.step("Élèves → Inviter : prénom, objectif, programme suggéré, mot de bienvenue", async () => {
+  await t.step("Élèves → Ajouter un élève : prénom, objectif, programme suggéré, mot de bienvenue", async () => {
     await t.tap(/^Élèves$/);
-    await t.tap(/^Inviter un élève$/);
+    await t.tap(/^Ajouter un élève$/);
     await t.see(/Inviter un élève/);
     await t.fill(/^Prénom/, "Zoé");
     await t.chip("Force");
@@ -1485,7 +1517,7 @@ J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, ex
   await t.enterCoach();
   let late = "";
   await t.step("Activité : encaissé, attendu, seuils", async () => {
-    await t.tap(/^Activité/);
+    await t.tap(/^Paiements/);
     await t.see(/Encaissé ce mois/);
     await t.see(/Attendu ce mois/);
     await t.see(/Franchise de TVA/);
@@ -1547,7 +1579,7 @@ J("C23", "coach", "Activité : chiffres du mois, relancer un retard, filtres, ex
     ok(n >= 1, `relance de ${late} non enregistrée`);
   });
   await t.step("« Renouveler le forfait » depuis la carte de Sophie (bientôt fini) : pré-rempli, paiement en attente, annulable", async () => {
-    await t.tap(/^Activité/);
+    await t.tap(/^Paiements/);
     const attendu = async () => Number((((await t.text()).match(/Attendu ce mois\s+([\d ]+) €/) || [])[1] || "").replace(/\s/g, "") || NaN);
     const sophie = () => t.world(w => { const c = w.clients.find(c => c.firstName === "Sophie"); return { b: c.billing, n: c.billing.payments.length }; });
     const card = t.page.locator(".cc-todo").filter({ has: t.page.getByRole("button", { name: /^Fiche de Sophie / }) });
@@ -1617,7 +1649,7 @@ J("C24", "coach", "Réglages et règles : séance manquée, seuil de douleur, d�
     await t.see(/l'onglet « Clients »/);
     await t.tap(/^Clients$/);
     await t.see(/clients suivis/i);
-    ok(await t.btn(/^Inviter un client$/).isVisible().catch(() => false), "le bouton « Inviter un client » n'apparaît pas");
+    ok(await t.btn(/^Ajouter un client$/).isVisible().catch(() => false), "le bouton « Ajouter un client » n'apparaît pas");
   });
   await t.step("thème Sombre puis Auto", async () => {
     await t.tap(/^Moi$/);
@@ -1732,7 +1764,7 @@ J("C27", "coach", "Scénario en direct ×4 : séance de Julie, douleur au genou,
       await next();
       await t.page.waitForTimeout(150);
     }
-    await t.page.waitForFunction(() => /Sécurité/.test(document.querySelector(".ca-qwrap")?.innerText || "") && /genou/i.test(document.querySelector(".ca-qwrap")?.innerText || ""), null, { timeout: 8000 })
+    await t.page.waitForFunction(() => { const c = document.querySelector(".ca-qwrap"); return !!c && /^c-sec-/.test(c.getAttribute("data-card") || "") && /genou/i.test(`${c.querySelector(".ca-hit")?.getAttribute("aria-label")} ${(/** @type {HTMLElement} */ (c)).innerText}`); }, null, { timeout: 8000 })
       .catch(() => { throw new Check("la carte Sécurité « genou » n'est pas en tête de la file"); });
     const sub = await t.world(w => { const d = Object.values(w.days.julie || {}).flatMap(d => d.sessions || []).find(s => s.status === "en_cours"); return d ? JSON.stringify(d).match(/rempla|substitu|swap/i) !== null : null; });
     ok(sub !== null, "aucune séance en cours pour Julie pendant le direct");
@@ -1787,7 +1819,7 @@ J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défa
   let link = "";
   await t.step("Inviter : niveau Essentiel et repas « Aucun » par défaut", async () => {
     await t.tap(/^Élèves$/);
-    await t.tap(/^Inviter un élève$/);
+    await t.tap(/^Ajouter un élève$/);
     await t.see(/Inviter un élève/);
     await t.fill(/^Prénom/, "Nadia");
     await t.see(/Niveau Essentiel/, { msg: "le niveau proposé n'est pas Essentiel" });
@@ -1852,10 +1884,10 @@ J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défa
 
 /* ============================== Parcours : élève ============================== */
 
-/** Invitation créée par le coach (Élèves → Inviter un élève), lien copié. Le coach est dans son espace. */
+/** Invitation créée par le coach (Élèves → Ajouter un élève), lien copié. Le coach est dans son espace. */
 async function makeInvite(t, first, { goal = "Remise en forme", place = "", welcome = "", program = "" } = {}) {
   await t.tap(/^Élèves$/);
-  await t.tap(/^Inviter un élève$/);
+  await t.tap(/^Ajouter un élève$/);
   await t.see(/Inviter un élève/);
   await t.fill(/^Prénom/, first);
   await t.chip(goal);
@@ -2113,9 +2145,10 @@ J("E02", "élève", "Santé : « oui » au questionnaire (PAR-Q+), puis signaux 
   });
   await t.step("le coach a une carte Sécurité pour le questionnaire de Malik", async () => {
     await t.toCoach();
-    const card = t.page.locator(".ca-qwrap").filter({ hasText: "Malik" }).first();
-    await card.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("aucune carte pour Malik dans « À traiter »"); });
-    const txt = await textOf(card);
+    const card = t.card(/Malik/);
+    await card.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("aucune carte pour Malik dans « Aujourd'hui »"); });
+    await t.openCard(/Malik/);
+    const txt = await t.cardSays(card);
     ok(/Sécurité/.test(txt) && /questionnaire santé/.test(txt), `carte de Malik : ${txt.slice(0, 120)}`);
   });
   await t.step("message « douleur dans la poitrine » (hors séance) → parti au premier envoi, écran « Prends ça au sérieux » : 15, 112, SMS 114 (sans IA)", async () => {
@@ -2148,9 +2181,7 @@ J("E02", "élève", "Santé : « oui » au questionnaire (PAR-Q+), puis signaux 
   });
   await t.step("Léa : l'alerte de Malik est la première carte, avant le questionnaire", async () => {
     await t.toCoach();
-    const first = t.page.locator(".ca-qwrap").first();
-    await first.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("file « À traiter » vide"); });
-    const txt = await textOf(first);
+    const txt = await t.firstCard();
     ok(/Sécurité/.test(txt) && /Malik/.test(txt) && /poitrine|souffle/i.test(txt) && !/questionnaire santé/.test(txt), `première carte : ${txt.slice(0, 160)}`);
   });
   await t.step("assistant : « idées noires » → écran 3114 en premier, sans appel à l'IA", async () => {
@@ -2500,8 +2531,7 @@ J("E07", "élève", "Douleur pendant la séance : 6/10 → séance adaptée, Lé
   });
   await t.step("le coach : carte Sécurité « genou » en tête de file", async () => {
     await t.toCoach();
-    const first = t.page.locator(".ca-qwrap").first();
-    const txt = await textOf(first);
+    const txt = await t.firstCard();
     ok(/Sécurité/.test(txt) && /Julie/.test(txt) && /genou/i.test(txt), `première carte : ${txt.slice(0, 140)}`);
   });
 });
@@ -2941,7 +2971,7 @@ J("E10", "élève", "Assistant (IA simulée) : « la tête qui tourne » → con
   });
   await t.step("Samuel : carte Sécurité de Julie en tête, et la question transmise dans son fil", async () => {
     await t.toCoach();
-    const first = await textOf(t.page.locator(".ca-qwrap").first());
+    const first = await t.firstCard();
     ok(/Sécurité/.test(first) && /Julie/.test(first), `première carte : ${first.slice(0, 140)}`);
     await t.openClient("Julie");
     await t.ficheTab("Fil");
@@ -3071,7 +3101,7 @@ J("E12", "élève", "Bilan de la semaine : le jour venu, la carte de l'accueil, 
   await s.step("même monde, espace coach : le bilan de Yanis est à lire", async () => {
     await s.toCoach();
     const grp = s.page.getByText(/\d+ bilans? à valider/).first();
-    await grp.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de « bilans à valider » dans « À traiter »"); });
+    await grp.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de « bilans à valider » dans « Aujourd'hui »"); });
     const label = await textOf(grp);
     const total = Number((label.match(/(\d+) bilans?/) || [])[1] || 0);
     await grp.click();
@@ -3342,7 +3372,7 @@ J("E18", "élève", "Fausse alerte écrite (« j'ai fait un malaise rien qu'en l
   });
   await t.step("Léa : plus de carte Sécurité pour Julie ; le retrait est écrit dans le fil", async () => {
     await t.toCoach();
-    const sec = await t.page.locator(".ca-qwrap").filter({ hasText: "Julie" }).filter({ hasText: /malaise/i }).filter({ hasText: "Sécurité" }).count();
+    const sec = await t.page.locator(".ca-qwrap").and(t.page.locator('[data-card^="c-sec-"]')).filter({ hasText: "Julie" }).filter({ hasText: /malaise/i }).count();
     ok(sec === 0, "la carte Sécurité « malaise » de Julie est restée après le retrait");
     await t.openClient("Julie");
     await t.ficheTab("Fil");
@@ -3414,14 +3444,13 @@ J("E19", "élève", "Novice prudente : « oui » à la poitrine, « je ne sais p
   });
   await t.step("Léa : la fiche santé dit « feu vert déclaré », « ne sait pas » est marqué, le fil le raconte", async () => {
     await t.toCoach();
-    const card = t.page.locator(".ca-qwrap").filter({ hasText: "Lina" }).filter({ hasText: /questionnaire santé/ }).first();
+    const card = t.card(/Lina.*questionnaire santé/);
     await card.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de carte santé pour Lina"); });
-    const ct = await textOf(card);
+    await t.openCard(/Lina.*questionnaire santé/);
+    const ct = await t.cardSays(card);
     ok(/Oui à : [^.]*poitrine/.test(ct) && /Ne sait pas pour : os ou articulation/.test(ct), `carte : ${ct.slice(0, 220)}`); // « oui » et « ne sait pas » à part
     ok(!/séances restent douces/.test(ct), "la carte parle encore de séances douces après le feu vert");
-    // Grand écran : la carte se sélectionne, ses actions sont dans le panneau de droite.
-    if (t.wide) await card.click();
-    await t.tap("Voir les réponses", t.wide ? t.page.locator(".ca-q-side") : card);
+    await t.cardMore(/Lina.*questionnaire santé/, "Voir les réponses");
     await t.page.waitForFunction(() => /#\/coach\/eleve\/[^?]+\?tab=sante/.test(location.hash), null, { timeout: 8000 });
     await t.see(/Feu vert médical déclaré par Lina/);
     await t.see(/Ne sait pas/);
@@ -3557,7 +3586,8 @@ J("E20", "élève", "Douleur suivie le lendemain : « Ton genou aujourd'hui ? »
     await t.toCoach();
     const c = t.card(/Julie : douleur forte au genou \(8\/10\)/);
     await c.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de carte « douleur forte au genou » pour Julie chez Léa"); });
-    ok(/Sécurité/.test(await textOf(c)), "la carte de douleur forte n'est pas une carte Sécurité");
+    await t.openCard(/Julie : douleur forte au genou \(8\/10\)/);
+    ok(/Sécurité/.test(await t.cardSays(c)), "la carte de douleur forte n'est pas une carte Sécurité");
   });
 });
 
@@ -4779,7 +4809,8 @@ J("E51", "élève", "Forme du jour : « Poitrine » → pas d'échelle de 1 à 1
     await t.toCoach();
     const c = t.card(/Julie.*poitrine/i);
     await c.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de carte « poitrine » pour Julie chez Léa"); });
-    ok(/Sécurité/.test(await textOf(c)), "la carte « poitrine » n'est pas une carte Sécurité");
+    await t.openCard(/Julie.*poitrine/i);
+    ok(/Sécurité/.test(await t.cardSays(c)), "la carte « poitrine » n'est pas une carte Sécurité");
   });
 });
 
@@ -4906,7 +4937,8 @@ J("E53", "élève", "Nadia, novice invitée en Essentiel : sa première séance 
     await t.toCoach();
     const card = t.card(/Nadia a mal au genou \(3\/10\)/);
     await card.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("aucune carte Sécurité pour la douleur de Nadia"); });
-    const txt = await textOf(card);
+    await t.openCard(/Nadia a mal au genou \(3\/10\)/);
+    const txt = await t.cardSays(card);
     ok(/Sécurité/.test(txt) && /au seuil fixé pour Nadia \(3\/10\)/.test(txt) && !/ton seuil/.test(txt), `carte : ${txt.slice(0, 260)}`);
     await card.scrollIntoViewIfNeeded().catch(() => {});
     await t.shot("4-carte-seuil-nadia");
@@ -5330,9 +5362,9 @@ J("E58", "élève", "« J'ai peur de mal faire » écrit à Léa : ni « Appeler
   });
 });
 
-/** Pastille « À traiter » : son nombre (0 sans pastille). @param {any} u */
+/** Pastille « Aujourd'hui » : son nombre (0 sans pastille). @param {any} u */
 async function queueBadge(u) {
-  const labels = await u.page.locator('[aria-label^="À traiter"]').evaluateAll(els => els.map(e => e.getAttribute("aria-label") || ""));
+  const labels = await u.page.locator(`[aria-label^="Aujourd'hui"]`).evaluateAll(els => els.map(e => e.getAttribute("aria-label") || ""));
   const m = labels.map(a => a.match(/(\d+) à voir/)).find(Boolean);
   return m ? Number(m[1]) : 0;
 }
@@ -5342,8 +5374,8 @@ async function queueBadge(u) {
  * @param {any} u @returns {Promise<{ i: number, n: number }>}
  */
 async function bilansToInes(u) {
-  const bar = u.page.locator(".ca-bilans").first();
-  await bar.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("bandeau « bilans à valider » absent"); });
+  const bar = u.page.locator(BILANS).first();
+  await bar.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("ligne « bilans à valider » absente"); });
   const n = Number(((await textOf(bar)).match(/(\d+) bilans? à valider/) || [])[1] || 0);
   ok(n >= 2, `seulement ${n} bilan(s) à valider`);
   await bar.click();
@@ -5394,7 +5426,7 @@ J("C32", "coach", "Bilan d'Inès et sa question restée ouverte (le mariage) : v
     await t.see(/Bon(?:jour|soir)/);
     await t.card(/Inès t'a écrit/).waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("la carte « Inès t'a écrit » a disparu alors que sa question n'a pas eu de réponse"); });
     const badge1 = await queueBadge(t);
-    ok(badge1 < badge0, `pastille « À traiter » : ${badge0} au départ, ${badge1} après la série (elle doit baisser)`);
+    ok(badge1 < badge0, `pastille « Aujourd'hui » : ${badge0} au départ, ${badge1} après la série (elle doit baisser)`);
     const r = await t.saved("demo", w => {
       const ines = w.clients.find(c => c.firstName === "Inès");
       const coachMsgs = w.messages.filter(m => m.clientId === ines.id && m.from === "coach" && m.at > Date.now() - 5 * 60000);
@@ -5420,8 +5452,7 @@ J("C32", "coach", "Bilan d'Inès et sa question restée ouverte (le mariage) : v
   await s.step("la question est fermée : plus de carte « Inès t'a écrit », la réponse est dans son fil", async () => {
     await s.tap("Retour à la file");
     await s.see(/Bon(?:jour|soir)/);
-    await s.page.waitForFunction(() => ![...document.querySelectorAll(".ca-qwrap")].some(e => /Inès t'a écrit/.test(e.innerText)), null, { timeout: 5000 })
-      .catch(() => { throw new Check("la carte « Inès t'a écrit » reste après la réponse à sa question"); });
+    await s.noCard(/Inès t'a écrit/, "la carte « Inès t'a écrit » reste après la réponse à sa question");
     const r = await s.saved("demo", (w, a) => {
       const ines = w.clients.find(c => c.firstName === "Inès");
       const m = w.messages.filter(x => x.clientId === ines.id && x.from === "coach" && x.text === a);
@@ -5437,7 +5468,7 @@ J("C33", "coach", "Invitation comptée à l'arrivée, aperçu sans effet, forfai
   await t.enterCoach();
   const pick = (/** @type {string} */ s, /** @type {RegExp} */ re) => (s.match(re) || [""])[0];
   const flat = (/** @type {string} */ s) => s.replace(/\n+/g, " | ");
-  const activity = async () => { await t.tap(/^Activité/); await t.see(/Attendu ce mois/); await t.page.waitForTimeout(300); return flat(await t.text()); };
+  const activity = async () => { await t.tap(/^Paiements/); await t.see(/Attendu ce mois/); await t.page.waitForTimeout(300); return flat(await t.text()); };
   let nadiaId = "", share = "";
   await t.step("Activité au départ : 1 620 € attendus, 18 élèves actifs, projection « retard compris », forfait de Sophie daté par l'agenda", async () => {
     const a = await activity();
@@ -5450,7 +5481,7 @@ J("C33", "coach", "Invitation comptée à l'arrivée, aperçu sans effet, forfai
   });
   await t.step("inviter Nadia : la version découverte (20 min, 3 exercices) et l'échéance « le jour où Nadia commence » dites avant de créer", async () => {
     await t.tap(/^Élèves$/);
-    await t.tap(/^Inviter un élève$/);
+    await t.tap(/^Ajouter un élève$/);
     await t.fill(/^Prénom/, "Nadia");
     await t.see(/La première séance de Nadia sera une version découverte : 20 min, l'échauffement puis 3 exercices de deux séries\./);
     await t.tap(/^Plus d'options/);
@@ -5522,12 +5553,11 @@ J("C33", "coach", "Invitation comptée à l'arrivée, aperçu sans effet, forfai
     ok(/Attendu ce mois \| 1 770 €/.test(a) && /Élèves actifs \| 19\b/.test(a) && !/invitation en attente/.test(a), `après le démarrage : ${pick(a, /Attendu ce mois[^|]*\|[^|]*/)} · ${pick(a, /Élèves actifs[^|]*\|[^|]*/)}`);
   });
   await t.step("absence de Sophie décomptée : la file, Activité, le renouvellement et la fiche disent la même chose", async () => {
-    await t.tap(/^À traiter/);
-    const card = t.page.locator(".ca-qwrap").filter({ hasText: /Sophie/ }).filter({ hasText: /séance .* pas notée/ }).first();
-    await card.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de carte de séance pas notée de Sophie dans la file"); });
-    ok(/2 séances restantes sur 10/.test(await textOf(card)), `carte d'absence : ${(await textOf(card)).replace(/\s+/g, " ").slice(0, 220)}`);
-    if (!(await card.getByRole("button", { name: /Décompter du forfait/ }).count())) await card.click().catch(() => {});
-    await t.tap(/^Décompter du forfait$/);
+    await t.tap(/^Aujourd'hui/);
+    await t.openCard(/Sophie : séance .* pas notée/);
+    const said = (await t.cardSays(t.card(/Sophie : séance .* pas notée/))).replace(/\s+/g, " ");
+    ok(/2 séances restantes sur 10/.test(said), `carte d'absence : ${said.slice(0, 220)}`);
+    await t.cardMore(/Sophie : séance .* pas notée/, /^Décompter du forfait$/);
     const a = await activity();
     ok(/1 séance restante · dernière séance prévue mer\. 23 déc\./.test(a), `Activité après le décompte : ${pick(a, /Sophie[^|]*\|[^|]*\|[^|]*/)}`);
     const sc = t.page.locator(".cc-todo").filter({ has: t.page.getByRole("button", { name: /^Fiche de Sophie / }) });
@@ -5890,8 +5920,8 @@ J("C35", "coach", "Bilans au pouce : le message « Bilan validé » ne couvre ni
   const rect = (/** @type {any} */ a) => (a ? `${Math.round(a.left)},${Math.round(a.top)}–${Math.round(a.right)},${Math.round(a.bottom)}` : "(absent)");
   let n = 0;
   await t.step("ouvrir la série de bilans", async () => {
-    const bar = P.locator(".ca-bilans").first();
-    await bar.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("bandeau « bilans à valider » absent"); });
+    const bar = P.locator(BILANS).first();
+    await bar.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("ligne « bilans à valider » absente"); });
     n = Number(((await textOf(bar)).match(/(\d+) bilans? à valider/) || [])[1] || 0);
     ok(n >= 4, `seulement ${n} bilan(s) à valider`);
     await bar.click();
@@ -5976,22 +6006,18 @@ J("C35", "coach", "Bilans au pouce : le message « Bilan validé » ne couvre ni
   await t.step("la carte « Bravo » de Karim cite chaque record battu hier", async () => {
     await t.tap(/^Fermer les bilans$/);
     await t.see(/Bon(?:jour|soir)/);
-    const card = P.locator(".ca-qwrap").filter({ hasText: /Karim a battu/ }).first();
-    await card.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de carte « Karim a battu … » dans la file"); });
+    const card = t.card(/Karim a battu/);
+    await t.openCard(/Karim a battu/);
     await card.scrollIntoViewIfNeeded();
-    const txt = await flatOf(card);
+    const txt = (await t.cardSays(card)).replace(/\s+/g, " ");
     ok(/Karim a battu 2 records/.test(txt), `titre de la carte : ${txt.slice(0, 160)}`);
     ok(/2 records hier : squat barre 6 × 147,5 kg et soulevé de terre 7 × 195 kg\./.test(txt), `texte de la carte : ${txt.slice(0, 220)}`);
     await t.shot("bravo-karim");
   });
   await t.step("« Féliciter » : le mot préparé cite les deux records et part tel quel", async () => {
-    const card = P.locator(".ca-qwrap").filter({ hasText: /Karim a battu/ }).first();
-    let scope;
-    if (t.wide) { // grand écran : la carte compacte ouvre son détail à droite, avec le mot prêt à partir
-      await card.getByRole("button", { name: /Afficher le détail/ }).first().click();
-      scope = P.locator(".ca-q-ctx");
-    } else {
-      await t.tap(/^Féliciter$/, card);
+    let scope = await t.openCard(/Karim a battu/);
+    if (!t.wide) { // grand écran : le mot est déjà prêt dans la colonne de droite
+      await t.tap(/^Féliciter Karim$/, scope);
       scope = await t.sheetOpen(/Féliciter Karim/);
     }
     const area = scope.getByRole("textbox").first();
@@ -6116,16 +6142,14 @@ J("C37", "coach", "File au pouce : « Reprendre le suivi » touché deux fois (1
     await t.idle();
     await P.clock.setSystemTime(new Date("2026-12-22T09:30:00+01:00"));
     await t.reload();
-    await t.see(/Julie : reprise prévue aujourd'hui/);
-    await t.see(/Karim : reprise prévue aujourd'hui/);
+    for (const who of [/Julie : reprise prévue aujourd'hui/, /Karim : reprise prévue aujourd'hui/]) await t.card(who).waitFor({ state: "visible", timeout: 8000 });
   });
   const status = () => t.world(w => w.clients.filter(c => c.id === "julie" || c.id === "karim").map(c => c.status).sort().join(","));
   for (const [gap, who] of [[140, "Julie"], [300, "Karim"]]) {
     await t.step(`« Reprendre le suivi » de ${who} touché deux fois (${gap} ms) : un seul suivi repris, aucune fiche ouverte`, async () => {
       const before = await status();
-      const card = P.locator(".ca-qwrap").filter({ hasText: `${who} : reprise prévue aujourd'hui` }).first();
-      if (t.wide) await card.click();
-      const btn = (t.wide ? P : card).getByRole("button", { name: /^Reprendre le suivi$/ }).locator("visible=true").first();
+      const card = await t.openCard(new RegExp(`${who} : reprise prévue aujourd'hui`));
+      const btn = card.getByRole("button", { name: /^Reprendre le suivi$/ }).locator("visible=true").first();
       await btn.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check(`« Reprendre le suivi » introuvable pour ${who}`); });
       await btn.scrollIntoViewIfNeeded();
       await P.waitForTimeout(900);
@@ -6657,42 +6681,33 @@ const moneyOf = (t, id) => t.saved("demo", (/** @type {any} */ w, /** @type {str
     pays: b.payments.map((/** @type {any} */ p) => ({ date: p.date, amount: p.amount, status: p.status, label: p.label || "" })) };
 }, id);
 /** Carte de la file d'une séance en présentiel de Sophie, pas notée. @param {any} t */
-const sophieCard = async t => {
-  const c = t.card(/Sophie : séance .* pas notée/);
-  await c.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de carte « Sophie : séance … pas notée » dans la file"); });
-  return onCard(t, /Sophie : séance .* pas notée/);
-};
-/**
- * Là où se font les gestes d'une carte de la file : la carte elle-même (téléphone), ou son détail, à droite, une fois choisie
- * (grand écran, où la carte est compacte). @param {any} t @param {RegExp} re
- */
-async function onCard(t, re) {
-  const c = t.card(re);
-  await c.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check(`pas de carte « ${re} » dans la file`); });
-  if (!t.wide) return c;
-  await c.getByRole("button", { name: /Afficher le détail/ }).first().click();
-  const side = t.page.locator(".ca-q-ctx");
-  await side.locator(".ca-ctx-title").filter({ hasText: nb(re) }).waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`le détail de « ${re} » ne s'ouvre pas à droite`); });
-  return side;
-}
+const sophieCard = t => onCard(t, /Sophie : séance .* pas notée/);
+/** Là où se font les gestes d'un sujet d'« Aujourd'hui », une fois ouvert. @param {any} t @param {RegExp} re */
+const onCard = (t, re) => t.openCard(re);
 /** Le mot à envoyer pour une carte : la feuille de « Relancer », « Répondre » (téléphone), ou le champ du détail (grand écran). @param {any} t @param {RegExp} re @param {RegExp} act */
 async function writeFor(t, re, act) {
+  const c = t.card(re), s = t.sheet();
+  await c.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check(`pas de carte « ${re} » dans la file`); });
+  const shut = !/\bopen\b/.test((await c.locator(".ca-item").getAttribute("class")) || ""), ask = /^c-q-/.test((await c.getAttribute("data-card")) || "");
   const where = await onCard(t, re);
   if (t.wide) return where;
-  await t.tap(act, where);
-  const s = t.sheet();
-  await s.waitFor({ state: "visible", timeout: 6000 });
+  if (!(shut && ask)) { // toucher la ligne d'une question ouvre déjà la feuille de réponse
+    const main = where.getByRole("button", { name: act }).locator("visible=true").first();
+    if (await main.count()) await main.click();
+    else await t.cardMore(re, act); // le geste est dans « ⋯ »
+  }
+  await s.getByRole("textbox").first().waitFor({ state: "visible", timeout: 6000 });
   return s;
 }
-/** « Déjà vus aujourd'hui » → « Remettre » la carte de cette séance ; le message affiché doit dire `said`. @param {any} t @param {RegExp} what @param {RegExp} said */
+/** « Déjà fait » › « Vu aujourd'hui » → « Remettre » la carte de cette séance, puis retour à « Aujourd'hui » ; le message affiché doit dire `said`. @param {any} t @param {RegExp} what @param {RegExp} said */
 const putBack = async (t, what, said) => {
+  await t.tap(/^Déjà fait/);
   const row = t.page.locator(".ca-handled-row").filter({ hasText: nb(what) }).first();
-  // La liste reste ouverte d'un geste à l'autre : on ne la touche que si la ligne n'y arrive pas.
-  const there = await row.waitFor({ state: "visible", timeout: 1500 }).then(() => true).catch(() => false);
-  if (!there) await t.tap(/^Déjà vus aujourd'hui/);
-  await row.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`« ${what} » absente de « Déjà vus aujourd'hui »`); });
+  await row.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check(`« ${what} » absente de « Vu aujourd'hui »`); });
   await row.getByRole("button", { name: /^Remettre/ }).click();
   await t.toast(said);
+  await t.tap(/^Aujourd'hui/);
+  await t.see(/Bon(?:jour|soir)/);
 };
 
 J("C44", "coach", "Absence de Sophie : décomptée, remise dans la file, décomptée encore, puis « Séance faite : la noter » → une seule séance au forfait, jamais deux ; à la séance, « Remettre » retire le paiement, sauf déjà encaissé (C01)", { key: true, se: true }, async t => {
@@ -6801,11 +6816,11 @@ J("C46", "coach", "Paiement de Thomas : l'échéance de décembre déplacée en 
     await t.sheetClosed();
     await t.toast(/100 € de Thomas : payé aujourd'hui.* 50 € restent à payer/);
     await t.card(/Thomas : 50 € en retard/).waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("le reste dû n'est pas dans la file"); });
-    await t.tap(/^Activité/);
+    await t.tap(/^Paiements/);
     await t.see(/50 € en retard/);
     const m = await moneyOf(t, "thomas");
     ok(m.pays.some(p => p.amount === 100 && p.status === "paye") && m.pays.some(p => p.amount === 50 && p.status !== "paye"), `paiements : ${JSON.stringify(m.pays.slice(-3))}`);
-    await t.tap(/^À traiter/);
+    await t.tap(/^Aujourd'hui/);
   });
   await t.step("la fiche : le reste passe au 9 janvier, et c'est toujours l'abonnement de décembre", async () => {
     await t.openClient("Thomas");
@@ -6824,7 +6839,7 @@ J("C46", "coach", "Paiement de Thomas : l'échéance de décembre déplacée en 
     const m = await moneyOf(t, "thomas"), due = m.pays.filter(p => p.status !== "paye");
     ok(due.length === 2 && due.reduce((n, p) => n + p.amount, 0) === 200, `le 20 janvier : ${JSON.stringify(due)}`);
     ok(m.nextDue === "2027-02-09", `prochaine échéance : ${m.nextDue}`);
-    await t.tap(/^Activité/);
+    await t.tap(/^Paiements/);
     await t.see(/200 € en retard/);
   });
 });
@@ -7053,7 +7068,7 @@ J("C52", "coach", "Tom, invité pour de vrai : son app est sur son téléphone ;
   let id = "";
   await t.step("inviter Tom, puis « a commencé : démarrer le suivi » : la fiche dit que rien ne passe d'une app à l'autre", async () => {
     await t.tap(/^Élèves$/);
-    await t.tap(/^Inviter un élève$/);
+    await t.tap(/^Ajouter un élève$/);
     await t.fill(/^Prénom/, "Tom");
     await t.tap(/^Créer l'invitation$/);
     await P.waitForFunction(() => /inviter\?eleve=/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'écran de partage ne s'ouvre pas"); });
@@ -7080,8 +7095,9 @@ J("C52", "coach", "Tom, invité pour de vrai : son app est sur son téléphone ;
   });
   await t.step("message à plusieurs : dix-huit le reçoivent, Tom est nommé avant et après l'envoi", async () => {
     await t.go("#/coach/eleves");
-    await t.tap(/^Message à plusieurs$/);
-    const s = await t.sheetOpen(/Message à plusieurs/);
+    await t.tap(/^Autres gestes pour tes élèves$/);
+    await t.tap(/^Écrire à plusieurs/, t.sheet());
+    const s = await t.sheetOpen(/Écrire à plusieurs/);
     await s.getByRole("textbox", { name: "Ton message" }).fill("Pas de séance le 25 décembre. Bonnes fêtes !");
     await t.see(/En démo, ce message n'arrive pas sur le téléphone de Tom\. Envoie-le aussi par WhatsApp ou SMS, depuis son fil\./);
     await t.shot("message-a-plusieurs");
@@ -7627,20 +7643,20 @@ J("C54", "coach", "Séances arrêtées avant la fin, mais faites : bilan, fiche 
 
 /* ============== La vraie vie, côté coach : la file se tait, revient au bon moment, et ne demande qu'un geste ============== */
 
-/** « À suivre », ouvert : ses lignes (« titre · suite »). @param {any} t @returns {Promise<string[]>} */
+/** « Déjà fait » › « À suivre » : ses lignes (« titre · suite ») ; on y reste. @param {any} t @returns {Promise<string[]>} */
 async function follows(t) {
+  await t.tap(/^Déjà fait/);
+  await t.see(/Par l'app, toute seule/);
   const box = t.page.locator(".ca-follow");
   if (!(await box.count())) return [];
-  if (!(await box.locator("li").first().isVisible().catch(() => false))) await t.tap(/À suivre/, box);
-  await box.locator("li").first().waitFor({ state: "visible", timeout: 5000 });
   return box.locator("li").evaluateAll((/** @type {any[]} */ l) => l.map(e => [".title", ".subline"].map(q => (e.querySelector(q) || {}).innerText || "").join(" · ").replace(/[\u00a0\u202f]/g, " ")));
 }
 /** Cartes de la file qui parlent de `re`, dans l'ordre. @param {any} t @param {RegExp} re @returns {Promise<string[]>} */
-const cardsOf = async (t, re) => (await t.page.locator(".ca-qwrap").evaluateAll((/** @type {any[]} */ l) => l.map(e => e.innerText.replace(/[\u00a0\u202f]/g, " ").replace(/\s*\n\s*/g, " · ").trim()))).filter((/** @type {string} */ x) => re.test(x));
-/** Déplie la file (« Encore 31 sujets › Tout afficher »), si elle est repliée. @param {any} t */
+const cardsOf = async (t, re) => (await t.page.locator(".ca-qwrap").evaluateAll((/** @type {any[]} */ l) => l.map(e => `${(e.querySelector(".ca-hit") || e).getAttribute("aria-label") || ""} ${e.innerText}`.replace(/[\u00a0\u202f]/g, " ").replace(/\s*\n\s*/g, " · ").trim()))).filter((/** @type {string} */ x) => re.test(x));
+/** Déplie « Aujourd'hui » (« Voir les 31 autres »), si des sujets sont repliés. @param {any} t */
 async function unfold(t) {
   await t.page.locator(".ca-qwrap").first().waitFor({ state: "visible", timeout: 8000 });
-  const more = t.page.getByRole("button", { name: /^Tout afficher$/ }).locator("visible=true").first();
+  const more = t.page.getByRole("button", { name: /^Voir (?:les \d+ autres|l'autre)/ }).locator("visible=true").first();
   if (await more.count()) { await more.click(); await t.page.waitForTimeout(250); }
 }
 /** Rouvre l'app plus tard, un autre jour. @param {any} t @param {string} at */
@@ -7652,7 +7668,7 @@ J("C55", "coach", "Malaise de Julie un vendredi soir : lundi, il est en tête de
     await unfold(t);
     const c = t.card(/Julie a signalé un malaise vendredi/);
     await c.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("le malaise de vendredi n'est pas dans la file"); });
-    ok(/Julie a signalé un malaise vendredi/.test(await textOf(t.page.locator(".ca-qwrap").first())), "le malaise n'est pas en tête de file");
+    ok(/Julie a signalé un malaise vendredi/.test(await t.firstCard()), "le malaise n'est pas en tête de file");
     await t.see(/Signalé vendredi à 18 h 12/);
     await c.scrollIntoViewIfNeeded();
     await t.shot("malaise-du-vendredi");
@@ -7673,7 +7689,7 @@ J("C55", "coach", "Malaise de Julie un vendredi soir : lundi, il est en tête de
   await t.step("chez Léa, la carte revient en tête, avec sa réponse, et le feu vert n'est plus répété à côté", async () => {
     await t.toCoach();
     await t.see(/Julie ne va pas encore bien depuis son malaise de vendredi/);
-    ok(/Julie ne va pas encore bien/.test(await textOf(t.page.locator(".ca-qwrap").first())), "la réponse de Julie n'est pas en tête");
+    ok(/Julie ne va pas encore bien/.test(await t.firstCard()), "la réponse de Julie n'est pas en tête");
     await t.see(/Réponse à « Comment ça va depuis \? », ce matin, 8 h 05 : « Pas encore bien »/);
     const rows = await follows(t);
     ok(!rows.some(x => /feu vert/.test(x)), `le même sujet deux fois : ${rows.join(" | ")}`);
@@ -8367,10 +8383,11 @@ J("C73", "coach", "Retour de vacances le 11 janvier : un mot à tous ses élève
     before = await quiet();
     ok(before >= 8, `${before} élèves à relancer`);
   });
-  await t.step("Élèves › « Message à plusieurs » › envoyé à tous", async () => {
+  await t.step("Élèves › « ⋯ » › « Écrire à plusieurs » › envoyé à tous", async () => {
     await t.go("#/coach/eleves");
-    await t.tap(/^Message à plusieurs$/);
-    const s = await t.sheetOpen(/Message à plusieurs/);
+    await t.tap(/^Autres gestes pour tes élèves$/);
+    await t.tap(/^Écrire à plusieurs/, t.sheet());
+    const s = await t.sheetOpen(/Écrire à plusieurs/);
     await s.locator("textarea").first().fill("Je suis de retour ! Comment ça va de ton côté ?");
     await t.tap(/^Envoyer/, s);
     await t.toast(/Message envoyé à \d+ élèves/);
@@ -8685,16 +8702,16 @@ J("C82", "coach", "Thomas doit 150 € et signale un malaise : Activité ne prop
   await t.enterCoach();
   await engineDo(t, "Malaise", `return E.reportAlert(w, { clientId: "thomas", kind: "malaise" }, now);`);
   await t.step("Activité : pas de rappel d'argent, et la raison", async () => {
-    await t.tap(/^Activité/);
+    await t.tap(/^Paiements/);
     await t.see(/Thomas a signalé un malaise : prends d'abord des nouvelles/);
     ok(!(await t.page.getByRole("button", { name: /^Relancer$/ }).locator("visible=true").count()), "« Relancer » pour de l'argent pendant un malaise");
     await t.shot("nouvelles-d-abord");
   });
   await t.step("vu avec Thomas : le rappel revient", async () => {
-    await t.tap(/^À traiter/);
+    await t.tap(/^Aujourd'hui/);
     await t.tap(/^Vu avec Thomas$/, await onCard(t, /Thomas a signalé un malaise/));
     await t.page.waitForTimeout(900);
-    await t.tap(/^Activité/);
+    await t.tap(/^Paiements/);
     await t.notSee(/prends d'abord des nouvelles/, "la phrase reste après « Vu avec Thomas »");
     await t.page.getByRole("button", { name: /^Relancer/ }).locator("visible=true").first().waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("« Relancer » ne revient pas une fois l'alerte vue"); });
   });
@@ -8761,7 +8778,7 @@ J("C84", "coach", "Julie a payé trois mois d'avance : « Terminer le suivi » d
 J("C85", "coach", "Sophie à 13 séances sur 10 : « Forfait dépassé » se lit pareil dans la fiche et dans Activité, et ces séances comptent dans l'attendu (RC-11)", { key: true }, async t => {
   await t.page.clock.install({ time: MONDAY_0930 });
   await t.enterCoach();
-  const waited = async () => { await t.tap(/^Activité/); await t.see(/Attendu ce mois/); await t.page.waitForTimeout(300); const m = /Attendu ce mois\s+([\d ]+) €/.exec((await t.text()).replace(/\n+/g, " ")); return m ? Number(m[1].replace(/\s/g, "")) : NaN; };
+  const waited = async () => { await t.tap(/^Paiements/); await t.see(/Attendu ce mois/); await t.page.waitForTimeout(300); const m = /Attendu ce mois\s+([\d ]+) €/.exec((await t.text()).replace(/\n+/g, " ")); return m ? Number(m[1].replace(/\s/g, "")) : NaN; };
   const a0 = await waited();
   await engineDo(t, "13 sur 10", `const c = w.clients.find(x => x.id === "sophie"), b = c.billing; return { ...w, clients: w.clients.map(x => x.id === "sophie" ? { ...x, billing: { ...b, sessionsUsed: b.sessionsTotal + 3 } } : x) };`);
   await t.step("Activité : « Forfait dépassé », et les séances au-delà dans l'attendu", async () => {
@@ -9146,9 +9163,9 @@ J("C92", "coach", "Toute sa liste d'un coup : collée telle quelle, les doutes d
   /** Les invités de la liste, tels qu'enregistrés. */
   const guests = () => t.saved("demo", (/** @type {any} */ w) => w.clients.filter((/** @type {any} */ c) => c.invite && (c.invite.toSend || c.invite.by)).map((/** @type {any} */ c) => ({ id: c.id, name: `${c.firstName} ${c.lastName}`.trim(), toSend: !!c.invite.toSend, by: c.invite.by || "", price: c.billing.price, formula: c.billing.formula, notes: c.notes.map((/** @type {any} */ n) => n.text) })));
   await t.enterCoach();
-  await t.step("Élèves → Inviter → « Plusieurs élèves d'un coup » → « Coller » : l'app a tout rangé, et l'écran le montre", async () => {
+  await t.step("Élèves → Ajouter un élève → « Plusieurs élèves d'un coup » → « Coller » : l'app a tout rangé, et l'écran le montre", async () => {
     await t.tap(/^Élèves$/);
-    await t.tap(/^Inviter un élève$/);
+    await t.tap(/^Ajouter un élève$/);
     await t.tap(/Plusieurs élèves d'un coup/);
     await t.page.evaluate((/** @type {string} */ v) => navigator.clipboard.writeText(v), LIST);
     await t.tap(/^Coller$/);
@@ -9223,6 +9240,10 @@ J("C92", "coach", "Toute sa liste d'un coup : collée telle quelle, les doutes d
     ok((await guests()).filter((/** @type {any} */ x) => x.toSend).length === 4, "Marc n'est pas revenu à envoyer");
     await t.go("#/coach/eleves");
     await t.see(/18 élèves suivis · 5 invitations en attente/i);
+    await t.tap(/^Autres gestes pour tes élèves$/);
+    await t.tap(/^Envoyer les 4 invitations/, t.sheet());
+    await t.see(/1 envoyée sur 5/);
+    await t.go("#/coach"); // la même chose, à un toucher, dans « Aujourd'hui »
     await t.tap(/4 invitations à envoyer/);
     await t.see(/1 envoyée sur 5/);
   });
@@ -9233,13 +9254,13 @@ J("C92", "coach", "Toute sa liste d'un coup : collée telle quelle, les doutes d
     ok(/text=Coucou Paul, c'est par ici : https?:\S+#\/rejoindre\?/.test(wa), `message de Paul : ${wa.slice(0, 160)}`);
     await t.shot("message-pour-tous");
   });
-  await t.step("tout envoyé : l'app le dit, sans prétendre savoir qui a ouvert ; À traiter n'a pas bougé", async () => {
+  await t.step("tout envoyé : l'app le dit, sans prétendre savoir qui a ouvert ; « Aujourd'hui » n'a pas bougé", async () => {
     for (let i = 0; i < 4; i++) { const who = await t.page.locator(".cc-send-card h2").innerText(); await t.tap(/^Copier$/, card); await t.page.waitForFunction((/** @type {string} */ n) => { const h = document.querySelector(".cc-send-card h2"); return !h || h.textContent !== n; }, who, { timeout: 6000 }).catch(() => { throw new Check(`après ${who}, la personne suivante n'arrive pas`); }); }
     await t.see(/Tout est envoyé\./);
     await t.see(/D'ici, tu ne vois pas qui ouvre son lien/);
     await t.shot("tout-envoye");
     ok((await guests()).every((/** @type {any} */ x) => !x.toSend && x.by === "copie"), "une invitation reste à envoyer");
-    await t.tap(/^À traiter/);
+    await t.tap(/^Aujourd'hui/);
     ok(!(await t.page.locator(".ca-qwrap").filter({ hasText: /Nadia|Paul Roux|Zoé/ }).count()), "un invité pas encore arrivé est déjà dans la file");
     await t.notSee(/invitations? à envoyer/);
   });
@@ -9298,7 +9319,7 @@ J("C93", "coach", "Gérard paie sa prochaine séance en deux fois, 30 € lundi 
     await t.notSee(/Gérard : \d+ € en retard/, "la file réclame une séance déjà payée");
     await dossier();
     await t.notSee(/\d € à recevoir/, "la fiche attend encore de l'argent");
-    await t.tap(/^Activité/);
+    await t.tap(/^Paiements/);
     await t.see(/Attendu ce mois/);
     await t.notSee(/Gérard Blanc[^€]{0,40}\d+ € en retard/, "Activité dit Gérard en retard");
     const m = await moneyOf(t, "gerard");
@@ -9371,7 +9392,7 @@ J("C94", "coach", "Gérard, 55 € d'avance, puis « Pas encore payé », 20 €
     await t.go("#/coach");
     await unfold(t);
     await t.notSee(/Gérard : \d+ € en retard/, "en retard avant même que la séance soit faite");
-    await t.tap(/^Activité/);
+    await t.tap(/^Paiements/);
     await t.see(t.wide ? /15 € attendus avec sa prochaine séance/ : /Gérard Blanc\s+À la séance · 55 €\s+En attente/);
   });
   await t.step("séance notée le 31 : dix jours après, 15 € en retard, et le rappel ne finit jamais par deux points", async () => {
@@ -9497,7 +9518,7 @@ J("C97", "coach", "Julie, en pause, reprend le jour même de son échéance : se
     await t.ficheTab("Dossier");
     await t.see(/150 € à recevoir/);
     await t.see(/Prochaine échéance : jeu\. 28 janv\./);
-    await t.tap(/^Activité/);
+    await t.tap(/^Paiements/);
     await t.see(/150 € attendus aujourd'hui/);
     await t.shot("attendus-aujourd-hui");
   });
@@ -10422,7 +10443,7 @@ J("E97", "élève", "Fil : « mon cœur s'est emballé pendant la séance, j'ai 
   });
   await t.step("chez Léa : Sécurité en tête, avec ses mots ; « Écrire » prend des nouvelles", async () => {
     await t.toCoach();
-    const first = await textOf(t.page.locator(".ca-qwrap").first());
+    const first = await t.firstCard();
     ok(/Julie a signalé des battements de cœur inhabituels/.test(first) && /s'est emballé pendant la séance/.test(first), `première carte : ${first.slice(0, 260)}`);
     takesNews(await readyReply(t, /Julie a signalé des battements/, /^Écrire$/));
     await t.shot("reponse");
@@ -10883,7 +10904,9 @@ J("C104", "coach", "Retrouver quelqu'un dans la liste : un numéro qui vient d'a
   });
   await t.step("dans « Impayés », chercher Julie : l'app dit qu'elle est ailleurs, et y mène", async () => {
     await search.fill("");
-    await t.chip(/^Impayés/);
+    await t.tap(/^Autres gestes pour tes élèves$/);
+    await t.tap(/^Voir les impayés/, t.sheet());
+    await t.sheetClosed();
     await search.fill("Julie");
     await t.see(/Julie Moreau n'est pas dans « Impayés »\./);
     await t.shot("autre-filtre");
@@ -11473,7 +11496,7 @@ J("E109", "élève", "Idées noires mal écrites (« je veu mourir ») : l'écra
   });
   await t.step("chez Léa : première carte ; la réponse toute prête prend des nouvelles et dit le 3114", async () => {
     await t.toCoach();
-    const first = await textOf(t.page.locator(".ca-qwrap").first());
+    const first = await t.firstCard();
     ok(/Julie/.test(first) && /idées noires/i.test(first), `première carte : ${first.slice(0, 260)}`);
     const said = await readyReply(t, /Julie.*idées noires/i, /^(Écrire|Répondre)$/);
     ok(/3114/.test(said) && !NO_CHEER.test(said), `réponse prête : ${said}`);
@@ -11508,7 +11531,7 @@ J("E110", "élève", "Bas du dos 5/10 et « j'ai plus de force dans la jambe » 
   });
   await t.step("chez Léa : Sécurité en tête, avec l'endroit, la note et les mots de Julie ; la réponse prend des nouvelles", async () => {
     await t.toCoach();
-    const first = await textOf(t.page.locator(".ca-qwrap").first());
+    const first = await t.firstCard();
     ok(/Julie/.test(first) && /Douleur au bas du dos, 5\/10\. J'ai plus de force dans la jambe/.test(first), `première carte : ${first.slice(0, 320)}`);
     takesNews(await readyReply(t, /Julie a signalé un signe inquiétant/, /^Écrire$/));
     await t.shot("dos-jambe-lea");
@@ -11776,7 +11799,7 @@ J("E114", "élève", "Enceinte (« je suis encinte » dans le fil) : l'app en ti
   });
   await t.step("chez Léa : l'alerte d'abord ; la réponse prête ne parle ni de séance manquée, ni de « bonne question »", async () => {
     await t.toCoach();
-    const first = await textOf(t.page.locator(".ca-qwrap").first());
+    const first = await t.firstCard();
     ok(/Julie/.test(first), `première carte : ${first.slice(0, 200)}`);
     const said = await readyReply(t, /Julie/, /^(Écrire|Répondre)$/);
     ok(/comment tu te sens|Comment ça va/i.test(said) && /ta maternité/.test(said) && !NO_CHEER.test(said) && !/manqué|pas vu passer|un médecin/i.test(said), `réponse prête : ${said}`);
@@ -12257,7 +12280,7 @@ J("E122", "élève", "Habitudes dans l'invitation : Léa les choisit pour Emma, 
   await t.step("Léa invite Emma avec deux habitudes", async () => {
     await t.enterCoach();
     await t.tap(/^Élèves$/);
-    await t.tap(/^Inviter un élève$/);
+    await t.tap(/^Ajouter un élève$/);
     await t.fill(/^Prénom/, "Emma");
     await t.chip("Remise en forme");
     await t.tap(/^Plus d'options/);
@@ -13459,10 +13482,10 @@ J("E133", "élève", "Bilan : « Je ne mange presque plus rien » : sous « Envo
   });
   await t.step("chez Léa : les bilans passent juste après la sécurité, et disent pourquoi", async () => {
     await t.toCoach();
-    const bar = t.page.locator(".ca-bilans").locator("visible=true").first();
+    const bar = t.page.locator(BILANS).locator("visible=true").first();
     await bar.waitFor({ state: "visible", timeout: 10000 });
     ok(/Julie a écrit quelque chose d'important : à lire d'abord/.test(await textOf(bar)), `bandeau : ${await textOf(bar)}`);
-    const order = await t.page.evaluate(() => [...document.querySelectorAll(".ca-bilans, .ca-q [data-card]")].map(e => (e.classList.contains("ca-bilans") ? "bilans" : e.getAttribute("data-card") || "")));
+    const order = await t.page.evaluate(() => [...document.querySelectorAll(".ca-q [data-card]")].map(e => (e.getAttribute("data-card") || "").replace("~", "")));
     const at = order.indexOf("bilans"), ask = order.findIndex(k => k.startsWith("c-q-")), sec = order.findLastIndex(k => k.startsWith("c-sec-"));
     ok(ask > 0 && sec >= 0 && at > sec && at < ask, `ordre de la file : ${order.slice(0, 6).join(", ")}`);
     await t.shot("file");

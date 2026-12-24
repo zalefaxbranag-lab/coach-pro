@@ -340,7 +340,7 @@ export function ReplySheet({ w, card, actionId, now, draft, onClose, onDone }) {
   const aiAllowed = aiForCard(card), day = useAskedDay({ w, card, now, draft });
   const r = useReply({
     w, clientId: card.clientId, now, intent: intentOf(actionId), draft: day.draft, card, aiAllowed, follow: !!day.key, ctxKey: day.key, low: low && (day.body || true),
-    sendLabel: "Envoyer", label: `Message à ${first}`,
+    sendLabel: `Envoyer à ${first}`, label: `Message à ${first}`,
     onSend: p => {
       const token = sendForCard(card, actionId, p, first);
       if (!token) { toast("Rien n'a été envoyé : écris un message d'abord.", { tone: "danger" }); return false; }

@@ -9,7 +9,7 @@ import * as E from "../../src/engine/index.js";
 import {
   wordPlural, splitQueue, bilansMinutes, savedLine, savedOf, actionToast, approvedToast, replyHours, replyDue, questionDue,
   FICHE_TABS, ficheTab, nothingLine, detailWithout, progressText, withProgress, topicState, decisionFact, lightWeeks,
-  visibleActions, lightOf, summaryMetrics, checkinNotes, extraTags, sameText, keepUnits,
+  gesturesOf, lightOf, summaryMetrics, checkinNotes, extraTags, sameText, keepUnits,
   deNom, queNom, effortOf, withoutLabel,
 } from "../../src/views/coach/queue-logic.js";
 import { brouillonCtx, bilanCard, bilanRequests, bilanFacts } from "../../src/views/coach/queue-ai.js";
@@ -46,7 +46,7 @@ test("file : sécurité et questions d'abord, bilans en bandeau, reste ensuite",
 });
 
 test("temps gagné : barème unique du moteur (K9), ligne courte sous le titre", () => {
-  assert.equal(savedLine(240, 50), "≈ 4 h gagnées cette semaine");
+  assert.equal(savedLine(240, 50), "environ 4 h gagnées cette semaine");
   assert.equal(savedLine(0, 3), "3 ajustements faits pour toi cette semaine");
   assert.equal(savedLine(0, 0), "");
   assert.equal(savedOf({ minutes: 245, minutesSaved: 10 }), 245);
@@ -66,8 +66,8 @@ test("temps gagné : barème unique du moteur (K9), ligne courte sous le titre",
 test("toasts : l'effet d'une décision, pas « Approuvé. »", () => {
   const card = /** @type {any} */ (mk({ type: "decision", ref: { decisionId: "d1" } }));
   const cal = /** @type {any} */ ({ id: "d1", kind: "calories", title: "−150 kcal par jour", data: { from: 2620, to: 2470, floorKcal: 1900 } });
-  assert.equal(sp(actionToast(card, "approuver", "Antoine", [cal])), "Antoine passe à 2 470 kcal par jour. Message envoyé dans son fil.");
-  assert.equal(sp(approvedToast([{ ...cal, data: { from: 2000, to: 1500, floorKcal: 1700 } }], "Julie")), "Julie passe à 1 700 kcal par jour. Message envoyé dans son fil.");
+  assert.equal(sp(actionToast(card, "approuver", "Antoine", [cal])), "Antoine passe à 2 470 kcal par jour. Un message s'ajoute à vos échanges.");
+  assert.equal(sp(approvedToast([{ ...cal, data: { from: 2000, to: 1500, floorKcal: 1700 } }], "Julie")), "Julie passe à 1 700 kcal par jour. Un message s'ajoute à vos échanges.");
   const vol = /** @type {any} */ ({ kind: "volume", title: "Volume", data: { items: [{ name: "Squat goblet", from: 3, to: 4 }, { name: "Presse à cuisses", from: 3, to: 4 }] } });
   assert.equal(approvedToast([vol], "Julie"), "Une série de plus pour Julie : squat goblet et presse à cuisses, dès sa prochaine séance.");
   assert.equal(approvedToast([], "Karim", true), "Hausses validées pour Karim, dès ses prochaines séances.");
@@ -110,7 +110,7 @@ test("délai de réponse promis (K5) : reste, retard, week-end", () => {
 });
 
 test("fiche : 4 onglets, anciens liens, une ligne « rien noté », pas de doublon", () => {
-  assert.deepEqual(FICHE_TABS.map(t => t.label), ["Aujourd'hui", "Programme", "Fil", "Dossier"]);
+  assert.deepEqual(FICHE_TABS.map(t => t.label), ["Suivi", "Programme", "Messages", "Infos"]);
   assert.deepEqual(ficheTab("sante"), { tab: "dossier", section: "sante" });
   assert.deepEqual(ficheTab("tendances"), { tab: "programme", section: "tendances" });
   assert.deepEqual(ficheTab("fil"), { tab: "fil", section: null });
@@ -377,7 +377,7 @@ test("alerte malaise (K1) en tête de file, départ de l'élève (K2) sans actio
   assert.match(alert.id, /^c-sec-alert-/);
   const { top } = splitQueue(q1, true);
   assert.equal(top[0].id, alert.id, "la carte d'alerte reste la première de la partie « Sécurité »");
-  assert.deepEqual(visibleActions(alert).map(a => a.id).slice(0, 1), ["repondre"]);
+  assert.equal(gesturesOf(alert).main?.id, "repondre");
   assert.equal(E.clientState(w1, "julie", t).label, "Sécurité");
   const st1 = topicState(E.clientState(w1, "julie", t), q1.filter(c => c.clientId === "julie"));
   assert.equal(st1.label, "Sécurité");
@@ -388,7 +388,7 @@ test("alerte malaise (K1) en tête de file, départ de l'élève (K2) sans actio
   const left = E.queue(w2, t).find(c => c.clientId === "karim" && c.ref && /** @type {any} */ (c.ref).kind === "depart");
   assert.ok(left, "carte « a arrêté son suivi »");
   assert.equal(left.title, "Karim a arrêté son suivi");
-  assert.deepEqual(visibleActions(left).map(a => a.id), ["vu"]);
+  assert.deepEqual([gesturesOf(left).main?.id, gesturesOf(left).second, gesturesOf(left).rest], ["vu", null, []]);
   assert.ok(!splitQueue([left], true).top.length, "pas en tête : ce n'est pas urgent");
 });
 
