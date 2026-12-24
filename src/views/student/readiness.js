@@ -4,8 +4,8 @@
    Plusieurs douleurs (VE-04, pains-field.js) : une ligne par zone, chaque geste ne change que la sienne ; une douleur forte
    d'un jour d'avant, sans nouvelles, est demandée en premier (VE-01).
    Quitter l'écran n'efface rien (ELV-05) : ce qui est dit s'enregistre, et s'annule d'un toucher.
-   Préremplissage : paramètres `?sommeil=&energie=&douleur=1` (widget d'Aujourd'hui), `?douleur=1&zone=genou` (bouton
-   « Noter une douleur » de l'assistant) ou forme déjà notée. */
+   Préremplissage : paramètres `?sommeil=&energie=&douleur=1` (« Oui » à la douleur en touchant « Commencer », start.js : la séance
+   démarre ensuite d'ici), `?douleur=1&zone=genou` (« Noter une douleur » de l'assistant) ou forme déjà notée. */
 import { html, useEffect, useRef, useState } from "../../lib/html.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
@@ -31,6 +31,7 @@ import { HealthSaid } from "./health-said.js";
 import { undoPress, MISTAKE_NOTE, MISTAKE_NOTE_DAY } from "./emergency-mistake.js";
 import { SevereSteps, painsToTell, strongOf } from "./severe-steps.js";
 import { useKeepSaid } from "./keep-said.js";
+import { startAfter, useStart } from "./start.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -86,6 +87,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   const [sleepH, setSleepH] = useState(/** @type {number|null} */ (r && typeof r.sleepH === "number" ? r.sleepH : null));
   // « 80 », « 14 » : une question avant de noter, comme pour la pesée, jamais « 16 h » à la place (VE-11).
   const [sleepOk, setSleepOk] = useState(/** @type {number|null} */ (r && typeof r.sleepH === "number" ? r.sleepH : null));
+  const [hours, setHours] = useState(sleepH !== null); // les heures : à qui veut les donner
   const sleepAsk = sleepH !== null && sleepOk !== sleepH ? sleepCheck(sleepH) : null;
   const askRef = useRef(/** @type {HTMLElement|null} */ (null));
   const [energy, setEnergy] = useState(/** @type {number|null} */ (p13(q.energie) || (r && r.energy) || null));
@@ -273,10 +275,10 @@ function ReadinessForm({ base, mode, me, plan, top }) {
       <p class="sub sa-p sa-ready-intro">${asks.length ? "Quelques questions" : "Trois questions"}. Ta séance s'adapte à ta journée.</p>
       ${asks.map(({ x, i }) => html`<${AskRow} key=${x.zone} row=${x} onChange=${by((/** @type {any} */ p) => setRows(rs => rs.map((y, k) => (k === i ? { ...y, ...p } : y))))} />`)}
       ${choices({ id: "sa-rq-sleep", title: "Comment as-tu dormi ?", opts: SLEEP, value: sleep, onPick: by(setSleep) })}
-      <div class="sa-hours">
-        <div class="grow"><div class="small strong">Heures de sommeil</div><div class="xs muted">Facultatif</div></div>
+      ${hours ? html`<div class="sa-hours">
+        <div class="grow small strong">Heures de sommeil</div>
         <${NumField} value=${sleepH} onChange=${by(setSleepH)} step=${0.5} min=${0} max=${999} unit="h" label="Heures de sommeil" decimals=${2} from=${7} placeholder="—" onBad=${() => setSleepH(null)} />
-      </div>
+      </div>` : html`<button type="button" class="sa-link sa-hours-more" onClick=${() => { haptic("tick"); setHours(true); }}>Noter mes heures</button>`}
       ${sleepAsk && html`<div class="mt12" ref=${askRef}><${Notice} tone="warn" icon="moon" action=${html`<div class="hstack wrap" style="--gap:8px">
           ${sleepAsk.fix !== null && html`<${Button} kind="primary" size="s" onClick=${() => { haptic("tick"); setSleepOk(sleepAsk.fix); setSleepH(sleepAsk.fix); }}>${`Noter ${hoursText(/** @type {number} */ (sleepAsk.fix))}`}<//>`}
           ${sleepAsk.keep && html`<${Button} kind="secondary" size="s" onClick=${() => { haptic("tick"); setSleepOk(sleepH); }}>${`Oui, ${hoursText(/** @type {number} */ (sleepH))}`}<//>`}
@@ -326,7 +328,7 @@ function ResultView({ base, me, result, coach, onEdit, top }) {
   // « Enregistrer » touché deux fois : le second toucher tombe ici, sur un bouton que l'élève n'a pas encore lu.
   const settled = useSettled();
   const go = (/** @type {string} */ to) => { if (settled()) nav.go(to, { replace: true }); };
-  const w = useWorld();
+  const w = useWorld(), run = useStart({ w, me, now: useNow(30000), base });
   const said = result.said, card = said && html`<div class="sa-said" role="status"><${HealthSaid} me=${me} text=${said.text} read=${said.read} /></div>`;
   /** Rien ne part de ce téléphone : de quoi le dire soi-même, juste sous la consigne. @param {readonly import("../../engine/readiness.js").Pain[]} list */
   const tell = list => coach && list.length > 0 && html`<${TellCoach} class="mt8" coach=${coach.firstName} text=${painDayText(coach.firstName, me.firstName, { pains: painsToTell(list) })} />`;
@@ -359,6 +361,7 @@ function ResultView({ base, me, result, coach, onEdit, top }) {
   }
   // « Et la tête qui tourne » : rien n'invite à aller à la séance tant que la conduite n'est pas lue (ELV-03).
   const seance = result.kind === "seance" && !(said && isAlarm(said.read));
+  const after = seance ? startAfter(nav.params) : null; // la forme demandée en touchant « Commencer » (start.js) : la séance suit
   const v = seance ? MODE_VIEW[/** @type {keyof typeof MODE_VIEW} */ (result.mode)] || MODE_VIEW.normale : { icon: "circle-check", tone: "ok", title: "Forme notée" };
   return html`<div class="scroll">
     ${top}
@@ -380,10 +383,13 @@ function ResultView({ base, me, result, coach, onEdit, top }) {
         ${result.consult && html`<${Notice} tone="warn" icon="info">${result.consult}<//>`}
       </div>
       <div class="stack mt24" style="--gap:10px">
-        ${seance && html`<${Button} size="l" block icon="dumbbell" onClick=${() => go(`${base}/seance/aujourdhui`)}>Voir ma séance<//>`}
-        <${Button} kind=${seance ? "secondary" : "primary"} size=${seance ? "m" : "l"} block onClick=${() => go(base)}>Retour à Aujourd'hui<//>
+        ${after ? html`<${Button} size="l" block icon="play" onClick=${() => { if (settled()) run.start(after); }}>C'est parti<//>`
+          : html`<${Button} size="l" block onClick=${() => go(base)}>Retour à Aujourd'hui<//>`}
+        ${after ? html`<${Button} kind="ghost" block onClick=${() => go(base)}>Pas maintenant<//>`
+          : seance && html`<${Button} kind="ghost" block icon="list" onClick=${() => go(`${base}/seance/aujourdhui`)}>Voir ma séance<//>`}
         <${Button} kind="ghost" block icon="pencil" onClick=${onEdit}>Modifier mes réponses<//>
       </div>
     </div>
+    ${run.sheets}
   </div>`;
 }

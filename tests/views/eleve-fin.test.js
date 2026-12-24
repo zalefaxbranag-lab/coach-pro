@@ -141,11 +141,11 @@ test("E : en Essentiel, une série notée se lit « 10 répétitions à 4 kg » 
   assert.equal(setWords({ reps: 10 }), "10 répétitions");
   assert.equal(setWords({ reps: 10, kg: 0 }), "10 répétitions", "0 kg : au poids du corps");
   assert.equal(setText({ reps: 10, kg: 4 }), "10 × 4 kg", "Complet et Expert gardent la notation courte");
-  // La rangée d'une série notée et la série à venir passent par les mots en Essentiel (pas de « × » à décoder).
+  // La rangée d'une série notée et la série à faire passent par les mots en Essentiel (pas de « × » à décoder).
   const ui = readFileSync("src/views/student/session-ui.js", "utf8");
   assert.match(ui, /const v = words \? setWords\(s\) : setText\(s\);/);
   const run = readFileSync("src/views/student/session-run.js", "utf8");
-  assert.match(run, /level === "essentiel" \? setWords\(pv\) : setText\(pv\)/);
+  assert.match(run, /words \? setWords\(\{ \.\.\.v, kg: picks \? undefined : v\.kg \}, hand\) : setText\(v, hand\)/);
 });
 
 /* ================= H. Dictée pas encore notée ================= */

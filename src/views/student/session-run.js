@@ -1,7 +1,7 @@
 // @ts-check
-/* Séance guidée, pendant : en-tête (Quitter, chrono, progression, « J'ai mal »), l'étape en cours (un exercice ou
-   un bloc), le repos dans le dock du bas, la navigation entre étapes et le plan. Chaque geste écrit tout de suite
-   dans le monde ; rien ne bouge sous le doigt. */
+/* Séance guidée, pendant : un exercice à la fois, en grand, et un seul bouton en bas, toujours à la même place (« Série
+   faite », puis « Suivant : … », puis « Terminer la séance »). « J'ai mal » reste visible ; tout le reste (remplacer, plan
+   de la séance, passer, terminer, arrêter là) est dans « ⋯ ». Chaque geste écrit tout de suite dans le monde. */
 import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from "../../lib/html.js";
 import { store, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
@@ -14,15 +14,16 @@ import { plainOf, drawingOf } from "../../domain/beginner.js";
 import { findItem, fmtSec, videoUrlOf } from "../../domain/program.js";
 import { Button, Chip, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
+import { More } from "../../ui/more.js";
 import { useReveal } from "../../ui/reveal.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import {
   buildSteps, firstOpenStep, isStepDone, stepCounts, stepTitle, groupPosition, restAfter, restLeft, lastSet,
-  targetText, prescText, isCareful, nextValues, plannedValues, setText, clock, lastText, isRecord, countRecords,
+  targetText, prescText, isCareful, nextValues, setText, clock, lastText, isRecord, countRecords,
   itemSets, setRank, beforeText, planChanges, followSet, feelLabel, blockName, blockDoneTitle, finishGate,
   oddValues, setWords, kgText, kgPicks, modeWords, progressWords, prudentWords, avoidZones, KNEE_PAD,
 } from "./session-plan.js";
-import { NumField, DoneRow, TodoRow, FeelPicker, SubPill, StepDone, useRunLocal } from "./session-ui.js";
+import { NumField, DoneRow, FeelPicker, SubPill, StepDone, useRunLocal, useDock, useSettled } from "./session-ui.js";
 import { StepEmom, StepAmrap, StepIntervals, StepMobility } from "./session-blocks.js";
 import {
   PlanSheet, PlanList, ReplaceSheet, PainSheet, PainResultSheet, EditSetSheet, HowToSheet, StopSheet, LeaveSheet, WordsSheet, Figure, videoLabel,
@@ -30,6 +31,7 @@ import {
 import { FinishView } from "./session-end.js";
 import { coachReceives } from "./coach-reach.js";
 import { takePainReopen } from "./emergency-mistake.js";
+import { stopEcho } from "./echo.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../engine/session.js").PlanItem} PlanItem */
@@ -40,9 +42,8 @@ import { takePainReopen } from "./emergency-mistake.js";
 /** @typedef {import("./session-plan.js").Step} Step */
 /** @typedef {import("./session-ui.js").RunLocal} RunLocal */
 /**
- * Bouton « Valider » de la série en cours, posé dans le dock du bas (ED-30, P2-9) : jamais caché sous la barre des
- * étapes, jamais posé sur les choix de poids.
- * @typedef {{ label: string, go: () => void }} DockDo
+ * Bouton de l'étape affichée, posé dans le dock du bas (ED-30, P2-9) : « Série faite », « Mobilité faite », « Lancer le chrono ».
+ * @typedef {{ label: string, icon: string, disabled: boolean, go: () => void }} DockDo
  */
 /** @typedef {(v: DockDo|null|((prev: DockDo|null) => DockDo|null)) => void} SetDo */
 
@@ -52,8 +53,7 @@ import { takePainReopen } from "./emergency-mistake.js";
  *   progItem: (id: string) => import("../../lib/types.js").Item|null, fresh: string,
  *   logOne: (item: PlanItem, v: {reps?:number, kg?:number, sec?:number, m?:number}, at?: number) => SetLog|null,
  *   logMany: (sets: any[], label: string) => boolean, dropSets: (sets: {itemId: string, set: number}[], label: string) => boolean,
- *   onEdit: (s: SetLog, item: PlanItem) => void, onReplace: (item: PlanItem) => void,
- *   onHowTo: (item: PlanItem) => void, onWords: () => void, video: (item: PlanItem) => string, coach: string|null,
+ *   onEdit: (s: SetLog, item: PlanItem) => void, onHowTo: (item: PlanItem) => void, video: (item: PlanItem) => string, coach: string|null,
  *   close: () => void, next: Step|null, goNext: () => void, run: RunLocal, setRun: (fn: (r: RunLocal) => RunLocal) => void,
  *   setAnnounce: (t: string) => void, today: string, doneNow: (itemId: string) => number, setDo: SetDo, planMode: string, knee?: boolean }} StepProps
  * planMode : mode de la séance (« prudente », « legere » : jamais « Ajouter une série », EN-04).
@@ -140,6 +140,8 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   // « Valider » de la série en cours : la saisie (dans l'étape) le pose ici, le dock l'affiche.
   const [act, setAct] = useState(/** @type {DockDo|null} */ (null));
   const scrollRef = useRef(/** @type {HTMLDivElement|null} */ (null));
+  // Le doigt qui insiste sur « Commencer » ne change pas le premier chiffre arrivé dessous.
+  const settled = useSettled();
 
   // Tout ce qui est noté (échauffement compris) : la séance compte et se garde. Les compteurs, eux, disent les séries de
   // travail, sans l'échauffement ni la mobilité, comme partout (`E.setCounts`, NE-06).
@@ -148,11 +150,12 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   const setsPlanned = Math.max(plan.setsPlanned, setsDone);
 
   /* Après une série notée, la saisie suivante (valeurs et choix de poids) reste visible au-dessus du repos (rien ne bouge
-     si elle l'est déjà) ; plus haute que l'écran, son bas reste visible (les choix de poids) ; « Valider » est dans le dock. */
-  const prevDone = useRef(noted);
+     si elle l'est déjà) ; plus haute que l'écran, son bas reste visible (les choix de poids) ; « Série faite » est dans le dock. */
+  const prevDone = useRef(noted), prevStep = useRef(curKey);
   useEffect(() => {
-    const grew = noted > prevDone.current;
+    const grew = noted > prevDone.current && prevStep.current === curKey; // étape suivante : son nom d'abord, en haut
     prevDone.current = noted;
+    prevStep.current = curKey;
     if (!grew) return;
     const id = requestAnimationFrame(() => {
       const sc = scrollRef.current;
@@ -165,7 +168,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
       if (over > 0) sc.scrollBy({ top: over, behavior: smooth ? "smooth" : "auto" });
     });
     return () => cancelAnimationFrame(id);
-  }, [noted]);
+  }, [noted, curKey]);
 
   /* En-tête compact : quand le nom de l'exercice sort par le haut (après une série, le défilement montre la saisie
      suivante), l'en-tête le reprend à la place du nom de la séance. */
@@ -301,12 +304,9 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     return cur + 1 < steps.length ? cur + 1 : -1;
   })();
   const goNext = () => { if (nextIdx >= 0) go(nextIdx); };
-  /** Quitter en gardant la séance pour plus tard (elle se reprend là où elle en était). */
-  const keep = () => {
-    setSheet(null);
-    nav.back(base);
-    toast("Séance gardée : tu peux la reprendre aujourd'hui.", { icon: "circle-pause" }); // demain, elle se range ou se complète (carte « Séance pas terminée »)
-  };
+  /** Quitter en gardant la séance : « En cours · Reprendre ta séance » le dit sur Aujourd'hui, « En cours » dans Séances ; un message le
+   * redirait par-dessus. Demain, elle se range ou se complète (carte « Séance pas terminée »). */
+  const keep = () => { setSheet(null); nav.back(base); };
   // Rien de noté (séance lancée par erreur, ED-20) : continuer, la garder pour plus tard, ou l'annuler.
   const quit = () => { if (noted) keep(); else setSheet({ kind: "leave" }); };
   /** Annuler une séance où rien n'est noté : elle ne compte pas, la séance prévue reste à faire (annulable). */
@@ -387,6 +387,8 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   const bst = step ? run.blocks[step.block.id] : null;
   const blockClock = !!step && !!bst && (step.kind === "emom" || step.kind === "amrap" ? typeof bst.start === "number"
     : step.kind === "intervalles" ? !!bst.iv && bst.iv.phase !== "idle" : step.kind === "mobilite" ? !!bst.timer : false);
+  /** Le repos en cours, plus long ou plus court. @param {number} d secondes */
+  const adjust = d => { if (rest) setRestAdj({ at: rest.at, sec: Math.max(-rest.at, adj.sec + d), skipped: false }); };
   const showRest = !!rest && !adj.skipped && !allDone && !blockClock && (rest.sec === null ? now - rest.at < 8 * 60000 : left > -15000);
   const restEnded = useRef(0);
   useEffect(() => {
@@ -427,47 +429,67 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
       onBack=${() => setFinishing(false)} onDone=${() => onFinished(log.id, plan.date)} />`;
   }
 
+  const painItem = step && step.items.length ? (step.kind === "groupe" ? groupPosition(step).item || step.items[0] : step.items.find(i => i.done < i.sets.length) || step.items[0]) : null;
+  /** L'exercice affiché, celui que « Remplacer » change. */
+  const shown = step && (step.kind === "series" || step.kind === "groupe") && !isStepDone(step, closed) ? painItem : null;
+  /** @param {PlanItem} item */
+  const howTo = item => setSheet({ kind: "howto", item });
   /** @type {StepProps|null} */
   const sp = step ? {
     step, index: cur, count: steps.length, level, log, now, progItem, fresh, logOne, logMany, dropSets,
-    onEdit: (s, item) => setSheet({ kind: "edit", s, item }), onReplace: item => setSheet({ kind: "replace", item }),
-    onHowTo: item => setSheet({ kind: "howto", item }), onWords: () => setSheet({ kind: "words" }), video, coach: coachName,
+    onEdit: (s, item) => setSheet({ kind: "edit", s, item }), onHowTo: howTo, video, coach: coachName,
     close: () => closeStep(step.key), next: nextIdx >= 0 ? steps[nextIdx] : null, goNext, run, setRun, setAnnounce, today: plan.date,
     doneNow: itemId => { const l = logIn(store.get(), me.id, log.id); return l ? setsOfItem(l, itemId).length : 0; }, setDo: setAct,
     planMode: plan.mode, knee: avoidZones(me, plan).includes("genou"),
   } : null;
-  const painItem = step && step.items.length ? (step.kind === "groupe" ? groupPosition(step).item || step.items[0] : step.items.find(i => i.done < i.sets.length) || step.items[0]) : null;
   // Temps actif (EQ-17) : après 20 min sans rien noter, le chrono s'arrête (pause) ; un bloc minuté en cours compte.
   const idle = now - E.lastActivity(log);
   const paused = !blockClock && idle > E.PAUSE_MS;
   const elapsed = clock(E.activeMs(log, now, blockClock ? undefined : E.PAUSE_MS) / 1000);
-  // Un seul compteur à l'écran (P2-5), les mêmes mots que la carte d'Aujourd'hui : « exercice 3 sur 8 » en Essentiel
-  // (ED-26), « série 7 sur 18 » sinon ; la barre dit la même chose. Plus d'« Étape 2 sur 6 » en bas ni dans l'étape.
-  const essentiel = level === "essentiel";
-  // « échauffement » (séance courte) ou « mobilité » (séance entière) tant que l'étape affichée en est, puis « exercice 1
-  // sur 3 » (EN-07, NE-07) ; un exercice à l'écran dit son rang (« exercice 2 sur 3 » sur le deuxième, même si le
-  // premier a été passé). Hors Essentiel : « série 1 sur 15 », les séries de travail seulement. La barre dit la même
-  // chose (`value`).
-  const pw = progressWords(plan, setsDone, essentiel, {
+  // Un seul compteur à l'écran (P2-5) : l'exercice à l'écran sur le nombre d'exercices (« exercice 2 sur 5 »), « mobilité »
+  // ou « échauffement » tant que l'étape en est (EN-07, NE-07) ; « Série 2 sur 4 » se lit au-dessus du grand chiffre. La
+  // barre avance à chaque série.
+  const pos = {
     ...(step ? { warmup: E.isWarmBlock(step.block.type) || !!step.block.warmup || step.block.id.startsWith("express-") } : {}),
     ...(step && step.kind === "series" && step.items[0] ? { at: step.items[0].itemId } : {}),
     laps: !!step && step.kind === "amrap", part: E.timePart(plan, now),
-  });
-  const where = pw.text;
-  const ratio = Math.max(0, Math.min(1, pw.value));
-  const doIt = act && !allDone && step && (step.kind === "series" || step.kind === "groupe") ? act : null;
+  };
+  const where = progressWords(plan, setsDone, true, pos).text, bar = progressWords(plan, setsDone, false, pos);
+  const ratio = Math.max(0, Math.min(1, bar.value));
   const modeText = modeWords(plan);
+  // Un seul bouton plein, toujours à la même place : ce que l'étape demande, puis la suite, puis la fin.
+  const over = !!step && isStepDone(step, closed);
+  const main = act ? html`<${Button} size="l" block icon=${act.icon} class="sa-do" disabled=${act.disabled} onClick=${() => act.go()}>${act.label}<//>`
+    : allDone ? html`<${Button} size="l" block icon="flag" onClick=${askFinish}>Terminer la séance<//>`
+      : over && nextIdx >= 0 ? html`<${Button} size="l" block iconRight="arrow-right" class="sa-next" onClick=${goNext}><span class="clamp2">Suivant : ${stepTitle(steps[nextIdx], level)}</span><//>`
+        : null;
+  const counting = showRest && !!rest && rest.sec !== null && left > 0;
+  const warmName = step && step.kind === "mobilite" ? (step.block.warmup ? "l'échauffement" : "la mobilité") : "";
+  const more = [
+    shown && { icon: "repeat", label: `Remplacer ${shown.name}`, sub: "Machine prise, trop dur, pas le matériel", onClick: () => setSheet({ kind: "replace", item: shown }) },
+    steps.length > 0 && { icon: "list", label: "Plan de la séance", sub: "Voir la suite, changer d'exercice", onClick: () => setSheet({ kind: "plan" }) },
+    warmName && !over ? { icon: "arrow-right", label: `Passer ${warmName}`, onClick: () => { closeStep(/** @type {Step} */ (step).key); goNext(); } }
+      : !over && cur < steps.length - 1 && { icon: "arrow-right", label: "Passer à la suite", sub: "Tu pourras y revenir", onClick: () => go(nextIdx >= 0 ? nextIdx : cur + 1) },
+    cur > 0 && { icon: "arrow-left", label: "Revenir en arrière", sub: stepTitle(steps[cur - 1], level).split(" · ")[0], onClick: () => go(cur - 1) },
+    counting && { icon: "timer", label: "Raccourcir le repos", sub: "15 secondes de moins", onClick: () => adjust(-15) },
+    { icon: "info", label: "Les mots du sport", onClick: () => setSheet({ kind: "words" }) },
+    !allDone && steps.length > 0 && { icon: "flag", label: "Terminer (j'ai fini)", onClick: askFinish },
+    { icon: "circle-pause", label: "Arrêter là", sub: "Ce que tu as fait reste noté", onClick: abandon },
+  ];
 
-  return html`<div class="sa-run">
+  return html`<div class="sa-run" onClickCapture=${(/** @type {MouseEvent} */ e) => { if (!settled()) stopEcho(e); }}>
     <header class="sa-head">
-      <button type="button" class="sa-head-btn" aria-label="Quitter" onClick=${quit}><${Icon} name="chevron-left" /><span>Quitter</span></button>
+      <button type="button" class="sa-head-btn" aria-label="Quitter" onClick=${quit}><${Icon} name="chevron-left" /></button>
       <div class="sa-head-mid">
         <h1 class="sa-head-title clamp1">${nameOut && step ? (step.kind === "series" ? step.items[0].name : stepTitle(step, level)) : plan.name || "Séance"}</h1>
         <div class="sa-head-sub tnum" data-sets=${`${setsDone}/${setsPlanned}`}><span role="timer" aria-label=${`Temps actif : ${elapsed}${paused ? ", en pause" : ""}`}>${elapsed}</span>${paused && html`<span> · en pause</span>`}<span aria-hidden="true"> · </span><span>${where}</span></div>
       </div>
-      <button type="button" class="sa-head-btn r" aria-label="J'ai mal" onClick=${() => setSheet({ kind: "pain" })}><${Icon} name="hand" /><span>J'ai mal</span></button>
+      <div class="sa-head-right">
+        <button type="button" class="sa-head-btn r" aria-label="J'ai mal" onClick=${() => setSheet({ kind: "pain" })}><${Icon} name="hand" /><span>J'ai mal</span></button>
+        <${More} title=${plan.name || "Séance"} items=${more} />
+      </div>
     </header>
-    <div class="sa-progress" data-toast-below role="progressbar" aria-label=${pw.label} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${Math.round(ratio * 100)} aria-valuetext=${where}><i style=${`width:${ratio * 100}%`}></i></div>
+    <div class="sa-progress" data-toast-below role="progressbar" aria-label=${bar.label} aria-valuemin="0" aria-valuemax="100" aria-valuenow=${Math.round(ratio * 100)} aria-valuetext=${where}><i style=${`width:${ratio * 100}%`}></i></div>
     <div class="scroll" ref=${scrollRef}>
       <div class="sa-body">
         <div class="sa-main">
@@ -476,10 +498,6 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
               action=${html`<${Button} icon="flag" onClick=${askFinish}>Terminer la séance<//>`}>
             Les exercices ont été retirés ou la séance n'existe plus dans ton programme. Ce que tu as fait est noté.<//>`}
           ${sp && html`<${StepView} key=${step.key} ...${sp} />`}
-          ${allDone && html`<div class="sa-alldone card pad">
-            <div class="hstack"><span class="sa-alldone-ico"><${Icon} name="badge-check" /></span>
-              <div class="grow"><div class="h3">Tout est fait</div><div class="small sub">Termine la séance pour l'enregistrer.</div></div></div>
-          </div>`}
         </div>
         <aside class="sa-aside wide-only" aria-label="Plan de la séance">
           <div class="sa-aside-in">
@@ -493,29 +511,15 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
         </aside>
       </div>
     </div>
-    <div class="sa-dock run">
+    ${(main || (showRest && rest)) && html`<div class="sa-dock run">
       <div class="sa-dock-in">
         ${showRest && rest && html`<${RestCard} rest=${rest} left=${left} now=${now} adj=${adj} level=${level}
-          last=${last} lastItem=${lastItem} nextText=${nextSetText()} feelLabel=${feelText}
-          onAdjust=${(/** @type {number} */ d) => setRestAdj({ at: rest.at, sec: Math.max(-rest.at, adj.sec + d), skipped: false })}
+          last=${last} lastItem=${lastItem} feelLabel=${feelText} onMore=${() => adjust(15)}
           onSkip=${() => setRestAdj({ at: rest.at, sec: adj.sec, skipped: true })}
           onFeel=${(/** @type {any} */ patch) => last && editSet(last, patch)} />`}
-        ${doIt && html`<${Button} size="l" block icon="check" class="sa-do" onClick=${() => doIt.go()}>${doIt.label}<//>`}
-        ${allDone
-          ? html`<div class="sa-nav">
-              <button type="button" class="sa-nav-btn narrow-only" aria-label="Plan de la séance" onClick=${() => setSheet({ kind: "plan" })}><${Icon} name="list" /></button>
-              <${Button} size="l" icon="flag" class="grow" onClick=${askFinish}>Terminer la séance<//>
-            </div>`
-          : steps.length > 0 && html`<div class="sa-nav">
-              <button type="button" class="sa-nav-btn" aria-label="Étape précédente" disabled=${cur <= 0} onClick=${() => go(cur - 1)}><${Icon} name="chevron-left" /></button>
-              <button type="button" class="sa-nav-plan" onClick=${() => setSheet({ kind: "plan" })} aria-label="Plan de la séance">
-                <${Icon} name="list" /><span>Plan<span class="sa-nav-more"> de la séance</span></span>
-              </button>
-              <button type="button" class=${cx("sa-nav-btn", step && isStepDone(step, closed) && nextIdx >= 0 && "go")} aria-label="Étape suivante"
-                disabled=${cur >= steps.length - 1} onClick=${() => go(nextIdx >= 0 ? nextIdx : cur + 1)}><${Icon} name="chevron-right" /></button>
-            </div>`}
+        ${main}
       </div>
-    </div>
+    </div>`}
     <div class="sr-only" role="status" aria-live="assertive">${announce}</div>
     <${PlanSheet} open=${sheet?.kind === "plan"} onClose=${() => setSheet(null)} steps=${steps} cur=${cur} closed=${closed}
       onGo=${(/** @type {number} */ i) => { setSheet(null); go(i); }} onFinish=${askFinish} onAbandon=${abandon} allDone=${allDone} level=${level} />
@@ -529,7 +533,8 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
       me=${me} w=${w} logId=${log.id} setsDone=${setsDone} warm=${noted > setsDone ? E.warmWord(plan) : null} mode=${mode} />`}
     ${sheet?.kind === "leave" && html`<${LeaveSheet} onClose=${() => setSheet(null)} onKeep=${keep} onCancel=${cancel} />`}
     ${sheet?.kind === "words" && html`<${WordsSheet} onClose=${() => setSheet(null)} w=${w} base=${base} />`}
-    ${sheet?.kind === "howto" && html`<${HowToSheet} onClose=${() => setSheet(null)} item=${sheet.item} video=${video(sheet.item)} coach=${coachName} />`}
+    ${sheet?.kind === "howto" && html`<${HowToSheet} onClose=${() => setSheet(null)} item=${sheet.item} video=${video(sheet.item)} coach=${coachName}
+      why=${aimLines(sheet.item, { prog: progItem(sheet.item.itemId), level, today: plan.date })} />`}
     ${sheet?.kind === "edit" && html`<${EditSetSheet} onClose=${() => setSheet(null)} s=${sheet.s} item=${sheet.item} level=${level}
       title=${`${exName(sheet.s.exerciseId, sheet.item)} · série ${setRank(log, sheet.s)}`}
       onSave=${(/** @type {any} */ patch) => { if (editSet(sheet.s, patch)) { toast("Série corrigée.", { icon: "check" }); setSheet(null); } else toast("Valeurs refusées : vérifie-les.", { tone: "danger" }); }}
@@ -538,33 +543,29 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
 }
 
 /**
- * Carte de repos du dock : compte à rebours (± 15 s, passer), ou temps écoulé si aucun repos n'est prévu ;
- * ressenti de la série qui vient d'être faite.
+ * Repos, au-dessus du bouton : le temps qui reste (ou le temps écoulé si aucun repos n'est prévu), 15 s de plus ou passer, et le
+ * ressenti de la série qui vient d'être faite. 15 s de moins : dans « ⋯ ».
  * @param {{ rest: {at:number, sec:number|null, set:number}, left: number, now: number, adj: {sec:number}, level: string,
- *   last: SetLog|null, lastItem: PlanItem|null, nextText: string, feelLabel: string, onAdjust: (d: number) => void, onSkip: () => void,
- *   onFeel: (patch: any) => void }} p
+ *   last: SetLog|null, lastItem: PlanItem|null, feelLabel: string, onMore: () => void, onSkip: () => void, onFeel: (patch: any) => void }} p
  */
-function RestCard({ rest, left, now, adj, level, last, lastItem, nextText, feelLabel, onAdjust, onSkip, onFeel }) {
+function RestCard({ rest, left, now, adj, level, last, lastItem, feelLabel, onMore, onSkip, onFeel }) {
   const counting = rest.sec !== null;
   const over = counting && left <= 0;
   const total = counting ? Math.max(1, (/** @type {number} */ (rest.sec) + adj.sec) * 1000) : 1;
   const ratio = counting ? Math.max(0, Math.min(1, left / total)) : 0;
   const feelable = !!last && !!lastItem && (last.reps !== undefined || last.sec !== undefined) && lastItem.blockType !== "mobilite";
-  return html`<div class=${cx("sa-rest", over && "over", !counting && "free")}>
+  return html`<div class=${cx("sa-rest", over && "over")}>
     <div class="sa-rest-top">
       <div class="sa-rest-t">
         <span class="sa-rest-k">${over ? "C'est reparti" : counting ? "Repos" : "Repos depuis"}</span>
         <span class="sa-rest-v tnum" role="timer" aria-live="off">${over ? "0:00" : clock(counting ? left / 1000 : (now - rest.at) / 1000)}</span>
       </div>
       <div class="sa-rest-acts">
-        ${counting && !over && html`
-          <button type="button" class="sa-rest-btn" data-rapid aria-label="Retirer 15 secondes" onClick=${() => onAdjust(-15)}>−15 s</button>
-          <button type="button" class="sa-rest-btn" data-rapid aria-label="Ajouter 15 secondes" onClick=${() => onAdjust(15)}>+15 s</button>`}
-        <button type="button" class="sa-rest-btn strong" onClick=${onSkip}>${over || !counting ? "Masquer" : "Passer"}</button>
+        ${counting && !over && html`<button type="button" class="sa-rest-btn" data-rapid aria-label="Ajouter 15 secondes" onClick=${onMore}>+15 s</button>`}
+        <button type="button" class="sa-rest-btn" onClick=${onSkip}>${over || !counting ? "Masquer" : "Passer"}</button>
       </div>
     </div>
     ${counting && html`<div class="sa-rest-bar" aria-hidden="true"><i style=${`width:${ratio * 100}%`}></i></div>`}
-    ${nextText && html`<div class="sa-rest-next small clamp2">${nextText}</div>`}
     ${feelable && last && html`<div class="sa-rest-feel">
       <span class="sa-rest-fk">${feelLabel}</span>
       <${FeelPicker} level=${level} s=${last} onFeel=${onFeel} compact />
@@ -584,85 +585,84 @@ function StepView(p) {
 }
 
 /** Consigne du coach. @param {StepProps} p */
-function StepText({ step, level, close, goNext, next, run }) {
+function StepText({ step, close, goNext, run, setDo }) {
   const text = step.block.text || "";
   const m = text.match(/^([^:.\n]{3,28})\s*:\s*([\s\S]+)$/);
   const title = step.block.id.startsWith("legere-") ? "Activité douce" : m ? m[1] : "Consigne";
   const body = m && !step.block.id.startsWith("legere-") ? m[2] : text;
   const done = run.closed.includes(step.key);
+  useDock(setDo, done ? "" : "C'est fait", () => { haptic("ok"); close(); goNext(); });
   return html`<div class="sa-step">
     <h2 class="h1 sa-ex-name">${title}</h2>
     <div class="card pad sa-textcard"><p class="pre wrap-any">${body}</p></div>
-    ${done
-      ? html`<${StepDone} level=${level} next=${next} goNext=${goNext} text="C'est fait." />`
-      : html`<${Button} size="l" block icon="check" class="mt16" onClick=${() => { haptic("ok"); close(); goNext(); }}>C'est fait${next ? ", on continue" : ""}<//>`}
+    ${done && html`<${StepDone} text="C'est fait." />`}
   </div>`;
 }
 
 /**
- * En-tête d'exercice : nom, remplacer, consigne, « Comment faire ? » et la démo du coach, cible du moteur et sa raison.
- * Niveau Essentiel (ED-09, ED-31, EQ-04) : ce que l'on fait en une phrase simple, le dessin du geste qui ouvre
- * « Comment faire ? », la cible en mots, et un « ? » qui ouvre les mots du sport.
- * `sets` : séries qui restent sur cet exercice quand d'autres ont été faites avant un remplacement. `knee` : le genou est
- * à ménager ou douloureux ; un exercice en appui sur les genoux dit comment les protéger (NE-13).
- * @param {{ item: PlanItem, level: string, eyebrow: string, onReplace: () => void, prog: any, today: string, letter?: string,
- *   onHowTo?: () => void, onWords?: () => void, video?: string, coach?: string|null, sets?: number, knee?: boolean }} p
+ * Ce qu'on vise aujourd'hui, dans la fiche « Comment faire ? » : la cible, le repos, la raison du moteur et la dernière fois.
+ * @param {PlanItem} item @param {{ prog: any, level: string, today: string }} o @returns {string[]}
  */
-export function ExerciseHead({ item, level, eyebrow, onReplace, prog, today, letter, onHowTo, onWords, video, coach, sets, knee }) {
-  const ex = getExercise(item.exerciseId);
-  const words = level === "essentiel";
+export function aimLines(item, { prog, level, today }) {
+  const rest = typeof item.restSec === "number" && item.restSec > 0 ? `repos ${fmtSec(item.restSec)}` : "";
   const last = item.target.last && lastText(item.target.last);
-  const rest = typeof item.restSec === "number" && item.restSec > 0 ? `Repos ${fmtSec(item.restSec)}` : "";
-  const cue = (words && plainOf(item.exerciseId)) || (ex && ex.cue) || "";
-  const drawing = words && onHowTo ? drawingOf(item.exerciseId) : null;
-  const target = targetText(item, prog, sets, level) || "Selon la consigne";
-  // Le « ? » reste collé à la fin de la cible (jamais seul sur sa ligne), avec son nombre : « 20 kg ? », « 35 s ? ».
-  const unit = /\d[\d,]* (?:kg|s|m|km|min)$/.exec(target);
-  const glue = unit ? unit.index : target.lastIndexOf(" ") + 1;
+  return [
+    [targetText(item, prog, undefined, level) || "Selon la consigne", item.tempo ? `tempo ${item.tempo}` : "", typeof item.rir === "number" && level === "expert" ? `RIR ${num(item.rir, 0)}` : "", rest].filter(Boolean).join(", ") + ".",
+    item.target.why || "",
+    last && item.target.last ? `La dernière fois (${fmtDayRel(item.target.last.date, today)}) : ${last}.` : "",
+  ].filter(Boolean);
+}
+
+/** La raison d'un chiffre se dit à l'écran quand elle apprend quelque chose : premier poids à choisir, charge qui monte ou redescend, gardée
+ *  après une douleur. Sinon, elle est dans « Comment faire ? ». @param {PlanItem} item @param {string} level */
+const aimSaid = (item, level) => {
+  const t = item.target;
+  const news = t.kind === "calibrage" || t.say || (level !== "essentiel" && (t.increase || t.held || t.kind === "baisse" || t.kind === "reprise"));
+  return news && t.why ? t.why : "";
+};
+
+/**
+ * En-tête d'exercice : son nom, ce que l'on fait en une phrase simple et le dessin du geste (Essentiel, ED-09, ED-31, EQ-04), « Comment
+ * faire ? », le mot du coach. `knee` : le genou est à ménager ou douloureux ; un exercice en appui sur les genoux dit comment les protéger (NE-13).
+ * @param {{ item: PlanItem, level: string, letter?: string, onHowTo: () => void, video?: string, coach?: string|null, knee?: boolean }} p
+ */
+export function ExerciseHead({ item, level, letter, onHowTo, video, coach, knee }) {
+  const words = level === "essentiel";
+  const cue = words ? plainOf(item.exerciseId) || (getExercise(item.exerciseId)?.cue || "") : "";
+  const drawing = drawingOf(item.exerciseId);
   return html`<div class="sa-exhead">
-    ${eyebrow && html`<div class="eyebrow">${eyebrow}</div>`}
     <div class="sa-ex-row">
       ${letter && html`<span class="sa-letter" aria-hidden="true">${letter}</span>`}
       <h2 class="h1 sa-ex-name grow">${item.name}</h2>
-      <button type="button" class="sa-swap" onClick=${onReplace} aria-label=${`Remplacer ${item.name}`}><${Icon} name="repeat" /><span>Remplacer</span></button>
     </div>
     ${item.sub && html`<${SubPill} why=${item.sub.why} />`}
     ${cue && html`<p class="sa-cue">${cue}</p>`}
     ${knee && onKnees(item.exerciseId) && html`<p class="sa-note sa-knee"><${Icon} name="info" size=${16} /><span>${KNEE_PAD}</span></p>`}
-    ${drawing && onHowTo && html`<button type="button" class="sa-figbtn" onClick=${onHowTo}>
+    ${drawing && html`<button type="button" class="sa-figbtn" aria-label=${`Comment faire : ${item.name}`} onClick=${onHowTo}>
       <${Figure} drawing=${drawing} name=${item.name} small />
-      <span class="sa-figbtn-t"><${Icon} name="circle-help" size=${17} />Comment faire ?</span>
+      <span class="sa-figbtn-t">Comment faire ?</span><${Icon} name="chevron-right" size=${18} class="chev" />
     </button>`}
-    ${((onHowTo && !drawing) || video) && html`<div class="sa-exlinks">
-      ${onHowTo && !drawing && html`<button type="button" class="sa-link" onClick=${onHowTo}><${Icon} name="circle-help" size=${17} />Comment faire ?</button>`}
+    ${(!drawing || video) && html`<div class="sa-exlinks">
+      ${!drawing && html`<button type="button" class="sa-link" onClick=${onHowTo}><${Icon} name="circle-help" size=${17} />Comment faire ?</button>`}
       ${video && html`<a class="sa-link" href=${video} target="_blank" rel="noopener noreferrer" aria-label=${`${videoLabel(coach)} (nouvel onglet)`}>
         <${Icon} name="circle-play" size=${17} />${videoLabel(coach)}<${Icon} name="external-link" size=${14} /></a>`}
     </div>`}
     ${item.note && html`<p class="sa-note"><${Icon} name="message-square-text" size=${16} /><span class="wrap-any">${item.note}</span></p>`}
-    <div class="sa-target">
-      <span class="sa-target-v tnum">${words && onWords
-        ? html`${target.slice(0, glue)}<span class="sa-glue">${target.slice(glue)}<button type="button" class="sa-wordsbtn" aria-label="Les mots du sport" onClick=${onWords}><${Icon} name="circle-help" size=${18} /></button></span>`
-        : target}</span>
-      ${level === "expert" && typeof item.rir === "number" && html`<span class="sa-chip">RIR ${num(item.rir, 0)}</span>`}
-      ${item.tempo && html`<span class="sa-chip">Tempo ${item.tempo}</span>`}
-      ${rest && !words && html`<span class="sa-chip"><${Icon} name="timer" size=${14} />${rest}</span>`}
-    </div>
-    ${item.target.why && (!words || item.target.kind === "calibrage" || item.target.say) && html`<p class="sa-why">${item.target.why}</p>`}
-    ${last && !words && item.target.last && html`<p class="sa-last">La dernière fois (${fmtDayRel(item.target.last.date, today)}) : <span class="tnum">${last}</span></p>`}
   </div>`;
 }
 
+/** Les séries de l'exercice, en points : faites, celle-ci, à venir. @param {{ at: number, of: number }} p */
+const Dots = ({ at, of }) => (of > 1 && of <= 10 ? html`<span class="sa-dots" aria-hidden="true">${Array.from({ length: of }, (_, i) => html`<i key=${i} class=${i < at ? "ok" : i === at ? "cur" : ""}></i>`)}</span>` : null);
+
 /**
- * Saisie de la série en cours : valeurs proposées par le moteur, un geste pour valider « comme prévu ».
- * Essentiel : les valeurs en mots et un seul bouton ; « Modifier » ouvre la saisie. Premier poids en Essentiel (rien
- * de prévu, EQ-05, ED-11) : des choix visibles « Sans poids · 2 kg · 4 kg · 6 kg · Autre ». Un chiffre étonnant
- * (999 répétitions, 200 kg au lieu de 20) est vérifié avant d'être noté (EQ-22).
- * `setDo` : le bouton « Valider » va dans le dock du bas (ED-30, P2-9), toujours visible, jamais posé sur les choix de
- * poids ; la carte garde les valeurs. Sans `setDo`, il reste dans la carte.
+ * La série en cours, en grand : les valeurs proposées par le moteur, un geste pour la noter (« Série faite », dans le dock).
+ * Essentiel : les valeurs en mots ; « Modifier » ouvre la saisie. Premier poids en Essentiel (rien de prévu, EQ-05,
+ * ED-11) : des choix visibles « Sans poids · 2 kg · 4 kg · 6 kg · Autre ». Un chiffre étonnant (999 répétitions,
+ * 200 kg au lieu de 20) est vérifié avant d'être noté (EQ-22). Sans `setDo`, le bouton reste dans la carte.
  * @param {{ item: PlanItem, values: {reps?:number, kg?:number, sec?:number, m?:number}, level: string, title: string,
- *   onLog: (v: {reps?:number, kg?:number, sec?:number, m?:number}) => void, compact?: boolean, setDo?: SetDo }} p
+ *   onLog: (v: {reps?:number, kg?:number, sec?:number, m?:number}) => void, at?: number, of?: number, setDo?: SetDo }} p
  */
-export function SetEntry({ item, values, level, title, onLog, compact, setDo }) {
+export function SetEntry({ item, values, level, title, onLog, at = 0, of = 0, setDo }) {
   const confirm = useConfirm();
   const [v, setV] = useState(values);
   // La cible change pendant la saisie (« J'ai mal », série d'avant corrigée) : les valeurs proposées suivent, sauf celles que
@@ -686,7 +686,7 @@ export function SetEntry({ item, values, level, title, onLog, compact, setDo }) 
   const missingKg = loadable && !hasKg && typeof v.reps === "number";
   const kgWord = `${words ? "Poids" : "Charge"}${hand ? " par haltère" : ""}`;
   const label = picks ? (hasKg ? `Valider avec ${kgText(/** @type {number} */ (v.kg), hand)}` : "Valider sans poids")
-    : changed || missingKg ? `Valider ${words ? setWords(v, hand) : setText(v, hand)}` : "Fait comme prévu";
+    : changed || missingKg ? `Valider ${words ? setWords(v, hand) : setText(v, hand)}` : "Série faite";
   /** @param {any} patch */
   const set = patch => { typed.current = true; setV(x => ({ ...x, ...patch })); };
   const go = async () => {
@@ -694,32 +694,22 @@ export function SetEntry({ item, values, level, title, onLog, compact, setDo }) 
     if (odd && !(await confirm({ title: odd.title, text: odd.text, confirmLabel: "Oui, c'est bien ça", cancelLabel: "Corriger" }))) { setOpen(true); return; }
     onLog(v);
   };
-  const goRef = useRef(go);
-  goRef.current = go;
-  useLayoutEffect(() => {
-    if (!setDo) return undefined;
-    /** @type {DockDo} */
-    const a = { label, go: () => { goRef.current(); } };
-    setDo(a);
-    return () => setDo(x => (x === a ? null : x));
-  }, [label, setDo]);
-  return html`<div class=${cx("sa-entry", compact && "compact")}>
+  useDock(setDo, label, go);
+  const said = aimSaid(item, level);
+  const chips = [item.tempo ? `Tempo ${item.tempo}` : "", level === "expert" && typeof item.rir === "number" ? `RIR ${num(item.rir, 0)}` : ""].filter(Boolean);
+  const many = (/** @type {number|null|undefined} */ n, /** @type {string} */ word) => (typeof n === "number" && n < 2 ? word : `${word}s`);
+  return html`<div class="sa-entry">
     <div class="sa-entry-head">
-      <span class="sa-entry-t">${title}</span>
-      ${!open && html`<button type="button" class="sa-link" onClick=${() => setOpen(true)}><${Icon} name="pencil" size=${15} />Modifier</button>`}
+      <span class="sa-entry-t">${title}</span><${Dots} at=${at} of=${of} />
+      ${!open && html`<button type="button" class="sa-link sa-entry-edit" onClick=${() => setOpen(true)}><${Icon} name="pencil" size=${15} />Modifier</button>`}
     </div>
     ${open ? html`<div class="sa-entry-fields">
-        ${typeof v.reps === "number" && html`<div class="sa-field"><span class="sa-field-k">Répétitions</span>
-          <${NumField} value=${v.reps} onChange=${(/** @type {number} */ x) => set({ reps: Math.round(x) })} step=${1} min=${0} max=${999} unit="rép." label="Répétitions" decimals=${0} /></div>`}
-        ${showKg && html`<div class="sa-field"><span class="sa-field-k">${kgWord}</span>
-          <${NumField} value=${typeof v.kg === "number" ? v.kg : null} onChange=${(/** @type {number} */ x) => set({ kg: x })} step=${step} min=${0} max=${500} unit="kg" label=${kgWord} decimals=${2} /></div>`}
+        ${typeof v.reps === "number" && html`<${NumField} big value=${v.reps} onChange=${(/** @type {number} */ x) => set({ reps: Math.round(x) })} step=${1} min=${0} max=${999} unit="rép." unitText=${many(v.reps, "répétition")} label="Répétitions" decimals=${0} />`}
+        ${showKg && html`<${NumField} big value=${typeof v.kg === "number" ? v.kg : null} onChange=${(/** @type {number} */ x) => set({ kg: x })} step=${step} min=${0} max=${500} unit="kg" unitText=${hand ? "kg par haltère" : "kg"} label=${kgWord} decimals=${2} />`}
         ${typeof v.sec === "number" && (longSec
-          ? html`<div class="sa-field"><span class="sa-field-k">Durée</span>
-              <${NumField} value=${Math.round(v.sec / 60)} onChange=${(/** @type {number} */ x) => set({ sec: Math.round(x) * 60 })} step=${1} min=${0} max=${600} unit="min" label="Durée en minutes" decimals=${0} /></div>`
-          : html`<div class="sa-field"><span class="sa-field-k">Durée</span>
-              <${NumField} value=${v.sec} onChange=${(/** @type {number} */ x) => set({ sec: Math.round(x) })} step=${5} min=${0} max=${3600} unit="s" label="Durée en secondes" decimals=${0} /></div>`)}
-        ${typeof v.m === "number" && html`<div class="sa-field"><span class="sa-field-k">Distance</span>
-          <${NumField} value=${v.m} onChange=${(/** @type {number} */ x) => set({ m: Math.round(x) })} step=${v.m >= 1000 ? 100 : 10} min=${0} max=${100000} unit="m" label="Distance en mètres" decimals=${0} /></div>`}
+          ? html`<${NumField} big value=${Math.round(v.sec / 60)} onChange=${(/** @type {number} */ x) => set({ sec: Math.round(x) * 60 })} step=${1} min=${0} max=${600} unit="min" unitText=${many(Math.round(v.sec / 60), "minute")} label="Durée en minutes" decimals=${0} />`
+          : html`<${NumField} big value=${v.sec} onChange=${(/** @type {number} */ x) => set({ sec: Math.round(x) })} step=${5} min=${0} max=${3600} unit="s" unitText=${many(v.sec, "seconde")} label="Durée en secondes" decimals=${0} />`)}
+        ${typeof v.m === "number" && html`<${NumField} big value=${v.m} onChange=${(/** @type {number} */ x) => set({ m: Math.round(x) })} step=${v.m >= 1000 ? 100 : 10} min=${0} max=${100000} unit="m" unitText=${many(v.m, "mètre")} label="Distance en mètres" decimals=${0} />`}
       </div>`
       : html`<div class="sa-entry-big tnum">${words ? setWords({ ...v, kg: picks ? undefined : v.kg }, hand) : setText(v, hand)}</div>`}
     ${picks && html`<div class="sa-kgpick" role="group" aria-label=${kgWord}>
@@ -727,7 +717,9 @@ export function SetEntry({ item, values, level, title, onLog, compact, setDo }) 
       ${picks.map(k => html`<${Chip} key=${k} pressed=${v.kg === k} onClick=${() => set({ kg: k })}>${num(k, 0)} kg<//>`)}
       <${Chip} pressed=${hasKg && !picks.includes(/** @type {number} */ (v.kg))} onClick=${() => setOpen(true)}>Autre<//>
     </div>`}
-    ${missingKg && !picks && html`<p class="xs muted">${words ? "Note le poids utilisé : il servira pour la prochaine fois." : "Note la charge utilisée : elle servira pour la prochaine fois."}</p>`}
+    ${chips.length > 0 && html`<div class="sa-entry-chips">${chips.map(c => html`<span class="sa-chip" key=${c}>${c}</span>`)}</div>`}
+    ${said ? html`<p class="sa-entry-say">${said}</p>`
+      : missingKg && !picks && html`<p class="sa-entry-say">${words ? "Note le poids utilisé : il servira pour la prochaine fois." : "Note la charge utilisée : elle servira pour la prochaine fois."}</p>`}
     ${!setDo && html`<${Button} size="l" block icon="check" class="sa-do" onClick=${go}>${label}<//>`}
   </div>`;
 }
@@ -752,82 +744,67 @@ function BeforeSets({ item, before, log, level, fresh, onEdit }) {
 /** Nom de l'exercice d'une série (l'ancien, après un remplacement). @param {string|undefined} id @param {PlanItem} item */
 const exName = (id, item) => (id && getExercise(id)?.name) || (id && id === item.exerciseId ? item.name : item.sub?.fromName) || item.name;
 
-/** Exercice en séries classiques. @param {StepProps} p */
+/** Exercice en séries classiques : la série à faire en grand, les séries faites dessous. @param {StepProps} p */
 function StepSeries(p) {
-  const { step, level, log, progItem, fresh, logOne, onEdit, onReplace, next, goNext } = p;
+  const { step, level, log, fresh, logOne, onEdit } = p;
   const item = step.items[0];
   // Après un remplacement : seules les séries du nouvel exercice comptent ici, numérotées à partir de 1.
   const { cur: logged, before, planned } = itemSets(log, item);
   const [extra, setExtra] = useState(false);
-  const doneAll = logged.length >= planned;
-  const entryIdx = logged.length;
-  const values = nextValues(item, logged, before.length, p.planMode);
-  const pending = [];
-  for (let i = entryIdx + 1; i < planned; i++) pending.push(i);
-  /** Série à venir : la prescription du moteur, avec la charge réellement utilisée jusque-là. @param {number} i */
-  const pendingText = i => { const pv = plannedValues(item, before.length + i); if (typeof values.kg === "number") pv.kg = values.kg; return level === "essentiel" ? setWords(pv) : setText(pv); };
+  const doneAll = logged.length >= planned, at = logged.length;
   const doneName = !logged.length && before.length ? exName(before[before.length - 1].exerciseId, item) : item.name;
   return html`<div class="sa-step">
-    <${ExerciseHead} item=${item} level=${level} eyebrow="" onReplace=${() => onReplace(item)}
-      prog=${progItem(item.itemId)} today=${p.today} onHowTo=${item.exerciseId ? () => p.onHowTo(item) : undefined} onWords=${p.onWords} video=${p.video(item)} coach=${p.coach}
-      sets=${before.length ? planned : undefined} knee=${p.knee} />
-    ${before.length > 0 && html`<${BeforeSets} item=${item} before=${before} log=${log} level=${level} fresh=${fresh} onEdit=${onEdit} />`}
-    <div class="sa-sets" role="list" aria-label="Séries">
+    <${ExerciseHead} item=${item} level=${level} onHowTo=${() => p.onHowTo(item)} video=${p.video(item)} coach=${p.coach} knee=${p.knee} />
+    ${!doneAll || extra ? html`<${SetEntry} key=${`${item.itemId}:${item.exerciseId}:${at}:${p.planMode}`} item=${item} values=${nextValues(item, logged, before.length, p.planMode)} level=${level}
+        title=${at < planned ? `Série ${at + 1} sur ${planned}` : `Série ${at + 1} (en plus)`} at=${at} of=${planned} setDo=${p.setDo}
+        onLog=${(/** @type {any} */ v) => { if (logOne(item, v)) setExtra(false); }} />`
+      : html`<${StepDone} text=${`${doneName} : fait`} />`}
+    ${logged.length > 0 && html`<div class="sa-sets" role="list" aria-label="Séries faites">
       ${logged.map((s, i) => html`<div role="listitem" key=${`${s.itemId}:${s.set}`}><${DoneRow} s=${s} n=${i + 1} level=${level} fresh=${fresh === `${s.itemId}:${s.set}`} onEdit=${() => onEdit(s, item)} /></div>`)}
-      ${(!doneAll || extra) && html`<div role="listitem"><${SetEntry} key=${`${item.itemId}:${item.exerciseId}:${entryIdx}:${p.planMode}`} item=${item} values=${values} level=${level}
-        title=${entryIdx < planned ? `Série ${entryIdx + 1} sur ${planned}` : `Série ${entryIdx + 1} (en plus)`} setDo=${p.setDo}
-        onLog=${(/** @type {any} */ v) => { if (logOne(item, v)) setExtra(false); }} /></div>`}
-      ${pending.map(i => html`<div role="listitem" key=${i}><${TodoRow} n=${i + 1} text=${pendingText(i)} words=${level === "essentiel"} /></div>`)}
-    </div>
-    ${doneAll && !extra && html`<${StepDone} level=${level} next=${next} goNext=${goNext} text=${`${doneName} : fait.`} />`}
+    </div>`}
+    ${before.length > 0 && html`<${BeforeSets} item=${item} before=${before} log=${log} level=${level} fresh=${fresh} onEdit=${onEdit} />`}
     ${doneAll && !extra && !isCareful(p.planMode) && html`<button type="button" class="sa-add" onClick=${() => setExtra(true)}><${Icon} name="plus" />Ajouter une série</button>`}
   </div>`;
 }
 
 /** Superset, circuit (et blocs à plusieurs exercices sans chrono) : tour par tour. @param {StepProps} p */
 function StepGroup(p) {
-  const { step, level, log, progItem, fresh, logOne, onEdit, onReplace, next, goNext, today } = p;
+  const { step, level, log, progItem, fresh, logOne, onEdit } = p;
   const pos = groupPosition(step);
   const [showDone, setShowDone] = useState(false), doneBox = useReveal(showDone);
   // Nom du bloc selon le niveau : « Superset », « Circuit », « Chaque minute » (« EMOM » en Expert).
   const head = blockName(step.block, level);
-  const restTxt = typeof step.block.restSec === "number" && step.block.restSec > 0 ? `repos ${fmtSec(step.block.restSec)} après chaque tour` : "pas de repos prévu entre les tours";
+  const restTxt = typeof step.block.restSec === "number" && step.block.restSec > 0 ? `Repos ${fmtSec(step.block.restSec)} après chaque tour.` : "Pas de repos prévu entre les tours.";
   const done = pos.item === null;
   const doneSets = step.items.flatMap(it => setsOfItem(log, it.itemId).map(s => ({ s, it })))
     .sort((a, b) => a.s.set - b.s.set || step.items.indexOf(a.it) - step.items.indexOf(b.it));
+  const it = pos.item;
   // Séries de l'exercice du jour seulement (jamais la charge d'un exercice remplacé).
-  const curSets = (/** @type {PlanItem} */ it) => itemSets(log, it);
+  const mine = it ? itemSets(log, it) : null;
+  /** Les autres exercices du tour, dans l'ordre : ce qu'on a fait, ce qui vient. @param {PlanItem} x */
+  const line = x => {
+    const sets = itemSets(log, x).cur, ok = done || x.done > pos.round, l = sets[sets.length - 1];
+    return html`<div class=${cx("row sa-gline", ok && "ok")} key=${x.itemId}>
+      <span class="sa-letter" aria-hidden="true">${ok ? html`<${Icon} name="check" size=${16} stroke=${3} />` : String.fromCharCode(65 + step.items.indexOf(x))}</span>
+      <span class="grow stack" style="--gap:1px"><span class="title wrap-any">${x.name}</span>
+        <span class="subline tnum">${ok ? (l ? `Fait : ${level === "essentiel" ? setWords(l) : setText(l)}` : "Fait") : prescText(x, progItem(x.itemId))}</span></span>
+    </div>`;
+  };
   return html`<div class="sa-step">
     <div class="eyebrow">${head}</div>
-    <h2 class="h1 sa-ex-name">${done ? blockDoneTitle(step.block.type, level, "fait") : `Tour ${pos.round + 1} sur ${pos.rounds}`}</h2>
-    <p class="small sub">Enchaîne les exercices dans l'ordre, ${restTxt}.</p>
-    <div class="stack mt12" style="--gap:10px">
-      ${step.items.map((it, i) => {
-        const { cur: logged, before } = curSets(it);
-        const isCur = pos.item === it;
-        const doneThisRound = !done && it.done > pos.round;
-        const letter = String.fromCharCode(65 + i);
-        return html`<div key=${it.itemId} class=${cx("card pad sa-gitem", isCur && "cur", doneThisRound && "ok")}>
-          ${isCur
-            ? html`<${ExerciseHead} item=${it} level=${level} eyebrow="" letter=${letter} onReplace=${() => onReplace(it)} prog=${progItem(it.itemId)} today=${today}
-                  onHowTo=${it.exerciseId ? () => p.onHowTo(it) : undefined} onWords=${p.onWords} video=${p.video(it)} coach=${p.coach} knee=${p.knee} />
-                <${SetEntry} key=${`${it.itemId}:${it.exerciseId}:${logged.length}:${p.planMode}`} item=${it} values=${nextValues(it, logged, before.length, p.planMode)} level=${level} compact
-                  title=${`Tour ${pos.round + 1} sur ${pos.rounds}`} setDo=${p.setDo} onLog=${(/** @type {any} */ v) => logOne(it, v)} />`
-            : html`<div class="sa-gline">
-                <span class="sa-letter" aria-hidden="true">${letter}</span>
-                <span class="grow stack" style="--gap:2px"><span class="strong wrap-any">${it.name}</span>
-                  <span class="small muted tnum">${(doneThisRound || done) && logged.length ? `Fait : ${level === "essentiel" ? setWords(logged[logged.length - 1]) : setText(logged[logged.length - 1])}` : doneThisRound || done ? "Fait" : prescText(it, progItem(it.itemId))}</span></span>
-                ${doneThisRound || done ? html`<span class="sa-okmark" aria-label="Fait"><${Icon} name="check" stroke=${3} /></span>` : html`<span class="xs muted">Ensuite</span>`}
-              </div>`}
-        </div>`;
-      })}
-    </div>
+    ${it && mine ? html`<${ExerciseHead} item=${it} level=${level} letter=${String.fromCharCode(65 + step.items.indexOf(it))} onHowTo=${() => p.onHowTo(it)} video=${p.video(it)} coach=${p.coach} knee=${p.knee} />
+        <${SetEntry} key=${`${it.itemId}:${it.exerciseId}:${mine.cur.length}:${p.planMode}`} item=${it} values=${nextValues(it, mine.cur, mine.before.length, p.planMode)} level=${level}
+          title=${`Tour ${pos.round + 1} sur ${pos.rounds}`} at=${pos.round} of=${pos.rounds} setDo=${p.setDo} onLog=${(/** @type {any} */ v) => logOne(it, v)} />
+        ${step.items.length > 1 && html`<h3 class="h3 sa-ground-t">Dans ce tour</h3>
+        <div class="list sa-ground">${step.items.filter(x => x !== it).map(line)}</div>
+        <p class="small muted sa-ground-rest">${restTxt}</p>`}`
+      : html`<h2 class="h1 sa-ex-name">${blockDoneTitle(step.block.type, level, "fait")}</h2>
+        <${StepDone} text=${`${pos.rounds} ${pos.rounds > 1 ? "tours" : "tour"} sur ${pos.rounds}`} />`}
     ${doneSets.length > 0 && html`<div class="mt16" ref=${doneBox}>
       <button type="button" class="sa-link" aria-expanded=${String(showDone)} onClick=${() => setShowDone(!showDone)}>
         <${Icon} name=${showDone ? "chevron-up" : "chevron-down"} size=${16} />${showDone ? "Masquer" : "Voir"} les séries notées (${doneSets.length})</button>
       ${showDone && html`<div class="sa-sets mt8">${doneSets.map(({ s, it }) => html`<${DoneRow} key=${`${s.itemId}:${s.set}`} s=${s} n=${s.set} level=${level}
           label=${`T${s.set} · ${exName(s.exerciseId, it)}`} fresh=${fresh === `${s.itemId}:${s.set}`} onEdit=${() => onEdit(s, it)} />`)}</div>`}
     </div>`}
-    ${done && html`<${StepDone} level=${level} next=${next} goNext=${goNext} text=${`${blockDoneTitle(step.block.type, level, "terminé")} : ${pos.rounds} ${pos.rounds > 1 ? "tours" : "tour"}.`} />`}
   </div>`;
 }

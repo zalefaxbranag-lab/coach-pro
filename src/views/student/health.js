@@ -35,7 +35,7 @@ export function HealthView({ base }) {
   const [note, setNote] = useState("");
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
   if (!me) {
-    return html`<div class="scroll"><${TopBar} title="Santé" fallback=${`${base}/moi`} />
+    return html`<div class="scroll"><${TopBar} title="Ma santé" fallback=${`${base}/moi`} />
       <div class="page"><${Empty} icon="user" title="Aucun profil" text="Choisis un élève dans le menu de la démo." /></div></div>`;
   }
   const coach = w.coach;
@@ -104,7 +104,7 @@ export function HealthView({ base }) {
   };
 
   return html`<div class="scroll">
-    <${TopBar} title="Santé" fallback=${`${base}/moi`} />
+    <${TopBar} title="Ma santé" fallback=${`${base}/moi`} />
     <div class="page">
       <section class="section">
         <${SectionHead} title="Questionnaire" />
@@ -113,7 +113,7 @@ export function HealthView({ base }) {
             <span class="tile" aria-hidden="true"><${Icon} name="clipboard-list" /></span>
             <div class="grow stack" style="--gap:2px">
               <div class="sc-fact-t">${filled ? `Rempli le ${fmtLong(h.date)}` : "Pas encore rempli"}</div>
-              <div class="sc-fact-s">Sept questions, avant de commencer ou de reprendre.</div>
+              ${!filled && html`<div class="sc-fact-s">Sept questions, avant de commencer ou de reprendre.</div>`}
             </div>
           </div>
           ${filled
@@ -121,8 +121,8 @@ export function HealthView({ base }) {
               ? html`<${HealthAdvice} form=${uncovered(form, me)} coach=${coach ? name : null} zones=${shownZones} title="Tes réponses" done=${talkedDone(me)} />`
               // Un signe grave signalé depuis : « Rien à signaler » ne vaut plus que pour le questionnaire (ELV-07).
               : waitOf(w, me) ? html`<${Notice} tone="neutral">Questionnaire${NB}: tu as répondu «${NB}Non${NB}» partout. Depuis, tu as signalé un signe grave.<//>`
-              : html`<${Notice} tone="ok">${HEALTH_OK}<//>`)
-            : html`<${Notice} tone="neutral">Quelques secondes, pour commencer en confiance. Ce n'est pas un avis médical.<//>`}
+              : html`<p class="sc-ack ok"><${Icon} name="circle-check" /><span>Rien à signaler. Si ta santé change, mets-le à jour.</span></p>`)
+            : html`<p class="sub small">Quelques secondes, pour commencer en confiance. Ce n'est pas un avis médical.</p>`}
           ${filled && html`<${ClearanceNotice} me=${me} coach=${coach ? name : null} compact=${true} />`}
           ${filled && html`<${ClearanceStatus} me=${me} coach=${coach ? name : null} tz=${tz} />`}
           <${TalkNotice} me=${me} coach=${coach ? name : null} />
@@ -156,11 +156,11 @@ export function HealthView({ base }) {
             </div>`
           : html`<div class="card pad sc-zones-empty">
               <div class="sc-fact-t">Aucune zone à ménager</div>
-              <div class="sc-fact-s">Si une partie du corps demande de la prudence (genou, dos…), ajoute-la : tes séances en tiendront compte.</div>
+              <div class="sc-fact-s">Un genou, un dos fragile${NB}? Ajoute-le, tes séances en tiendront compte.</div>
             </div>`}
-        <p class="sc-hint">${coach
+        ${zones.length > 0 && html`<p class="sc-hint">${coach
           ? `Les exercices qui sollicitent ces zones sont remplacés par les alternatives prévues par ${name}.`
-          : "Les exercices qui sollicitent ces zones sont remplacés par les alternatives prévues dans ton programme."}</p>
+          : "Les exercices qui sollicitent ces zones sont remplacés par les alternatives prévues dans ton programme."}</p>`}
         ${free.length > 0 && html`<div class="mt8"><${Button} kind="soft" icon="plus" onClick=${openAdd}>Ajouter une zone<//></div>`}
       </section>
 

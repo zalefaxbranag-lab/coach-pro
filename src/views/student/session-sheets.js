@@ -574,9 +574,10 @@ export function Figure({ drawing, name, small }) {
  * « Comment faire ? » : le dessin du geste (départ, arrivée), 2 ou 3 consignes, l'erreur fréquente, à quoi sert
  * l'exercice (fiche chargée à la demande, K14), un repère « dans le doute », et le lien vers la démo vidéo du coach
  * quand il y en a une (K4, nouvel onglet).
- * @param {{ onClose: () => void, item: PlanItem, video?: string, coach?: string|null }} p
+ * `why` : d'où vient sa cible du jour (« Toutes tes séries à 12 répétitions la dernière fois : +2 kg. »).
+ * @param {{ onClose: () => void, item: PlanItem, video?: string, coach?: string|null, why?: string }} p
  */
-export function HowToSheet({ onClose, item, video, coach }) {
+export function HowToSheet({ onClose, item, video, coach, why }) {
   const id = item.exerciseId || "";
   const [how, setHow] = useState(/** @type {undefined|null|import("../../domain/howto.js").HowTo} */ (undefined));
   useEffect(() => {
@@ -597,6 +598,7 @@ export function HowToSheet({ onClose, item, video, coach }) {
         <div class="sa-howto-box warn"><div class="sa-howto-k"><${Icon} name="triangle-alert" size=${16} />L'erreur fréquente</div><p>${how.mistake}</p></div>
         <div class="sa-howto-box"><div class="sa-howto-k"><${Icon} name="target" size=${16} />À quoi ça sert</div><p>${how.why}</p></div>`}
       ${how === null && (ex && ex.cue || !video) && html`<p class="sub">${ex && ex.cue ? ex.cue : coach ? `Pas encore de fiche pour cet exercice : demande à ${coach} comment le faire.` : "Pas encore de fiche pour cet exercice."}</p>`}
+      ${why && html`<div class="sa-howto-box"><div class="sa-howto-k"><${Icon} name="trending-up" size=${16} />Ta cible du jour</div>${[why].flat().map(t => html`<p key=${t}>${t}</p>`)}</div>`}
       ${(how || drawing) && html`<p class="sa-howto-tip small"><${Icon} name="info" size=${16} /><span>${doubt}</span></p>`}
       ${video && html`<div class="stack" style="--gap:6px">
         <${LinkButton} href=${video} kind="secondary" icon="circle-play" block label=${`${videoLabel(coach)} (nouvel onglet)`}>${videoLabel(coach)}<//>

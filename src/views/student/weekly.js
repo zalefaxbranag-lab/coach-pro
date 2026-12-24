@@ -1,8 +1,9 @@
 // @ts-check
 /**
- * Bilan de la semaine (2 min) : rappel de la semaine (séances, records), 4 réglages de 1 à 5 avec un mot à chaque
- * cran (grandes touches), victoire et difficulté (facultatives), envoi au coach. Déjà envoyé : récapitulatif et
- * réponse du coach quand le bilan est validé (texte ou note vocale). Solo : le bilan reste privé.
+ * Bilan de la semaine : une question par écran, cinq réponses en toutes lettres, un toucher répond et passe à la suite. À la fin,
+ * une victoire et une difficulté (facultatives), les réponses à corriger d'un toucher, et l'envoi au coach. Déjà envoyé :
+ * récapitulatif, puis réponse du coach quand le bilan est validé (texte ou note vocale). Solo : le bilan reste privé.
+ * Quitter en route ne perd rien : les réponses attendent le retour sur l'écran.
  * Les deux textes sont lus comme le fil et la dictée (`healthRead`, ELV-03) : « la tête qui tourne deux fois » passe avant
  * « Envoyé », avec quoi faire et « Prévenir {coach} » (health-said.js). Ce qui pèse sans être un signe (« je mange presque plus rien ») a,
  * sous « Envoyé », ce qui aide d'ici la réponse. Une phrase sur des violences ne reste pas affichée : ce téléphone est peut-être regardé.
@@ -12,7 +13,7 @@ import * as E from "../../engine/index.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
-import { plural, cleanText } from "../../lib/format.js";
+import { cap, plural, cleanText } from "../../lib/format.js";
 import { addDays, dayKey, diffDays, fmtDM, fmtDayRel, fmtLong, fmtTime } from "../../lib/dates.js";
 import { TopBar, Button, TextArea, Field, Empty, Status, Avatar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -23,6 +24,8 @@ import { coachReceives, notReceivedLine, bilanReachText } from "./coach-reach.js
 import { TellCoach } from "./reach-sheet.js";
 import { sessionsDoneText } from "./session-plan.js";
 import { HealthSaid, HeavySaid } from "./health-said.js";
+import { useGuardTwice } from "./session-ui.js";
+import { NB } from "./settings-words.js";
 import { healthRead, worstOf, mustCare, stopFor } from "../../ai/health-read.js";
 import { heavyIn } from "../../ai/heavy-read.js";
 
@@ -37,6 +40,14 @@ export const SCALES = /** @type {{ key: ScaleKey, label: string, icon: string, w
   { key: "stress", label: "Stress", icon: "activity", words: ["Très bas", "Bas", "Moyen", "Élevé", "Très élevé"] },
   { key: "sleep", label: "Sommeil", icon: "moon", words: ["Très mauvais", "Mauvais", "Moyen", "Bon", "Très bon"] },
 ]);
+/** La question de chaque écran. @type {Record<ScaleKey, string>} */
+const ASK = { energy: "Ton énergie, cette semaine ?", hunger: "Ta faim ?", stress: "Ton stress ?", sleep: "Ton sommeil ?" };
+/** Les quatre réponses, puis un mot. */
+const STEPS = SCALES.length + 1;
+/** Le temps de voir sa réponse choisie, avant la question suivante. */
+const NEXT_MS = 240;
+/** Réponses en cours, gardées le temps de la visite : un aller-retour dans l'app ne les perd pas. @type {{ id: string, d: Draft, step: number }|null} */
+let kept = null;
 /** Le moteur garde 300 caractères pour la victoire et la difficulté. */
 const MAX_TXT = 300;
 
@@ -147,10 +158,13 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
   const validated = !!(chk && chk.status === "valide");
   const [editing, setEditing] = useState(false);
   const a = /** @type {any} */ (chk && chk.answers) || {};
-  const [d, setD] = useState(/** @type {Draft} */ ({
-    energy: a.energy ?? null, hunger: a.hunger ?? null, stress: a.stress ?? null, sleep: a.sleep ?? null,
-    win: a.win || "", hard: a.hard || "",
-  }));
+  const id = E.checkinId(c.id, week), back = kept && kept.id === id && !sent ? kept : null;
+  const saved = /** @type {Draft} */ ({ energy: a.energy ?? null, hunger: a.hunger ?? null, stress: a.stress ?? null, sleep: a.sleep ?? null, win: a.win || "", hard: a.hard || "" });
+  const [d, setD] = useState(back ? back.d : saved);
+  // Une question par écran ; `fix` : une réponse à corriger, on revient ensuite à la fin.
+  const [step, setStep] = useState(back ? back.step : 0), [fix, setFix] = useState(false);
+  const timer = useRef(/** @type {any} */ (null)), ask = useRef(/** @type {HTMLElement|null} */ (null));
+  useEffect(() => () => clearTimeout(timer.current), []);
   const head = useRef(/** @type {HTMLDivElement|null} */ (null));
   // Changement d'état (modifier, envoyé) : on repart du haut de la page, pas du milieu du formulaire.
   const view = validated && !editing ? "done" : sent && !editing ? "sent" : "form";
@@ -160,17 +174,28 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
     const sc = head.current && head.current.closest(".scroll");
     if (sc) sc.scrollTo({ top: 0, behavior: "auto" });
   }, [view]);
-  const missing = SCALES.filter(s => d[s.key] == null).length;
+  const missing = SCALES.filter(s => d[s.key] == null).length, form = view === "form";
+  useGuardTwice(form);
+  useEffect(() => { if (form && !sent) kept = { id, d, step }; }, [form, sent, id, d, step]);
+  const moved = useRef(step);
+  useEffect(() => { if (moved.current === step) return;
+    moved.current = step;
+    const h = ask.current, sc = h && h.closest(".scroll");
+    if (sc) sc.scrollTo({ top: 0, behavior: "auto" });
+    if (h) h.focus({ preventScroll: true });
+  }, [step]);
 
-  const toFill = !(validated || sent) || editing;
-  const recap = html`<div class="sb-wk-head" ref=${head}>
-    <div class="eyebrow">Semaine ${weekRange(week)}</div>
-    <h2 class="h2">Ton bilan de la semaine${toFill ? html` <span class="muted sb-wk-min">· 2 min</span>` : null}</h2>
-    ${m && html`<div class="sb-wk-facts">
-      <span class="sb-fact"><${Icon} name="dumbbell" /><span class="tnum">${sessionsDoneText(done, planned, ahead)}</span></span>
-      ${records > 0 && html`<span class="sb-fact"><${Icon} name="trophy" /><span class="tnum">${plural(records, "record")}</span></span>`}
-    </div>`}
-  </div>`;
+  const facts = [cap(weekRange(week)), m ? sessionsDoneText(done, planned, ahead) : "", m && records > 0 ? plural(records, "record").replace(" ", "\u00a0") : ""].filter(Boolean).join(" · ");
+  const recap = html`<p class="sb-wk-head small sub tnum" ref=${head}>${facts}</p>`;
+  /** @param {number} to */
+  const goTo = to => { clearTimeout(timer.current); setStep(to); };
+  /** Répondre, puis la question suivante (ou la fin, pour une correction). @param {ScaleKey} key @param {number} v */
+  const answer = (key, v) => {
+    haptic("tick");
+    setD(x => ({ ...x, [key]: v }));
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => { setStep(x => (fix ? STEPS - 1 : Math.min(STEPS - 1, x + 1))); setFix(false); }, NEXT_MS);
+  };
 
   const submit = () => {
     if (missing) return;
@@ -190,7 +215,7 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
       return danger && n !== x ? E.reportAlert(n, { clientId: c.id, kind: danger, note: said, source: "texte" }, t) : n;
     }, danger ? { undoable: false } : undefined);
     if (!token) { toast("Bilan impossible à envoyer : il a peut-être déjà été validé.", { tone: "danger" }); return; }
-    setEditing(false);
+    setEditing(false); kept = null;
     if (danger) { haptic("warn"); stop(stopFor(danger, said, mother), "repos"); return; }
     haptic(heard && mustCare(heard.read) ? "warn" : "success");
     toast(sent ? (reach ? `Bilan mis à jour pour ${coachName}.` : "Bilan mis à jour.") : reach ? `Bilan envoyé à ${coachName}.` : coach ? "Bilan gardé sur ce téléphone." : "Bilan gardé.",
@@ -213,7 +238,6 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
           <div class="h3">${reach ? "Envoyé." : "C'est gardé."}</div>
           <div class="sub">${line ? line.text : coach ? notReceivedLine(store.get(), coachName) : "Ton bilan est gardé dans tes progrès."}</div>
           ${line && line.when && html`<div class="xs muted">${line.when}</div>`}
-          ${reach && line && line.waiting && html`<div class="mt4"><${Status} tone="info" icon="clock" label=${`En attente ${E.deNom(coachName)}`} /></div>`}
           ${line && line.write && html`<div class="mt8"><${Button} kind="secondary" icon="message-circle" onClick=${() => nav.go(`${base}/fil`)}>Écrire à ${coachName}<//></div>`}
         </div>
       </div>
@@ -222,56 +246,53 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
         { range: weekRange(week), lines: [...(m && planned > 0 ? [`Séances : ${sessionsDoneText(done, planned, ahead)}`] : []), ...SCALES.map(s => scaleLine(s, a[s.key])).filter(Boolean)], win: a.win, hard: a.hard })} />`}
       <${Answers} a=${a} coachName=${reach ? coachName : ""} />
       <div class="sb-wk-actions">
-        <${Button} kind="secondary" icon="pencil" onClick=${() => setEditing(true)}>${chk && chk.status === "archive" ? "Compléter et renvoyer" : "Modifier mes réponses"}<//>
+        <${Button} kind="secondary" icon="pencil" onClick=${() => { setD(saved); goTo(STEPS - 1); setEditing(true); }}>${chk && chk.status === "archive" ? "Compléter et renvoyer" : "Modifier mes réponses"}<//>
       </div>
       <p class="xs muted sb-wk-next">Prochain bilan : ${fmtLong(nextDue)}.</p>`;
   }
 
-  return html`${recap}
-    <section class="section sb-scales" aria-label="Comment s'est passée ta semaine">
-      ${SCALES.map(s => html`<${Scale} key=${s.key} s=${s} value=${d[s.key]} onChange=${v => setD({ ...d, [s.key]: v })} />`)}
-    </section>
-    <section class="section stack" style="--gap:14px">
-      <${Field} label="Ta victoire de la semaine" hint="Facultatif">
-        <${TextArea} value=${d.win} onInput=${v => setD({ ...d, win: v })} rows=${2} maxLength=${MAX_TXT}
-          placeholder="Ex. : j'ai tenu mes 3 séances" label="Ta victoire de la semaine" />
-      <//>
-      <${Field} label="Ce qui a été dur" hint="Facultatif">
-        <${TextArea} value=${d.hard} onInput=${v => setD({ ...d, hard: v })} rows=${2} maxLength=${MAX_TXT}
-          placeholder="Ex. : peu de sommeil mardi" label="Ce qui a été dur" />
-      <//>
-    </section>
-    <div class="sb-wk-submit">
-      <${Button} kind="primary" size="l" block icon=${reach ? "send" : "check"} disabled=${missing > 0 || validated} onClick=${submit}>
-        ${sent ? "Mettre à jour" : reach ? `Envoyer à ${coachName}` : "Garder mon bilan"}
-      <//>
-      <p class="xs muted text-center">${missing > 0
-        ? `Encore ${plural(missing, "réglage")} à choisir.`
-        : reach ? `${coachName} te répond ${E.replyPromise(coach, now, now, E.tzOf(c)).text}.` : coach ? notReceivedLine(store.get(), coachName) : "Ton bilan est gardé dans tes progrès."}</p>
-      ${editing && html`<${Button} kind="ghost" block onClick=${() => setEditing(false)}>Annuler les changements<//>`}
-    </div>`;
-}
-
-/**
- * Un réglage de 1 à 5 : grandes touches, le mot du cran choisi.
- * @param {{ s: typeof SCALES[number], value: number|null, onChange: (v: number) => void }} p
- */
-function Scale({ s, value, onChange }) {
-  return html`<div class="sb-scale card pad">
-    <div class="sb-scale-head">
-      <span class="tile" aria-hidden="true"><${Icon} name=${s.icon} /></span>
-      <span class="h3 grow" id=${`sb-sc-${s.key}`}>${s.label}</span>
-      <span class=${`sb-scale-word${value ? "" : " muted"}`} aria-hidden="true">${value ? s.words[value - 1] : "À choisir"}</span>
+  const q = step < SCALES.length ? SCALES[step] : null;
+  return html`<div class="sb-wk-top" ref=${head}>
+      <div class="sb-wk-bar" role="progressbar" aria-label="Avancée du bilan" aria-valuemin="1" aria-valuemax=${STEPS} aria-valuenow=${step + 1} aria-valuetext=${`Question ${step + 1} sur ${STEPS}`}>
+        ${Array.from({ length: STEPS }, (_, k) => html`<i key=${k} class=${k <= step ? "on" : ""}></i>`)}</div>
+      <p class="small sub tnum">${facts}</p>
     </div>
-    <div class="sb-scale-keys" role="radiogroup" aria-labelledby=${`sb-sc-${s.key}`}>
-      ${[1, 2, 3, 4, 5].map(n => html`<button type="button" key=${n} role="radio" aria-checked=${String(value === n)}
-          aria-label=${`${s.words[n - 1]} (${n} sur 5)`} class="sb-key" onClick=${() => { haptic("tick"); onChange(n); }}>
-        <span class="sb-key-bars" aria-hidden="true">${[1, 2, 3, 4, 5].map(k => html`<i key=${k} class=${k <= n ? "on" : ""}></i>`)}</span>
-        <span class="tnum">${n}</span>
-      </button>`)}
-    </div>
-    <div class="sb-scale-ends" aria-hidden="true"><span>${s.words[0]}</span><span>${s.words[4]}</span></div>
-  </div>`;
+    ${q ? html`<div class="sb-step" key=${q.key}>
+        <h2 class="h2 sb-wk-q" tabindex="-1" ref=${ask}>${frSpace(ASK[q.key])}</h2>
+        <div class="sb-scale-keys" role="radiogroup" aria-label=${q.label}>
+          ${q.words.map((word, k) => html`<button type="button" key=${k} role="radio" aria-checked=${String(d[q.key] === k + 1)} aria-label=${`${word} (${k + 1} sur 5)`} class="sb-key" onClick=${() => answer(q.key, k + 1)}>
+            <span class="sb-key-bars" aria-hidden="true">${[1, 2, 3, 4, 5].map(n => html`<i key=${n} class=${n <= k + 1 ? "on" : ""}></i>`)}</span>
+            <span>${word}</span>
+          </button>`)}
+        </div>
+        ${step > 0 && html`<${Button} kind="ghost" block icon="chevron-left" onClick=${() => { setFix(false); goTo(fix ? STEPS - 1 : step - 1); }}>${fix ? "Garder ma réponse" : "Question précédente"}<//>`}
+      </div>`
+    : html`<div class="sb-step" key="mot">
+        <h2 class="h2 sb-wk-q" tabindex="-1" ref=${ask}>${coach ? `Un mot pour ${coachName}${NB}?` : `Un mot sur ta semaine${NB}?`} <small>facultatif</small></h2>
+        <div class="stack" style="--gap:14px">
+          <${Field} label="Ta victoire de la semaine">
+            <${TextArea} value=${d.win} onInput=${v => setD({ ...d, win: v })} rows=${2} maxLength=${MAX_TXT}
+              placeholder="Ex. : j'ai tenu mes 3 séances" label="Ta victoire de la semaine" />
+          <//>
+          <${Field} label="Ce qui a été dur">
+            <${TextArea} value=${d.hard} onInput=${v => setD({ ...d, hard: v })} rows=${2} maxLength=${MAX_TXT}
+              placeholder="Ex. : peu de sommeil mardi" label="Ce qui a été dur" />
+          <//>
+        </div>
+        <div class="sb-wk-said" role="group" aria-label="Tes réponses, à corriger d'un toucher">
+          ${SCALES.map((s, k) => { const v = d[s.key]; return html`<button type="button" key=${s.key} class=${`sb-wk-ans${v ? "" : " todo"}`} aria-label=${`${s.label} : ${v ? s.words[v - 1].toLowerCase() : "à choisir"}. Corriger`} onClick=${() => { haptic("tap"); setFix(true); goTo(k); }}>
+            <span>${s.label}</span><b>${v ? s.words[v - 1] : "À choisir"}</b></button>`; })}
+        </div>
+        <div class="sb-wk-submit">
+          <${Button} kind="primary" size="l" block icon=${reach ? "send" : "check"} disabled=${missing > 0 || validated} onClick=${submit}>
+            ${sent ? "Mettre à jour" : reach ? `Envoyer à ${coachName}` : "Garder mon bilan"}
+          <//>
+          <p class="xs muted text-center">${missing > 0
+            ? `Encore ${plural(missing, "réponse")} à choisir.`
+            : reach ? `${coachName} te répond ${E.replyPromise(coach, now, now, E.tzOf(c)).text}.` : coach ? notReceivedLine(store.get(), coachName) : "Ton bilan est gardé dans tes progrès."}</p>
+          ${editing && html`<${Button} kind="ghost" block onClick=${() => setEditing(false)}>Annuler les changements<//>`}
+        </div>
+      </div>`}`;
 }
 
 /**
@@ -293,7 +314,7 @@ function Answers({ a, coachName }) {
       ${SCALES.map(s => html`<div class="row" key=${s.key}>
         <span class="tile" aria-hidden="true"><${Icon} name=${s.icon} /></span>
         <span class="grow title">${s.label}</span>
-        <span class="meta sb-ans tnum">${Number.isInteger(a[s.key]) && a[s.key] >= 1 && a[s.key] <= 5 ? `${s.words[a[s.key] - 1]} · ${a[s.key]}/5` : "—"}</span>
+        <span class="meta sb-ans">${Number.isInteger(a[s.key]) && a[s.key] >= 1 && a[s.key] <= 5 ? s.words[a[s.key] - 1] : "—"}</span>
       </div>`)}
       ${a.win && html`<div class="row sb-ans-txt"><span class="tile ok" aria-hidden="true"><${Icon} name="trophy" /></span>
         <span class="grow stack" style="--gap:2px"><span class="title">Ta victoire</span><${Words} text=${a.win} coachName=${coachName} /></span></div>`}

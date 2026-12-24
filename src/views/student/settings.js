@@ -1,12 +1,13 @@
 // @ts-check
-/* « Moi » : profil, ce que le coach voit, cycle, santé, mes données, affichage, mentions, version.
+/* « Moi » : quelques lignes, une par question, chacune ouvre sa page (mon suivi, ce que le coach voit, ma santé, mon cycle,
+   mes données, affichage, aide). Les pages d'ici : `moi/suivi`, `moi/donnees`, `moi/affichage`, `moi/aide`.
    Élève suivi : arrêter son suivi (K2 : l'historique part dans un espace solo), effacer ses données de ce téléphone.
    En solo (pas de coach) : changer de programme, sauvegarder, restaurer, effacer, couleur de l'app. */
 import { html, useEffect, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld, useNow, logError } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
-import { Avatar, Badge, Button, Card, Empty, List, Notice, PageHead, Row, SectionHead, Segmented } from "../../ui/components.js";
+import { Avatar, Badge, Button, Empty, List, Notice, PageHead, Row, Segmented, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { appToast, useConfirm, useToast } from "../../ui/screen.js";
@@ -15,11 +16,11 @@ import { haptic } from "../../lib/haptics.js";
 import { coachOnDevice, ownFollowUp, saveSoloAccent, saveSoloFrom, soloAccent, soloSpace, wipeSolo } from "../shared/spaces.js";
 import { coachUnreached } from "./coach-reach.js";
 import { APP_NAME, VERSION, ACCENTS, DEFAULT_ACCENT } from "../../config.js";
-import { fmtDM, fmtLong } from "../../lib/dates.js";
+import { fmtLong } from "../../lib/dates.js";
 import { plural } from "../../lib/format.js";
 import { GOALS, LEVELS, programSummary } from "../../domain/program.js";
 import { pregnancyFit } from "../../domain/pregnancy.js";
-import { sharedSummary } from "./privacy-scopes.js";
+import { seenLine } from "./privacy-scopes.js";
 import { useRestore } from "../shared/backup-ui.js";
 import { SavedSheet } from "../shared/transfer-ui.js";
 import { lastBackup, mediaText, noteBackup } from "../shared/backup-file.js";
@@ -27,7 +28,7 @@ import { WipeSheet, backupLine, ownCounts, useDataFiles } from "./settings-files
 import { InstallSheet, useInstallWay } from "./install-help.js";
 import { useShowPart } from "./show-part.js";
 import { WordsSheet } from "./session-sheets.js";
-import { SoloProfileSheet, profileSummary } from "./solo-profile.js";
+import { SoloProfileSheet } from "./solo-profile.js";
 import { MyHabits, canPickHabits, habitsSummary } from "./my-habits.js";
 import { HideWeightRow } from "./weight-hide.js";
 import { beforeSub, beforeText, LEVEL_NAME, LEVEL_TEXT, monthText, NB, textSizeNote, wipeNothingElsewhere } from "./settings-words.js";
@@ -59,8 +60,13 @@ const TEXT_SIZES = [
 /** Largeur de la fenêtre (px CSS), 0 si inconnue. */
 const viewWidth = () => (typeof innerWidth === "number" ? innerWidth : 0);
 
-/** @param {{ base: string, mode?: 'demo'|'solo' }} props */
-export function StudentSettings({ base, mode }) {
+/** Les pages de Moi, et leur titre. @type {Record<string, string>} */
+const PARTS = { suivi: "Mon suivi", donnees: "Mes données", affichage: "Affichage", aide: "Aide" };
+/** L'assistant mène ici (`?voir=…`) : à la page qui répond. @type {Record<string, string>} */
+const SHOWS = { suivi: "suivi", donnees: "donnees", affichage: "affichage", cacher: "affichage", installer: "aide" };
+
+/** @param {{ base: string, mode?: 'demo'|'solo', part?: string }} props `part` : la page ouverte (« donnees »…), vide pour la liste */
+export function StudentSettings({ base, mode, part = "" }) {
   const w = useWorld();
   const nav = useNav();
   const toast = useToast();
@@ -68,8 +74,8 @@ export function StudentSettings({ base, mode }) {
   const now = useNow(60000);
   const [theme, setTheme] = useState(themePref());
   const [textSize, setTextSize] = useState(textSizePref());
-  /** L'assistant mène ici (`?voir=…`) : sur une partie de l'écran, ou sur une feuille déjà ouverte. */
-  const voir = nav.params.voir, page = useShowPart(voir);
+  /** Une page, ou une feuille déjà ouverte (`?voir=profil`). */
+  const voir = nav.params.voir, page = useShowPart(voir === "cacher" ? voir : undefined);
   const [installOpen, setInstallOpen] = useState(voir === "installer" && nav.root === "/");
   const [wordsOpen, setWordsOpen] = useState(false);
   const installWay = useInstallWay();
@@ -195,8 +201,8 @@ export function StudentSettings({ base, mode }) {
     const ok = await confirm({
       title: `Passer à « ${t.name} » ?`,
       text: ["Ton programme actuel s'arrête ; le nouveau commence à ta prochaine séance. Tout ton historique est gardé.",
-        was ? `Tu avais déjà commencé « ${was.name} »${NB}: ici, il repart du début. Pour le reprendre là où tu en étais, touche plutôt « Revenir à… », juste en dessous.`
-          : program && E.canComeBack(after, me.id, program.id, sim) && `Tu pourras revenir à l'ancien pendant ${E.RETURN_DAYS / 7} semaines, ici, dans Moi.`].filter(Boolean).join(" "),
+        was ? `Tu avais déjà commencé « ${was.name} »${NB}: ici, il repart du début. Pour le reprendre là où tu en étais, touche plutôt « Revenir à… », en haut de la liste.`
+          : program && E.canComeBack(after, me.id, program.id, sim) && `Tu pourras revenir à l'ancien pendant ${E.RETURN_DAYS / 7} semaines, dans Moi, « Mon programme ».`].filter(Boolean).join(" "),
       confirmLabel: "Changer de programme",
     });
     if (!ok) return;
@@ -214,106 +220,100 @@ export function StudentSettings({ base, mode }) {
     toast(`« ${x.name} » est de retour${x.over || !x.week ? "" : `, semaine ${x.week} sur ${x.weeks}`}.`, { tone: "ok", undo: () => store.revert(token) });
   };
 
-  const cycleSub = !cycleOn ? "Désactivé" : consent.cycle === "phase" ? `Partagé${NB}: phase` : "Privé";
-  const healthSub = [
-    health.date ? `Questionnaire du ${fmtDM(health.date)}` : "Questionnaire à remplir",
-    zones ? plural(zones, "zone à ménager", "zones à ménager") : "aucune zone à ménager",
-  ].join(" · ");
+  const cycleSub = !cycleOn ? "Désactivé" : solo ? "Tes règles et ton ressenti" : consent.cycle === "phase" ? `${name} voit la phase` : "Privé";
+  const healthSub = !health.date ? "Questionnaire à remplir" : zones ? plural(zones, "zone à ménager", "zones à ménager") : health.flagged ? "Tes réponses au questionnaire" : "Aucune zone à ménager";
   const goalLabel = me.goal && me.goal.label ? me.goal.label : (GOALS.find(g => g.id === me.goal?.type)?.label || "");
   // Ses habitudes à cocher, quand personne d'autre ne peut les choisir (my-habits.js).
   const habitsRow = canPickHabits(w) ? html`<${Row} icon="circle-check" title="Mes habitudes" sub=${habitsSummary(me)} onClick=${() => { haptic("tap"); setHabitsOpen(true); }} />` : null;
 
+  const at = PARTS[part] ? part : SHOWS[voir || ""] || "", here = at === "suivi" && solo ? "" : at;
   /** Feuille fermée : l'adresse ne la rouvrira pas. @param {(open: boolean) => void} set */
-  const shut = set => () => { set(false); if (voir) nav.go(`${base}/moi`, { replace: true }); };
+  const shut = set => () => { set(false); if (voir) nav.go(`${base}/moi${here ? `/${here}` : ""}`, { replace: true }); };
+  /** @param {string} id */
+  const open = id => nav.go(`${base}/moi/${id}`);
+  const since = month ? (coach ? `Avec ${coach.firstName} depuis ${month}` : `Sur ${APP_NAME} depuis ${month}`) : goalLabel;
 
-  return html`<div class="scroll" ref=${page}><div class="page wrap-rows">
+  const list = () => html`<div class="page wrap-rows">
     <${PageHead} title="Moi" />
+    <${List} class="sc-me">
+      <${Row} avatar=${html`<${Avatar} person=${me} size="l" />`} title=${`${me.firstName}${me.lastName ? ` ${me.lastName}` : ""}`} sub=${since}
+        label=${solo ? `Mon profil : ${me.firstName}` : `Mon suivi : ${me.firstName}`} onClick=${() => { if (solo) setProfileOpen(true); else open("suivi"); }} />
+    <//>
 
     <section class="section">
-      <${Card} pad="l" class="sc-profile">
-        <div class="sc-profile-top">
-          <${Avatar} person=${me} size="xl" />
-          <div class="grow stack" style="--gap:4px">
-            <div class="h2 sc-profile-name">${me.firstName}${me.lastName ? ` ${me.lastName}` : ""}</div>
-            ${goalLabel && html`<div class="sc-profile-goal"><${Icon} name="target" /><span>Objectif${NB}: ${goalLabel}</span></div>`}
-          </div>
-        </div>
-        <div class="sc-facts">
-          <div class="sc-fact">
-            <span class="tile" aria-hidden="true"><${Icon} name="layers" /></span>
-            <div class="grow stack" style="--gap:2px">
-              <div class="sc-fact-t">Niveau ${LEVEL_NAME[me.level] || "Essentiel"}${coach ? `, choisi par ${coach.firstName}` : ""}</div>
-              <div class="sc-fact-s">${LEVEL_TEXT[me.level] || LEVEL_TEXT.essentiel}</div>
-            </div>
-          </div>
-          ${month && html`<div class="sc-fact">
-            <span class="tile" aria-hidden="true"><${Icon} name="calendar" /></span>
-            <div class="grow stack" style="--gap:4px">
-              <div class="sc-fact-t">${coach ? `Avec ${coach.firstName} depuis ${month}` : `Sur ${APP_NAME} depuis ${month}`}</div>
-              ${coach && coach.proCard && html`<div class="sc-fact-s sc-pro"><${Icon} name="badge-check" />Carte professionnelle renseignée</div>`}
-            </div>
-          </div>`}
-        </div>
-      <//>
-    </section>
-
-    ${!presenting && installWay !== "deja" && html`<section class="section">
       <${List}>
-        <${Row} icon="smartphone" title=${`Garde ${APP_NAME} sous la main`} sub="Mets l'app sur ton écran d'accueil."
-          onClick=${() => setInstallOpen(true)} />
-      <//>
-    </section>`}
-
-    <section class="section" data-part="suivi">
-      <${SectionHead} title="Mon suivi" />
-      <${List}>
-        ${!solo && html`<${Row} icon="eye" title=${`Ce ${E.queNom(coach ? coach.firstName : "ton coach")} voit`} sub=${sharedSummary(consent, cycleOn, E.habitsOf(me).length > 0)}
-          onClick=${() => nav.go(`${base}/confidentialite`)} />`}
+        ${!solo && html`<${Row} icon="eye" title=${`Ce ${E.queNom(name)} voit`} sub=${seenLine(consent, cycleOn, E.habitsOf(me).length > 0)} onClick=${() => nav.go(`${base}/confidentialite`)} />`}
+        ${solo && html`<${Row} icon="clipboard-list" title="Mon programme" sub=${program ? program.name : "À choisir"} onClick=${() => setProgramsOpen(true)} />`}
+        ${solo && habitsRow}
+        <${Row} icon="heart" title="Ma santé" sub=${healthSub} onClick=${() => nav.go(`${base}/sante`)} />
         ${showCycle && html`<${Row} icon="droplet" title="Mon cycle" sub=${cycleSub} onClick=${() => nav.go(`${base}/cycle`)} />`}
-        <${Row} icon="heart" title="Santé" sub=${healthSub} onClick=${() => nav.go(`${base}/sante`)} />
-        ${!solo && habitsRow}
-        ${!solo && html`<${Row} icon="log-out" tone="warn" title=${`Arrêter mon suivi avec ${name}`}
-          sub="Tu gardes ton historique et tu continues en solo." onClick=${() => setLeaveOpen(true)} />`}
       <//>
     </section>
 
-    ${solo && html`<section class="section">
-      <${SectionHead} title="Mes réglages" />
+    <section class="section">
       <${List}>
-        <${Row} icon="user" title="Mon profil" sub=${profileSummary(me)} onClick=${() => setProfileOpen(true)} />
-        <${Row} icon="clipboard-list" title="Changer de programme"
-          sub=${program ? `${program.name} · ${programSummary(program)}` : "Aucun programme en cours"} onClick=${() => setProgramsOpen(true)} />
-        ${before.map(x => html`<${Row} key=${x.programId} icon="undo-2" title=${`Revenir à « ${x.name} »`} sub=${beforeSub(x)} onClick=${() => { goBack(x); }} />`)}
-        ${habitsRow}
+        <${Row} icon="smartphone" tone="neutral" title="Mes données" sub="Les garder, les effacer" onClick=${() => open("donnees")} />
+        <${Row} icon="sun" tone="neutral" title="Affichage" sub="Clair, sombre, taille du texte" onClick=${() => open("affichage")} />
+        <${Row} icon="circle-help" tone="neutral" title="Aide" sub="Les mots du sport, installer l'app" onClick=${() => open("aide")} />
       <//>
-    </section>`}
+    </section>
+  </div>`;
 
-    <section class="section" data-part="donnees">
-      <${SectionHead} title="Mes données" />
+  // Élève suivi : qui le suit, ce que son niveau montre, ses habitudes, arrêter.
+  const suivi = () => html`<div class="page wrap-rows" data-part="suivi">
+    <div class="sc-who">
+      <${Avatar} person=${me} size="xl" />
+      <div class="h2 sc-who-name">${me.firstName}${me.lastName ? ` ${me.lastName}` : ""}</div>
+      ${month && html`<div class="sub">${since}</div>`}
+      ${coach && coach.proCard && html`<div class="sc-pro small"><${Icon} name="badge-check" />Carte professionnelle renseignée</div>`}
+    </div>
+    <section class="section">
+      <div class="list">
+        ${goalLabel && html`<${Row} icon="target" title="Mon objectif" sub=${goalLabel} />`}
+        <${Row} icon="layers" title=${`Niveau ${LEVEL_NAME[me.level] || "Essentiel"}, choisi par ${name}`}><span class="subline">${LEVEL_TEXT[me.level] || LEVEL_TEXT.essentiel}</span><//>
+        ${habitsRow}
+      </div>
+    </section>
+    <section class="section">
       <${List}>
-        <${Row} icon="download" title="Exporter mes données" sub=${`Tout ton suivi${own.photos ? ", photos comprises," : ""} dans un document à lire ou imprimer.`} onClick=${exportData} />
-        <${Row} icon="share-2" title="Exporter vers une autre app" sub="Fichier technique (JSON), pour emporter tes données ailleurs." onClick=${() => files.save(w, me, "technique")} />
-        ${own.photos > 0 && html`<${Row} icon="image" title="Enregistrer mes photos" sub=${`${own.photos > 1 ? `Tes ${own.photos} photos` : "Ta photo"}, à garder aussi hors de l'app.`} onClick=${() => files.save(w, me, "photos")} />`}
-        ${unreached && !presenting && html`<${Row} icon="file-up" title="Créer une sauvegarde" sub=${keptFull ? backupLine(keptFull, own, today, tz).text : `Pour retrouver tout ton suivi${own.photos ? ", photos comprises," : ""} sur un autre téléphone.`} onClick=${() => files.save(w, me, "complet")} />`}
-        ${unreached && !presenting && html`<${Row} icon="upload" title="Restaurer une sauvegarde" sub=${`Remplace ton suivi sur ce téléphone${NB}; tu confirmes avant.`} onClick=${() => { haptic("tap"); setSaved(true); }} />`}
-        ${solo && html`<${Row} icon="file-up" title="Créer une sauvegarde" sub=${kept ? backupLine(kept, own, today, tz).text : `Pour retrouver tout ton suivi${own.photos ? ", photos comprises," : ""} sur ce téléphone ou un autre.`} onClick=${() => files.save(w, me, "sauvegarde")} />`}
-        ${solo && html`<${Row} icon="upload" title="Restaurer une sauvegarde" sub="Remplace les données de ce téléphone." onClick=${restoring.pick} />`}
-        ${solo && html`<${Row} icon="trash-2" tone="danger" title="Effacer mes données" sub="Tout ce qui est sur ce téléphone, définitivement." onClick=${() => { haptic("tap"); setWiping(true); }} />`}
-        ${!solo && !presenting && html`<${Row} icon="trash-2" tone="danger" title="Effacer mes données"
-          sub=${sharedDevice ? `Démo : tout repart de zéro, l'espace ${E.deNom(name)} compris.` : unreached ? `Tout ce qui est sur ce téléphone, pour de bon${NB}: ${name} n'en a rien reçu.` : `Tout ce qui est sur ce téléphone. ${name} garde son dossier de ton suivi.`}
-          onClick=${wipeCoached} />`}
+        <${Row} icon="log-out" tone="warn" title=${`Arrêter mon suivi avec ${name}`} sub="Tu gardes ton historique." onClick=${() => setLeaveOpen(true)} />
+      <//>
+    </section>
+  </div>`;
+
+  const canSave = solo || (unreached && !presenting);
+  const donnees = () => html`<div class="page wrap-rows" data-part="donnees">
+    <section class="section">
+      <${List}>
+        <${Row} icon="download" title="Exporter mes données" sub=${`Un document à lire ou imprimer${own.photos ? ", photos comprises" : ""}.`} onClick=${exportData} />
+        ${own.photos > 0 && html`<${Row} icon="image" title="Enregistrer mes photos" sub=${`${own.photos > 1 ? `Tes ${own.photos} photos` : "Ta photo"}, hors de l'app.`} onClick=${() => files.save(w, me, "photos")} />`}
+        ${canSave && (solo
+          ? html`<${Row} icon="file-up" title="Créer une sauvegarde" sub=${kept ? backupLine(kept, own, today, tz).text : "Pour tout retrouver sur un autre téléphone."} onClick=${() => files.save(w, me, "sauvegarde")} />
+            <${Row} icon="upload" title="Restaurer une sauvegarde" sub="Elle remplace les données de ce téléphone." onClick=${restoring.pick} />`
+          : html`<${Row} icon="file-up" title="Créer une sauvegarde" sub=${keptFull ? backupLine(keptFull, own, today, tz).text : "Pour tout retrouver sur un autre téléphone."} onClick=${() => files.save(w, me, "complet")} />
+            <${Row} icon="upload" title="Restaurer une sauvegarde" sub=${`Elle remplace ton suivi ici${NB}; tu confirmes avant.`} onClick=${() => { haptic("tap"); setSaved(true); }} />`)}
+        <${Row} icon="share-2" title="Exporter vers une autre app" sub="Un fichier technique (JSON)." onClick=${() => files.save(w, me, "technique")} />
       <//>
       ${solo && restoring.view}
       ${unreached && !presenting && html`<${SavedSheet} open=${saved} onClose=${() => setSaved(false)} />`}
       <p class="sc-hint">${solo
-        ? `Tes données restent sur ce téléphone${NB}: ni compte, ni serveur. Sur un nouveau téléphone, seule une sauvegarde les ramène.`
-        : unreached ? `Tes données restent sur ce téléphone${NB}: en démo, ${name} n'en reçoit rien. Sur un nouveau téléphone, seule une sauvegarde les ramène.`
-        : `Tes données servent uniquement à ton suivi avec ${coach ? coach.firstName : "ton coach"}.`}</p>
+        ? `Tout reste sur ce téléphone${NB}: seule une sauvegarde te suit sur un nouveau.`
+        : unreached ? `Tout reste sur ce téléphone${NB}: en démo, ${name} n'en reçoit rien. Seule une sauvegarde te suit sur un nouveau.`
+        : `Tes données servent uniquement à ton suivi avec ${name}.`}</p>
     </section>
+    ${(solo || !presenting) && html`<section class="section">
+      <${List}>
+        ${solo ? html`<${Row} icon="trash-2" tone="danger" title="Effacer mes données" sub="Tout ce qui est sur ce téléphone, pour de bon." onClick=${() => { haptic("tap"); setWiping(true); }} />`
+          : html`<${Row} icon="trash-2" tone="danger" title="Effacer mes données"
+              sub=${sharedDevice ? `Démo : tout repart de zéro, l'espace ${E.deNom(name)} compris.` : unreached ? `Tout ce qui est sur ce téléphone, pour de bon${NB}: ${name} n'en a rien reçu.` : `Tout ce qui est sur ce téléphone. ${name} garde son dossier.`}
+              onClick=${wipeCoached} />`}
+      <//>
+    </section>`}
+  </div>`;
 
-    <section class="section" data-part="affichage">
-      <${SectionHead} title="Affichage" />
-      <div class="card pad stack" style="--gap:14px">
+  const affichage = () => html`<div class="page" data-part="affichage">
+    <section class="section">
+      <div class="card pad stack" style="--gap:22px">
         <div class="sc-set sc-set-col sc-set-tiles">
           <span class="sc-set-l" id="sc-theme">Thème</span>
           <${Segmented} value=${theme} options=${THEMES} onChange=${pickTheme} label="Thème" />
@@ -340,28 +340,38 @@ export function StudentSettings({ base, mode }) {
         </div>`}
       </div>
     </section>
+  </div>`;
 
+  const aide = () => html`<div class="page wrap-rows">
     <section class="section">
-      <${SectionHead} title="À propos" />
       <${List}>
-        <${Row} icon="circle-help" title="Les mots du sport" sub="Série, répétition, repos, gainage… expliqués simplement." onClick=${() => setWordsOpen(true)} />
+        <${Row} icon="sparkles" title="Poser une question" sub=${coach ? `À l'assistant ${E.deNom(name)}` : "À ton assistant"} onClick=${() => nav.go(`${base}/assistant`)} />
+        <${Row} icon="circle-help" title="Les mots du sport" sub="Série, répétition, repos, gainage…" onClick=${() => setWordsOpen(true)} />
+        ${!presenting && installWay !== "deja" && html`<${Row} icon="smartphone" title=${`Garder ${APP_NAME} sous la main`} sub="Mets l'app sur ton écran d'accueil." onClick=${() => setInstallOpen(true)} />`}
         <${Row} icon="file-text" tone="neutral" title="Mentions et confidentialité" sub="Ce que fait l'app, où vont tes données." onClick=${openLegal} />
       <//>
       <p class="sc-version">${APP_NAME} · version ${VERSION}${solo ? "" : " · démo, personnes fictives"}</p>
     </section>
+  </div>`;
+  /** @type {Record<string, () => any>} */
+  const pages = { suivi, donnees, affichage, aide };
+
+  return html`<div class="scroll" ref=${page}>
+    ${here && html`<${TopBar} title=${PARTS[here]} fallback=${`${base}/moi`} />`}
+    ${here ? pages[here]() : list()}
 
     <${InstallSheet} open=${installOpen} onClose=${shut(setInstallOpen)} coach=${solo || !coach ? null : coach.firstName} />
     ${wordsOpen && html`<${WordsSheet} onClose=${() => setWordsOpen(false)} w=${w} base=${base} />`}
     ${solo && profileOpen && html`<${SoloProfileSheet} w=${w} me=${me} onClose=${shut(setProfileOpen)} />`}
     ${habitsOpen && canPickHabits(w) && html`<${MyHabits} me=${me} onClose=${() => { setHabitsOpen(false); if (nav.params.habitudes) nav.go(`${base}/moi`, { replace: true }); }} />`}
-    ${solo && html`<${ProgramSheet} open=${programsOpen} onClose=${shut(setProgramsOpen)} w=${w} me=${me}
-      current=${program} onPick=${changeProgram} />`}
+    ${solo && html`<${ProgramSheet} open=${programsOpen} onClose=${shut(setProgramsOpen)} w=${w} me=${me} current=${program} onPick=${changeProgram}
+      before=${before} onBack=${(/** @type {ProgramBefore} */ x) => { setProgramsOpen(false); goBack(x); }} />`}
     ${!solo && html`<${LeaveSheet} open=${leaveOpen} onClose=${() => setLeaveOpen(false)} name=${name} program=${program}
       busy=${leaving} onExport=${exportData} onLeave=${leave} unreached=${coachUnreached(w)} own=${ownFollowUp(w)} />`}
     ${wiping && html`<${WipeSheet} w=${w} me=${me} now=${now} onClose=${() => setWiping(false)} onWipe=${wipe}
       onBackup=${() => { setWiping(false); files.save(w, me, "sauvegarde"); }} onPhotos=${() => { setWiping(false); files.save(w, me, "photos"); }} />`}
     ${files.view}
-  </div></div>`;
+  </div>`;
 }
 
 /**
@@ -511,7 +521,7 @@ export function EndedView() {
           : space === "error"
             ? html`<${Button} kind="primary" size="l" block icon="rotate-ccw" onClick=${again}>Réessayer<//>`
             : html`<${Button} kind="primary" size="l" block icon="arrow-right" loading=${busy} disabled=${space === "lecture"} onClick=${start}>Continuer en solo<//>`}
-        ${byMe && html`<${Button} kind="secondary" size="l" block icon="undo-2" onClick=${rejoin}>${`C'était une erreur${NB}: reprendre avec ${name}`}<//>`}
+        ${byMe && html`<${Button} kind="secondary" size="l" block icon="undo-2" onClick=${rejoin}>${`Reprendre avec ${name}`}<//>`}
         <${Button} kind="ghost" size="l" block icon="download" onClick=${exportData}>Exporter mes données<//>
       </div>
       ${!ready && known && !!space && html`<p class="sc-hint">${space.trial ? TRIAL_LEAVES : `${soloHeld(space.sessions)}${NB}: rien n'est effacé, tout est réuni.`}</p>`}
@@ -521,10 +531,10 @@ export function EndedView() {
 }
 
 /**
- * Bibliothèque de programmes (solo) : ceux de ton objectif d'abord, puis ceux de ton niveau.
- * @param {{ open: boolean, onClose: () => void, w: World, me: Client, current: Program|null, onPick: (t: Program) => void }} p
+ * Bibliothèque de programmes (solo) : ceux quittés depuis peu, à reprendre là où ils en étaient, puis ceux de ton objectif, puis de ton niveau.
+ * @param {{ open: boolean, onClose: () => void, w: World, me: Client, current: Program|null, onPick: (t: Program) => void, before: ProgramBefore[], onBack: (x: ProgramBefore) => void }} p
  */
-function ProgramSheet({ open, onClose, w, me, current, onPick }) {
+function ProgramSheet({ open, onClose, w, me, current, onPick, before, onBack }) {
   if (!open) return null;
   const rank = { essentiel: 0, complet: 1, expert: 2, tous: 1 };
   // Grossesse ou accouchement récent : les plus doux d'abord, quel que soit l'objectif (ELV-06).
@@ -537,8 +547,11 @@ function ProgramSheet({ open, onClose, w, me, current, onPick }) {
     return la - lb || a.name.localeCompare(b.name, "fr");
   });
   const curTpl = current ? current.templateId || current.id : "";
-  return html`<${Sheet} open=${open} onClose=${onClose} title="Changer de programme" size="full">
+  return html`<${Sheet} open=${open} onClose=${onClose} title="Mon programme" size="full">
     <p class="sub small sc-sheet-lead">Le nouveau programme commence à ta prochaine séance. Ton historique est gardé.${care ? ` Les plus doux sont en premier${NB}: tes séances restent adaptées, quel que soit ton choix.` : ""}</p>
+    ${before.length > 0 && html`<div class="list wrap-rows sc-back">
+      ${before.map(x => html`<${Row} key=${x.programId} icon="undo-2" title=${`Revenir à « ${x.name} »`} sub=${beforeSub(x)} onClick=${() => onBack(x)} />`)}
+    </div>`}
     <div class="stack" style="--gap:10px">
       ${list.map(t => {
         const mins = E.programMinutes(w, me.id, t, Date.now()); // telles que ses séances se feront (ELV-01)

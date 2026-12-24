@@ -24,7 +24,7 @@ export const tell = (a, text) => (a.coach ? text : "");
  * @param {Who} a @returns {{ t: string, s: string, go: string }}
  */
 export const fixWeigh = a => {
-  const { weigh, weighed, hidden } = a.c, home = weigh === undefined || weigh === "today", card = home ? "sur « Aujourd'hui », dans la carte Pesée" : "dans Progrès, sous « Poids »";
+  const { weigh, weighed, hidden } = a.c, home = weigh === undefined || weigh === "today", card = home ? "sur « Aujourd'hui », dans « Mon poids »" : "dans Progrès, sous « Poids »";
   const old = hidden ? "dans Séances, « Noter ou corriger un jour passé »" : "dans Progrès, sous la courbe de ton poids, « Corriger une pesée »";
   if (weighed === "jour") return { t: `Celle d'aujourd'hui : ${card}, touche « Modifier » ; tu changes le chiffre, ou tu la retires. Une plus ancienne : ${old}, jusqu'à sept jours en arrière.`, s: `${card}, avec « Modifier »`, go: home ? "pesee" : "poids" };
   if (weighed === "") return { t: `Une pesée se corrige pendant sept jours, et je n'en vois aucune sur cette période. Note celle d'aujourd'hui, ${card} : c'est elle qui comptera.`, s: old, go: home ? "pesee" : "poids" };

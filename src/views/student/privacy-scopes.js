@@ -86,11 +86,14 @@ export function sharedSummary(consent, cycleOn = false, habits = false) {
 }
 
 /**
- * Ce qui reste privé : « photos et cycle » (vide si tout est partagé).
+ * La même chose en une courte phrase, pour la ligne de Moi : « Tout, sauf photos et cycle » quand presque tout est partagé, sinon ce
+ * qui l'est. Un cycle pas suivi n'est pas « caché » : il n'est pas nommé.
  * @param {Partial<Consent>|null|undefined} consent @param {boolean} [cycleOn] @param {boolean} [habits] l'élève a des habitudes à cocher
  */
-export function privateSummary(consent, cycleOn = false, habits = false) {
-  return joinFr(SCOPES.filter(s => !isShared(consent, s.id, cycleOn)).flatMap(s => (s.id === "cycle" ? ["cycle"] : shorts(s, habits))));
+export function seenLine(consent, cycleOn = false, habits = false) {
+  const hidden = SCOPES.filter(s => (s.id !== "cycle" || cycleOn) && !isShared(consent, s.id, cycleOn));
+  if (!hidden.length) return "Tout ce que tu notes";
+  return hidden.length <= 2 ? `Tout, sauf ${joinFr(hidden.flatMap(s => (s.id === "cycle" ? ["cycle"] : shorts(s, habits))))}` : sharedSummary(consent, cycleOn, habits);
 }
 
 /**

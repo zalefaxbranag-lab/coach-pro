@@ -44,7 +44,7 @@ async function screenOf(w, id, base, path) {
   return rendu(() => html`<${MemoryNav} start=${`${base}${path}`}><${Screen}><${StudentShell} base=${base} mode=${base === "/solo" ? "solo" : "demo"} /><//><//>`);
 }
 /** Ce qui s'ouvre tout seul, par-dessus l'écran : la question posée par le bouton y a sa réponse. @type {Record<string, RegExp>} */
-const OPENS = { mesures: /Noter mes mensurations|Jour des mesures/, habitudes: /Mes habitudes/, profil: /Mon profil/, programme: /Changer de programme|Choisir un programme/ };
+const OPENS = { mesures: /Noter mes mensurations|Jour des mesures/, habitudes: /Mes habitudes/, profil: /Mon profil.*Prénom/, programme: /Le nouveau programme commence à ta prochaine séance/ };
 
 test("un numéro d'aide cité dans une réponse se touche ; le 3114 cité au passage d'une question ordinaire n'a pas de bouton", () => {
   assert.equal(callIn("SOS Amitié, jour et nuit, au 09 72 39 40 50. Ou le 3114."), "0972394050", "le premier cité");

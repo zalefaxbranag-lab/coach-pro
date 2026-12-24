@@ -16,7 +16,7 @@ import {
   emomClock, amrapClock, amrapRounds, amrapSet, amrapExtra, ivIdle, ivGo, ivAdvance, ivFinishEffort, ivTogglePause, ivClock,
   plannedValues, prescText, setText, clock, blockDoneTitle, KNEE_PAD,
 } from "./session-plan.js";
-import { NumField, SubPill, StepDone } from "./session-ui.js";
+import { NumField, SubPill, StepDone, useDock } from "./session-ui.js";
 
 /** @typedef {import("./session-run.js").StepProps} StepProps */
 /** @typedef {import("../../engine/session.js").PlanItem} PlanItem */
@@ -78,7 +78,7 @@ function saveBlock(p, st) {
 
 /** @param {StepProps} p */
 export function StepEmom(p) {
-  const { step, level, now, logOne, logMany, close, next, goNext, progItem, setAnnounce, run } = p;
+  const { step, level, now, logOne, logMany, close, goNext, progItem, setAnnounce, run } = p;
   const b = step.block;
   const items = step.items;
   const minutes = Math.max(1, Math.round(b.minutes || 10));
@@ -116,43 +116,41 @@ export function StepEmom(p) {
     }
     return sets;
   };
+  // Arrêté avant la fin : on ne propose que les minutes réellement écoulées.
+  const stopped = clk && clk.over && typeof st.stopped === "number" && st.stopped < minutes ? /** @type {number} */ (st.stopped) : null;
+  const missed = stopped !== null ? missedUpTo(stopped) : [];
+  const left = stopped !== null ? missed.length : remaining;
+  const it = clk && !clk.over ? items[clk.itemIdx] : null;
+  const doneHere = !!clk && marks.includes(clk.minute);
+  const act = finished ? { label: "", go: () => {} }
+    : !clk ? { label: `Lancer le chrono (${minutes} min)`, icon: "play", go: () => { haptic("ok"); saveBlock(p, { start: Date.now(), marks: [] }); } }
+      : clk.over ? (left > 0
+        ? { label: `Noter ${plural(left, "minute faite", "minutes faites")}`, go: () => { if (stopped === null) { logRest(); return; } if (missed.length && !logMany(missed, "Minutes notées")) return; close(); } }
+        : { label: "Continuer", icon: "arrow-right", go: () => { close(); goNext(); } })
+        : { label: doneHere ? "Fait pour cette minute" : "Fait", disabled: doneHere, go: () => { if (it && logOne(it, plannedValues(it, it.done))) saveBlock(p, { ...st, marks: [...marks, clk.minute] }); } };
+  useDock(p.setDo, act.label, act.go, act);
   // « Chaque minute · 10 min » (« EMOM 10 min » en Expert) : le nom du bloc suit le niveau de l'élève.
   const head = html`<div class="eyebrow">${blockLabel("emom", level, minutes)}</div>`;
   if (finished) {
     return html`<div class="sa-step">${head}<h2 class="h1 sa-ex-name">${blockDoneTitle("emom", level, "fait")}</h2>
       <${BlockItems} items=${items} progItem=${progItem} what=${it => `${it.done} sur ${it.sets.length} ${it.sets.length > 1 ? "minutes" : "minute"}`} />
-      <${StepDone} level=${level} next=${next} goNext=${goNext} text=${`${plural(items.reduce((t, it) => t + it.done, 0), "minute notée", "minutes notées")}.`} /></div>`;
+      <${StepDone} text=${plural(items.reduce((t, it) => t + it.done, 0), "minute notée", "minutes notées")} /></div>`;
   }
   if (!started || !clk) {
     return html`<div class="sa-step">${head}
       <h2 class="h1 sa-ex-name">Une minute, un exercice</h2>
       <p class="sub">Au début de chaque minute, fais l'exercice indiqué, puis repose-toi jusqu'à la minute suivante.${items.length > 1 ? " Les exercices alternent." : ""}</p>
       <${BlockItems} items=${items} progItem=${progItem} onHowTo=${p.onHowTo} video=${p.video} what=${(it, i) => `${prescText(it, progItem(it.itemId))}${items.length > 1 ? ` · minutes ${i + 1}, ${i + 1 + items.length}…` : ""}`} />
-      <${Button} size="l" block icon="play" class="mt16" onClick=${() => { haptic("ok"); saveBlock(p, { start: Date.now(), marks: [] }); }}>Lancer le chrono (${minutes} min)<//>
-      <${Button} kind="ghost" block icon="check" class="mt8" onClick=${logRest}>Je l'ai fait sans chrono : tout noter<//>
+      <${Button} kind="ghost" block icon="check" class="mt12" onClick=${logRest}>Je l'ai fait sans chrono : tout noter<//>
     </div>`;
   }
-  if (clk.over) {
-    // Arrêté avant la fin : on ne propose que les minutes réellement écoulées.
-    const stopped = typeof st.stopped === "number" && st.stopped < minutes ? /** @type {number} */ (st.stopped) : null;
-    const missed = stopped !== null ? missedUpTo(stopped) : [];
-    const left = stopped !== null ? missed.length : remaining;
-    const noteMissed = () => {
-      if (stopped === null) { logRest(); return; }
-      if (missed.length && !logMany(missed, "Minutes notées")) return;
-      close();
-    };
+  if (clk.over || !it) {
     return html`<div class="sa-step">${head}
       <h2 class="h1 sa-ex-name">${stopped !== null ? "Chrono arrêté" : "Chrono terminé"}</h2>
       <p class="sub">${marks.length ? `${plural(marks.length, "minute notée", "minutes notées")} sur ${stopped !== null ? stopped : minutes}.` : "Aucune minute notée pendant le chrono."}${left ? (marks.length ? " Tu en as fait d'autres sans toucher l'écran ? Un geste suffit." : " Si tu as bougé sans toucher l'écran, un geste suffit pour le noter.") : ""}</p>
-      <div class="stack mt16" style="--gap:8px">
-        ${left > 0 && html`<${Button} size="l" block icon="check" onClick=${noteMissed}>Noter ${plural(left, "minute faite", "minutes faites")}<//>`}
-        <${Button} kind=${left ? "secondary" : "primary"} size="l" block onClick=${() => { close(); goNext(); }}>${left ? "Non, passer à la suite" : "Continuer"}<//>
-      </div>
+      ${left > 0 && html`<${Button} kind="ghost" block class="mt12" onClick=${() => { close(); goNext(); }}>Non, passer à la suite<//>`}
     </div>`;
   }
-  const it = items[clk.itemIdx];
-  const doneHere = marks.includes(clk.minute);
   const nextIt = items[(clk.itemIdx + 1) % items.length];
   const occurrence = Math.floor(clk.minute / items.length);
   return html`<div class="sa-step">${head}
@@ -166,8 +164,6 @@ export function StepEmom(p) {
       ${it.sub && html`<${SubPill} why=${it.sub.why} />`}
       <div class="sa-target-v tnum mt4">${setText(plannedValues(it, Math.min(occurrence, it.sets.length - 1)))}</div>
       <div class="mt8"><${HowToLink} item=${it} onHowTo=${p.onHowTo} video=${p.video} small /></div>
-      <${Button} size="l" block icon="check" class="mt12" disabled=${doneHere}
-        onClick=${() => { if (logOne(it, plannedValues(it, it.done))) saveBlock(p, { ...st, marks: [...marks, clk.minute] }); }}>${doneHere ? "Fait pour cette minute" : "Fait"}<//>
     </div>
     ${clk.minute + 1 < minutes && html`<p class="small muted mt8">Minute suivante : ${nextIt.name}</p>`}
     <${Button} kind="ghost" block icon="flag" class="mt8" onClick=${() => saveBlock(p, { ...st, start: Date.now() - minutes * 60000 - 1000, stopped: clk.minute + 1 })}>Arrêter le chrono<//>
@@ -178,7 +174,7 @@ export function StepEmom(p) {
 
 /** @param {StepProps} p */
 export function StepAmrap(p) {
-  const { step, level, now, logMany, close, next, goNext, progItem, run, setAnnounce } = p;
+  const { step, level, now, logMany, close, goNext, progItem, run, setAnnounce } = p;
   const b = step.block;
   const items = step.items;
   const minutes = Math.max(1, Math.round(b.minutes || 10));
@@ -197,34 +193,38 @@ export function StepAmrap(p) {
   // « Max de tours · 12 min » (« AMRAP 12 min » en Expert).
   const head = html`<div class="eyebrow">${blockLabel("amrap", level, minutes)}</div>`;
   const oneRound = () => logMany(items.map(it => amrapSet(it, progItem(it.itemId))), "Tour noté");
+  const want = roundsIn ?? rounds;
+  // Moins de tours que ceux notés avec « +1 tour » (un appui de trop) : les tours en trop sont retirés.
+  const drop = want < rounds ? amrapDrop(p.log, items, want) : [];
+  // Aucun tour ni répétition : rien à enregistrer, on le dit au lieu de passer en silence.
+  const nothing = want === 0 && extra === 0;
+  const save = () => {
+    const sets = [];
+    for (let r = rounds; r < want; r++) for (const it of items) sets.push(amrapSet(it, progItem(it.itemId)));
+    sets.push(...amrapExtra(items, items.map(it => progItem(it.itemId)).filter(Boolean), extra));
+    if (drop.length && !p.dropSets(drop, "Tours corrigés")) return;
+    if (sets.length && !logMany(sets, "Tours notés")) return;
+    close();
+    goNext();
+  };
+  const act = finished ? { label: "", go: () => {} }
+    : ended ? (nothing ? { label: "Aucun tour : passer ce bloc", icon: "arrow-right", go: save } : { label: "Enregistrer mes tours", go: save })
+      : !started ? { label: `Lancer le chrono (${minutes} min)`, icon: "play", go: () => { haptic("ok"); saveBlock(p, { start: Date.now() }); } }
+        : { label: "+1 tour", icon: "plus", go: oneRound };
+  useDock(p.setDo, act.label, act.go, act);
   if (finished) {
     return html`<div class="sa-step">${head}<h2 class="h1 sa-ex-name">${rounds || items.some(it => it.done) ? blockDoneTitle("amrap", level, "fait") : "Bloc passé"}</h2>
-      <${StepDone} level=${level} next=${next} goNext=${goNext} text=${rounds ? `${plural(rounds, "tour complet", "tours complets")}.` : items.some(it => it.done) ? "Quelques répétitions notées." : "Aucun tour noté."} /></div>`;
+      <${StepDone} text=${rounds ? plural(rounds, "tour complet", "tours complets") : items.some(it => it.done) ? "Quelques répétitions notées" : "Aucun tour noté"} /></div>`;
   }
   if (!started && !(st && st.ended)) {
     return html`<div class="sa-step">${head}
       <h2 class="h1 sa-ex-name">Le plus de tours possible</h2>
       <p class="sub">Enchaîne ces exercices en boucle pendant ${minutes} min, à ton rythme. Touche « +1 tour » à chaque tour fini.</p>
       <${BlockItems} items=${items} progItem=${progItem} onHowTo=${p.onHowTo} video=${p.video} />
-      <${Button} size="l" block icon="play" class="mt16" onClick=${() => { haptic("ok"); saveBlock(p, { start: Date.now() }); }}>Lancer le chrono (${minutes} min)<//>
-      <${Button} kind="ghost" block icon="pencil" class="mt8" onClick=${() => saveBlock(p, { ended: true })}>Je l'ai fait sans chrono : noter mes tours<//>
+      <${Button} kind="ghost" block icon="pencil" class="mt12" onClick=${() => saveBlock(p, { ended: true })}>Je l'ai fait sans chrono : noter mes tours<//>
     </div>`;
   }
   if (ended) {
-    const want = roundsIn ?? rounds;
-    // Moins de tours que ceux notés avec « +1 tour » (un appui de trop) : les tours en trop sont retirés.
-    const drop = want < rounds ? amrapDrop(p.log, items, want) : [];
-    // Aucun tour ni répétition : rien à enregistrer, on le dit au lieu de passer en silence.
-    const nothing = want === 0 && extra === 0;
-    const save = () => {
-      const sets = [];
-      for (let r = rounds; r < want; r++) for (const it of items) sets.push(amrapSet(it, progItem(it.itemId)));
-      sets.push(...amrapExtra(items, items.map(it => progItem(it.itemId)).filter(Boolean), extra));
-      if (drop.length && !p.dropSets(drop, "Tours corrigés")) return;
-      if (sets.length && !logMany(sets, "Tours notés")) return;
-      close();
-      goNext();
-    };
     return html`<div class="sa-step">${head}
       <h2 class="h1 sa-ex-name">${clk && clk.over ? "Temps écoulé" : level === "expert" ? "Ton AMRAP" : "Tes tours"}</h2>
       <p class="sub">Vérifie tes tours, puis ajoute les répétitions du dernier tour pas fini.</p>
@@ -235,17 +235,13 @@ export function StepAmrap(p) {
           <${NumField} value=${extra} onChange=${(/** @type {number} */ v) => setExtra(Math.max(0, Math.round(v)))} step=${1} min=${0} max=${500} unit="rép." label="Répétitions en plus" decimals=${0} /></div>
       </div>
       ${want < rounds && html`<p class="small sub mt12" role="status">${rounds - want > 1 ? `${rounds - want} tours notés seront retirés.` : "1 tour noté sera retiré."}</p>`}
-      ${nothing
-        ? html`<${Button} size="l" block kind="secondary" iconRight="arrow-right" class="mt16" onClick=${save}>Aucun tour : passer ce bloc<//>`
-        : html`<${Button} size="l" block icon="check" class="mt16" onClick=${save}>Enregistrer mes tours<//>`}
     </div>`;
   }
   const left = clk ? clk.left : 0;
   return html`<div class="sa-step">${head}
     <div class="sa-clockwrap"><${BigClock} value=${clock(left)} ratio=${left / (minutes * 60)} label="Temps restant" sub=${plural(rounds, "tour fait", "tours faits")} /></div>
-    <${Button} size="l" block icon="plus" class="sa-bigbtn" onClick=${oneRound}>+1 tour<//>
     <${BlockItems} items=${items} progItem=${progItem} onHowTo=${p.onHowTo} video=${p.video} />
-    <${Button} kind="ghost" block icon="flag" class="mt8" onClick=${() => saveBlock(p, { ...st, ended: true })}>Terminer maintenant<//>
+    <${Button} kind="ghost" block icon="flag" class="mt12" onClick=${() => saveBlock(p, { ...st, ended: true })}>Terminer maintenant<//>
   </div>`;
 }
 
@@ -253,7 +249,7 @@ export function StepAmrap(p) {
 
 /** @param {StepProps} p */
 export function StepIntervals(p) {
-  const { step, level, now, logOne, logMany, close, next, goNext, progItem, run, setAnnounce, doneNow } = p;
+  const { step, now, logOne, logMany, close, goNext, run, setAnnounce, doneNow } = p;
   const b = step.block;
   const item = step.items[0];
   const first = plannedValues(item, 0);
@@ -284,11 +280,19 @@ export function StepIntervals(p) {
   const head = html`<div class="eyebrow">Intervalles</div>`;
   const work = dist ? fmtDist(/** @type {number} */ (first.m)) : fmtSec(/** @type {number} */ (cfg.workSec));
   const desc = `${cfg.rounds} × ${work}${cfg.restSec ? `, récupération ${fmtSec(cfg.restSec)}` : ""}`;
+  const act = finished || (st.phase === "effort" && !dist) || st.phase === "recup" ? { label: "", go: () => {} }
+    : st.phase === "idle" ? { label: item.done ? `Effort ${item.done + 1} : go` : "Go", icon: "play", go: () => { haptic("warn"); saveBlock(p, { iv: ivGo(st, Date.now()) }); } }
+      : st.phase === "effort" ? { label: `Fait : ${work}`, go: () => {
+        const r = ivFinishEffort(st, cfg, Date.now());
+        if (r.log && doneNow(item.itemId) < r.log.round) logOne(item, { ...plannedValues(item, r.log.round - 1), sec: r.log.sec }, r.log.at);
+        saveBlock(p, { iv: r.state });
+      } } : { label: "Continuer", icon: "arrow-right", go: () => { close(); goNext(); } };
+  useDock(p.setDo, act.label, act.go, act);
   if (finished) {
     const all = item.done >= cfg.rounds;
     return html`<div class="sa-step">${head}<h2 class="h1 sa-ex-name">${all ? "Intervalles faits" : "Intervalles arrêtés"}</h2>
       <p class="sub">${item.name} · ${item.done ? `${plural(item.done, "effort noté", "efforts notés")} sur ${cfg.rounds}` : "aucun effort noté"}.</p>
-      <${StepDone} level=${level} next=${next} goNext=${goNext} text=${all ? "Bien tenu." : item.done ? "C'est noté, on passe à la suite." : "On passe à la suite."} /></div>`;
+      <${StepDone} text=${all ? "Bien tenu" : item.done ? "C'est noté" : "On passe à la suite"} /></div>`;
   }
   const logAll = () => {
     const sets = Array.from({ length: Math.max(0, cfg.rounds - item.done) }, (_, k) => ({ itemId: item.itemId, ...plannedValues(item, item.done + k) }));
@@ -301,8 +305,7 @@ export function StepIntervals(p) {
       <div class="mt4"><${HowToLink} item=${item} onHowTo=${p.onHowTo} video=${p.video} /></div>
       <p class="sub">${desc}.${dist ? " Touche « Fait » à la fin de chaque effort : le temps est noté." : " Le chrono enchaîne efforts et récupérations, et note chaque effort."}</p>
       ${item.done > 0 && html`<p class="small strong mt4">${plural(item.done, "effort déjà noté", "efforts déjà notés")}.</p>`}
-      <${Button} size="l" block icon="play" class="mt16" onClick=${() => { haptic("warn"); saveBlock(p, { iv: ivGo(st, Date.now()) }); }}>${item.done ? `Effort ${item.done + 1} : go` : "Go"}<//>
-      <${Button} kind="ghost" block icon="check" class="mt8" onClick=${logAll}>Je l'ai fait sans chrono : tout noter<//>
+      <${Button} kind="ghost" block icon="check" class="mt12" onClick=${logAll}>Je l'ai fait sans chrono : tout noter<//>
     </div>`;
   }
   const c = ivClock(st, cfg, now);
@@ -314,11 +317,6 @@ export function StepIntervals(p) {
         <${BigClock} tone="effort" value=${c.left !== null ? clock(c.left) : clock(c.elapsed)} ratio=${c.left !== null && c.total ? c.left / c.total : 1}
           label=${`Effort ${st.round} sur ${cfg.rounds}`} sub=${paused ? "En pause" : `${item.name} · ${work}`} />
       </div>
-      ${dist && html`<${Button} size="l" block icon="check" class="sa-bigbtn" onClick=${() => {
-        const r = ivFinishEffort(st, cfg, Date.now());
-        if (r.log && doneNow(item.itemId) < r.log.round) logOne(item, { ...plannedValues(item, r.log.round - 1), sec: r.log.sec }, r.log.at);
-        saveBlock(p, { iv: r.state });
-      }}>Fait : ${work}<//>`}
       <div class="sa-twobtn mt12">${pauseBtn}<${Button} kind="ghost" size="l" icon="flag" onClick=${() => { saveBlock(p, { iv: { phase: "done", round: st.round, t: Date.now() } }); close(); }}>Arrêter<//></div>
     </div>`;
   }
@@ -332,7 +330,7 @@ export function StepIntervals(p) {
     </div>`;
   }
   return html`<div class="sa-step">${head}<h2 class="h1 sa-ex-name">Intervalles faits</h2>
-    <${StepDone} level=${level} next=${next} goNext=${() => { close(); goNext(); }} text=${`${plural(item.done, "effort noté", "efforts notés")} sur ${cfg.rounds}.`} /></div>`;
+    <${StepDone} text=${`${plural(item.done, "effort noté", "efforts notés")} sur ${cfg.rounds}`} /></div>`;
 }
 
 /* ================= Mobilité ================= */
@@ -357,7 +355,7 @@ const cueOf = (it, level) => (level === "essentiel" && plainOf(it.exerciseId)) |
 
 /** @param {StepProps} p */
 export function StepMobility(p) {
-  const { step, level, now, logOne, logMany, close, next, goNext, progItem, run, doneNow } = p;
+  const { step, level, now, logOne, logMany, goNext, progItem, run, doneNow } = p;
   const items = step.items;
   const st = blockState(p);
   const timer = st && st.timer && typeof st.timer.start === "number" ? st.timer : null;
@@ -374,48 +372,42 @@ export function StepMobility(p) {
     }
   }, [now]);
   // L'échauffement d'une séance courte porte ce nom, comme la carte d'Aujourd'hui (« 3 exercices + échauffement », EN-07).
-  const warm = !!step.block.warmup;
-  const head = html`<div class="eyebrow">${warm ? "Échauffement" : "Mobilité"}${step.block.minutes ? ` · ${step.block.minutes} min` : ""}</div>`;
-  const all = () => {
+  const warm = !!step.block.warmup, name = warm ? "Échauffement" : "Mobilité";
+  // Un seul geste : tout ce qui reste est noté, et la suite s'ouvre. « Passer » sans rien noter est dans « ⋯ ».
+  useDock(p.setDo, finished ? "" : `${name} ${warm ? "fait" : "faite"}`, () => {
     const sets = items.flatMap(it => Array.from({ length: Math.max(0, it.sets.length - it.done) }, (_, k) => ({ itemId: it.itemId, ...plannedValues(it, it.done + k) })));
-    if (sets.length) logMany(sets, warm ? "Échauffement noté" : "Mobilité notée");
-  };
-  return html`<div class="sa-step">${head}
-    <h2 class="h1 sa-ex-name">${warm ? (finished ? "Échauffement fait" : "Échauffement") : finished ? "Mobilité faite" : "Mobilité"}</h2>
-    ${!finished && html`<p class="sub">Coche chaque mouvement une fois fait. Sans forcer, en respirant.</p>`}
-    <div class="sa-mob mt12" role="list">
+    if (!sets.length || logMany(sets, warm ? "Échauffement noté" : "Mobilité notée")) goNext();
+  });
+  return html`<div class="sa-step">
+    <h2 class="h1 sa-ex-name">${finished ? `${name} ${warm ? "fait" : "faite"}` : name}</h2>
+    ${!finished && html`<p class="sub">${step.block.minutes ? `${step.block.minutes} min, sans` : "Sans"} forcer, en respirant.</p>`}
+    <div class="sa-mob mt16" role="list">
       ${items.map(it => {
         const ok = it.done >= it.sets.length;
         const v = plannedValues(it, Math.min(it.done, it.sets.length - 1));
         const timed = it.unit === "sec" && typeof v.sec === "number" && v.sec > 0;
         const running = timer && timer.itemId === it.itemId;
         const left = running ? Math.max(0, timer.start + timer.sec * 1000 - now) / 1000 : 0;
+        const cue = level === "essentiel" && !ok ? cueOf(it, level) : "";
         return html`<div role="listitem" key=${it.itemId} class=${cx("sa-mob-row", ok && "ok")}>
           <button type="button" class="sa-mob-check" aria-pressed=${String(ok)} disabled=${ok || running}
             aria-label=${ok ? `${it.name} : fait` : `${it.name} : noter comme fait`}
             onClick=${() => logOne(it, plannedValues(it, it.done))}>
             ${ok ? html`<${Icon} name="check" stroke=${3} />` : it.sets.length > 1 ? html`<span class="tnum">${it.done}/${it.sets.length}</span>` : null}
           </button>
-          <span class="grow stack" style="--gap:2px">
+          <button type="button" class="sa-mob-name" aria-label=${`Comment faire : ${it.name}`} onClick=${() => p.onHowTo(it)}>
             <span class="strong wrap-any">${it.name}</span>
             <span class="small muted tnum">${prescText(it, progItem(it.itemId))}${it.sets.length > 1 ? ` · ${it.sets.length} fois` : ""}${it.note ? ` · ${it.note}` : ""}</span>
-            ${cueOf(it, level) && !ok && html`<span class="sa-mob-cue">${cueOf(it, level)}</span>`}
+            ${cue && html`<span class="sa-mob-cue">${cue}</span>`}
             ${p.knee && onKnees(it.exerciseId) && !ok && html`<span class="sa-mob-cue sa-knee"><${Icon} name="info" size=${14} /><span>${KNEE_PAD}</span></span>`}
-            ${!ok && html`<span><${HowToLink} item=${it} onHowTo=${p.onHowTo} video=${p.video} small /></span>`}
-          </span>
-          ${timed && !ok && html`<button type="button" class=${cx("sa-mob-timer", running && "on")}
+          </button>
+          ${timed && !ok ? html`<button type="button" class=${cx("sa-mob-timer", running && "on")}
               aria-label=${running ? `Arrêter le minuteur ${deEx(it.name)}` : `Lancer un minuteur de ${fmtSec(/** @type {number} */ (v.sec))}`}
               onClick=${() => saveBlock(p, { timer: running ? null : { itemId: it.itemId, start: Date.now(), sec: v.sec, idx: it.done } })}>
             ${running ? html`<span class="tnum">${clock(left)}</span>` : html`<${Icon} name="play" /><span class="tnum">${fmtSec(/** @type {number} */ (v.sec))}</span>`}
-          </button>`}
+          </button>` : html`<${Icon} name="chevron-right" class="chev" />`}
         </div>`;
       })}
     </div>
-    ${finished
-      ? html`<${StepDone} level=${level} next=${next} goNext=${goNext} text="Corps prêt." />`
-      : html`<div class="stack mt16" style="--gap:8px">
-          <${Button} kind="secondary" block icon="check" onClick=${all}>Tout cocher<//>
-          <${Button} kind="ghost" block onClick=${() => { close(); goNext(); }}>${warm ? "Passer l'échauffement" : "Passer la mobilité"}<//>
-        </div>`}
   </div>`;
 }

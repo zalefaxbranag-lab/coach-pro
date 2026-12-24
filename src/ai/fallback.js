@@ -2092,7 +2092,7 @@ function topicAnswer(n, c, coach) {
     };
     const parts = ["Je ne peux pas savoir d'où vient une gêne. Note-la : sur « Aujourd'hui », dans ta forme du jour (Douleur : Oui), ou avec « J'ai mal » pendant la séance."];
     parts.push(`Si elle est forte, ta séance s'adapte pour ménager ${where}${known}.`);
-    if (replaceWords) parts.push(`Pendant la séance, « Remplacer » puis « Gêne ou douleur » écarte les exercices qui sollicitent ${where}.`);
+    if (replaceWords) parts.push(`Pendant la séance, touche les trois points : « Remplacer » puis « Gêne ou douleur » écarte les exercices qui sollicitent ${where}.`);
     parts.push("Pendant l'effort, arrête l'exercice si la douleur augmente. Si elle dure plus de quelques jours, parles-en à un professionnel de santé.");
     return { reply: parts.join(" "), toCoach: !!coach, pain: { zone } };
   }

@@ -1,14 +1,13 @@
 // @ts-check
 /* Séance guidée : petites pièces d'interface partagées (saisie d'un nombre à gros boutons, rangées de séries,
    ressenti, état local de l'appareil). Cibles tactiles ≥ 48 px, chiffres tabulaires. */
-import { html, useState, useEffect, useRef } from "../../lib/html.js";
+import { html, useState, useEffect, useLayoutEffect, useRef } from "../../lib/html.js";
 import { Icon } from "../../ui/icons.js";
 import { num, parseTyped } from "../../lib/format.js";
 import { haptic } from "../../lib/haptics.js";
 import { LS_PREFIX } from "../../config.js";
-import { Button } from "../../ui/components.js";
 import { SETTLE_MS } from "../../ui/sheet.js";
-import { FEELS, RIRS, setText, setWords, feelWord, stepTitle, painWord, isRecord } from "./session-plan.js";
+import { FEELS, RIRS, setText, setWords, feelWord, painWord, isRecord } from "./session-plan.js";
 
 /** @typedef {import("../../lib/types.js").SetLog} SetLog */
 
@@ -26,7 +25,7 @@ let lastTap = { x: 0, y: 0, at: -Infinity, el: /** @type {Element|null} */ (null
 
 /**
  * Pendant la séance, un second toucher au même endroit moins de 0,6 s après le premier ne fait rien : ni une deuxième
- * série notée (« Fait comme prévu » touché deux fois), ni un mouvement coché deux fois, ni le bouton apparu sous le doigt
+ * série notée (« Série faite » touché deux fois), ni un mouvement coché deux fois, ni le bouton apparu sous le doigt
  * (« Suivant », « Terminer la séance », un bouton de feuille). Ce qui se touche vite exprès (`data-rapid` : + et − d'une
  * valeur, ± 15 s de repos) et les champs de saisie restent libres. Au clavier (Entrée, Espace : `detail` 0), seulement
  * le même bouton. À poser en capture sur le document le temps de la séance (`SessionRunner`).
@@ -141,10 +140,11 @@ export function clampNote(n, min, max, unit, decimals = 2) {
  * Une saisie hors bornes est ramenée au plafond (ou au plancher) et on le dit, sous le champ (`role="status"`). L'unité
  * tapée avec le nombre se lit (« 66 kg », « 7h30 ») ; ce qui n'est pas un nombre est dit aussi, jamais remplacé en
  * silence par l'ancienne valeur (`onBad` : l'écran oublie la valeur, il ne notera pas l'ancienne à la place).
+ * `big` : le grand chiffre de la série en cours, son unité en toutes lettres dessous (`unitText`).
  * @param {{ value: number|null|undefined, onChange: (v: number) => void, step: number, min?: number, max?: number,
- *   unit: string, label: string, decimals?: number, big?: boolean, from?: number, placeholder?: string, onBad?: () => void }} p
+ *   unit: string, unitText?: string, label: string, decimals?: number, big?: boolean, from?: number, placeholder?: string, onBad?: () => void }} p
  */
-export function NumField({ value, onChange, step, min = 0, max = 9999, unit, label, decimals = 2, big = false, from, placeholder, onBad }) {
+export function NumField({ value, onChange, step, min = 0, max = 9999, unit, unitText, label, decimals = 2, big = false, from, placeholder, onBad }) {
   const show = (/** @type {any} */ v) => (typeof v === "number" && Number.isFinite(v) ? num(v, decimals) : "");
   const [text, setText] = useState(show(value));
   const [note, setNote] = useState("");
@@ -195,12 +195,27 @@ export function NumField({ value, onChange, step, min = 0, max = 9999, unit, lab
         onFocus=${(/** @type {any} */ e) => { focused.current = true; try { e.currentTarget.select(); } catch { /* rien */ } }}
         onInput=${(/** @type {any} */ e) => { setText(e.currentTarget.value); if (note) setNote(""); }} onBlur=${commit}
         onKeyDown=${(/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter") { e.preventDefault(); /** @type {any} */ (e.currentTarget).blur(); } }} />
-      <span class="sa-num-unit" aria-hidden="true">${unit}</span>
+      <span class="sa-num-unit" aria-hidden="true">${unitText || unit}</span>
     </label>
     <button type="button" class="sa-num-btn" data-rapid aria-label=${`${label} : plus ${num(step, 2)}`} disabled=${typeof value === "number" && value >= max}
       onClick=${() => bump(step)}><${Icon} name="plus" /></button>
     <span class=${cx("sa-num-note", !note && "sr-only")} role="status">${note}</span>
   </div>`;
+}
+
+/**
+ * La question posée sous un poids tapé (« 698 kg, vraiment ? ») : la question, la poser (ou l'ôter), la laisser partir.
+ * Un autre nombre tapé puis « Noter » touché : le champ se valide à cet instant. Ôtée tout de suite, la question déplacerait
+ * « Noter » sous le doigt et le toucher tomberait à côté ; elle part donc juste après le geste.
+ * @typedef {{ v: number, msg: string, fix: number|null, keep: boolean }} WeighAsk
+ * @returns {[WeighAsk|null, (q: WeighAsk|null) => void, () => void]}
+ */
+export function useWeighAsk() {
+  const [q, setQ] = useState(/** @type {WeighAsk|null} */ (null)), wait = useRef(0);
+  useEffect(() => () => clearTimeout(wait.current), []);
+  const put = (/** @type {WeighAsk|null} */ x) => { clearTimeout(wait.current); setQ(x); };
+  const leave = () => { clearTimeout(wait.current); wait.current = window.setTimeout(() => setQ(null), 350); };
+  return [q, put, leave];
 }
 
 /* ================= Rangées de séries ================= */
@@ -222,16 +237,6 @@ export function DoneRow({ s, n, level, onEdit, fresh, label }) {
     ${isRecord(s) ? html`<span class="sa-pr"><${Icon} name="trophy" />Record</span>` : extra ? html`<span class="sa-set-f">${extra}</span>` : null}
     <${Icon} name="pencil" class="sa-set-edit" />
   </button>`;
-}
-
-/** Série à venir (lecture seule). `words` : texte en mots (Essentiel), sous le libellé, à la ligne plutôt que coupé.
- * @param {{ n: number, text: string, label?: string, words?: boolean }} p */
-export function TodoRow({ n, text, label, words }) {
-  return html`<div class=${cx("sa-set todo", words && "words")}>
-    <span class="sa-set-n" aria-hidden="true">${n}</span>
-    <span class="sa-set-k">${label || `Série ${n}`}</span>
-    <span class="sa-set-v tnum">${text}</span>
-  </div>`;
 }
 
 /* ================= Ressenti ================= */
@@ -273,15 +278,27 @@ export function PainScale({ score, onPick, label = "Intensité de 1 à 10", none
 
 /* ================= Divers ================= */
 
+/** Fin d'une étape : une ligne verte ; « Suivant : … » est le bouton du dock (`Running`). @param {{ text: string }} p */
+export function StepDone({ text }) {
+  return html`<div class="sa-stepdone"><span class="sa-stepdone-ico"><${Icon} name="check" stroke=${3} /></span><span class="strong grow wrap-any">${text}</span></div>`;
+}
+
 /**
- * Bandeau de fin d'étape, avec l'étape suivante (nommée selon le niveau de l'élève).
- * @param {{ next: import("./session-plan.js").Step|null, goNext: () => void, text: string, level: string }} p
+ * Le seul bouton plein de la séance est dans le dock du bas, toujours à la même place : l'étape affichée y pose le sien (« Série
+ * faite », « Mobilité faite », « Lancer le chrono », « +1 tour »). `label` vide : rien.
+ * @param {import("./session-run.js").SetDo|undefined} setDo @param {string} label @param {() => void} go
+ * @param {{ icon?: string, disabled?: boolean }} [o]
  */
-export function StepDone({ next, goNext, text, level }) {
-  return html`<div class="sa-stepdone">
-    <div class="hstack"><span class="sa-stepdone-ico"><${Icon} name="circle-check" /></span><span class="strong grow wrap-any">${text}</span></div>
-    ${next && html`<${Button} size="l" block iconRight="arrow-right" class="mt12 sa-next" onClick=${goNext}><span class="wrap-any">Suivant : ${stepTitle(next, level)}</span><//>`}
-  </div>`;
+export function useDock(setDo, label, go, { icon = "check", disabled = false } = {}) {
+  const ref = useRef(go);
+  ref.current = go;
+  useLayoutEffect(() => {
+    if (!setDo || !label) return undefined;
+    /** @type {import("./session-run.js").DockDo} */
+    const a = { label, icon, disabled, go: () => { ref.current(); } };
+    setDo(a);
+    return () => setDo(x => (x === a ? null : x));
+  }, [label, icon, disabled, setDo]);
 }
 
 /** Pastille « Remplacé : … ». @param {{ why: string }} p */

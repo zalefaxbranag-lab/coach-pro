@@ -18,7 +18,7 @@ import { Button, Chip, IconButton, Input, Notice } from "../../ui/components.js"
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useStopScreen, useToast } from "../../ui/screen.js";
-import { NumField, PainScale, TWICE_MS } from "./session-ui.js";
+import { NumField, PainScale, TWICE_MS, useWeighAsk } from "./session-ui.js";
 import { noSessionYet, painWord } from "./session-plan.js";
 import { CHEST } from "./session-sheets.js";
 import { HistorySheet } from "./sessions-sheets.js";
@@ -217,7 +217,7 @@ function WeighEdit({ me, w, date, today, day, onDone }) {
   const cur = day && day.weight ? day.weight.kg : null;
   const near = weighNear(E.daysOf(w, me.id), date), hidden = E.hidesWeight(me);
   const [val, setVal] = useState(/** @type {number|null} */ (hidden ? null : cur !== null ? cur : near));
-  const [check, setCheck] = useState(/** @type {{ v: number, msg: string, fix: number|null, keep: boolean }|null} */ (null));
+  const [check, setCheck, uncheck] = useWeighAsk();
   const ask = useReveal(!!check);
   /** @param {number|null} v */
   const write = v => {
@@ -237,8 +237,8 @@ function WeighEdit({ me, w, date, today, day, onDone }) {
   };
   return html`<div class="stack" style="--gap:10px">
     <div class="sa-weigh">
-      <${NumField} value=${val} onChange=${(/** @type {number} */ v) => { setVal(v); setCheck(null); }} step=${0.1} min=${0} max=${9999} unit="kg" label=${`Poids ${ofPast(date, today)}`} decimals=${1} placeholder="—" from=${hidden ? 70 : near ?? 70}
-        onBad=${() => { setVal(null); setCheck(null); }} />
+      <${NumField} value=${val} onChange=${(/** @type {number} */ v) => { setVal(v); uncheck(); }} step=${0.1} min=${0} max=${9999} unit="kg" label=${`Poids ${ofPast(date, today)}`} decimals=${1} placeholder="—" from=${hidden ? 70 : near ?? 70}
+        onBad=${() => { setVal(null); uncheck(); }} />
       <${Button} icon="check" onClick=${save}>Noter<//>
     </div>
     ${check && html`<div ref=${ask}><${Notice} tone="warn" icon="scale" action=${html`<div class="hstack wrap" style="--gap:8px">
@@ -414,18 +414,15 @@ function HabitsEdit({ me, date, habits, did }) {
 /* ================= Entrées ================= */
 
 /**
- * Séances des jours d'avant prévues et pas faites, sous la semaine : « Je l'ai faite mercredi » ; sinon, une ligne discrète
- * pour noter ou corriger un jour passé. Rien le jour de l'arrivée.
- * @param {{ me: Client, w: World, now: number, days: string[], onLate: (date: string) => void, onDay: (date: string) => void }} p
+ * Sous la semaine : la dernière séance pas faite, à noter d'un toucher (« Séance A : je l'ai faite mercredi »). Rien à rattraper :
+ * rien. Le reste (un jour passé, ses repas, son poids) se note en touchant le jour, ou dans « ⋯ ».
+ * @param {{ me: Client, w: World, now: number, days: string[], onLate: (date: string) => void }} p
  */
-export function PastEntry({ me, w, now, days, onLate, onDay }) {
+export function PastEntry({ me, w, now, days, onLate }) {
   if (!days.length) return null;
   const today = E.todayOf(me, now), ag = E.agendaFor(w, me.id, now);
-  const missed = ag ? E.missedDays(w, me.id, now, ag).filter(d => E.pastSessions(w, me.id, d.date, now).ok).slice(0, 1) : [];
-  return html`<div class="sh-entry">
-    ${missed.map(d => html`<button type="button" class="sa-link" key=${d.date} onClick=${() => onLate(d.date)}><${Icon} name="check" size=${16} />${d.name || "Séance"} : ${didIt(d.date, today).replace(/^Je/, "je")}</button>`)}
-    <button type="button" class="sa-link sh-quiet" onClick=${() => onDay(days[0])}><${Icon} name="pencil" size=${16} />Noter ou corriger un jour passé</button>
-  </div>`;
+  const d = ag ? E.missedDays(w, me.id, now, ag).filter(x => E.pastSessions(w, me.id, x.date, now).ok)[0] : null;
+  return d ? html`<div class="sh-entry"><button type="button" class="sa-link" onClick=${() => onLate(d.date)}><${Icon} name="check" size=${16} />${d.name || "Séance"} : ${didIt(d.date, today).replace(/^Je/, "je")}</button></div>` : null;
 }
 
 /**

@@ -57,13 +57,13 @@ export function shortReplies(world, clientId, first, texts, now, sorry = "") {
   ];
   const brief = hasShort(world, clientId);
   if (over) return [
-    `${hi} On ne rattrape rien : tu prends la prochaine séance, simplement.${brief ? " Et quand c'est serré, touche « Version courte », juste sous « Commencer » : 20 minutes au plus, et elle compte." : last}`,
-    `${yo} Une séance qui saute, ce n'est pas grave : la suivante t'attend.${brief ? " Les jours serrés, la version courte est là : 20 minutes au plus, sous « Commencer »." : last}`,
+    `${hi} On ne rattrape rien : tu prends la prochaine séance, simplement.${brief ? " Et quand c'est serré, touche les trois points de ta séance, puis « Version courte » : 20 minutes au plus, et elle compte." : last}`,
+    `${yo} Une séance qui saute, ce n'est pas grave : la suivante t'attend.${brief ? " Les jours serrés, la version courte est là, dans les trois points de ta séance : 20 minutes au plus." : last}`,
   ];
   const s = shortVersion(world, clientId, now);
   if (s) return [
-    `${hi} Sous « Commencer », touche « Version courte » : ${s.minutes} minutes, l'essentiel de ta séance, et elle compte.${none ? " Même ça, c'est trop ? « Pas possible aujourd'hui ? » te la met un autre jour." : last}`,
-    `${yo} Fais la version courte : elle est juste sous « Commencer », ${s.minutes} minutes en tout, et elle compte comme ta séance.${none ? " Et si c'est encore trop, « Pas possible aujourd'hui ? » change le jour." : last}`,
+    `${hi} Touche les trois points de ta séance, puis « Version courte » : ${s.minutes} minutes, l'essentiel de ta séance, et elle compte.${none ? " Même ça, c'est trop ? « Pas possible aujourd'hui ? » te la met un autre jour." : last}`,
+    `${yo} Fais la version courte : elle est dans les trois points de ta séance, ${s.minutes} minutes en tout, et elle compte comme ta séance.${none ? " Et si c'est encore trop, « Pas possible aujourd'hui ? » change le jour." : last}`,
   ];
   // Déjà courte aujourd'hui (découverte, reprise, trop brève pour y gagner) : le dire, au lieu d'un bouton qu'il ne trouvera pas.
   const d = todayFor(world, clientId, now);
@@ -72,11 +72,11 @@ export function shortReplies(world, clientId, first, texts, now, sorry = "") {
     `${yo} Ta séance du jour dure ${d.minutes} minutes environ : commence par les premiers exercices, ce que tu fais compte.`,
   ];
   if (brief) return [
-    `${hi} Les jours où le temps manque, touche « Version courte », juste sous « Commencer » : 20 minutes au plus, et elle compte.${last}`,
-    `${yo} Quand c'est serré, fais la version courte de ta séance : le bouton est sous « Commencer », 20 minutes au plus, et elle compte.${last}`,
+    `${hi} Les jours où le temps manque, touche les trois points de ta séance, puis « Version courte » : 20 minutes au plus, et elle compte.${last}`,
+    `${yo} Quand c'est serré, fais la version courte de ta séance : elle est dans les trois points, 20 minutes au plus, et elle compte.${last}`,
   ];
   return [
     `${hi} Fais les exercices dans l'ordre, et arrête-toi quand ton temps est écoulé : ce que tu as fait compte.${last}`,
-    `${yo} Commence, et arrête-toi quand il le faut : « Plan », « Arrêter là », puis « Plus le temps ». Ce que tu as fait compte.${last}`,
+    `${yo} Commence, et arrête-toi quand il le faut : les trois points en haut, « Arrêter là », puis « Plus le temps ». Ce que tu as fait compte.${last}`,
   ];
 }

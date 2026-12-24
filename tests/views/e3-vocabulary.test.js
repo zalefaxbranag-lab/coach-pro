@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { checkVocabulary } from "../../src/ai/safety.js";
 import { HEALTH_IDS, HEALTH_INTRO } from "../../src/domain/health.js";
 import { tsAt, addDays } from "../../src/lib/dates.js";
-import { SCOPES, consentReceipt, seenText, sharedSummary, privateSummary } from "../../src/views/student/privacy-scopes.js";
+import { SCOPES, consentReceipt, seenText, sharedSummary, seenLine } from "../../src/views/student/privacy-scopes.js";
 import { cycleObservation, FLOWS, FEELS } from "../../src/views/student/cycle-insight.js";
 import { recommendTemplates, equipmentOf, EXPERIENCE, EQUIP_CHOICES } from "../../src/views/student/onboarding-solo.js";
 import { validateSoloBackup } from "../../src/views/student/settings-data.js";
@@ -94,7 +94,7 @@ function texts() {
   }
   all.push(consentReceipt("cycle", "phase", "Léa"), consentReceipt("cycle", "rien", "Léa"), consentReceipt("cycle", "phase", "Léa", true), consentReceipt("cycle", "rien", "Léa", true));
   for (const ts of [undefined, NOW - 1000, tsAt("2026-12-20", 8, 2, TZ), tsAt("2026-12-19", 18, 12, TZ), tsAt("2026-12-16", 7, 0, TZ), tsAt("2026-11-02", 7, 0, TZ)]) all.push(seenText(ts, NOW, TZ, "Léa"));
-  all.push(sharedSummary({ forme: true, corps: true, nutrition: true, photos: true, cycle: "phase" }, true), privateSummary({ forme: false, corps: false, nutrition: false, photos: false, cycle: "rien" }, true));
+  all.push(sharedSummary({ forme: true, corps: true, nutrition: true, photos: true, cycle: "phase" }, true), seenLine({ forme: false, corps: false, nutrition: false, photos: false, cycle: "rien" }, true), seenLine({ forme: true, corps: true, nutrition: true, photos: false, cycle: "rien" }, true));
   const days = {};
   for (const s of ["2026-10-05", "2026-11-02", "2026-11-30"]) for (let i = 0; i < 4; i++) { const k = addDays(s, i); days[k] = { date: k, sessions: [], cycle: { flow: "moyen" } }; }
   all.push(cycleObservation(days, "2026-12-20")?.text || "");

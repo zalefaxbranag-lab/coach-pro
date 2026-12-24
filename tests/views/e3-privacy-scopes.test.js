@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { tsAt } from "../../src/lib/dates.js";
 import {
-  SCOPES, TOGGLE_SCOPES, scopeOf, isShared, sharedSummary, privateSummary, consentPreset, consentReceipt, seenText, laterAsk, restPrivate, healthSeen,
+  SCOPES, TOGGLE_SCOPES, scopeOf, isShared, sharedSummary, seenLine, consentPreset, consentReceipt, seenText, laterAsk, restPrivate, healthSeen,
 } from "../../src/views/student/privacy-scopes.js";
 
 const TZ = "Europe/Paris";
@@ -25,13 +25,16 @@ test("cycle partagé seulement en « phase » ET si le suivi est activé", () =>
   assert.equal(isShared({ cycle: "rien" }, "cycle", true), false);
 });
 
-test("résumés : partagé et privé", () => {
+test("résumés : ce qui est partagé, et la ligne de Moi", () => {
   const c = { forme: true, corps: true, nutrition: false, photos: false, cycle: /** @type {const} */ ("rien") };
   assert.equal(sharedSummary(c), "Séances, questionnaire santé, forme, poids et mensurations");
-  assert.equal(privateSummary(c, true), "repas, photos et cycle");
+  assert.equal(seenLine(c, true), "Séances, questionnaire santé, forme, poids et mensurations", "beaucoup de privé : ce qui est partagé");
+  assert.equal(seenLine({ ...c, nutrition: true }, true), "Tout, sauf photos et cycle", "presque tout : ce qui ne l'est pas");
+  assert.equal(seenLine({ ...c, nutrition: true }, false), "Tout, sauf photos", "un cycle pas suivi n'est pas « caché »");
+  assert.equal(seenLine({ ...c, corps: false, nutrition: true, photos: true }, false, true), "Tout, sauf poids et mensurations");
   assert.equal(sharedSummary({ forme: false, corps: false, nutrition: false, photos: false }), "Séances et questionnaire santé");
   assert.equal(sharedSummary({ forme: true, corps: true, nutrition: true, photos: true, cycle: "phase" }, true), "Séances, questionnaire santé, forme, poids, mensurations, repas, photos et phase du cycle");
-  assert.equal(privateSummary({ forme: true, corps: true, nutrition: true, photos: true, cycle: "phase" }, true), "");
+  assert.equal(seenLine({ forme: true, corps: true, nutrition: true, photos: true, cycle: "phase" }, true), "Tout ce que tu notes");
 });
 
 test("réglages proposés à l'accueil : poids, repas et photos privés à tous les niveaux (ED-04)", () => {

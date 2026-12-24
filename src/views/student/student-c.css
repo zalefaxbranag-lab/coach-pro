@@ -160,11 +160,6 @@
 /* ---------- Ce que mon coach voit ---------- */
 .sc-page-lead { margin: 6px 4px 0; font-size: 15.5px; line-height: 1.5; color: var(--text-2); }
 .sc-reach { margin-top: 12px; }
-.sc-glance { margin-top: 16px; display: grid; gap: 8px; padding: 14px 16px; border-radius: var(--r); background: var(--surface-2); }
-.sc-glance-row { display: flex; gap: 12px; align-items: baseline; min-width: 0; }
-.sc-glance-k { display: inline-flex; align-items: center; gap: 6px; flex: none; width: 88px; font-size: 13px; font-weight: 650; color: var(--text-3); }
-.sc-glance-k svg { width: 15px; height: 15px; flex: none; align-self: center; }
-.sc-glance-v { font-size: 14.5px; font-weight: 600; color: var(--text); min-width: 0; overflow-wrap: anywhere; }
 .sc-scopes { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); box-shadow: var(--shadow); overflow: hidden; }
 .sc-scope { display: flex; gap: 12px; padding: 14px; position: relative; align-items: flex-start; }
 .sc-scope + .sc-scope::before { content: ""; position: absolute; top: 0; left: 64px; right: 0; height: 1px; background: var(--line); }
@@ -187,17 +182,15 @@
 .sc-preview-line span { min-width: 0; overflow-wrap: anywhere; }
 .sc-preview-line svg { width: 16px; height: 16px; flex: none; margin-top: 1px; color: var(--text-3); }
 .sc-hint { margin: 10px 4px 0; font-size: 13.5px; color: var(--text-3); line-height: 1.45; }
-.sc-privacy-foot { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
-.sc-privacy-foot .sc-hint { margin-top: 0; }
+.sc-whys { display: grid; gap: 18px; }
+.sc-why { display: grid; gap: 3px; min-width: 0; }
 
 /* ---------- Moi ---------- */
-.sc-profile-top { display: flex; align-items: center; gap: 16px; min-width: 0; }
-.sc-profile-name { overflow-wrap: anywhere; }
-.sc-profile-goal { display: flex; align-items: flex-start; gap: 6px; font-size: 14px; color: var(--text-2); min-width: 0; line-height: 1.4; }
-.sc-profile-goal svg { width: 16px; height: 16px; flex: none; color: var(--text-3); margin-top: 2px; }
-.sc-profile-goal span { min-width: 0; overflow-wrap: anywhere; }
-.sc-facts { display: grid; gap: 14px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
-.sc-fact { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
+.sc-me > .row { padding: 16px 14px; gap: 14px; }
+.sc-me .title { font-family: var(--font-display); font-size: 19px; font-weight: 720; letter-spacing: -.015em; }
+.sc-who { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; padding: 8px 0 4px; }
+.sc-who-name { margin-top: 10px; overflow-wrap: anywhere; }
+.sc-back { margin-bottom: 16px; }
 .sc-fact-t { font-weight: 640; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
 .sc-fact-s { font-size: 13.5px; color: var(--text-2); line-height: 1.4; }
 .sc-pro { display: inline-flex; align-items: center; gap: 6px; color: var(--ok); font-weight: 620; }
@@ -335,7 +328,6 @@
 .sc-welcome-ico { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; flex: none;
   background: var(--accent); color: var(--accent-ink); }
 .sc-welcome-ico svg { width: 20px; height: 20px; }
-.sc-formfold { align-items: center; }
 .sc-mealcheck { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding: 10px 12px; border-radius: 12px;
   background: var(--surface-2); color: var(--text-2); font-size: 14px; line-height: 1.4; }
 .sc-mealcheck .sa-link { margin: -6px -6px; }
@@ -394,10 +386,6 @@
 .sa-first-offer .sa-hero-mode { margin-top: 6px; padding: 8px 10px; background: var(--surface); }
 .sa-first-offer .sa-hero-mode .small { color: var(--text-2); }
 .sa-first-offer .sa-hero-mode .badge { background: var(--surface-2); }
-/* Séances : la même phrase sous la semaine. */
-.sa-week-offer { display: flex; align-items: flex-start; gap: 8px; margin: 10px 8px 0; color: var(--text-2); }
-.sa-week-offer svg { flex: none; margin-top: 2px; color: var(--text-3); }
-.sa-week-offer b { color: var(--text); font-weight: 650; }
 
 /* Fil (EN-16) : sous le dernier message, l'heure et le statut en entier ; « Annuler » et « Envoyer à … » passent dessous
    quand la ligne ne tient pas (iPhone SE). */
@@ -410,7 +398,7 @@
 /* Taille du texte sur un écran étroit (EN-18) : l'écran entier ne grandit pas sous 320 px utiles, mais les textes à lire
    (consignes, « Comment faire ? », fiches, cartes) grandissent quand même, de ce qui manque (--read-zoom, theme.js). Ils
    passent à la ligne : rien ne déborde. Le plus extérieur seulement (jamais un zoom dans un zoom), hors pieds collants. */
-.screen.text-scale :is(p, li, .sa-words dd, .sc-first-s, .sa-hero-meta, .sa-hero-focus, .sa-next-line, .subline, .sa-mob-cue, .sa-cue-line, .notice .grow > div):not(:is(p, li, .sa-words dd, .sc-first-s, .sa-hero-meta, .sa-hero-focus, .sa-next-line, .subline, .sa-mob-cue, .sa-cue-line, .notice .grow > div) *):not(:is(.sc-flow-foot, .sheet-foot, .tabbar) *) { zoom: var(--read-zoom, 1); }
+.screen.text-scale :is(p, li, .sa-words dd, .sc-first-s, .sa-hero-meta, .sa-hero-focus, .subline, .sa-mob-cue, .sa-cue-line, .notice .grow > div):not(:is(p, li, .sa-words dd, .sc-first-s, .sa-hero-meta, .sa-hero-focus, .subline, .sa-mob-cue, .sa-cue-line, .notice .grow > div) *):not(:is(.sc-flow-foot, .sheet-foot, .tabbar) *) { zoom: var(--read-zoom, 1); }
 
 /* « Mon profil » en solo : tous les objectifs visibles, sans défilement caché */
 .sp-goals .chips { flex-wrap: wrap; overflow: visible; margin: 0; padding: 0; }

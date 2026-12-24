@@ -372,7 +372,7 @@ const ta = name => `ta ${seanceNom(name)}`;
 /** « dimanche 27 décembre » ; le jour même : « aujourd'hui, jeudi 24 décembre ». @param {string} key @param {string} today */
 const quand = (key, today) => (key === today ? `aujourd'hui, ${fmtLong(key)}` : fmtLong(key));
 /** Le bouton de l'élève, sous sa séance (move-entry.js). */
-const BUTTON = "bouton « Pas possible… ? », juste sous la séance";
+const BUTTON = "« Pas possible… », dans les trois points de la séance";
 
 /**
  * La réponse à une demande de changement de jour, en deux tournures (`draftFor` choisit) : vraie à l'instant où elle s'écrit.
@@ -391,7 +391,7 @@ export function moveReplies(a, first) {
         : [`${hi} C'est fait : ${s} passe ${au}. Elle t'attend dans ton app${then}.`, `${yo} c'est bon : j'ai déplacé ${s} ${au}.`];
     case "can":
       if (a.inPerson) return look;
-      return a.self ? [`${hi} Pas de souci pour ${q}. Déplace ${s} dans ton app : ${BUTTON}.`, `${yo} oui pour ${q}. Dans ton app, touche « Pas possible… ? » sous ${s}, puis choisis ce jour-là.`]
+      return a.self ? [`${hi} Pas de souci pour ${q}. Déplace ${s} dans ton app : ${BUTTON}.`, `${yo} oui pour ${q}. Dans ton app, touche les trois points de ${s}, « Pas possible… », puis choisis ce jour-là.`]
         : [`${hi} Pas de souci pour ${q}. Déplace ${s} dans ton app, et dis-moi quand c'est fait.`, `${yo} oui pour ${q} : déplace ${s} dans ton app, et dis-moi quand c'est fait.`];
     case "there": return a.inPerson ? [`${hi} Rien à déplacer : on se voit bien ${q}.`, `${yo} c'est déjà bon : on se voit ${qq} pour ${s}.`]
       : [`${hi} Rien à déplacer : ${s} est bien prévue ${q}.`, `${yo} c'est déjà bon : ${s} t'attend ${q}.`];

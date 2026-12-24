@@ -32,7 +32,7 @@ export function MyMeasures({ base, me, w, now }) {
   const coach = w.coach ? w.coach.firstName : null, seen = measuresSeen(w, me, coach), back = E.backDays(w, me.id, now), line = lines.find(l => l.id === open);
   if (!lines.length && !measuresOffered(me, days, today)) return null;
   const add = () => { haptic("tap"); setForm({}); };
-  const close = () => { setForm(null); if (nav.params.mesures) nav.go(`${base}/progres`, { replace: true }); };
+  const close = () => { setForm(null); if (nav.params.mesures) nav.go(`${base}/progres/poids`, { replace: true }); };
   /** @param {string} date @param {import("../shared/measures-sheet.js").Taken} taken */
   const save = (date, taken) => {
     const at = Date.now(), token = store.update("Mensurations", x => E.logMeasures(x, { clientId: me.id, date, values: taken.values }, at));

@@ -22,7 +22,9 @@ import { callAI, aiAvailable } from "../../ai/relay.js";
 import { localAnswer } from "../../ai/fallback.js";
 import { healthRead, signOf, stopFor, helpLink } from "../../ai/health-read.js";
 import { HelpLines, HelpNumbers } from "./health-said.js";
-import { TopBar, PageHead, AiBadge, Badge, Button, IconButton, LinkButton, TextArea, Notice, Chip, Chips, Skeleton, Status } from "../../ui/components.js";
+import { TopBar, PageHead, AiBadge, Badge, Button, IconButton, LinkButton, List, Row, TextArea, Notice, Chip, Chips, Skeleton, Status } from "../../ui/components.js";
+import { More } from "../../ui/more.js";
+import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm, useStopScreen } from "../../ui/screen.js";
 import { dayLabel, frSpace } from "./thread-model.js";
@@ -78,6 +80,8 @@ export function AssistantView({ base, mode = "demo" }) {
   const [listen, setListen] = useState(false);
   /** Téléphone d'un élève invité : message prêt à envoyer soi-même au coach (SMS, WhatsApp), feuille ouverte. */
   const [reach, setReach] = useState(/** @type {{ text: string, title?: string }|null} */ (null));
+  /** « Où vont mes questions ? » ; toutes les idées de questions. */
+  const [about, setAbout] = useState(false), [ideas, setIdeas] = useState(false);
   /** Fiche « Comment faire ? » ouverte depuis une réponse (id d'exercice). */
   const [how, setHow] = useState("");
   const scroller = useRef(/** @type {HTMLDivElement|null} */ (null));
@@ -291,30 +295,26 @@ export function AssistantView({ base, mode = "demo" }) {
   const shown = how ? getExercise(how) : null;
   const mine = shown ? (E.programFor(w, me.id)?.sessions || []).flatMap(s => s.blocks.flatMap(b => b.items)).find(i => i.exerciseId === shown.id && i.videoUrl) : null;
 
+  const menu = html`<${More} title=${title} items=${[
+    { icon: "lock", label: `Où vont mes questions${NB}?`, onClick: () => setAbout(true) },
+    count > 0 && !pending && { icon: "trash-2", label: "Effacer mes échanges", danger: true, onClick: () => erase() }]} />`;
   // La barre du haut reste hors de la zone qui défile : l'arrivée en bas ne cache jamais le début.
   return html`<div class="sb-thread sb-assistant">
-    ${coach ? html`<${TopBar} title=${title} fallback=${`${base}/fil`} right=${html`<${AiBadge} label="IA" />`} />` : null}
+    ${coach ? html`<${TopBar} title=${title} fallback=${`${base}/fil`} right=${menu} />` : null}
     <div class="scroll sb-scroll" ref=${scroller} onScroll=${onScroll}>
       <div class="sb-list">
-        ${!coach && html`<${PageHead} title=${title} right=${html`<${AiBadge} label="IA" />`} />`}
+        ${!coach && html`<${PageHead} title=${title} right=${menu} />`}
         <div class="sb-ai-intro">
           <span class="sb-ai-mark" aria-hidden="true"><${Icon} name="sparkles" /></span>
-          <div class="grow stack" style="--gap:6px">
-            <p class="sb-ai-lead">${coach
-              ? `Séance, repas, app : demande tout, même le plus simple. Pour le reste, transmets ta question à ${coachName} d'un toucher.`
-              : "Séance, repas, app : demande tout, même le plus simple."}</p>
-            <p class="sb-ai-private"><${Icon} name="lock" /><span>${coach
-              ? `Privé : ${coachName} ne voit pas ces échanges, sauf si tu les lui transmets.`
-              : "Privé : ces échanges restent sur ton téléphone."} ${online
-              ? "Les questions courantes ont leur réponse sur ton téléphone. Les autres vont à l'IA d'Anthropic (États-Unis), qui peut les garder jusqu'à 30 jours, sans s'en servir pour apprendre."
-              : "Les réponses automatiques sont calculées sur ton téléphone."}</span></p>
-            ${count > 0 && !pending && html`<button type="button" class="sa-link sb-ai-erase" onClick=${() => erase()}>Effacer mes échanges</button>`}
+          <div class="grow">
+            <p class="sb-ai-lead">Je suis une IA. Demande tout, même le plus simple.</p>
+            <p class="sb-ai-private"><${Icon} name="lock" /><span>${coach ? `Privé : ${coachName} ne voit pas ces échanges.` : "Privé : ces échanges restent sur ton téléphone."}</span></p>
           </div>
         </div>
 
         ${!online && !questionsOff && html`<div class="mt12"><${Notice} tone="info" icon="cloud-off" title="L'assistant revient bientôt."
           action=${coach ? html`<${Button} kind="secondary" icon="message-circle" onClick=${() => writeCoach("")}>Écrire à ${coachName}<//>` : null}>
-          ${coach ? `En attendant, écris à ${coachName}. Tu peux quand même poser ta question : une réponse automatique te guidera.` : "En attendant, une réponse automatique te guidera."}
+          En attendant, une réponse automatique te guide.
         <//></div>`}
         ${questionsOff && html`<div class="mt12"><${Notice} tone="info" icon="message-circle" title=${`Tes questions vont directement à ${coachName}.`}
           action=${html`<div class="hstack wrap" style="--gap:8px">
@@ -327,10 +327,10 @@ export function AssistantView({ base, mode = "demo" }) {
         <div class="spacer"></div>
 
         ${empty && !questionsOff && suggestions.length > 0 && html`<div class="sb-suggest-box">
-          <div class="eyebrow">Pour commencer</div>
           <${Chips} label="Questions fréquentes">
-            ${suggestions.map(s => html`<${Chip} key=${s} onClick=${() => ask(s)}>${s}<//>`)}
+            ${(ideas ? suggestions : suggestions.slice(0, 4)).map(s => html`<${Chip} key=${s} onClick=${() => ask(s)}>${s}<//>`)}
           <//>
+          ${!ideas && suggestions.length > 4 && html`<button type="button" class="sa-link sb-ideas" onClick=${() => { haptic("tick"); setIdeas(true); }}>Plus d'idées</button>`}
         </div>`}
 
         <div class="sb-rows" role="log" aria-label=${`Échanges avec ${title[0].toLowerCase()}${title.slice(1)}`} aria-live="polite">
@@ -364,6 +364,13 @@ export function AssistantView({ base, mode = "demo" }) {
         ${text.length > MAX_Q - 200 && html`<div class="sb-count tnum">${text.length} / ${MAX_Q}</div>`}
       </div>
     </div>`}
+    <${Sheet} open=${about} onClose=${() => setAbout(false)} title=${`Où vont mes questions${NB}?`}>
+      <${List}>
+        <${Row} icon="lock" title=${coach ? `Ici, c'est privé` : "Rien ne sort sans toi"} sub=${coach ? `${coachName} ne voit rien, sauf ce que tu lui transmets.` : "Ces échanges restent sur ton téléphone."} />
+        <${Row} icon="smartphone" title="Questions courantes" sub="La réponse est déjà sur ton téléphone." />
+        ${online && html`<${Row} icon="sparkles" title="Les autres questions" sub="Elles vont à l'IA d'Anthropic (États-Unis). Elle peut les garder jusqu'à 30 jours, sans s'en servir pour apprendre." />`}
+      <//>
+    <//>
     ${coach && html`<${ReachSheet} open=${!!reach} coach=${coachName} text=${reach ? reach.text : ""} title=${reach ? reach.title : undefined} onClose=${() => setReach(null)} />`}
     ${shown && html`<${HowToSheet} onClose=${() => setHow("")} item=${/** @type {any} */ ({ name: mine ? mine.name : shown.name, exerciseId: shown.id })} video=${mine ? videoUrlOf(mine.videoUrl) : ""} coach=${coachName || null} />`}
   </div>`;

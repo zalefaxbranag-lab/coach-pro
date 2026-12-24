@@ -47,7 +47,7 @@ const found = (text, kilos) => [...sp(text).matchAll(/[^.·|]{0,40}?(\d{2,3}(?:,
 
 /** L'app de cette personne sur ce téléphone. @param {World} w @param {string} id */
 const onPhone = (w, id) => store.init(/** @type {any} */ ({ ...w, ns: "test", me: { clientId: id } })).catch(() => {});
-const ROUTES = ["/eleve", "/eleve/progres", "/eleve/moi", "/eleve/bilan", "/eleve/fil", "/eleve/seances", "/eleve/forme", "/eleve/confidentialite"];
+const ROUTES = ["/eleve", "/eleve/progres", "/eleve/progres/records", "/eleve/progres/poids", "/eleve/progres/regularite", "/eleve/moi", "/eleve/moi/suivi", "/eleve/moi/donnees", "/eleve/moi/affichage", "/eleve/bilan", "/eleve/fil", "/eleve/seances", "/eleve/forme", "/eleve/confidentialite"];
 const screenOf = (/** @type {string} */ path) => rendu(() => html`<${MemoryNav} start=${path}><${Screen}><${StudentShell} base="/eleve" mode="demo" /><//><//>`);
 /** La feuille d'un jour passé, ouverte comme depuis « Noter ou corriger hier ». @param {{ id: string, date: string }} p */
 function Past({ id, date }) {
@@ -86,12 +86,18 @@ test("poids caché : plus un chiffre de poids sur les écrans de l'élève, et i
 
 test("poids caché : Progrès, Aujourd'hui et les jours passés le disent, et le chiffre revient d'un toucher", async () => {
   await onPhone(hide(BASE, "paul"), "paul");
-  const progress = screenOf("/eleve/progres"), text = sp(progress.text());
+  assert.match(sp(screenOf("/eleve/progres").text()), /Poids et photos Ton poids est caché/, "la ligne de Progrès le dit");
+  const progress = screenOf("/eleve/progres/poids"), text = sp(progress.text());
   assert.match(text, /Ton poids est caché\. Tes pesées restent notées, sans chiffre ni courbe dans ton app\. Léa les voit toujours, et sait que tu préfères ne pas les voir\./);
   assert.doesNotMatch(text, /Poids sur 90 jours|Ta tendance|Objectif 88/);
-  const today = sp(screenOf("/eleve").text());
-  assert.match(today, /Pesée Facultatif\. Ton poids est caché\. Visible par Léa\./);
-  assert.match(today, /Cible calculée d'après tes pesées et ton objectif : 2 310 kcal/);
+  const home = screenOf("/eleve");
+  assert.match(sp(home.text()), /Mon poids/);
+  assert.doesNotMatch(sp(home.text()), /94/, "la ligne « Mon poids » ne dit aucun chiffre");
+  await home.tap(/^Mon poids/);
+  assert.match(sp(home.text()), /Ton poids reste caché\..*Visible par Léa\./);
+  const meals = screenOf("/eleve");
+  await meals.tap(/^Mes repas/);
+  assert.match(sp(meals.text()), /Cible calculée d'après tes pesées et ton objectif : 2 310 kcal/);
   const day = Object.keys(E.daysOf(BASE, "paul")).filter(k => E.daysOf(BASE, "paul")[k].weight && k >= addDays(DAY, -7)).pop();
   assert.ok(day);
   assert.match(await daySheet("paul", day), /Pesée Notée, ton poids est caché/);
@@ -103,8 +109,8 @@ test("poids caché : Progrès, Aujourd'hui et les jours passés le disent, et le
 test("poids caché : se peser reste possible, champ vide, question sans chiffre", async () => {
   await onPhone(hide(BASE, "paul"), "paul");
   const v = screenOf("/eleve");
-  await v.tap("Noter une pesée");
-  assert.match(sp(v.text()), /Une fois notée, elle ne s'affiche plus\./);
+  await v.tap(/^Mon poids/);
+  assert.match(sp(v.text()), /Ton poids reste caché\./);
   const field = v.nodes(n => n.type === "input" && /Poids/i.test(String(n.props["aria-label"])))[0];
   assert.ok(field, "le champ s'ouvre");
   assert.equal(field.props.value, "", "jamais prérempli avec sa dernière pesée");

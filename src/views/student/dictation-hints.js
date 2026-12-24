@@ -205,7 +205,7 @@ function tapeCard(h, { w, me, coach, today, base }) {
   const m = measureOf(h.tour), icon = "ruler";
   if (h.tape === "autre") return { icon, title: "Ce tour-là ne se suit pas ici.", text: "L'app garde la taille, les hanches, la poitrine, une cuisse et un bras.", tell: true };
   if (h.tape === "hauteur") return { icon, title: "Ta taille debout ne se note pas ici.", ...(coach ? { text: `Elle sert à calculer tes besoins${NB}: ${coach} peut la noter sur ta fiche.`, tell: true }
-    : { text: "Elle sert à calculer tes besoins : elle est dans Moi, « Mon profil ».", go: { to: `${base}/moi`, label: "Ouvrir Moi", icon: "user" } }) };
+    : { text: "Elle sert à calculer tes besoins : elle est dans Moi, « Mon profil ».", go: { to: `${base}/moi?voir=profil`, label: "Ouvrir mon profil", icon: "user" } }) };
   if (h.tape === "deux" && m) return m.id === "bras" || m.id === "cuisse" ? { icon, title: `${m.id === "bras" ? "Un seul bras" : "Une seule cuisse"} suffit.`, text: `Le premier chiffre est gardé. ${m.id === "bras" ? "Mesure toujours le même" : "Mesure toujours la même"}${NB}: tu verras mieux ce qui change.` }
     : { icon, title: `Ton ${m.low} est dit deux fois.`, text: "Le premier chiffre est gardé : touche sa ligne pour le corriger." };
   const days = E.daysOf(w, me.id), can = E.measureLines(days).length > 0 || measuresOffered(me, days, today);

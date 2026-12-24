@@ -104,6 +104,17 @@ export function MoveAsk({ w, me, date, now, hasCoach, onOpen }) {
 }
 
 /**
+ * La même entrée, dans le « ⋯ » d'une séance ; null quand il n'y a rien à proposer.
+ * @param {{ w: World, me: Client, date: string, now: number, hasCoach: boolean, onOpen: (date: string) => void }} p
+ */
+export function moveItem({ w, me, date, now, hasCoach, onOpen }) {
+  const way = moveWay(w, me, date, now, hasCoach);
+  if (!way) return null;
+  const sub = way.kind === "move" ? "La faire un autre jour" : way.kind === "ask" ? `Voir avec ${(w.coach && w.coach.firstName) || "ton coach"}` : "Rien n'est raté";
+  return { icon: "calendar-clock", label: `Pas possible ${E.dayWord(date, E.todayOf(me, now))}`, sub, onClick: () => onOpen(date) };
+}
+
+/**
  * Les feuilles du déplacement, hébergées par une vue toujours montée : `open(date)` fait ce que `moveWay` dit.
  * `me` peut manquer (la vue l'appelle avant de savoir s'il y a un élève) : rien ne s'ouvre alors.
  * @param {{ w: World, me: Client|null, now: number, base: string, mode: 'demo'|'solo' }} p

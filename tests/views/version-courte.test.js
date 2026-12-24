@@ -1,5 +1,5 @@
 // @ts-check
-// « J'ai que 20 minutes », à l'écran : le bouton sous « Commencer », le choix dans l'aperçu, la séance commencée courte, puis ce que
+// « J'ai que 20 minutes », à l'écran : dans les autres actions de la séance du jour, le choix dans l'aperçu, la séance commencée courte, puis ce que
 // l'historique de l'élève et la fiche du coach en disent. Jamais proposée un jour de repos, ni quand le coach ne la permet pas.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -34,17 +34,24 @@ const shell = (path = "") => rendu(() => html`<${MemoryNav} start=${`/eleve${pat
 /** @param {any} r @param {RegExp} re */
 const button = (r, re) => r.nodes((/** @type {any} */ n) => n.type === "button" && re.test(sp(n.props["aria-label"] || n.text)));
 
-test("sous « Commencer » : la version courte et sa durée ; rien un jour de repos, ni si le coach ne la permet pas", async t => {
+/** Aujourd'hui, les autres actions de la carte du jour ouvertes (s'il y en a). */
+const cardActions = async () => {
+  const r = shell();
+  if (button(r, /^Autres actions$/).length) await r.tap("Autres actions");
+  return r;
+};
+
+test("autres actions de la séance du jour : la version courte et sa durée ; rien un jour de repos, ni si le coach ne la permet pas", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: NOW });
   await load(DEMO, "julie");
   const s = /** @type {TodayPlan} */ (E.shortVersion(DEMO, "julie", NOW));
-  assert.equal(button(shell(), new RegExp(`^Version courte : ${s.minutes} min$`)).length, 1);
+  assert.equal(button(await cardActions(), new RegExp(`^Version courte : ${s.minutes} min`)).length, 1);
   await load(DEMO, "thomas");
-  assert.equal(button(shell(), /^Version courte/).length, 0, "repos : rien à raccourcir");
+  assert.equal(button(await cardActions(), /^Version courte/).length, 0, "repos : rien à raccourcir");
   await load(E.setCoachRules(DEMO, { rules: { short: false } }, NOW), "julie");
-  assert.equal(button(shell(), /^Version courte/).length, 0, "le coach ne la permet à personne");
+  assert.equal(button(await cardActions(), /^Version courte/).length, 0, "le coach ne la permet à personne");
   await load(E.updateClient(DEMO, { clientId: "julie", patch: { rules: { short: false } } }, NOW), "julie");
-  assert.equal(button(shell(), /^Version courte/).length, 0, "ni à cette élève");
+  assert.equal(button(await cardActions(), /^Version courte/).length, 0, "ni à cette élève");
   assert.doesNotMatch(sp(shell("/seance/aujourdhui?court=1").text()), /Durée de la séance|Courte ·/, "une adresse gardée ne contourne pas le coach");
 });
 
@@ -55,11 +62,11 @@ test("l'aperçu : « En entier » ou « Courte », chacune avec sa durée ; ce q
   const r = shell("/seance/aujourdhui?court=1");
   assert.equal(button(r, new RegExp(`^En entier · ${full.minutes} min$`)).length, 1);
   assert.match(sp(r.text()), /Peu de temps : l'échauffement, puis 3 exercices, deux séries au plus\. Elle compte comme ta séance du jour\. Léa verra que c'est la version courte\./);
-  assert.match(sp(r.text()), new RegExp(`${s.minutes} min 3 exercices \\+ échauffement`));
+  assert.match(sp(r.text()), new RegExp(`${s.minutes} min · 3 exercices \\+ échauffement`));
   assert.equal(checkVocabulary(sp(r.text())).ok, true);
   await r.tap(/^En entier/);
   assert.doesNotMatch(sp(r.text()), /Peu de temps/);
-  assert.match(sp(r.text()), new RegExp(`${full.minutes} min 5 exercices`));
+  assert.match(sp(r.text()), new RegExp(`${full.minutes} min · 5 exercices`));
   await r.tap(/^Courte/);
   assert.match(sp(r.text()), /Peu de temps/);
 });
@@ -99,11 +106,13 @@ test("les tours d'un circuit au chrono ne sont pas des séries prévues : jamais
   assert.ok(brief.said().value > 0 && brief.said().value < 1);
 });
 
-test("« C'est parti » la commence courte ; finie, l'élève et le coach lisent que c'était la version courte", async t => {
+test("« Commencer » la commence courte ; finie, l'élève et le coach lisent que c'était la version courte", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: NOW });
   await load(DEMO, "julie");
   const r = shell("/seance/aujourdhui?court=1");
-  await r.tap("C'est parti");
+  await r.tap("Commencer");
+  // La forme du jour n'a pas encore été demandée : elle l'est ici, et se passe d'un toucher.
+  if (!E.sessionInProgress(store.get(), "julie", NOW)) await r.tap("C'est parti");
   const live = E.sessionInProgress(store.get(), "julie", NOW);
   assert.ok(live && live.log.short === true, "commencée courte");
   let w = store.get();

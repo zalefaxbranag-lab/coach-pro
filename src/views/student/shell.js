@@ -59,13 +59,13 @@ export function StudentShell({ base, mode }) {
   if (a === "") view = html`<${TodayView} ...${p} />`;
   else if (a === "forme") view = html`<${ReadinessView} ...${p} />`;
   else if (a === "dicter") view = html`<${DictationView} ...${p} />`;
-  else if (a === "seances") { tab = "seances"; view = html`<${SessionsView} ...${p} />`; }
+  else if (a === "seances") { tab = "seances"; view = html`<${SessionsView} ...${p} part=${b} />`; }
   else if (a === "seance" && b) { tab = "seances"; immersive = true; view = html`<${SessionRunner} ...${p} key=${b} />`; }
-  else if (a === "progres") { tab = "progres"; view = html`<${ProgressView} ...${p} />`; }
+  else if (a === "progres") { tab = "progres"; view = html`<${ProgressView} ...${p} part=${b} />`; }
   else if (a === "fil") { tab = "fil"; view = html`<${ThreadView} ...${p} />`; }
   else if (a === "assistant") { tab = "fil"; view = html`<${AssistantView} ...${p} />`; }
   else if (a === "bilan") view = html`<${WeeklyView} ...${p} />`;
-  else if (a === "moi") { tab = "moi"; view = html`<${StudentSettings} ...${p} />`; }
+  else if (a === "moi") { tab = "moi"; view = html`<${StudentSettings} ...${p} part=${b} />`; }
   else if (a === "confidentialite") { tab = "moi"; view = html`<${PrivacyView} ...${p} />`; }
   else if (a === "cycle") { tab = "moi"; view = html`<${CycleView} ...${p} />`; }
   else if (a === "sante") { tab = "moi"; view = html`<${HealthView} ...${p} />`; }
@@ -76,7 +76,7 @@ export function StudentShell({ base, mode }) {
     { id: "today", label: "Aujourd'hui", icon: "house" },
     { id: "seances", label: "Séances", icon: "dumbbell" },
     { id: "progres", label: "Progrès", icon: "trending-up" },
-    coach ? { id: "fil", label: coach.firstName, icon: "message-circle", badge: unread || null } : { id: "fil", label: "Assistant", icon: "sparkles" },
+    coach ? { id: "fil", label: "Messages", icon: "message-circle", badge: unread || null } : { id: "fil", label: "Assistant", icon: "sparkles" },
     { id: "moi", label: "Moi", icon: "user" },
   ];
   /** @param {string} id */

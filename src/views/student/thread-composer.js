@@ -1,8 +1,8 @@
 // @ts-check
 /**
- * Composer du fil : texte qui grandit (5 lignes au plus), note vocale (≤ 120 s, minuteur, Annuler, Envoyer), photo
- * (aperçu + légende), rattachement facultatif à une séance récente. Vit dans la colonne de l'écran, au-dessus de la
- * barre d'onglets (jamais en position fixe). Tout texte passe par `healthRead`, la même lecture que l'assistant et la
+ * Composer du fil : une photo (aperçu + légende), un texte qui grandit (5 lignes au plus), une note vocale (≤ 120 s, minuteur,
+ * Annuler, Envoyer). De quelle séance on parle : proposé dès qu'il y a quelque chose à envoyer, jamais avant. Vit dans la
+ * colonne de l'écran, au-dessus de la barre d'onglets (jamais en position fixe). Tout texte passe par `healthRead`, la même lecture que l'assistant et la
  * dictée (NE-08, ELV-02) : un signe grave écrit part chez le coach DÈS le premier envoi, avec une alerte Sécurité (en
  * tête de sa file), puis l'écran d'arrêt s'affiche (variante « hors séance » si aucune séance n'est ouverte, ou si c'est
  * raconté après coup). Un mot d'alerte (tête qui tourne, nausée, souffle, cœur…) reçoit sa conduite fixe (health-said.js) ;
@@ -327,11 +327,15 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
     setRef({ type: "seance", id: s.id, label: `${s.name} · ${seanceDe(s.date, today)}`.slice(0, 80) });
     setAttach(false);
     haptic("tick");
-    focusText();
+    if (!photo && rec === "idle") focusText();
   };
   const refSession = ref ? sessions.find(s => s.id === ref.id) : null;
-  /** Séance la plus récente (3 derniers jours) : proposée dès qu'on écrit, en un toucher. */
-  const suggestion = !ref && trimmed && sessions.length && diffDays(sessions[0].date, today) <= 3 ? sessions[0] : null;
+  /** Séance la plus récente (3 derniers jours) : proposée dès qu'il y a quelque chose à envoyer, en un toucher ; une autre, en deux. */
+  const last = !ref && sessions.length && diffDays(sessions[0].date, today) <= 3 ? sessions[0] : null;
+  const linkAsk = () => (ref || !sessions.length ? null : html`<div class="sb-links">
+    ${last && html`<button type="button" class="sb-suggest" onClick=${() => pick(last)}><${Icon} name="dumbbell" /><span class="clamp1">Sur ta ${seanceDe(last.date, today)}${NB}?</span></button>`}
+    ${(!last || sessions.length > 1) && html`<button type="button" class="sb-suggest" onClick=${() => setAttach(true)}><span class="clamp1">${last ? "Une autre" : "Sur une séance ?"}</span></button>`}
+  </div>`);
 
   const recording = rec === "rec" || rec === "ready" || rec === "saving" || rec === "starting";
   /** Question pratique en cours d'écriture : l'assistant peut répondre tout de suite (l'envoi à {coach} reste possible). */
@@ -364,11 +368,9 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
         <button type="button" class="sb-refchip-x" onClick=${() => setRef(null)} aria-label="Retirer la séance rattachée"><${Icon} name="x" /></button>
       </div>`}
       ${practical && html`<button type="button" class="sb-suggest sb-suggest-ai" onClick=${() => onAsk && onAsk(cleanText(text, 4000))}>
-        <${Icon} name="sparkles" /><span class="clamp1"><b>Question pratique ?</b> L'assistant ${E.deNom(coachName)} répond tout de suite</span>
+        <${Icon} name="sparkles" /><span class="clamp1">Demander à l'assistant ${E.deNom(coachName)}${NB}?</span>
       </button>`}
-      ${suggestion && !recording && !practical && html`<button type="button" class="sb-suggest" onClick=${() => pick(/** @type {RecentSession} */ (suggestion))}>
-        <${Icon} name="paperclip" /><span class="clamp1">Rattacher à ta ${seanceDe(/** @type {RecentSession} */ (suggestion).date, today)}</span>
-      </button>`}
+      ${(trimmed || recording) && !practical && linkAsk()}
       ${recording ? html`<div class="sb-recbar" role="group" aria-label="Note vocale">
         <${Button} kind="ghost" icon="trash-2" onClick=${cancelRec} disabled=${rec === "saving"}>Annuler<//>
         <div class="sb-rec-mid">
@@ -379,12 +381,11 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
         </div>
         <${Button} kind="primary" icon="send" loading=${rec === "saving" || rec === "starting"} onClick=${sendRec}>Envoyer<//>
       </div>` : html`<div class="sb-inputrow">
-        <${IconButton} icon="paperclip" label="Rattacher à une séance" onClick=${() => setAttach(true)} class="sb-cbtn" />
+        <${IconButton} icon="image" label="Envoyer une photo" onClick=${() => file.current && file.current.click()} class="sb-cbtn" />
         <div class="sb-input" ref=${box}>
           <${TextArea} value=${text} onInput=${v => setText(v)} rows=${1} maxLength=${4000}
             placeholder=${`Écris à ${coachName}…`} label=${`Message à ${coachName}`} onSubmit=${sendText} />
         </div>
-        ${!trimmed && html`<${IconButton} icon="camera" label="Envoyer une photo" onClick=${() => file.current && file.current.click()} class="sb-cbtn" />`}
         ${trimmed || !mic
           ? html`<${IconButton} icon="send" kind="accent" label=${`Envoyer à ${coachName}`} onClick=${sendText} disabled=${!trimmed} class="sb-cbtn sb-send" />`
           : html`<${IconButton} icon="mic" kind="soft" label="Enregistrer une note vocale" onClick=${startRec} class="sb-cbtn sb-send" />`}
@@ -393,15 +394,6 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
     </div>
   </div>
 
-    <${Sheet} open=${attach} onClose=${() => setAttach(false)} title="Rattacher à une séance">
-      <p class="sub small" style="margin:0 0 12px">${coachName} saura de quelle séance tu parles.</p>
-      ${sessions.length
-        ? html`<${List}>${sessions.map(s => html`<${Row} key=${s.id} icon="dumbbell" title=${s.name}
-            sub=${[cap(dayOnly(s.date, today)), E.setsWords({ work: s.sets, warm: s.warm || 0 }, E.warmWord(s))].filter(Boolean).join(" · ")} selected=${!!ref && ref.id === s.id}
-            onClick=${() => pick(s)} />`)}<//>`
-        : html`<${Empty} icon="dumbbell" title="Aucune séance récente" text="Les séances des 14 derniers jours apparaissent ici." />`}
-    <//>
-
     <${Sheet} open=${!!photo} onClose=${closePhoto} title="Envoyer une photo"
       footer=${html`<${Button} kind="secondary" onClick=${closePhoto} disabled=${sending}>Annuler<//>
         <${Button} kind="primary" icon="send" loading=${sending} onClick=${sendPhoto}>Envoyer<//>`}>
@@ -409,7 +401,15 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
         <img class="sb-preview" src=${photo.url} alt="Aperçu de la photo choisie" />
         <${Input} value=${caption} onInput=${setCaption} placeholder="Ajouter un mot (facultatif)" maxLength=${1000}
           label="Légende de la photo" onEnter=${sendPhoto} />
-        ${ref && html`<span class="xs muted">Rattachée à : ${ref.label}</span>`}
+        ${ref ? html`<span class="small sub">À propos de : ${ref.label}</span>` : last ? linkAsk() : null}
       </div>`}
+    <//>
+
+    <${Sheet} open=${attach} onClose=${() => setAttach(false)} title="De quelle séance parles-tu ?">
+      ${sessions.length
+        ? html`<${List}>${sessions.map(s => html`<${Row} key=${s.id} icon="dumbbell" title=${s.name}
+            sub=${[cap(dayOnly(s.date, today)), E.setsWords({ work: s.sets, warm: s.warm || 0 }, E.warmWord(s))].filter(Boolean).join(" · ")} selected=${!!ref && ref.id === s.id}
+            onClick=${() => pick(s)} />`)}<//>`
+        : html`<${Empty} icon="dumbbell" title="Aucune séance récente" text="Les séances des 14 derniers jours apparaissent ici." />`}
     <//>`;
 }

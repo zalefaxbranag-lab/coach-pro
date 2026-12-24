@@ -6,21 +6,19 @@
    Tout geste est une commande du moteur, écrite tout de suite : fermer, recharger ou revenir deux heures plus tard
    reprend exactement là où on en était. */
 import { html, useEffect, useMemo, useState } from "../../lib/html.js";
-import { store, useWorld, useNow } from "../../lib/store.js";
+import { useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { setBusy } from "../../lib/busy.js";
-import { haptic } from "../../lib/haptics.js";
-import { cap, plural } from "../../lib/format.js";
-import { fmtDayRel } from "../../lib/dates.js";
+import { plural } from "../../lib/format.js";
 import * as E from "../../engine/index.js";
 import { describeBlock, findItem, videoUrlOf } from "../../domain/program.js";
 import { getExercise, EQUIPMENT } from "../../domain/exercises.js";
 import { plainOf } from "../../domain/beginner.js";
-import { Button, Card, Badge, Notice, Empty, TopBar, Status } from "../../ui/components.js";
+import { Button, Card, Badge, Notice, Empty, TopBar, Status, Collapsible } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
-import { useToast, useConfirm } from "../../ui/screen.js";
-import { targetText, prescText, progFor, kitWords, focusOf, noSessionYet, sessionEyebrow, exerciseCount, lightWords, lightSpared, formLeft } from "./session-plan.js";
-import { Sheet } from "../../ui/sheet.js";
+import { More } from "../../ui/more.js";
+import { targetText, prescText, progFor, kitWords, focusOf, noSessionYet, sessionEyebrow, exerciseCount, lightWords, lightSpared, lowerFirst } from "./session-plan.js";
+import { useStart } from "./start.js";
 import { StrongAsk, askPending } from "./today-follow.js";
 import { ExamNotice } from "./exam-ask.js";
 import { leadLine } from "./talk-words.js";
@@ -46,6 +44,9 @@ export function modeBadge(m, by) {
   if (m === "repos") return html`<${Status} tone="neutral" icon="bed" label="Repos" />`;
   return null;
 }
+
+/** Pourquoi cette cible (« Toutes tes séries à 12 répétitions la dernière fois : +2 kg. ») : au détail de l'exercice. @param {import("../../engine/session.js").PlanItem} it */
+const whyOf = it => (it.blockType !== "mobilite" && it.target.kind !== "prevu" && it.target.why) || "";
 
 /** Consigne de la bibliothèque pour un exercice du plan (note du coach d'abord). @param {{ exerciseId?: string, note?: string }} it */
 const cueOf = it => (it.note ? it.note : (it.exerciseId && getExercise(it.exerciseId)?.cue) || "");
@@ -127,15 +128,14 @@ export function shortCount(plan) {
 }
 
 /**
- * Avant de commencer : la séance, sa durée, son mode et pourquoi, les exercices et leurs cibles.
+ * Avant de commencer : ce que la séance contient, et « Commencer ». Le rare (matériel, mots du sport, séance normale) est dans « ⋯ ».
  * @param {{ base: string, mode: 'demo'|'solo', me: Client, w: World, id: string, today: TodayPlan, now: number }} p
  */
 function BeforeStart({ base, mode, me, w, id, today, now }) {
   const nav = useNav();
-  const toast = useToast();
-  const confirm = useConfirm();
   const [override, setOverride] = useState(/** @type {'normale'|null} */ (null));
-  const [sheet, setSheet] = useState(/** @type {null|{kind:'howto', item: import("../../engine/session.js").PlanItem}|{kind:'words'}|{kind:'kit'}|{kind:'ask'}} */ (null));
+  const [sheet, setSheet] = useState(/** @type {null|{kind:'howto', item: import("../../engine/session.js").PlanItem}|{kind:'words'}|{kind:'kit'}} */ (null));
+  const go = useStart({ w, me, now, base });
   const chosen = id !== "aujourdhui" ? id : undefined;
   const full = useMemo(() => (chosen || override ? E.todayFor(w, me.id, now, { sessionId: chosen, mode: override || undefined }) : today), [w, me.id, now, chosen, override, today]);
   // Faute de temps : la version courte, si cette séance en a une (short-ask.js).
@@ -143,16 +143,15 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
   const short = !!brief && nav.params.court === "1", plan = short ? brief : full;
   const check = E.canStartSession(w, me.id, now, chosen);
   const program = E.programFor(w, me.id);
-  const coach = w.coach;
+  const coach = mode === "demo" ? w.coach : null;
   const level = me.level || "essentiel";
   // Une douleur forte ou un signe grave d'un jour d'avant attend des nouvelles (VE-01) : la question est en tête, et revient
-  // si on touche « C'est parti » sans avoir répondu. Répondue, la feuille se ferme : la séance adaptée se relit d'abord.
+  // si on touche « Commencer » sans avoir répondu (start.js).
   const asking = !!plan && askPending(w, me, plan);
-  useEffect(() => { if (!asking) setSheet(s => (s && s.kind === "ask" ? null : s)); }, [asking]);
 
   // Alerte de sécurité (K1) ou douleur forte aujourd'hui : séance arrêtée ou annulée ; jamais « Continuer la séance ».
   if ((today.agenda.today.alert || today.agenda.today.painStop) && (!chosen || !check.ok)) {
-    return html`<${StoppedToday} base=${base} me=${me} w=${w} today=${today} coach=${mode === "demo" ? coach : null} />`;
+    return html`<${StoppedToday} base=${base} me=${me} w=${w} today=${today} coach=${coach} />`;
   }
   // Déjà faite aujourd'hui : on montre ce qui a été fait (une autre séance reste possible, choisie dans Séances).
   const doneLog = today.log && today.log.status !== "en_cours" ? today.log : null;
@@ -165,53 +164,25 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
       <${Empty} icon=${noProgram ? "clipboard-list" : "calendar-x"} title=${noProgram ? (mode === "solo" ? "Choisis un programme" : "Ton programme arrive") : "Pas de séance possible"}
         text=${check.why || "Cette séance n'est pas disponible."}
         action=${noProgram && mode === "solo"
-          ? html`<${Button} icon="settings" onClick=${() => nav.go(`${base}/moi`)}>Choisir un programme<//>`
+          ? html`<${Button} icon="settings" onClick=${() => nav.go(`${base}/moi?voir=programme`)}>Choisir un programme<//>`
           : html`<${Button} kind="secondary" icon="arrow-left" onClick=${() => nav.back(base)}>Retour<//>`} />
     </div></div>`;
   }
   // Repos (jour sans séance, ou malade) : on le dit, et on laisse faire la prochaine séance si l'élève y tient.
   if (!chosen && plan.kind === "repos") {
     const next = plan.agenda.next;
-    return html`<div class="scroll"><${TopBar} title="Séance" fallback=${base} /><div class="page stack" style="--gap:16px">
-      <${Empty} icon=${plan.sick ? "heart" : "bed"} title=${plan.sick ? "Repos : prends soin de toi" : "Repos aujourd'hui"} text=${plan.why} />
-      ${next && !plan.sick && html`<${Card}>
-        <div class="stack" style="--gap:10px">
-          <div class="sub">Envie de bouger quand même ? Ta prochaine séance est prévue ${fmtDayRel(next.date, plan.date)}.</div>
-          <${Button} kind="secondary" icon="play" block onClick=${() => nav.go(`${base}/seance/${encodeURIComponent(next.sessionId)}`, { replace: true })}>Voir ${next.name}<//>
-        </div>
-      <//>`}
+    return html`<div class="scroll"><${TopBar} title="Séance" fallback=${base} /><div class="page">
+      <${Empty} icon=${plan.sick ? "heart" : "bed"} title=${plan.sick ? "Repos : prends soin de toi" : "Repos aujourd'hui"} text=${plan.why}
+        action=${next && !plan.sick ? html`<${Button} kind="secondary" icon="list" onClick=${() => nav.go(`${base}/seance/${encodeURIComponent(next.sessionId)}`, { replace: true })}>Voir ${next.name}<//>` : null} />
     </div></div>`;
   }
 
-  // `spare` : « Commencer en ménageant ton genou », depuis la question restée sans réponse.
-  /** @param {boolean} [spare] */
-  const start = async spare => {
-    if (asking && spare !== true) { haptic("tick"); setSheet({ kind: "ask" }); return; }
-    // Deuxième séance dans la journée : permise, avec une question douce (« Deuxième séance aujourd'hui ? Léa le verra. »).
-    // « Léa le verra » seulement si le coach reçoit ce qui est noté ici (EQ-15) : sinon, la question seule.
-    if (check.second) {
-      const why = check.why || "Deuxième séance aujourd'hui ?";
-      const q = why.indexOf("? ");
-      const said = q > 0 && coachReceives(w) ? why.slice(q + 2) : undefined;
-      const ok = await confirm({ title: q > 0 ? why.slice(0, q + 1) : why, text: said, confirmLabel: "C'est parti", cancelLabel: "Pas maintenant" });
-      if (!ok) return;
-    }
-    const at = Date.now();
-    // Séance choisie (Séances, « Faire la séance entière ») : celle-là, en entier. Séance du jour : le moteur la
-    // reprend lui-même, telle qu'elle vient d'être annoncée. Un id explicite en ferait une séance choisie : la
-    // version découverte ou express annoncée (20 min) deviendrait la séance entière une fois commencée.
-    const sid = chosen ? plan.sessionId : undefined;
-    const mode = override || undefined;
-    const token = store.update("Séance commencée", x => E.startSession(x, { clientId: me.id, sessionId: sid, mode, short }, at), { undoable: false });
-    if (!token) { toast("Impossible de commencer la séance. Réessaie.", { tone: "danger" }); return; }
-    haptic("ok");
-  };
   const nItems = plan.items.length;
   const essentiel = level === "essentiel";
   // Essentiel : ce que la séance travaille, sous son nom (« Séance A » seule ne dit rien, ED-26).
   const focus = essentiel && plan.mode !== "legere" && program && Array.isArray(program.sessions)
     ? focusOf(program.sessions.find(x => x && x.id === plan.sessionId), plan) : "";
-  // Ce qu'il te faut (ED-10, EQ-04) : le matériel des exercices du jour, et ce qui se fait sans (« Remplacer »).
+  // Ce qu'il te faut (ED-10, EQ-04) : le matériel des exercices du jour, et ce qui se fait sans.
   const gear = gearOfPlan(plan);
   const kit = E.equipmentOf(me);
   const special = gear.some(g => !g.home && !AT_HOME.has(g.id));
@@ -221,96 +192,74 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
   const notes = program && typeof program.notes === "string" && program.notes.trim() && plan.mode !== "legere" && !plan.clearance
     && noSessionYet(days, true) ? program.notes.trim() : "";
   const video = (/** @type {import("../../engine/session.js").PlanItem} */ it) => (it.sub ? "" : videoUrlOf(progItem(it.itemId)?.videoUrl));
-  const readinessDone = E.formDone(plan.readiness);
   // Feu vert médical attendu, ou « en parler d'abord » (ELV-06) : la séance reste douce, sans « séance normale quand même » (ED-01). Une douleur au seuil du
   // coach ou au-dessus (ou sans nouvelles) non plus : la douleur passe avant (VE-05).
   const canOverride = plan.mode === "legere" && !override && !plan.clearance && !plan.talk && !plan.firm;
-  const spared = E.zonesTon([...(plan.ask || []), ...(plan.exam || [])].filter(p => p.zone !== "tete"));
-  const led = leadLine(me, coach && mode === "demo" ? coach.firstName : null, plan.mode);
+  const led = leadLine(me, coach ? coach.firstName : null, plan.mode);
+  const lines = [plan.minutes ? `${plan.minutes} min` : "", nItems && shortCount(plan) ? shortCount(plan) : plan.mode === "legere" ? lightWords(plan) : ""].filter(Boolean).join(" · ");
+  const adapted = [...plan.substitutions, ...plan.removed];
   /** @param {string} itemId */
   const progItem = itemId => (program ? findItem(program, itemId)?.item || null : null);
+  const kitOpen = () => setSheet({ kind: "kit" });
   return html`<div class="sa-run">
     <div class="scroll">
-      <${TopBar} title=${chosen ? "Séance choisie" : "Ta séance du jour"} fallback=${base} />
+      <${TopBar} title=${chosen ? "Séance choisie" : "Ta séance du jour"} fallback=${base} right=${html`<${More} title=${plan.name || "Séance"} size="l" items=${[
+        plan.discovery && !chosen && plan.sessionId && { icon: "play", label: "Faire la séance entière", sub: "Plus longue que la version découverte", onClick: () => nav.go(`${base}/seance/${encodeURIComponent(/** @type {string} */ (plan.sessionId))}`, { replace: true }) },
+        canOverride && { icon: "zap", label: "Faire la séance normale quand même", onClick: () => setOverride("normale") },
+        (special || kit) && { icon: "house", label: kit ? "Changer mon matériel" : "Je n'ai pas ce matériel", sub: kit ? `Aujourd'hui${NB}: ${kitWords(kit)}` : "La séance s'adapte", onClick: kitOpen },
+        essentiel && { icon: "circle-help", label: "Les mots du sport", onClick: () => setSheet({ kind: "words" }) },
+      ]} />`} />
       <div class="page sa-pre">
         ${asking && html`<${Card} class="sc-follow sc-ask"><${StrongAsk} me=${me} w=${w} plan=${plan} /><//>`}
-        <${Card} hero pad="l">
-          <div class="stack" style="--gap:6px">
-            <div class="eyebrow">${sessionEyebrow(plan, { first: noSessionYet(days), chosen: !!chosen, fallback: "Aujourd'hui" })}</div>
-            <h2 class="h1 sa-pre-title wrap-any">${plan.name || "Séance"}</h2>
-            ${focus && html`<div class="sa-pre-focus">${focus}</div>`}
-            <div class="sa-pre-meta tnum">
-              ${plan.minutes ? html`<span><${Icon} name="clock" size=${16} />${plan.minutes} min</span>` : null}
-              ${nItems && shortCount(plan) ? html`<span><${Icon} name="dumbbell" size=${16} />${shortCount(plan)}</span>` : plan.mode === "legere" ? html`<span><${Icon} name="footprints" size=${16} />${lightWords(plan)}</span>` : null}
-            </div>
-          </div>
-        <//>
-        ${brief && full && html`<div class="mt16"><${ShortPick} full=${full} brief=${brief} on=${short} seenBy=${coach && mode === "demo" && coachReceives(w) ? coach.firstName : null}
+        <header class="sa-pre-top">
+          <div class="eyebrow">${sessionEyebrow(plan, { first: noSessionYet(days), chosen: !!chosen, fallback: "Aujourd'hui" })}</div>
+          <h2 class="h1 sa-pre-title wrap-any">${plan.name || "Séance"}</h2>
+          ${focus && html`<div class="sa-pre-focus">${focus}</div>`}
+          ${lines && html`<div class="sa-pre-meta tnum">${lines}</div>`}
+          ${plan.discovery && !chosen && html`<p class="small sub sa-p">${`Juste ${plural(plan.items.filter(it => it.blockType !== "mobilite").length, "exercice")}, pour apprendre les mouvements sans te presser.`}</p>`}
+        </header>
+        ${brief && full && html`<div class="mt16"><${ShortPick} full=${full} brief=${brief} on=${short} seenBy=${coach && coachReceives(w) ? coach.firstName : null}
           onPick=${(/** @type {boolean} */ on) => nav.go(previewPath(base, on, chosen), { replace: true })} /></div>`}
-        <div class="stack mt16" style="--gap:10px">
+        <div class="stack mt16 sa-pre-notes-top" style="--gap:10px">
           ${plan.mode !== "normale" && html`<div class="sa-mode">${modeBadge(plan.mode, plan.modeBy)}<span class="small">${plan.clearance || (plan.talk && plan.mode === "legere") ? `${lightWords(plan)}, sans charge${lightSpared(plan).tail}.` : plan.modeWhy}</span></div>`}
-          ${plan.mode === "normale" && readinessDone && html`<div class="sa-mode ok"><${Status} tone="ok" label="Séance normale" /><span class="small">${plan.modeWhy}</span></div>`}
-          ${canOverride && html`<${Button} kind="secondary" size="s" icon="zap" onClick=${() => setOverride("normale")}>Faire la séance normale quand même<//>`}
-          ${plan.clearance && html`<${ClearanceNotice} me=${me} coach=${coach && mode === "demo" ? coach.firstName : null} compact=${true} />`}
-          ${plan.talk && html`<${TalkNotice} me=${me} coach=${coach && mode === "demo" ? coach.firstName : null} compact=${true} />`}
+          ${override && plan.mode === "normale" && html`<div class="sa-mode ok"><${Status} tone="ok" label="Séance normale" /><span class="small">Tu l'as choisi : tu peux alléger à tout moment.</span></div>`}
+          ${plan.clearance && html`<${ClearanceNotice} me=${me} coach=${coach ? coach.firstName : null} compact=${true} />`}
+          ${plan.talk && html`<${TalkNotice} me=${me} coach=${coach ? coach.firstName : null} compact=${true} />`}
           <${ExamNotice} me=${me} plan=${plan} />
           ${led && html`<${Notice} tone="info" icon="heart" title=${`${coach ? coach.firstName : "Ton coach"} choisit tes exercices`}>${led}<//>`}
-          ${override && plan.mode === "normale" && html`<${Notice} tone="info" title="Séance normale, comme tu l'as choisi">Écoute tes sensations : tu peux alléger à tout moment.<//>`}
-          ${!readinessDone && !plan.sick && html`<${Notice} tone="info" icon="activity" title="Ta forme du jour adapte la séance"
-              action=${html`<${Button} kind="soft" size="s" icon="activity" onClick=${() => nav.go(`${base}/forme`)}>Remplir ma forme (20 s)<//>`}>
-            ${`${cap(formLeft(plan.readiness).what)} : ${formLeft(plan.readiness).asks}.`}<//>`}
-          ${plan.discovery && !chosen && plan.sessionId && html`<${Notice} tone="info" icon="sparkles" title=${`Version découverte : ${plan.minutes || 20} min`}
-              action=${html`<${Button} kind="soft" size="s" icon="play" onClick=${() => nav.go(`${base}/seance/${encodeURIComponent(/** @type {string} */ (plan.sessionId))}`, { replace: true })}>Faire la séance entière<//>`}>
-            L'échauffement, puis ${plural(plan.items.filter(it => it.blockType !== "mobilite").length, "exercice")} de deux séries : de quoi apprendre les mouvements sans te presser. La séance entière viendra la fois suivante.<//>`}
-          ${plan.deload && html`<${Notice} tone="info" icon="waves" title="Semaine allégée">Charges et volume un peu plus bas cette semaine : c'est voulu.<//>`}
-          ${(plan.substitutions.length > 0 || plan.removed.length > 0) && html`<${Notice} tone="warn" icon="repeat" title="Adaptée pour aujourd'hui">
-            <ul class="sa-list">
-              ${plan.substitutions.map(s => html`<li key=${s.itemId}>${s.why}</li>`)}
-              ${plan.removed.map(r => html`<li key=${r.itemId}>${r.why}</li>`)}
-            </ul>
+          ${plan.deload && html`<div class="sa-mode"><${Status} tone="info" icon="waves" label="Semaine allégée" /><span class="small">Un peu moins lourd cette semaine : c'est voulu.</span></div>`}
+          ${adapted.length > 0 && html`<${Collapsible} title=${`Adaptée pour toi${NB}: ${plural(adapted.length, "changement")}`}>
+            <ul class="sa-list">${adapted.map(s => html`<li key=${s.itemId}>${s.why}</li>`)}</ul>
           <//>`}
           ${plan.thin && html`<${Notice} tone="info" icon="info" title="Séance plus courte aujourd'hui">
-            ${plan.thin.why} ${coach && mode === "demo" ? `Dis-le à ${coach.firstName} : ton programme peut s'adapter.` : "Tu peux aussi choisir une autre séance dans Séances."}<//>`}
+            ${plan.thin.why} ${coach ? `Dis-le à ${coach.firstName} : ton programme peut s'adapter.` : "Tu peux aussi choisir une autre séance dans Séances."}<//>`}
           ${plan.unsure && html`<${Notice} tone="info" icon="info">
             ${`${plan.unsure.map(n => `« ${n} »`).join(", ")}${NB}: l'app ne sait pas ce que ${plan.unsure.length > 1 ? "ces exercices sollicitent. S'ils font" : "cet exercice sollicite. S'il fait"} travailler ce que tu ménages, laisse-${plan.unsure.length > 1 ? "les" : "le"} de côté aujourd'hui.`}<//>`}
           ${plan.consult && html`<${Notice} tone="warn" icon="info">${plan.consult}<//>`}
         </div>
-        ${notes && html`<section class="section">
-          <div class="section-head"><h2 class="h3">${coach && mode === "demo" ? `Le mot ${E.deNom(coach.firstName)} sur ton programme` : "Notes du programme"}</h2></div>
-          <${Card}><p class="pre wrap-any sa-pre-notes">${notes}</p><//>
-        </section>`}
-        ${gear.length > 0 && html`<section class="section">
-          <div class="section-head"><h2 class="h3">Ce qu'il te faut</h2></div>
-          <div class="sa-gear">${gear.map(g => html`<span class="sa-gear-i" key=${g.id}>${g.label}</span>`)}</div>
-          ${special && !kit && html`<p class="small sub mt8">Pas ce matériel ? Dis ce que tu as sous la main : la séance s'adapte. Tu peux aussi toucher « Remplacer » pendant la séance.</p>
-            <${Button} kind="secondary" size="s" icon="house" class="mt8" onClick=${() => setSheet({ kind: "kit" })}>Je n'ai pas ce matériel<//>`}
-          ${special && kit && html`<p class="small sub mt8">Pas ce matériel ? Pendant la séance, touche « Remplacer » sur l'exercice.</p>`}
-          ${kit && html`<div class="sa-kit-line small mt8"><${Icon} name="house" size=${16} /><span class="grow">Ton matériel : ${kitWords(kit)}</span>
-            <button type="button" class="sa-link" onClick=${() => setSheet({ kind: "kit" })}>Changer</button></div>`}
-        </section>`}
-        <section class="section">
-          <div class="section-head"><h2 class="h3">Au programme</h2>${!essentiel && plan.setsPlanned > 0 && html`<span class="small muted">${plural(plan.setsPlanned, "série")}${E.planCounts(plan).warm ? ` + ${E.planCounts(plan).warm}` : ""}</span>`}</div>
-          <div class="stack" style="--gap:10px">
+        ${notes && html`<${Card} class="mt16"><div class="stack" style="--gap:4px">
+          <div class="small strong">${coach ? `Le mot ${E.deNom(coach.firstName)} sur ton programme` : "Notes du programme"}</div>
+          <p class="pre wrap-any sa-pre-notes">${notes}</p>
+        </div><//>`}
+        <section class="section" aria-label="Exercices">
+          <div class="stack" style="--gap:12px">
             ${plan.blocks.map(b => html`<${PreBlock} key=${b.id} block=${b} level=${level} progItem=${progItem} onHowTo=${(/** @type {any} */ it) => setSheet({ kind: "howto", item: it })} />`)}
             ${!plan.blocks.length && html`<${Notice}>Rien de prévu dans cette séance pour aujourd'hui.<//>`}
           </div>
-          ${essentiel && html`<button type="button" class="sa-link mt12" onClick=${() => setSheet({ kind: "words" })}><${Icon} name="circle-help" size=${17} />Les mots du sport<//>`}
         </section>
-        ${coach && mode === "demo" && html`<p class="small muted mt16 text-center">${coachReceives(w) ? `${coach.firstName} voit ta séance dès que tu la notes.` : notReceivedLine(w, coach.firstName)}</p>`}
+        ${gear.length > 0 && html`<p class="small sub sa-pre-gear"><b>Ce qu'il te faut${NB}:</b> ${gear.map(g => lowerFirst(g.label)).join(", ")}.${special && !kit ? html` <button type="button" class="sa-link" onClick=${kitOpen}>Je n'ai pas ce matériel</button>` : ""}</p>`}
+        ${coach && !coachReceives(w) && html`<p class="small muted mt16">${notReceivedLine(w, coach.firstName)}</p>`}
       </div>
     </div>
     <div class="sa-dock">
       <div class="sa-dock-in">
-        <${Button} size="l" block icon="play" onClick=${() => start()} disabled=${!plan.blocks.length}>C'est parti<//>
+        <${Button} size="l" block icon="play" onClick=${() => go.start({ id: chosen, short, mode: override || undefined })} disabled=${!plan.blocks.length}>Commencer<//>
       </div>
     </div>
-    ${sheet?.kind === "howto" && html`<${HowToSheet} onClose=${() => setSheet(null)} item=${sheet.item} video=${video(sheet.item)} coach=${coach && mode === "demo" ? coach.firstName : null} />`}
+    ${sheet?.kind === "howto" && html`<${HowToSheet} onClose=${() => setSheet(null)} item=${sheet.item} video=${video(sheet.item)} coach=${coach ? coach.firstName : null} why=${whyOf(sheet.item)} />`}
     ${sheet?.kind === "words" && html`<${WordsSheet} onClose=${() => setSheet(null)} w=${w} base=${base} />`}
     ${sheet?.kind === "kit" && html`<${KitSheet} onClose=${() => setSheet(null)} me=${me} />`}
-    ${sheet?.kind === "ask" && asking && html`<${Sheet} open=${true} onClose=${() => setSheet(null)} title="Avant de commencer"
-        footer=${html`<${Button} kind="secondary" block icon="play" class="sa-wrapbtn" onClick=${() => { setSheet(null); start(true); }}>${plan.clearance || plan.talk ? "Commencer en douceur" : spared ? `Commencer en ménageant ${spared}` : plan.mode === "normale" ? "Commencer la séance" : "Commencer en douceur"}<//>`}>
-      <${StrongAsk} me=${me} w=${w} plan=${plan} />
-    <//>`}
+    ${go.sheets}
   </div>`;
 }
 
@@ -331,18 +280,17 @@ export function PreBlock({ block, level, progItem, cues, onHowTo }) {
   return html`<div class="list sa-pre-block">
     ${head && html`<div class="sa-pre-head"><${Icon} name=${block.type === "mobilite" ? "person-standing" : block.type === "intervalles" ? "timer" : "layers"} size=${16} />${head}</div>`}
     ${block.items.map(it => {
-      const plain = words && !cues ? plainOf(it.exerciseId) : "";
-      return html`<div class="row" key=${it.itemId}>
-        <span class="grow stack" style="--gap:2px">
+      const plain = words && !cues ? plainOf(it.exerciseId) : "", open = onHowTo && it.exerciseId;
+      const body = html`<span class="grow stack" style="--gap:2px">
           <span class="title wrap-any">${it.name}</span>
           ${plain && html`<span class="xs sub">${plain}</span>`}
           <span class="subline tnum">${(block.type === "amrap" ? prescText(it, progItem(it.itemId)) : targetText(it, progItem(it.itemId), undefined, level)) || "Selon la consigne"}</span>
-          ${(!words || it.target.say) && block.type !== "mobilite" && it.target.why && it.target.kind !== "prevu" && html`<span class="xs muted">${it.target.why}</span>`}
+          ${it.target.say && block.type !== "mobilite" && it.target.why && it.target.kind !== "prevu" && html`<span class="xs muted">${it.target.why}</span>`}
           ${cues && cueOf(it) && html`<span class="xs sub sa-cue-line"><${Icon} name="info" size=${13} />${cueOf(it)}</span>`}
         </span>
-        ${it.sub && html`<${Badge} tone="warn" icon="repeat">Remplacé<//>`}
-        ${onHowTo && it.exerciseId && html`<button type="button" class="sa-help" aria-label=${`Comment faire : ${it.name}`} onClick=${() => onHowTo(it)}><${Icon} name="circle-help" /></button>`}
-      </div>`;
+        ${it.sub && html`<${Badge} tone="warn" icon="repeat">Remplacé<//>`}`;
+      return open ? html`<button type="button" class="row tap sa-ex" key=${it.itemId} aria-label=${`Comment faire : ${it.name}`} aria-haspopup="dialog" onClick=${() => onHowTo(it)}>${body}<${Icon} name="chevron-right" class="chev" /></button>`
+        : html`<div class="row" key=${it.itemId}>${body}</div>`;
     })}
   </div>`;
 }
