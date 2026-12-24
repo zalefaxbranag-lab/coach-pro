@@ -139,19 +139,18 @@ export function PhotosSection({ base, me, w, mode }) {
       <span class="sa-privacy small"><${Icon} name=${unreached ? "smartphone" : shared ? "eye" : "lock"} size=${15} />${unreached ? "Restent sur ce téléphone" : shared ? `Visible par ${coach ? coach.firstName : ""}` : "Visible seulement par toi"}</span></div>
     <${Card}>
       <div class="stack" style="--gap:14px">
+        ${!all.length && html`<p class="small sub sa-p">Même pose, même lumière, toutes les deux ou trois semaines : la comparaison parle d'elle-même.</p>`}
         <div class="sa-ph-add">
           <div class="chips" role="group" aria-label="Pose">
             ${POSES.map(p => html`<${Chip} key=${p.id} pressed=${pose === p.id} onClick=${() => setPose(p.id)}>${p.label}<//>`)}
           </div>
           <input ref=${input} type="file" accept="image/*" capture="environment" class="sr-only" tabindex="-1" aria-hidden="true" onChange=${onFile} />
-          <${Button} icon="camera" loading=${busy} onClick=${() => input.current && input.current.click()}>Ajouter une photo<//>
+          <${Button} kind="secondary" icon="camera" loading=${busy} onClick=${() => input.current && input.current.click()}>Ajouter une photo<//>
         </div>
         ${canCompare && html`<${Compare} before=${samePose[samePose.length - 1]} after=${samePose[0]} />`}
-        ${all.length
-          ? html`<div class="sa-ph-grid" role="list" aria-label=${plural(all.length, "photo")}>
-              ${all.slice(0, 12).map(ph => html`<div role="listitem" key=${ph.id}><${Thumb} ph=${ph} onOpen=${() => setOpen(ph)} /></div>`)}
-            </div>`
-          : html`<${Empty} icon="camera" title="Pas encore de photo" text="Même pose, même lumière, toutes les deux ou trois semaines : la comparaison parle d'elle-même." />`}
+        ${all.length > 0 && html`<div class="sa-ph-grid" role="list" aria-label=${plural(all.length, "photo")}>
+          ${all.slice(0, 12).map(ph => html`<div role="listitem" key=${ph.id}><${Thumb} ph=${ph} onOpen=${() => setOpen(ph)} /></div>`)}
+        </div>`}
         ${coach
           ? html`<div class="sa-ph-foot">
               <span class="xs muted grow">${unreached ? `${coach.firstName} ne reçoit pas tes photos d'ici (démo).` : shared ? `${coach.firstName} peut voir tes photos.` : `${coach.firstName} ne voit pas tes photos.`}</span>

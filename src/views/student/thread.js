@@ -281,7 +281,7 @@ function Thread({ base, me, coach, prefill }) {
           ${list.length === 0 && html`<${Empty} icon="message-circle" title=${`Écris à ${coachName}`}
             text="Une question, une victoire, une gêne : c'est ici." />`}
           <div class="sb-rows" role="log" aria-label=${`Conversation avec ${coachName}`} aria-live="polite" aria-relevant="additions">
-            ${rows.map(r => html`<${RowView} key=${r.key} r=${r} tz=${tz} coachName=${coachName} group=${group} today=${today}
+            ${rows.map(r => html`<${RowView} key=${r.key} r=${r} tz=${tz} coachName=${coachName} group=${group}
               reactions=${r.t === "msg" ? reactions.get(r.m.id) : undefined} picking=${r.t === "msg" && picker === r.m.id}
               lastMine=${lastMine} lastMsg=${lastCoach} about=${about} undoId=${undo ? undo.id : null} onUndo=${cancelSend} sentTxt=${sentTxt}
               onForward=${unreached ? (/** @type {Message} */ m) => { haptic("tap"); setReach(reachText(coachName, me.firstName, m.text || "")); } : null}
@@ -321,12 +321,12 @@ const eventText = m => { const t = plainEvent(m.text), r = /** @type {any} */ (m
 
 /**
  * Une ligne du fil.
- * @param {{ r: Row, tz: string, coachName: string, group: string, today: string, reactions?: ReactionPill[], picking: boolean,
+ * @param {{ r: Row, tz: string, coachName: string, group: string, reactions?: ReactionPill[], picking: boolean,
  *   lastMine: string|null, lastMsg: string|null, about: (ref: any) => string, onPick: (id: string|null) => void,
  *   onReact: (m: Message, emoji: string) => void, onOpenPhoto: (url: string, m: Message) => void, onErase: (m: Message) => void,
  *   undoId: string|null, onUndo: () => void, sentTxt?: string, onForward?: ((m: Message) => void)|null }} p
  */
-function RowView({ r, tz, coachName, group, today, reactions, picking, lastMine, lastMsg, about, onPick, onReact, onOpenPhoto, onErase, undoId, onUndo, sentTxt = "Envoyé", onForward = null }) {
+function RowView({ r, tz, coachName, group, reactions, picking, lastMine, lastMsg, about, onPick, onReact, onOpenPhoto, onErase, undoId, onUndo, sentTxt = "Envoyé", onForward = null }) {
   if (r.t === "day") return html`<div class="sb-day" role="separator"><span>${r.label}</span></div>`;
   if (r.t === "unread") return html`<div class="sb-unread" role="separator"><span>Nouveaux messages</span></div>`;
   if (r.t === "event") {

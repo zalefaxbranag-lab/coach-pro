@@ -1138,12 +1138,3 @@ export function finishGate(w, clientId, now, logId) {
   if (can.ok) return { kind: "ok", title: "", text: "" };
   return { kind: "reason" in can && can.reason === "empty" ? "empty" : "none", ...splitWhy(can.why) };
 }
-
-/**
- * Ce qu'il reste à dire de la forme du jour : `what` (« énergie, douleur ») et `asks` (« deux questions »). Une nuit dictée, une
- * douleur déjà dite ne se redemandent pas. @param {import("../../lib/types.js").Readiness|null|undefined} r
- */
-export function formLeft(r) {
-  const what = [r && r.sleep ? "" : "sommeil", r && r.energy ? "" : "énergie", E.painAnswered(r) ? "" : "douleur"].filter(Boolean);
-  return { what: what.join(", "), asks: ["", "une question", "deux questions", "trois questions"][what.length] };
-}

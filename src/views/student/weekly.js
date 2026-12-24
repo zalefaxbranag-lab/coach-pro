@@ -314,7 +314,7 @@ function Answers({ a, coachName }) {
       ${SCALES.map(s => html`<div class="row" key=${s.key}>
         <span class="tile" aria-hidden="true"><${Icon} name=${s.icon} /></span>
         <span class="grow title">${s.label}</span>
-        <span class="meta sb-ans tnum">${Number.isInteger(a[s.key]) && a[s.key] >= 1 && a[s.key] <= 5 ? `${s.words[a[s.key] - 1]} · ${a[s.key]}/5` : "—"}</span>
+        <span class="meta sb-ans">${Number.isInteger(a[s.key]) && a[s.key] >= 1 && a[s.key] <= 5 ? s.words[a[s.key] - 1] : "—"}</span>
       </div>`)}
       ${a.win && html`<div class="row sb-ans-txt"><span class="tile ok" aria-hidden="true"><${Icon} name="trophy" /></span>
         <span class="grow stack" style="--gap:2px"><span class="title">Ta victoire</span><${Words} text=${a.win} coachName=${coachName} /></span></div>`}

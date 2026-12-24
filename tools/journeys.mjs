@@ -2688,7 +2688,6 @@ J("E41", "élève", "Séance lancée par erreur : « Quitter » sans rien noter 
     await t.tap(/^Quitter$/);
     const s = await t.sheetOpen(/^Rien n'est encore noté$/);
     await t.tap(/^La garder pour plus tard$/, s);
-    await t.toast(/Séance gardée/);
     await t.see(/Reprendre ta séance/);
     await t.tap(/^Pas maintenant \? Annuler cette séance$/);
     await t.toast(/Séance annulée : elle reste à faire/);
@@ -2709,7 +2708,7 @@ J("E42", "élève", "Séance oubliée ouverte : quittée lundi après deux séri
     await nextExercise(t);
     for (let i = 0; i < 2; i++) { await t.page.locator(".sa-dock .sa-do").first().click(); await t.page.waitForTimeout(80); }
     await t.tap(/^Quitter$/);
-    await t.toast(/Séance gardée/);
+    await t.see(/Reprendre ta séance/);
   });
   await t.step("mardi soir (horloge avancée) : la séance n'est ni « Faite » ni « en cours » ; Séances dit « Pas finie »", async () => {
     await t.idle();
@@ -4133,6 +4132,10 @@ J("E26", "élève", "iPhone : Nadia copie son suivi AVANT « C'est parti » ; da
 
 /* ============================== Parcours : solo ============================== */
 
+/** Accueil solo, question à choix unique : le choix avance tout seul (0,24 s) ; « Continuer » touché ensuite tomberait parfois sur la question
+ * d'après, encore sans réponse. @param {any} t @param {RegExp} choice @param {RegExp} next la question suivante */
+const soloPick = async (t, choice, next) => { await t.tap(choice); await t.see(next); };
+
 /** Démarrer seul : questionnaire jusqu'à « Ton programme » (proposition `pick`, 0 = la plus adaptée), couleur, accueil. */
 async function soloStart(t, o = {}) {
   const first = o.first || "Marc";
@@ -4142,15 +4145,9 @@ async function soloStart(t, o = {}) {
   await t.fill(/^Ton prénom/, first);
   await t.tap(/^Continuer$/);
   await t.see(/Quel est ton objectif/);
-  await t.tap(new RegExp(`^${o.goal || "Force"}`));
-  await t.tap(/^Continuer$/);
-  await t.see(/Où en es-tu/);
-  await t.tap(o.level || /^Je m'entraîne régulièrement/);
-  await t.tap(/^Continuer$/);
-  await t.see(/Combien de séances par semaine/);
-  await t.tap(new RegExp(`^${o.days || 3} séances`));
-  await t.tap(/^Continuer$/);
-  await t.see(/Avec quel matériel/);
+  await soloPick(t, new RegExp(`^${o.goal || "Force"}`), /Où en es-tu/);
+  await soloPick(t, o.level || /^Je m'entraîne régulièrement/, /Combien de séances par semaine/);
+  await soloPick(t, new RegExp(`^${o.days || 3} séances`), /Avec quel matériel/);
   await t.tap(new RegExp(`^${o.kit || "Salle de sport"}`));
   await t.tap(/^Continuer$/);
   await t.see(/Ta santé, en 7 questions/);
@@ -4355,7 +4352,7 @@ J("S05", "solo", "Solo : recharger en pleine séance reprend au même endroit ; 
   });
   await t.step("« Quitter » : séance gardée ; accueil de l'app → « Reprendre mon entraînement » → la séance", async () => {
     await t.tap(/^Quitter$/);
-    await t.toast(/Séance gardée/);
+    await t.see(/Reprendre ta séance/);
     await t.open("#/");
     await t.tap(/Reprendre mon entraînement/);
     await t.see(/Bon(?:jour|soir) Hugo/);
@@ -4570,7 +4567,7 @@ J("E46", "élève", "Séance restée ouverte le soir : « Commencée à 18 h »,
     await nextExercise(t);
     for (let i = 0; i < 2; i++) { await t.page.locator(".sa-dock .sa-do").first().click(); await t.page.waitForTimeout(80); }
     await t.tap(/^Quitter$/);
-    await t.toast(/Séance gardée/);
+    await t.see(/Reprendre ta séance/);
     await t.see(/En cours · depuis \d+ min/i);
     await t.notSee(/Terminer \(j'ai fini\)/, "« Terminer » proposé sur Aujourd'hui pour une séance en cours depuis quelques minutes");
   });
@@ -4635,7 +4632,7 @@ J("E47", "élève", "Essentiel (ED-26, NE-07) : « exercice 1 sur 5 » (la mobil
     const head = await textOf(t.page.locator(".sa-head-sub").first());
     ok(/exercice \d+ sur 5/.test(head) && !/séries?/.test(head), `en-tête de séance : « ${head} »`);
     await t.tap(/^Quitter$/);
-    await t.toast(/Séance gardée/);
+    await t.see(/Reprendre ta séance/);
     const hero = await textOf(t.page.locator(".sa-hero").first());
     ok(/Séance 2 · exercice \d sur 5/.test(hero), `carte du jour : « ${hero} »`);
     ok(!/série \d+ sur/.test(hero), `séries sur la carte du jour en Essentiel : « ${hero} »`);
@@ -5261,7 +5258,7 @@ J("E55", "élève", "« ⋯ » › « Pas possible aujourd'hui » : Julie dépla
     await t.sheet().locator("button.mv-day.best").first().click();
     await t.toast(/Séance [A-Z] : déplacée .+\./);
     await t.undoToast(/déplacée/);
-    await t.see(/Ta séance/, { msg: "après « Annuler », la séance n'est pas revenue à aujourd'hui" });
+    await t.see(/^Commencer$/m, { msg: "après « Annuler », la séance n'est pas revenue à aujourd'hui" });
     await cantToday(t);
     const s = await t.sheetOpen(/Déplacer la séance/);
     await s.locator("button.mv-day.best").first().click();
@@ -5968,7 +5965,8 @@ J("E60", "élève", "Novice invitée qui ne peut pas lundi : « Demain » → me
     await s.see(/Ta première séance est prévue demain ; tu peux aussi la faire maintenant\./);
     await s.shot("jeudi");
     await s.tap(/^Séances$/);
-    await s.see(/0 séance sur 2 possibles/);
+    await s.see(/2 séances possibles/);
+    await s.notSee(/\b0 séance/, "un « 0 séance » à une élève qui n'a pas commencé");
     await s.notSee(/Pas faite|Manquée/, "« Pas faite » ou « Manquée » avant la toute première séance");
     await s.see(/version découverte/);
   });
@@ -6120,7 +6118,7 @@ J("C35", "coach", "Bilans au pouce : le message « Bilan validé » ne couvre ni
   });
 });
 
-J("E61", "élève", "Séance au pouce : « Fait comme prévu » touché deux fois note une série ; « J'ai mal » touché deux fois s'ouvre et reste ouvert ; « Signaler » touché deux fois laisse la séance en cours, « Continuer la séance » sous le doigt ; le bouton rouge touché par erreur se retire et la séance reprend (NE-02, NE-03, NE-04, NE-05)", { key: true, se: true }, async t => {
+J("E61", "élève", "Séance au pouce : « Série faite » touché deux fois note une série ; « J'ai mal » touché deux fois s'ouvre et reste ouvert ; « Signaler » touché deux fois laisse la séance en cours, « Continuer la séance » sous le doigt ; le bouton rouge touché par erreur se retire et la séance reprend (NE-02, NE-03, NE-04, NE-05)", { key: true, se: true }, async t => {
   await t.enterStudent();
   const P = t.page;
   /** Deux touchers au même endroit, `gap` ms d'écart, au centre de `loc` ; renvoie le point touché. */
@@ -6147,8 +6145,9 @@ J("E61", "élève", "Séance au pouce : « Fait comme prévu » touché deux foi
     await warmDone(t);
     await nextExercise(t);
   });
-  await t.step("« Fait comme prévu » touché deux fois (140 ms) : une seule série notée", async () => {
+  await t.step("« Série faite » touché deux fois (140 ms) : une seule série notée", async () => {
     const before = await live();
+    await P.waitForTimeout(700); // le temps de lire : « Mobilité faite » vient de laisser sa place à « Série faite » (garde de 0,6 s)
     await twice(P.locator(".sa-dock .sa-do").first());
     await P.waitForTimeout(900);
     const after = await live();
@@ -6298,6 +6297,7 @@ J("C38", "coach", "Un mois de pause pour Julie : la feuille dit que son programm
     await t.see(/Séance de reprise/);
     await t.see(/Tu reprends après 4 semaines sans séance/);
     await openPreview(t);
+    await t.tap(/^Adaptée pour toi/);
     await t.see(/Reprise : 55 kg au lieu de 67,5 kg, le temps de te réhabituer\./, { msg: "la presse à cuisses ne repart pas plus léger" });
     await t.see(/Reprise : 12 kg au lieu de 14 kg par haltère/);
     await t.notSee(/Toutes tes séries à .* la dernière fois : \+/, "une hausse de charge est proposée après un mois d'arrêt");
@@ -7576,7 +7576,7 @@ J("E67", "élève", "« Je suis enceinte de deux mois » écrit à Léa pendant 
     await t.go("#/eleve/fil");
     const b = t.page.locator("textarea").locator("visible=true").first();
     await b.fill("Au fait, je suis enceinte de deux mois !");
-    await t.page.getByRole("button", { name: /^Envoyer/ }).locator("visible=true").first().click();
+    await t.page.getByRole("button", { name: "Envoyer à Léa", exact: true }).locator("visible=true").first().click();
     await t.idle();
     ok((await low()) === 0, "la baisse de calories attend toujours");
   });
@@ -8425,9 +8425,14 @@ J("C71", "coach", "« Pas encore bien » à 8 h, « Je vais mieux » à midi : l
 
 J("E83", "élève", "Genou à 9 lundi, Julie obéit et ne s'entraîne pas : mardi, ni « Pas faite », ni « Manquée » : « Repos lundi (douleur forte) », la séance passe à mercredi (RE-12)", { key: true, se: true }, async t => {
   await liveWorld(t, "2026-12-22T09:00:00+01:00", "#/eleve", ({ E, T, demo }) => E.syncWorld(E.saveReadiness(demo(), { clientId: "julie", sleep: 2, energy: 2, pain: { zone: "genou", score: 9 } }, T("2026-12-21", 10)), T("2026-12-22", 8)));
-  await t.step("Aujourd'hui : la vraie raison du décalage", async () => {
-    await t.see(/Repos lundi \(douleur forte\) : la séance B passe à mercredi/);
+  await t.step("Aujourd'hui : « Prochaine séance demain », et la vraie raison du décalage derrière « Ton programme a changé »", async () => {
+    await t.see(/Prochaine séance demain : Séance B/);
+    await t.tap(/^Ton programme a changé/);
+    const s = await t.sheetOpen(/^Ce qui a changé$/);
+    ok(/Repos lundi \(douleur forte\) : la séance B passe à mercredi/.test(await flatOf(s)), `« Ce qui a changé » : ${await flatOf(s)}`);
     await t.shot("repos-douleur-forte");
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
   });
   await t.step("Séances : lundi se lit « Repos »", async () => {
     await t.go("#/eleve/seances");
@@ -9100,9 +9105,9 @@ J("E90", "élève", "Suivi arrêté par erreur : « C'était une erreur » ramè
   await t.step("« C'était une erreur » : « Reprendre avec Léa », et tout est là", async () => {
     await t.toast(/Suivi avec Léa arrêté/);
     await t.tap(/^C'était une erreur$/);
-    await t.see(/Ton suivi est terminé|C'était une erreur : reprendre avec Léa/);
+    await t.see(/Ton suivi est terminé|Reprendre avec Léa/);
     await t.shot("c-etait-une-erreur");
-    await t.tap(/^C'était une erreur : reprendre avec Léa$/);
+    await t.tap(/^Reprendre avec Léa$/);
     await t.tap(/^Reprendre mon suivi$/, await t.sheetOpen(/Reprendre avec Léa/));
     await t.toast(/Te revoilà avec Léa/);
     await t.see(/Bon(?:jour|soir) Julie/);
@@ -10086,12 +10091,9 @@ J("S11", "solo", "Nora, seule, grossesse : programmes proposés qui lui vont, «
     await t.tap(/Je m'entraîne sans coach|Reprendre mon entraînement/);
     await t.fill(/^Ton prénom/, "Nora");
     await t.tap(/^Continuer$/);
-    await t.tap(/^Perte de poids/);
-    await t.tap(/^Continuer$/);
-    await t.tap(/^Je débute/);
-    await t.tap(/^Continuer$/);
-    await t.tap(/^3 séances/);
-    await t.tap(/^Continuer$/);
+    await soloPick(t, /^Perte de poids/, /Où en es-tu/);
+    await soloPick(t, /^Je débute/, /Combien de séances par semaine/);
+    await soloPick(t, /^3 séances/, /Avec quel matériel/);
     await t.tap(/^Poids du corps/);
     await t.tap(/^Continuer$/);
     await t.see(/Ta santé, en 7 questions/);
@@ -10141,12 +10143,9 @@ J("S12", "solo", "Seule, haltères à la maison, perte de poids : le programme a
     await t.tap(/Je m'entraîne sans coach|Reprendre mon entraînement/);
     await t.fill(/^Ton prénom/, "Nora");
     await t.tap(/^Continuer$/);
-    await t.tap(/^Perte de poids/);
-    await t.tap(/^Continuer$/);
-    await t.tap(/^Je débute/);
-    await t.tap(/^Continuer$/);
-    await t.tap(/^3 séances/);
-    await t.tap(/^Continuer$/);
+    await soloPick(t, /^Perte de poids/, /Où en es-tu/);
+    await soloPick(t, /^Je débute/, /Combien de séances par semaine/);
+    await soloPick(t, /^3 séances/, /Avec quel matériel/);
     await t.tap(/^Haltères/);
     await t.tap(/^Continuer$/);
     await t.see(/Ta santé, en 7 questions/);
@@ -10318,7 +10317,8 @@ J("E95", "élève", "Genou 9/10 lundi, « Aucune douleur » mardi : mercredi, l'
     ok(p.knee.some((/** @type {any} */ i) => /Douleur forte au genou lundi \(9\/10\) : même charge pour reprendre\./.test(i.why.replace(/\u00a0/g, " "))), `raison absente : ${JSON.stringify(p.knee)}`);
     await t.page.waitForTimeout(700); // « Commencer » arrive sous le doigt : l'app ignore un second toucher au même endroit pendant 0,6 s
     await openPreview(t);
-    await t.see(/Douleur forte au genou lundi \(9\/10\) : même charge pour reprendre\./);
+    await t.tap(new RegExp(`^Comment faire : ${reEsc(p.knee[0].name)}`)); // la raison d'une charge : à un toucher de l'exercice
+    ok(/Douleur forte au genou lundi \(9\/10\) : même charge pour reprendre\./.test(await flatOf(await t.sheetOpen(new RegExp(reEsc(p.knee[0].name))))), "la raison n'est pas dans « Comment faire ? »");
     await t.shot("apercu");
   });
 });
@@ -10354,12 +10354,9 @@ J("S13", "solo", "Effort déconseillé par un médecin, genou et cheville à mé
     await t.tap(/Je m'entraîne sans coach|Reprendre mon entraînement/);
     await t.fill(/^Ton prénom/, "Nora");
     await t.tap(/^Continuer$/);
-    await t.tap(/^Remise en forme/);
-    await t.tap(/^Continuer$/);
-    await t.tap(/^Je débute/);
-    await t.tap(/^Continuer$/);
-    await t.tap(/^3 séances/);
-    await t.tap(/^Continuer$/);
+    await soloPick(t, /^Remise en forme/, /Où en es-tu/);
+    await soloPick(t, /^Je débute/, /Combien de séances par semaine/);
+    await soloPick(t, /^3 séances/, /Avec quel matériel/);
     await t.tap(/^Poids du corps/);
     await t.tap(/^Continuer$/);
     await t.see(/Ta santé, en 7 questions/);
@@ -11775,7 +11772,7 @@ J("E113", "élève", "Mila s'entraînait déjà seule, ouvre le lien de Léa, pu
   await s.step("« C'était une erreur » : elle reprend avec Léa, puis arrête pour de bon : toujours deux séances", async () => {
     await s.go("#/eleve");
     await s.see(/Ton suivi avec Léa est terminé/);
-    await s.tap(/^C'était une erreur : reprendre avec Léa$/);
+    await s.tap(/^Reprendre avec Léa$/);
     await s.tap(/^Reprendre mon suivi$/, await s.sheetOpen(/Reprendre avec Léa/));
     await s.toast(/Te revoilà avec Léa/);
     const { k, said } = await stop();
@@ -12789,17 +12786,19 @@ J("E124", "élève", "Assistant, réseau coupé, élève perdue : « où je note
   const asked = () => t.aiCalls.filter((/** @type {any} */ c) => c.fn === "question").length;
   const ask = async (/** @type {string} */ q) => { await t.fill(/^Question pour l'assistant/i, q); await t.tap(/^Envoyer la question$/); };
   const last = () => t.page.locator(".sb-answer").last();
-  await t.step("« où je note mon poids ? » → la réponse, puis « Noter mon poids » ouvre la bonne carte, sous les yeux", async () => {
+  await t.step("« où je note mon poids ? » → la réponse, puis « Noter mon poids » ouvre « Mon poids », prêt à écrire", async () => {
     await t.go("#/eleve/assistant");
     await ask("où je note mon poids ?");
-    await t.see(/Sur « Aujourd'hui », dans la carte Pesée/, { timeout: 5000 });
+    await t.see(/Sur « Aujourd'hui », dans (?:la carte Pesée|« Mon poids »)/, { timeout: 5000 });
     ok(asked() === 0, "une question sur l'app est partie à l'IA");
     await t.page.waitForTimeout(700); // le défilement s'arrête
     await onScreen(last(), "la réponse");
     await t.shot("reponse");
     await t.tap(/^Noter mon poids$/);
-    await onScreen(t.page.locator('[data-part="pesee"]'), "la carte Pesée");
-    await t.shot("carte-pesee");
+    await onScreen((await t.sheetOpen(/^Mon poids$/)).getByRole("textbox", { name: "Poids (kg)" }), "le champ « Poids (kg) »");
+    await t.shot("mon-poids");
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
   });
   await t.step("le jargon et les fautes : « c koi un full body », « c koi les ischio »", async () => {
     await t.go("#/eleve/assistant");
@@ -13815,7 +13814,8 @@ J("E136", "élève", "Aujourd'hui, au premier regard : une seule chose à faire,
     await t.page.keyboard.press("Escape");
     await t.sheetClosed();
     await openNote(t, /^Une douleur/);
-    await t.see(/Où as-tu mal|Où ça/);
+    await t.see(/Une douleur \?/);
+    await t.see(/Où \?/);
   });
 });
 
@@ -13973,7 +13973,9 @@ J("E141", "élève", "Un message de Léa : une ligne avec son visage sur l'accue
   await t.page.clock.install({ time: MONDAY_0930 });
   await t.enterStudent("Julie");
   const row = () => t.page.locator(".sa-lines").getByRole("button", { name: /Léa/ }).locator("visible=true");
-  const say = (/** @type {string} */ text, extra = "") => engineDo(t, "Message", `return E.sendMessage(w, { clientId: "julie", from: "coach", kind: "texte", text: ${JSON.stringify(text)}${extra} }, now)`);
+  /** L'accueil relit l'heure toutes les 30 s : un message daté d'à l'instant s'y voit au tour suivant. */
+  const tick = async () => { await t.page.clock.runFor(31000); await t.page.waitForTimeout(200); };
+  const say = async (/** @type {string} */ text) => { await engineDo(t, "Message", `return E.sendMessage(w, { clientId: "julie", from: "coach", kind: "texte", text: ${JSON.stringify(text)} }, now)`); await tick(); };
   await t.step("lue, la ligne disparaît", async () => {
     await t.go("#/eleve/fil");
     await t.page.waitForTimeout(600);
@@ -13996,6 +13998,7 @@ J("E141", "élève", "Un message de Léa : une ligne avec son visage sur l'accue
     const id = await t.world((/** @type {any} */ w) => (w.checkins.filter((/** @type {any} */ c) => c.clientId === "julie").pop() || {}).id);
     ok(id, "la démo n'a plus de bilan de Julie");
     await engineDo(t, "Réponse", `return { ...w, messages: [...w.messages, { id: "m-j141", clientId: "julie", from: "coach", kind: "texte", text: "Belle semaine, on continue.", at: now, ref: { type: "bilan", id: ${JSON.stringify(id)}, label: "Bilan" } }] }`);
+    await tick();
     ok(/Léa a répondu à ton bilan/.test(await plain(textOf(row().first()))), `ligne : ${await textOf(row().first())}`);
     await t.shot("reponse-au-bilan");
   });

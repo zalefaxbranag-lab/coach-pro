@@ -216,6 +216,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
           <h2 class="h1 sa-pre-title wrap-any">${plan.name || "Séance"}</h2>
           ${focus && html`<div class="sa-pre-focus">${focus}</div>`}
           ${lines && html`<div class="sa-pre-meta tnum">${lines}</div>`}
+          ${plan.discovery && !chosen && html`<p class="small sub sa-p">${`Juste ${plural(plan.items.filter(it => it.blockType !== "mobilite").length, "exercice")}, pour apprendre les mouvements sans te presser.`}</p>`}
         </header>
         ${brief && full && html`<div class="mt16"><${ShortPick} full=${full} brief=${brief} on=${short} seenBy=${coach && coachReceives(w) ? coach.firstName : null}
           onPick=${(/** @type {boolean} */ on) => nav.go(previewPath(base, on, chosen), { replace: true })} /></div>`}
@@ -226,7 +227,6 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
           ${plan.talk && html`<${TalkNotice} me=${me} coach=${coach ? coach.firstName : null} compact=${true} />`}
           <${ExamNotice} me=${me} plan=${plan} />
           ${led && html`<${Notice} tone="info" icon="heart" title=${`${coach ? coach.firstName : "Ton coach"} choisit tes exercices`}>${led}<//>`}
-          ${plan.discovery && !chosen && html`<div class="sa-mode"><${Status} tone="info" icon="sparkles" label="Version découverte" /><span class="small">${`Juste ${plural(plan.items.filter(it => it.blockType !== "mobilite").length, "exercice")}, pour apprendre les mouvements sans te presser.`}</span></div>`}
           ${plan.deload && html`<div class="sa-mode"><${Status} tone="info" icon="waves" label="Semaine allégée" /><span class="small">Un peu moins lourd cette semaine : c'est voulu.</span></div>`}
           ${adapted.length > 0 && html`<${Collapsible} title=${`Adaptée pour toi${NB}: ${plural(adapted.length, "changement")}`}>
             <ul class="sa-list">${adapted.map(s => html`<li key=${s.itemId}>${s.why}</li>`)}</ul>

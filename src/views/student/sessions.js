@@ -108,6 +108,12 @@ export function weekCount(week, done, firstToday) {
   return { text: r.text, of: r.of };
 }
 
+/**
+ * À côté de « Cette semaine » : « 1 séance sur 3 » ; rien de fait encore : ce qui est prévu, jamais un « 0 ».
+ * @param {{ text: string, of: number, done: number, possible: boolean, unsaid?: number }} g compte du moteur (`E.weekGoal`)
+ */
+export const weekSaid = g => (g.done > 0 || g.of < 1 || g.unsaid ? g.text : `${plural(g.of, "séance")} ${g.possible ? "possible" : "prévue"}${g.of > 1 ? "s" : ""}`);
+
 /** Les pages de Séances, et leur titre. @type {Record<string, string>} */
 const PARTS = { programme: "Mon programme", historique: "Historique" };
 
@@ -166,9 +172,6 @@ export function SessionsView({ base, mode, part = "" }) {
   const week = ag ? ag.week : [];
   // Première séance proposée dès aujourd'hui, un jour de repos (moteur : `today.first`) : la même phrase qu'Aujourd'hui.
   const offer = ag && ag.today.first && ag.next ? ag.next : null;
-  // Ce qui compte : la règle du Bilan et de Progrès (une séance arrêtée ou laissée ouverte compte dès sa première série ;
-  // celle en cours aujourd'hui, pas encore), P2-4.
-  const done = week.length ? E.sessionsCounted(days, week[0].date, week[week.length - 1].date, today) : 0;
   // L'objectif de la semaine : calculé dans le moteur, le même que sur la fiche du coach (NC-05).
   const count = E.weekGoal(w, me.id, now);
   // À venir : la version prévue ce jour-là (découverte, express, séance douce) avec les chiffres du moteur, ceux
@@ -236,7 +239,7 @@ export function SessionsView({ base, mode, part = "" }) {
             action=${mode === "solo" && html`<${Button} icon="arrow-right" onClick=${() => nav.go(`${base}/moi?voir=programme`)}>Choisir mon programme<//>`} />
         <//>`
       : html`<section class="section" aria-labelledby="sa-week-h">
-          <div class="section-head"><h2 class="h3" id="sa-week-h">Cette semaine</h2><span class="small muted tnum">${count.text}</span></div>
+          <div class="section-head"><h2 class="h3" id="sa-week-h">Cette semaine</h2><span class="small muted tnum">${weekSaid(count)}</span></div>
           <${Card} class="sa-weekcard">
             <div class="sa-week" role="list" aria-label="Jours de la semaine" ref=${weekRef}>${week.map(dayCell)}</div>
             <${PastEntry} me=${me} w=${w} now=${now} days=${past.days} onLate=${past.openLate} />

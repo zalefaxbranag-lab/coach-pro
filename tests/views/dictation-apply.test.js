@@ -452,7 +452,7 @@ test("durée d'une série : saisie en secondes pour un effort court, en minutes 
 });
 
 test("forme repliée : ce qui est déjà noté se relit, jamais « Une mauvaise nuit ? » à qui vient de le dicter", async () => {
-  const { halfWords } = await import("../../src/views/student/today-parts.js"), { formLeft } = await import("../../src/views/student/session-plan.js");
+  const { halfWords } = await import("../../src/views/student/today-parts.js");
   const w = (/** @type {any} */ r) => halfWords(r).replace(/\u00a0/g, " ");
   assert.equal(w(null), "Une mauvaise nuit, une douleur ? Note-le ici.");
   assert.equal(w({ at: 1, sleep: 1 }), "Mal dormi : c'est noté. Et ton énergie ?");
@@ -460,10 +460,12 @@ test("forme repliée : ce qui est déjà noté se relit, jamais « Une mauvaise 
   assert.equal(w({ at: 1, sleepH: 7.5 }), "7 h 30 de sommeil : c'est noté. Bien ou mal dormi ?");
   assert.equal(w({ at: 1, sleep: 2, pain: { zone: "genou", score: 6 } }), "Nuit moyenne, douleur au genou 6/10 : c'est noté. Et ton énergie ?");
   assert.equal(w({ at: 1, pain: { zone: "genou", score: 6 } }), "Douleur au genou 6/10 : c'est noté. Et ta nuit ?");
-  // Et ce qu'il reste à toucher, compté juste.
-  assert.deepEqual(formLeft(null), { what: "sommeil, énergie, douleur", asks: "trois questions" });
-  assert.deepEqual(formLeft(/** @type {any} */ ({ at: 1, sleep: 1 })), { what: "énergie, douleur", asks: "deux questions" });
-  assert.deepEqual(formLeft(/** @type {any} */ ({ at: 1, sleep: 1, pain: null })), { what: "énergie", asks: "une question" });
+  // « Comment tu te sens ? » montre déjà touché ce qui est dit ; le reste se demande encore.
+  const left = (/** @type {any} */ r) => [r && r.sleep ? "" : "sommeil", r && r.energy ? "" : "énergie", E.painAnswered(r) ? "" : "douleur"].filter(Boolean).join(", ");
+  assert.equal(left(null), "sommeil, énergie, douleur");
+  assert.equal(left({ at: 1, sleep: 1 }), "énergie, douleur");
+  assert.equal(left({ at: 1, sleep: 1, pain: null }), "énergie");
+  assert.equal(E.formDone(/** @type {any} */ ({ at: 1, sleep: 1 })), false, "une nuit dictée ne ferme pas la question");
 });
 
 test("« J'ai dormi 7 h » dicté tout seul : noté, avec un reçu, et rien d'inventé (RB-02)", () => {

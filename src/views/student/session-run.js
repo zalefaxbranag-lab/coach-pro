@@ -19,7 +19,7 @@ import { useReveal } from "../../ui/reveal.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import {
   buildSteps, firstOpenStep, isStepDone, stepCounts, stepTitle, groupPosition, restAfter, restLeft, lastSet,
-  targetText, prescText, isCareful, nextValues, plannedValues, setText, clock, lastText, isRecord, countRecords,
+  targetText, prescText, isCareful, nextValues, setText, clock, lastText, isRecord, countRecords,
   itemSets, setRank, beforeText, planChanges, followSet, feelLabel, blockName, blockDoneTitle, finishGate,
   oddValues, setWords, kgText, kgPicks, modeWords, progressWords, prudentWords, avoidZones, KNEE_PAD,
 } from "./session-plan.js";
@@ -304,12 +304,9 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     return cur + 1 < steps.length ? cur + 1 : -1;
   })();
   const goNext = () => { if (nextIdx >= 0) go(nextIdx); };
-  /** Quitter en gardant la séance pour plus tard (elle se reprend là où elle en était). */
-  const keep = () => {
-    setSheet(null);
-    nav.back(base);
-    toast("Séance gardée : tu peux la reprendre aujourd'hui.", { icon: "circle-pause" }); // demain, elle se range ou se complète (carte « Séance pas terminée »)
-  };
+  /** Quitter en gardant la séance : « En cours · Reprendre ta séance » le dit sur Aujourd'hui, « En cours » dans Séances ; un message le
+   * redirait par-dessus. Demain, elle se range ou se complète (carte « Séance pas terminée »). */
+  const keep = () => { setSheet(null); nav.back(base); };
   // Rien de noté (séance lancée par erreur, ED-20) : continuer, la garder pour plus tard, ou l'annuler.
   const quit = () => { if (noted) keep(); else setSheet({ kind: "leave" }); };
   /** Annuler une séance où rien n'est noté : elle ne compte pas, la séance prévue reste à faire (annulable). */

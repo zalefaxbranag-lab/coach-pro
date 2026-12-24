@@ -7,7 +7,7 @@ import { html, useEffect, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld, useNow, logError } from "../../lib/store.js";
 import * as E from "../../engine/index.js";
-import { Avatar, Badge, Button, Empty, List, Notice, PageHead, Row, SectionHead, Segmented, TopBar } from "../../ui/components.js";
+import { Avatar, Badge, Button, Empty, List, Notice, PageHead, Row, Segmented, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { appToast, useConfirm, useToast } from "../../ui/screen.js";
@@ -16,7 +16,7 @@ import { haptic } from "../../lib/haptics.js";
 import { coachOnDevice, ownFollowUp, saveSoloAccent, saveSoloFrom, soloAccent, soloSpace, wipeSolo } from "../shared/spaces.js";
 import { coachUnreached } from "./coach-reach.js";
 import { APP_NAME, VERSION, ACCENTS, DEFAULT_ACCENT } from "../../config.js";
-import { fmtDM, fmtLong } from "../../lib/dates.js";
+import { fmtLong } from "../../lib/dates.js";
 import { plural } from "../../lib/format.js";
 import { GOALS, LEVELS, programSummary } from "../../domain/program.js";
 import { pregnancyFit } from "../../domain/pregnancy.js";
@@ -521,7 +521,7 @@ export function EndedView() {
           : space === "error"
             ? html`<${Button} kind="primary" size="l" block icon="rotate-ccw" onClick=${again}>Réessayer<//>`
             : html`<${Button} kind="primary" size="l" block icon="arrow-right" loading=${busy} disabled=${space === "lecture"} onClick=${start}>Continuer en solo<//>`}
-        ${byMe && html`<${Button} kind="secondary" size="l" block icon="undo-2" onClick=${rejoin}>${`C'était une erreur${NB}: reprendre avec ${name}`}<//>`}
+        ${byMe && html`<${Button} kind="secondary" size="l" block icon="undo-2" onClick=${rejoin}>${`Reprendre avec ${name}`}<//>`}
         <${Button} kind="ghost" size="l" block icon="download" onClick=${exportData}>Exporter mes données<//>
       </div>
       ${!ready && known && !!space && html`<p class="sc-hint">${space.trial ? TRIAL_LEAVES : `${soloHeld(space.sessions)}${NB}: rien n'est effacé, tout est réuni.`}</p>`}

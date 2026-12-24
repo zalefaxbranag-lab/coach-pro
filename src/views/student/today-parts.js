@@ -89,7 +89,15 @@ export const changesOf = (w, me, now, agenda) =>
 export const ownSwap = d => d.kind === "exercice_remplace" && !(d.data && d.data.safety);
 
 /** Une ligne pour ce qui est nouveau : « Goblet squat : 12 kg → 14 kg », ou combien. @param {ReturnType<typeof changesOf>} list @param {string} today @param {Client} me */
-export const changesLine = (list, today, me) => (list.length > 1 ? `${list.length} changements à voir` : receiptView(list[0].decision, list[0].text, today, me).title);
+export const changesLine = (list, today, me) => (list.length > 1 ? `${list.length} changements à voir` : oneLine(receiptView(list[0].decision, list[0].text, today, me).title));
+/** Un nom long : « Soulevé de terre une jambe : 12 kg », sans la charge d'avant (la feuille la dit). @param {string} t */
+export const oneLine = t => (t.length > 36 ? t.replace(/([\s\u00a0]:[\s\u00a0])[^:→]+ → /, "$1") : t);
+
+/** Sous le titre « A → B », la raison seule : « Genou à ménager : A → B, l'alternative prévue par Léa. » le redirait. @param {string} title @param {string} text */
+export function onlyWhy(title, text) {
+  const i = title.includes(" → ") ? text.indexOf(title) : -1;
+  return i <= 0 ? text : text.slice(0, i).replace(/[\s\u00a0]*:[\s\u00a0]*$/, "") + text.slice(i + title.length);
+}
 
 /**
  * « Ce qui a changé » : chaque changement avec sa raison ; les décisions d'organisation s'annulent, et le bouton dit ce qu'il fait
@@ -124,7 +132,7 @@ export function ChangesSheet({ me, w, now, list, onLate, onClose }) {
         <span class="tile neutral" aria-hidden="true"><${Icon} name=${r.decision.family === "progression" ? "trending-up" : r.decision.kind === "exercice_remplace" || r.decision.kind === "exercice_retire" ? "repeat" : "calendar-clock"} /></span>
         <span class="grow stack" style="--gap:2px">
           <span class="title wrap-any">${v.title}</span>
-          <span class="subline wrap-any">${v.text}</span>
+          <span class="subline wrap-any">${onlyWhy(v.title, v.text)}</span>
           <span class="xs muted">${v.past ? "" : fmtAgo(r.decision.at, now)}${r.decision.status === "annulee" ? `${v.past ? "" : " · "}annulée` : ""}</span>
           ${late && html`<span class="sa-receipt-undo sh-did"><${Button} kind="secondary" size="s" icon="check" label=${didIt(late, today)} onClick=${() => { onClose(); /** @type {(d: string) => void} */ (onLate)(late); }}>Je l'ai faite<//></span>`}
           ${r.canUndo && html`<span class="sa-receipt-undo"><${Button} kind="ghost" size="s" icon="undo-2" onClick=${() => undo(r.decision)}>${undoWords(r.decision).label}<//></span>`}

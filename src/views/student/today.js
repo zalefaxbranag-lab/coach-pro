@@ -244,7 +244,7 @@ function AlertHero({ me, w, plan, coach }) {
   const v = alertView({ kind: alert ? alert.kind : "autre", stopped, why: plan.agenda.today.why, mother: !!alert && stopFor(alert.kind, alert.note, E.isMother(me)) === "maternite" });
   const sent = coach ? alertLine(w, coach) : "";
   return html`<${Card} pad="l" class="sa-hero-soft">
-    <div class="stack" style="--gap:10px">
+    <div class="stack" style="--gap:10px" data-toast-avoid>
       <span class="sa-hero-ico danger" aria-hidden="true"><${Icon} name="shield-alert" /></span>
       <h2 class="sa-hero-title">${v.title}</h2>
       ${sent && html`<p class="strong sa-p">${sent}</p>`}
@@ -272,7 +272,7 @@ function PainStopHero({ base, me, w, plan, coach }) {
   // « {coach} est au courant » seulement s'il reçoit vraiment ce qui est noté ici (EQ-15) ; sinon, le dire.
   const aware = coach ? awareLine(w, coach) : "";
   return html`<${Card} pad="l" class="sa-hero-soft">
-    <div class="stack" style="--gap:10px">
+    <div class="stack" style="--gap:10px" data-toast-avoid>
       <span class="sa-hero-ico danger" aria-hidden="true"><${Icon} name="shield-alert" /></span>
       <h2 class="sa-hero-title">${stopped ? "Séance arrêtée : douleur forte" : "Douleur forte : pas de séance aujourd'hui"}</h2>
       ${strong.map(p => html`<p class="strong sa-p" key=${p.zone}>${painWord(p.score)} ${E.zoneAu(p.zone)} · ${p.score}/10</p>`)}
@@ -337,7 +337,7 @@ export function dictateSub(meals) {
  */
 function SoftHero({ icon, tone = "", title, items = [], menu, children, foot }) {
   return html`<${Card} pad="l" class="sa-hero-soft">
-    <div class="sa-hero-top">
+    <div class="sa-hero-top" data-toast-avoid>
       <span class=${`sa-hero-ico ${tone}`} aria-hidden="true"><${Icon} name=${icon} /></span>
       <div class="grow stack" style="--gap:4px"><h2 class="sa-hero-title">${title}</h2>${children}</div>
       <${More} title=${menu || title} items=${items} />
@@ -400,7 +400,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove, onStart }) {
     return html`<${Card} hero pad="l" class="sa-hero">
       <div class="stack" style="--gap:10px">
         <div class="eyebrow">${since.text}</div>
-        <h2 class="sa-hero-title clamp2 wrap-any">${since.long ? "Ta séance n'est pas terminée" : "Reprendre ta séance"}</h2>
+        <h2 class="sa-hero-title clamp2 wrap-any" data-toast-avoid>${since.long ? "Ta séance n'est pas terminée" : "Reprendre ta séance"}</h2>
         <div class="sa-hero-meta tnum wrap-any">${plan.log.name} · ${pw.text}</div>
         <${ProgressBar} value=${pw.value} label=${pw.label} />
         <${Button} kind="inverse" size="l" block icon="play" onClick=${go}>Reprendre<//>
@@ -517,7 +517,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove, onStart }) {
     // La version courte voulue par l'agenda (découverte, express) n'a pas lieu en séance douce : sa phrase serait fausse.
     const special = !shortLost && (plan.express || plan.optional || !/^Séance du jour/.test(plan.why));
     return html`<${Card} hero pad="l" class="sa-hero">
-      <div class="sa-hero-top">
+      <div class="sa-hero-top" data-toast-avoid>
         <div class="grow stack" style="--gap:6px">
           <div class="eyebrow">${sessionEyebrow(plan, { first: firstEver, fallback: "Ta séance" })}</div>
           <h2 class="sa-hero-title wrap-any">${plan.name}</h2>
