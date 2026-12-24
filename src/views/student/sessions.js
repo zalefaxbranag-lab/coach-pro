@@ -1,22 +1,26 @@
 // @ts-check
-/* Séances (`…/seances`) : la semaine en un coup d'œil (icône + mot par jour), ce qui vient, le programme (le mot du
-   coach sur le programme, l'aperçu de chaque séance avec les charges préparées) et l'historique (détail de chaque
-   séance passée). Un jour sans séance est « Pas faite », en gris : jamais une croix (EQ-18, ED-18) ; avant la toute
-   première séance, rien n'était commencé : un jour passé sans séance reste neutre (« Repos ») et le compteur dit ce qui
-   reste possible (EN-14). */
+/* Séances (`…/seances`) : la semaine en un coup d'œil, ce qui vient, puis deux lignes qui ouvrent le reste : « Mon programme »
+   (`seances/programme` : le mot du coach, chaque séance avec ses charges préparées, ce qui a changé) et « Historique »
+   (`seances/historique` : le détail de chaque séance passée). Noter ou corriger un jour passé : dans « ⋯ », ou en touchant le jour.
+   Un jour sans séance est « Pas faite », en gris : jamais une croix (EQ-18, ED-18) ; un jour de repos ne dit rien de plus que sa
+   date ; avant la toute première séance, rien n'était commencé : un jour passé sans séance reste neutre et le compteur dit ce
+   qui reste possible (EN-14). */
 import { html, useState, useRef, useEffect, Fragment } from "../../lib/html.js";
 import { useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { plural, cap, joinFr } from "../../lib/format.js";
 import { fmtDayRel, fmtShort, fmtDuration, weekday, dayName, dayShort, diffDays } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
-import { Button, Card, Empty, PageHead, ProgressBar } from "../../ui/components.js";
+import { Button, Card, Empty, List, PageHead, Row, TopBar } from "../../ui/components.js";
+import { More } from "../../ui/more.js";
 import { Icon } from "../../ui/icons.js";
 import { SessionPreviewSheet, FreeSheet } from "./sessions-sheets.js";
 import { PastEntry, usePastFlow } from "./past-day.js";
 import { countRecords, setText, sessionAbout, lowerFirst } from "./session-plan.js";
 import { MoveAsk, useMoveFlow } from "./move-entry.js";
-import { FIRST_OFFER_TITLE, FIRST_OFFER_SHORT, firstOfferLine, planCount, versionOf, shortWords, planOn } from "./first-offer.js";
+import { FIRST_OFFER_SHORT, planCount, versionOf, shortWords, planOn } from "./first-offer.js";
+import { ChangesSheet, changesOf } from "./today-parts.js";
+import { markSeenIds } from "./seen.js";
 import { waitSaid } from "./talk-words.js";
 import { NB } from "./settings-words.js";
 
@@ -104,15 +108,18 @@ export function weekCount(week, done, firstToday) {
   return { text: r.text, of: r.of };
 }
 
-/** @param {{ base: string, mode: 'demo'|'solo' }} props */
-export function SessionsView({ base, mode }) {
+/** Les pages de Séances, et leur titre. @type {Record<string, string>} */
+const PARTS = { programme: "Mon programme", historique: "Historique" };
+
+/** @param {{ base: string, mode: 'demo'|'solo', part?: string }} props `part` : la page ouverte (« programme »…), vide pour la semaine */
+export function SessionsView({ base, mode, part = "" }) {
   const w = useWorld();
   const nav = useNav();
   const now = useNow(60000);
   // Aperçu d'une séance : `date` quand elle est prévue un jour précis (« Pas possible jeudi ? »).
   const [preview, setPreview] = useState(/** @type {{ id: string, date: string|null }|null} */ (null));
   const [free, setFree] = useState(/** @type {FreeEntry|null} */ (null));
-  const [more, setMore] = useState(false);
+  const [more, setMore] = useState(false), [changed, setChanged] = useState(false);
   const weekRef = useWeekFit();
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
   const flow = useMoveFlow({ w, me, now, base, mode });
@@ -174,133 +181,149 @@ export function SessionsView({ base, mode }) {
   const discovery = upcoming.find(u => u.plan && u.plan.discovery) || null;
   const waiting = waitSaid(w, me);
 
+  const changes = ag ? changesOf(w, me, now, ag) : [], here = PARTS[part] ? part : "";
+  const openChanges = () => { markSeenIds(w, me.id, "change", changes.map(r => r.decision.id)); setChanged(true); };
+  /** @param {string} id */
+  const open = id => nav.go(`${base}/seances/${id}`);
+
+  /** Un jour de la semaine : sa date, et ce qui s'y passe quand il s'y passe quelque chose. @param {any} d */
+  const dayCell = d => {
+    // Rythme libre : « Suggérée », le même mot que chez le coach (E.plannedWord).
+    const st = d.status === "prevue" ? { ...dayStatus(d), word: E.plannedWord(ag && ag.schedule.mode) } : dayStatus(d), isToday = d.date === today, rest = st === DAY_STATUS.repos;
+    // Jour d'avant la première séance : un repos, rien à ouvrir ; un jour passé s'ouvre toujours (VE-12).
+    const can = past.days.includes(d.date) || (d.status === "faite" ? !!histOf(d) : !!d.sessionId && !d.before);
+    const what = d.before ? "" : isToday && offer ? `, ${FIRST_OFFER_SHORT}` : d.name ? `, ${d.name}` : "";
+    const label = `${cap(dayName(weekday(d.date)))} ${Number(d.date.slice(8))}${isToday ? ", aujourd'hui" : ""} : ${st.word}${what}`;
+    const inside = html`<span class="sa-wd-k" aria-hidden="true">${dayShort(weekday(d.date)).slice(0, 3)}</span>
+      <span class="sa-wd-n tnum" aria-hidden="true">${Number(d.date.slice(8))}</span>
+      <span class=${cx("sa-wd-ico", rest && "none")} aria-hidden="true">${!rest && html`<${Icon} name=${st.icon} size=${18} />`}</span>
+      <span class="sa-wd-w" aria-hidden="true">${rest ? "" : st.word}</span>`;
+    const cls = cx("sa-wd", st.tone, isToday && "today");
+    return html`<div role="listitem" key=${d.date} class="sa-wd-cell">
+      ${can ? html`<button type="button" class=${cls} aria-label=${label} onClick=${() => openDay(d)}>${inside}</button>` : html`<div class=${cls}><span class="sr-only">${label}</span>${inside}</div>`}
+    </div>`;
+  };
+
+  /** Une séance à venir : son jour, ce qu'elle travaille, sa durée (« Corps entier · 40 min » : « Séance B » ne dit rien, ED-26). @param {(typeof upcoming)[number]} u */
+  const nextRow = u => {
+    // Version découverte, express ou douce : ses chiffres à elle, ceux d'Aujourd'hui, jamais la durée de la séance entière.
+    const about = u.plan ? `${lowerFirst(versionOf(u.plan))} · ${planCount(u.plan)}`
+      : u.express ? (u.discovery ? "version découverte" : "version express")
+      : sessionAbout(program && Array.isArray(program.sessions) ? program.sessions.find(s => s && s.id === u.sessionId) : null, u.minutes);
+    // Proposée dès aujourd'hui (première séance) : elle s'ouvre comme sur Aujourd'hui.
+    const now_ = u.date === today || u.offered;
+    return html`<button type="button" class="row" key=${u.date} onClick=${() => (now_ ? nav.go(`${base}/seance/aujourdhui`) : setPreview({ id: u.sessionId, date: u.date }))}>
+      <span class=${cx("tile", now_ ? "" : "neutral")} aria-hidden="true"><${Icon} name=${now_ ? "play" : "calendar"} /></span>
+      <span class="grow stack" style="--gap:2px">
+        <span class="title wrap-any">${u.name}</span>
+        <span class="subline">${cap(fmtDayRel(u.date, today))}${about ? ` · ${about}` : ""}${u.optional ? " · si tu en as envie" : ""}${u.offered ? " · possible dès aujourd'hui" : ""}</span>
+      </span>
+      <${Icon} name="chevron-right" class="chev" />
+    </button>`;
+  };
+
+  const histText = [history.length ? plural(history.length, "séance") : "", frees.length ? `${frees.length} hors programme` : ""].filter(Boolean).join(", ");
+  const none = !program || !program.sessions.length;
+
+  const weekPage = () => html`<div class="page sa-sess">
+    <${PageHead} title="Séances" right=${!none && past.days.length > 0 && html`<${More} title="Séances" items=${[
+      changes.length > 0 && { icon: "calendar-clock", label: "Ce qui a changé", sub: "Dans ton programme, ces derniers jours", onClick: openChanges },
+      { icon: "pencil", label: "Noter ou corriger un jour passé", sub: "Séance, poids, repas, forme", onClick: () => past.openDay(past.days[0]) }]} />`} />
+    ${none
+      ? html`<${Card} pad="l">
+          <${Empty} icon="clipboard-list" title=${mode === "solo" ? "Choisis un programme" : "Ton programme arrive"}
+            text=${mode === "solo" ? "Les plus adaptés à ton objectif sont en premier." : `${coach ? coach.firstName : "Ton coach"} le prépare. Tes séances apparaîtront ici.`}
+            action=${mode === "solo" && html`<${Button} icon="arrow-right" onClick=${() => nav.go(`${base}/moi?voir=programme`)}>Choisir mon programme<//>`} />
+        <//>`
+      : html`<section class="section" aria-labelledby="sa-week-h">
+          <div class="section-head"><h2 class="h3" id="sa-week-h">Cette semaine</h2><span class="small muted tnum">${count.text}</span></div>
+          <${Card} class="sa-weekcard">
+            <div class="sa-week" role="list" aria-label="Jours de la semaine" ref=${weekRef}>${week.map(dayCell)}</div>
+            <${PastEntry} me=${me} w=${w} now=${now} days=${past.days} onLate=${past.openLate} />
+          <//>
+        </section>
+        <section class="section" aria-labelledby="sa-next-h">
+          <div class="section-head"><h2 class="h3" id="sa-next-h">À venir</h2></div>
+          ${upcoming.length ? html`<div class="list">${upcoming.map(nextRow)}</div>`
+            : html`<p class="small muted sa-p sa-pad">${ag && ag.today.paused ? ag.today.why : "Rien de prévu pour l'instant."}</p>`}
+          ${waiting && html`<p class="small sub sa-p sa-pad">${waiting}</p>`}
+        </section>`}
+    ${(!none || rows.length > 0) && html`<section class="section">
+      <${List}>
+        ${!none && program && html`<${Row} icon="clipboard-list" title="Mon programme" sub=${program.name} onClick=${() => open("programme")} />`}
+        ${rows.length > 0 && html`<${Row} icon="clock" tone="neutral" title="Historique" sub=${histText} onClick=${() => open("historique")} />`}
+      <//>
+    </section>`}
+  </div>`;
+
+  const programPage = () => (none || !program ? weekPage() : html`<div class="page wrap-rows">
+    <div class="sa-proghead"><h2 class="h2 wrap-any">${program.name}</h2><p class="sub">${scheduleText(program)}</p></div>
+    ${coachNotes && html`<${Card} class="sa-prognotes">
+      <div class="eyebrow">${coach ? `Le mot ${E.deNom(coach.firstName)}` : "Notes du programme"}</div>
+      <p class="pre wrap-any sa-pre-notes mt4">${coachNotes}</p>
+    <//>`}
+    <section class="section" aria-label="Les séances du programme">
+      <div class="list">
+        ${program.sessions.map(s => {
+          // Sa durée et ses exercices un jour ordinaire, tels qu'ils se feront (matériel, zones à ménager, ELV-01) ;
+          // sans la mobilité, dite à part (« 5 exercices + mobilité »), comme l'aperçu (NE-07).
+          const usual = E.usualPlan(w, me.id, s.id, now);
+          return html`<button type="button" class="row" key=${s.id} onClick=${() => setPreview({ id: s.id, date: null })}>
+            <span class="tile" aria-hidden="true"><${Icon} name="dumbbell" /></span>
+            <span class="grow stack" style="--gap:2px">
+              <span class="title wrap-any">${s.name}</span>
+              <span class="subline">${[s.focus, usual ? planCount(usual) : ""].filter(Boolean).join(" · ")}</span>
+              ${discovery && discovery.sessionId === s.id && html`<span class="subline">La première fois${NB}: ${shortWords(discovery.plan)}</span>`}
+            </span>
+            <${Icon} name="chevron-right" class="chev" />
+          </button>`;
+        })}
+      </div>
+    </section>
+    ${(changes.length > 0 || mode === "solo") && html`<section class="section">
+      <${List}>
+        ${changes.length > 0 && html`<${Row} icon="calendar-clock" tone="neutral" title="Ce qui a changé" sub="Ces derniers jours" onClick=${openChanges} />`}
+        ${mode === "solo" && html`<${Row} icon="repeat" tone="neutral" title="Changer de programme" sub="Ton historique est gardé." onClick=${() => nav.go(`${base}/moi?voir=programme`)} />`}
+      <//>
+    </section>`}
+  </div>`);
+
+  const historyPage = () => html`<div class="page wrap-rows">
+    ${rows.length
+      ? html`<section class="section" aria-label="Séances passées">
+          <div class="section-head"><h2 class="h3">${histText}</h2></div>
+          <div class="list">
+            ${shown.map(r => r.kind === "libre"
+              ? html`<button type="button" class="row" key=${`libre:${r.f.entry.id}`} onClick=${() => setFree(r.f)}>
+                  <span class="tile neutral" aria-hidden="true"><${Icon} name="dumbbell" /></span>
+                  <span class="grow stack" style="--gap:2px">
+                    <span class="title wrap-any">${r.f.name}</span>
+                    <span class="subline tnum wrap-any">${freeLine(r.f, today)}</span>
+                  </span>
+                  <${Icon} name="chevron-right" class="chev" />
+                </button>`
+              : html`<button type="button" class="row" key=${r.h.log.id} onClick=${() => openHist(r.h)}>
+                  <span class=${cx("tile", r.h.log.status === "faite" ? "ok" : r.h.log.status === "en_cours" ? "info" : "neutral")} aria-hidden="true">
+                    <${Icon} name=${r.h.log.status === "faite" ? "circle-check" : r.h.log.status === "en_cours" ? "circle-play" : "circle-pause"} /></span>
+                  <span class="grow stack" style="--gap:2px">
+                    <span class="hstack wrap" style="--gap:4px 8px"><span class="title wrap-any">${r.h.name}</span>
+                      ${countRecords(r.h.log.sets) > 0 && html`<span class="sa-pr sm"><${Icon} name="trophy" />${countRecords(r.h.log.sets) > 1 ? `${countRecords(r.h.log.sets)} records` : "Record"}</span>`}</span>
+                    <span class="subline tnum wrap-any">${histLine(r.h, today, E.notedBy(w, r.h.log))}</span>
+                  </span>
+                  <${Icon} name="chevron-right" class="chev" />
+                </button>`)}
+          </div>
+          ${long && html`<${Button} kind="ghost" block class="mt8" onClick=${() => setMore(!more)}>${more ? "Voir moins" : `Voir tout (${rows.length})`}<//>`}
+        </section>`
+      : html`<${Card}><${Empty} icon="dumbbell" title="Pas encore de séance" text="Tes séances apparaîtront ici, avec tes séries et tes records." /><//>`}
+  </div>`;
+
   return html`<${Fragment}>
     <div class="scroll">
-      <div class="page wide sa-sess">
-        <${PageHead} eyebrow=${program ? program.name : ""} title="Séances" />
-        ${!program || !program.sessions.length
-          ? html`<${Card} pad="l">
-              <${Empty} icon="clipboard-list" title=${mode === "solo" ? "Choisis un programme" : "Ton programme arrive"}
-                text=${mode === "solo" ? "Quelques questions, et ton assistant te propose un programme adapté." : `${coach ? coach.firstName : "Ton coach"} le prépare. Tes séances apparaîtront ici.`}
-                action=${mode === "solo" && html`<${Button} icon="arrow-right" onClick=${() => nav.go(`${base}/moi?voir=programme`)}>Choisir mon programme<//>`} />
-            <//>`
-          : html`<div class="sa-sess-grid">
-              <div class="sa-sess-main">
-                <section class="section" aria-labelledby="sa-week-h">
-                  <div class="section-head"><h2 class="h3" id="sa-week-h">Cette semaine</h2>
-                    <span class="small muted tnum">${count.text}</span></div>
-                  <${Card} class="sa-weekcard">
-                    <div class="sa-week" role="list" aria-label="Jours de la semaine" ref=${weekRef}>
-                      ${week.map(d => {
-                        // Rythme libre : « Suggérée », le même mot que chez le coach (E.plannedWord).
-                        const st = d.status === "prevue" ? { ...dayStatus(d), word: E.plannedWord(ag && ag.schedule.mode) } : dayStatus(d);
-                        const isToday = d.date === today;
-                        // Jour d'avant la première séance : un repos, rien à ouvrir ; un jour passé s'ouvre toujours (VE-12).
-                        const can = past.days.includes(d.date) || (d.status === "faite" ? !!histOf(d) : !!d.sessionId && !d.before);
-                        const what = d.before ? "" : isToday && offer ? `, ${FIRST_OFFER_SHORT}` : d.name ? `, ${d.name}` : "";
-                        const label = `${cap(dayName(weekday(d.date)))} ${Number(d.date.slice(8))}${isToday ? ", aujourd'hui" : ""} : ${st.word}${what}`;
-                        return html`<div role="listitem" key=${d.date} class="sa-wd-cell">
-                          <button type="button" class=${cx("sa-wd", st.tone, isToday && "today")} disabled=${!can} aria-label=${label}
-                              onClick=${() => openDay(d)}>
-                            <span class="sa-wd-k" aria-hidden="true">${dayShort(weekday(d.date)).slice(0, 3)}</span>
-                            <span class="sa-wd-n tnum" aria-hidden="true">${Number(d.date.slice(8))}</span>
-                            <span class="sa-wd-ico" aria-hidden="true"><${Icon} name=${st.icon} size=${18} /></span>
-                            <span class="sa-wd-w" aria-hidden="true">${st.word}</span>
-                          </button>
-                        </div>`;
-                      })}
-                    </div>
-                    ${offer && html`<p class="small sa-p sa-week-offer"><${Icon} name="bed" size=${16} /><span><b>${FIRST_OFFER_TITLE}.</b> ${firstOfferLine(offer.date, today)}</span></p>`}
-                    ${count.of > 0 && html`<div class="sa-week-bar"><${ProgressBar} value=${Math.min(1, done / count.of)} tone="ok" label="Séances faites cette semaine" /></div>`}
-                    <${PastEntry} me=${me} w=${w} now=${now} days=${past.days} onLate=${past.openLate} onDay=${past.openDay} />
-                  <//>
-                </section>
-
-                <section class="section" aria-labelledby="sa-next-h">
-                  <div class="section-head"><h2 class="h3" id="sa-next-h">À venir</h2></div>
-                  ${upcoming.length
-                    ? html`<div class="list">
-                        ${upcoming.map(u => {
-                          // Ce que la séance travaille et sa durée (« Corps entier · 40 min ») : « Séance B » ne dit rien (ED-26).
-                          // Version découverte, express ou douce : ses chiffres à elle, ceux d'Aujourd'hui (« 20 min · 3 exercices
-                          // + échauffement »), jamais la durée de la séance entière.
-                          const about = u.plan ? `${lowerFirst(versionOf(u.plan))} · ${planCount(u.plan)}`
-                            : u.express ? (u.discovery ? "version découverte" : "version express")
-                            : sessionAbout(program && Array.isArray(program.sessions) ? program.sessions.find(s => s && s.id === u.sessionId) : null, u.minutes);
-                          // Proposée dès aujourd'hui (première séance) : elle s'ouvre comme sur Aujourd'hui.
-                          const now_ = u.date === today || u.offered;
-                          return html`<button type="button" class="row" key=${u.date}
-                            onClick=${() => (now_ ? nav.go(`${base}/seance/aujourdhui`) : setPreview({ id: u.sessionId, date: u.date }))}>
-                          <span class=${cx("tile", now_ ? "" : "neutral")} aria-hidden="true"><${Icon} name=${now_ ? "play" : "calendar"} /></span>
-                          <span class="grow stack" style="--gap:2px">
-                            <span class="title wrap-any">${u.name}</span>
-                            <span class="subline">${cap(fmtDayRel(u.date, today))}${about ? ` · ${about}` : ""}${u.optional ? " · si tu en as envie" : ""}${u.offered ? " · possible dès aujourd'hui" : ""}</span>
-                          </span>
-                          <${Icon} name="chevron-right" class="chev" />
-                        </button>`;
-                        })}
-                      </div>`
-                    : html`<p class="small muted sa-p sa-pad">${ag && ag.today.paused ? ag.today.why : "Rien de prévu pour l'instant."}</p>`}
-                </section>
-
-                <section class="section" aria-labelledby="sa-prog-h">
-                  <div class="section-head"><h2 class="h3" id="sa-prog-h">Ton programme</h2><span class="small muted">${scheduleText(program)}</span></div>
-                  ${coachNotes && html`<${Card} class="sa-prognotes">
-                    <div class="eyebrow">${coach ? `Le mot ${E.deNom(coach.firstName)} sur ton programme` : "Notes du programme"}</div>
-                    <p class="pre wrap-any sa-pre-notes mt4">${coachNotes}</p>
-                  <//>`}
-                  ${waiting && html`<p class="small sub sa-p sa-pad">${waiting}</p>`}
-                  <div class=${cx("list", (coachNotes || waiting) && "mt12")}>
-                    ${program.sessions.map(s => {
-                      // Sa durée et ses exercices un jour ordinaire, tels qu'ils se feront (matériel, zones à ménager, ELV-01) ;
-                      // sans la mobilité, dite à part (« 5 exercices + mobilité »), comme l'aperçu (NE-07).
-                      const usual = E.usualPlan(w, me.id, s.id, now);
-                      return html`<button type="button" class="row" key=${s.id} onClick=${() => setPreview({ id: s.id, date: null })}>
-                        <span class="tile" aria-hidden="true"><${Icon} name="dumbbell" /></span>
-                        <span class="grow stack" style="--gap:2px">
-                          <span class="title wrap-any">${s.name}</span>
-                          <span class="subline">${[s.focus, usual ? planCount(usual) : ""].filter(Boolean).join(" · ")}</span>
-                          ${discovery && discovery.sessionId === s.id && html`<span class="subline">La première fois${NB}: ${shortWords(discovery.plan)}</span>`}
-                        </span>
-                        <${Icon} name="chevron-right" class="chev" />
-                      </button>`;
-                    })}
-                  </div>
-                </section>
-              </div>
-
-              <div class="sa-sess-side">
-                <section class="section" aria-labelledby="sa-hist-h">
-                  <div class="section-head"><h2 class="h3" id="sa-hist-h">Historique</h2>${rows.length > 0 && html`<span class="small muted tnum">${[history.length ? plural(history.length, "séance") : "", frees.length ? `${frees.length} hors programme` : ""].filter(Boolean).join(" · ")}</span>`}</div>
-                  ${rows.length
-                    ? html`<div class="list">
-                        ${shown.map(r => r.kind === "libre"
-                          ? html`<button type="button" class="row" key=${`libre:${r.f.entry.id}`} onClick=${() => setFree(r.f)}>
-                              <span class="tile neutral" aria-hidden="true"><${Icon} name="dumbbell" /></span>
-                              <span class="grow stack" style="--gap:2px">
-                                <span class="title wrap-any">${r.f.name}</span>
-                                <span class="subline tnum wrap-any">${freeLine(r.f, today)}</span>
-                              </span>
-                              <${Icon} name="chevron-right" class="chev" />
-                            </button>`
-                          : html`<button type="button" class="row" key=${r.h.log.id} onClick=${() => openHist(r.h)}>
-                              <span class=${cx("tile", r.h.log.status === "faite" ? "ok" : r.h.log.status === "en_cours" ? "info" : "neutral")} aria-hidden="true">
-                                <${Icon} name=${r.h.log.status === "faite" ? "circle-check" : r.h.log.status === "en_cours" ? "circle-play" : "circle-pause"} /></span>
-                              <span class="grow stack" style="--gap:2px">
-                                <span class="hstack wrap" style="--gap:4px 8px"><span class="title wrap-any">${r.h.name}</span>
-                                  ${countRecords(r.h.log.sets) > 0 && html`<span class="sa-pr sm"><${Icon} name="trophy" />${countRecords(r.h.log.sets) > 1 ? `${countRecords(r.h.log.sets)} records` : "Record"}</span>`}</span>
-                                <span class="subline tnum wrap-any">${histLine(r.h, today, E.notedBy(w, r.h.log))}</span>
-                              </span>
-                              <${Icon} name="chevron-right" class="chev" />
-                            </button>`)}
-                      </div>
-                      ${long && html`<${Button} kind="ghost" block class="mt8" onClick=${() => setMore(!more)}>${more ? "Voir moins" : `Voir tout (${rows.length})`}<//>`}`
-                    : html`<${Card}><${Empty} icon="dumbbell" title="Pas encore de séance" text="Tes séances apparaîtront ici, avec tes séries et tes records." /><//>`}
-                </section>
-              </div>
-            </div>`}
-      </div>
+      ${here && html`<${TopBar} title=${PARTS[here]} fallback=${`${base}/seances`} />`}
+      ${here === "programme" ? programPage() : here === "historique" ? historyPage() : weekPage()}
     </div>
+    ${changed && changes.length > 0 && html`<${ChangesSheet} me=${me} w=${w} now=${now} list=${changes} onLate=${past.openLate} onClose=${() => setChanged(false)} />`}
     ${preview && html`<${SessionPreviewSheet} base=${base} me=${me} w=${w} sessionId=${preview.id} now=${now} onClose=${() => setPreview(null)}
       onLate=${!preview.date || preview.date === today ? () => { const id = preview.id; setPreview(null); past.openLate(today, undefined, id); } : null}
       aside=${preview.date && html`<${MoveAsk} w=${w} me=${me} date=${preview.date} now=${now} hasCoach=${flow.hasCoach}

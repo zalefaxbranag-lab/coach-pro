@@ -414,18 +414,15 @@ function HabitsEdit({ me, date, habits, did }) {
 /* ================= Entrées ================= */
 
 /**
- * Séances des jours d'avant prévues et pas faites, sous la semaine : « Je l'ai faite mercredi » ; sinon, une ligne discrète
- * pour noter ou corriger un jour passé. Rien le jour de l'arrivée.
- * @param {{ me: Client, w: World, now: number, days: string[], onLate: (date: string) => void, onDay: (date: string) => void }} p
+ * Sous la semaine : la dernière séance pas faite, à noter d'un toucher (« Séance A : je l'ai faite mercredi »). Rien à rattraper :
+ * rien. Le reste (un jour passé, ses repas, son poids) se note en touchant le jour, ou dans « ⋯ ».
+ * @param {{ me: Client, w: World, now: number, days: string[], onLate: (date: string) => void }} p
  */
-export function PastEntry({ me, w, now, days, onLate, onDay }) {
+export function PastEntry({ me, w, now, days, onLate }) {
   if (!days.length) return null;
   const today = E.todayOf(me, now), ag = E.agendaFor(w, me.id, now);
-  const missed = ag ? E.missedDays(w, me.id, now, ag).filter(d => E.pastSessions(w, me.id, d.date, now).ok).slice(0, 1) : [];
-  return html`<div class="sh-entry">
-    ${missed.map(d => html`<button type="button" class="sa-link" key=${d.date} onClick=${() => onLate(d.date)}><${Icon} name="check" size=${16} />${d.name || "Séance"} : ${didIt(d.date, today).replace(/^Je/, "je")}</button>`)}
-    <button type="button" class="sa-link sh-quiet" onClick=${() => onDay(days[0])}><${Icon} name="pencil" size=${16} />Noter ou corriger un jour passé</button>
-  </div>`;
+  const d = ag ? E.missedDays(w, me.id, now, ag).filter(x => E.pastSessions(w, me.id, x.date, now).ok)[0] : null;
+  return d ? html`<div class="sh-entry"><button type="button" class="sa-link" onClick=${() => onLate(d.date)}><${Icon} name="check" size=${16} />${d.name || "Séance"} : ${didIt(d.date, today).replace(/^Je/, "je")}</button></div>` : null;
 }
 
 /**

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { progressSaid } from "../../src/views/student/progress-said.js";
 import { addDays } from "../../src/lib/dates.js";
+import { kg } from "../../src/lib/format.js";
 
 const TODAY = "2026-12-21", NB = "\u00a0";
 /** @param {import("../../src/views/student/progress-said.js").Said} s */
@@ -23,7 +24,7 @@ test("plus lourd : la moyenne des exercices suivis, depuis le bon mois, et l'exe
   const s = progressSaid({ days: daysOf(weekly("squat-goblet", vals)), today: TODAY });
   assert.equal(say(s), `Tu portes 20${NB}% plus lourd qu'en octobre.`);
   assert.equal(s.sub, "", "un seul exercice : pas de « en moyenne »");
-  assert.deepEqual({ from: s.gain?.from, to: s.gain?.to, since: s.gain?.since }, { from: `10${NB}kg`, to: `12${NB}kg`, since: "octobre" });
+  assert.deepEqual({ from: s.gain?.from, to: s.gain?.to, since: s.gain?.since }, { from: kg(10), to: kg(12), since: "octobre" });
   assert.ok(Math.abs((s.gain?.share || 0) - 10 / 12) < 1e-9, "la barre d'avant est à l'échelle");
 });
 

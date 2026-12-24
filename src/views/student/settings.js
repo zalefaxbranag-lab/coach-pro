@@ -75,7 +75,7 @@ export function StudentSettings({ base, mode, part = "" }) {
   const [theme, setTheme] = useState(themePref());
   const [textSize, setTextSize] = useState(textSizePref());
   /** Une page, ou une feuille déjà ouverte (`?voir=profil`). */
-  const voir = nav.params.voir, page = useShowPart(voir);
+  const voir = nav.params.voir, page = useShowPart(voir === "cacher" ? voir : undefined);
   const [installOpen, setInstallOpen] = useState(voir === "installer" && nav.root === "/");
   const [wordsOpen, setWordsOpen] = useState(false);
   const installWay = useInstallWay();
@@ -260,7 +260,7 @@ export function StudentSettings({ base, mode, part = "" }) {
   </div>`;
 
   // Élève suivi : qui le suit, ce que son niveau montre, ses habitudes, arrêter.
-  const suivi = () => html`<div class="page wrap-rows">
+  const suivi = () => html`<div class="page wrap-rows" data-part="suivi">
     <div class="sc-who">
       <${Avatar} person=${me} size="xl" />
       <div class="h2 sc-who-name">${me.firstName}${me.lastName ? ` ${me.lastName}` : ""}</div>
@@ -282,7 +282,7 @@ export function StudentSettings({ base, mode, part = "" }) {
   </div>`;
 
   const canSave = solo || (unreached && !presenting);
-  const donnees = () => html`<div class="page wrap-rows">
+  const donnees = () => html`<div class="page wrap-rows" data-part="donnees">
     <section class="section">
       <${List}>
         <${Row} icon="download" title="Exporter mes données" sub=${`Un document à lire ou imprimer${own.photos ? ", photos comprises" : ""}.`} onClick=${exportData} />
@@ -311,7 +311,7 @@ export function StudentSettings({ base, mode, part = "" }) {
     </section>`}
   </div>`;
 
-  const affichage = () => html`<div class="page">
+  const affichage = () => html`<div class="page" data-part="affichage">
     <section class="section">
       <div class="card pad stack" style="--gap:22px">
         <div class="sc-set sc-set-col sc-set-tiles">

@@ -241,12 +241,7 @@
 .sa-result .sub { max-width: 46ch; }
 
 /* ================= Séances ================= */
-.sa-sess-grid { display: block; }
-.sa-sess-main > .section:first-child, .sa-sess-side > .section:first-child { margin-top: 0; }
-@container screen (min-width: 1000px) {
-  .sa-sess-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 28px; align-items: start; }
-}
-@container screen (max-width: 999px) { .sa-sess-side > .section:first-child { margin-top: 28px; } }
+.sa-sess > .page-head + .section { margin-top: 12px; }
 .sa-weekcard { padding: 10px 8px 12px; }
 .sa-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
 .sa-wd-cell { min-width: 0; display: flex; }
@@ -267,7 +262,13 @@
 .sa-wd.today { background: var(--accent-soft); }
 .sa-wd.today .sa-wd-w { color: var(--accent-text); }
 .sa-wd.rest .sa-wd-w { color: var(--text-3); font-weight: 600; }
-.sa-week-bar { margin: 10px 8px 0; }
+/* Un jour de repos : sa date, et un point. */
+.sa-wd .sa-wd-ico.none { background: none; }
+.sa-wd-ico.none::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--surface-3); }
+.sa-wd.today .sa-wd-ico.none::after { background: var(--accent); }
+.sa-proghead { padding: 0 4px 4px; }
+.sa-proghead p { margin: 4px 0 0; }
+.sa-proghead + .card { margin-top: 14px; }
 .sa-prev-meta { display: flex; flex-wrap: wrap; gap: 6px; }
 .sa-hist { padding: 4px 0; }
 .sa-hist-ex { padding: 12px 16px; }
