@@ -8,7 +8,7 @@ import { HABIT_IDEAS } from "../../src/domain/habits.js";
 import { habitRows } from "../../src/views/shared/habits-edit.js";
 import { decodeInvite, inviteLink, inviteOf, inviteWorld } from "../../src/views/shared/invite-link.js";
 import { canPickHabits, habitsSummary } from "../../src/views/student/my-habits.js";
-import { consentReceipt, mealsWhat, privateSummary, scopeOf, sharedSummary } from "../../src/views/student/privacy-scopes.js";
+import { consentReceipt, mealsWhat, seenLine, scopeOf, sharedSummary } from "../../src/views/student/privacy-scopes.js";
 import { hiddenWords, shareReceipt } from "../../src/views/student/share-ask.js";
 import { habitLine } from "../../src/views/coach/client-habits.js";
 import { linkOf } from "../../src/views/coach/invite-data.js";
@@ -77,7 +77,7 @@ test("ce que l'élève lit : le partage des repas montre aussi ses habitudes, et
   }
   const on = { forme: true, corps: true, nutrition: true, photos: false }, off = { ...on, nutrition: false };
   assert.equal(sharedSummary(on, false, true), "Séances, questionnaire santé, forme, poids, mensurations, repas et habitudes");
-  assert.equal(privateSummary(off, false, true), "repas, habitudes, photos et cycle");
+  assert.equal(seenLine(off, false, true), "Tout, sauf repas, habitudes et photos");
   assert.equal(consentReceipt("nutrition", true, "Léa", false, true), "Léa voit maintenant tes repas et tes habitudes.");
   assert.equal(consentReceipt("nutrition", false, "Léa", false, true), "Léa ne voit plus tes repas ni tes habitudes.");
   assert.equal(consentReceipt("nutrition", false, "Léa", true, true), "Partage de tes repas et de tes habitudes retiré.");

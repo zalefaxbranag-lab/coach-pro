@@ -466,8 +466,8 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove, onStart }) {
   // Pas de programme : ce qui se passe, et une seule chose à faire en attendant.
   if (!program || !program.sessions || !program.sessions.length) {
     if (mode === "solo") {
-      return html`<${Card} pad="l"><${Empty} icon="clipboard-list" title="Choisis un programme" text="Quelques questions, et ton assistant te propose un programme adapté."
-        action=${html`<${Button} icon="arrow-right" onClick=${() => nav.go(`${base}/moi`)}>Choisir mon programme<//>`} /><//>`;
+      return html`<${Card} pad="l"><${Empty} icon="clipboard-list" title="Choisis un programme" text="Les plus adaptés à ton objectif sont en premier."
+        action=${html`<${Button} icon="arrow-right" onClick=${() => nav.go(`${base}/moi?voir=programme`)}>Choisir mon programme<//>`} /><//>`;
     }
     const name = coachName || "Ton coach", todo = !(me.health && me.health.date);
     return html`<${Card} pad="l" class="sa-hero-soft sa-hero-wait">

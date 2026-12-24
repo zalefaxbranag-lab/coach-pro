@@ -9,7 +9,7 @@ import { html, useState } from "../../lib/html.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import * as E from "../../engine/index.js";
-import { Button, Choices, Empty, Notice, SectionHead, Segmented, Toggle, TopBar } from "../../ui/components.js";
+import { Button, Choices, Empty, IconButton, Notice, SectionHead, Segmented, Toggle, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
@@ -40,7 +40,7 @@ export function CycleView({ base }) {
   const nav = useNav();
   const now = useNow(60000);
   const [regular, setRegular] = useState(/** @type {'oui'|'non'|'nsp'|null} */ (null));
-  const [offOpen, setOffOpen] = useState(false);
+  const [offOpen, setOffOpen] = useState(false), [setOpen, setSetOpen] = useState(false);
   const [edit, setEdit] = useState(/** @type {string|null} */ (null));
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
   if (!me) {
@@ -140,12 +140,12 @@ export function CycleView({ base }) {
   };
 
   return html`<div class="scroll">
-    <${TopBar} title="Mon cycle" fallback=${`${base}/moi`} />
+    <${TopBar} title="Mon cycle" fallback=${`${base}/moi`}
+      right=${html`<${IconButton} icon="sliders-horizontal" label="Réglages du cycle" onClick=${() => setSetOpen(true)} />`} />
     <div class="page wrap-rows">
       <div class="card pad-l sc-cycle-now">
         <div class="sc-cycle-top">
           <div class="stack" style="--gap:2px">
-            <div class="eyebrow">Aujourd'hui</div>
             <div class="sc-cycle-day">${paused ? "Pas de compte des jours" : info.day ? `Jour ${info.day}` : "Pas encore de règles notées"}</div>
           </div>
           ${info.day && html`<span class=${`sc-period${info.inPeriod ? " on" : ""}`}><${Icon} name="droplet" />${info.inPeriod ? "Règles en cours" : "Hors règles"}</span>`}
@@ -165,7 +165,7 @@ export function CycleView({ base }) {
       ${gap && html`<div class="mt12"><${Notice} tone="info" icon="info">Aucune règle notée depuis plus de 3 mois. Si ce n'est pas un oubli de saisie, parles-en à un professionnel de santé.<//></div>`}
 
       <section class="section">
-        <${SectionHead} title="Aujourd'hui" />
+        <${SectionHead} title="Noter aujourd'hui" />
         <div class="card pad">
           <${CycleLog} value=${todayNote} onLog=${(/** @type {Flow} */ f, /** @type {any} */ feel) => log(today, f, feel)} />
           ${todayNote && html`<p class="sc-saved"><${Icon} name="circle-check" />Noté pour aujourd'hui.</p>`}
@@ -209,21 +209,21 @@ export function CycleView({ base }) {
           : html`<p class="sc-hint">Après deux cycles notés, tu verras ici ce que tes notes montrent. Rien n'est déduit avant.</p>`}
       </section>`}
 
-      ${coach && html`<section class="section">
-        <${SectionHead} title=${`Avec ${name}`} />
-        <div class="card pad stack" style="--gap:10px">
+    </div>
+
+    <${Sheet} open=${setOpen} onClose=${() => setSetOpen(false)} title="Réglages du cycle"
+      footer=${html`<${Button} kind="secondary" onClick=${() => setSetOpen(false)}>Terminé<//>`}>
+      <div class="stack" style="--gap:24px">
+        ${coach && html`<div class="stack" style="--gap:10px">
+          <span class="sc-set-l">Ce ${E.queNom(name)} voit</span>
           <div class="seg-fit"><${Segmented} value=${share} label=${`Cycle : ce ${E.queNom(name)} voit`}
             options=${[{ value: "rien", label: "Rien" }, { value: "phase", label: "Phase seulement" }]} onChange=${setShare} /></div>
           <div class="sc-preview-line">${preview
             ? html`<${Icon} name="eye" /><span>${name} ${coachUnreached(w) ? "verrait" : "voit"}${NB}: « ${preview.label} »</span>`
             : html`<${Icon} name="eye-off" /><span>${name} ne voit rien de ton cycle.</span>`}</div>
           <p class="xs muted">Jamais les dates ni le détail de tes notes.</p>
-        </div>
-      </section>`}
-
-      <section class="section">
-        <${SectionHead} title="Réglages" />
-        <div class="card pad stack" style="--gap:8px">
+        </div>`}
+        <div class="stack" style="--gap:8px">
           <div class="stack" style="--gap:8px">
             <span class="sc-set-l">Cycle plutôt régulier${NB}?</span>
             <${Choices} value=${regNow} options=${REGULAR} cols=${3} label="Cycle plutôt régulier ?" onChange=${setReg} />
@@ -238,9 +238,9 @@ export function CycleView({ base }) {
             ? (paused ? "Pas de pastille en ce moment : les jours ne sont pas comptés." : info.day ? `Une pastille « Cycle · J${info.day} » en haut de ton accueil.` : "Une pastille avec le jour de ton cycle, en haut de ton accueil.")
             : "Rien sur ton accueil : ton cycle reste dans cet écran."}</p>
         </div>
-        <div class="mt12"><${Button} kind="danger-soft" block icon="pause" onClick=${() => setOffOpen(true)}>Désactiver le suivi<//></div>
-      </section>
-    </div>
+        <${Button} kind="danger-soft" block icon="pause" onClick=${() => { setSetOpen(false); setOffOpen(true); }}>Désactiver le suivi<//>
+      </div>
+    <//>
 
     <${Sheet} open=${!!edit} onClose=${() => setEdit(null)} title=${edit ? cap(fmtLong(edit)) : ""}
       footer=${html`<${Button} kind="primary" onClick=${() => setEdit(null)}>Terminé<//>`}>

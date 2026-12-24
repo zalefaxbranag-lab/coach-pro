@@ -182,7 +182,7 @@ export function SessionsView({ base, mode }) {
           ? html`<${Card} pad="l">
               <${Empty} icon="clipboard-list" title=${mode === "solo" ? "Choisis un programme" : "Ton programme arrive"}
                 text=${mode === "solo" ? "Quelques questions, et ton assistant te propose un programme adapté." : `${coach ? coach.firstName : "Ton coach"} le prépare. Tes séances apparaîtront ici.`}
-                action=${mode === "solo" && html`<${Button} icon="arrow-right" onClick=${() => nav.go(`${base}/moi`)}>Choisir mon programme<//>`} />
+                action=${mode === "solo" && html`<${Button} icon="arrow-right" onClick=${() => nav.go(`${base}/moi?voir=programme`)}>Choisir mon programme<//>`} />
             <//>`
           : html`<div class="sa-sess-grid">
               <div class="sa-sess-main">

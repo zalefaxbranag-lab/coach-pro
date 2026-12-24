@@ -65,7 +65,7 @@ export function StudentShell({ base, mode }) {
   else if (a === "fil") { tab = "fil"; view = html`<${ThreadView} ...${p} />`; }
   else if (a === "assistant") { tab = "fil"; view = html`<${AssistantView} ...${p} />`; }
   else if (a === "bilan") view = html`<${WeeklyView} ...${p} />`;
-  else if (a === "moi") { tab = "moi"; view = html`<${StudentSettings} ...${p} />`; }
+  else if (a === "moi") { tab = "moi"; view = html`<${StudentSettings} ...${p} part=${b} />`; }
   else if (a === "confidentialite") { tab = "moi"; view = html`<${PrivacyView} ...${p} />`; }
   else if (a === "cycle") { tab = "moi"; view = html`<${CycleView} ...${p} />`; }
   else if (a === "sante") { tab = "moi"; view = html`<${HealthView} ...${p} />`; }

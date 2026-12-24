@@ -164,7 +164,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
       <${Empty} icon=${noProgram ? "clipboard-list" : "calendar-x"} title=${noProgram ? (mode === "solo" ? "Choisis un programme" : "Ton programme arrive") : "Pas de séance possible"}
         text=${check.why || "Cette séance n'est pas disponible."}
         action=${noProgram && mode === "solo"
-          ? html`<${Button} icon="settings" onClick=${() => nav.go(`${base}/moi`)}>Choisir un programme<//>`
+          ? html`<${Button} icon="settings" onClick=${() => nav.go(`${base}/moi?voir=programme`)}>Choisir un programme<//>`
           : html`<${Button} kind="secondary" icon="arrow-left" onClick=${() => nav.back(base)}>Retour<//>`} />
     </div></div>`;
   }
