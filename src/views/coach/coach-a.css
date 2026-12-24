@@ -419,6 +419,7 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-prog-at.end { padding: 12px 14px; border-radius: var(--r-s); background: var(--warn-bg); }
 /* « Semaine 8 sur 8 : dernière semaine » peut passer sur deux lignes ; « 6 jours restants » reste sur une, en face de la première. */
 .ca-prog-at > .between { align-items: baseline; }
+.ca-nw { white-space: nowrap; }
 .ca-row-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .ca-row-acts > .btn, .ca-fhead-acts > .btn { max-width: 100%; white-space: normal; line-height: 1.2; padding-block: 6px; } /* « Nadia a commencé : démarrer le suivi » à 320 px : deux lignes, jamais hors de la page */
 

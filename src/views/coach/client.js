@@ -333,7 +333,7 @@ function Fiche({ w, client, now, base }) {
     </div>
   </div>`,
   menu && html`<div key="menu" class="ca-scope"><${Sheet} open=${true} onClose=${() => setMenu(false)} title=${first}>
-    <div class="list plain ca-menu ca-scope">
+    <div class="list plain ca-scope">
       ${tel ? html`<div class="ca-menu-call">
           <p class="small muted tnum">${showPhone(tel)}</p>
           <div class="ca-call">

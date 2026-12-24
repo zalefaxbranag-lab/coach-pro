@@ -156,9 +156,9 @@ export function QueueView({ base }) {
       </div>
     </div>
     ${side && html`<div class="ca-q-side" key=${shownId}>
-      ${shown.card ? html`<div class="scroll ca-q-ctx"><${QueueContext} w=${w} card=${shown.card} now=${now} base=${base} onAction=${actions.run} onLater=${actions.snooze} /></div>
+      ${shown.card ? html`<div class="scroll"><${QueueContext} w=${w} card=${shown.card} now=${now} base=${base} onAction=${actions.run} onLater=${actions.snooze} /></div>
         ${!sessionsIn(shown.card).length && html`<div class="scroll ca-q-prev"><${QueuePreview} w=${w} card=${shown.card} now=${now} base=${base} /></div>`}`
-      : html`<div class="scroll ca-q-ctx"><div class="ca-ctxcol"><${GroupItem} id=${shown.id} g=${group(shown.id)} open=${true} onPick=${() => {}}
+      : html`<div class="scroll"><div class="ca-ctxcol"><${GroupItem} id=${shown.id} g=${group(shown.id)} open=${true} onPick=${() => {}}
           extra=${shown.id === "~anciens" ? html`<${OldBilans} list=${old} onOpen=${() => go("/bilans?anciens=1")} />` : null} /></div></div>`}
     </div>`}
   </div>`, html`<div key="sheets" class="ca-scope">${actions.sheets}</div>`];

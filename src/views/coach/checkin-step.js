@@ -428,7 +428,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, wide, focus, de
         </div>
       </div>
     </div>
-    <div class=${`ca-ck-foot${r.recording ? " rec" : ""}`} data-toast-clear>
+    <div class="ca-ck-foot" data-toast-clear>
       ${r.recording ? r.body : html`<div class="ca-ck-btns">
           ${canRecord() && html`<${IconButton} icon="mic" kind="soft" label=${`Répondre à ${first} par une note vocale`} onClick=${r.startVoice} />`}
           <${Button} kind="primary" size="l" class="ca-ck-go" icon=${busy ? "loader-circle" : sends ? "send" : "check"} disabled=${busy} title=${wide ? `${MOD_KEY} + Entrée` : undefined} onClick=${validateNow}>
