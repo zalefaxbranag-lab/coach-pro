@@ -466,7 +466,7 @@ test("RC-08 : séance de vendredi pas notée, puis pause de deux semaines : elle
   const w = upTo16(), t = T(DAY, 10);
   assert.deepEqual(wait(w, DAY), [FRI]);
   const note = /** @type {any} */ (M.unnotedNote(w, cl(w), t));
-  assert.deepEqual([note.title, sp(note.text), note.date], ["Séance de vendredi pas encore notée", "Elle n'est pas décomptée du forfait. Sans réponse, elle reste à noter dans « À traiter ». Celle d'aujourd'hui n'est pas notée non plus : si elle a eu lieu, note-la aussi.", FRI]);
+  assert.deepEqual([note.title, sp(note.text), note.date], ["Séance de vendredi pas encore notée", "Elle n'est pas décomptée du forfait. Sans réponse, elle reste à noter dans « Aujourd'hui ». Celle d'aujourd'hui n'est pas notée non plus : si elle a eu lieu, note-la aussi.", FRI]);
   const off = E.setClientStatus(w, { clientId: "tom", status: "en_pause", until: "2027-01-04" }, t);
   // Le coach continue de noter d'autres élèves : la carte reste, le 21, le 30, et le jour de la reprise.
   let x = E.addClient(off, { firstName: "Gérard", id: "ger", format: "presentiel", templateId: "tpl-fullbody-debutant", timezone: TZ }, T("2026-12-01"));

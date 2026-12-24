@@ -336,6 +336,8 @@ test("règles pour Julie : suivi terminé ou app sur un autre téléphone, on ne
   await far.tap(less);
   assert.match(far.v.text(), /Seuil de douleur de Julie : 3\/10\. En démo, rien ne part vers le téléphone de Julie : préviens Julie toi-même\./);
   const every = await coach(RulesCard, away);
+  assert.match(every.v.text(), /À partir de 4\/10 : séance prudente, et une alerte pour toi\./);
+  await every.tap("En savoir plus : Seuil de douleur");
   assert.match(every.v.text(), /Tu reçois une carte Sécurité\. Un seuil changé ne vaut que pour la suite\./);
   assert.doesNotMatch(every.v.text(), /dans (son|leur|votre) fil/, "rien de promis avant de savoir à qui");
   await every.tap("Seuil de douleur, sur 10 : moins");

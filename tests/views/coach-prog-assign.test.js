@@ -70,7 +70,7 @@ test("assignChecks : santé, zones à ménager, reprise face à un programme exi
   assert.equal(checks[2].title, "Martine : en reprise ou en suivi Essentiel");
   assert.equal(checks[3].title, "Karim suit déjà ce programme");
   // Mots sans genre (« ses réponses », pas « lui »), au pluriel quand il y a plusieurs élèves
-  assert.equal(checks[0].sub, "Tu n'as pas encore confirmé avoir vu ses réponses (dans « À traiter »).");
+  assert.equal(checks[0].sub, "Tu n'as pas encore confirmé avoir vu ses réponses (dans « Aujourd'hui »).");
   assert.match(checks[3].sub, /remplace la sienne : ses réglages/);
   const both = E.assignProgram(w, { templateId: "tpl-force-5x5", clientIds: ["hugo"] }, NOW);
   const again = assignChecks(both, force, pick(both, ["karim", "hugo"])).find(c => c.id === "deja");

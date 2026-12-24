@@ -1,5 +1,5 @@
 // @ts-check
-/* Revenus par mois (écran Activité) : une barre par mois, « encaissé » en plein ; le mois en cours empile ce qui reste
+/* Revenus par mois (écran Paiements) : une barre par mois, « encaissé » en plein ; le mois en cours empile ce qui reste
    « attendu », en clair. SVG sans dépendance, montant encaissé au-dessus de chaque barre, infobulle au survol et au
    toucher, tableau caché pour les lecteurs d'écran. Montants en centimes. */
 import { html, useRef, useState } from "../../lib/html.js";

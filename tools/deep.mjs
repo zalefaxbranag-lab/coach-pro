@@ -27,7 +27,8 @@ mkdirSync(join(OUT, "shots"), { recursive: true });
 const SKIP = /quitter la démo|repartir de zéro|recommencer la démo|tout effacer|réinitialiser|effacer mes données|recharger/i;
 const ROUTES = {
   coach: ["/coach", "/coach/eleves", "/coach/eleve/{id}", "/coach/eleve/{id}?tab=programme", "/coach/eleve/{id}?tab=fil", "/coach/eleve/{id}?tab=dossier", "/coach/inviter", "/coach/inviter?liste=1", "/coach/inviter?envoyer=1",
-    "/coach/bilans", "/coach/gere", "/coach/programmes", "/coach/programme/tpl-fullbody-debutant", "/coach/programme/prg_coach_hautbas", "/coach/programme/prg_julie", "/coach/importer", "/coach/assigner/tpl-fullbody-debutant", "/coach/activite", "/coach/moi"],
+    "/coach/bilans", "/coach/gere", "/coach/programmes", "/coach/programme/tpl-fullbody-debutant", "/coach/programme/prg_coach_hautbas", "/coach/programme/prg_julie", "/coach/importer", "/coach/assigner/tpl-fullbody-debutant", "/coach/activite", "/coach/moi",
+    "/coach/programmes/modeles", "/coach/activite/mois", "/coach/activite/eleves", "/coach/activite/seuils", "/coach/moi/profil", "/coach/moi/facon", "/coach/moi/copilote", "/coach/moi/tarifs", "/coach/moi/donnees", "/coach/moi/affichage", "/coach/moi/aide"],
   eleve: ["/eleve", "/eleve/forme", "/eleve/dicter", "/eleve/seances", "/eleve/seance/{s}", "/eleve/progres", "/eleve/fil", "/eleve/assistant", "/eleve/bilan", "/eleve/moi", "/eleve/confidentialite", "/eleve/cycle", "/eleve/sante"],
 };
 

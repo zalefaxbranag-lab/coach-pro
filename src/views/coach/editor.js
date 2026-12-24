@@ -5,7 +5,7 @@
  *  - copie d'un élève : modifiable (l'élève reçoit un message), rappel du modèle d'origine et de ses changements ;
  *    programme en cours ou cycle prévu : chaque charge et chaque durée tenue montrées sont celles de sa prochaine séance
  *    (`E.showLoads`), et une valeur changée devient la cible de cette séance (NC-01) ;
- *  - modèle de la bibliothèque : lecture seule, « Dupliquer pour l'adapter ».
+ *  - modèle de la bibliothèque : lecture seule, « L'adapter » en fait un de mes programmes.
  * Brouillon local (rien n'est écrit dans le monde avant « Enregistrer »), gardé si l'on change d'écran, recharge la
  * page ou si iOS ferme l'app (`editor-drafts.js`). Téléphone : édition dans des feuilles ; ordinateur (≥ 860 px) : plan
  * à gauche, panneau d'édition à droite. Ctrl/Cmd + S enregistre.
@@ -26,16 +26,16 @@ import { useToast, useConfirm } from "../../ui/screen.js";
 import * as E from "../../engine/index.js";
 import { awayTail, willRead } from "./away.js";
 import { getTemplate } from "../../domain/templates.js";
-import { programSummary, isBlankProgram } from "../../domain/program.js";
+import { isBlankProgram } from "../../domain/program.js";
 import { duplicateProgram, programToSave, rebaseDraft, sameContent } from "./editor-model.js";
 import { getDraft, putDraft, dropDraft, restoreOf, useDrafts, draftsAtRisk, flushDrafts } from "./editor-drafts.js";
 import { useWidth } from "./editor-fields.js";
-import { Plan, ProgramHead, IssuesBox } from "./editor-plan.js";
+import { Plan, ProgramHead, ProgramNotes, NotesBox, IssuesBox } from "./editor-plan.js";
 import { NodePanel } from "./editor-panels.js";
 import { PropagateSheet } from "./editor-sheets.js";
 import { keptText } from "./kept-days.js";
 import { useWorkspace, useLocal } from "./editor-workspace.js";
-import { goalLabel, levelFact, audienceLabel, programFacts, AvatarStack, quote, approxMin, NextCycle, nextCycleOf, useNextCycle, dayLabel, deNom, queNom, dot,
+import { goalLabel, levelFact, audienceLabel, programSentence, AvatarStack, quote, NextCycle, nextCycleOf, useNextCycle, dayLabel, deNom, queNom, dot,
   propagationGroups, propagationNote, ChangeList, appliedText, followersOf, followText, removeCopiesText, removeRowSub, NO_FOLLOW,
   ConflictChoices, withTake, leMot } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
@@ -90,13 +90,12 @@ function LibraryView({ base, t }) {
   // Suivi (programme en cours) ou à venir (cycle suivant prévu, K7) : « Utilisé par 2 élèves · 1 à venir ».
   const follow = useMemo(() => followersOf(w, t.id), [w, t.id]);
   const followed = followText(follow, word);
-  const [collapsed, setCollapsed] = useState(/** @type {Set<string>} */ (new Set()));
+  const [opened, setOpened] = useState(/** @type {Set<string>} */ (new Set()));
   // Toucher un exercice ouvre la fiche « Comment faire ? » que lit l'élève (CP-22).
   const [howto, setHowto] = useState(/** @type {import("../../lib/types.js").Item|null} */ (null));
-  const f = programFacts(t);
   /** @type {Act} */
   const act = useMemo(() => /** @type {any} */ ({
-    toggle: (/** @type {string} */ id) => setCollapsed(c => { const x = new Set(c); if (x.has(id)) x.delete(id); else x.add(id); return x; }),
+    toggle: (/** @type {string} */ id) => setOpened(c => { const x = new Set(c); if (x.has(id)) x.delete(id); else x.add(id); return x; }),
     issueOf: () => "", markOf: () => "", doubtOf: () => "", confirmLink: () => {}, isHl: () => false, select: () => {}, addSession: () => {},
     addBlock: () => {}, addItem: () => {},
     howto: (/** @type {import("../../lib/types.js").Item} */ it) => { haptic("tap"); setHowto(it); },
@@ -113,30 +112,22 @@ function LibraryView({ base, t }) {
     nav.go(`${base}/programme/${encodeURIComponent(copy.id)}`, { replace: true });
   };
   const assign = () => nav.go(`${base}/assigner/${encodeURIComponent(t.id)}`);
-  const facts = [goalLabel(t.goal), audienceLabel(t.audience), t.level === "tous" ? "" : levelFact(t.level), programSummary(t), f.minutes ? `${approxMin(f.minutes)} par séance` : "", t.weeks ? plural(t.weeks, "semaine") : ""].filter(Boolean);
   return html`<div class="scroll cb-ro" ref=${rootRef}>
-    <${TopBar} title=${t.name} fallback=${`${base}/programmes`} />
-    <div class="page wide cb-ro-page">
-      <div class="card cb-ro-head">
-        <div class="eyebrow">Modèle ${APP_NAME}</div>
+    <${TopBar} title=${`Modèle ${APP_NAME}`} fallback=${`${base}/programmes/modeles`} />
+    <div class="page cb-ro-page">
+      <div class="cb-ro-head">
         <h2 class="h2 wrap-any">${t.name}</h2>
-        <p class="sub small cb-facts">${facts.join(" · ")}</p>
-        ${t.notes && html`<p class="small pre wrap-any cb-ro-notes">${t.notes}</p>`}
-        <div class="cb-ro-who small">
-          ${followed
-            ? html`<${AvatarStack} people=${follow.following} later=${follow.upcoming} /><span>${followed}</span>`
-            : html`<span class="muted">Aucun ${word || "élève"} ne le suit pour l'instant.</span>`}
-        </div>
+        <p class="cb-ro-say">${programSentence(t)}</p>
+        <p class="small muted cb-facts">${[goalLabel(t.goal), audienceLabel(t.audience), t.level === "tous" ? "" : levelFact(t.level)].filter(Boolean).join(" · ")}</p>
+        ${followed && html`<p class="cb-who small sub"><${AvatarStack} people=${follow.following} later=${follow.upcoming} /><span>${followed}</span></p>`}
       </div>
-      <${Notice} tone="info" icon="lock">Ce modèle ne se modifie pas : duplique-le pour l'adapter, ta copie rejoint ${quote("Mes programmes")}. Touche un exercice pour voir la fiche que lit ${leMot(word || "élève")}.<//>
-      <div class="cb-ro-plan">
-        <${Plan} program=${t} act=${act} selId="" selSession="" open=${(/** @type {string} */ id) => !collapsed.has(id)} extKeys=${NO_KEYS} readOnly=${true} />
-      </div>
+      <${Plan} program=${t} act=${act} selId="" selSession="" open=${(/** @type {string} */ id) => opened.has(id)} extKeys=${NO_KEYS} readOnly=${true} />
+      ${t.notes && html`<${NotesBox} id=${`cb-notes-${t.id}`} label=${`Ce que lira ${leMot(word || "élève")}`} icon="message-circle" text=${t.notes} full=${false} />`}
     </div>
     <div class="cb-bar">
       <div class="cb-bar-in">
-        <${Button} kind="secondary" icon="users" onClick=${assign}>Assigner<//>
-        <${Button} kind="primary" icon="copy" onClick=${duplicate}>Dupliquer pour l'adapter<//>
+        <${Button} kind="secondary" icon="users" onClick=${assign}>Donner à mes ${words}<//>
+        <${Button} kind="primary" icon="pencil" onClick=${duplicate}>L'adapter<//>
       </div>
     </div>
     <${HowToPreview} item=${howto} onClose=${() => setHowto(null)} />
@@ -229,7 +220,16 @@ function EditView({ base, saved }) {
   }), []);
   // Programme tout juste créé par « + », encore vide : pas de « points à vérifier » avant la 1re modification (CP-23).
   const blank = !saved.clientId && !draft && isBlankProgram(saved);
-  const ws = useWorkspace({ program: current, draft: draftApi, wide, rootRef, quiet: blank });
+  // À l'arrivée, les séances sont repliées : on lit le programme d'un coup d'œil. Dépliées d'office : la prochaine séance de
+  // l'élève (celle qu'on vient ajuster), la séance d'un programme qui n'en a qu'une, et tout programme encore vide.
+  const openAt = useMemo(() => {
+    const ss = current.sessions;
+    if (ss.length < 2 || !ss.some(s => s.blocks.length)) return ss.map(s => s.id);
+    const ag = liveCopy && saved.clientId ? E.agendaFor(w, saved.clientId, Date.now()) : null;
+    const next = ag && ag.days.find(d => d.date >= ag.date && d.kind === "seance" && d.sessionId && d.status !== "faite");
+    return next && next.sessionId && ss.some(s => s.id === next.sessionId) ? [next.sessionId] : liveCopy ? [ss[0].id] : [];
+  }, []);
+  const ws = useWorkspace({ program: current, draft: draftApi, wide, rootRef, quiet: blank, openAt });
 
   // Brouillons rangés lus après l'ouverture (rechargement sur cet écran) : même reprise, si rien n'a encore été modifié.
   useEffect(() => {
@@ -413,7 +413,7 @@ function EditView({ base, saved }) {
   const goAssign = () => nav.go(`${base}/assigner/${encodeURIComponent(id)}`);
   const assign = async () => {
     if (!dirty) { goAssign(); return; }
-    const ok = await confirm({ title: "Enregistrer avant d'assigner ?", text: `Tes ${words} recevront la version enregistrée.`,
+    const ok = await confirm({ title: "Enregistrer d'abord ?", text: `Tes ${words} recevront la version enregistrée.`,
       confirmLabel: "Enregistrer et continuer", cancelLabel: "Rester ici" });
     if (ok) save({ then: goAssign });
   };
@@ -470,7 +470,7 @@ function EditView({ base, saved }) {
 
   const banners = html`
     ${restored && dirty && html`<${Notice} tone="info" icon="undo-2"
-      action=${html`<div class="cb-notice-acts"><${Button} kind="primary" size="s" onClick=${() => save()}>Enregistrer<//><${Button} kind="ghost" size="s" onClick=${throwAway}>Jeter<//></div>`}>
+      action=${html`<${Button} kind="ghost" size="s" onClick=${throwAway}>Jeter<//>`}>
       Tes modifications non enregistrées ont été gardées.
     <//>`}
     ${stale && !draft && html`<${Notice} tone="warn" icon="undo-2" title=${`Modifications non enregistrées (${fmtAgo(stale.at, Date.now())})`}
@@ -491,16 +491,6 @@ function EditView({ base, saved }) {
         <${Button} kind="ghost" size="s" onClick=${nextActs.cancel}>Annuler ce cycle<//>
       </div>
     </section>`}
-    ${client && !isNext && html`<div class="card cb-copy">
-      <span class="tile" aria-hidden="true"><${Icon} name=${isOld ? "rotate-ccw" : "user"} /></span>
-      <div class="grow stack" style="--gap:2px">
-        <div class="strong wrap-any">${isOld ? "Ancien programme" : "Programme"} ${deNom(who)}</div>
-        <div class="small sub wrap-any">${isOld
-          ? (active ? `${who} suit maintenant ${quote(active.name)}. Celui-ci reste dans son historique.` : `${who} n'a plus de programme en cours. Celui-ci reste dans son historique.`)
-          : tpl ? dot(`Copie de ${quote(tpl.name)}. Tes changements ne touchent ${queNom(who)}`) : dot(`Copie d'un modèle qui n'existe plus. Tes changements ne touchent ${queNom(who)}`)}</div>
-      </div>
-      <${Button} kind="ghost" size="s" onClick=${() => nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`)}>Fiche<//>
-    </div>`}
     ${client && !isNext && !isOld && html`<${NextCycle} clientId=${client.id} base=${base} />`}
     ${client && !isOld && html`<${CareCard} w=${w} client=${client} program=${current} />`}
     ${client && (tplChanges.length > 0 || tplInfo.conflicts.length > 0) && html`<${Notice} tone="info" icon="sparkles" title="Le modèle a changé depuis cette copie"
@@ -508,36 +498,42 @@ function EditView({ base, saved }) {
       ${tplChanges.length ? `Tu peux reprendre ses changements : ce que tu as changé pour ${who} reste.`
         : `Il a changé ce que tu avais réglé pour ${who} : ses réglages restent tant que tu ne choisis pas le modèle.`}
     <//>`}
-    ${isTemplate && followed && html`<div class="cb-who small">
-      <${AvatarStack} people=${follow.following} later=${follow.upcoming} />
-      <span class="sub">${followed}</span>
-    </div>`}`;
+    `;
+  // Une ligne sous la phrase : à qui il est, ou qui le suit.
+  const say = client ? !isNext && html`<p class="small sub wrap-any">${isOld
+      ? (active ? `${who} suit maintenant ${quote(active.name)}. Celui-ci reste dans son historique.` : `${who} n'a plus de programme en cours. Celui-ci reste dans son historique.`)
+      : dot(`${tpl ? `Copie de ${quote(tpl.name)}. ` : ""}Tes changements ne touchent ${queNom(who)}`)}</p>`
+    : followed && html`<p class="cb-who small sub"><${AvatarStack} people=${follow.following} later=${follow.upcoming} /><span>${followed}</span></p>`;
 
   const selIsProgram = !ws.sel || ws.sel.kind === "program";
   const left = html`
     ${banners}
-    <${ProgramHead} p=${current} act=${ws.act} selected=${wide && selIsProgram} nameRef=${nameRef} />
+    <${ProgramHead} p=${current} act=${ws.act} selected=${wide && selIsProgram} nameRef=${nameRef} say=${say} />
     <${IssuesBox} issues=${ws.issues} act=${ws.act} />
-    <${Plan} ...${ws.planProps} />`;
+    <${Plan} ...${ws.planProps} />
+    <${ProgramNotes} p=${current} />`;
 
-  const right = html`
-    ${isTemplate && html`<${IconButton} icon="users" label=${`Assigner à des ${words}`} onClick=${assign} />`}
-    <${IconButton} icon="ellipsis" label="Plus d'actions" onClick=${() => setMenu(true)} />`;
+  const right = html`<${IconButton} icon="ellipsis" label="Plus d'actions" onClick=${() => setMenu(true)} />`;
+  const title = !client ? "Programme" : `${isNext ? "Prochain cycle" : isOld ? "Ancien programme" : "Programme"} ${deNom(who)}`;
 
   const nIssues = ws.issues.length;
   const saveBar = dirty && html`<div class=${`cb-savebar${barNew ? " is-new" : ""}`} role="region" aria-label="Modifications non enregistrées">
     <div class="cb-savebar-in">
       <span class="cb-savebar-t"><i class="cb-dot" aria-hidden="true"></i>Modifications non enregistrées${nIssues ? html`<span class="muted"> · ${plural(nIssues, "point")} à vérifier</span>` : ""}</span>
       <div class="cb-savebar-btns">
-        <${Button} kind="ghost" size="s" onClick=${barTap(discard)}>Annuler les modifications<//>
+        <${Button} kind="ghost" size="s" label="Annuler les modifications" onClick=${barTap(discard)}>Annuler<//>
         <${Button} kind="primary" icon=${wide ? "check" : undefined} onClick=${barTap(() => save())}>Enregistrer<//>
       </div>
     </div>
   </div>`;
+  // Rien à enregistrer : le geste suivant d'un programme à soi est de le donner (dès qu'il contient un exercice).
+  const giveBar = !dirty && isTemplate && current.sessions.some(s => s.blocks.some(b => b.items.length)) && html`<div class="cb-bar">
+    <div class="cb-bar-in"><${Button} kind="primary" icon="users" onClick=${assign}>Donner à mes ${words}<//></div>
+  </div>`;
 
   return html`
     <div class=${`scroll cb-ed${wide ? " is-wide" : ""}`} ref=${rootRef}>
-      <${TopBar} title=${current.name || "Programme"} onBack=${leave} right=${right} />
+      <${TopBar} title=${title} onBack=${leave} right=${right} />
       ${wide
         ? html`<div class="cb-ed-cols">
             <div class="cb-ed-left" onKeyDown=${ws.onPlanKey}><div class="cb-ed-left-in">${left}</div></div>
@@ -546,14 +542,14 @@ function EditView({ base, saved }) {
             </div>
           </div>`
         : html`<div class="page cb-ed-page" onKeyDown=${ws.onPlanKey}>${left}</div>`}
-      ${saveBar}
+      ${saveBar || giveBar}
     </div>
     ${ws.sheets}
     <${PropagateSheet} open=${!!prop} onClose=${closeProp} preview=${livePreview} word=${word} days=${prop ? prop.days : ""} onApply=${apply}
       take=${take} onTake=${(/** @type {any} */ c, /** @type {boolean} */ on) => setTake(t => withTake(t, c, on))} />
     <${Sheet} open=${menu} onClose=${() => setMenu(false)} title=${current.name || "Programme"}>
       <${List} plain=${true}>
-        ${isTemplate && html`<${Row} icon="users" title=${`Assigner à des ${words}`} onClick=${() => { setMenu(false); assign(); }} />`}
+        ${isTemplate && dirty && html`<${Row} icon="users" title=${`Donner à mes ${words}`} onClick=${() => { setMenu(false); assign(); }} />`}
         ${client && html`<${Row} icon="user" title=${`Voir la fiche ${deNom(who)}`} onClick=${() => { setMenu(false); nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`); }} />`}
         ${isTemplate && html`<${Row} icon="copy" title="Dupliquer ce programme" sub=${dirty ? "Enregistre d'abord tes modifications." : `La copie rejoint ${quote("Mes programmes")}.`}
           onClick=${dirty ? undefined : duplicate} />`}

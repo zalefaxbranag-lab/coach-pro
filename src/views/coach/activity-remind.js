@@ -1,7 +1,7 @@
 // @ts-check
 /* Feuille « Relancer » (paiement en retard) et « Proposer le renouvellement » (forfait presque fini) : un message poli,
    prérempli par un modèle (jamais par l'IA : rien d'argent ne part vers l'IA), modifiable, envoyé dans le fil de
-   discussion de l'élève, ou par WhatsApp / SMS s'il n'ouvre plus l'app. La carte « À traiter » qui correspond est
+   discussion de l'élève, ou par WhatsApp / SMS s'il n'ouvre plus l'app. La carte « Aujourd'hui » qui correspond est
    marquée faite, pour ne pas relancer deux fois. Un signe grave que le coach n'a pas encore vu : aucun rappel ne part d'ici, comme
    dans la file (`careFirst`, RC-07). */
 import { html, useSeeded } from "../../lib/html.js";
@@ -11,7 +11,7 @@ import { eur, plural, cleanText } from "../../lib/format.js";
 import { fmtDM } from "../../lib/dates.js";
 import { haptic } from "../../lib/haptics.js";
 import { Sheet } from "../../ui/sheet.js";
-import { Button, Badge, TextArea, Avatar, Notice } from "../../ui/components.js";
+import { Button, TextArea, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { nb, daysLate, forfaitOf } from "./activity-data.js";
@@ -44,7 +44,7 @@ export function cardFor(w, t, now) {
 }
 
 /**
- * Relance d'une carte de la file (paiement en retard, forfait) : la même feuille que l'écran Activité (dans l'app,
+ * Relance d'une carte de la file (paiement en retard, forfait) : la même feuille que l'écran Paiements (dans l'app,
  * WhatsApp, SMS). Null si la carte ne parle ni d'un paiement ni d'un forfait connus.
  * @param {World} w @param {import("../../lib/types.js").Card} card @param {number} now @returns {RemindTarget|null}
  */
@@ -82,7 +82,7 @@ export function remindersSent(w, now) {
 }
 
 /**
- * Message prérempli : le brouillon du moteur (le même que « Préparer un rappel » dans À traiter), sinon un modèle local.
+ * Message prérempli : le brouillon du moteur (le même que « Préparer un rappel » dans Aujourd'hui), sinon un modèle local.
  * @param {World} w @param {RemindTarget} t @param {number} now
  */
 export function draftOf(w, t, now) {
@@ -145,7 +145,6 @@ export function RemindSheet({ target, onClose }) {
   const [text, setText] = useSeeded(key, () => (target ? draftOf(store.get(), target, Date.now()) : ""));
   if (!target) return html`<${Sheet} open=${false} onClose=${onClose} />`;
   const c = target.client;
-  const name = `${c.firstName} ${c.lastName}`.trim();
   const who = E.shownName(w, c); // avec l'initiale du nom si deux élèves ont le même prénom
   const title = target.kind === "paiement" ? `Relancer ${who}` : nb(`Renouvellement : ${who}`);
   const ctx = target.kind === "paiement"
@@ -182,18 +181,9 @@ export function RemindSheet({ target, onClose }) {
       <${Button} kind="primary" icon="send" disabled=${!clean || !exists || !!care} onClick=${send}>Envoyer<//>`}>
     <div class="stack" style="--gap:14px">
       ${care && html`<${Notice} tone="danger">${nb(care)}<//>`}
-      <div class="hstack cc-remind-who">
-        <${Avatar} person=${c} />
-        <div class="grow stack" style="--gap:2px">
-          <span class="strong wrap-any">${name}</span>
-          <span class="small muted">${ctx}</span>
-        </div>
-      </div>
+      <p class="small sub" style="margin:0">${ctx}</p>
       <div class="field">
-        <div class="between">
-          <span class="label" aria-hidden="true">Message</span>
-          <${Badge} icon="file-text" title="Texte type, à adapter si besoin">modèle<//>
-        </div>
+        <span class="label" aria-hidden="true">Message</span>
         <${TextArea} value=${text} onInput=${setText} rows=${6} maxLength=${1000} label="Message" onSubmit=${send} />
         <span class="hint">${willRead(w, c, `Il arrive dans votre fil de discussion, dans l'app ${E.deNom(c.firstName)}.`, c.firstName)} Modifie-le à ta façon.</span>
       </div>

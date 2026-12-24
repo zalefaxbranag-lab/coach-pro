@@ -516,7 +516,7 @@ export function unnotedNote(w, client, now, change = false) {
   if (!n) return { title: "La séance d'aujourd'hui n'est pas notée", text: `Si elle a eu lieu, note-la d'abord : ${then}`, date: today, n };
   const open = past.filter(u => !absenceCharge(client, u.date)).length, many = open > 1;
   const money = !open || !b ? "" : b.formula === "forfait" ? `${many ? "Elles ne sont pas décomptées" : "Elle n'est pas décomptée"} du forfait. ` : b.formula === "seance" && b.price > 0 ? `${many ? "Elles ne sont pas facturées" : "Elle n'est pas facturée"} (${eur(b.price * open)}). ` : "";
-  const wait = change ? `Note-${n > 1 ? "les" : "la"} d'abord : ${n > 1 ? "ensuite, elles suivront la nouvelle formule." : then}` : `Sans réponse, ${n > 1 ? "elles restent" : "elle reste"} à noter dans « À traiter ».`;
+  const wait = change ? `Note-${n > 1 ? "les" : "la"} d'abord : ${n > 1 ? "ensuite, elles suivront la nouvelle formule." : then}` : `Sans réponse, ${n > 1 ? "elles restent" : "elle reste"} à noter dans « Aujourd'hui ».`;
   return {
     title: n > 1 ? `${n} séances pas encore notées` : `Séance ${deJour(past[0].date, today)} pas encore notée`,
     text: `${n > 1 ? `${endDot(cap(joinFr(past.map(u => day(u.date)))))} ` : ""}${money}${wait}${here ? " Celle d'aujourd'hui n'est pas notée non plus : si elle a eu lieu, note-la aussi." : ""}`,
@@ -531,7 +531,7 @@ export function unnotedNote(w, client, now, change = false) {
 export function unsaidNote(w, client, now) {
   const b = client.billing, f = !!b && b.formula === "forfait", list = moneyAsks(w, client, now).days, n = list.length, many = n > 1;
   return !n ? null : { title: many ? `${n} séances avec toi à noter` : `Séance ${deJour(list[0].date, todayOf(client, now))} à noter`,
-    text: `${many ? `${endDot(cap(joinFr(list.map(u => day(u.date)))))} Elles ne sont` : "Elle n'est"} pas ${f ? `${many ? "décomptées" : "décomptée"} du forfait` : `${many ? "facturées" : "facturée"} (${eur(b.price * n)})`}. Pas eu lieu ? Dis-le dans « À traiter ».`, date: list[0].date, n };
+    text: `${many ? `${endDot(cap(joinFr(list.map(u => day(u.date)))))} Elles ne sont` : "Elle n'est"} pas ${f ? `${many ? "décomptées" : "décomptée"} du forfait` : `${many ? "facturées" : "facturée"} (${eur(b.price * n)})`}. Pas eu lieu ? Dis-le dans « Aujourd'hui ».`, date: list[0].date, n };
 }
 /** Séances faites que rien n'a comptées, celles que `unnotedNote` demande déjà de noter mises à part : dites une seule fois. @param {import("../../lib/types.js").World} w @param {Client} client @param {number} now */
 export const uncountedAlone = (w, client, now) => uncountedList(w, client, now).length;
@@ -552,7 +552,7 @@ export function uncountedLost(w, client, now, n) {
   return uncountedList(w, client, now).filter(x => (b.formula === "mensuel" ? !(isKey(b.start) && b.start <= x.date) : !still.has(x.log.id) && !sessionCharge(c, x.log, x.date))).length;
 }
 /** Après la pause ou la fin : ce qui attend toujours, à la suite du message. @param {ReturnType<typeof unnotedNote>} note */
-export const stillUnnoted = note => (note && note.n ? ` ${note.n > 1 ? `${note.n} séances restent` : "Une séance reste"} à noter dans « À traiter ».` : "");
+export const stillUnnoted = note => (note && note.n ? ` ${note.n > 1 ? `${note.n} séances restent` : "Une séance reste"} à noter dans « Aujourd'hui ».` : "");
 /** Séances faites que rien n'a comptées, avant un geste qui les ferait oublier. @param {number} n */
 export const uncountedNote = n => (n ? `${plural(n, "séance pas comptée", "séances pas comptées")} : à toi de voir d'abord, dans « Activité et paiements » de sa fiche.` : "");
 

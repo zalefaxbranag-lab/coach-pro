@@ -1,14 +1,15 @@
 // @ts-check
 /**
- * Assigner un modèle (bibliothèque ou « Mes programmes ») à des élèves actifs : cases à cocher, recherche,
- * « Tout sélectionner », ce que chacun remplace, quand il commence, aperçu de l'agenda du premier choisi (calculé sur
- * une copie simulée du monde, rien n'est écrit), puis `assignProgram` avec Annuler et retour aux programmes.
- * Contrat K7 : la source peut aussi être le programme d'un élève (dupliqué dans « Mes programmes », puis assigné) ;
+ * Donner un programme (bibliothèque ou « Mes programmes ») à des élèves : « Pour qui ? », puis « Quand ? ». Des cases à
+ * cocher, ce que chacun suit aujourd'hui, et la barre du bas dit quand il commence. `assignProgram`, avec Annuler et
+ * retour aux programmes. Le choix du début et l'aperçu des séances (calculé sur une copie simulée du monde, rien n'est
+ * écrit) sont à côté sur ordinateur, sous l'élève quand on vient pour lui seul, sinon dans la feuille « Quand ? ».
+ * Contrat K7 : la source peut aussi être le programme d'un élève (dupliqué dans « Mes programmes », puis donné) ;
  * `?eleve=<id>` coche cet élève d'emblée, `&cycle=1` titre « Nouveau cycle pour Julie ». Début différé : dès qu'un
  * élève coché a un programme en cours qui a une fin, « Quand ? » propose de commencer à la fin de ce programme (par
  * défaut) ou de le remplacer dès sa prochaine séance.
- * Nom vu par les élèves (CP-17) : proposé sans prénom d'élève ni remarque interne, modifiable, alerte s'il garde le
- * prénom d'un autre élève. Avant d'assigner à plusieurs (CP-15) : confirmation avec ce qui mérite un regard (santé,
+ * Nom vu par les élèves (CP-17) : proposé sans prénom d'élève ni remarque interne, modifiable (« ⋯ »), alerte s'il garde
+ * le prénom d'un autre élève. Avant de donner à plusieurs (CP-15) : confirmation avec ce qui mérite un regard (santé,
  * reprise face à un programme exigeant, programme déjà suivi), chaque groupe à décocher. « Changer de programme » pour
  * l'élève venu de sa fiche ou d'un nouveau cycle (CP-16), sans la liste de tous les élèves.
  */
@@ -16,9 +17,8 @@ import { html, useMemo, useRef, useState, useSeeded } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { scrollInto } from "../../lib/scroll.js";
 import { addDays, fmtDM, tsAt } from "../../lib/dates.js";
-import { joinFr } from "../../lib/format.js";
+import { joinFr, plural } from "../../lib/format.js";
 import { APP_NAME } from "../../config.js";
 import * as E from "../../engine/index.js";
 import { awayTail } from "./away.js";
@@ -31,9 +31,10 @@ import { careCheck } from "./client-care.js";
 import { Avatar, Button, Empty, Notice, SearchInput, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
+import { More } from "../../ui/more.js";
 import { useToast } from "../../ui/screen.js";
 import { uid } from "../../lib/ids.js";
-import { goalIcon, goalLabel, levelFact, audienceLabel, isLibrary, programFacts, studentsLabel, quote, approxMin, dayLabel, deNom, dot, nameOf } from "./programs-bits.js";
+import { goalIcon, goalLabel, isLibrary, perWeek, programFacts, studentsLabel, quote, dayLabel, deNom, dot, nameOf } from "./programs-bits.js";
 import { useWidth, TextField } from "./editor-fields.js";
 import { wordPlural } from "./shell.js";
 import { duplicateProgram } from "./editor-model.js";
@@ -48,7 +49,7 @@ import { duplicateProgram } from "./editor-model.js";
  * de reprise, le jour n'est pas connu). @typedef {{ id: string, startsOn: string, endsOn: string, week: number, weeks: number }} Later */
 /** « le lundi 28 déc. », « après la reprise du suivi ». @param {string} on */
 const startWords = on => (on ? `le ${dayLabel(on)}` : "après la reprise du suivi");
-/** Point à vérifier avant d'assigner (CP-15) : un groupe d'élèves, à décocher pour ne pas leur assigner. @typedef {{ id: string, icon: string, title: string, sub: string, ids: string[] }} Check */
+/** Point à vérifier avant de donner (CP-15) : un groupe d'élèves, à décocher pour ne pas le leur donner. @typedef {{ id: string, icon: string, title: string, sub: string, ids: string[] }} Check */
 
 /** Largeur (px) de la vue à partir de laquelle la liste et le résumé sont côte à côte. */
 const WIDE = 860;
@@ -172,7 +173,7 @@ export function assignChecks(w, t, chosen, now = Date.now()) {
   }
   const flagged = chosen.filter(c => !!c.health && (c.health.flagged || isFlagged(c.health.answers)) && !c.health.coachAck);
   add("sante", "shield-alert", flagged, l => `${someNames(l, w)} : questionnaire santé « oui »`,
-    many => `Tu n'as pas encore confirmé avoir vu ${many ? "leurs" : "ses"} réponses (dans « À traiter »).`);
+    many => `Tu n'as pas encore confirmé avoir vu ${many ? "leurs" : "ses"} réponses (dans « Aujourd'hui »).`);
   // Grossesse, avis attendu (ELV-06) : ce que l'app fera de ce programme.
   for (const c of chosen) { const x = careCheck(w, c, t); if (x) add(`avis-${c.id}`, "heart", [c], () => x.title, x.sub); }
   const zoned = chosen.filter(c => !!c.health && Array.isArray(c.health.zones) && c.health.zones.length > 0);
@@ -187,6 +188,18 @@ export function assignChecks(w, t, chosen, now = Date.now()) {
     many => many ? "Une copie neuve remplace la leur : leurs réglages propres (charges, alternatives, jours) repartent du modèle."
       : "Une copie neuve remplace la sienne : ses réglages propres (charges, alternatives, jours) repartent du modèle.");
   return out;
+}
+
+/**
+ * Ce qui passe avant tout programme, dit sur la rangée de l'élève : jamais seulement plus bas ou derrière un geste.
+ * @param {World} w @param {Client} c @param {number} now
+ */
+export function careLine(w, c, now) {
+  const care = E.careNow(w, c, now), today = E.todayOf(c, now);
+  if (care && care.kind === "alerte") return `A signalé ${E.alertWhat(/** @type {any} */ (care.alert.kind))} ${E.dayWord(care.alert.date, today)}`;
+  if (care && care.kind === "douleur") return `Douleur ${care.pain.score}/10 ${E.zoneAu(care.pain.zone)} ${E.dayWord(care.pain.date, today)}`;
+  if (E.clearanceWait(c, E.daysOf(w, c.id))) return "Attend le feu vert d'un médecin";
+  return c.health && (c.health.flagged || isFlagged(c.health.answers)) && !c.health.coachAck ? "Questionnaire santé à lire" : "";
 }
 
 /**
@@ -264,14 +277,14 @@ export function AssignView({ base }) {
   const t = sourceOf(w, idFromPath(nav.path));
   if (!t) {
     return html`<div class="scroll">
-      <${TopBar} title="Assigner" fallback=${`${base}/programmes`} />
+      <${TopBar} title="Programme" fallback=${`${base}/programmes`} />
       <div class="page">
         <${Empty} icon="clipboard-list" title="Programme introuvable" text="Il a peut-être été supprimé. Choisis-en un autre dans tes programmes."
           action=${html`<${Button} kind="primary" icon="arrow-left" onClick=${() => nav.go(`${base}/programmes`)}>Voir les programmes<//>`} />
       </div>
     </div>`;
   }
-  return html`<${Assign} key=${t.id} base=${base} t=${t} eleve=${nav.params.eleve || ""} cycle=${nav.params.cycle === "1"} />`;
+  return html`<${Assign} key=${`${t.id}|${nav.params.eleve || ""}`} base=${base} t=${t} eleve=${nav.params.eleve || ""} cycle=${nav.params.cycle === "1"} />`;
 }
 
 /** @param {{ base: string, t: Program, eleve: string, cycle: boolean }} props */
@@ -290,6 +303,9 @@ function Assign({ base, t, eleve, cycle }) {
   // « Changer de programme » (CP-16) ; la liste de tous les élèves, repliée quand on vient pour un seul élève.
   const [picker, setPicker] = useState(false);
   const [everyone, setEveryone] = useState(false);
+  // « ⋯ » : changer le nom vu par les élèves ; téléphone : la feuille « Quand ? ».
+  const [naming, setNaming] = useState(false);
+  const [look, setLook] = useState(false);
   // Confirmation avant d'assigner à plusieurs (CP-15) ; une seule assignation par geste (double tap).
   const [ask, setAsk] = useState(false);
   const doneRef = useRef(false);
@@ -314,6 +330,8 @@ function Assign({ base, t, eleve, cycle }) {
   const isCycle = cycle && !!target;
   // Venu pour un seul élève (sa fiche, un nouveau cycle) : lui seul, les autres à la demande (CP-16, CP-32).
   const single = !!target && !everyone;
+  // « Quand ? » et l'aperçu sur la page (à côté, ou sous la seule personne), sinon dans une feuille ouverte par la barre.
+  const inline = wide || single;
   const away = (w.clients || []).filter(c => c && !isActive(c)).length;
   const current = useMemo(() => new Map(clients.map(c => [c.id, E.programFor(w, c.id)])), [w, clients]);
   // Fin du programme actuel de chaque élève (K7) : de quoi proposer « à la fin de son programme actuel ».
@@ -330,8 +348,8 @@ function Assign({ base, t, eleve, cycle }) {
   const preview = useMemo(() => (first ? previewFor(w, t, first, Date.now(), firstLate) : null), [w, t, first && first.id, tick, firstLate]);
   const again = chosen.filter(c => { const p = current.get(c.id); return !!p && (p.templateId === t.id || p.id === t.id); });
   const progress = useMemo(() => (isCycle && target ? E.programProgress(w, target.id, Date.now()) : null), [w, isCycle, target && target.id, tick]);
-  const facts = programFacts(t);
-  const lib = isLibrary(t);
+  const minutes = programFacts(t).minutes;
+  const cares = useMemo(() => new Map(clients.map(c => [c.id, careLine(w, c, Date.now())])), [w, clients, tick]);
 
   /** @param {string} id */
   const toggle = id => { haptic("tick"); setSel(s => (s.includes(id) ? s.filter(x => x !== id) : [...s, id])); };
@@ -353,6 +371,7 @@ function Assign({ base, t, eleve, cycle }) {
 
   const assign = () => {
     if (!chosen.length) return;
+    setLook(false);
     if (needsConfirm(chosen.length, checks.length, replacing.length)) { haptic("tap"); setAsk(true); return; }
     doAssign(chosen.map(c => c.id));
   };
@@ -374,91 +393,94 @@ function Assign({ base, t, eleve, cycle }) {
     const waits = ids.map(id => E.clientOf(token, id)).filter(c => !!c && !!c.nextProgram).map(c => E.nextStartOf(c, E.todayOf(c, now)) || "");
     const rest = ids.length - waits.length;
     const text = !waits.length
-      ? `${isCycle && one ? "Nouveau cycle assigné" : "Programme assigné"} à ${who}. Il démarre à ${one ? "sa" : "leur"} prochaine séance.`
+      ? `${isCycle && one ? "Nouveau cycle donné" : "Programme donné"} à ${who}. Il démarre à ${one ? "sa" : "leur"} prochaine séance.`
       : one ? dot(`${isCycle ? "Nouveau cycle prévu" : "Programme prévu"} pour ${who} : il commence ${startWords(waits[0])}`)
-      : !rest ? `Programme assigné à ${who}. Chacun le commence à la fin de son programme actuel.`
-      : `Programme assigné à ${who} : ${waits.length > 1 ? `${waits.length} le commencent à la fin de leur programme actuel` : "1 le commence à la fin de son programme actuel"}, ${rest > 1 ? "les autres dès leur prochaine séance" : "l'autre dès sa prochaine séance"}.`;
+      : !rest ? `Programme donné à ${who}. Chacun le commence à la fin de son programme actuel.`
+      : `Programme donné à ${who} : ${waits.length > 1 ? `${waits.length} le commencent à la fin de leur programme actuel` : "1 le commence à la fin de son programme actuel"}, ${rest > 1 ? "les autres dès leur prochaine séance" : "l'autre dès sa prochaine séance"}.`;
     toast([text, awayTail(token, ids)].filter(Boolean).join(" "), { tone: "ok", undo: () => store.revert(token) });
     nav.go(afterAssign(base, isCycle, ids, target ? target.id : "", waits.length > 0), { replace: true });
   };
 
   const n = chosen.length;
   const forTarget = n === 1 && !!first && !!target && first.id === target.id;
-  const cta = n ? (isCycle && forTarget && first ? `${firstLate ? "Prévoir" : "Lancer"} le nouveau cycle ${deNom(nameOf(first))}`
-    : forTarget && first ? `Assigner à ${nameOf(first)}` : `Assigner à ${studentsLabel(n, word)}`) : "Assigner";
+  const cta = !n ? `Coche un ${word}` : isCycle && forTarget && first ? `${firstLate ? "Prévoir" : "Lancer"} le nouveau cycle ${deNom(nameOf(first))}`
+    : first && n === 1 ? `Donner à ${nameOf(first)}` : `Donner à ${studentsLabel(n, word)}`;
   // « Nouveau cycle pour Julie » quand il tient dans la barre (côtés de 104 px, ~9 px par caractère) ; sinon
   // « Nouveau cycle », et le prénom passe dans la première ligne de la page.
   const fullTitle = isCycle && target ? `Nouveau cycle pour ${nameOf(target)}` : "";
   const fits = !!fullTitle && width - 224 >= fullTitle.length * 9;
-  const title = !isCycle ? "Assigner" : fits ? fullTitle : "Nouveau cycle";
+  const title = isCycle ? (fits ? fullTitle : "Nouveau cycle") : single && target ? `Pour ${nameOf(target)}` : "Pour qui ?";
   const lead = isCycle && target && !fits && html`<p class="cb-as-lead">Pour <strong>${nameOf(target)}</strong>${current.get(target.id)
     ? html`, à la suite de <span class="wrap-any">${quote(/** @type {Program} */ (current.get(target.id)).name)}</span>` : ""}.</p>`;
 
+  const from = t.clientId ? `Programme ${owner ? deNom(nameOf(owner)) : `de ton ${word}`}, ` : "";
+  const renamed = proposed !== t.name && typed == null && !naming;
   const head = html`<section class="card cb-as-tpl" aria-labelledby="cb-as-name">
-    <span class="tile cb-as-ico" aria-hidden="true"><${Icon} name=${goalIcon(t.goal)} /></span>
-    <div class="grow stack cb-as-tpl-text" style="--gap:4px">
-      <span class="eyebrow">${lib ? `Modèle ${APP_NAME}` : t.clientId ? `Programme ${owner ? deNom(nameOf(owner)) : `de ton ${word}`}` : "Mon programme"}</span>
+    <span class="tile" aria-hidden="true"><${Icon} name=${goalIcon(t.goal)} /></span>
+    <div class="grow stack cb-as-tpl-text" style="--gap:2px">
       <h2 class="h3 wrap-any" id="cb-as-name">${t.name}</h2>
-      <span class="subline">${[programSummary(t), facts.minutes ? approxMin(facts.minutes) : "", goalLabel(t.goal), audienceLabel(t.audience), t.level === "tous" ? "" : levelFact(t.level)].filter(Boolean).join(" · ")}</span>
+      <span class="subline">${from}${perWeek(t)}${!from && minutes ? `, ${minutes}\u00a0min` : ""}</span>
+      ${renamed && html`<span class="subline wrap-any">Tes ${wordPlural(word)} liront ${quote(proposed)}.</span>`}
       ${target && html`<div class="cb-as-change">
         <${Button} kind="secondary" size="s" icon="repeat" onClick=${() => setPicker(true)}>Changer de programme<//>
       </div>`}
     </div>
-    <${Button} kind="ghost" size="s" class="cb-as-see" iconRight="chevron-right" onClick=${() => nav.go(`${base}/programme/${encodeURIComponent(t.id)}`)}
-      label=${`Voir le programme ${t.name}`}>Voir<//>
+    <${More} title=${t.name} label="Plus d'options" class="cb-as-dots" items=${[
+      { icon: "eye", label: "Voir le programme", onClick: () => nav.go(`${base}/programme/${encodeURIComponent(t.id)}`) },
+      !naming && { icon: "pencil", label: `Changer le nom que verront tes ${wordPlural(word)}`, onClick: () => setNaming(true) },
+    ]} />
   </section>`;
 
   const list = clients.length
-    ? html`<section class="stack cb-as-who" style="--gap:12px" aria-labelledby="cb-as-who-t">
-        <div class="section-head">
-          <h2 class="h3" id="cb-as-who-t">Pour qui ?</h2>
-          ${!single && html`<button type="button" class="link cb-as-all" onClick=${toggleAll} disabled=${!shown.length}>${allShown ? "Tout désélectionner" : "Tout sélectionner"}</button>`}
-        </div>
+    ? html`<section class="stack cb-as-who" style="--gap:12px" aria-label="Pour qui ?">
         ${!single && clients.length >= SEARCH_FROM && html`<${SearchInput} value=${q} onInput=${setQ} placeholder="Prénom, nom ou étiquette" label=${`Rechercher un ${word}`} />`}
+        ${!single && html`<div class="section-head">
+          <h2 class="h3">Tes ${wordPlural(word)}</h2>
+          <button type="button" class="link cb-as-all" onClick=${toggleAll} disabled=${!shown.length}>${allShown ? "Tout décocher" : "Tout cocher"}</button>
+        </div>`}
         ${shown.length
-          ? html`<div class="list cb-as-list" role="group" aria-labelledby="cb-as-who-t">
-              ${shown.map(c => { const e = late ? ends.get(c.id) : null; return html`<${ClientCheck} key=${c.id} c=${c} on=${sel.includes(c.id)} prog=${current.get(c.id) || null} t=${t}
+          ? html`<div class="list cb-as-list" role="group" aria-label=${`Tes ${wordPlural(word)}`}>
+              ${shown.map(c => { const e = late ? ends.get(c.id) : null; return html`<${ClientCheck} key=${c.id} c=${c} on=${sel.includes(c.id)} prog=${current.get(c.id) || null} t=${t} care=${cares.get(c.id) || ""}
                 onToggle=${toggle} cycle=${isCycle && !!target && c.id === target.id} after=${e ? (e.startsOn ? `dès le ${fmtDM(e.startsOn)}` : "après la reprise") : ""} />`; })}
             </div>`
           : html`<p class="cb-none">Aucun ${word} ne correspond à ${quote(q.trim())}.</p>`}
         ${single && clients.length > 1 && html`<button type="button" class="link small cb-as-more" onClick=${() => { haptic("tick"); setEveryone(true); }}>
-          Assigner aussi à d'autres ${wordPlural(word)}</button>`}
+          Donner aussi à d'autres ${wordPlural(word)}</button>`}
         ${!single && away > 0 && html`<p class="xs muted cb-as-away">${away > 1 ? `Les ${studentsLabel(away, word)} en pause ou au suivi terminé n'apparaissent pas ici.` : `Un ${word} en pause ou au suivi terminé n'apparaît pas ici.`}</p>`}
       </section>`
     : html`<div class="card cb-empty-card"><${Empty} icon="users" title=${`Aucun ${word} actif pour l'instant`}
-        text=${`Invite un ${word} : tu pourras lui assigner ce programme dès son arrivée.`}
+        text=${`Invite un ${word} : ce programme l'attendra.`}
         action=${html`<${Button} kind="primary" icon="plus" onClick=${() => nav.go(`${base}/inviter`)}>${`Inviter un ${word}`}<//>`} /></div>`;
 
-  const when = later.length > 0 && html`<${WhenChoice} value=${start} onChange=${setPick} chosen=${chosen} later=${later} current=${current} />`;
+  const when = later.length > 0 && html`<${WhenChoice} value=${start} onChange=${setPick} chosen=${chosen} later=${later} current=${current} sheet=${!inline} />`;
   const others = chosen.slice(1);
   const othersLate = late ? others.filter(c => ends.has(c.id)).length : 0;
   const pending = first ? nextOf(w, first) : null;
   // Élèves dont l'app est sur un autre téléphone (RC-06) : le dire avant d'assigner, pas seulement après.
   const far = awayTail(w, chosen.map(c => c.id));
-  const summary = clients.length > 0 && html`<${Summary} t=${t} first=${first} n=${n} preview=${preview} prog=${first ? current.get(first.id) || null : null}
+  const summary = first && html`<${Summary} t=${t} first=${first} n=${n} preview=${preview} prog=${first ? current.get(first.id) || null : null}
     again=${again} word=${word} cycle=${isCycle && !!first && !!target && first.id === target.id} progress=${progress}
     startsOn=${firstLate && preview ? preview.startsOn : null} othersLate=${othersLate} pending=${pending}
     checks=${checks.filter(c => c.id !== "deja")} name=${shownName} far=${far} unseen=${E.studentAway(w, first)}
     resend=${!!first && E.awaitingInvite(first, E.daysOf(w, first.id))} />`;
-  const nameCard = html`<${ShownName} value=${typed ?? proposed} source=${t.name} leak=${leak} word=${word}
+  const nameCard = naming && html`<${ShownName} value=${typed ?? proposed} source=${t.name} leak=${leak} word=${word}
     onChange=${(/** @type {string} */ v) => setTyped(v)} />`;
 
-  // Téléphone : « Quand ? » apparaît sous la liste, hors de l'écran. La barre dit ce que fera le bouton, et mène au choix.
-  const one = n === 1;
-  const soon = !later.length ? "" : !late ? `${one ? "Remplace son programme" : "Remplace leurs programmes"} dès ${one ? "sa" : "leur"} prochaine séance.`
+  // Téléphone, plusieurs élèves à l'écran : la barre dit ce que fera le bouton ; le choix et l'aperçu sont à un toucher.
+  const one = n === 1, busy = chosen.some(c => !!current.get(c.id));
+  const soon = !later.length ? `${!busy ? "Commence" : one ? "Remplace son programme" : "Remplace leurs programmes"} ${busy ? "dès" : "à"} ${one ? "sa" : "leur"} prochaine séance.`
+    : !late ? `${one ? "Remplace son programme" : "Remplace leurs programmes"} dès ${one ? "sa" : "leur"} prochaine séance.`
     : one ? dot(`Commence ${startWords(later[0].startsOn)}${later[0].startsOn ? ", à la fin de son programme" : ""}`)
     : later.length === n ? "Chacun commence à la fin de son programme."
     : `${later.length > 1 ? `${later.length} commencent à la fin de leur` : "1 commence à la fin de son"} programme, ${n - later.length > 1 ? "les autres" : "l'autre"} tout de suite.`;
-  const toWhen = () => {
-    const el = rootRef.current && /** @type {HTMLElement|null} */ (rootRef.current.querySelector(".cb-as-when"));
-    if (!el) return;
-    haptic("tick");
-    scrollInto(el);
-    const on = /** @type {HTMLElement|null} */ (el.querySelector('[role="radio"][aria-checked="true"]'));
-    if (on) on.focus({ preventScroll: true });
-  };
-  const button = html`<${Button} kind="primary" size="l" block icon="users" disabled=${!n} onClick=${assign}>${cta}<//>`;
+  const regard = checks.filter(c => c.id !== "deja");
+  const openLook = () => { haptic("tap"); setLook(true); };
+  const button = html`<${Button} kind="primary" size="l" block icon=${n ? "check" : undefined} disabled=${!n} onClick=${assign}>${cta}<//>`;
   const sheets = html`
+    <${Sheet} open=${look && !inline && !!first} onClose=${() => setLook(false)} title=${later.length ? "Quand ?" : "Ce qui va se passer"}
+      footer=${html`<${Button} kind="secondary" onClick=${() => setLook(false)}>OK<//><${Button} kind="primary" onClick=${assign}>${cta}<//>`}>
+      <div class="stack" style="--gap:20px">${when}${summary}</div>
+    <//>
     <${ConfirmSheet} open=${ask} onClose=${() => setAsk(false)} onConfirm=${doAssign} chosen=${chosen} checks=${checks}
       replacing=${replacing} backs=${backs} late=${late} nLate=${late ? later.length : 0} name=${shownName} word=${word} far=${far} />
     <${ProgramPicker} open=${picker} onClose=${() => setPicker(false)} w=${w} t=${t} goal=${target && target.goal ? target.goal.type : t.goal}
@@ -474,39 +496,34 @@ function Assign({ base, t, eleve, cycle }) {
     ${wide
       ? html`<div class="page wide cb-as-cols">
           <div class="stack cb-as-main" style="--gap:20px">${lead}${head}${nameCard}${list}</div>
-          ${clients.length > 0 && html`<aside class="cb-as-side" aria-label="Résumé">
-            <div class="stack" style="--gap:12px">${when}${summary}${button}
-              ${!n && html`<p class="xs muted cb-as-hint">Coche au moins un ${word}.</p>`}</div>
+          ${clients.length > 0 && html`<aside class="cb-as-side" aria-label="Quand ?">
+            <div class="stack" style="--gap:16px">${when}${summary}${button}</div>
           </aside>`}
         </div>`
       : html`<div class="page cb-as-page">
-          <div class="stack" style="--gap:20px">${lead}${head}${nameCard}${list}${when}${summary}</div>
+          <div class="stack" style="--gap:20px">${lead}${head}${nameCard}${list}${inline && when}${inline && summary}</div>
         </div>
-        ${clients.length > 0 && html`<div class="cb-bar"><div class=${`cb-bar-in${soon ? " has-when" : ""}`}>
-          ${soon && html`<p class="cb-bar-when"><span class="grow" role="status">${soon}</span>
-            <button type="button" class="link" aria-label="Changer quand ça commence" onClick=${toWhen}>Changer</button></p>`}
+        ${clients.length > 0 && html`<div class="cb-bar"><div class=${`cb-bar-in${n && !inline ? " has-when" : ""}`}>
+          ${n > 0 && !inline && html`
+            ${regard.length > 0 && html`<button type="button" class="cb-bar-check" onClick=${openLook}><${Icon} name="triangle-alert" />
+              <span class="grow">${regard.length > 1 ? plural(regard.length, "point à vérifier", "points à vérifier") : regard[0].title}</span><${Icon} name="chevron-right" /></button>`}
+            <p class="cb-bar-when"><span class="grow" role="status">${soon}</span>
+              <button type="button" class="link" aria-label=${later.length ? "Changer quand ça commence" : "Voir ce qui va se passer"} onClick=${openLook}>${later.length ? "Changer" : "Voir"}</button></p>`}
           ${button}</div></div>`}`}
     ${sheets}
   </div>`;
 }
 
 /**
- * Nom que verront les élèves (CP-17) : celui proposé (sans prénom d'élève ni remarque interne), modifiable sur place.
+ * Nom que verront les élèves (CP-17) : celui proposé (sans prénom d'élève ni remarque interne), à changer ici.
  * Prévient s'il contient le prénom d'un autre élève.
  * @param {{ value: string, source: string, leak: string[], word: string, onChange: (v: string) => void }} props
  */
 function ShownName({ value, source, leak, word, onChange }) {
-  const [edit, setEdit] = useState(false);
-  const same = value.trim() === source.trim();
   return html`<section class="card cb-as-name" aria-labelledby="cb-as-name-t">
-    <div class="cb-as-name-head">
-      <h2 class="small strong grow" id="cb-as-name-t">Nom que verront tes ${wordPlural(word)}</h2>
-      ${!edit && html`<${Button} kind="ghost" size="s" icon="pencil" label=${`Modifier le nom que verront tes ${wordPlural(word)}`} onClick=${() => { haptic("tap"); setEdit(true); }}>Modifier<//>`}
-    </div>
-    ${edit
-      ? html`<${TextField} value=${value} onChange=${onChange} label=${`Nom que verront tes ${wordPlural(word)}`} placeholder=${source} maxLength=${120} class="cb-as-name-in" />`
-      : html`<p class="cb-as-name-v wrap-any">${value.trim() || source}</p>`}
-    ${!same && html`<p class="xs muted cb-as-name-src wrap-any">Ton modèle garde son nom : ${quote(source)}.</p>`}
+    <h2 class="small strong" id="cb-as-name-t">Nom que verront tes ${wordPlural(word)}</h2>
+    <${TextField} value=${value} onChange=${onChange} label=${`Nom que verront tes ${wordPlural(word)}`} placeholder=${source} maxLength=${120} class="cb-as-name-in" />
+    ${value.trim() !== source.trim() && html`<p class="xs muted cb-as-name-src wrap-any">Ton programme garde son nom : ${quote(source)}.</p>`}
     ${leak.length > 0 && html`<${Notice} tone="warn" icon="triangle-alert">
       Ce nom contient ${leak.length > 1 ? `les prénoms ${joinFr(leak)}` : `le prénom ${deNom(leak[0]).replace(/^d'|^de /, "")}`} : chaque ${word} qui reçoit ce programme le verra.
     <//>`}
@@ -526,7 +543,7 @@ function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, bac
   const n = chosen.length;
   /** @param {string} id */
   const toggle = id => { haptic("tick"); setOff(o => (o.includes(id) ? o.filter(x => x !== id) : [...o, id])); };
-  const title = replacing.length ? `Remplacer le programme de ${studentsLabel(replacing.length, word)} ?` : `Assigner à ${studentsLabel(n, word)} ?`;
+  const title = replacing.length ? `Remplacer le programme de ${studentsLabel(replacing.length, word)} ?` : `Donner à ${studentsLabel(n, word)} ?`;
   const what = late
     ? (nLate === n ? `Chaque ${word} le commence à la fin de son programme actuel.` : `${nLate > 1 ? `${nLate} le commencent à la fin de leur` : "1 le commence à la fin de son"} programme actuel, ${n - nLate > 1 ? "les autres dès leur" : "l'autre dès sa"} prochaine séance.`)
     : replacing.length
@@ -534,14 +551,14 @@ function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, bac
       : `Chaque ${word} le commence à sa prochaine séance.`;
   return html`<${Sheet} open=${open} onClose=${onClose} title=${title}
     footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//>
-      <${Button} kind=${replacing.length ? "danger" : "primary"} icon="users" disabled=${!ids.length} onClick=${() => onConfirm(ids)}>
-        ${ids.length ? `Assigner à ${studentsLabel(ids.length, word)}` : `Aucun ${word} choisi`}<//>`}>
+      <${Button} kind=${replacing.length ? "danger" : "primary"} disabled=${!ids.length} onClick=${() => onConfirm(ids)}>
+        ${ids.length ? `Donner à ${studentsLabel(ids.length, word)}` : `Aucun ${word} choisi`}<//>`}>
     <div class="stack cb-as-confirm" style="--gap:14px">
       <p class="sub"><span class="strong wrap-any">${quote(name)}</span> pour ${studentsLabel(n, word)}. ${what}</p>
       ${far && html`<p class="small sub"><${Icon} name="smartphone" class="ca-inline" />${far}</p>`}
       ${checks.length > 0 && html`<div class="stack" style="--gap:8px">
         <h3 class="h3">À vérifier</h3>
-        <p class="xs muted">Décoche un groupe pour ne pas lui assigner ce programme.</p>
+        <p class="xs muted">Décoche ce que tu préfères ne pas faire.</p>
         <div class="list cb-as-checks" role="group" aria-label="À vérifier">
           ${checks.map(c => {
             const on = !off.includes(c.id);
@@ -613,9 +630,9 @@ function nextOf(w, c) {
 /**
  * « Quand ? » (K7) : commencer à la fin du programme actuel (choix par défaut quand il a une fin) ou le remplacer dès
  * la prochaine séance. Plusieurs élèves : chacun à sa date ; ceux sans fin à venir commencent tout de suite.
- * @param {{ value: StartPick, onChange: (v: StartPick) => void, chosen: Client[], later: Later[], current: Map<string, Program|null> }} props
+ * @param {{ value: StartPick, onChange: (v: StartPick) => void, chosen: Client[], later: Later[], current: Map<string, Program|null>, sheet?: boolean }} props `sheet` : dans la feuille, qui a déjà le titre
  */
-function WhenChoice({ value, onChange, chosen, later, current }) {
+function WhenChoice({ value, onChange, chosen, later, current, sheet = false }) {
   const one = chosen.length === 1;
   const c0 = chosen[0];
   const p0 = current.get(c0.id) || null;
@@ -632,9 +649,9 @@ function WhenChoice({ value, onChange, chosen, later, current }) {
       + (rest.length === 1 ? ` ${nameOf(rest[0])} : dès sa prochaine séance.` : rest.length > 1 ? ` Les ${rest.length} autres : dès leur prochaine séance.` : "");
   }
   const opts = /** @type {{ v: StartPick, title: string, sub: string }[]} */ ([
-    { v: "apres", title: `Commencer à la fin de ${one ? "son" : "leur"} programme actuel`, sub: lateSub },
-    { v: "maintenant", title: `Remplacer dès ${one ? "sa" : "leur"} prochaine séance`,
-      sub: one && p0 ? `${quote(p0.name)} s'arrête là. Son historique reste intact.` : "Les programmes en cours s'arrêtent là. L'historique reste intact." },
+    { v: "apres", title: `À la fin de ${one ? "son" : "leur"} programme actuel`, sub: lateSub },
+    { v: "maintenant", title: `Dès ${one ? "sa" : "leur"} prochaine séance`,
+      sub: one && p0 ? `${quote(p0.name)} s'arrête là.` : "Les programmes en cours s'arrêtent là. L'historique reste intact." },
   ]);
   /** @param {StartPick} v */
   const choose = v => { if (v !== value) { haptic("tick"); onChange(v); } };
@@ -650,7 +667,7 @@ function WhenChoice({ value, onChange, chosen, later, current }) {
     if (btn) btn.focus();
   };
   return html`<section class="stack cb-as-when" style="--gap:12px" aria-labelledby="cb-as-when-t">
-    <h2 class="h3" id="cb-as-when-t">Quand ?</h2>
+    <h2 class=${sheet ? "sr-only" : "h3"} id="cb-as-when-t">Quand ?</h2>
     <div class="list cb-when" role="radiogroup" aria-labelledby="cb-as-when-t" onKeyDown=${onKey}>
       ${opts.map(o => {
         const on = o.v === value;
@@ -669,17 +686,17 @@ function WhenChoice({ value, onChange, chosen, later, current }) {
 
 /**
  * Une rangée à cocher : avatar, nom, et ce que le programme remplace (ou, début différé, après quoi il vient).
- * @param {{ c: Client, on: boolean, prog: Program|null, t: Program, onToggle: (id: string) => void, cycle?: boolean, after?: string }} props
+ * @param {{ c: Client, on: boolean, prog: Program|null, t: Program, onToggle: (id: string) => void, cycle?: boolean, after?: string, care?: string }} props `care` : ce qui passe avant tout programme (`careLine`)
  */
-function ClientCheck({ c, on, prog, t, onToggle, cycle, after }) {
+function ClientCheck({ c, on, prog, t, onToggle, cycle, after, care = "" }) {
   const name = `${c.firstName} ${c.lastName || ""}`.trim();
   const same = !!prog && (prog.templateId === t.id || prog.id === t.id);
   const sub = cycle
     ? (prog ? (after ? `Nouveau cycle après ${quote(prog.name)}, ${after}` : `Nouveau cycle, remplace ${quote(prog.name)}`) : "Nouveau cycle")
     : same ? "Suit déjà ce programme"
-    : prog ? (after ? `Après ${quote(prog.name)}, ${after}` : `Remplace ${quote(prog.name)}`) : "Aucun programme";
+    : !prog ? "Sans programme" : !on ? `Suit ${quote(prog.name)}` : after ? `Après ${quote(prog.name)}, ${after}` : `Remplace ${quote(prog.name)}`;
   return html`<button type="button" class=${`row cb-check-row cb-as-row${on ? " is-on" : ""}`} role="checkbox" aria-checked=${String(on)}
-      aria-label=${`${name}, ${sub}`} onClick=${() => onToggle(c.id)}>
+      aria-label=${[name, care, sub].filter(Boolean).join(", ")} onClick=${() => onToggle(c.id)}>
     <span class="check" data-on=${String(on)} aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>
     <${Avatar} person=${c} />
     <span class="grow stack" style="--gap:2px">
@@ -687,6 +704,7 @@ function ClientCheck({ c, on, prog, t, onToggle, cycle, after }) {
       <span class=${`subline wrap-any${!prog ? " cb-as-free" : ""}`}>
         ${same && html`<${Icon} name="circle-check" size=${14} class="cb-as-same" />`}${sub}
       </span>
+      ${care && html`<span class="cb-as-care"><${Icon} name="shield-alert" size=${15} />${care}</span>`}
     </span>
   </button>`;
 }
@@ -705,12 +723,7 @@ function ClientCheck({ c, on, prog, t, onToggle, cycle, after }) {
  *   far?: string, unseen?: boolean, resend?: boolean }} props
  */
 function Summary({ t, first, n, preview, prog, again, word, cycle, progress, startsOn, othersLate = 0, pending, checks = [], name, far = "", unseen = false, resend = false }) {
-  if (!first) {
-    return html`<section class="card cb-as-sum is-empty" aria-labelledby="cb-as-sum-t">
-      <h2 class="h3" id="cb-as-sum-t">Aperçu</h2>
-      <p class="sub small">Coche un ${word} pour voir ses prochaines séances avec ce programme.</p>
-    </section>`;
-  }
+  if (!first) return null;
   const up = preview ? preview.upcoming : [];
   const waits = typeof startsOn === "string"; // début différé ("" : après la reprise du suivi)
   const others = n - 1;
@@ -737,12 +750,10 @@ function Summary({ t, first, n, preview, prog, again, word, cycle, progress, sta
         <span>${progress.over
           ? `Son programme actuel est terminé depuis ${dayLabel(progress.endsOn)} (${progress.weeks} semaines).`
           : dot(`Son programme actuel en est à la semaine ${progress.week} sur ${progress.weeks} et ${progress.open ? "attend la reprise du suivi" : `se termine ${dayLabel(progress.endsOn)}`}`)}</span></li>`}
-      <li><${Icon} name="repeat" size=${16} />
+      ${!(prog && waits) && html`<li><${Icon} name="repeat" size=${16} />
         <span>${prog
-          ? waits
-            ? html`Commence ${startWords(startsOn || "")}, à la fin de <span class="wrap-any">${quote(prog.name)}</span>.`
-            : html`Remplace <span class="wrap-any">${quote(prog.name)}</span> dès sa prochaine séance. Son historique reste intact.${preview && preview.back ? ` ${preview.back}` : ""}`
-          : "Aucun programme en cours pour l'instant."}</span></li>
+          ? html`Remplace <span class="wrap-any">${quote(prog.name)}</span> dès sa prochaine séance. Son historique reste intact.${preview && preview.back ? ` ${preview.back}` : ""}`
+          : "Pas de programme en cours pour l'instant."}</span></li>`}
       ${pending && html`<li><${Icon} name="calendar-x" size=${16} />
         <span>Le cycle déjà prévu, <span class="wrap-any">${quote(pending.name)}</span>${pending.startsOn ? ` (${dayLabel(pending.startsOn)})` : ""}, est remplacé.</span></li>`}
       ${!unseen && html`<li><${Icon} name="message-circle" size=${16} /><span>Un message dans l'app lui annonce ${name ? html`<span class="wrap-any">${quote(name)}</span>` : "le changement"}.</span></li>`}

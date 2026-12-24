@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * Importer un programme (`/coach/importer`) : PDF, photo d'une feuille ou texte collé → ton copilote le met en forme
- * (IA réelle via le relais) → relecture côte à côte → « Enregistrer comme modèle » → assigner ou ouvrir dans l'éditeur.
+ * (IA réelle via le relais) → relecture côte à côte → « Enregistrer ce programme » → le donner à ses élèves, ou l'ouvrir.
  * Rien d'inventé : ce qui n'est pas compris reste en texte, à sa place. Lecture annulable ; repli honnête sur
  * un exemple (libellé « exemple ») quand l'IA est indisponible. Les étapes tiennent dans un seul écran.
  * Attente honnête : seules les étapes vraiment finies sont cochées (« 4 séances trouvées » arrive avec la réponse),
@@ -13,9 +13,9 @@ import { store, useWorld } from "../../lib/store.js";
 import { setBusy } from "../../lib/busy.js";
 import { haptic } from "../../lib/haptics.js";
 import { uid } from "../../lib/ids.js";
-import { plural, joinFr } from "../../lib/format.js";
+import { plural } from "../../lib/format.js";
 import { fmtAgo } from "../../lib/dates.js";
-import { Button, Choices, Notice, TopBar, Field, Status } from "../../ui/components.js";
+import { Button, Notice, TopBar, Field, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import * as E from "../../engine/index.js";
@@ -26,7 +26,7 @@ import { getTemplate } from "../../domain/templates.js";
 import { countItems } from "./editor-model.js";
 import { importDraft } from "./import-model.js";
 import { ReviewStep } from "./import-review.js";
-import { useWord, quote } from "./programs-bits.js";
+import { useWord, quote, Way } from "./programs-bits.js";
 import { toBase64, photoToJpeg, fileKind, officeMessage, fmtBytes, MAX_PDF, MAX_TEXT, MAX_PHOTO_IN, PHOTO_UNREADABLE } from "./import-file.js";
 import { keepReview, dropKept, loadKept } from "./import-keep.js";
 
@@ -39,7 +39,7 @@ import { keepReview, dropKept, loadKept } from "./import-keep.js";
 /** @typedef {{ step: 'source', error?: ImportError|null, retry?: ImportInput|null, text?: string, mode?: 'pdf'|'image'|'texte'|null }
  *   | { step: 'reading', name: string, kind: 'pdf'|'image'|'texte', startedAt: number, prepared: boolean, found?: Found|null }
  *   | { step: 'review', review: Review }
- *   | { step: 'done', programId: string, sessions: number, linked: number, kept: number, name: string }} State */
+ *   | { step: 'done', programId: string, sessions: number, kept: number, name: string }} State */
 /**
  * Lecture qui continue pendant que le coach regarde l'exemple.
  * @typedef {{ name: string, kind: 'pdf'|'image'|'texte', startedAt: number, status: 'reading'|'ready'|'error',
@@ -333,9 +333,8 @@ export function ImportView({ base }) {
     if (!token) { toast("Impossible d'enregistrer ce programme. Réessaie.", { tone: "danger" }); return; }
     haptic("success");
     setBusy("import-review", false);
-    const c = countItems(program);
     const kept = st.step === "review" ? st.review.kept.reduce((n, k) => n + k.lines.length, 0) : 0;
-    go({ step: "done", programId: program.id, sessions: program.sessions.length, linked: c.linked, kept, name: program.name });
+    go({ step: "done", programId: program.id, sessions: program.sessions.length, kept, name: program.name });
   };
   const restart = () => { setBusy("import-review", false); dropKept(); go({ step: "source" }); };
   const toPrograms = () => { setBusy("import-review", false); if (st.step === "review") dropKept(); KEEP = null; nav.go(`${base}/programmes`, { replace: true }); };
@@ -360,21 +359,17 @@ export function ImportView({ base }) {
   }
   if (st.step === "done") {
     const d = st;
-    // « 0 ligne gardée » n'apporte rien : la mention n'apparaît que s'il y en a.
-    const facts = [plural(d.sessions, "séance"), `${plural(d.linked, "exercice")} ${d.linked > 1 ? "reliés" : "relié"} à la bibliothèque`,
-      d.kept ? `${plural(d.kept, "ligne")} ${d.kept > 1 ? "gardées" : "gardée"} en texte` : ""].filter(Boolean);
     return html`<div class="scroll">
-      <${TopBar} title="Programme enregistré" fallback=${`${base}/programmes`} onBack=${toPrograms} />
+      <${TopBar} title="Enregistré" fallback=${`${base}/programmes`} onBack=${toPrograms} />
       <div class="page cb-done">
         ${banner}
         <div class="cb-done-ico" aria-hidden="true"><${Icon} name="circle-check" /></div>
         <h2 class="h2 wrap-any text-center">${d.name}</h2>
-        <p class="sub text-center">${joinFr(facts)}.</p>
-        <p class="small muted text-center">Il est dans ${quote("Mes programmes")}. Assigne-le en un geste à un ou plusieurs ${words}.</p>
+        <p class="sub text-center">${plural(d.sessions, "séance")}, dans ${quote("Mes programmes")}.${d.kept ? ` ${plural(d.kept, "ligne")} de ton document ${d.kept > 1 ? "y restent" : "y reste"} en texte.` : ""}</p>
         <div class="stack cb-done-acts" style="--gap:10px">
-          <${Button} kind="primary" size="l" block icon="users" onClick=${() => { KEEP = null; nav.go(`${base}/assigner/${encodeURIComponent(d.programId)}`); }}>Assigner à des ${words}<//>
-          <${Button} kind="secondary" block icon="pencil" onClick=${() => { KEEP = null; nav.go(`${base}/programme/${encodeURIComponent(d.programId)}`); }}>Ouvrir dans l'éditeur<//>
-          <${Button} kind="ghost" block icon="file-up" onClick=${() => go({ step: "source" })}>Importer un autre programme<//>
+          <${Button} kind="primary" size="l" block icon="users" onClick=${() => { KEEP = null; nav.go(`${base}/assigner/${encodeURIComponent(d.programId)}`); }}>Donner à mes ${words}<//>
+          <${Button} kind="secondary" block onClick=${() => { KEEP = null; nav.go(`${base}/programme/${encodeURIComponent(d.programId)}`); }}>Voir le programme<//>
+          <${Button} kind="ghost" block onClick=${() => go({ step: "source" })}>Importer un autre programme<//>
         </div>
       </div>
     </div>`;
@@ -401,7 +396,6 @@ export function ImportView({ base }) {
  *   saved?: KeptReview|null, onResume?: () => void, onDropSaved?: () => void }} props
  */
 function Source({ base, st, banner, onFile, onText, onSample, onRetry, onClear, onManual, onText2, saved, onResume, onDropSaved }) {
-  const { words } = useWord();
   const [mode, setMode] = useState(/** @type {'pdf'|'image'|'texte'|null} */ (st.mode || null));
   const [text, setText] = useState(st.text || "");
   const [drag, setDrag] = useState(false);
@@ -452,7 +446,7 @@ function Source({ base, st, banner, onFile, onText, onSample, onRetry, onClear, 
         <span class="tile" aria-hidden="true"><${Icon} name="file-text" /></span>
         <div class="grow stack cb-resume-text" style="--gap:2px">
           <span class="strong" id="cb-resume-t">Relecture en cours</span>
-          <span class="small sub wrap-any">${saved.review.fileName} · ${fmtAgo(saved.at, Date.now())}</span>
+          <span class="small sub wrap-any">${saved.review.fileName}, ${fmtAgo(saved.at, Date.now())}</span>
         </div>
         <div class="cb-resume-acts">
           <${Button} kind="primary" size="s" icon="arrow-right" onClick=${onResume}>Reprendre<//>
@@ -461,7 +455,7 @@ function Source({ base, st, banner, onFile, onText, onSample, onRetry, onClear, 
       </section>`}
       <div class="cb-import-intro">
         <h2 class="h2">Apporte ton programme</h2>
-        <p class="sub">PDF, photo ou texte collé : ton copilote le met en forme, tu relis, c'est prêt. Rien n'est inventé.</p>
+        <p class="sub">Ton copilote le met en forme, tu relis. Rien n'est inventé.</p>
       </div>
 
       ${!available && !err && html`<${Notice} tone="warn" icon="cloud-off" title="Ton copilote n'est pas joignable pour le moment"
@@ -482,40 +476,36 @@ function Source({ base, st, banner, onFile, onText, onSample, onRetry, onClear, 
         <//>
       </div>`}
 
-      <${Choices} label="D'où vient ton programme ?" value=${mode} cols=${3} onChange=${choose}
-        options=${[
-          { value: "pdf", label: "PDF", icon: "file-text", sub: "8 Mo au plus" },
-          { value: "image", label: "Photo d'une feuille", icon: "camera", sub: "nette et droite" },
-          { value: "texte", label: "Texte collé", icon: "clipboard-list", sub: "message ou tableur" },
-        ]} />
+      ${mode !== "texte" && html`<div class="cb-ways big" role="group" aria-label="D'où vient ton programme ?">
+        <${Way} icon="file-text" title="PDF" sub=${"Un fichier de 8\u00a0Mo au plus"} onClick=${() => choose("pdf")} />
+        <${Way} icon="camera" title="Photo d'une feuille" sub="Nette et bien droite" onClick=${() => choose("image")} />
+        <${Way} icon="clipboard-list" title="Texte collé" sub="Un message, une note, un tableur" onClick=${() => choose("texte")} />
+      </div>`}
+      <p class="small muted cb-drop-hint wide-only">Tu peux aussi glisser ton fichier ici.</p>
       <input ref=${pdfRef} type="file" accept="application/pdf,.pdf" class="sr-only" tabindex="-1" aria-hidden="true" onChange=${(/** @type {any} */ e) => picked(e, "pdf")} />
       <input ref=${imgRef} type="file" accept="image/*,.heic,.heif" class="sr-only" tabindex="-1" aria-hidden="true" onChange=${(/** @type {any} */ e) => picked(e, "image")} />
       <input ref=${txtRef} type="file" accept=".csv,.tsv,.txt,text/plain,text/csv,text/tab-separated-values,.xlsx,.xls,.numbers,.ods,.docx,.doc,.pages,.odt"
         class="sr-only" tabindex="-1" aria-hidden="true" onChange=${(/** @type {any} */ e) => picked(e, "image")} />
 
       ${mode === "texte" && html`<div class="stack cb-paste" style="--gap:10px">
-        <${Field} label="Colle ton programme" hint=${html`<span class=${`tnum${n > MAX_TEXT ? " cb-over" : ""}`}>${n.toLocaleString("fr-FR")} / 40 000 caractères</span>`}>
+        <${Field} label="Colle ton programme" hint=${n > MAX_TEXT * .8 ? html`<span class=${`tnum${n > MAX_TEXT ? " cb-over" : ""}`}>${n.toLocaleString("fr-FR")} / 40 000 caractères</span>` : null}>
           <textarea ref=${areaRef} class="textarea cb-paste-area" rows="9" value=${text} maxlength=${MAX_TEXT} aria-label="Texte du programme"
             placeholder=${"Séance A - Haut du corps\nDéveloppé couché 4 x 8, repos 2 min\nRowing 3 x 10…"}
             onInput=${(/** @type {any} */ e) => setText(e.currentTarget.value)}
             onKeyDown=${(/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); onText(text); } }}></textarea>
         <//>
         <${Button} kind="primary" block icon="scan-text" disabled=${!text.trim()} onClick=${() => onText(text)}>Lire le texte<//>
-        <button type="button" class="link small cb-paste-file" onClick=${() => txtRef.current?.click()}>Ou choisis un fichier texte (.csv, .txt)</button>
+        <div class="cb-paste-else">
+          <button type="button" class="link small" onClick=${() => txtRef.current?.click()}>Choisir un fichier texte</button>
+          <button type="button" class="link small" onClick=${() => { setMode(null); if (err) onClear(); }}>Plutôt un PDF ou une photo</button>
+        </div>
       </div>`}
 
-      ${!sampleInNotice && html`<div class="cb-import-more">
+      ${!sampleInNotice && mode !== "texte" && html`<div class="cb-import-more">
         <${Button} kind="ghost" icon="sparkles" onClick=${onSample}>Essayer avec l'exemple<//>
       </div>`}
 
-      <${Notice} tone="neutral" icon="lock">Le document passe par l'IA d'Anthropic (États-Unis), qui peut le garder jusqu'à 30 jours sans s'en servir pour apprendre. Rien n'est enregistré sans ta relecture. N'importe pas de données de santé.<//>
-
-      <ol class="cb-how" aria-label="Comment ça marche">
-        <li><span class="cb-how-n">1</span><span>Ton copilote lit le document et le découpe en séances.</span></li>
-        <li><span class="cb-how-n">2</span><span>Tu relis côte à côte : l'original à gauche, le programme à droite.</span></li>
-        <li><span class="cb-how-n">3</span><span>Tu l'enregistres, puis tu l'assignes à tes ${words}.</span></li>
-      </ol>
-      <p class="xs muted cb-drop-hint wide-only">Sur ordinateur, tu peux aussi glisser ici un PDF, une photo ou un fichier texte (.csv, .txt).</p>
+      <p class="small muted cb-import-ai"><${Icon} name="lock" /><span>Ton document passe par l'IA d'Anthropic (États-Unis), qui peut le garder jusqu'à 30 jours, sans s'en servir pour apprendre. N'y mets pas de données de santé.</span></p>
     </div>
   </div>`;
 }
@@ -566,12 +556,10 @@ function Reading({ name, kind, startedAt, prepared, found, onCancel, onPeek }) {
           <div class="cb-read-acts">
             <${Button} kind="secondary" icon="sparkles" onClick=${onPeek}>Voir l'exemple en attendant<//>
           </div>
-          <p class="xs muted text-center cb-read-note">La lecture continue pendant que tu regardes l'exemple.</p>
           <div class="cb-read-stop">
             <${Button} kind="ghost" size="s" icon="x" onClick=${onCancel}>Annuler<//>
           </div>`}
       </div>
-      <p class="xs muted text-center">Le document passe par l'IA d'Anthropic (États-Unis), qui peut le garder jusqu'à 30 jours sans s'en servir pour apprendre.</p>
     </div>
   </div>`;
 }

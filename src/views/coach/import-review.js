@@ -3,10 +3,10 @@
  * Relecture d'un import, côte à côte : à gauche les lignes du document d'origine (numérotées), à droite le programme
  * structuré (mêmes composants que l'éditeur, tout est modifiable). Toucher un exercice surligne sa ligne d'origine ;
  * toucher une ligne montre ce qu'elle est devenue. Les lignes non comprises restent en texte, à leur place.
- * Téléphone : onglets « Structuré » / « Original ».
+ * Téléphone : onglets « Programme » / « Original ».
  */
 import { html, useMemo, useRef, useState, useEffect, useSeeded } from "../../lib/html.js";
-import { Button, IconButton, AiBadge, Badge, Notice, TopBar, Field, Select, Segmented, Tabs, List, ToggleRow } from "../../ui/components.js";
+import { Button, IconButton, AiBadge, Badge, Notice, TopBar, Field, Select, Segmented, Tabs, ToggleRow } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useConfirm } from "../../ui/screen.js";
@@ -17,9 +17,10 @@ import { GOALS, firstNamesIn } from "../../domain/program.js";
 import { getExercise, linkDoubt, EQUIPMENT } from "../../domain/exercises.js";
 import { sourceIndex, countItems } from "./editor-model.js";
 import { useWidth, TextField } from "./editor-fields.js";
-import { Plan, ProgramHead, IssuesBox } from "./editor-plan.js";
+import { Plan, ProgramHead, ProgramNotes, IssuesBox } from "./editor-plan.js";
+import { MoreOptions } from "./editor-panels.js";
 import { useWorkspace, useLocal } from "./editor-workspace.js";
-import { useWord, quote, deNom, leMot, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp } from "./programs-bits.js";
+import { useWord, quote, deNom, leMot, LEVEL_OPTS, AUDIENCE_OPTS, levelHelp, goalLabel, levelFact, audienceLabel } from "./programs-bits.js";
 import { splitByWeek, splitWeeks, withLibraryNames, libraryRenames } from "./import-model.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -64,11 +65,11 @@ export function lightWeeks(weekly) {
   return ws.length ? ` (semaine${ws.length > 1 ? "s" : ""} ${joinFr(ws.map(String))} allégée${ws.length > 1 ? "s" : ""})` : "";
 }
 
-/** « l. 4 », « l. 4–6 ». @param {number[]} at */
+/** « ligne 4 », « lignes 4 à 6 » du document. @param {number[]} at */
 function lineLabel(at) {
   if (!at.length) return "";
   const a = Math.min(...at) + 1, b = Math.max(...at) + 1;
-  return a === b ? `l. ${a}` : `l. ${a}–${b}`;
+  return a === b ? `ligne ${a}` : `lignes ${a} ${b - a > 1 ? "à" : "et"} ${b}`;
 }
 
 /**
@@ -106,7 +107,7 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
   const marks = useMemo(() => {
     /** @type {Map<string, string>} */
     const m = new Map();
-    for (const [id, at] of idx.byNode) if (id !== draft.id) m.set(id, keptIds.has(id) ? `gardé tel quel · ${lineLabel(at)}` : lineLabel(at));
+    for (const [id, at] of idx.byNode) if (id !== draft.id) m.set(id, keptIds.has(id) ? `gardé tel quel, ${lineLabel(at)}` : lineLabel(at));
     for (const id of keptIds) if (!m.has(id) && !id.startsWith("notes:")) m.set(id, "gardé tel quel");
     return m;
   }, [idx, keptIds, draft.id]);
@@ -186,6 +187,11 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
   const selId = ws.sel && ws.sel.kind !== "program" ? ws.sel.id : "";
   useEffect(() => { if (selId) setFocus({ lines: idx.byNode.get(selId) || [], ids: [selId] }); }, [selId]);
 
+  /** Les notes, sous les séances : celles que lira l'élève, ou les tiennes. @param {'notes'|'mine'} which */
+  const showNotes = which => {
+    if (!wide) setTab("structure");
+    setTimeout(() => scrollInto(document.getElementById(`cb-${which}-${draft.id}`), "center"), 30);
+  };
   /** Une ligne touchée → ce qu'elle est devenue. @param {number} k */
   const onLine = k => {
     haptic("tick");
@@ -193,7 +199,8 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
     const ids = kept && !kept.startsWith("notes:") ? [kept] : (idx.byLine.get(k) || []).filter(id => id !== draft.id);
     setFocus({ lines: [k], ids });
     if (kept && kept.startsWith("notes:") || (!ids.length && (idx.byLine.get(k) || []).includes(draft.id))) {
-      ws.act.select("program", draft.id);
+      const said = lines[k].trim(), own = !!said && (draft.coachNotes || "").includes(said);
+      if (own || (said && (draft.notes || "").includes(said))) showNotes(own ? "mine" : "notes"); else ws.act.select("program", draft.id);
       return;
     }
     if (!ids.length) return;
@@ -202,11 +209,10 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
     setTimeout(() => ws.act.show(target), 30);
   };
 
-  const c = countItems(draft);
+  // Ce qui reste à vérifier et ce qui est resté en texte se lisent plus bas, chacun à sa place.
   const nKept = review.kept.reduce((n, k) => n + k.lines.length, 0);
-  const stats = [plural(draft.sessions.length, "séance"), `${plural(c.items, "exercice")}${!c.items ? "" : c.items > 1 && c.linked === c.items ? ", tous reliés à la bibliothèque" : `, dont ${c.linked} ${c.linked > 1 ? "reliés" : "relié"} à la bibliothèque`}`,
-    doubts.size ? `${doubts.size} à vérifier` : "",
-    nKept ? `${plural(nKept, "ligne")} ${nKept > 1 ? "gardées" : "gardée"} en texte` : ""].filter(Boolean).join(" · ");
+  const c = countItems(draft), free = c.items - c.linked;
+  const stats = `${plural(draft.sessions.length, "séance")}, ${plural(c.items, "exercice")}${free > 0 ? `, dont ${free} hors bibliothèque` : ""}`;
 
   const leave = async () => {
     const ok = await confirm({ title: "Abandonner cet import ?", text: "Le programme lu n'est pas encore enregistré.", confirmLabel: "Abandonner", cancelLabel: "Rester", danger: true });
@@ -228,7 +234,7 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
       ? html`<${Notice} tone="info" icon="info">Programme d'exemple : il montre ce que ton copilote fait d'un document.${sent === "reading" ? " Ton document est lu pendant ce temps." : sent ? "" : " Rien n'a été envoyé."}<//>`
       : nKept > 0 && html`<${Notice} tone="ai" icon="sparkles">${nKept > 1 ? `${nKept} lignes n'ont pas été comprises : elles restent en texte, à leur place.` : "1 ligne n'a pas été comprise : elle reste en texte, à sa place."} Rien n'est inventé.<//>`}
     ${privateText && html`<${Notice} tone="neutral" icon="lock" title="Pour toi seulement"
-      action=${html`<${Button} kind="secondary" size="s" onClick=${() => ws.act.select("program", draft.id)}>Voir mes notes<//>`}>${privateText}<//>`}
+      action=${html`<${Button} kind="secondary" size="s" onClick=${() => { haptic("tap"); showNotes("mine"); }}>Voir mes notes<//>`}>${privateText}<//>`}
     ${canSplit && weekly && html`<${Notice} tone="warn" icon="calendar" title=${`Charges différentes chaque semaine (${joinFr(weekly.weeks.map(x => `S${x}`))})`}
       action=${html`<${Button} kind="secondary" size="s" icon="layers" onClick=${doSplit}>Une séance par semaine<//>`}>
       ${`${percentWeeks(weekly) ? `Sans ça, les pourcentages ${firstWeekWords(weekly)} valent pour tout le programme.` : `L'app part des charges ${firstWeekWords(weekly)}, puis les ajuste d'après les séances.`} La suite de ton document est gardée dans tes notes privées.`}
@@ -242,9 +248,10 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
   const original = html`<${OriginalPane} lines=${lines} focusLines=${focus ? focus.lines : NO_LINES} keptAt=${keptAt}
     linked=${idx.byLine} onLine=${onLine} visible=${wide || tab === "original"} title=${review.fileName} />`;
   const structure = html`<div class="cb-rv-struct" onKeyDown=${ws.onPlanKey}>
-    <${ProgramHead} p=${draft} act=${ws.act} selected=${false} fullNotes=${true} />
+    <${ProgramHead} p=${draft} act=${ws.act} selected=${false} />
     <${IssuesBox} issues=${issues} act=${ws.act} />
     <${Plan} ...${ws.planProps} />
+    <${ProgramNotes} p=${draft} full=${true} />
   </div>`;
 
   return html`
@@ -261,14 +268,14 @@ export function ReviewStep({ review, onChange, onSave, onRestart, back, banner, 
             ${head}
             <div class="cb-rv-tabs">
               <${Tabs} label="Vue" active=${tab} onSelect=${(/** @type {any} */ t) => setTab(t)}
-                tabs=${[{ id: "structure", label: "Structuré" }, { id: "original", label: "Original", count: lines.length }]} />
+                tabs=${[{ id: "structure", label: "Programme" }, { id: "original", label: "Original" }]} />
             </div>
             ${tab === "structure" ? structure : original}
           </div>`}
       <div class="cb-bar">
         <div class="cb-bar-in">
           ${wide && html`<${Button} kind="ghost" icon="rotate-ccw" onClick=${restart}>Recommencer<//>`}
-          <${Button} kind="primary" icon="check" onClick=${() => setSaveOpen(true)}>Enregistrer comme modèle<//>
+          <${Button} kind="primary" icon="check" onClick=${() => setSaveOpen(true)}>Enregistrer ce programme<//>
         </div>
       </div>
     </div>
@@ -378,14 +385,14 @@ function SaveSheet({ open, onClose, draft, onSave, firstNames, libNames, onLibNa
     onSave(libOn && renames.length ? withLibraryNames(p) : p);
   };
   const example = renames.slice(0, 2).map(r => `${quote(r.from)} → ${r.to}`).join(" ; ");
-  return html`<${Sheet} open=${open} onClose=${onClose} title="Enregistrer comme modèle"
+  return html`<${Sheet} open=${open} onClose=${onClose} title="Enregistrer ce programme"
     footer=${html`<${Button} kind="secondary" onClick=${onClose}>Retour<//><${Button} kind="primary" icon="check" onClick=${submit}>Enregistrer<//>`}>
     <div class="stack cb-sv" style="--gap:16px">
-      <p class="sub small" style="margin:0">Il rejoint ${quote("Mes programmes")}. Tu pourras l'assigner à tes ${words} juste après.</p>
       <${Field} label="Nom du programme" hint=${`Tes ${words} voient ce nom.`}
         error=${named.length ? `Ce nom contient le prénom ${deNom(joinFr(named))} : tes autres ${words} le verraient.` : null}>
         <${TextField} value=${name} label="Nom du programme" maxLength=${120} onChange=${setName} onEnter=${submit} />
       <//>
+      <${MoreOptions} id="import" says=${[goalLabel(goal), level === "tous" ? "" : levelFact(level), audienceLabel(audience || undefined), renames.length && libOn ? "noms de la bibliothèque" : ""].filter(Boolean).join(", ")}>
       <${Field} label="Objectif">
         <${Select} value=${goal} label="Objectif" options=${GOALS.map(g => ({ value: g.id, label: g.label }))} onChange=${setGoal} />
       <//>
@@ -394,14 +401,13 @@ function SaveSheet({ open, onClose, draft, onSave, firstNames, libNames, onLibNa
         <${Segmented} value=${level} options=${LEVEL_OPTS} label="Suivi dans l'app" onChange=${setLevel} />
         <span class="hint">${levelHelp(level, word)}</span>
       </div>
-      <${Field} label="Public" hint="Facultatif. Le niveau sportif visé.">
+      <${Field} label="Public" hint="Le niveau sportif visé.">
         <${Select} value=${audience} label="Public" options=${AUDIENCE_OPTS} onChange=${setAudience} />
       <//>
-      ${renames.length > 0 && html`<${List}>
-        <${ToggleRow} icon="dumbbell" tone="neutral" title="Noms de la bibliothèque" checked=${libOn}
-          sub=${libOn ? `${cap(leMot(word))} lit le nom de la bibliothèque : ${example}.` : `${cap(leMot(word))} lit tes noms tels quels (${quote(renames[0].from)}).`}
-          onChange=${(/** @type {boolean} */ v) => { setLib(v); onLibNames(v); }} />
-      <//>`}
+      ${renames.length > 0 && html`<${ToggleRow} title="Noms de la bibliothèque" checked=${libOn}
+        sub=${libOn ? `${cap(leMot(word))} lit le nom de la bibliothèque : ${example}.` : `${cap(leMot(word))} lit tes noms tels quels (${quote(renames[0].from)}).`}
+        onChange=${(/** @type {boolean} */ v) => { setLib(v); onLibNames(v); }} />`}
+      <//>
     </div>
   <//>`;
 }
