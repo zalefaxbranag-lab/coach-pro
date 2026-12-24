@@ -90,7 +90,7 @@ export function DictMic({ onSaid, disabled = false }) {
       <b>${on ? "Je t'écoute…" : "Touche le micro et parle"}</b>
       ${err ? html`<span class="sc-mic-err">${err}</span>`
         : on && live ? html`<span class="sc-mic-live">${live}</span>`
-        : html`<span>${on ? "Touche encore pour arrêter. Tu relis avant d'analyser." : "La dictée de ton navigateur écrit ce que tu dis. Tu relis avant d'analyser."}</span>`}
+        : html`<span>${on ? "Touche encore pour arrêter." : "Ce que tu dis s'écrit dessous, et tu relis."}</span>`}
     </div>
   </div>`;
 }
@@ -113,7 +113,7 @@ function KeyboardMic() {
     </svg>
     <div class="sc-mic-text">
       <b>Pour dicter : le micro de ton clavier</b>
-      <span>Touche-le (en bas du clavier), parle, puis relis avant d'analyser.</span>
+      <span>Touche-le, en bas du clavier, et parle.</span>
     </div>
   </div>`;
 }

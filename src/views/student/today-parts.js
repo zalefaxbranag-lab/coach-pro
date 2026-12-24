@@ -35,7 +35,7 @@ export { weighCheck };
 const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
 
 /** Le libellé de la dictée, dans « Noter quelque chose ». */
-export const DICTATE = "Raconter ma journée";
+export const DICTATE = "Dis-moi ce que tu as fait";
 
 /* ================= Mots de la forme ================= */
 

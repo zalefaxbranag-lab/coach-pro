@@ -13,7 +13,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { calendarKey, fmtTime, addDays } from "../../lib/dates.js";
 import { plural } from "../../lib/format.js";
-import { Avatar, IconButton, AiBadge, Empty, Button, Notice } from "../../ui/components.js";
+import { Avatar, AiBadge, Empty, Button, Notice } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
@@ -265,24 +265,21 @@ function Thread({ base, me, coach, prefill }) {
             : delay ? html`<${Icon} name="clock" /><span>Répond ${delay}</span>` : `Ton coach${coach.proCard ? ` · ${coach.proCard}` : ""}`}</div>
         </div>
         <${CallIcon} person=${coach} name=${coachName} />
-        <${IconButton} icon="sparkles" kind="soft" label=${`L'assistant ${E.deNom(coachName)}`} onClick=${() => nav.go(`${base}/assistant`)} />
       </div>
+      <button type="button" class="sb-assist" onClick=${() => nav.go(`${base}/assistant`)}>
+        <${Icon} name="sparkles" /><span class="grow clamp1"><b>L'assistant ${E.deNom(coachName)}</b> répond tout de suite</span><${Icon} name="chevron-right" class="sb-chev" />
+      </button>
     </header>
 
     <div class="sb-msgs-wrap">
       <div class="scroll sb-scroll" ref=${scroller} onScroll=${onScroll}>
         <div class="sb-list">
-          <button type="button" class="sb-assist" onClick=${() => nav.go(`${base}/assistant`)}>
-            <span class="tile" aria-hidden="true"><${Icon} name="sparkles" /></span>
-            <span class="grow sb-assist-t"><span class="strong">Une question pratique ?</span> <span>L'assistant ${E.deNom(coachName)} répond tout de suite.</span></span>
-            <${Icon} name="chevron-right" class="sb-chev" />
-          </button>
           ${unreached && html`<div class="sb-reach stack" style="--gap:8px"><${Notice} tone="warn" icon="smartphone">${notReceivedLine(w, coachName)}<//>
             <${Button} kind="secondary" icon="send" onClick=${() => { haptic("tap"); setReach(reachText(coachName, me.firstName)); }}>${`Écrire à ${coachName} (SMS, WhatsApp)`}<//></div>`}
           ${hidden > 0 && html`<div class="sb-older"><${Button} kind="ghost" icon="chevron-up" onClick=${older}>Messages précédents<//></div>`}
           <div class="spacer"></div>
           ${list.length === 0 && html`<${Empty} icon="message-circle" title=${`Écris à ${coachName}`}
-            text=${`Une question, une victoire, une gêne : c'est ici. Les notes vocales et les photos marchent aussi.${delay && !unreached ? ` ${coachName} répond ${delay}.` : ""}`} />`}
+            text="Une question, une victoire, une gêne : c'est ici." />`}
           <div class="sb-rows" role="log" aria-label=${`Conversation avec ${coachName}`} aria-live="polite" aria-relevant="additions">
             ${rows.map(r => html`<${RowView} key=${r.key} r=${r} tz=${tz} coachName=${coachName} group=${group} today=${today}
               reactions=${r.t === "msg" ? reactions.get(r.m.id) : undefined} picking=${r.t === "msg" && picker === r.m.id}
@@ -317,6 +314,12 @@ function Thread({ base, me, coach, prefill }) {
 }
 
 /**
+ * Ta séance faite : son nom suffit ici, ses chiffres sont dans Séances › Historique. Tout autre événement (une douleur, une alerte)
+ * reste entier. @param {Message} m
+ */
+const eventText = m => { const t = plainEvent(m.text), r = /** @type {any} */ (m.ref); return r && r.type === "seance" ? t.replace(/^(Séance faite\s?: [^,]+), .*$/s, "$1") : t; };
+
+/**
  * Une ligne du fil.
  * @param {{ r: Row, tz: string, coachName: string, group: string, today: string, reactions?: ReactionPill[], picking: boolean,
  *   lastMine: string|null, lastMsg: string|null, about: (ref: any) => string, onPick: (id: string|null) => void,
@@ -332,7 +335,7 @@ function RowView({ r, tz, coachName, group, today, reactions, picking, lastMine,
     const icon = refIcon(ref);
     return html`<div class=${`sb-event${ref && ref.type === "alerte" ? " warn" : ref && ref.type === "seance" ? " ok" : ""}`}>
       <span class="sb-event-ico" aria-hidden="true"><${Icon} name=${icon} /></span>
-      <span class="sb-event-t wrap-any">${frSpace(plainEvent(m.text))}<span class="sb-event-time"> · ${fmtTime(m.at, tz)}</span></span>
+      <span class="sb-event-t wrap-any">${frSpace(eventText(m))}<span class="sb-event-time"> · ${fmtTime(m.at, tz)}</span></span>
       ${m.ai && html`<${AiBadge} />`}
     </div>`;
   }

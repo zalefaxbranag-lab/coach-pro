@@ -87,6 +87,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   const [sleepH, setSleepH] = useState(/** @type {number|null} */ (r && typeof r.sleepH === "number" ? r.sleepH : null));
   // « 80 », « 14 » : une question avant de noter, comme pour la pesée, jamais « 16 h » à la place (VE-11).
   const [sleepOk, setSleepOk] = useState(/** @type {number|null} */ (r && typeof r.sleepH === "number" ? r.sleepH : null));
+  const [hours, setHours] = useState(sleepH !== null); // les heures : à qui veut les donner
   const sleepAsk = sleepH !== null && sleepOk !== sleepH ? sleepCheck(sleepH) : null;
   const askRef = useRef(/** @type {HTMLElement|null} */ (null));
   const [energy, setEnergy] = useState(/** @type {number|null} */ (p13(q.energie) || (r && r.energy) || null));
@@ -274,10 +275,10 @@ function ReadinessForm({ base, mode, me, plan, top }) {
       <p class="sub sa-p sa-ready-intro">${asks.length ? "Quelques questions" : "Trois questions"}. Ta séance s'adapte à ta journée.</p>
       ${asks.map(({ x, i }) => html`<${AskRow} key=${x.zone} row=${x} onChange=${by((/** @type {any} */ p) => setRows(rs => rs.map((y, k) => (k === i ? { ...y, ...p } : y))))} />`)}
       ${choices({ id: "sa-rq-sleep", title: "Comment as-tu dormi ?", opts: SLEEP, value: sleep, onPick: by(setSleep) })}
-      <div class="sa-hours">
-        <div class="grow"><div class="small strong">Heures de sommeil</div><div class="xs muted">Facultatif</div></div>
+      ${hours ? html`<div class="sa-hours">
+        <div class="grow small strong">Heures de sommeil</div>
         <${NumField} value=${sleepH} onChange=${by(setSleepH)} step=${0.5} min=${0} max=${999} unit="h" label="Heures de sommeil" decimals=${2} from=${7} placeholder="—" onBad=${() => setSleepH(null)} />
-      </div>
+      </div>` : html`<button type="button" class="sa-link sa-hours-more" onClick=${() => { haptic("tick"); setHours(true); }}>Noter mes heures</button>`}
       ${sleepAsk && html`<div class="mt12" ref=${askRef}><${Notice} tone="warn" icon="moon" action=${html`<div class="hstack wrap" style="--gap:8px">
           ${sleepAsk.fix !== null && html`<${Button} kind="primary" size="s" onClick=${() => { haptic("tick"); setSleepOk(sleepAsk.fix); setSleepH(sleepAsk.fix); }}>${`Noter ${hoursText(/** @type {number} */ (sleepAsk.fix))}`}<//>`}
           ${sleepAsk.keep && html`<${Button} kind="secondary" size="s" onClick=${() => { haptic("tick"); setSleepOk(sleepH); }}>${`Oui, ${hoursText(/** @type {number} */ (sleepH))}`}<//>`}

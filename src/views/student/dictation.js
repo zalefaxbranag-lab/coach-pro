@@ -27,7 +27,7 @@ import { validateActions, describeAction } from "../../ai/actions.js";
 import { localDictee } from "../../ai/fallback.js";
 import { healthRead, isAlarm, stopFor } from "../../ai/health-read.js";
 import { addDays, calendarKey, fmtLong, partsIn } from "../../lib/dates.js";
-import { TopBar, Button, IconButton, TextArea, Input, Field, Check, Chip, Chips, Notice, AiBadge, Badge, Empty, List, Row, Stepper, Segmented } from "../../ui/components.js";
+import { TopBar, Button, IconButton, TextArea, Input, Field, Check, Chip, Chips, Notice, AiBadge, Empty, List, Row, Stepper, Segmented } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
@@ -41,7 +41,7 @@ import { HintCards, asksBack, checkAI, hintsOf, wantsMore } from "./dictation-hi
 import { sameLine, withSame } from "./dictation-same.js";
 import { sameWhen } from "./meal-again.js";
 import { useMoveFlow } from "./move-entry.js";
-import { DictMic, appendSaid } from "./dictation-mic.js";
+import { DictMic, appendSaid, speechCtor } from "./dictation-mic.js";
 import { DRAFT_MAX as MAX, draftSaid, keep, keptOf, readDraft, writeDraft } from "./dictation-kept.js";
 import { ctxOn, dated, dayGroups, joinReads, ratesOf, splitDays } from "./dictation-days.js";
 import { DayAsk, DayHead } from "./dictation-day-ui.js";
@@ -75,9 +75,6 @@ import { SaidAsk, SaidNotice } from "./weight-care.js";
 const MAX_CALLS = 4;
 
 const PLACEHOLDER = "Squat 3 séries de 8 à 60 kg, bien dormi, midi : riz poulet";
-/** Texte honnête quand le texte part à l'IA (K17). */
-const AI_NOTE = "Le texte passe par l'IA d'Anthropic (États-Unis), qui peut le garder jusqu'à 30 jours sans s'en servir pour apprendre. Rien n'est noté sans ton accord.";
-const LOCAL_NOTE = "Analysé sur ton téléphone. Rien n'est noté sans ton accord.";
 /** Lignes modifiables dans l'aperçu. */
 const EDITABLE = new Set(["serie", "poids", "mesure", "repas"]);
 
@@ -145,6 +142,7 @@ export function DictationView({ base, mode = "demo" }) {
   const [phase, setPhase] = useState(/** @type {'input'|'busy'|'preview'|'done'} */ (kept && kept.res ? "preview" : "input"));
   const [res, setRes] = useState(/** @type {Analysis|null} */ (kept ? kept.res : null));
   const [checked, setChecked] = useState(/** @type {boolean[]} */ (kept ? kept.checked : []));
+  const [ideas, setIdeas] = useState(false), [about, setAbout] = useState(false); // les exemples, « Qui lit mon texte ? »
   /** Douleur dite sans note, à noter depuis l'aperçu (EQ-11). `then` : demandée par « Tout noter », qui suit. */
   const [rating, setRating] = useState(/** @type {{ zone: string, said: string, day?: ActionDay, then?: boolean }|null} */ (null));
   const [score, setScore] = useState(/** @type {number|null} */ (null));
@@ -471,6 +469,12 @@ export function DictationView({ base, mode = "demo" }) {
     onCount=${done ? undefined : (/** @type {import("./dictation-hints.js").Hinted} */ h, /** @type {any} */ serie) => addLine(serie, h.day)}
     onFill=${done ? undefined : (/** @type {import("./dictation-hints.js").Hinted} */ h, /** @type {any} */ start) => { haptic("tick"); setFill({ start, ...(h.day ? { day: h.day } : {}) }); }} />`;
   const top = html`<${TopBar} title="Dis-moi ce que tu as fait" fallback=${base} />`;
+  /** Qui lit le texte, en une ligne ; le reste (où il va, combien de temps) d'un toucher. @param {boolean} ai */
+  const note = ai => html`<p class="small muted text-center sb-dict-note">Rien n'est noté sans ton accord.
+      <button type="button" class="sa-link" onClick=${() => setAbout(true)}>${`Qui lit mon texte${NB}?`}</button></p>
+    <${Sheet} open=${about} onClose=${() => setAbout(false)} title=${`Qui lit mon texte${NB}?`}>
+      <p class="sub sa-p">${ai ? "L'IA d'Anthropic (États-Unis). Elle peut garder ton texte jusqu'à 30 jours, sans s'en servir pour apprendre." : "Ton téléphone, et personne d'autre."}</p>
+    <//>`;
   /** Basculer une case. @param {number} i @param {boolean} v */
   const pick = (i, v) => setChecked(cs => cs.map((c, j) => (j === i ? v : c)));
 
@@ -478,7 +482,6 @@ export function DictationView({ base, mode = "demo" }) {
   if (phase === "done" && done && res) {
     const { report } = done;
     const n = report.applied.length;
-    const main = report.applied.some(x => x.link === "seance") ? linkOf("seance", base, coachName) : null;
     const lost = unclearLines(res.rejected.filter(r => !/^pas de coach/.test(r.why) && !lacksCount(r)));
     const uncounted = hints.filter(h => h.hint.kind === "combien" || h.hint.kind === "comme");
     // Douleur forte dictée, pour aujourd'hui ou un jour passé : la conduite, dès le reçu (RE-04). Une carte par jour.
@@ -536,8 +539,8 @@ export function DictationView({ base, mode = "demo" }) {
         Ton texte est repris dans le fil : tu le relis avant d'envoyer.
       <//></div>`}
       <div class="sb-dict-actions">
-        ${main && html`<${Button} kind="primary" size="l" block iconRight="chevron-right" onClick=${() => nav.go(main.to)}>${main.label}<//>`}
-        <${Button} kind=${main ? "secondary" : "primary"} size="l" block icon="mic" onClick=${restart}>Dicter autre chose<//>
+        <${Button} kind="primary" size="l" block onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
+        <${Button} kind="ghost" block icon="mic" onClick=${restart}>Dicter autre chose<//>
         ${done.token && n > 0 && html`<${Button} kind="ghost" block icon="undo-2" onClick=${undoAll}>Tout annuler<//>`}
       </div>
     </div></div>
@@ -565,18 +568,13 @@ export function DictationView({ base, mode = "demo" }) {
     const isPast = (/** @type {number} */ i) => { const d = res.actions[i].day ? res.actions[i].day.date : res.ctx.date; return d !== today; };
     return html`<div class="scroll sb-dict-scroll" ref=${scroller}>${top}<div class="page sb-dict">
       ${alertCard}${bornCard}${mealSaid.card}
-      <div class="sb-ai-reply">
-        <span class="sb-ai-mark" aria-hidden="true"><${Icon} name="sparkles" /></span>
-        <div class="grow stack" style="--gap:6px">
-          <div class="hstack wrap" style="--gap:8px"><span class="strong">${who}</span>
-            ${res.ai ? html`<${AiBadge} />` : html`<${Badge} icon="scan-text">Analyse locale<//>`}</div>
-          <p class="sb-ai-text">${(!SAYS_SAVED.test(res.reply) && frSpace(res.reply)) || (res.actions.length ? "Voici ce que j'ai compris. Touche une ligne pour la corriger, décoche ce qui est faux." : res.born && care && !care.said ? `C'est déjà dans Moi${NB}› Santé${NB}: l'app en tient compte.` : res.heard || res.born !== undefined ? "Rien d'autre à noter dans ce que tu as dit." : hints.length && !redo ? (hints.some(h => wantsMore(h.hint)) ? "Compris, mais il me manque un détail." : "Compris. Ça ne se note pas ici : voici quoi faire.") : "Je n'ai rien reconnu à noter.")}</p>
-          ${res.ai && (res.actions.length > 0 || toRate.length > 0) && html`<p class="xs sb-dict-pending"><${Icon} name="info" />Rien n'est encore noté tant que tu ne valides pas.</p>`}
-        </div>
+      <div class="sb-heard">
+          <p class="sb-ai-text">${(!SAYS_SAVED.test(res.reply) && frSpace(res.reply)) || (res.actions.length ? "Voici ce que j'ai compris. Décoche ce qui est faux." : res.born && care && !care.said ? `C'est déjà dans Moi${NB}› Santé${NB}: l'app en tient compte.` : res.heard || res.born !== undefined ? "Rien d'autre à noter dans ce que tu as dit." : hints.length && !redo ? (hints.some(h => wantsMore(h.hint)) ? "Compris, mais il me manque un détail." : "Compris. Ça ne se note pas ici : voici quoi faire.") : "Je n'ai rien reconnu à noter.")}</p>
+        ${res.ai && html`<${AiBadge} />`}
       </div>
       ${res.note && !onlyHeard(res) && html`<div class="mt12"><${Notice} tone="info" icon="cloud-off"
           action=${online ? html`<${Button} kind="secondary" icon="rotate-ccw" onClick=${analyze}>Réessayer avec l'IA<//>` : null}>
-        ${res.note} : analyse faite sur ton téléphone, en plus simple.
+        ${res.note}${NB}: ton téléphone t'a lu, en plus simple.
       <//></div>`}
       <${Said} text=${res.text} />
       ${res.actions.length > 0
@@ -639,7 +637,7 @@ export function DictationView({ base, mode = "demo" }) {
         <//>`}
         <${Button} kind="secondary" size="l" block icon="pencil" onClick=${() => setPhase("input")}>Modifier le texte<//>
       </div>
-      <p class="xs muted text-center sb-dict-note"><${Icon} name=${res.ai ? "lock" : "smartphone"} />${res.ai ? "Analysé par l'IA d'Anthropic (États-Unis). Rien n'est noté sans ton accord." : LOCAL_NOTE}</p>
+      ${note(res.ai)}
     </div></div>
     ${editing && html`<${EditSheet} key=${edit} action=${editing} showNumbers=${showNums}
       onClose=${() => setEdit(null)} onSave=${(/** @type {any} */ next) => { if (next.type === "repas" && next.label && next.label !== editing.label) mealSaid.check(next.label); saveEdit(/** @type {number} */ (edit), next); }}
@@ -674,32 +672,28 @@ export function DictationView({ base, mode = "demo" }) {
   const addExample = ex => { haptic("tick"); setText(t => (t.trim() ? `${t.trim().replace(/[.,;]$/, "")}, ${ex}` : ex).slice(0, MAX)); };
   // « Non » vient de rendre la saisie : le second toucher d'un double toucher n'y ajoute pas un exemple.
   return html`<div class="scroll sb-dict-scroll" ref=${scroller} onClickCapture=${stopEcho}>${top}<div class="page sb-dict">
-    <p class="sub sb-dict-lead">Raconte comme tu parles : séance, forme, repas. ${who} range tout au bon endroit, et tu valides.</p>
+    <p class="sub sb-dict-lead">Séance, forme, repas${NB}: raconte comme tu parles.</p>
     ${restored && text.trim() && !busy && html`<div class="mt12"><${Notice} tone="info" icon="file-text"
       action=${html`<${Button} kind="ghost" size="s" icon="x" onClick=${restart}>Effacer<//>`}>${saidDay < today ? `Ton texte ${ofPast(saidDay, today)} est gardé${NB}: rien n'a encore été noté. Il sera noté à ce jour-là.` : "Ton texte d'avant est gardé : rien n'a encore été noté."}<//></div>`}
-    <div class=${`sb-dict-box${busy ? " busy" : ""}`}>
-      <${TextArea} value=${text} onInput=${setText} rows=${6} maxLength=${MAX} placeholder=${PLACEHOLDER} autoFocus=${true}
-        label="Ce que tu as fait" onSubmit=${analyze} />
-      <div class="sb-dict-foot">
-        <span aria-hidden="true"></span>
-        <span class=${`xs tnum sb-count${len > MAX - 200 ? " warn" : ""}`}>${num(len, 0)} / ${num(MAX, 0)}</span>
-      </div>
-    </div>
     <${DictMic} onSaid=${(/** @type {string} */ s) => setText(t => appendSaid(t, s, MAX))} disabled=${busy} />
-    ${examples.length > 0 && !busy && html`<div class="sb-examples">
-      <div class="eyebrow">Exemples</div>
-      <${Chips} label="Exemples à essayer">${examples.map(ex => html`<${Chip} key=${ex} icon="plus" onClick=${() => addExample(ex)}>${ex}<//>`)}<//>
-    </div>`}
+    <div class=${`sb-dict-box${busy ? " busy" : ""}`}>
+      <${TextArea} value=${text} onInput=${setText} rows=${5} maxLength=${MAX} placeholder=${PLACEHOLDER} autoFocus=${!speechCtor()}
+        label="Ce que tu as fait" onSubmit=${analyze} />
+      ${len > MAX - 200 && html`<div class="sb-dict-foot xs tnum sb-count warn">${num(len, 0)} / ${num(MAX, 0)}</div>`}
+    </div>
+    ${examples.length > 0 && !busy && html`<div class="sb-examples">${ideas
+      ? html`<${Chips} label="Exemples à essayer">${examples.map(ex => html`<${Chip} key=${ex} icon="plus" onClick=${() => addExample(ex)}>${ex}<//>`)}<//>`
+      : html`<button type="button" class="sa-link" onClick=${() => { haptic("tick"); setIdeas(true); }}>Voir des exemples</button>`}</div>`}
     ${!online && html`<div class="mt12"><${Notice} tone="info" icon=${offline ? "wifi-off" : "smartphone"}>${offline
-      ? "Hors ligne : l'analyse se fait sur ton téléphone, en plus simple."
-      : "L'IA n'est pas disponible : l'analyse se fait sur ton téléphone, en plus simple."}<//></div>`}
+      ? "Hors ligne : ton téléphone te lit, en plus simple."
+      : "L'IA n'est pas disponible : ton téléphone te lit, en plus simple."}<//></div>`}
     <div class="sb-dict-actions">
-      <${Button} kind="primary" size="l" block icon="wand-sparkles" loading=${busy} disabled=${!text.trim()} onClick=${analyze}>
-        ${busy ? `${who} lit ta journée…` : "Analyser"}
+      <${Button} kind="primary" size="l" block iconRight="arrow-right" loading=${busy} disabled=${!text.trim()} onClick=${analyze}>
+        ${busy ? `${who} lit ta journée…` : "Continuer"}
       <//>
       ${busy && html`<${Button} kind="ghost" block onClick=${cancel}>Annuler<//>`}
     </div>
-    <p class="xs muted text-center sb-dict-note"><${Icon} name=${online ? "lock" : "smartphone"} />${online ? AI_NOTE : "L'analyse se fait sur ton téléphone. Rien n'est noté sans ton accord."}</p>
+    ${note(online)}
   </div></div>`;
 }
 
