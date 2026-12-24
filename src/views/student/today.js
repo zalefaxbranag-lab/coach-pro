@@ -323,12 +323,12 @@ function WaitingLine({ base, me, text, onDrop }) {
 }
 
 /**
- * Sous-titre de « Raconter ma journée » (P2-12) : ce qu'on peut dire, et les trois gestes (dire, relire, noter),
- * sans « c'est noté » avant que l'élève ait relu et touché « Tout noter ». Les repas seulement s'ils sont suivis.
+ * Sous « Dis-moi ce que tu as fait » (P2-12) : ce qu'on peut dire, et les deux gestes (dire, relire), sur une ligne ; jamais
+ * « c'est noté » avant que l'élève ait touché « Tout noter ». Les repas seulement s'ils sont suivis.
  * @param {boolean} meals
  */
 export function dictateSub(meals) {
-  return `${meals ? "Séance, repas, sommeil" : "Séance, sommeil, douleur"}${NB}: dis-le, relis, puis note-le.`;
+  return `${meals ? "Séance, repas, sommeil" : "Séance, sommeil, douleur"}${NB}: dis-le, relis`;
 }
 
 /**

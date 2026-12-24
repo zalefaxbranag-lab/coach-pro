@@ -268,14 +268,14 @@ export function SessionsView({ base, mode, part = "" }) {
     <section class="section" aria-label="Les séances du programme">
       <div class="list">
         ${program.sessions.map(s => {
-          // Sa durée et ses exercices un jour ordinaire, tels qu'ils se feront (matériel, zones à ménager, ELV-01) ;
-          // sans la mobilité, dite à part (« 5 exercices + mobilité »), comme l'aperçu (NE-07).
-          const usual = E.usualPlan(w, me.id, s.id, now);
+          // Ce qu'elle travaille et sa durée un jour ordinaire, telle qu'elle se fera (matériel, zones à ménager, ELV-01) ;
+          // ses exercices se lisent dans l'aperçu, à un toucher (sans rien d'autre à dire : leur nombre, ici).
+          const usual = E.usualPlan(w, me.id, s.id, now), mins = usual && usual.minutes ? `${usual.minutes} min` : "";
           return html`<button type="button" class="row" key=${s.id} onClick=${() => setPreview({ id: s.id, date: null })}>
             <span class="tile" aria-hidden="true"><${Icon} name="dumbbell" /></span>
             <span class="grow stack" style="--gap:2px">
               <span class="title wrap-any">${s.name}</span>
-              <span class="subline">${[s.focus, usual ? planCount(usual) : ""].filter(Boolean).join(" · ")}</span>
+              <span class="subline">${[s.focus, s.focus && mins ? mins : usual ? planCount(usual) : ""].filter(Boolean).join(" · ")}</span>
               ${discovery && discovery.sessionId === s.id && html`<span class="subline">La première fois${NB}: ${shortWords(discovery.plan)}</span>`}
             </span>
             <${Icon} name="chevron-right" class="chev" />
@@ -361,15 +361,15 @@ function freeLine(f, today) {
 }
 
 /**
- * Une ligne d'historique : « Hier · 42 min · 15 séries + mobilité » / « version courte » / « arrêtée en route » / « pas terminée » (restée
+ * Une ligne d'historique : « Hier · 42 min · 15 séries » / « version courte » / « arrêtée en route » / « pas terminée » (restée
  * ouverte un jour passé). Durée : le temps actif ; notée par le coach, ou après coup, elle n'est pas connue : qui l'a notée
- * (`by`, V5C-06). Séries de travail, la mobilité à part (`E.sessionList`, NE-06).
+ * (`by`, V5C-06). Séries de travail seulement (`E.sessionList`, NE-06) : la mobilité se lit dans le détail, à un toucher.
  * @param {HistEntry} h @param {string} today @param {string} [by] `E.notedBy`
  */
 export function histLine(h, today, by = "") {
   const when = diffDays(h.date, today) <= 6 ? cap(fmtDayRel(h.date, today)) : fmtShort(h.date);
   const status = h.log.status === "en_cours" ? (h.date < today ? "pas terminée" : "en cours") : h.log.status === "abandonnee" ? "arrêtée en route" : "";
-  return [when, status, h.log.short ? "version courte" : "", by || (h.minutes ? fmtDuration(h.minutes) : ""), E.setsWords({ work: h.sets, warm: h.warm || 0 }, E.warmWord(h.log))].filter(Boolean).join(" · ");
+  return [when, status, h.log.short ? "version courte" : "", by || (h.minutes ? fmtDuration(h.minutes) : ""), h.sets ? plural(h.sets, "série") : E.setsWords({ work: 0, warm: h.warm || 0 }, E.warmWord(h.log))].filter(Boolean).join(" · ");
 }
 
 /**

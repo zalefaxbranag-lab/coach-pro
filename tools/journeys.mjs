@@ -2022,6 +2022,18 @@ async function openDay(t, what) {
   if (!(await there.count())) await t.tap(new RegExp(`^${what}`), ".sa-myday");
   return t.sheetOpen(new RegExp(`^${what}$`));
 }
+/** L'aperçu d'une séance : « Comment faire ? » de chaque exercice de `names`, là où se lit la raison de sa charge. → leurs textes. */
+async function whyOf(t, ...names) {
+  const out = [];
+  for (const n of names) {
+    await t.tap(new RegExp(`^Comment faire : ${reEsc(n)}`));
+    const sh = await t.sheetOpen(new RegExp(reEsc(n)));
+    out.push(await flatOf(sh));
+    await t.tap(/^J'ai compris$/, sh);
+    await t.sheetClosed();
+  }
+  return out.join(" ");
+}
 /** Moi → une de ses pages (« suivi », « donnees », « affichage », « aide »), par sa ligne. */
 async function openMoi(t, page) {
   await t.tap({ suivi: /^Mon suivi/, donnees: /^Mes données/, affichage: /^Affichage/, aide: /^Aide/ }[page]);
@@ -4716,8 +4728,7 @@ J("E48", "élève", "Essentiel : une charge tapée trop haute est ramenée au pl
     const todo = await textOf(t.page.locator(".sa-step").first());
     ok(/Série 1 sur \d/.test(todo) && /\d+ répétitions/.test(todo) && !/×/.test(todo), `série à faire : « ${todo} »`);
     await t.page.locator(".sa-dock .sa-do").first().click();
-    await t.see(/Série 2 sur \d/);
-    await t.tap(/^Voir les séries notées \(1\)$/);
+    await t.see(/Série 2 sur \d/); // la série faite se lit dessous, sans rien toucher (dans un circuit : « Voir les séries notées »)
     const done = t.page.locator(".sa-set.done").first();
     await done.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de série notée"); });
     const txt = await textOf(done);
@@ -5750,7 +5761,7 @@ J("E59", "élève", "Novice qui ne sait pas pour son genou : séance découverte
     if (await more.count()) await more.first().click();
     const txt = await flatOf(sec);
     ok(/Pompes mains surélevées → Pompes contre le mur/.test(txt), `« Ce qui a changé » : ${txt.slice(0, 300)}`);
-    ok(/Genou à ménager : Squat goblet → Pont fessier/.test(txt), `les changements pour le genou ne sont pas dits : ${txt.slice(0, 300)}`);
+    ok(/Squat goblet → Pont fessier Genou à ménager/.test(txt), `les changements pour le genou ne sont pas dits : ${txt.slice(0, 300)}`);
     const btns = await sec.getByRole("button").evaluateAll(bs => bs.filter(b => b.checkVisibility()).map(b => (/** @type {HTMLElement} */ (b).innerText || "").replace(/[\u00a0\u202f]/g, " ").trim()));
     const undo = btns.filter(x => x && !/^(Tout voir \(\d+\)|Moins)$/.test(x));
     ok(undo.length === 1 && undo[0] === "Remettre « Pompes mains surélevées »", `boutons de « Ce qui a changé » : ${undo.join(" | ") || "(aucun)"}`);
@@ -6297,11 +6308,11 @@ J("C38", "coach", "Un mois de pause pour Julie : la feuille dit que son programm
     await t.see(/Séance de reprise/);
     await t.see(/Tu reprends après 4 semaines sans séance/);
     await openPreview(t);
-    await t.tap(/^Adaptée pour toi/);
-    await t.see(/Reprise : 55 kg au lieu de 67,5 kg, le temps de te réhabituer\./, { msg: "la presse à cuisses ne repart pas plus léger" });
-    await t.see(/Reprise : 12 kg au lieu de 14 kg par haltère/);
-    await t.notSee(/Toutes tes séries à .* la dernière fois : \+/, "une hausse de charge est proposée après un mois d'arrêt");
     await t.shot("seance-de-reprise");
+    const why = await whyOf(t, "Presse à cuisses", "Développé couché haltères", "Tirage vertical", "Fentes arrière");
+    ok(/Reprise : 55 kg au lieu de 67,5 kg, le temps de te réhabituer\./.test(why), `la presse à cuisses ne repart pas plus léger : ${why}`);
+    ok(/Reprise : 12 kg au lieu de 14 kg par haltère/.test(why), `la raison des haltères n'est pas dite : ${why}`);
+    ok(!/Toutes tes séries à .* la dernière fois : \+/.test(why), "une hausse de charge est proposée après un mois d'arrêt");
     await startToday(t);
     await t.see(/Séance de reprise : un peu plus légère que d'habitude/);
     const log = await t.world(w => { const d = w.days.julie["2027-01-20"]; const l = d && d.sessions[0]; return l ? { mode: l.mode, days: l.reprise && l.reprise.days } : null; });
@@ -6735,11 +6746,10 @@ J("C36", "coach", "Charges « Modifier pour Julie » : la fiche et l'éditeur mo
   await t.step("côté Julie : l'aperçu de sa séance dit « Charge choisie par Léa » (30 kg ; 4 kg par haltère)", async () => {
     await t.pickStudent("Julie");
     await openPreview(t);
-    await t.tap(/^Adaptée pour toi/);
-    await t.see(/Charge choisie par Léa : 30 kg\./, { msg: "l'aperçu de Julie ne montre pas 30 kg choisis par Léa pour Tirage vertical" });
-    await t.see(/Charge choisie par Léa : 4 kg par haltère\./, { msg: "l'aperçu de Julie ne montre pas 4 kg par haltère choisis par Léa pour Fentes arrière" });
     await t.notSee(/14 kg par haltère/, "l'aperçu de Julie montre encore 14 kg par haltère");
     await t.shot("apercu-julie");
+    ok(/Charge choisie par Léa : 30 kg\./.test(await whyOf(t, "Tirage vertical")), "l'aperçu de Julie ne montre pas 30 kg choisis par Léa pour Tirage vertical");
+    ok(/Charge choisie par Léa : 4 kg par haltère\./.test(await whyOf(t, "Fentes arrière")), "l'aperçu de Julie ne montre pas 4 kg par haltère choisis par Léa pour Fentes arrière");
   });
   await t.step("enregistré : après rechargement, le programme de Julie garde 30 et 4, notés comme choix du coach", async () => {
     await t.reload();
@@ -7584,8 +7594,11 @@ J("E67", "élève", "« Je suis enceinte de deux mois » écrit à Léa pendant 
     await t.go("#/eleve");
     await t.see(/Une grossesse, ou un accouchement récent \?/);
     await t.see(/Mettre à jour ma santé/);
-    await t.see(/l'app ne calcule pas d'objectif de calories/);
     await t.shot("apres-l-annonce");
+    const meals = await flatOf(await openDay(t, "Mes repas"));
+    ok(/l'app ne calcule pas d'objectif de calories/.test(meals), `« Mes repas » : ${meals}`);
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
     await t.go("#/eleve/cycle");
     await t.see(/Pas de compte des jours/);
     await t.notSee(/Prochaines règles/, "« Mon cycle » annonce encore une date de règles");
@@ -10314,11 +10327,13 @@ J("E95", "élève", "Genou 9/10 lundi, « Aucune douleur » mardi : mercredi, l'
     await t.toast(/C'est noté\. Séance normale, sans charge en plus sur ton genou cette fois\./);
     const p = await day();
     ok(p.mode === "normale" && p.knee.length >= 1 && !p.knee.some((/** @type {any} */ i) => i.up), `séance de reprise : ${JSON.stringify(p)}`);
-    ok(p.knee.some((/** @type {any} */ i) => /Douleur forte au genou lundi \(9\/10\) : même charge pour reprendre\./.test(i.why.replace(/\u00a0/g, " "))), `raison absente : ${JSON.stringify(p.knee)}`);
+    const same = /Douleur forte au genou lundi \(9\/10\) : même charge pour reprendre\./;
+    const ex = p.knee.find((/** @type {any} */ i) => same.test(i.why.replace(/\u00a0/g, " ")));
+    ok(ex, `raison absente : ${JSON.stringify(p.knee)}`);
     await t.page.waitForTimeout(700); // « Commencer » arrive sous le doigt : l'app ignore un second toucher au même endroit pendant 0,6 s
     await openPreview(t);
-    await t.tap(new RegExp(`^Comment faire : ${reEsc(p.knee[0].name)}`)); // la raison d'une charge : à un toucher de l'exercice
-    ok(/Douleur forte au genou lundi \(9\/10\) : même charge pour reprendre\./.test(await flatOf(await t.sheetOpen(new RegExp(reEsc(p.knee[0].name))))), "la raison n'est pas dans « Comment faire ? »");
+    await t.tap(new RegExp(`^Comment faire : ${reEsc(ex.name)}`)); // la raison d'une charge : à un toucher de l'exercice
+    ok(same.test(await flatOf(await t.sheetOpen(new RegExp(reEsc(ex.name))))), "la raison n'est pas dans « Comment faire ? »");
     await t.shot("apercu");
   });
 });
@@ -11415,14 +11430,14 @@ J("C121", "coach", "Lundi, le bilan de Thomas de la semaine du 14 décembre, val
     await t.tap(/^Valider/);
     await t.toast(/Thomas/);
   });
-  await t.step("chez Thomas, qui vient de faire 3 séances sur 3 : « Léa a répondu à ton bilan » ; le mot dit « Bilan du 14 déc. », et la bonne semaine", async () => {
+  await t.step("chez Thomas, qui vient de faire 3 séances sur 3 : « Léa a répondu à ton bilan » ; le mot dit « bilan du 14 déc. », et la bonne semaine", async () => {
     await t.pickStudent("Thomas");
     await t.go("#/eleve");
     await t.see(/Léa a répondu à ton bilan/);
     await t.shot("accueil");
     await t.tap(/^Léa a répondu à ton bilan/);
     await t.see(/la semaine du 14 décembre/);
-    await t.see(/Bilan du 14 déc\./);
+    await t.see(/À propos de : bilan du 14 déc\./);
     const word = (await t.text()).split("\n").filter((/** @type {string} */ x) => /je n'ai que tes chiffres/.test(x)).join(" ");
     ok(word && !/cette semaine/.test(word), `le mot : ${word}`);
     await t.shot("fil");
@@ -13906,7 +13921,7 @@ J("E139", "élève", "Progrès et Séances : une phrase et trois lignes, puis un
     }
   });
   await t.step("poids caché : l'écran principal n'en donne plus aucun chiffre", async () => {
-    await engineDo(t, "Cacher mon poids", "return E.updateClient(w, { clientId: 'julie', patch: { hideWeight: true } }, now)");
+    await engineDo(t, "Cacher mon poids", "return E.hideWeight(w, { clientId: 'julie', hide: true })");
     const row = await textOf(t.btn(/^Poids et photos/).first());
     ok(/caché/.test(row) && !/\d ?kg/.test(row), `ligne : ${row}`);
   });
@@ -13932,7 +13947,7 @@ J("E140", "élève", "En séance : « J'ai mal » toujours sous les yeux, un seu
   const one = async (/** @type {string} */ where) => {
     const l = await fullButtons(t);
     ok(l.length === 1, `${where} : ${l.length} boutons pleins (${l.join(", ")})`);
-    await onScreen(t.btn(/^J'ai mal$/), `« J'ai mal » (${where})`);
+    await onScreen(t.btn(/^J'ai mal$/), `« J'ai mal » (${where})`, .9); // la barre d'avancée passe sur le bas de sa zone de toucher
   };
   /** Ce que propose « ⋯ » pendant la séance, puis le menu se referme. */
   const menu = async () => {

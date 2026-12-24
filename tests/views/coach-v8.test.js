@@ -229,7 +229,7 @@ test("V5C-06 : l'élève lit « notée par Léa », sans heure ni durée, dans l
   // Séance d'un jour passé, d'avant cette version : « 18 h 00 » et « 1 h » étaient écrits d'office. Rien n'en ressort.
   const day = "2026-12-18", days = E.daysOf(START, "gerard"), old = { ...START, days: { ...START.days, gerard: { ...days, [day]: { ...days[day], sessions: (days[day].sessions || []).map(l => ({ ...l, startedAt: T(day, 18), endedAt: T(day, 19) })) } } } };
   const o = seen(old, "gerard", day, T(MON, 9, 30));
-  assert.match(o.line, /^Vendredi dernier · notée par Léa · 6 séries \+ mobilité$|^ven\. 18 déc\. · notée par Léa · 6 séries \+ mobilité$/);
+  assert.match(o.line, /^Vendredi dernier · notée par Léa · 6 séries$|^ven\. 18 déc\. · notée par Léa · 6 séries$/);
   for (const x of [o.line, o.sheet]) assert.doesNotMatch(x, /18 h|\b1 h\b|durée/, x);
   // Sans les chiffres : ni « 0 série », ni « Un chiffre faux ? ». Sans prénom de coach : « ton coach ».
   const blank = E.logSessionForClient(E.syncWorld(START, now), { clientId: "gerard", date: SUN }, now), b = seen(blank, "gerard", SUN, now);

@@ -74,12 +74,12 @@ test("NE-06 découverte : 3 exercices + échauffement, 6 séries + échauffement
   assert.deepEqual([p1.setsDone, p1.setsPlanned], [6, 6]);
   assert.deepEqual(workSetsOf(p1, log.sets), { done: 6, planned: 6 }, "tuile « Séries » de la fin de séance");
   assert.deepEqual([exerciseCount(p1).touched, exerciseCount(p1).total], [3, 3], "tuile « Exercices »");
-  // Fil (le coach le lit), historique, Progrès : le même nombre.
+  // Fil (le coach le lit), historique (l'échauffement y est dans le détail), Progrès : le même nombre.
   const fin = E.finishSession(live, { clientId: "emma", rpe: 5 }, T(DAY, 18, 40));
   assert.match(/** @type {string} */ (fin.messages[fin.messages.length - 1].text), /^Séance faite : Séance A, 6 séries \+ échauffement en \d+ min/);
   const [h] = E.sessionList(E.daysOf(fin, "emma"), 5);
   assert.deepEqual([h.sets, h.warm], [6, 3]);
-  assert.match(histLine(h, DAY), /· 6 séries \+ échauffement$/);
+  assert.match(histLine(h, DAY), /· 6 séries$/);
   const c = E.clientOf(fin, "emma");
   assert.ok(c);
   assert.equal(E.metrics(c, E.daysOf(fin, "emma"), DAY, DAY, { program: E.programFor(fin, "emma"), today: DAY }).sets, 6);
@@ -144,7 +144,7 @@ test("NE-06 séance arrêtée en route : l'échauffement seul n'est pas « 1 sé
   assert.match(/** @type {string} */ (stop2.messages[stop2.messages.length - 1].text), /^Séance arrêtée en route : Séance A, 2 séries notées \+ échauffement\./);
   assert.equal(keptWords(2, "échauffement"), "Tes 2 séries restent notées, ton échauffement aussi");
   const [h] = E.sessionList(E.daysOf(stop2, "emma"), 5);
-  assert.match(histLine(h, DAY), /arrêtée en route · .*2 séries \+ échauffement$/);
+  assert.match(histLine(h, DAY), /arrêtée en route · .*2 séries$/);
   // Restée ouverte jusqu'au lendemain : la carte « pas terminée » compte pareil.
   const left = E.unfinishedSessions(live, "emma", T("2026-12-08", 9));
   assert.equal(left.length, 1);
