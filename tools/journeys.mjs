@@ -580,19 +580,19 @@ J("C02", "coach", "« Aujourd'hui » : alerte santé (questionnaire « oui ») v
     await t.settle();
     await t.see(/Bon(?:jour|soir)/);
   });
-  await t.step("« Vu avec … » retire la carte, toast avec Annuler", async () => {
-    const c = await t.openCard(/questionnaire santé/);
-    const name = (await c.getByRole("button", { name: /^Vu avec/ }).first().innerText()).trim();
-    await t.tap(/^Vu avec/, c);
+  await t.step("« Écrire à … » est le bouton plein (RC1-16) ; « ⋯ » › « Vu avec … » retire la carte, toast avec Annuler", async () => {
+    const c = await t.openCard(/questionnaire santé/), full = (await c.locator(".btn.primary").allInnerTexts()).map(x => x.trim()).join(" | ");
+    ok(/^Écrire à \S+$/.test(full), `bouton plein de la carte santé : ${full || "(aucun)"}`);
+    await t.cardMore(/questionnaire santé/, /^Vu avec/);
     await t.toast(/./);
-    await t.noCard(/questionnaire santé/, `la carte reste après « ${name} »`);
+    await t.noCard(/questionnaire santé/, "la carte reste après « Vu avec … »");
   });
   await t.step("« Annuler » remet la carte", async () => {
     await t.undoToast();
     await t.see(/questionnaire santé/);
   });
   await t.step("refait, enregistré après rechargement", async () => {
-    await t.tap(/^Vu avec/, await t.openCard(/questionnaire santé/));
+    await t.cardMore(/questionnaire santé/, /^Vu avec/);
     await t.toast(/./);
     await t.reload();
     await t.see(/Bon(?:jour|soir)/);
@@ -14630,6 +14630,8 @@ J("E138", "élève", "Moi : six lignes ; chaque page s'ouvre, dit ce qu'elle con
     await t.see(/Hébergement/);
     await t.tap(/^Retour/);
     await t.see(/Les mots du sport/, { msg: "« Retour » ne ramène pas à l'aide" });
+    await t.tap(/^Retour/);
+    await t.see(/Mes données/, { msg: "« Retour » ne ramène pas à Moi" });
   });
   await t.step("Affichage › « Sombre » : tout de suite, et gardé après rechargement", async () => {
     await openMoi(t, "affichage");
