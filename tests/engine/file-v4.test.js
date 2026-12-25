@@ -195,7 +195,7 @@ test("C07 : silence et séances pas faites : jamais plafonnés, jamais « aucune
   let x = w;
   for (const k of span("2026-10-03", "2027-01-31")) x = E.logWeight(x, { clientId: "tom", kg: 80 }, T(k, 7));
   const c = of(x, T("2027-01-31"), "tom", "decrochage")[0];
-  assert.equal(c.title, "Tom : pas de séance depuis 121 jours");
+  assert.equal(c.title, "Tom : pas de séance depuis le 2 oct.");
   assert.match(c.why, /51 séances manquées/);
   // Passé à distance, ses séances notées par le coach restent les siennes.
   let s = join(blank(), "so", "Sophie", "2026-11-02", { format: "presentiel" });
@@ -776,7 +776,7 @@ test("C08 : « Vu avec Julie » pour son genou, tous les quinze jours, ne cache 
     for (const c of of(w, T(k, 11), "ju", "decrochage")) { shown.push(k); title = sp(c.title); }
   }
   assert.deepEqual(shown.filter(k => k >= "2026-11-10"), [...span("2026-11-24", "2026-11-30"), ...span("2026-12-08", "2026-12-14")], "une semaine de répit après chaque « Vu » (10 et 17 novembre, 1er et 15 décembre), pas plus");
-  assert.equal(title, "Julie : pas de séance depuis 42 jours");
+  assert.equal(title, "Julie : pas de séance depuis le 2 nov.");
 });
 
 test("VE-01, C08 : après « Vu », le feu vert d'un médecin se suit jusqu'à ce qu'il arrive ; après des idées noires, un rappel pour prendre des nouvelles", () => {

@@ -245,7 +245,7 @@ export function EndSheet({ w, client, now, waiting, onClose, onLog, onGone }) {
         sub=${`${f && f.over > 1 ? `Ses ${f.over} séances` : "Sa séance"} au-delà du forfait${charge ? ", « en attente » dans Paiements." : f && f.over > 1 ? " : elles ne seront plus demandées." : " : elle ne sera plus demandée."}`} />`}
       ${!waiting && html`<${List}>
         <${ToggleRow} title="Un dernier message" checked=${say} onChange=${setSay}
-          sub=${say ? willRead(w, client, "Relis-le : il part dans vos messages quand tu termines.", first) : "Rien ne part : le suivi se termine sans message."} />
+          sub=${say ? willRead(w, client, `Relis-le : ${first} le lira sur sa page de fin de suivi.`, first) : "Rien ne part : le suivi se termine sans message."} />
       <//>`}
       ${!waiting && say && html`<${Field} label="Ton dernier message">
         <${TextArea} value=${text} onInput=${setText} rows=${4} maxLength=${2000} label="Ton dernier message" />

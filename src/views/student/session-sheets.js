@@ -6,6 +6,7 @@ import { html, useEffect, useState } from "../../lib/html.js";
 import { cap } from "../../lib/format.js";
 import { useNav } from "../../lib/nav.js";
 import { store } from "../../lib/store.js";
+import { useSync } from "../../sync/state.js";
 import { haptic } from "../../lib/haptics.js";
 import * as E from "../../engine/index.js";
 import { getExercise, isPerHand, EQUIPMENT } from "../../domain/exercises.js";
@@ -23,7 +24,7 @@ import {
   KIT_CHOICES, kitWords, oddValues, prudentWords, zoneWord,
 } from "./session-plan.js";
 import { NumField, FeelPicker, PainScale } from "./session-ui.js";
-import { coachReceives, notReceivedLine, painReachText } from "./coach-reach.js";
+import { awareLine, coachHears, coachLater, coachReceives, notReceivedLine, painReachText } from "./coach-reach.js";
 import { ReachButtons } from "./reach-sheet.js";
 import { undoPress, MISTAKE_NOTE } from "./emergency-mistake.js";
 import { HealthSaid } from "./health-said.js";
@@ -263,7 +264,7 @@ export function StopSheet({ onClose, onPain, onStopped, me, w, logId, setsDone, 
     <div class="stack" style="--gap:16px">
       <p class="sub">${keptWords(setsDone, warm)} : ce que tu as fait compte.</p>
       <div>
-        <div class="sa-q">Pourquoi tu t'arrêtes ? <span class="sa-q-word">${reach && coach ? `Facultatif, envoyé à ${coach.firstName}` : coach ? "Facultatif, gardé avec ta séance" : "Facultatif"}</span></div>
+        <div class="sa-q">Pourquoi tu t'arrêtes ? <span class="sa-q-word">${coach && !reach ? "Facultatif, gardé avec ta séance" : "Facultatif"}</span></div>
         <div class="sa-reasons" role="group" aria-label="Pourquoi tu t'arrêtes">
           ${STOP_REASONS.map(r => html`<${Chip} key=${r.value} pressed=${why === r.value} onClick=${() => (r.value === "douleur" ? onPain() : setWhy(why === r.value ? null : r.value))}>${r.label}<//>`)}
         </div>
@@ -274,7 +275,7 @@ export function StopSheet({ onClose, onPain, onStopped, me, w, logId, setsDone, 
           : html`<div class="sa-q">Un mot ? <span class="sa-q-word">Facultatif, gardé sur ce téléphone</span></div>`}
         <${TextArea} value=${note} onInput=${setNote} rows=${2} maxLength=${500} label=${reach ? `Un mot pour ${coach.firstName}` : "Un mot sur ta séance"} placeholder="Ce qui s'est passé…" />
         ${danger && html`<p class="small sa-danger-hint" role="status" ref=${dangerBox}><${Icon} name="triangle-alert" size=${16} />
-          <span>Ce que tu décris peut être sérieux : « Arrêter et signaler » arrête la séance${reach ? ` et prévient ${coach.firstName}` : ""}.</span></p>`}
+          <span>Ce que tu décris peut être sérieux : « Arrêter et signaler » arrête la séance${coachHears(w) ? ` et prévient ${coach.firstName}` : ""}.</span></p>`}
         ${read && !danger && html`<div class="sa-said" role="status"><${HealthSaid} key=${read.kind} me=${me} text=${typed} read=${read} link=${{ logId }} /></div>`}
       </div>`}
       ${coach && !reach && html`<p class="small muted">${notReceivedLine(w, coach.firstName)}</p>`}
@@ -370,7 +371,7 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, wit
   const stop = useStopScreen();
   const coach = mode !== "solo" ? w.coach : null;
   // Le coach reçoit-il ce qui est noté ici ? Sinon (élève invité, EQ-15), rien ne dit qu'il est prévenu.
-  const reach = !!coach && coachReceives(w);
+  const reach = !!coach && coachReceives(w), tells = coach && coachHears(w) ? ` et prévient ${coach.firstName}` : "";
   const R = E.rulesOf(w, me.id);
   const [zone, setZone] = useState(/** @type {string|null} */ (null));
   const [score, setScore] = useState(/** @type {number|null} */ (null));
@@ -463,13 +464,13 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, wit
         <${PainScale} score=${score} onPick=${setScore} none=${!!same} />
       </div>`}
       <div>
-        <div class="sa-q">${reach && coach ? `Un mot pour ${coach.firstName} ?` : "Un mot ?"} <span class="sa-q-word">${reach && coach ? `Facultatif, envoyé à ${coach.firstName}` : "Facultatif, gardé avec ta douleur"}</span></div>
+        <div class="sa-q">${reach && coach ? `Un mot pour ${coach.firstName} ?` : "Un mot ?"} <span class="sa-q-word">${reach ? "Facultatif" : "Facultatif, gardé avec ta douleur"}</span></div>
         <${TextArea} value=${note} onInput=${setNote} rows=${2} maxLength=${500} label="Note sur la douleur" placeholder="Depuis quand, quel mouvement…" />
         ${danger && html`<p class="small sa-danger-hint" role="status" ref=${dangerBox}><${Icon} name="triangle-alert" size=${16} />
-          <span>${chest ? "Une douleur dans la poitrine pendant l'effort doit être prise au sérieux" : "Ce que tu décris peut être sérieux"} : « Arrêter et signaler » arrête la séance${reach && coach ? ` et prévient ${coach.firstName}` : ""}.</span></p>`}
+          <span>${chest ? "Une douleur dans la poitrine pendant l'effort doit être prise au sérieux" : "Ce que tu décris peut être sérieux"} : « Arrêter et signaler » arrête la séance${tells}.</span></p>`}
         ${read && !danger && html`<div class="sa-said" role="status"><${HealthSaid} key=${read.kind} me=${me} text=${typed} read=${read} link=${{ logId: plan.log ? plan.log.id : undefined }} /></div>`}
         ${severe && html`<p class="small sa-danger-hint" role="status" ref=${severeBox}><${Icon} name="triangle-alert" size=${16} />
-          <span>Une douleur aussi forte est un signal d'arrêt : « Arrêter la séance » l'arrête, sans exercice de remplacement${reach && coach ? `, et prévient ${coach.firstName}` : ""}.</span></p>`}
+          <span>Une douleur aussi forte est un signal d'arrêt : « Arrêter la séance » l'arrête, sans exercice de remplacement${tells && `,${tells}`}.</span></p>`}
       </div>
     </div>
   <//>`;
@@ -496,9 +497,11 @@ export function PainSheet({ onClose, item, me, w, plan, mode, onStop, onEnd, wit
  *   onEnd?: () => void, setsDone?: number, session?: string }} p
  */
 export function PainResultSheet({ onClose, result, coach, w, note, onStop, onEnd, setsDone = 0, session }) {
-  const reach = !!coach && coachReceives(w);
-  // Là où l'écran dirait que le coach est prévenu (douleur au-dessus du seuil, note, arrêt) : la vérité, une fois.
-  const unreached = !!coach && !reach && (result.above || !!note.trim() || !!onStop) ? notReceivedLine(w, coach.firstName) : "";
+  useSync(); // le réseau revient ou s'en va pendant la lecture : la phrase suit
+  // Là où l'écran dirait que le coach est prévenu (douleur au-dessus du seuil, note, arrêt) : la vérité, une fois. Sans réseau, rien
+  // n'est parti (EL1-03) ; une petite douleur avec un mot ne presse pas : la ligne seule, sans les boutons pour prévenir soi-même.
+  const hears = !!coach && coachHears(w), says = result.above || !!note.trim() || !!onStop;
+  const unreached = !!coach && !hears && says ? awareLine(w, coach.firstName) : "", calm = !result.above && !onStop && coachLater(w);
   const me = w.me ? w.clients.find(c => c.id === w.me.clientId) : null;
   const read = noteRead(result.zone, note, E.isMother(me)), alarm = isAlarm(read), halt = onStop || (alarm ? onEnd : undefined);
   const toSend = unreached && coach ? painReachText(coach.firstName, me ? me.firstName : undefined,
@@ -523,11 +526,12 @@ export function PainResultSheet({ onClose, result, coach, w, note, onStop, onEnd
       ${result.above && (result.changes.length
         ? html`<div><div class="eyebrow sa-sheet-eyebrow">${onStop ? "Si tu continues" : "Ce qui change"}</div><ul class="sa-list">${result.changes.map(c => html`<li key=${c}>${c}</li>`)}</ul></div>`
         : html`<p class="small sub">${result.prudent ? result.prudentText || "Ta séance passe en mode prudent : pas de poids en plus aujourd'hui." : `Aucun exercice restant ne sollicite ${E.zoneLe(result.zone)}.`}</p>`)}
-      ${result.above && reach && coach && html`<${Notice} tone="info" icon="message-circle">${coach.firstName} est au courant.<//>`}
-      ${!result.above && reach && coach && note.trim() && html`<p class="small muted">Ta note est partie chez ${coach.firstName}.</p>`}
-      ${onStop && reach && coach && html`<p class="small muted">Si tu arrêtes, ${coach.firstName} verra que c'est à cause d'une douleur.</p>`}
-      ${unreached && html`<div class="stack" style="--gap:8px"><${Notice} tone="warn" icon="smartphone">${unreached}<//>
-        ${coach && html`<${ReachButtons} coach=${coach.firstName} text=${toSend} />`}</div>`}
+      ${result.above && hears && html`<${Notice} tone="info" icon="message-circle">${coach.firstName} est au courant.<//>`}
+      ${!result.above && hears && note.trim() && html`<p class="small muted">Ta note est partie chez ${coach.firstName}.</p>`}
+      ${onStop && hears && html`<p class="small muted">Si tu arrêtes, ${coach.firstName} verra que c'est à cause d'une douleur.</p>`}
+      ${unreached && calm && html`<p class="small muted">${unreached}</p>`}
+      ${unreached && !calm && html`<div class="stack" style="--gap:8px"><${Notice} tone="warn" icon="smartphone">${unreached}<//>
+        ${coach && html`<${ReachButtons} coach=${coach.firstName} text=${toSend} soft />`}</div>`}
       ${warn && html`<div class="sa-howto-box warn"><div class="sa-howto-k"><${Icon} name="triangle-alert" size=${16} />Ce qui doit t'alerter</div><p>${E.painAdvice(result.zone).watch}</p></div>`}
       ${result.consult && html`<${Notice} tone="warn">${result.consult}<//>`}
       ${end && html`<p class="small sub sa-painres-end"><${Icon} name="circle-pause" size=${16} /><span>${setsDone > 0

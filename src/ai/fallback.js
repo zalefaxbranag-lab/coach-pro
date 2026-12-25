@@ -1605,12 +1605,13 @@ export function sampleImport(now = Date.now()) {
  *   alternatives : ids d'exercice prévus par le coach (comme `PlanItem.alternatives`)
  * @typedef {{ coachFirstName?:string, firstName?:string, level?:string, goal?:string, planToday?:string, recent?:string[],
  *   plan?:{ kind?:string, name?:string, items?:AnswerPlanItem[] }|null, program?:AnswerPlanItem[], missed?:'decaler'|'sauter'|'rattraper_weekend',
- *   schedule?:'fixe'|'souple', equipment?:string[], avoid?:string[], ban?:string[], coachUnreached?:boolean, sex?:string, age?:number, today?:string,
+ *   schedule?:'fixe'|'souple', equipment?:string[], avoid?:string[], ban?:string[], coachUnreached?:boolean, coachLater?:boolean, sex?:string, age?:number, today?:string,
  *   born?:'attend'|'vu' } & import("./faq.js").FaqCtx} AnswerCtx
  *   program : les exercices de tout son programme (la séance du jour ne les a pas tous) : « le squat » est d'abord le sien ;
  *   avoid : zones à épargner aujourd'hui (douleurs, zones à ménager) : aucun remplacement proposé n'en sollicite une ;
  *   ban : exercices que ses séances écartent en ce moment (grossesse, séance douce, ELV-06) : jamais proposés ;
- *   coachUnreached : téléphone d'un élève invité, d'où rien ne part (EQ-15) : jamais « {coach} est au courant » ;
+ *   coachUnreached : téléphone d'un élève invité, d'où rien ne part (EQ-15) : jamais « {coach} est au courant » ; coachLater : pas de
+ *   réseau, rien n'est encore parti ;
  *   sex, today : de sa fiche, pour lire une grossesse (« on attend un bébé », « accouché en novembre ») ; born : ce que ses séances en
  *   font déjà (« attend » : douces tant que « J'en ai parlé » manque ; « vu » : adaptées).
  */
@@ -2080,7 +2081,7 @@ function topicAnswer(n, c, coach) {
     const sore = /\bcourbatu/.test(n);
     // « J'ai mal partout depuis hier » : des courbatures le plus souvent, mais ni « c'est normal », ni un endroit à noter.
     if (!zone && /\bmal (?:un peu |vraiment |tellement )?(?:de )?partout\b|\bpartout mal\b|\b(?:tout le corps|corps entier)\b/.test(n)) return { reply: `Si tu as bougé plus que d'habitude il y a un jour ou deux, et que ça tire quand tu bouges, ce sont sans doute des courbatures : elles passent en trois à cinq jours. Marche un peu, bois, dors, et laisse ta séance ou allège-la. Avec de la fièvre, des urines très foncées ou un muscle dur et gonflé, appelle un médecin aujourd'hui. Un endroit précis fait plus mal que le reste ? Note-le dans ta forme du jour.${coach ? ` Et dis-le à ${coach}.` : ""}`, toCoach: !!coach, pain: { zone } };
-    const known = coach && c.coachUnreached !== true ? ` et ${coach} est au courant` : "";
+    const known = coach && c.coachUnreached !== true && c.coachLater !== true ? ` et ${coach} est au courant` : "";
     if (!sore && strongPain(n)) return {
       reply: `Arrête l'exercice et pose-toi. Note ensuite où tu as mal : « J'ai mal » pendant la séance, ou ta forme du jour sur « Aujourd'hui » (Douleur : Oui). Ta séance s'adapte pour ménager ${where}${known}. Ça gonfle, ça bloque, ou tu ne peux plus t'appuyer dessus : montre-le à un médecin aujourd'hui. Une douleur insupportable : appelle le 15.`,
       toCoach: !!coach, care: true, pain: { zone },

@@ -20,6 +20,7 @@ import { heldRest, asksWords } from "./activity-data.js";
 import { aboveText, aheadName, aheadWhen, unpaidText } from "./money-words.js";
 import { freshText, moneyMoves, packText, resumeText, unsaidNote, uncountedAlone, uncountedLost } from "./money-words.js";
 import { countRule, invitedHere, nextDueText, dueHint, dueSaid, dueSub, takenText, movedText, correctionText, deleteText, deletedText, keepDebtText, aheadText, times, overOptions, renewText, unnotedNote, uncountedNote } from "./money-words.js";
+import { lateHint, lateName, lateSaid } from "./money-words.js";
 import { UnnotedFirst, DropSheet } from "./money-parts.js";
 import { usualPrice } from "./invite-data.js";
 import { useHold } from "./queue-data.js";
@@ -27,7 +28,7 @@ import { useSheetEnd, MoneyOptions, MoneyRow, KeepRow, PlanRows, spillOn, Uncoun
 import { isErased, studentAway, moneyAsks } from "../../engine/index.js";
 import { askedEarly, askedEarlyText, beforeSession, dueSuspended } from "../../engine/index.js";
 import { changeFormula, clientOf, closePack, dueBack, freshFormula, packBilling, packOf, packRest, resumePlan } from "../../engine/index.js";
-import { coachNutrition, coachSees, logMeasures } from "../../engine/index.js";
+import { coachNutrition, coachSees, logMeasures, paymentsOf, unasked } from "../../engine/index.js";
 import { BodyFields, bodyErrors, bodyForm, bodyPatch, bodySaid } from "../shared/body-fields.js";
 import { willRead } from "./away.js";
 import { MealsBody, mealsSaid } from "./client-today.js";
@@ -544,6 +545,8 @@ const SOON_DUE_DAYS = 15;
 const MAX_OWED = 5;
 /** Séances payées en partie d'avance qu'elle propose (les autres se paient depuis leur ligne), puis une de plus. */
 const MAX_AHEAD = 3;
+/** Mois commencés et jamais demandés proposés au plus (les plus récents). */
+const MAX_MISSED = 3;
 
 /**
  * Feuille « Ajouter un paiement » (C05) : d'abord « C'est pour quoi ? », ce que l'élève a à payer (en attente, le plus
@@ -564,9 +567,10 @@ export function PaymentSheet({ w, client: client0, now, onClose, title = "Ajoute
   const waiting = awaitingInvite(client, daysOf(w, client.id));
   const items = dueItems(client, today);
   // Ce qui vient : une échéance ; à la séance, ce qui manque à celles déjà payées en partie, puis la suivante (VC-02).
-  const owed = items.filter(x => !x.ahead), ahead = items.filter(x => x.ahead), next = ahead[0] || null;
+  // Un mois, ou un forfait, commencé sans prix et que rien n'a demandé (RC1-01) : proposé, le dernier d'abord ; jamais dit dû.
+  const owed = items.filter(x => !x.ahead), ahead = items.filter(x => x.ahead && !x.missed), next = ahead[0] || null, missed = items.filter(x => x.missed).reverse().slice(0, MAX_MISSED);
   const sum = owed.reduce((s, x) => s + x.cents, 0);
-  const [key, setKey] = useState(() => (owed.length ? owed[0].key : next && (waiting || diffDays(today, next.date) <= SOON_DUE_DAYS) ? next.key : items.length ? "" : "autre"));
+  const [key, setKey] = useState(() => (owed.length ? owed[0].key : missed.length && diffDays(missed[0].date, today) <= 31 ? missed[0].key : next && (waiting || diffDays(today, next.date) <= SOON_DUE_DAYS) ? next.key : items.length ? "" : "autre"));
   const [typed, setTyped] = useState(/** @type {string|null} */ (null));
   const [status, setStatus] = useState(/** @type {'paye'|'en_attente'} */ ("paye"));
   const [label, setLabel] = useState("");
@@ -624,6 +628,7 @@ export function PaymentSheet({ w, client: client0, now, onClose, title = "Ajoute
   const options = !items.length ? [] : [
     ...listed.map((x, i) => ({ value: x.key, label: x.label, sub: dueSub(x, today, { unit, waiting }), right: eur(x.cents / 100), tone: x.payment && isLate(x.payment, today) ? "danger" : "", then: i === listed.length - 1 ? seeAll : null })),
     ...(owed.length > 1 ? [{ value: "tout", label: "Tout ce qui est dû", sub: `${owed.length} paiements, du plus ancien au plus récent`, right: eur(sum / 100) }] : []),
+    ...missed.map(x => ({ value: x.key, label: x.label, sub: dueSub(x, today), right: eur(x.cents / 100) })),
     ...ahead.filter((x, i) => i < MAX_AHEAD || i === ahead.length - 1).map(x => ({ value: x.key, label: nextName(x), sub: nextSub(x), right: eur(x.cents / 100) })),
     { value: "autre", label: "Autre chose", sub: "À part : ce qui est dû ne change pas" },
   ];
@@ -658,7 +663,8 @@ export function PaymentSheet({ w, client: client0, now, onClose, title = "Ajoute
  * est déjà payé et pas encore fait : mois d'avance, séances restantes (`strandedOf`, RC-09). Les paiements déjà notés ne
  * changent pas. Revenir au forfait quitté le reprend là où il en est, sans rien redemander ; revenir d'une formule prise par erreur
  * ne demande plus ce qu'elle demandait (engine/formule.js, VC-09). Ce que la feuille en dit vient du même geste, essayé d'avance
- * (`apply`). `to` : la formule choisie d'abord. Annulable.
+ * (`apply`). Le prix arrive après l'élève (invité sans prix) : le mois en cours, le forfait ou les séances déjà faites sont à payer, déjà
+ * payés ou offerts, d'un geste (RC1-01). `to` : la formule choisie d'abord. Annulable.
  * @param {{ w: World, client: Client, now: number, onClose: () => void, to?: Formula }} props
  */
 export function BillingSheet({ w: w0, client: client0, now, onClose, to }) {
@@ -700,7 +706,9 @@ export function BillingSheet({ w: w0, client: client0, now, onClose, to }) {
   const leaving = cur === "forfait" && formula !== "forfait", unit = forfaitUnit(b), other = formula !== cur;
   // Formule prise par erreur : ce qu'elle demande peut ne plus l'être. Coché d'office en revenant à une formule d'avant, ou si rien
   // n'a été fait depuis ; sinon, c'est peut-être un vrai changement : au coach de le dire.
-  const fresh = other ? freshFormula(w, client, now, formula) : null, [pick, setPick] = useState(/** @type {boolean|null} */ (null));
+  // Invité sans rien choisir : ni prix, ni paiement, ni formule d'avant. « À la séance » vaut alors depuis son arrivée.
+  const bare = cur === "mensuel" && !(cents(b.price) > 0) && !paymentsOf(client).length && !b.was;
+  const fresh = other && !bare ? freshFormula(w, client, now, formula) : null, [pick, setPick] = useState(/** @type {boolean|null} */ (null));
   const undoable = fresh && (fresh.cents > 0 ? !(resume && cur === "seance") : formula === "seance" && fresh.visits.length > 0 && !!n) ? fresh : null;
   const back = resume || !!was, undo = undoable ? (pick === null ? back || !undoable.visits.length : pick) : !!fresh && back;
   // Séances pas encore notées, ou que rien n'a comptées : la nouvelle formule ne les compterait pas comme l'ancienne (RC-08).
@@ -718,7 +726,7 @@ export function BillingSheet({ w: w0, client: client0, now, onClose, to }) {
     Object.assign(args, { sessionsTotal: total, sessionsUsed: used, start: began && start === began ? b.start : start });
     if (toForfait) Object.assign(args, { nextDue: null, carry: more });
   } else {
-    if (formula !== cur) args.start = today;
+    if (formula !== cur) args.start = bare && formula === "seance" && isKey(b.start) ? b.start : today;
     if (formula === "seance") args.nextDue = null;
     else if (cur !== "mensuel" || due !== b.nextDue) args.nextDue = due;
   }
@@ -730,6 +738,11 @@ export function BillingSheet({ w: w0, client: client0, now, onClose, to }) {
     if (pays) { const z = addPayment(y, pay, t); if (z === y) return x; y = z; }
     return syncBilling(y, client.id, t); // échéance d'aujourd'hui : son paiement « en attente » tout de suite
   };
+  // Ce qui a commencé sans prix (RC1-01), lu sur ce que la feuille enregistrerait : une seule question, « à payer » d'office.
+  const [lateAs, setLateAs] = useState(/** @type {'en_attente'|'paye'|'offert'} */ ("en_attente"));
+  const trial = ok && !resume && !!n && (other ? bare && formula === "seance" : !(cents(b.price) > 0)) ? apply(w, now) : null, tried = trial && clientOf(trial, client.id);
+  const late = trial && tried ? unasked(trial, tried, today) : null;
+  if (late) args.unasked = { as: lateAs, keys: late.items.map(x => x.key) };
   const next = other && ok ? apply(w, now) : null, after = next && clientOf(next, client.id);
   const free = !other || resume ? "" : uncountedNote(undo ? uncountedLost(w, client, now, next) : uncountedAlone(w, client, now));
   // Ce que sera l'échéance une fois enregistrée, mois déjà payés compris (V5C-03) ; prix pas encore lisible : la date seule.
@@ -750,7 +763,7 @@ export function BillingSheet({ w: w0, client: client0, now, onClose, to }) {
     const then = pays ? (status === "paye" ? ", encaissé aujourd'hui" : ", paiement en attente")
       : args.nextDue ? `, ${held ? `échéance le ${fmtDM(due)}, pas demandée tant que le suivi est en pause` : dueSaid(clientOf(store.get(), client.id) || client, due, today, waiting)}` : "";
     const extra = owed > 0 && charge ? ` ${eur(owed)} en attente pour ${f0.over > 1 ? `les ${f0.over} séances` : "la séance"} au-delà du forfait.` : "";
-    finish(() => toast(`${dot(`Formule ${deNom(first)} : ${what}${more ? ` + ${plural(more, "reportée", "reportées")}` : ""}${then}`)}${extra}${gone}${asks}`, { tone: "ok", undo: () => store.revert(token) }));
+    finish(() => toast(`${dot(`Formule ${deNom(first)} : ${what}${more ? ` + ${plural(more, "reportée", "reportées")}` : ""}${then}`)}${extra}${gone}${late ? lateSaid(late, lateAs, n) : asks}`, { tone: "ok", undo: () => store.revert(token) }));
   };
   const said = undoable ? freshText(undoable, { to: formula, resume, asked: undo ? moves.asked : 0 }) : null;
   const priceLabel = formula === "mensuel" ? "Prix par mois (€)" : formula === "forfait" ? "Prix du forfait (€)" : "Prix par séance (€)";
@@ -768,6 +781,10 @@ export function BillingSheet({ w: w0, client: client0, now, onClose, to }) {
       ${!resume && html`<${Field} label=${priceLabel} error=${amountHelp(price).error} hint=${typed === null && formula !== cur && n ? (was && was.price > 0 ? `Son prix d'avant : ${eur(n)}. Change-le si besoin.` : `Prix proposé : ${eur(n)}. Change-le si besoin.`) : amountHelp(price).hint}>
         <${Input} value=${price} onInput=${setTyped} inputMode="decimal" placeholder="120" label=${priceLabel.replace(" (€)", " en euros")} onEnter=${save} />
       <//>`}
+      ${late && n !== null && html`<div class="field"><span class="label">${lateName(late, tried ? tried.billing.nextDue : "")}</span>
+        <${Segmented} label=${lateName(late, tried ? tried.billing.nextDue : "")} value=${lateAs} onChange=${(/** @type {'en_attente'|'paye'|'offert'} */ v) => setLateAs(v)}
+          options=${[{ value: "en_attente", label: "À payer" }, { value: "paye", label: "Déjà payé" }, { value: "offert", label: "Offert" }]} />
+        <span class="hint">${lateHint(late, lateAs, n, formula === "mensuel" && due === today)}</span></div>`}
       ${rule && html`<p class="small sub" style="margin:0">${rule}</p>`}
       ${plan && html`<${Notice} icon="wallet">${resumeText(plan)}<//>`}
       ${formula === "forfait" && !resume && html`
@@ -797,7 +814,7 @@ export function BillingSheet({ w: w0, client: client0, now, onClose, to }) {
       ${undoable && said && html`<${MoneyRow} icon=${undoable.cents ? "undo-2" : "clock"} title=${said.title} checked=${undo} onChange=${setPick} sub=${undo ? said.on : said.off} />`}
       <${UnnotedFirst} note=${first1} />
       ${free && html`<${Notice} tone="warn" icon="clock">${free}<//>`}
-      ${other && (owes || early || (!moves.gone && !resume)) && html`<${Notice} tone=${owes ? "warn" : "neutral"} icon=${owes ? "wallet" : "info"}>${[owes ? `${owes} La nouvelle formule n'en tient pas compte, et l'app ne rembourse rien : c'est à voir avec ${dot(first)}` : "",
+      ${other && (owes || early || (!moves.gone && !resume && paymentsOf(client).length > 0)) && html`<${Notice} tone=${owes ? "warn" : "neutral"} icon=${owes ? "wallet" : "info"}>${[owes ? `${owes} La nouvelle formule n'en tient pas compte, et l'app ne rembourse rien : c'est à voir avec ${dot(first)}` : "",
         leaving && after && packRest(after) ? "Son forfait reste gardé sur sa fiche : tu pourras le reprendre là où il en est." : "", early].filter(Boolean).join(" ") || "Les paiements déjà enregistrés ne changent pas."}<//>`}
     </div>
   <//>`;

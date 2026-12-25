@@ -43,6 +43,9 @@ create table if not exists coachpro_sync.accounts (
   seen_at timestamptz not null default now()
 );
 
+-- Ce compte était entré avec le lien d'un élève, qui ne l'a pas reconnu : le suivi dont il est dehors. Son appareil l'apprend, et l'efface.
+alter table coachpro_sync.accounts add column if not exists cut uuid;
+
 create table if not exists coachpro_sync.devices (
   id uuid primary key default gen_random_uuid(),
   account uuid not null references coachpro_sync.accounts (id) on delete cascade,
@@ -85,6 +88,8 @@ create table if not exists coachpro_sync.links (
   opened_at timestamptz
 );
 create index if not exists coachpro_sync_links_space on coachpro_sync.links (space);
+-- Lien refait exprès par le coach pour un élève déjà là (téléphone changé) : il ouvre même un suivi protégé, le temps de s'installer.
+alter table coachpro_sync.links add column if not exists again boolean not null default false;
 
 -- Passages d'un navigateur à l'icône de l'écran d'accueil (même personne) : usage unique, vie courte.
 create table if not exists coachpro_sync.passes (
@@ -279,6 +284,16 @@ begin
   return '{"ok":true}';
 end $$;
 
+-- Qui d'autre est entré par un lien dans ce suivi APRÈS cette personne : son appareil et l'heure, le dernier d'abord. Quelqu'un
+-- entré après l'élève ne la voit donc pas, et ne peut pas la couper.
+create or replace function coachpro_sync.guests(v_space uuid, v_account uuid) returns jsonb
+language sql stable set search_path = '' as $$
+  select coalesce(jsonb_agg(jsonb_build_object('at', floor(extract(epoch from o.joined_at) * 1000)::bigint,
+      'on', coalesce((select x.label from coachpro_sync.devices x where x.account = o.account order by x.created_at limit 1), '')) order by o.joined_at desc), '[]')
+    from coachpro_sync.members m join coachpro_sync.members o on o.space = m.space and o.role = 'eleve' and o.account <> m.account and o.joined_at >= m.joined_at
+    where m.space = v_space and m.account = v_account and m.role = 'eleve'
+$$;
+
 create or replace function coachpro_sync.op_me(a jsonb) returns jsonb
 language plpgsql volatile set search_path = '' as $$
 declare d coachpro_sync.devices := coachpro_sync.device_of(a ->> 't'); c coachpro_sync.accounts;
@@ -289,7 +304,8 @@ begin
     'devices', (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'label', x.label, 'since', x.created_at, 'seen', x.seen_at, 'push', p.device is not null) order by x.seen_at desc), '[]')
                 from coachpro_sync.devices x left join coachpro_sync.pushes p on p.device = x.id where x.account = c.id),
     'spaces', (select coalesce(jsonb_agg(jsonb_build_object('id', m.space, 'role', m.role,
-                 'others', (select count(*) from coachpro_sync.members o where o.space = m.space and o.role <> m.role))), '[]')
+                 'others', (select count(*) from coachpro_sync.members o where o.space = m.space and o.role <> m.role),
+                 'guests', case when m.role = 'eleve' then coachpro_sync.guests(m.space, c.id) else '[]'::jsonb end)), '[]')
                from coachpro_sync.members m where m.account = c.id and m.space <> c.space));
 end $$;
 
@@ -359,8 +375,8 @@ begin
   if a ->> 'door' !~ '^[0-9a-f]{64}$' or coalesce(a ->> 'sealed', '') = '' or length(a ->> 'sealed') > 60000 then return '{"error":"bad_request"}'; end if;
   if not exists (select 1 from coachpro_sync.members where space = v and account = d.account and role = 'coach') then return '{"error":"space"}'; end if;
   delete from coachpro_sync.links where space = v and door <> a ->> 'door';
-  insert into coachpro_sync.links as l (door, space, sealed, made_by, until)
-    values (a ->> 'door', v, a ->> 'sealed', d.account, now() + interval '45 days')
+  insert into coachpro_sync.links as l (door, space, sealed, made_by, until, again)
+    values (a ->> 'door', v, a ->> 'sealed', d.account, now() + interval '45 days', coalesce((a ->> 'again')::boolean, false))
     on conflict (door) do update set sealed = excluded.sealed, until = greatest(l.until, now() + interval '7 days') where l.space = excluded.space;
   return '{"ok":true}';
 end $$;
@@ -385,17 +401,50 @@ begin
   delete from coachpro_sync.links where space = v;
   delete from coachpro_sync.members where space = v and role = 'eleve';
   get diagnostics v_n = row_count;
+  update coachpro_sync.spaces set seq = seq + 1 where id = v;   -- les téléphones coupés l'apprennent tout de suite
   return jsonb_build_object('ok', true, 'n', v_n);
 end $$;
 
--- Regarder un lien sans entrer : ce que le coach a scellé dedans (illisible ici), et si quelqu'un y est déjà entré.
+-- « Ce n'était pas moi » : l'élève coupe ceux qui sont entrés par un lien après elle, et ferme le lien.
+create or replace function coachpro_sync.op_cut_others(a jsonb) returns jsonb
+language plpgsql volatile set search_path = '' as $$
+declare d coachpro_sync.devices := coachpro_sync.device_of(a ->> 't'); v uuid := (a ->> 'id')::uuid; v_at timestamptz; v_n int;
+begin
+  if d.id is null then return '{"error":"device"}'; end if;
+  select joined_at into v_at from coachpro_sync.members where space = v and account = d.account and role = 'eleve';
+  if not found then return '{"error":"space"}'; end if;
+  delete from coachpro_sync.links where space = v;
+  with x as (delete from coachpro_sync.members where space = v and role = 'eleve' and account <> d.account and joined_at >= v_at returning account)
+    update coachpro_sync.accounts c set cut = v from x where c.id = x.account;
+  get diagnostics v_n = row_count;
+  update coachpro_sync.spaces set seq = seq + 1 where id = v;   -- ses autres appareils l'apprennent tout de suite
+  return jsonb_build_object('ok', true, 'n', v_n);
+end $$;
+
+-- Un suivi protégé (son élève a mis un mot de passe) ne s'ouvre plus avec le lien seul : il faut se connecter. Sauf un lien que le
+-- coach vient de refaire exprès (téléphone perdu, mot de passe oublié) : une fois, puis encore une heure et deux fois de plus, le
+-- temps de passer du navigateur d'une messagerie au bon.
+create or replace function coachpro_sync.shut(l coachpro_sync.links) returns boolean
+language sql stable set search_path = '' as $$
+  select not (l.again and (l.opened = 0 or (l.opened < 3 and l.opened_at > now() - interval '1 hour')))
+    and exists (select 1 from coachpro_sync.members m join coachpro_sync.accounts c on c.id = m.account
+      where m.space = l.space and m.role = 'eleve' and c.login is not null)
+$$;
+
+-- Regarder un lien sans entrer : ce que le coach a scellé dedans (illisible ici), et qui y est déjà entré (l'appareil, l'heure).
 create or replace function coachpro_sync.op_peek_link(a jsonb) returns jsonb
 language plpgsql stable set search_path = '' as $$
-declare l coachpro_sync.links;
+declare l coachpro_sync.links; v_last jsonb;
 begin
   select * into l from coachpro_sync.links where door = a ->> 'door' and until > now();
   if not found then return '{"error":"link"}'; end if;
-  return jsonb_build_object('space', l.space, 'sealed', l.sealed, 'opened', l.opened);
+  if coachpro_sync.shut(l) then return jsonb_build_object('space', l.space, 'guarded', true, 'opened', l.opened); end if;
+  if l.opened > 0 then
+    select jsonb_build_object('at', floor(extract(epoch from m.joined_at) * 1000)::bigint,
+        'on', coalesce((select x.label from coachpro_sync.devices x where x.account = m.account order by x.created_at limit 1), '')) into v_last
+      from coachpro_sync.members m where m.space = l.space and m.role = 'eleve' order by m.joined_at desc limit 1;
+  end if;
+  return jsonb_build_object('space', l.space, 'sealed', l.sealed, 'opened', l.opened) || coalesce(jsonb_build_object('last', v_last), '{}');
 end $$;
 
 -- Entrer par un lien : cette personne devient l'élève de l'espace. Le lien reste ouvert 14 jours pour ses autres
@@ -409,10 +458,14 @@ begin
   if not found then return '{"error":"link"}'; end if;
   select role into v_role from coachpro_sync.members where space = l.space and account = d.account;
   if not found then
+    if coachpro_sync.shut(l) then return '{"error":"guarded"}'; end if;
     if (select count(*) from coachpro_sync.members where space = l.space) >= 12 then return '{"error":"full"}'; end if;
     v_role := 'eleve';
     insert into coachpro_sync.members (space, account, role) values (l.space, d.account, v_role);
+    update coachpro_sync.accounts set cut = null where id = d.account and cut is not null;
     update coachpro_sync.links set opened = opened + 1, opened_at = now(), until = least(until, now() + interval '14 days') where door = l.door;
+    -- Les appareils déjà là l'apprennent à leur écoute : « Ton suivi vient d'être ouvert ailleurs. C'était toi ? »
+    update coachpro_sync.spaces set seq = seq + 1 where id = l.space;
   end if;
   return jsonb_build_object('space', l.space, 'sealed', l.sealed, 'role', v_role, 'opened', l.opened);
 end $$;
@@ -493,14 +546,18 @@ create or replace function coachpro_sync.op_pull(a jsonb) returns jsonb
 language plpgsql volatile set search_path = '' as $$
 declare
   d coachpro_sync.devices := coachpro_sync.device_of(a ->> 't'); w jsonb; v_id uuid; v_q bigint; v_head bigint; v_list jsonb; v_last bigint; v_more boolean;
-  v_out jsonb := '[]'; v_room bigint := 1200000; v_size bigint;
+  v_out jsonb := '[]'; v_room bigint := 1200000; v_size bigint; v_role text; v_guest jsonb;
 begin
   if d.id is null then return '{"error":"device"}'; end if;
   if jsonb_typeof(a -> 's') is distinct from 'array' or jsonb_array_length(a -> 's') > 600 then return '{"error":"bad_request"}'; end if;
   for w in select value from jsonb_array_elements(a -> 's') loop
     v_id := (w ->> 'id')::uuid; v_q := coalesce((w ->> 'q')::bigint, 0);
-    select s.seq into v_head from coachpro_sync.spaces s join coachpro_sync.members m on m.space = s.id and m.account = d.account where s.id = v_id;
-    if not found then v_out := v_out || jsonb_build_array(jsonb_build_object('id', v_id, 'gone', true)); continue; end if;
+    select s.seq, m.role into v_head, v_role from coachpro_sync.spaces s join coachpro_sync.members m on m.space = s.id and m.account = d.account where s.id = v_id;
+    if not found then
+      v_out := v_out || jsonb_build_array(jsonb_build_object('id', v_id, 'gone', true)
+        || case when exists (select 1 from coachpro_sync.accounts where id = d.account and cut = v_id) then '{"cut": true}'::jsonb else '{}'::jsonb end);
+      continue;
+    end if;
     if v_head <= v_q then continue; end if;
     if v_room <= 0 then v_out := v_out || jsonb_build_array(jsonb_build_object('id', v_id, 'q', v_q, 'more', true, 'r', '[]'::jsonb)); continue; end if;
     select coalesce(jsonb_agg(jsonb_build_object('i', x.id, 'v', x.ver, 'd', x.del, 'b', x.body) order by x.seq), '[]'), max(x.seq), coalesce(sum(length(x.body)), 0)
@@ -510,7 +567,10 @@ begin
       where x.run - length(x.body) - 80 < v_room;
     v_room := v_room - v_size;
     v_more := coalesce(v_last, v_head) < v_head and exists (select 1 from coachpro_sync.records where space = v_id and seq > v_last);
-    v_out := v_out || jsonb_build_array(jsonb_build_object('id', v_id, 'q', case when v_more then v_last else v_head end, 'more', v_more, 'r', v_list));
+    -- L'élève : le dernier entré par un lien après elle, s'il y en a un.
+    v_guest := case when v_role = 'eleve' then coachpro_sync.guests(v_id, d.account) -> 0 end;
+    v_out := v_out || jsonb_build_array(jsonb_build_object('id', v_id, 'q', case when v_more then v_last else v_head end, 'more', v_more, 'r', v_list)
+      || case when v_guest is null then '{}'::jsonb else jsonb_build_object('g', v_guest) end);
   end loop;
   return jsonb_build_object('s', v_out);
 end $$;
@@ -645,6 +705,7 @@ begin
     when 'new_link' then coachpro_sync.op_new_link(a)
     when 'drop_link' then coachpro_sync.op_drop_link(a)
     when 'kick' then coachpro_sync.op_kick(a)
+    when 'cut_others' then coachpro_sync.op_cut_others(a)
     when 'peek_link' then coachpro_sync.op_peek_link(a)
     when 'open_link' then coachpro_sync.op_open_link(a)
     when 'new_pass' then coachpro_sync.op_new_pass(a)

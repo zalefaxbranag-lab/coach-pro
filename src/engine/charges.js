@@ -25,6 +25,7 @@
  * Ce qui est à payer (C05, paiement partiel) :
  * - `dueItems` : les paiements en attente, les séances au-delà du forfait, puis ce qui vient (échéances, prochaines séances),
  *   payable d'avance ;
+ * - `unasked` : ce qui a commencé pendant que le prix était vide, et que rien n'a demandé (RC1-01) ;
  * - `payPlan` : comment se répartit un montant reçu. La feuille écrit ce plan avant de valider, `takePayment` le suit ;
  * - `removalOf` : ce que devient ce que réglait un paiement qu'on supprime (RC-02). La feuille l'écrit, `billingWithout` le fait.
  */
@@ -33,10 +34,11 @@ import { plural } from "../lib/format.js";
 import { fmtDM } from "../lib/dates.js";
 import { moveAt, scheduleAt } from "./agenda.js";
 import { dueSuspended, settledAhead, nextAskedDue } from "./pause.js";
-import { forfaitCounted, forfaitUsage, forfaitUnit } from "./forfait.js";
+import { missingMonths, offeredOf } from "./months.js";
+import { forfaitBought, forfaitCounted, forfaitUsage, forfaitUnit } from "./forfait.js";
 import { cents, paymentsOf, payFor, dueCovered, dueDayOf, nextDueAfter, deMoisOf, restLabel, restPayment, onDueDay, keptDays, AHEAD_LABEL } from "./payments.js";
 import { beforeSession, familyOf, missingIn, onPaidDay, paidIn, rootOf, waitingSessions, withoutPayments } from "./payments.js";
-import { clientOf, daysOf, programOn, ficheAt, isKey, isNum, inPersonOn, rdvOf, logsOf, setsOf, countsForAgenda, logDays, todayOf, wdn, dn, gap, shift } from "./util.js";
+import { clientOf, daysOf, programOn, ficheAt, isKey, isNum, inPersonOn, rdvOf, logsOf, setsOf, countsForAgenda, logDays, todayOf, wdn, dn, gap, shift, awaitingInvite, dayKeyOf, tzOf } from "./util.js";
 import { arr, newId } from "./ops.js";
 import { leftCounts } from "./left-open.js";
 
@@ -523,7 +525,8 @@ function absenceToSession(w, c, date, logId, abs, now) {
 
 /**
  * Séances des 30 derniers jours (depuis le début de la formule) que l'élève a faites et que rien n'a comptées : arrêtées en
- * route un jour qui compte, laissées ouvertes la veille ou avant (V5C-05), ou terminées avant que l'app ne les compte toute seule.
+ * route un jour qui compte, laissées ouvertes la veille ou avant (V5C-05), ou terminées avant que l'app ne les compte toute seule ; à la
+ * séance, celles que le coach a notées avant de mettre son prix (RC1-01), jamais celles de la formule quittée ce jour-là.
  * La fiche les montre, le coach décide. La plus récente d'abord. N'y sont pas : celles qu'il a choisi de ne pas compter, celles que
  * son compte à la main couvre déjà (`handCovered`), et celle que l'élève n'a pas finie le jour où le coach en a noté une autre : on ne
  * propose jamais de compter deux fois. Suivi terminé : elles attendent toujours (RC-08).
@@ -537,9 +540,12 @@ export function uncountedSessions(w, c, today) {
   const out = [];
   for (const e of logDays(daysOf(w, c.id))) {
     if (e.key < start) break;
-    if (e.key > today || !countsAlone(w, c, e.key) || absenceCharge(c, e.key)) continue;
-    const met = logsOf(e.day).some(l => l.by === "coach");
-    for (const l of logsOf(e.day)) if (l.by !== "coach" && (l.status === "faite" || (!met && (l.status !== "en_cours" ? setsOf(l).length > 0 : leftCounts(l, e.key, today)))) && !waived.includes(l.id) && !sessionCharge(c, l, e.key)) out.push({ date: e.key, log: l });
+    if (e.key > today || absenceCharge(c, e.key)) continue;
+    const met = logsOf(e.day).some(l => l.by === "coach"), alone = countsAlone(w, c, e.key), mine = b.formula === "seance" && !(b.was && e.key === b.start);
+    for (const l of logsOf(e.day)) {
+      const open = l.by === "coach" ? mine && l.status === "faite" : alone && (l.status === "faite" || (!met && (l.status !== "en_cours" ? setsOf(l).length > 0 : leftCounts(l, e.key, today))));
+      if (open && !waived.includes(l.id) && !sessionCharge(c, l, e.key)) out.push({ date: e.key, log: l });
+    }
   }
   return out.length ? handCovered(w, c, out, start) : out;
 }
@@ -643,12 +649,43 @@ function twins(c, pays) {
  * Une chose à payer : un paiement en attente (`payment`), les séances au-delà du forfait (`count`), ou ce qui vient et n'est
  * pas encore dû (`ahead`), payable d'avance : une échéance (`of`), une séance pas encore faite, ou ce qui en manque (`paid` :
  * ce qui en est déjà payé, en centimes). `nth` : rang de cette séance (0 : la prochaine). `cents` : montant ; `date` : échéance.
+ * `missed` : déjà commencé, mais sans paiement (son prix était vide, RC1-01) : proposé avec ce qui vient, jamais dit dû.
  * @typedef {{ key: string, kind: PayKind|'libre', label: string, date: string, cents: number, payment: Payment|null,
- *   of: string|null, ahead: boolean, count?: number, nth?: number, paid?: number }} DueItem
+ *   of: string|null, ahead: boolean, missed?: boolean, count?: number, nth?: number, paid?: number }} DueItem
  */
+/** Son forfait a pu être corrigé de quelques jours après avoir été payé : le paiement reste le sien. */
+const PACK_SLACK = 14;
+/**
+ * Le forfait en cours n'a aucun paiement (son prix était vide) : son premier jour, jamais avant l'arrivée ; « » sinon. `first` : seulement
+ * celui de l'invitation, que l'app devait demander à l'arrivée ; pour un autre, le coach a choisi de noter son paiement ou pas.
+ * @param {Client} c @param {boolean} [first]
+ */
+function missingPack(c, first = false) {
+  const b = c.billing, at = c.invite && c.invite.joinedAt, joined = isNum(at) ? dayKeyOf(at, tzOf(c)) : "";
+  if (b.formula !== "forfait" || isKey(b.nextDue) || !isKey(b.start) || c.status === "termine" || (first && !(joined >= b.start))) return "";
+  const from = joined > b.start ? joined : b.start, since = shift(b.start, -PACK_SLACK);
+  const noted = paymentsOf(c).some(p => { const f = payFor(c, p); return f.kind === "forfait" ? p.status !== "paye" || !f.of || f.of >= since : f.kind === "libre" && p.date >= b.start; });
+  return noted || offeredOf(b).includes(from) ? "" : from;
+}
+/**
+ * Ce qui a commencé pendant que le prix était vide, et que rien n'a demandé (RC1-01) : les mois d'un abonnement (`key` : l'échéance), le
+ * forfait en cours (`key` : son premier jour), les séances faites (`key` : leur journal), du plus ancien au plus récent. « Formule et
+ * tarif » le demande une fois, quand le prix arrive : à payer, déjà payé, ou offert (`setBilling`). null : rien, ou pas encore de prix.
+ * @param {World} w @param {Client} c avec la formule et le prix qu'elle va avoir @param {string} today
+ * @returns {{ kind: 'abonnement'|'forfait'|'seance', items: { key: string, date: string }[] }|null}
+ */
+export function unasked(w, c, today) {
+  const b = c && c.billing;
+  if (!b || !(cents(b.price) > 0) || awaitingInvite(c, daysOf(w, c.id))) return null;
+  const day = (/** @type {string} */ k) => ({ key: k, date: k }), pack = b.formula === "forfait" ? missingPack(c) : "";
+  const items = b.formula === "mensuel" ? missingMonths(c, today).map(day) : b.formula === "forfait" ? (pack ? [day(pack)] : [])
+    : uncountedSessions(w, c, today).filter(x => x.log.status === "faite").map(x => ({ key: x.log.id, date: x.date })).reverse();
+  return items.length ? { kind: b.formula === "mensuel" ? "abonnement" : b.formula, items } : null;
+}
+
 /**
  * Ce qu'un élève a à payer, dans l'ordre : ses paiements en attente (la plus ancienne échéance d'abord), ses séances au-delà
- * du forfait, puis ce qui vient (`o.ahead` au plus, 1 par défaut) : ses échéances pas encore demandées ni payées, hors pause ;
+ * du forfait, ce qui a commencé sans aucun paiement (`missed`, RC1-01 : un mois, un forfait), puis ce qui vient (`o.ahead` au plus, 1 par défaut) : ses échéances pas encore demandées ni payées, hors pause ;
  * à la séance, ce qui manque à celles déjà payées en partie (`reste:<id>` : à l'argent d'une séance retirée), celles demandées
  * d'avance, puis les suivantes (« Séance d'avance », RC-10, VC-02).
  * @param {Client|null|undefined} c @param {string} today @param {{ ahead?: number }} [o] @returns {DueItem[]}
@@ -672,6 +709,9 @@ export function dueItems(c, today, o = {}) {
     if (kept && bySession) out.push({ key: `reste:${kept.id}`, kind: "seance", label: restLabel(kept.label || AHEAD_LABEL), date: today, cents: missingIn(g), payment: null, of: null, ahead: true, nth, paid });
   });
   if (!open) return out;
+  const pack = missingPack(c, true);
+  for (const k of missingMonths(c, today)) out.push({ key: `ech:${k}`, kind: "abonnement", label: `Abonnement ${deMoisOf(k)}`, date: k, cents: cents(b.price), payment: null, of: k, ahead: true, missed: true });
+  if (pack) out.push({ key: `ech:${pack}`, kind: "forfait", label: boughtLabel(b), date: pack, cents: cents(b.price), payment: null, of: pack, ahead: true, missed: true });
   if (bySession) for (let i = 0; i < (o.ahead || 1); i++) out.push({ key: i ? `avance:${i}` : "avance", kind: "seance", label: AHEAD_LABEL, date: today, cents: cents(b.price), payment: null, of: null, ahead: true, nth: groups.length + i, paid: 0 });
   if (!isKey(b.nextDue)) return out;
   const next = /** @type {string} */ (b.nextDue);
@@ -694,6 +734,8 @@ export function dueItems(c, today, o = {}) {
 export const overLabel = n => `${plural(n, "séance")} au-delà du forfait`;
 /** « Forfait 10 séances ». @param {any} b facturation */
 export const forfaitLabel = b => (Number.isInteger(b && b.sessionsTotal) && b.sessionsTotal >= 1 && b.sessionsTotal <= 500 ? `Forfait ${plural(b.sessionsTotal, "séance")}` : "Forfait");
+/** Le forfait tel qu'il a été acheté, sans les séances reportées ni celles payées à part. @param {any} b facturation */
+export const boughtLabel = b => forfaitLabel({ sessionsTotal: forfaitBought(b) });
 
 /**
  * Comment se répartit un montant reçu (en €) : sur ce que le coach a choisi (`key` : une chose à payer, ou « tout » ce qui
@@ -701,17 +743,17 @@ export const forfaitLabel = b => (Number.isInteger(b && b.sessionsTotal) && b.se
  * échéances à venir, payées d'avance). Chaque ligne dit ce qui est payé et ce qu'il en reste dû. Plus d'argent que de
  * choses à payer : compté sur la dernière ligne (`extra`). Montants en centimes.
  * `picked` : nombre de choses choisies ; `wanted` : ce qui était dû sur elles ; `short` : ce qui manque ; `over` : ce qui
- * dépasse ; `next` : ce que le surplus peut payer. null : rien à payer à cette clé, ou montant sans valeur.
+ * dépasse ; `next` : ce que le surplus peut payer (jamais un mois que personne n'a demandé, sauf si le coach en a choisi un). null : rien à payer à cette clé, ou montant sans valeur.
  * @param {Client|null|undefined} c @param {{ key: string, amount: number, spill?: boolean }} a @param {string} today
  * @returns {{ lines: { item: DueItem, paid: number, rest: number }[], picked: number, wanted: number, short: number, over: number, extra: number, next: DueItem[] }|null}
  */
 export function payPlan(c, a, today) {
   const all = dueItems(c, today, { ahead: 12 });
-  const picked = a.key === "tout" ? all.filter(x => !x.ahead) : all.filter(x => x.key === a.key);
+  const picked = a.key === "tout" ? all.filter(x => !x.ahead) : all.filter(x => x.key === a.key), back = picked.some(x => x.missed);
   const got = isNum(a.amount) ? cents(a.amount) : 0;
   if (!picked.length || !(got > 0)) return null;
   const wanted = picked.reduce((n, x) => n + x.cents, 0);
-  const rest = all.filter(x => !picked.includes(x));
+  const rest = all.filter(x => !picked.includes(x) && (back || !x.missed));
   let left = got;
   /** @type {{ item: DueItem, paid: number, rest: number }[]} */
   const lines = [];

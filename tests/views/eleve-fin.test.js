@@ -12,13 +12,17 @@ import { readFileSync } from "node:fs";
 const CLAIM_FILES = [
   "today.js", "session.js", "session-run.js", "session-end.js", "session-sheets.js", "readiness.js", "weekly.js", "clearance.js",
   "health.js", "health-questions.js", "onboarding.js", "today-parts.js", "progress-photos.js", "privacy.js", "cycle.js",
+  "thread.js", "thread-composer.js", "which-sign.js", "emergency-mistake.js", "past-day.js", "danger-ask.js", "health-said.js",
 ].map(f => `src/views/student/${f}`);
 const CLAIMS = [
   /est au courant/, /Alerte envoyée/, /envoyé à \$\{/, /Bilan envoyé à/, /verra (ta|pourquoi|que|dans|avec)/, /la verra dans/,
   /le verra dans/, /voit ta séance/, /partie chez/, /prévient \$\{/, /s'en sert pour/, /te répond d'ici/, /En attente de \$\{/,
   /Visible par \$\{/, /voit maintenant/,
 ];
-const GUARD = /\breach\b|\bunreached\b|coachReceives\(|coachUnreached\(|\btold\b|awareLine\(|alertLine\(/;
+const GUARD = /\breach\b|\bunreached\b|coachReceives\(|coachUnreached\(|coachHears\(|\btold\b|\bhears\b|awareLine\(|alertLine\(/;
+// Ce qui se dit au présent (« est au courant », « a ton message ») n'est vrai qu'avec du réseau : `reach` seul ne le sait pas (EL1-03).
+const NOW_CLAIMS = [/est au courant/, /Alerte envoyée/, /partie chez/, /prévient \$\{/, /a ton message/, /\} te répond \$\{delay/, /\} le lit\b/];
+const NOW_GUARD = /coachHears\(|coachAway\(|onceSent\(|awareLine\(|alertLine\(|replyPromise|\bwaits\b|\bhears\b/;
 
 test("EQ-15 : aucune phrase des vues élève n'affirme que le coach reçoit sans le vérifier", () => {
   /** @type {string[]} */
@@ -32,6 +36,17 @@ test("EQ-15 : aucune phrase des vues élève n'affirme que le coach reçoit sans
     });
   }
   assert.deepEqual(bad, [], `phrases sans vérification de ce que le coach reçoit :\n${bad.join("\n")}`);
+});
+
+test("EL1-03 : ce qui se dit au présent du coach se vérifie aussi avec le réseau", () => {
+  /** @type {string[]} */
+  const bad = [];
+  for (const f of CLAIM_FILES) readFileSync(f, "utf8").split("\n").forEach((line, i) => {
+    const code = line.trim();
+    if (code.startsWith("//") || code.startsWith("*") || code.startsWith("/*")) return;
+    if (NOW_CLAIMS.some(r => r.test(line)) && !NOW_GUARD.test(line)) bad.push(`${f}:${i + 1} ${code.slice(0, 200)}`);
+  });
+  assert.deepEqual(bad, [], `phrases vraies seulement avec du réseau :\n${bad.join("\n")}`);
 });
 
 test("EQ-15 : alertView ne dit plus rien du coach (la ligne vient d'alertLine, vraie seulement s'il reçoit)", async () => {

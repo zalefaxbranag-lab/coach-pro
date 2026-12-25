@@ -43,8 +43,10 @@ import { isOffline } from "./api.js";
 /** Un enregistrement arrivé (`theirs` undefined : effacé). @typedef {{ id: string, o: string, v: number, theirs: any }} Came */
 /**
  * Ce que l'écran peut dire. `ready` : ce téléphone a tout ce que son compte a déjà rangé ; `heard` : il a écouté au moins une fois depuis
- * l'ouverture (ou n'a pas pu : `phase` « off »). `links` : liens d'invitation déposés, prêts à être ouverts.
- * @typedef {{ phase: 'load'|'ok'|'send'|'off'|'full'|'out', pending: number, at: number, ready: boolean, heard: boolean, links: number }} SyncState
+ * l'ouverture (ou n'a pas pu : `phase` « off »). `links` : liens d'invitation déposés, prêts à être ouverts. `guest` : quelqu'un est
+ * entré dans le suivi de cet élève avec son lien, depuis un autre appareil, et l'élève n'a pas encore dit si c'était bien sa main.
+ * @typedef {{ phase: 'load'|'ok'|'send'|'off'|'full'|'out', pending: number, at: number, ready: boolean, heard: boolean, links: number, guest: Guest|null }} SyncState
+ * @typedef {{ at: number, on: string }} Guest quand, et l'appareil (« Mac »)
  */
 
 /** Effacements d'un coup au-delà desquels on ne croit plus le monde d'ici. */
@@ -58,7 +60,7 @@ const REMOVED_WINS = ["msg", "decision", "program", "checkin", "assistant", "car
 
 /**
  * @param {{ acct: Acct, store: any, db: typeof import("./db.js"), api: { call: typeof import("./api.js").call, putFile: typeof import("./api.js").putFile, getFile: typeof import("./api.js").getFile },
- *   log: (where: string, e: unknown) => void, tell?: (s: SyncState) => void, onOut?: () => void, onGone?: (cid: string) => void,
+ *   log: (where: string, e: unknown) => void, tell?: (s: SyncState) => void, onOut?: () => void, onGone?: (cid: string) => void, onCut?: () => void,
  *   blobs?: { get: (id: string) => Promise<Blob|undefined>, set: (id: string, b: Blob) => Promise<any>, drop: (id: string) => Promise<any> },
  *   after?: (before: World, after: World) => World, visible?: () => boolean, now?: () => number,
  *   announce?: (cid: string, rows: import("./notice.js").Going[]) => ReturnType<typeof import("./notice.js").announce> }} deps
@@ -76,6 +78,8 @@ export function createEngine(deps) {
   let links = {};
   /** Espaces à quitter sur le serveur : élève retiré avant d'être arrivé. @type {string[]} */
   let leaving = [];
+  /** Élève : le dernier entré par un lien après cette personne. Le serveur ne le dit que quand le suivi bouge, donc gardé ici. @type {Guest|null} */
+  let guest = null;
   /** Élèves pas encore arrivés dont l'espace a disparu : ils en ont un neuf, avec un nouveau lien. @type {Set<string>} */
   const redo = new Set();
   let alive = false, ready = false, heard = false, stopped = false, paused = false;
@@ -95,8 +99,10 @@ export function createEngine(deps) {
   const call = (/** @type {string} */ op, /** @type {Record<string, any>} */ a = {}, /** @type {any} */ o = {}) => deps.api.call(op, { t: acct.token, ...a }, o);
 
   const pending = () => { let n = 0; for (const S of spaces.values()) n += S.dirty.size; return n || (stale ? 1 : 0); };
+  /** Reconnu (« c'était moi ») sur n'importe lequel de ses appareils : on n'en reparle plus. */
+  const stranger = () => (guest && mine() && !(mine().side.get("x-guest")?.at >= guest.at) ? guest : null);
   /** @returns {SyncState} */
-  const state = () => ({ phase, pending: pending(), at: okAt, ready, heard, links: Object.keys(links).length });
+  const state = () => ({ phase, pending: pending(), at: okAt, ready, heard, links: Object.keys(links).length, guest: stranger() });
   /** Une lecture est en cours : on ne balaie, on n'envoie rien avant d'avoir tout. */
   const behind = () => { for (const S of spaces.values()) if (!S.gone && (S.more || S.inbox.size)) return true; return false; };
   /** @param {SyncState['phase']} [p] */
@@ -126,6 +132,7 @@ export function createEngine(deps) {
   const marks = () => ({
     [`cur:${ns}`]: Object.fromEntries([...spaces.values()].map(S => [S.id, S.q])),
     [`side:${ns}`]: Object.fromEntries([...spaces.values()].filter(S => S.side.size).map(S => [S.id, Object.fromEntries(S.side)])),
+    ...(role === "eleve" ? { [`guest:${ns}`]: guest || undefined } : {}),
   });
 
   /** Les espaces dont on tient la clé (enregistrements « x-space:<élève> » de l'espace privé). true : il y en a de nouveaux. */
@@ -417,10 +424,11 @@ export function createEngine(deps) {
     for (const x of res.s || []) {
       const S = spaces.get(x.id);
       if (!S) continue;
-      if (x.gone) { await gone(S); if (stopped) return false; continue; }
+      if (x.gone) { await gone(S, x.cut === true); if (stopped) return false; continue; }
       if (typeof x.q !== "number" || x.q < S.inq) continue; // réponse partie avant une lecture plus récente
       await open(S, x.r || []);
       S.inq = x.q; S.more = x.more === true;
+      if (role === "eleve" && S.cid) guest = x.g && typeof x.g.at === "number" ? { at: x.g.at, on: String(x.g.on || "") } : null;
     }
     const fresh = openSpaces();
     if (fresh || [...spaces.values()].some(S => S.more && !S.gone)) return true;
@@ -443,11 +451,12 @@ export function createEngine(deps) {
   /**
    * L'espace n'existe plus pour nous. Chez l'élève : son coach a fermé l'accès (ce qui est ici y reste). Chez le coach : l'élève a effacé
    * son compte, et rien de ce qui venait de lui ne reste sur cet appareil ; pas encore arrivé, il a un espace et un lien neufs.
-   * @param {Space} S
+   * @param {Space} S @param {boolean} [cut] entré par le lien d'un élève, qui ne l'a pas reconnu : cet appareil n'a rien à garder
    */
-  async function gone(S) {
+  async function gone(S, cut) {
     if (S.gone) return;
     if (!S.cid) { out(); return; }
+    if (cut && role === "eleve") { stop(); if (deps.onCut) deps.onCut(); return; }
     if (!S.made) return; // pas encore créé là-bas : rien d'étonnant
     S.gone = true; S.more = false; S.inbox.clear(); S.dirty.clear();
     const c = role === "coach" && store.has() && store.ns === ns ? store.get().clients.find((/** @type {any} */ x) => x && x.id === S.cid) : undefined;
@@ -466,7 +475,8 @@ export function createEngine(deps) {
   /** @param {Space} S @param {string} why */
   async function refused(S, why) {
     if (why === "device") { out(); return; }
-    if (why === "space") { S.made ? await gone(S) : (S.retryAt = now() + 5000); return; }
+    // Chez l'élève, la prochaine lecture dit pourquoi (fermé par le coach, ou coupé par l'élève elle-même).
+    if (why === "space") { if (S.made && role === "coach") await gone(S); else { S.retryAt = now() + 5000; if (S.made) wake(); } return; }
     S.retryAt = now() + 60000;
     log("liaison-refus", new Error(why));
     if (why === "full") tell("full");
@@ -554,7 +564,7 @@ export function createEngine(deps) {
       const sig = JSON.stringify([v.link, box.n, box.by]);
       if (links[S.id] === sig) continue;
       if (!(await provision(S))) continue;
-      const { door, key } = await secretKeys(v.link, "lien"), res = await call("new_link", { id: S.id, door, sealed: await sealBox(key, "lien", box) });
+      const { door, key } = await secretKeys(v.link, "lien"), res = await call("new_link", { id: S.id, door, sealed: await sealBox(key, "lien", box), again: joined });
       if (res.error) { await refused(S, res.error); continue; }
       links[S.id] = sig;
       await db.kvSet(`links:${ns}`, links);
@@ -655,9 +665,9 @@ export function createEngine(deps) {
   async function start() {
     if (alive) return;
     alive = true;
-    const [recs, cur, side, sid, f, l, lv] = await Promise.all([db.readRecs(ns), db.kvGet(`cur:${ns}`), db.kvGet(`side:${ns}`), db.kvGet(`sid:${ns}`), db.kvGet(`files:${ns}`), db.kvGet(`links:${ns}`), db.kvGet(`leave:${ns}`)]);
+    const [recs, cur, side, sid, f, l, lv, g] = await Promise.all([db.readRecs(ns), db.kvGet(`cur:${ns}`), db.kvGet(`side:${ns}`), db.kvGet(`sid:${ns}`), db.kvGet(`files:${ns}`), db.kvGet(`links:${ns}`), db.kvGet(`leave:${ns}`), db.kvGet(`guest:${ns}`)]);
     if (stopped) return;
-    files = f || {}; links = l || {}; leaving = lv || [];
+    files = f || {}; links = l || {}; leaving = lv || []; guest = g || null;
     const P = space(acct.space, "", unb64u(acct.master), true);
     for (const id in side || {}) { const S = id === P.id ? P : null; if (S) for (const k in side[id]) S.side.set(k, side[id][k]); }
     openSpaces();
@@ -748,6 +758,19 @@ export function createEngine(deps) {
       if (role !== "coach" || !S || !S.made) return { error: "space" };
       const r = await call("kick", { id: S.id });
       return r.error ? { error: r.error } : {};
+    },
+    /** « C'était moi » : l'appareil entré par le lien est le sien ; retenu pour tous ses appareils. */
+    async known() { if (guest) await this.setSide("", "x-guest", { at: guest.at }); tell(); },
+    /** « Ce n'était pas moi » : ceux qui sont entrés par un lien après cet élève n'y ont plus accès, et le lien est fermé. Rejette hors ligne. @returns {Promise<{ error?: string }>} */
+    async cutOthers() {
+      const S = [...spaces.values()].find(x => x.cid && !x.gone);
+      if (role !== "eleve" || !S) return { error: "space" };
+      const r = await call("cut_others", { id: S.id });
+      if (r.error) return { error: r.error };
+      guest = null;
+      await db.saveRecs([], marks());
+      tell();
+      return {};
     },
     /** Écrit ici, pas encore parti ? @param {string} cid "" : espace privé @param {string} id */
     unsent(cid, id) { const S = cid ? ofClient(cid) : mine(), r = S && S.recs.get(id); return !!S && (S.dirty.has(id) || !r || r.b === undefined); },
