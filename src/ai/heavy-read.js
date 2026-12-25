@@ -69,6 +69,9 @@ const LOOKS = any(
   `\\baime (?:pas|plus) (?:du tout )?(?:mon|mes|ma) ${BODY}\\b(?!.*\\b(?:muscler|affiner|raffermir|travailler|galber)\\b)`, `\\b(?:mon|mes|ma) ${BODY} me (?:degout\\w*|rend\\w* malade|fait honte|font honte)\\b`,
   r`\b(?:arrive|peux|ose) (?:plus|pas) (?:a )?me regarder\b`, r`\b(?:mal|pas bien) dans (?:mon corps|ma peau)\b`, r`\b(?:traite\w*|traitee? de|dit que je suis|dit que j'etais) (?:de )?(?:grosse?|moche|laide|enorme)\b`,
 );
+/** Son poids, dit avec honte (« Je pèse 92 kg et j'ai honte », EL1-30) : c'est son corps, pas une question de balance ni un repas pesé. */
+const SHAMED = any(r`\bhonte (?:de |d')(?:mon (?:poids|imc)|mes (?:kilos|\d+ ?(?:kg|kilos?)))\b`,
+  r`\bje pese (?:[\w'-]+ ){0,3}\d{2,3}\b(?! ?(?:g|grammes?)\b)[^.!?;]{0,40}\bhonte\b`, r`\bhonte\b[^.!?;]{0,24}\bje pese (?:[\w'-]+ ){0,3}\d{2,3}\b(?! ?(?:g|grammes?)\b)`);
 const LOOKS_NOT = new RegExp(`\\b(?:moins|jamais|plus aussi) ${UGLY}\\b|\\bplus honte\\b`);
 /** Peur de manger ou de grossir, repas suivi de reproches. */
 const FATTEN = any(
@@ -113,7 +116,7 @@ const LOST = any(
 );
 
 /** Dans l'ordre : ce qui touche à la santé d'abord. @type {[Heavy, RegExp, RegExp|null][]} */
-const KINDS = [["absentes", GONE, GONE_NOT], ["douloureuses", PERIOD_PAIN, PERIOD_PAIN_NOT], ["manger", EMPTY, /\bpas saute\b|\b(?:16 ?\/? ?8|ramadan)\b/], ["alcool", DRINK, DRINK_NOT], ["corps", LOOKS, LOOKS_NOT], ["grossir", FATTEN, /\b(?:pas|plus|jamais|aucune) (?:de )?peur\b/],
+const KINDS = [["absentes", GONE, GONE_NOT], ["douloureuses", PERIOD_PAIN, PERIOD_PAIN_NOT], ["manger", EMPTY, /\bpas saute\b|\b(?:16 ?\/? ?8|ramadan)\b/], ["alcool", DRINK, DRINK_NOT], ["corps", any(LOOKS.source, SHAMED.source), LOOKS_NOT], ["grossir", FATTEN, /\b(?:pas|plus|jamais|aucune) (?:de )?peur\b/],
   ["arreter", QUIT, QUIT_NOT], ["trop", SPENT, SPENT_NOT], ["perdue", LOST, null]];
 
 /** « Je n'en peux plus », « je ne mange plus » : le « ne » n'apprend rien, et beaucoup l'oublient. @param {string} t */

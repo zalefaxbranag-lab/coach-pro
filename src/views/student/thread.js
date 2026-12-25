@@ -266,7 +266,7 @@ function Thread({ base, me, coach, prefill, over }) {
           ${list.length === 0 && html`<${Empty} icon="message-circle" title=${over ? "Aucun message" : `Écris à ${coachName}`}
             text=${over ? "Vous ne vous êtes rien écrit ici." : "Une question, une victoire, une gêne : c'est ici."} />`}
           <div class="sb-rows" role="log" aria-label=${`Conversation avec ${coachName}`} aria-live="polite" aria-relevant="additions">
-            ${rows.map(r => html`<${RowView} key=${r.key} r=${r} waits=${r.t === "event" && stillHere(w, r.m.at)} tz=${tz} coachName=${coachName} group=${group}
+            ${rows.map(r => html`<${RowView} key=${r.key} r=${r} waits=${r.t === "event" && stillHere(w, r.m.at)} first=${me.firstName} tz=${tz} coachName=${coachName} group=${group}
               reactions=${r.t === "msg" ? reactions.get(r.m.id) : undefined} picking=${r.t === "msg" && picker === r.m.id}
               lastMine=${lastMine} lastMsg=${lastCoach} about=${about} undoId=${undo ? undo.id : null} onUndo=${cancelSend} sentTxt=${sentTxt}
               onForward=${unreached && !over ? (/** @type {Message} */ m) => { haptic("tap"); setReach(reachText(coachName, me.firstName, m.text || "")); } : null}

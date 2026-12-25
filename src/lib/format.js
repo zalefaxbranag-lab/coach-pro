@@ -43,6 +43,8 @@ export function joinFr(items) {
 export const oneDot = s => s.replace(/(?<!\.)\.\.(?!\.)/g, ".");
 /** Première lettre en capitale. @param {string} s */
 export const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
+/** Un prénom tapé tout en minuscules (« samuel », « jean-marc ») prend ses majuscules ; tout autre reste comme il est écrit. @param {string} s */
+export const properName = s => (s && s === s.toLowerCase() ? s.replace(/(^|[\s'’-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()) : s);
 /** Initiales « LM ». @param {string} first @param {string} [last] */
 export const initials = (first, last) => `${(first || "?").trim()[0] || "?"}${(last || "").trim()[0] || ""}`.toUpperCase();
 /** Texte sûr et borné (pour titres, noms). @param {unknown} v @param {number} [max] */

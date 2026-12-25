@@ -23,7 +23,7 @@ import { cleanText, cap } from "../../lib/format.js";
 import { fmtClock, fmtDayRel, diffDays } from "../../lib/dates.js";
 import { normalize } from "../../ai/safety.js";
 import { healthRead, stopFor, plainText, bellyAche, STEP_DO, BELLY_DO, HEAD_DO } from "../../ai/health-read.js";
-import { meanwhile } from "../../ai/heavy-answers.js";
+import { meanwhile, fearLine } from "../../ai/heavy-answers.js";
 import { isCareZone } from "../../domain/zones.js";
 import { TextArea, IconButton, Button, Input, Notice, List, Row, Empty } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -366,8 +366,8 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
       ${showCare && care && care.kind === "peur" && html`<div class="sb-composer-note" role="status"><${Notice} tone="info" icon="heart"
         action=${html`<button type="button" class="btn ghost sm" onClick=${() => setCare(null)}>Compris</button>`}>
         ${unreached
-          ? `Avoir peur au début, c'est normal : tu avances à ton rythme. Démo${NB}: ce message reste sur ce téléphone, ${coachName} ne le reçoit pas. Préviens ${coachName} toi-même${care.photo ? " (SMS ou appel)" : ` : « Envoyer à ${coachName} », sous ton message`}.`
-          : `Avoir peur au début, c'est normal : tu avances à ton rythme. ${has}`}
+          ? `${fearLine(care.text)} Démo${NB}: ce message reste sur ce téléphone, ${coachName} ne le reçoit pas. Préviens ${coachName} toi-même${care.photo ? " (SMS ou appel)" : ` : « Envoyer à ${coachName} », sous ton message`}.`
+          : `${fearLine(care.text)} ${has}`}
       <//></div>`}
       ${ref && html`<div class="sb-refchip" role="group" aria-label="Séance rattachée">
         <${Icon} name="dumbbell" />

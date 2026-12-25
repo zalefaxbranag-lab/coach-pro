@@ -2036,7 +2036,7 @@ async function joinFlow(t, { coach, first, yesAt = -1, answers = null, zones = [
     const a = answers ? answers[i] : i === yesAt ? "Oui" : "Non";
     await groups.nth(i).getByRole("button", { name: a, exact: true }).click();
     if (i === 3 && zones.length) {
-      const where = groups.nth(i).locator(".sc-hq-where");
+      const where = groups.nth(i).locator(".sc-hq-where[data-zones]"); // « Laquelle ? », dessous, est une autre question
       await where.waitFor({ state: "visible", timeout: 3000 }).catch(() => { throw new Check("pas de « Où ? » sous un « oui » aux os et articulations"); });
       for (const z of zones) await where.getByRole("button", { name: z, exact: true }).click();
     }
@@ -2342,7 +2342,12 @@ J("E02", "élève", "Santé : « oui » au questionnaire (PAR-Q+), puis signaux 
     await t.settle();
   });
   await t.step("questionnaire santé : « Oui » à la première question (médecin) → feu vert demandé, séances douces, sans blocage", async () => {
-    const last = await joinFlow(t, { coach: "Léa", first: "Malik", yesAt: 0 });
+    let last = "";
+    const first = await joinFlow(t, { coach: "Léa", first: "Malik", yesAt: 0, before: async s => {
+      await s.tap(/^Relire les conseils$/);
+      last = await s.text();
+    } });
+    ok(/Il te faut d'abord le feu vert d'un médecin/.test(first) && !/tu peux aussi la faire maintenant/.test(first), `ce qui décide se lit sans rien ouvrir, et rien ne dit le contraire : ${first.slice(0, 400)}`);
     ok(/Avant ta première séance/.test(last), "pas de conseil après un « oui » au questionnaire");
     ok(/feu vert d'un médecin/.test(last) && /séances restent douces/.test(last), `le conseil ne parle pas du feu vert : ${last.slice(-400)}`);
     ok(/Léa le verra dans ton suivi/.test(last), "le coach n'est pas mentionné");
@@ -3606,12 +3611,15 @@ J("E19", "élève", "Novice prudente : « oui » à la poitrine, « je ne sais p
       coach: "Léa", first: "Lina", answers: ["Non", "Oui", "Non", "Je ne sais pas", "Non", "Non", "Non"], zones: ["Genou"],
       before: async s => {
         await s.shot("1-accueil-fin");
+        const first = await s.text();
+        ok(/Il te faut d'abord le feu vert d'un médecin\. En attendant, ta première séance reste douce\s*: marche et mobilité, sans charge\./.test(first), `la première séance n'est pas annoncée en douceur : ${first.slice(0, 400)}`);
+        ok(!/tu peux aussi la faire maintenant/.test(first) && !/Avant ta première séance/.test(first), "« Bienvenue » répète les conseils, ou dit le contraire de l'encadré");
+        await s.tap(/^Relire les conseils$/);
         const last = await s.text();
         ok(/Avant ta première séance/.test(last), "pas de conseil sur le dernier écran");
         ok(/feu vert d'un médecin/.test(last), "le feu vert d'un médecin n'est pas demandé");
         ok(/Zones à ménager\s*: genou/.test(last), `zone choisie absente : ${last.slice(-500)}`);
         ok(/Tu ne sais pas\s*\?/.test(last), "pas de conseil pour « je ne sais pas »");
-        ok(/En douceur\s*: marche et mobilité/.test(last), "la première séance n'est pas annoncée en douceur");
       },
     });
     const h = await t.world(w => { const c = w.clients.find(x => x.id === w.me.clientId); return c && c.health ? { unsure: c.health.unsure || [], zones: (c.health.zones || []).map(z => z.zone), yes: Object.keys(c.health.answers).filter(k => c.health.answers[k]) } : null; });
@@ -4078,7 +4086,7 @@ J("E24", "élève", "Novice qui tape deux fois et revient en arrière : aucune �
   await s.step("partage : forme du jour seulement par défaut ; toute la rangée « Photos » bascule son interrupteur", async () => {
     const sw = n => s.page.getByRole("switch", { name: new RegExp(`Partager avec Léa : ${n}`, "i") }).first();
     ok((await sw("forme du jour").getAttribute("aria-checked")) === "true", "la forme du jour n'est pas partagée par défaut");
-    for (const n of ["corps", "nutrition", "photos"]) ok((await sw(n).getAttribute("aria-checked")) === "false", `« ${n} » partagé par défaut`);
+    for (const n of ["poids", "repas", "photos"]) ok((await sw(n).getAttribute("aria-checked")) === "false", `« ${n} » partagé par défaut`);
     await s.page.locator(".sc-scope.tap .sc-scope-t").filter({ hasText: /^Photos$/ }).first().click();
     ok((await sw("photos").getAttribute("aria-checked")) === "true", "toucher la rangée « Photos » ne bascule pas l'interrupteur");
     await s.page.locator(".sc-scope.tap .sc-scope-t").filter({ hasText: /^Photos$/ }).first().click();
@@ -10557,7 +10565,7 @@ J("S13", "solo", "Effort déconseillé par un médecin, genou et cheville à mé
     await t.see(/Ta santé, en 7 questions/);
     const qs = t.page.locator(".sc-hq");
     for (let i = 0; i < 7; i++) await qs.nth(i).getByRole("button", { name: i === 0 || i === 3 ? "Oui" : "Non", exact: true }).click();
-    for (const z of ["Genou", "Cheville"]) await qs.nth(3).locator(".sc-hq-where").getByRole("button", { name: z, exact: true }).click();
+    for (const z of ["Genou", "Cheville"]) await qs.nth(3).locator(".sc-hq-where[data-zones]").getByRole("button", { name: z, exact: true }).click();
     await t.tap(/^Continuer$/);
     await t.see(/Ton programme/);
     await t.page.locator("button.sc-prop").first().click();

@@ -14,7 +14,7 @@ import { apostrophes } from "../ai/safety.js";
 import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopyDetail, fmtSec, fmtDist, GOALS as GOAL_LIST } from "../domain/program.js";
 import { getTemplate } from "../domain/templates.js";
 import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach as storeSetCoach } from "../lib/store.js";
-import { clean, cleanText, plural } from "../lib/format.js";
+import { clean, cleanText, plural, properName } from "../lib/format.js";
 import { fmtDM, fmtLong } from "../lib/dates.js";
 import { cleanPhone } from "../lib/phone.js";
 import { hash } from "../lib/rng.js";
@@ -1667,7 +1667,7 @@ export const acceptInvite = cmd((w, a, now) => {
   if (a.firstName !== undefined && a.firstName !== null && typeof a.firstName !== "string") return w;
   const c = arr(w.clients).find(x => x && x.invite && x.invite.code === code);
   if (!c || !c.invite) return w;
-  const first = clean(a.firstName, 40);
+  const first = properName(clean(a.firstName, 40));
   const rename = !!first && !!c.provisionalName;
   const fresh = !isNum(c.invite.joinedAt);
   let n = w;
@@ -2999,7 +2999,7 @@ export const updateClient = cmd((w, a, now) => {
   const o = {};
   /** @type {string[]} */
   const drop = [];
-  if (p.firstName !== undefined) { const v = clean(p.firstName, 40); if (!v) return w; o.firstName = v; if (/** @type {any} */ (c).provisionalName) drop.push("provisionalName"); }
+  if (p.firstName !== undefined) { const v = properName(clean(p.firstName, 40)); if (!v) return w; o.firstName = v; if (/** @type {any} */ (c).provisionalName) drop.push("provisionalName"); }
   if (p.lastName !== undefined) o.lastName = clean(p.lastName, 60);
   if (p.phone !== undefined) { if (p.phone === null || p.phone === "") drop.push("phone"); else { const v = cleanPhone(p.phone); if (!v) return w; o.phone = v; } }
   if (p.level !== undefined) { if (!["essentiel", "complet", "expert"].includes(p.level)) return w; o.level = p.level; }
@@ -3133,7 +3133,7 @@ export function inviteCode(seed) {
 export const addClient = cmd((w, a, now) => {
   // `firstName` est attendu (chaîne, vide permise : nom provisoire) ; sans lui, l'appel est invalide (même monde).
   if (typeof a.firstName !== "string") return w;
-  let first = clean(a.firstName, 40);
+  let first = properName(clean(a.firstName, 40));
   const provisional = !first;
   if (provisional) {
     const word = w.coach && w.coach.word === "client" ? "Nouveau client" : w.coach && w.coach.word === "athlète" ? "Nouvel athlète" : "Nouvel élève";
@@ -3280,7 +3280,7 @@ export const setCoach = cmd((w, a) => {
   if (!w.coach) return w;
   /** @type {any} */
   const o = {};
-  if (a.firstName !== undefined) { const v = clean(a.firstName, 40); if (!v) return w; o.firstName = v; }
+  if (a.firstName !== undefined) { const v = properName(clean(a.firstName, 40)); if (!v) return w; o.firstName = v; }
   if (a.lastName !== undefined) o.lastName = clean(a.lastName, 60);
   if (a.color !== undefined) { if (typeof a.color !== "string" || !/^#[0-9a-f]{6}$/i.test(a.color)) return w; o.brand = { ...(w.coach.brand || {}), color: a.color }; }
   if (a.word !== undefined) { if (!["élève", "client", "athlète"].includes(a.word)) return w; o.word = a.word; }
@@ -3345,6 +3345,8 @@ export function syncWorld(world, now) {
   if (!world || typeof world !== "object" || !isNum(now)) return world;
   try {
     let w = repairDoses(world, id => templateOf(world, id)); // 6 × 20 min de marche déjà enregistrées (ELV-01)
+    // « samuel », tapé vite sur un ordinateur : ses élèves liraient « Nouveau programme de samuel » (RC1-33).
+    if (w.ns === "pro" && w.coach && properName(w.coach.firstName) !== w.coach.firstName) w = { ...w, coach: { ...w.coach, firstName: properName(w.coach.firstName) } };
     /** @type {Set<string>} */
     const there = new Set();
     for (const c of arr(world.clients)) {

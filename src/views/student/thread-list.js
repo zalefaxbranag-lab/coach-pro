@@ -10,6 +10,7 @@ import { calendarKey, fmtTime } from "../../lib/dates.js";
 import { AiBadge } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { threadOf, buildRows, REACTIONS, frSpace, plainEvent, groupLabel } from "./thread-model.js";
+import { eventForStudent, alertForStudent } from "./thread-list-words.js";
 import { VoicePlayer, PhotoThumb } from "./thread-voice.js";
 import { seanceDe } from "./thread-composer.js";
 
@@ -38,6 +39,7 @@ export function useAbout(w, cid, today) {
       const l = logs.get(ref.id);
       return l ? `${seanceDe(l.date, today)} · ${l.name}` : ref.label || "une séance";
     }
+    if (ref.type === "alerte") return alertForStudent(ref.label);
     const lbl = String(ref.label || "").trim();
     return lbl ? lbl[0].toLowerCase() + lbl.slice(1) : "";
   };
@@ -45,18 +47,19 @@ export function useAbout(w, cid, today) {
 
 /**
  * Ta séance faite : son nom suffit ici, ses chiffres sont dans Séances › Historique. Tout autre événement (une douleur, une alerte)
- * reste entier. Sans réseau, une alerte n'est pas encore partie (EL1-03) : `waits`. @param {Message} m @param {boolean} [waits]
+ * reste entier, et se dit à l'élève (« Tu as rejoint… », EL1-30). Sans réseau, une alerte n'est pas encore partie (EL1-03) : `waits`.
+ * @param {Message} m @param {boolean} waits @param {string} first @param {string} coach
  */
-const eventText = (m, waits) => { const said = plainEvent(m.text), t = waits ? said.replace(/Alerte transmise à [^.]+\./, "L'alerte partira dès que tu as du réseau.") : said, r = /** @type {any} */ (m.ref); return r && r.type === "seance" ? t.replace(/^(Séance faite\s?: [^,]+), .*$/s, "$1") : t; };
+const eventText = (m, waits, first, coach) => { const said = eventForStudent(plainEvent(m.text), first, coach), t = waits ? said.replace(/Alerte transmise à [^.]+\./, "L'alerte partira dès que tu as du réseau.") : said, r = /** @type {any} */ (m.ref); return r && r.type === "seance" ? t.replace(/^(Séance faite\s?: [^,]+), .*$/s, "$1") : t; };
 
 /**
  * Une ligne du fil. Sans `onPick` : elle se relit seulement (suivi terminé), sans réaction ni corbeille.
  * @param {{ r: Row, tz: string, coachName: string, group: string, reactions?: ReactionPill[], picking?: boolean,
  *   lastMine?: string|null, lastMsg?: string|null, about: (ref: any) => string, onPick?: ((id: string|null) => void)|null,
  *   onReact?: (m: Message, emoji: string) => void, onOpenPhoto: (url: string, m: Message) => void, onErase?: (m: Message) => void,
- *   waits?: boolean, undoId?: string|null, onUndo?: () => void, sentTxt?: string, onForward?: ((m: Message) => void)|null }} p
+ *   waits?: boolean, first?: string, undoId?: string|null, onUndo?: () => void, sentTxt?: string, onForward?: ((m: Message) => void)|null }} p
  */
-export function RowView({ r, waits = false, tz, coachName, group, reactions, picking = false, lastMine = null, lastMsg = null, about, onPick = null, onReact = () => {}, onOpenPhoto, onErase = () => {}, undoId = null, onUndo, sentTxt = "Envoyé", onForward = null }) {
+export function RowView({ r, waits = false, first = "", tz, coachName, group, reactions, picking = false, lastMine = null, lastMsg = null, about, onPick = null, onReact = () => {}, onOpenPhoto, onErase = () => {}, undoId = null, onUndo, sentTxt = "Envoyé", onForward = null }) {
   if (r.t === "day") return html`<div class="sb-day" role="separator"><span>${r.label}</span></div>`;
   if (r.t === "unread") return html`<div class="sb-unread" role="separator"><span>Nouveaux messages</span></div>`;
   if (r.t === "event") {
@@ -65,7 +68,7 @@ export function RowView({ r, waits = false, tz, coachName, group, reactions, pic
     const icon = refIcon(ref);
     return html`<div class=${`sb-event${ref && ref.type === "alerte" ? " warn" : ref && ref.type === "seance" ? " ok" : ""}`}>
       <span class="sb-event-ico" aria-hidden="true"><${Icon} name=${icon} /></span>
-      <span class="sb-event-t wrap-any">${frSpace(eventText(m, waits))}<span class="sb-event-time"> · ${fmtTime(m.at, tz)}</span></span>
+      <span class="sb-event-t wrap-any">${frSpace(eventText(m, waits, first, coachName))}<span class="sb-event-time"> · ${fmtTime(m.at, tz)}</span></span>
       ${m.ai && html`<${AiBadge} />`}
     </div>`;
   }
@@ -159,6 +162,6 @@ export function LastWords({ w, me, coach, now, from, onAll }) {
   if (!words.length) return null;
   const { rows } = buildRows(words, { tz, today: calendarKey(now, tz) });
   return html`<div class="sb-rows sc-last" role="log" aria-label=${`Derniers messages ${E.deNom(coach.firstName)}`}>
-    ${rows.map(r => html`<${RowView} key=${r.key} r=${r} tz=${tz} coachName=${coach.firstName} group=${groupLabel(coach)} about=${about} onOpenPhoto=${onAll} />`)}
+    ${rows.map(r => html`<${RowView} key=${r.key} r=${r} first=${me.firstName} tz=${tz} coachName=${coach.firstName} group=${groupLabel(coach)} about=${about} onOpenPhoto=${onAll} />`)}
   </div>`;
 }
