@@ -4678,7 +4678,7 @@ J("E45", "élève", "Élève invitée par lien (rien ne part chez le coach) : do
     await nextExercise(t);
     await t.tap(/^J'ai mal$/);
     const k = await t.sheetOpen(/^J'ai mal$/);
-    ok(/Facultatif, envoyé à Samuel/.test(await textOf(k)), "« J'ai mal » ne dit plus que la note part chez Samuel");
+    ok(/Un mot pour Samuel\s*\?\s*Facultatif(?!, gardé)/.test(await textOf(k)), "« J'ai mal » ne dit plus que la note est pour Samuel");
     await t.chip("Genou", k);
     await t.tap(/^5 sur 10/, k);
     await t.tap(/^Signaler$/, k);

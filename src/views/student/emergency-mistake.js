@@ -8,6 +8,7 @@
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import * as E from "../../engine/index.js";
+import { coachLater, stillHere } from "./coach-reach.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 
@@ -21,13 +22,14 @@ export const MISTAKE_NOTE_DAY = `L'alerte sera retirée${NB}: ta journée n'est 
 /**
  * La phrase du retrait, vraie sur ce téléphone : le coach a reçu l'alerte (démo partagée : le fil lui dit que c'était
  * une erreur), ou rien n'est parti d'ici (élève invité), ou pas de coach (solo).
- * @param {string|null} coach prénom du coach, ou null @param {boolean} reach le coach reçoit-il ce qui est noté ici
+ * @param {string|null} coach prénom du coach, ou null @param {boolean} reach le coach a-t-il reçu l'alerte
+ * @param {boolean} [later] plus de réseau depuis : la correction partira plus tard
  */
-export function mistakeSaid(coach, reach) {
+export function mistakeSaid(coach, reach, later = false) {
   const head = `Alerte retirée${NB}: ni malaise, ni douleur dans la poitrine, ni souffle anormal.`;
   if (!coach) return head;
   return reach
-    ? `${head} ${coach} a reçu l'alerte${NB}: tes messages lui disent maintenant que c'était une erreur.`
+    ? `${head} ${coach} a reçu l'alerte${NB}: tes messages lui ${later ? "diront que c'était une erreur, dès que tu as du réseau" : "disent maintenant que c'était une erreur"}.`
     : `${head} Rien n'est parti de ce téléphone${NB}: si tu as déjà prévenu ${coach}, dis-lui que c'était une erreur.`;
 }
 
@@ -62,13 +64,11 @@ export function undoPress({ me, id, logId, coach, reach, toast, inSession = true
     /** @param {import("../../lib/types.js").World} x */
     const run = x => E.withdrawAlert(x, { clientId: me.id, id, mistake: true }, t);
     // La séance que l'alerte a arrêtée : celle qu'on donne, sinon celle que l'alerte porte (forme du jour en pleine séance).
-    if (!logId) {
-      const cur = store.get();
-      const al = E.alertsOf(E.daysOf(cur, me.id)[E.todayOf(me, t)]).find(a => a.id === id);
-      logId = al && al.logId ? al.logId : undefined;
-    }
-    // La séance reprend-elle ? Su avant d'enregistrer, pour que « J'ai mal » se rouvre dès le premier rendu.
-    const said = mistakeSaid(coach, reach);
+    const cur = store.get(), al = E.alertsOf(E.daysOf(cur, me.id)[E.todayOf(me, t)]).find(a => a.id === id);
+    if (!logId) logId = al && al.logId ? al.logId : undefined;
+    // La séance reprend-elle ? Su avant d'enregistrer, pour que « J'ai mal » se rouvre dès le premier rendu. Sans réseau depuis
+    // l'alerte, rien n'est parti (EL1-03).
+    const said = mistakeSaid(coach, reach && !(al && stillHere(cur, al.at)), coachLater(cur));
     const plan = E.todayFor(run(store.get()), me.id, t);
     const resumed = !!logId && !!plan && !!plan.inProgress && plan.logId === logId;
     again = resumed && logId ? { logId, said } : null;

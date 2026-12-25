@@ -20,7 +20,8 @@ import { useToast } from "../../ui/screen.js";
 import { threadOf, buildRows, reactionsByTarget, firstUnread, REACTIONS, frSpace, plainEvent, groupLabel } from "./thread-model.js";
 import { VoicePlayer, PhotoThumb } from "./thread-voice.js";
 import { Composer, seanceDe } from "./thread-composer.js";
-import { coachUnreached, notReceivedLine, sentLabel, reachText } from "./coach-reach.js";
+import { coachUnreached, notReceivedLine, sentLabel, reachText, stillHere } from "./coach-reach.js";
+import { useSync } from "../../sync/state.js";
 import { ReachSheet } from "./reach-sheet.js";
 import { EraseSheet } from "./thread-erase.js";
 import { CallIcon } from "../shared/call.js";
@@ -61,6 +62,7 @@ function Thread({ base, me, coach, prefill }) {
   const nav = useNav();
   const toast = useToast();
   const now = useNow(30000);
+  useSync(); // « En attente du réseau », « L'alerte partira… » : la vérité à l'instant
   const tz = E.tzOf(me);
   const todayCal = calendarKey(now, tz);
   const today = E.todayOf(me, now);
@@ -282,7 +284,7 @@ function Thread({ base, me, coach, prefill }) {
           ${list.length === 0 && html`<${Empty} icon="message-circle" title=${`Écris à ${coachName}`}
             text="Une question, une victoire, une gêne : c'est ici." />`}
           <div class="sb-rows" role="log" aria-label=${`Conversation avec ${coachName}`} aria-live="polite" aria-relevant="additions">
-            ${rows.map(r => html`<${RowView} key=${r.key} r=${r} tz=${tz} coachName=${coachName} group=${group}
+            ${rows.map(r => html`<${RowView} key=${r.key} r=${r} waits=${r.t === "event" && stillHere(w, r.m.at)} tz=${tz} coachName=${coachName} group=${group}
               reactions=${r.t === "msg" ? reactions.get(r.m.id) : undefined} picking=${r.t === "msg" && picker === r.m.id}
               lastMine=${lastMine} lastMsg=${lastCoach} about=${about} undoId=${undo ? undo.id : null} onUndo=${cancelSend} sentTxt=${sentTxt}
               onForward=${unreached ? (/** @type {Message} */ m) => { haptic("tap"); setReach(reachText(coachName, me.firstName, m.text || "")); } : null}
@@ -316,18 +318,18 @@ function Thread({ base, me, coach, prefill }) {
 
 /**
  * Ta séance faite : son nom suffit ici, ses chiffres sont dans Séances › Historique. Tout autre événement (une douleur, une alerte)
- * reste entier. @param {Message} m
+ * reste entier. Sans réseau, une alerte n'est pas encore partie (EL1-03) : `waits`. @param {Message} m @param {boolean} [waits]
  */
-const eventText = m => { const t = plainEvent(m.text), r = /** @type {any} */ (m.ref); return r && r.type === "seance" ? t.replace(/^(Séance faite\s?: [^,]+), .*$/s, "$1") : t; };
+const eventText = (m, waits) => { const said = plainEvent(m.text), t = waits ? said.replace(/Alerte transmise à [^.]+\./, "L'alerte partira dès que tu as du réseau.") : said, r = /** @type {any} */ (m.ref); return r && r.type === "seance" ? t.replace(/^(Séance faite\s?: [^,]+), .*$/s, "$1") : t; };
 
 /**
  * Une ligne du fil.
  * @param {{ r: Row, tz: string, coachName: string, group: string, reactions?: ReactionPill[], picking: boolean,
  *   lastMine: string|null, lastMsg: string|null, about: (ref: any) => string, onPick: (id: string|null) => void,
  *   onReact: (m: Message, emoji: string) => void, onOpenPhoto: (url: string, m: Message) => void, onErase: (m: Message) => void,
- *   undoId: string|null, onUndo: () => void, sentTxt?: string, onForward?: ((m: Message) => void)|null }} p
+ *   waits?: boolean, undoId: string|null, onUndo: () => void, sentTxt?: string, onForward?: ((m: Message) => void)|null }} p
  */
-function RowView({ r, tz, coachName, group, reactions, picking, lastMine, lastMsg, about, onPick, onReact, onOpenPhoto, onErase, undoId, onUndo, sentTxt = "Envoyé", onForward = null }) {
+function RowView({ r, waits = false, tz, coachName, group, reactions, picking, lastMine, lastMsg, about, onPick, onReact, onOpenPhoto, onErase, undoId, onUndo, sentTxt = "Envoyé", onForward = null }) {
   if (r.t === "day") return html`<div class="sb-day" role="separator"><span>${r.label}</span></div>`;
   if (r.t === "unread") return html`<div class="sb-unread" role="separator"><span>Nouveaux messages</span></div>`;
   if (r.t === "event") {
@@ -336,7 +338,7 @@ function RowView({ r, tz, coachName, group, reactions, picking, lastMine, lastMs
     const icon = refIcon(ref);
     return html`<div class=${`sb-event${ref && ref.type === "alerte" ? " warn" : ref && ref.type === "seance" ? " ok" : ""}`}>
       <span class="sb-event-ico" aria-hidden="true"><${Icon} name=${icon} /></span>
-      <span class="sb-event-t wrap-any">${frSpace(eventText(m))}<span class="sb-event-time"> · ${fmtTime(m.at, tz)}</span></span>
+      <span class="sb-event-t wrap-any">${frSpace(eventText(m, waits))}<span class="sb-event-time"> · ${fmtTime(m.at, tz)}</span></span>
       ${m.ai && html`<${AiBadge} />`}
     </div>`;
   }
