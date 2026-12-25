@@ -14,6 +14,7 @@ import { heldRest } from "./activity-data.js";
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Payment} Payment */
 /** @typedef {import("../../engine/charges.js").DueItem} DueItem */
+/** @typedef {NonNullable<ReturnType<typeof import("../../engine/charges.js").unasked>>} Unasked */
 /** @typedef {NonNullable<ReturnType<typeof import("../../engine/charges.js").payPlan>>} PayPlan */
 /** @typedef {ReturnType<typeof import("../../engine/forfait.js").renewPlan>} RenewPlan */
 
@@ -140,10 +141,36 @@ export function dueSub(it, today, o = {}) {
   if (it.ahead && it.payment) return "Demandée d'avance, pas encore payée";
   if (it.payment && o.waiting && it.payment.restOf && it.of) return "À payer à son arrivée";
   if (it.payment) return isLate(it.payment, today) ? `En retard de ${plural(daysLate(it.payment, today), "jour")} (${fmtDM(it.date)})` : `En attente, échéance du ${fmtDM(it.date)}`;
+  if (it.missed) return `Commencé le ${fmtDM(it.date)}, sans paiement`;
   if (it.kind === "au_dela") return `${o.unit ? `${eur(o.unit)} la séance, ` : ""}au prix du forfait`;
   if (it.kind === "seance") return "D'avance : elle ne sera pas redemandée";
   return o.waiting ? "D'avance : rien de plus à son arrivée" : `D'avance, échéance du ${fmtDM(it.date)}`;
 }
+/* ---------------- Le prix arrive après l'élève (RC1-01) ---------------- */
+
+/** Numéro d'un mois, pour savoir si deux se suivent. @param {string} k */
+const monthNo = k => Number(k.slice(0, 4)) * 12 + Number(k.slice(5, 7));
+/**
+ * Ce qui a commencé sans prix, nommé pour demander si c'est à payer : « Le mois en cours (depuis le 11 janv.) », « Ses 3 mois depuis le
+ * 11 nov. », « Son forfait (depuis le 11 janv.) », « Ses 2 séances depuis le 13 janv. ». @param {Unasked} u @param {string} [next] sa prochaine échéance
+ */
+export function lateName(u, next = "") {
+  const list = u.items, n = list.length, on = fmtDM(list[0].date), last = list[n - 1].date;
+  if (u.kind === "forfait") return `Son forfait (depuis le ${on})`;
+  if (u.kind === "seance") return n > 1 ? `Ses ${n} séances depuis le ${on}` : `Sa séance du ${on}`;
+  if (n === 1) return isKey(next) && monthNo(next) - monthNo(last) > 1 ? `Son mois commencé le ${on}` : `Le mois en cours (depuis le ${on})`;
+  return list.every((x, i) => !i || monthNo(x.date) - monthNo(list[i - 1].date) === 1) ? `Ses ${n} mois depuis le ${on}` : `${n} mois sans paiement depuis le ${on}`;
+}
+/** Ce que donnera la réponse, sous les trois choix. @param {Unasked} u @param {'en_attente'|'paye'|'offert'} as @param {number} price @param {boolean} [today] une échéance est aussi demandée aujourd'hui */
+export function lateHint(u, as, price, today = false) {
+  const n = u.items.length, on = u.items[0].date;
+  if (as === "offert") return "Rien n'est demandé.";
+  if (as === "paye") return n > 1 ? `${eur(price * n)} notés payés, ${u.kind === "seance" ? "chacune à son jour" : "chacun à son échéance"}.` : `Noté payé le ${fmtDM(on)}.`;
+  return `${n > 1 ? `${n} paiements de ${eur(price)}` : eur(price)} en attente${today ? ", en plus de l'échéance d'aujourd'hui" : ""}.`;
+}
+/** La même chose, une fois enregistré, à la suite du message. @param {Unasked} u @param {'en_attente'|'paye'|'offert'} as @param {number} price */
+export const lateSaid = (u, as, price) => (as === "offert" ? "" : ` ${eur(price * u.items.length)} ${as === "paye" ? "notés payés" : "en attente"} pour ${u.kind === "forfait" ? "son forfait" : u.kind === "seance" ? (u.items.length > 1 ? `ses ${u.items.length} séances` : "sa séance") : joinFr(u.items.map(x => moisOf(x.date)))}.`);
+
 /**
  * Une séance d'avance, ou ce qui en manque, par son rang (`nth`) : « Sa prochaine séance avec toi », « Le reste de sa prochaine
  * séance », « La séance d'après », « Une séance de plus » (VC-02). `here` : elle est prévue aujourd'hui ; `waiting` : l'élève n'a pas
@@ -185,7 +212,7 @@ export function dueNames(items) {
 /** Après « pour » : « les abonnements de janvier et février », « « Séance du 23 déc. » et « Abonnement de janvier » ». @param {DueItem[]} items */
 const forNames = items => { const l = named(items, x => `« ${x.label} »`); return monthsOnly(items) ? `les abonnements ${ofMonths(items)}` : l.length <= 3 ? joinFr(l) : `${items.length} paiements`; };
 /** Ce que paie le surplus : « Abonnement de février, d'avance » ; `waiting` (pas encore de mois à nommer) : « 2 mois de plus, d'avance ». @param {DueItem[]} next @param {boolean} [waiting] */
-export const spillNames = (next, waiting) => (next.every(x => x.kind === "seance") ? cap(dueNames(next)) : waiting && next.every(x => x.ahead) ? `${next.length} mois de plus, d'avance` : `${dueNames(next)}${next.every(x => x.ahead) ? ", d'avance" : ""}`);
+export const spillNames = (next, waiting) => (next.every(x => x.kind === "seance") ? cap(dueNames(next)) : waiting && next.every(x => x.ahead) ? `${next.length} mois de plus, d'avance` : `${dueNames(next)}${next.every(x => x.ahead && !x.missed) ? ", d'avance" : ""}`);
 /** Le surplus paie-t-il exactement ce qui suit (deux mois d'un coup) ? Alors on le propose coché. @param {PayPlan} plan */
 export const spillsExactly = plan => plan.next.length > 0 && plan.next.reduce((n, x) => n + x.cents, 0) === plan.over;
 
@@ -198,8 +225,8 @@ export function shortText(plan, keep, waiting = false) {
   const sum = eur(plan.short / 100), last = plan.lines[plan.lines.length - 1].item;
   if (plan.picked > 1) return `Du plus ancien au plus récent : il restera ${sum} à payer.`;
   if (!keep) return `Soldé : les ${sum} ne seront plus demandés.`;
-  if (last.ahead) return last.kind === "seance" ? "Demandé quand sa séance sera notée." : waiting ? "Demandé à son arrivée." : endDot(`Demandé à l'échéance du ${fmtDM(last.date)}`);
-  return last.payment ? endDot(`En attente, échéance du ${fmtDM(last.date)}`) : "En attente, et le forfait est complété.";
+  if (last.ahead && !last.missed) return last.kind === "seance" ? "Demandé quand sa séance sera notée." : waiting ? "Demandé à son arrivée." : endDot(`Demandé à l'échéance du ${fmtDM(last.date)}`);
+  return last.payment || last.missed ? endDot(`En attente, échéance du ${fmtDM(last.date)}`) : "En attente, et le forfait est complété.";
 }
 
 /**
@@ -218,7 +245,7 @@ export function takenText({ who, amount, when, how = "", plan, keep, first = "to
     const name = aheadName({ ...last, paid: 0 }, { waiting });
     return `${endDot(`${head}, pour ${name[0].toLowerCase()}${name.slice(1)}`)}${remains ? `${remains} quand elle sera notée.` : last.paid ? " Elle est payée en entier." : " Elle ne sera pas redemandée."}`;
   }
-  if (last.ahead) {
+  if (last.ahead && !last.missed) {
     const day = waiting ? `le jour où ${first} commence` : "ce jour-là";
     const what = waiting ? `${head}, d'avance` : `${head}, pour l'échéance du ${fmtDM(last.date)}`;
     return `${endDot(what)}${remains ? `${remains} ${day}.` : ` Rien de plus ne sera demandé ${day}.`}`;

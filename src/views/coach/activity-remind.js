@@ -1,7 +1,8 @@
 // @ts-check
 /* Feuille « Relancer » (paiement en retard) et « Proposer le renouvellement » (forfait presque fini) : un message poli,
    prérempli par un modèle (jamais par l'IA : rien d'argent ne part vers l'IA), modifiable, envoyé dans le fil de
-   discussion de l'élève, ou par WhatsApp / SMS s'il n'ouvre plus l'app. La carte « Aujourd'hui » qui correspond est
+   discussion de l'élève, ou par WhatsApp / SMS. Suivi terminé : WhatsApp ou SMS d'abord, l'app ne s'ouvre plus tous les jours
+   (RC1-05). La carte « Aujourd'hui » qui correspond est
    marquée faite, pour ne pas relancer deux fois. Un signe grave que le coach n'a pas encore vu : aucun rappel ne part d'ici, comme
    dans la file (`careFirst`, RC-07). */
 import { html, useSeeded } from "../../lib/html.js";
@@ -153,6 +154,7 @@ export function RemindSheet({ target, onClose }) {
       ? `Forfait de ${target.forfait.total} séances terminé.`
       : `Forfait de ${target.forfait.total} séances : ${plural(target.forfait.left, "séance restante", "séances restantes")}.`;
   const clean = cleanText(text, 1000), care = E.careFirst(w, c, Date.now()); // l'alerte peut arriver pendant que la feuille est ouverte
+  const over = c.status === "termine"; // plus de suivi : ses mots ne se lisent dans l'app que sur la page de fin, si elle est rouverte
   const send = () => {
     if (!clean || care) return;
     const now = Date.now();
@@ -162,7 +164,7 @@ export function RemindSheet({ target, onClose }) {
     haptic("success");
     onClose();
     // App sur un autre téléphone (V1) : rien ne part d'ici, on ne dit pas « envoyé ».
-    toast(E.studentAway(w, c) ? keptHere(who) : sentSaid(w, endDot(`Message envoyé à ${who}`)), { tone: "ok", undo: () => store.revert(token) });
+    toast(E.studentAway(w, c) ? keptHere(who) : sentSaid(w, over ? `Message envoyé : ${who} le verra en rouvrant l'app.` : endDot(`Message envoyé à ${who}`)), { tone: "ok", undo: () => store.revert(token) });
   };
   /** Le message part par WhatsApp ou SMS : la relance est notée (annulable). @param {string} via */
   const outside = via => {
@@ -175,30 +177,30 @@ export function RemindSheet({ target, onClose }) {
   };
   const links = linksTo(w, c, clean); // la conversation de l'élève si son numéro est noté, sinon le coach choisit le contact
   // Le monde peut changer pendant que la feuille est ouverte (direct de la démo) : l'élève doit toujours exister.
-  const exists = w.clients.some(x => x.id === c.id);
+  const exists = w.clients.some(x => x.id === c.id), ready = !!clean && exists && !care;
+  // Le même message, déjà écrit, hors de l'app. Suivi terminé : c'est le chemin principal.
+  const wa = ready ? html`<a class=${`btn ${over ? "primary" : "secondary"}`} href=${links.whatsapp} target="_blank" rel="noopener noreferrer" onClick=${() => outside("WhatsApp")}><${Icon} name="message-circle" />WhatsApp</a>`
+    : html`<${Button} kind=${over ? "primary" : "secondary"} icon="message-circle" disabled=${true}>WhatsApp<//>`;
+  const sms = ready ? html`<a class="btn secondary" href=${links.sms} onClick=${() => outside("SMS")}><${Icon} name="message-square-text" />SMS</a>`
+    : html`<${Button} kind="secondary" icon="message-square-text" disabled=${true}>SMS<//>`;
   return html`<${Sheet} open=${true} onClose=${onClose} title=${title}
-    footer=${html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//>
-      <${Button} kind="primary" icon="send" disabled=${!clean || !exists || !!care} onClick=${send}>Envoyer<//>`}>
+    footer=${over ? [sms, wa] : html`<${Button} kind="secondary" onClick=${onClose}>Annuler<//>
+      <${Button} kind="primary" icon="send" disabled=${!ready} onClick=${send}>Envoyer<//>`}>
     <div class="stack" style="--gap:14px">
       ${care && html`<${Notice} tone="danger">${nb(care)}<//>`}
       <p class="small sub" style="margin:0">${ctx}</p>
       <div class="field">
         <span class="label" aria-hidden="true">Message</span>
         <${TextArea} value=${text} onInput=${setText} rows=${6} maxLength=${1000} label="Message" onSubmit=${send} />
-        <span class="hint">${willRead(w, c, `Il arrive dans vos messages, dans l'app ${E.deNom(c.firstName)}.`, c.firstName)} Modifie-le à ta façon.</span>
+        <span class="hint">${over ? "" : `${willRead(w, c, `Il arrive dans vos messages, dans l'app ${E.deNom(c.firstName)}.`, c.firstName)} `}Modifie-le à ta façon.</span>
       </div>
-      <div class="stack cc-remind-out" style="--gap:8px">
+      ${!over ? html`<div class="stack cc-remind-out" style="--gap:8px">
         <span class="small muted">${nb("Ou envoie le même message hors de l'app :")}</span>
-        ${clean && exists && !care
-          ? html`<div class="grid2">
-              <a class="btn secondary" href=${links.whatsapp} target="_blank" rel="noopener noreferrer" onClick=${() => outside("WhatsApp")}><${Icon} name="message-circle" />WhatsApp</a>
-              <a class="btn secondary" href=${links.sms} onClick=${() => outside("SMS")}><${Icon} name="message-square-text" />SMS</a>
-            </div>`
-          : html`<div class="grid2">
-              <${Button} kind="secondary" icon="message-circle" disabled=${true}>WhatsApp<//>
-              <${Button} kind="secondary" icon="message-square-text" disabled=${true}>SMS<//>
-            </div>`}
-      </div>
+        <div class="grid2">${wa}${sms}</div>
+      </div>` : !E.isErased(c) && !E.studentAway(w, c) && html`<div class="stack cc-remind-out" style="--gap:4px">
+        <span class="small muted">${nb(`Suivi terminé : dans l'app, ${who} ne le verra qu'en la rouvrant.`)}</span>
+        <${Button} kind="ghost" icon="send" disabled=${!ready} onClick=${send}>Envoyer dans l'app<//>
+      </div>`}
     </div>
   <//>`;
 }

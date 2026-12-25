@@ -43,7 +43,7 @@ import { isErased } from "./erased.js";
 import { cents, payFor, dueCovered, paymentsOfDue, duePaid, paidAhead, dueOnArrival, nextDueAfter, dueDayOf, onDueDay, deMoisOf, onDue, shiftDues, withRests, restPayment, correctionOf, onHold, PAY_KINDS } from "./payments.js";
 import { AHEAD_LABEL, apartOf, familyOf, fitRests, onPaidDay, paymentsOf, withAmounts, withoutPayments } from "./payments.js";
 import { forfaitCounted, renewPlan } from "./forfait.js";
-import { pushPayment, withCount, forfaitMemory, forfaitUses, chargeAbsence, releaseAbsence, releaseSession, countSession, uncountedSessions, waiveSession, unwaiveSession, forgetCard, tidyMoney, dueItems, payPlan, overLabel, forfaitLabel, billingWithout, settleAbsence } from "./charges.js";
+import { pushPayment, withCount, forfaitMemory, forfaitUses, chargeAbsence, releaseAbsence, releaseSession, countSession, uncountedSessions, waiveSession, unwaiveSession, forgetCard, tidyMoney, dueItems, payPlan, unasked, overLabel, forfaitLabel, boughtLabel, billingWithout, settleAbsence } from "./charges.js";
 import { recordsOfSets, recordsSentence } from "./records.js";
 import { dueMoved } from "./pause.js";
 import { formulaWas, withWas, keepPack, freshFormula, forgetFormula, recount, resumePack, settlePack } from "./formule.js";
@@ -2474,10 +2474,12 @@ export const removePayment = cmd((w, a) => {
  * suivantes tombent le même jour, bornées à la fin du mois (voir syncBilling). Valeur invalide : même monde.
  * Autre formule (engine/formule.js, VC-09) : le prix de celle d'avant est gardé (`was`), et le forfait quitté aussi (`pack`), avec
  * son compte ; un nouveau forfait le remplace, avec `carry` séances de l'ancien reportées en plus. Le reprendre : `changeFormula`.
+ * `unasked` : le prix arrive après l'élève (RC1-01), et ce qui avait commencé sans lui (`unasked`, charges.js) est à payer, déjà payé,
+ * ou offert : `{ as: "en_attente"|"paye"|"offert", keys }`.
  */
 export const setBilling = cmd((w, a, now) => {
-  const c = clientOf(w, a.clientId);
-  if (!c) return w;
+  const c = clientOf(w, a.clientId), late = a.unasked;
+  if (!c || (late !== undefined && !(late && ["en_attente", "paye", "offert"].includes(late.as) && Array.isArray(late.keys)))) return w;
   const today = todayOf(c, now);
   /** @type {import("../lib/types.js").Billing} */
   const b = { ...(c.billing || { formula: "mensuel", price: 0, start: today, payments: [] }) };
@@ -2534,8 +2536,29 @@ export const setBilling = cmd((w, a, now) => {
   const memory = forfaitMemory(b, out, logs, today);
   delete b.absencesBefore;
   delete b.countedBefore;
-  return setClient(w, c.id, { billing: withWas({ ...b, ...memory }, b.was) });
+  const priced = setClient(w, c.id, { billing: withWas({ ...b, ...memory }, b.was) });
+  return late ? settleUnasked(priced, c.id, late, now) : priced;
 });
+
+/** Mois et forfaits offerts gardés en mémoire (les plus récents). */
+const KEEP_OFFERED = 24;
+/**
+ * Ce qui avait commencé sans prix : le même paiement que s'il y était (jamais un deuxième), encaissé à sa date s'il est déjà payé ; offert,
+ * il n'est plus proposé. Seulement ce que `unasked` retrouve encore. @param {World} w @param {string} clientId
+ * @param {{ as: 'en_attente'|'paye'|'offert', keys: string[] }} a @param {number} now @returns {World}
+ */
+function settleUnasked(w, clientId, a, now) {
+  const c = clientOf(w, clientId), u = c ? unasked(w, c, todayOf(c, now)) : null, list = u ? u.items.filter(x => a.keys.includes(x.key)) : [];
+  if (!c || !u || !list.length) return w;
+  const b = c.billing, paid = a.as === "paye";
+  if (a.as === "offert") return u.kind === "seance" ? list.reduce((n, x) => waiveSession(n, c.id, x.key), w) : setClient(w, c.id, { billing: { ...b, offered: [...arr(b.offered), ...list.map(x => x.key)].slice(-KEEP_OFFERED) } });
+  return list.reduce((n, x) => {
+    if (u.kind !== "seance") return addPayment(n, { clientId: c.id, amount: b.price, date: x.date, status: a.as, ...(paid ? { paidOn: x.date } : {}), label: u.kind === "forfait" ? boughtLabel(b) : `Abonnement ${deMoisOf(x.date)}`,
+      id: `pay_${c.id}_${u.kind === "forfait" ? "forfait_" : ""}${x.date}`, kind: u.kind, of: x.date }, now);
+    const m = countSession(n, c.id, x.date, x.key, now, { force: true }), own = paid ? paymentsOf(clientOf(m, c.id)).find(p => p.logId === x.key && p.status !== "paye") : null;
+    return own ? markPaid(m, { clientId: c.id, paymentId: own.id, paidOn: x.date }, now) : m;
+  }, w);
+}
 
 /**
  * Changer de formule depuis la fiche (VC-09) : `setBilling`, et ce qui va avec (engine/formule.js). `resume` : le forfait quitté reprend
@@ -3301,9 +3324,10 @@ const AUTO_AWAY_MS = 36 * 3600000, AUTO_MARK_MS = 6 * 3600000;
 const doneThere = (w, c, now) => w.ns === "pro" && !!c.invite && isNum(c.invite.joinedAt) && now - Math.max(c.invite.joinedAt, isNum(c.autoAt) ? c.autoAt : 0) < AUTO_AWAY_MS;
 /**
  * Séances terminées sur le téléphone de l'élève et arrivées chez le coach : décomptées une fois, comme `finishSession` le fait quand
- * les deux partagent le même monde (l'argent reste chez le coach). @param {World} w @param {Client} c @param {number} now
+ * les deux partagent le même monde (l'argent reste chez le coach). Celles que le coach a notées sans prix attendent sa réponse (RC1-01).
+ * @param {World} w @param {Client} c @param {number} now
  */
-const billArrived = (w, c, now) => uncountedSessions(w, c, todayOf(c, now)).filter(x => x.log.status === "faite").reverse().reduce((n, x) => countSession(n, c.id, x.date, x.log.id, now), w);
+const billArrived = (w, c, now) => uncountedSessions(w, c, todayOf(c, now)).filter(x => x.log.status === "faite" && x.log.by !== "coach").reverse().reduce((n, x) => countSession(n, c.id, x.date, x.log.id, now), w);
 
 /**
  * Met le monde à jour pour `now` : échéances de paiement atteintes (syncBilling, même en pause), séances oubliées ouvertes

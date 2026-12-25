@@ -106,7 +106,7 @@ export { editPayment, removePayment, PAY_METHODS, editNote, cardBack, tomorrow4h
 // une séance ou une absence (une seule fois), séances au-delà du forfait.
 export { takePayment, billOver, billSession, offerSession, absenceOfCard } from "./commands.js";
 export { payFor, dueCovered, duePaid, paidAhead, dueLeft, dueOnArrival, dueDayOf, lastDue, cents, paymentsOf, withRests, moisOf, deMoisOf } from "./payments.js";
-export { monthsAhead, monthsText } from "./months.js";
+export { monthsAhead, monthsText, missingMonths } from "./months.js";
 export { coachWord, notedBy, timeKnown } from "./noted-by.js";
 export { formulaSince } from "./arrival.js";
 export { dueItems, payPlan, absenceCharge, sessionCharge, countsAlone, uncountedSessions, countSession, releaseSession, releaseAbsence } from "./charges.js";
@@ -117,7 +117,7 @@ export { correctionOf, onHold, aheadSessions, beforeSession, keptDays } from "./
 export { removalOf, receivedFor, receivedOn } from "./charges.js";
 // Une séance d'avance payée en plusieurs fois est UNE séance (VC-02, VC-03) : ce qui est payé, ce qui en manque.
 export { waitingSessions, missingIn, paidIn, familyOf, apartOf, priceOf } from "./payments.js";
-export { askedAhead } from "./charges.js";
+export { askedAhead, unasked } from "./charges.js";
 export { askedEarly, askedEarlyText } from "./solde.js";
 export { prepaidOf, strandedOf, prepaidText, careFirst } from "./solde.js";
 export { packOf, packRest, packMoney, packBilling, forfaitOf, freshFormula, resumePlan, dueBack } from "./formule.js";

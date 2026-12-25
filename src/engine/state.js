@@ -158,7 +158,7 @@ export function clientState(world, clientId, now) {
   if (joined && gap(joined, today) < 3 && gap(joined, today) >= 0) return out("info", "Vient d'arriver", "info", endDot(`${first} a rejoint ton suivi ${dayWord(joined, today)}`));
   // Décrochage : la règle de la carte (silence.js).
   const quiet = silenceOf(world, c, now);
-  const silent = quiet ? `${silenceTitle(quiet, first)}.${did(silenceDone(world, quiet, first, now))}` : "";
+  const silent = quiet ? `${endDot(silenceTitle(quiet, first))}${did(silenceDone(world, quiet, first, now))}` : "";
   const contact = quiet && hiddenAs(world, /** @type {any} */ ({ id: quiet.id, follow: quiet.follow }), now) === "suivi" ? quiet.follow.gestures[quiet.follow.gestures.length - 1] : null;
   if (quiet && !contact) return out("warn", "À relancer", "triangle-alert", silent);
   const ag = program ? agenda(c, program, days, rulesOf(world, c.id), now, { decisions: world.decisions }) : null;
