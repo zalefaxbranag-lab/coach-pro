@@ -8741,9 +8741,15 @@ J("C74", "coach", "Julie ne partage pas sa forme : gêne au genou 2/10, séance 
   });
   const PRIVATE = /.{0,60}(?:douleur au genou|zone douloureuse|sollicite (?:le|ton|son) genou|forme basse|\b2\/10).{0,60}/i; // la règle de Léa (« dès 4/10… ») n'en est pas une
   const private_ = async (/** @type {string} */ where) => { await t.page.waitForTimeout(150); const m = PRIVATE.exec(await t.text()); ok(!m, `${where} : une gêne que Julie garde pour elle se lit chez Léa : « ${m && m[0]} »`); };
-  await t.step("la fiche et la séance en direct : « exercice adapté aujourd'hui », sans la raison", async () => {
-    await t.see(/exercice adapté aujourd'hui\./);
+  await t.step("la fiche et la séance en direct, puis « N changements », chaque ligne ouverte : l'exercice échangé se lit, jamais la raison", async () => {
     await private_("fiche");
+    await t.ficheTab("Changements");
+    const rows = t.page.locator("#ca-sec-changements li > button.row");
+    await rows.first().waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("la page des changements est vide"); });
+    for (let i = 0, n = await rows.count(); i < n; i++) { await rows.nth(i).click(); await t.page.waitForTimeout(400); }
+    ok((await t.page.locator('#ca-sec-changements li > button.row[aria-expanded="false"]').count()) === 0, "une ligne ne s'ouvre pas");
+    await t.see(/[Ee]xercice adapté (?:aujourd'hui|par l'app pour cette séance)\./);
+    await private_("Changements");
     await t.shot("exercice-adapte");
     await t.ficheTab("Infos");
     await t.see(/ne partage pas sa forme du jour/);
