@@ -144,3 +144,39 @@ export async function audit(page) {
     return out;
   }, SUSPICIOUS.source);
 }
+
+/**
+ * L'écran va-t-il jusqu'au bord, et se lit-il jusqu'en bas ? À lancer sur un écran posé : descend tout en bas, puis rend ce qui cloche.
+ * Une app installée remplit l'écran ; la barre d'onglets flotte dessus et ne cache jamais la dernière ligne ni le dernier bouton.
+ * @param {any} page @param {number} [bottom] zone sûre du bas (px) @returns {Promise<string[]>}
+ */
+export async function edges(page, bottom = 0) {
+  return page.evaluate(async low => {
+    const H = innerHeight, W = innerWidth, out = [];
+    const vis = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > .05; };
+    const said = e => (e.textContent || e.getAttribute("aria-label") || e.tagName).trim().replace(/\s+/g, " ").slice(0, 40);
+    const scr = document.querySelector(".screen"), box = scr.getBoundingClientRect();
+    if (Math.abs(box.bottom - H) > 1 || box.top > 1) out.push(`l'écran va de ${Math.round(box.top)} à ${Math.round(box.bottom)} au lieu de remplir ${H}`);
+    if (document.scrollingElement.scrollHeight > H + 1) out.push(`la page entière défile (${document.scrollingElement.scrollHeight} pour ${H})`);
+    const main = document.querySelector(".shell-main"), bar = document.querySelector(".tabbar"), tab = bar && vis(bar) ? bar.getBoundingClientRect().top : 0;
+    if (main && Math.abs(main.getBoundingClientRect().bottom - H) > 1) out.push(`la vue s'arrête à ${Math.round(main.getBoundingClientRect().bottom)} : bande vide dessous`);
+    const rolls = () => [...document.querySelectorAll("*")].filter(e => /^(auto|scroll)$/.test(getComputedStyle(e).overflowY) && vis(e) && e.scrollHeight > e.clientHeight + 1);
+    for (let i = 0; i < 2; i++) { for (const e of rolls()) e.scrollTop = 1e6; await new Promise(r => setTimeout(r, 90)); }
+    const skip = e => e.closest(".tabbar, .sidebar, .demo-top, .toasts, .sr-only, [aria-hidden=true], [inert], script, style"), floor = tab || H - Math.min(low, 20);
+    let end = 0, who = ""; const walk = document.createTreeWalker(scr, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const e = n.parentElement; if (!e || !n.data.trim() || skip(e) || !vis(e)) continue;
+      const g = document.createRange(); g.selectNodeContents(n); const q = g.getBoundingClientRect();
+      if (q.width >= 1 && q.bottom > end) { end = q.bottom; who = said(e); }
+    }
+    if (end > floor + .5) out.push(`« ${who} » finit à ${Math.round(end)}, sous ${tab ? "la barre" : "le bord"} (${Math.round(floor)})`);
+    if (tab && !rolls().every(e => e.clientHeight < H * .5) && tab - end > 130) out.push(`${Math.round(tab - end)} px de vide au-dessus de la barre`);
+    const last = [...scr.querySelectorAll("button, a[href], input, select, textarea, [role=button], [role=switch], [role=radio]")].filter(e => !skip(e) && vis(e) && e.getBoundingClientRect().top < H && e.getBoundingClientRect().bottom > H * .4)
+      .sort((a, b) => b.getBoundingClientRect().bottom - a.getBoundingClientRect().bottom)[0];
+    if (last) {
+      const q = last.getBoundingClientRect(), hit = document.elementFromPoint(Math.min(W - 2, Math.max(2, q.left + q.width / 2)), Math.min(q.bottom - 6, q.top + q.height * .8));
+      if (!hit || !(last.contains(hit) || hit.contains(last) || hit.closest("label")?.contains(last))) out.push(`le dernier bouton, « ${said(last)} », est couvert par ${hit ? said(hit) || hit.className : "rien"}`);
+    }
+    return out;
+  }, bottom);
+}

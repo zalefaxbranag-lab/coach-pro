@@ -5,7 +5,7 @@
  *
  * Jamais un classement : personne n'est premier ni dernier, et rien ici ne dit qui n'a rien fait (la file s'en occupe, avec des mots choisis).
  */
-import { plural, num } from "../lib/format.js";
+import { plural, num, cap } from "../lib/format.js";
 import { dayKey } from "../lib/dates.js";
 import { careNow } from "./care-now.js";
 import { bilanHurt } from "./queue.js";
@@ -13,7 +13,8 @@ import { pregnancyCare } from "./care.js";
 import { noCheer } from "./said.js";
 import { gameOf, recordsIn, kilosIn } from "./game.js";
 import { weekGoal } from "./state.js";
-import { clientOf, daysOf, coachTzOf, visitsOf, countsForAgenda, awaitingInvite, isKey, isNum, dn, kn, mondayDn } from "./util.js";
+import { weekTally } from "./metrics.js";
+import { clientOf, daysOf, coachTzOf, visitsOf, countsForAgenda, awaitingInvite, programFor, todayOf, isKey, isNum, dn, kn, mondayDn } from "./util.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -65,18 +66,21 @@ const activeIn = (w, c) => (!c.status || c.status === "actif") && !awaitingInvit
  * Ce qui mérite un bravo cette semaine : un palier de séances, des records, ou une semaine complète, une seule chose par personne. Rien pour
  * qui un signe ou une douleur forte passe avant (`careNow`), a écrit une douleur dans un bilan pas encore lu, ou un signe ce jour-là (`noCheer`) :
  * des nouvelles d'abord, jamais un bravo à côté. Enceinte, ou à peine après : on félicite la régularité, jamais une charge.
- * @param {World} world @param {Client} c @param {number} now @param {string} monday @param {string} sunday @returns {Omit<Shine, "sent">|null}
+ * @param {World} world @param {Client} c @param {number} now @param {string} monday lundi de la semaine à féliciter @param {boolean} [past] c'est celle d'avant
+ * @returns {Omit<Shine, "sent">|null}
  */
-function shineOf(world, c, now, monday, sunday) {
-  const week = sumsOf(daysOf(world, c.id)).filter(d => d.date >= monday && d.date <= sunday);
+function shineOf(world, c, now, monday, past = false) {
+  const days = daysOf(world, c.id), sunday = kn(dn(monday) + 6), week = sumsOf(days).filter(d => d.date >= monday && d.date <= sunday);
   if (!week.length || careNow(world, c, now) || week.some(d => noCheer(world, c, d.date))) return null;
   if ((world.checkins || []).some(k => k && k.clientId === c.id && k.status !== "valide" && bilanHurt(k, c))) return null;
   const first = c.firstName || "", hey = first ? `Bravo ${first} !` : "Bravo !", base = { clientId: c.id };
   const g = gameOf(world, c.id, now), mark = g && g.marks.filter(m => m.kind === "seances" && m.of >= 10 && m.won && m.won >= monday && m.won <= sunday).pop();
   if (mark) return { ...base, kind: "palier", icon: "calendar-check", tone: "leaf", text: `${mark.of}e séance`, bravo: `${hey} ${mark.of} séances depuis le début : c'est cette régularité qui fait tout.` };
-  const goal = weekGoal(world, c.id, now), full = goal.of > 0 && goal.done >= goal.of, records = pregnancyCare(c) ? 0 : week.reduce((n, d) => n + d.records, 0);
-  if (records) return { ...base, kind: "record", icon: "trophy", tone: "gold", text: `${plural(records, "record")}${full ? ", semaine complète" : ""}`, bravo: `${hey} ${records > 1 ? `${records} records` : "Un record"} cette semaine : ton travail paie.` };
-  if (full) return { ...base, kind: "semaine", icon: "circle-check", tone: "leaf", text: goal.of > 1 ? `Semaine complète, ${goal.done} sur ${goal.of}` : "Semaine complète", bravo: `${hey} Semaine complète. On continue comme ça.` };
+  const was = past ? weekTally(c, programFor(world, c.id), days, monday, todayOf(c, now)) : null, goal = was ? { of: was.missed.length ? 0 : was.planned, done: was.done } : weekGoal(world, c.id, now);
+  const full = goal.of > 0 && goal.done >= goal.of, records = pregnancyCare(c) ? 0 : week.reduce((n, d) => n + d.records, 0), whole = past ? "semaine dernière complète" : "semaine complète";
+  if (records) return { ...base, kind: "record", icon: "trophy", tone: "gold", text: `${plural(records, "record")}${full ? `, ${whole}` : past ? " la semaine dernière" : ""}`,
+    bravo: `${hey} ${records > 1 ? `${records} records` : "Un record"} ${past ? "la semaine dernière" : "cette semaine"} : ton travail paie.` };
+  if (full) return { ...base, kind: "semaine", icon: "circle-check", tone: "leaf", text: goal.of > 1 ? `${cap(whole)}, ${goal.done} sur ${goal.of}` : cap(whole), bravo: `${hey} ${cap(whole)}. On continue comme ça.` };
   return null;
 }
 
@@ -133,8 +137,11 @@ export function teamOf(world, now) {
   }
 
   // Un bravo déjà parti cette semaine se lit dans la conversation : rien à enregistrer.
-  const cheered = new Set((world.messages || []).filter(m => m && m.from === "coach" && isNum(m.at) && dayKey(m.at, tz) >= monday && /bravo|f[ée]licit/i.test(m.text || "")).map(m => m.clientId));
-  const shines = active.map(c => shineOf(world, c, now, monday, sunday)).filter(s => !!s)
+  const cheers = (world.messages || []).filter(m => m && m.from === "coach" && isNum(m.at) && /bravo|f[ée]licit/i.test(m.text || "")), cheered = new Set(cheers.filter(m => dayKey(m.at, tz) >= monday).map(m => m.clientId));
+  // Lundi et mardi, la semaine commence à peine : celle d'avant mérite encore un mot, sauf à qui l'a déjà reçu ou l'aura avec son bilan.
+  const early = dn(today) - mon < 2, before = kn(mon - 7);
+  const told = new Set([...cheers.filter(m => dayKey(m.at, tz) >= before && dayKey(m.at, tz) < monday), ...(world.checkins || []).filter(k => k && k.week === before)].map(x => x.clientId));
+  const shines = active.map(c => shineOf(world, c, now, monday) || (early && !told.has(c.id) ? shineOf(world, c, now, before, true) : null)).filter(s => !!s)
     .map(s => ({ .../** @type {Omit<Shine, "sent">} */ (s), sent: cheered.has(/** @type {Omit<Shine, "sent">} */ (s).clientId) }))
     .sort((a, b) => Number(a.sent) - Number(b.sent) || RANK[a.kind] - RANK[b.kind] || String((clientOf(world, a.clientId) || {}).firstName).localeCompare(String((clientOf(world, b.clientId) || {}).firstName), "fr"));
   const from = Math.max(firstMon, mon - 7 * (WEEKS - 1));

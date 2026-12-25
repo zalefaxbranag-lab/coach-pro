@@ -124,8 +124,8 @@ useNow(intervalMs)              // horloge (démo : réelle)
  *   level:Level, goal:{type:GoalType, label:string, targetKg?:number}, since:string, timezone:string,
  *   status:'actif'|'en_pause'|'termine', programId:string, consent:Consent, health:Health,
  *   nutrition?:{kcal:number, protein:number}, habits?:string[], billing:Billing, notes:Note[],
- *   cycle?:{enabled:boolean, regular:boolean, share:'rien'|'phase'}, tags:string[], weekly:{day:number} }} Client */
-/** @typedef {{ seances:true, forme:boolean, corps:boolean, nutrition:boolean, photos:boolean, cycle:'rien'|'phase',
+ *   cycle?:{enabled:boolean, regular:boolean, share:'rien'|'phase'|'ressenti'}, tags:string[], weekly:{day:number} }} Client */
+/** @typedef {{ seances:true, forme:boolean, corps:boolean, nutrition:boolean, photos:boolean, cycle:'rien'|'phase'|'ressenti',
  *   grantedAt:number, lastCoachView?:Record<string,number> }} Consent */
 /** @typedef {{ answers:Record<string,boolean>, date:string, flagged:boolean, coachAck?:number,
  *   zones:{zone:string, since:string, note?:string}[] }} Health */
@@ -282,6 +282,13 @@ Navigation : **Aujourd'hui · Séances · Progrès · {Prénom du coach} · Moi*
   « facile / correct / dur » (essentiel) ou RIR (expert) ; minuteur de repos ; remplacer un exercice (alternatives du
   coach) ; « J'ai mal » (zone + note → adaptation + carte coach) ; supersets/circuits/EMOM/AMRAP/intervalles gérés ;
   fin : récap, records, RPE séance, note au coach (texte/vocal). Rien ne se perd si l'app est fermée en cours.
+- **Cycle et séance** : ce que l'élève note (ressenti, signes, règles abondantes) adapte la séance du jour tout de suite, et la suite d'une
+  séance commencée ; jamais le calendrier seul. « Moyen » avec un signe, ou « Difficile » : séance adaptée ; « Difficile » avec deux
+  signes forts : séance douce ; « Garder la séance normale » à un geste ; le programme ne change pas. Une douleur, un feu vert attendu ou
+  une grossesse passent avant (`engine/cycle-effect.js`). « D'un cycle à l'autre » : ce qui revient, et ses séances les jours difficiles.
+- **Élan** : points, niveaux et paliers calculés depuis ce qui est noté, rien à enregistrer (`engine/game.js`) : séance 50, record 10 (3 par
+  séance au plus), semaine complète 50, bilan 20, habitude 5 (4 par jour au plus). Règles du jeu : `docs/UI.md`.
+- **Muscles travaillés** : séries par zone sur quatre semaines, ou par programme (`engine/muscles.js`, `domain/muscles.js`).
 - **Voix** : bouton micro « Dis-moi ce que tu as fait » (dictée du clavier iOS dans un champ) → IA → reçus annulables.
 - **Progrès** : charges par exercice, records, assiduité, poids (moyenne 7 j), mensurations (taille, hanches, poitrine, cuisse, bras :
   facultatives, notées par l'élève ou par le coach en séance), photos avant/après (privées).
@@ -292,7 +299,7 @@ Navigation : **Aujourd'hui · Séances · Progrès · {Prénom du coach} · Moi*
   (questions pratiques dans le cadre du plan, privé, « Transmettre à Léa »).
 - **Bilan de la semaine** (le jour choisi par le coach) : 4 curseurs + victoire + difficulté + photo facultative.
 - **Moi** : « Ce que Léa voit » (un interrupteur par périmètre, date du dernier accès), cycle (privé par défaut,
-  partage rien/phase), questionnaire santé, zones à ménager, export de mes données, préférences.
+  partage rien / phase / ressenti), questionnaire santé, zones à ménager, export de mes données, préférences.
 - **Habitudes** : le coach les choisit pour chaque élève, à tous les niveaux (fiche ou invitation : les siennes d'abord, des idées, une
   à lui ; huit au plus) ; l'élève sans coach choisit les siennes. Sept derniers jours dans la fiche, comptées dans le bilan.
 - Niveaux : **Essentiel** (aucun chiffre de calories, séance + forme + fil), **Complet** (+ objectifs

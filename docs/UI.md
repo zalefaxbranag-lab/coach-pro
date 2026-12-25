@@ -35,6 +35,15 @@ le reste rangé sous « ⋯ » (`More`, `src/ui/more.js`) ou derrière une ligne
   `src/views/coach/coach-a.css` (classes préfixées `ca-`), `coach-b.css` (`cb-`), `coach-c.css` (`cc-`),
   `src/views/student/student-a.css` (`sa-`), `student-b.css` (`sb-`), `student-c.css` (`sc-`). N'écris que dans la tienne, avec
   ton préfixe. Le style en ligne se limite aux dimensions calculées et aux variables (`--hue`, `--gap`).
+- **Une couleur par chose, partout la même** : `--rose` le cycle, `--gold` les records, `--flame` la régularité, `--sky` le sommeil,
+  l'eau et les bilans, `--leaf` ce qui est fait et l'argent, l'accent (la couleur du coach) la séance. La vive (`--gold`) pour les
+  formes, `--gold-text` pour les mots, `--gold-bg` pour les fonds ; en `tone` sur `Row`, `Badge`, `Status`, `Medal`, `Ring`. Rouge et
+  orange d'alerte restent aux alertes. Un gris posé sur le halo du haut de page : `--text-3-on-soft`.
+- **Le jeu, avec tenue** (`gm-`, partagé, dans `styles.css`). Élève : des points pour ce qui est fait, jamais retirés, rien pour le poids
+  ni les repas ; une séance courte, adaptée ou douce vaut une séance entière ; semaine en cours sans séance : « en attente », jamais
+  perdue. Coach : ni points ni niveau, mais l'anneau du jour, la semaine de ses élèves, les bravos à envoyer (un mot prêt, rien ne part
+  tout seul) et ses paliers. Aucun classement ; le niveau de l'élève ne se dit qu'à l'élève ; ce qui manque à un corps, qu'au coach.
+  **Rien ne se fête à côté** d'une douleur forte, d'un signe grave ou d'une grossesse (`mustCare`, `noCheer`, `engine/team.js`).
 - **Pas de `position: fixed`.** Tout vit dans l'écran courant (`.screen`) : en mode présentation, l'app tourne dans un
   cadre de téléphone et l'espace coach dans un volet. Feuilles : `<${Sheet}>` ; toasts : `useToast()`.
 - Les mises en page larges utilisent les **requêtes de conteneur** déjà prévues (`.cols`, `.cols.three`,
@@ -76,7 +85,8 @@ return html`<div class="scroll"><div class="cols three">
 recalcule jamais. Un écran où l'on remplit quelque chose jusqu'au bout (séance, bilan, forme, import, programme) n'a pas
 d'onglets : `task` dans son `shell.js`. Une barre à toi, collée en bas, finit par
 `padding-bottom: calc(10px + max(var(--bar-zone, 0px), var(--safe-b)))`. Clavier ouvert, tout l'écran s'arrête au-dessus
-(`ui/keyboard.js`) : rien à faire dans une vue. Une feuille se tire vers le bas pour se fermer (`ui/sheet-move.js`) ; ce qui
+(`ui/keyboard.js`) : rien à faire dans une vue. L'arrivée en cascade, le halo du haut et le rebond des onglets sont posés pour tous
+(`styles.css`), et se taisent quand le téléphone demande moins de mouvement. Une feuille se tire vers le bas pour se fermer (`ui/sheet-move.js`) ; ce qui
 se manipule au doigt dedans porte `data-no-drag`.
 
 - `.page` (720 px max) ; `.page.wide` (1180 px) pour les tableaux du coach.
@@ -91,11 +101,13 @@ icon ; loading), `LinkButton` (liens externes : WhatsApp, tel:), `IconButton` (l
 tint, hero, onClick = carte cliquable), `List` + `Row` (icon+tone, avatar, title, sub, meta, right, chevron, onClick),
 `Avatar` (person, size s|m|l|xl, presence 'on'|'live'), `Badge`, `Status`, `AiBadge`, `Chip`/`Chips`, `Segmented`,
 `Choices` (grandes options avec sous-texte), `Toggle`, `Check`, `ToggleRow`, `Field`, `Input` (onInput reçoit la
-valeur), `TextArea` (grandit avec son texte, jusqu'à 40 % de l'écran), `Select`, `SearchInput`, `Stepper` (accepte « 72,5 »), `ProgressBar`, `Stat`, `Empty`,
+valeur), `TextArea` (grandit avec son texte, jusqu'à 40 % de l'écran ; `fit` : part d'une seule ligne, pour une barre d'écriture), `Select`, `SearchInput`, `Stepper` (accepte « 72,5 »), `ProgressBar`, `Stat`, `Empty`,
 `Skeleton`, `Notice` (tone info|warn|danger|ok|ai), `SectionHead`, `PageHead`, `TopBar`, `TabBar`,
 `SideNav`, `Collapsible`, `Tabs`, `ErrorBoundary`.
 `sheet.js` : `Sheet({open, onClose, title, footer, size:'auto'|'full'|'wide'})` (feuille du bas, boîte centrée sur
-large). `more.js` : `More({title, items: [{icon, label, sub, onClick, href, danger}]})`, le bouton « ⋯ » d'une carte, d'une
+large). `ring.js` : `Ring({share, size, width, tone, label})`, `StepRing({done, of})` (un trait par étape). `count-up.js` : `CountUp({to})`.
+`body-map.js` : `BodyMap({share, size, label})`, la silhouette ; `views/shared/muscle-card.js` : `MuscleCard`, `MuscleBody` ;
+`views/shared/medal.js` : `Medal`, `Burst` (la fête). `more.js` : `More({title, items: [{icon, label, sub, onClick, href, danger}]})`, le bouton « ⋯ » d'une carte, d'une
 ligne ou d'un en-tête (un geste absent : `cond && {…}`). `screen.js` : `useToast()`, `useConfirm()`, `useMenu()`, `useStopScreen()`. `charts.js` : `Sparkline`, `LineChart`
 (points, moyenne, objectif, infobulle, tableau accessible), `BarChart`, `WeekDots`. `icons.js` : `Icon({name})` —
 liste des noms dans `src/ui/icon-data.js` (lucide). `haptic('tap'|'tick'|'success'|'warn')` sur les gestes clés.

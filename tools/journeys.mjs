@@ -26,6 +26,7 @@ import { createRequire } from "node:module";
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { serve } from "./serve.mjs";
+import { edges } from "./audit.mjs";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright");
@@ -300,8 +301,19 @@ function makeT({ page, ctx, base, rec, ctxDef, browser, shotDir, def }) {
       const scope = within ? (typeof within === "string" ? page.locator(within) : within) : page;
       return scope.getByRole("button", { name: nb(name) }).locator("visible=true").first();
     },
+    /** Un écran où l'on remplit quelque chose jusqu'au bout (programme, bilans, import, forme) n'a pas d'onglets : comme un doigt, on en
+     * sort par « Retour » avant d'en toucher un. */
+    async leaveTask() {
+      for (let i = 0; i < 6; i++) {
+        if (await page.locator(".tabbar, .sidebar").locator("visible=true").count()) return;
+        const b = page.locator(".back-btn").locator("visible=true").last();
+        if (await b.isVisible().catch(() => false)) await b.click({ timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(300);
+      }
+    },
     /** Touche un bouton (attend qu'il soit visible et actif). */
     async tap(name, within, { timeout = 8000 } = {}) {
+      if (!within && TAB_NAMES.test(String(name))) await t.leaveTask();
       const b = t.btn(name, within);
       try { await b.waitFor({ state: "visible", timeout }); } catch { throw new Check(`bouton introuvable : ${name}`); }
       try { await b.click({ timeout }); } catch (e) { throw new Check(`bouton « ${name} » impossible à toucher : ${String(e.message || e).split("\n")[0]}`); }
@@ -542,6 +554,8 @@ async function readFirst(t) {
 }
 /** Ouvre les chiffres d'un bilan (et son résumé entier), s'ils sont repliés. @param {any} t */
 const figures = async t => { await t.see(/Sa semaine/, { timeout: 10000 }); const b = t.page.getByRole("button", { name: "Voir les chiffres", exact: true }).first(); if (await b.count()) { await b.click(); await t.page.waitForTimeout(300); } };
+/** Le nom d'un onglet du bas, seul. */
+const TAB_NAMES = /^\/\^(Aujourd'hui|Élèves|Clients|Programmes|Paiements|Moi|Séances|Progrès)\$?\/$/;
 /** Fiche élève : la page rangée derrière une ligne → son onglet, et le début de la ligne. @type {Record<string, [string, RegExp]>} */
 const FICHE = { Semaine: ["Suivi", /^Sa semaine/], Changements: ["Suivi", /^\d+ changements?/], "Progrès": ["Suivi", /^Ses progrès/], "Séances passées": ["Suivi", /^Séances passées/], "Règles": ["Programme", /^Règles pour/],
   "Santé": ["Infos", /^Santé/], Repas: ["Infos", /^Repas/], Habitudes: ["Infos", /^Habitudes/], Paiements: ["Infos", /^Formule et paiements/], Notes: ["Infos", /^Notes privées/] };
@@ -13967,11 +13981,11 @@ J("C128", "coach", "Version courte : Léa la refuse à Julie, puis à tout le mo
 
 J("C140", "coach", "Moi, en une liste courte : chaque ligne ouvre sa page et « Retour » y revient ; couleur, règle, tarif, thème et sauvegarde sont à deux touchers", { se: true }, async t => {
   await t.enterCoach();
-  await t.step("la liste tient dans l'écran : sept lignes, aucun réglage à lire", async () => {
+  await t.step("la liste tient dans l'écran : huit lignes, aucun réglage à lire", async () => {
     await t.tap(/^Moi$/);
     await t.see(/Mon profil et ma marque/);
     const n = await t.page.locator(".cc-moi button").count();
-    ok(n === 7, `${n} boutons dans « Moi »`);
+    ok(n === 8, `${n} boutons dans « Moi »`);
     await t.notSee(/Seuil de douleur|Repartir de zéro/);
     await t.shot("liste");
   });
@@ -14033,7 +14047,7 @@ J("C141", "coach", "Paiements d'un vrai coach : noter ce que Julie vient de paye
   const paidOf = (/** @type {string} */ id) => t.world((/** @type {any} */ w, /** @type {any} */ i) => w.clients.find((/** @type {any} */ c) => c.id === i).billing.payments.filter((/** @type {any} */ p) => p.status === "paye").reduce((/** @type {number} */ n, /** @type {any} */ p) => n + p.amount, 0), id);
   await t.step("un grand chiffre, une phrase, un seul bouton plein, et à qui écrire", async () => {
     await t.tap(/^(Activité|Paiements)/);
-    await t.see(/Encaissé ce mois-ci\s+1 365 €\s+Encore 1 620 € attendus, dont 150 € en retard\./);
+    await t.see(/Encaissé ce mois-ci\s+1 365 €\s+(?:[A-Z]\s+)*Encore 1 620 € attendus, dont 150 € en retard\./);
     await t.see(/À relancer\s+(TP\s+)?Thomas Petit\s+En retard de 12 jours\s+150 €/);
     ok(await t.page.locator(".cc-act .btn.primary").count() === 1, "plus d'un bouton plein");
     await t.shot("paiements");
@@ -14052,7 +14066,7 @@ J("C141", "coach", "Paiements d'un vrai coach : noter ce que Julie vient de paye
     await t.tap(/^Ajouter$/, s);
     await t.sheetClosed();
     ok(await paidOf("julie") === before + 150, "le paiement de Julie n'est pas noté");
-    await t.see(/Encaissé ce mois-ci\s+1 515 €\s+Encore 1 470 € attendus/);
+    await t.see(/Encaissé ce mois-ci\s+1 515 €\s+(?:[A-Z]\s+)*(?:Ton meilleur mois\s+)?Encore 1 470 € attendus/);
   });
   await t.step("ce que Julie a payé cette année se lit d'une ligne", async () => {
     await t.tap(/^Par élève/);
@@ -15080,6 +15094,112 @@ J("E143", "élève", "Mon cycle change la séance : un visage et des signes → 
     ok(/[Dd]ifficile/.test(txt) && /[Cc]rampes/.test(txt) && /[Ff]atigue/.test(txt), `page du cycle : ${txt.slice(0, 400)}`);
     ok(!/abondant|prochaines règles/i.test(txt), `la page en dit trop : ${txt.slice(0, 400)}`);
     await t.shot("chez-lea");
+  });
+});
+
+/* ============================== Parcours : une vraie app, plein écran ; et l'élan ============================== */
+
+/** Chaque écran, posé puis descendu tout en bas : rien sous la barre, aucune bande vide, le dernier bouton se touche. Sur téléphone, avec les zones
+ *  sûres d'un iPhone. @param {any} t @param {string} root @param {string[]} paths */
+async function everyEdge(t, root, paths) {
+  const big = t.page.viewportSize().height > 700, bottom = t.wide || !big ? 0 : 34, bad = [];
+  if (!t.wide) await t.ctx.newCDPSession(t.page).then((/** @type {any} */ c) => c.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: big ? 59 : 20, bottom, left: 0, right: 0 } })).catch(() => t.note("zones sûres non simulées par ce navigateur"));
+  for (const x of paths) {
+    await t.go(root + x);
+    // L'écran est posé quand sa hauteur et ses boutons ne bougent plus.
+    await t.page.waitForFunction(() => {
+      const n = Math.max(0, ...[...document.querySelectorAll(".scroll")].map(e => e.scrollHeight)) + document.querySelectorAll("button").length, k = `${location.hash}|${n}`, g = /** @type {any} */ (window);
+      g.__still = g.__still && g.__still.k === k ? { k, c: g.__still.c + 1 } : { k, c: 0 };
+      return g.__still.c > 3;
+    }, null, { timeout: 9000, polling: 70 }).catch(() => {});
+    for (const b of await edges(t.page, bottom)) bad.push(`${x || "/"} : ${b}`);
+  }
+  ok(!bad.length, bad.join(" ; "));
+}
+
+J("E144", "élève", "Chaque écran de l'élève remplit le téléphone et se lit jusqu'en bas : aucune bande vide, rien sous la barre, le dernier bouton se touche", { key: true, se: true }, async t => {
+  await t.enterStudent("Julie");
+  await t.step("les cinq onglets et leurs pages", () => everyEdge(t, "#/eleve", ["", "/seances", "/seances/programme", "/seances/historique", "/progres", "/progres/elan", "/progres/records", "/progres/poids", "/progres/regularite", "/fil", "/assistant"]));
+  await t.step("« Moi », la santé, le cycle, et ce qu'on remplit sans onglets", () => everyEdge(t, "#/eleve", ["/moi", "/moi/suivi", "/moi/donnees", "/moi/affichage", "/moi/aide", "/confidentialite", "/cycle", "/sante", "/forme", "/dicter", "/bilan", "/seance/aujourdhui"]));
+});
+
+J("C146", "coach", "Chaque écran du coach remplit l'écran et se lit jusqu'en bas : aucune bande vide, rien sous la barre, le dernier bouton se touche", { key: true, se: true }, async t => {
+  await t.enterCoach();
+  await t.step("la file, les élèves, une fiche et ses onglets", () => everyEdge(t, "#/coach", ["", "/elan", "/gere", "/eleves", "/eleve/julie", "/eleve/julie?tab=programme", "/eleve/julie?tab=fil", "/eleve/julie?tab=admin", "/eleve/sarah?tab=cycle", "/bilans", "/inviter"]));
+  await t.step("les programmes, les paiements, « Moi »", () => everyEdge(t, "#/coach", ["/programmes", "/programmes/modeles", "/importer", "/activite", "/activite/eleves", "/activite/mois", "/activite/seuils", "/moi", "/moi/profil", "/moi/facon", "/moi/copilote", "/moi/tarifs", "/moi/donnees", "/moi/affichage", "/moi/aide"]));
+});
+
+J("E145", "élève", "L'élan de Julie : sa semaine se lit d'un coup d'œil, la séance finie rapporte ses points et fait avancer l'anneau, rien ne se fête à côté d'une douleur forte", { key: true, se: true }, async t => {
+  await t.enterStudent("Julie");
+  const game = () => t.world(async (/** @type {any} */ w) => { const E = await import(new URL("src/engine/index.js", document.baseURI).href), g = E.gameOf(w, "julie", Date.now()), k = E.weekGoal(w, "julie", Date.now()); return { points: g.points, level: g.level.n, done: k.done, of: k.of }; });
+  const was = await game();
+  await t.step("« Ma semaine » dit ce qui est fait et le niveau ; la carte ouvre « Mon élan »", async () => {
+    const card = t.page.locator(".gm-week").first();
+    await card.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la carte de la semaine n'est pas sur « Aujourd'hui »"); });
+    ok(new RegExp(`Niveau ${was.level}`).test(await textOf(card)), `carte : ${await textOf(card)}`);
+    await card.click();
+    await t.see(/Mon élan/);
+    await t.see(/Comment on gagne des points/);
+    ok(!/Presque rien|classement/i.test(await t.text()), "la page montre du doigt ou classe");
+    await t.shot("elan");
+  });
+  await t.step("elle finit sa séance : des points, sa semaine avance", async () => {
+    await t.go("#/eleve");
+    await t.tap(/^Commencer/);
+    await goSession(t);
+    await runAllSteps(t);
+    await t.tap(/^Terminer la séance$/);
+    await t.page.getByRole("button", { name: /^7 sur 10/ }).first().click();
+    await t.tap(/^Enregistrer la séance$/);
+    const gain = t.page.locator(".gm-gain").first();
+    await gain.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la fin de séance ne dit pas ce qu'elle rapporte"); });
+    ok(/points/.test(await textOf(gain)) && /Séance faite/.test(await textOf(gain)), `fin de séance : ${await textOf(gain)}`);
+    const now = await game();
+    ok(now.points >= was.points + 50 && now.done === was.done + 1, `avant ${JSON.stringify(was)}, après ${JSON.stringify(now)}`);
+    await t.shot("points");
+  });
+  await t.step("le genou à 9/10 : la carte de la semaine s'efface, la douleur passe avant ; ses points restent", async () => {
+    const before = await game();
+    await t.world(async (/** @type {any} */ w) => { const E = await import(new URL("src/engine/index.js", document.baseURI).href), { store } = await import(new URL("src/lib/store.js", document.baseURI).href); store.update("Douleur", (/** @type {any} */ x) => E.reportPain(x, { clientId: "julie", zone: "genou", score: 9 }, Date.now())); });
+    await t.go("#/eleve");
+    await t.see(/Bon(?:jour|soir)/);
+    ok(!(await t.page.locator(".gm-week").count()), "l'élan se montre à côté d'une douleur forte");
+    ok((await game()).points === before.points, "des points ont été retirés");
+  });
+});
+
+J("C145", "coach", "L'élan du coach : l'anneau du jour avance à chaque sujet réglé, la semaine de ses élèves s'ouvre en un toucher, un bravo tout prêt part quand il l'envoie", { key: true, se: true }, async t => {
+  await t.enterCoach();
+  const ring = async () => ((await t.page.locator('[aria-label$="aujourd\'hui"][role="img"]').first().getAttribute("aria-label").catch(() => "")) || "").match(/^(\d+) sur (\d+)/) || [];
+  await t.step("un sujet réglé : l'anneau avance d'un cran", async () => {
+    const [, a, of] = await ring();
+    ok(Number(a) === 0 && Number(of) > 3, `anneau de départ : ${a} sur ${of}`);
+    await t.page.locator(".ca-q-list button, .ca-q button").first().waitFor({ state: "visible", timeout: 8000 }).catch(() => {});
+    await t.world(async (/** @type {any} */ w) => { const E = await import(new URL("src/engine/index.js", document.baseURI).href), { store } = await import(new URL("src/lib/store.js", document.baseURI).href); const c = E.queue(w, Date.now()).find((/** @type {any} */ x) => (x.actions || []).some((/** @type {any} */ a) => (a.id || a) === "plus_tard")); store.update("Plus tard", (/** @type {any} */ x) => E.resolveCard(x, c.id, "plus_tard", Date.now())); });
+    await t.page.waitForFunction(() => /^1 sur /.test((document.querySelector('[aria-label$="aujourd\'hui"][role="img"]') || document.body).getAttribute("aria-label") || ""), null, { timeout: 6000 }).catch(async () => { throw new Check(`l'anneau n'avance pas : ${(await ring())[0]}`); });
+  });
+  await t.step("la bande de la semaine ouvre « Mon élan » : des chiffres vrais, aucun classement", async () => {
+    await t.page.locator(".ca-wk").first().click();
+    await t.see(/Ça mérite un bravo/);
+    await t.see(/Semaine après semaine/);
+    const txt = await t.text();
+    ok(!/classement|\bpoints\b|[Nn]iveau \d/.test(txt), "la page du coach parle de points, de niveau ou de classement");
+    await t.shot("mon-elan");
+  });
+  await t.step("« Bravo » : le mot est prêt et rien n'est parti ; envoyé, la page s'en souvient", async () => {
+    const sent = () => t.world((/** @type {any} */ w) => w.messages.length), before = await sent(), b = t.page.getByRole("button", { name: /^Féliciter / }).first(), who = ((await b.getAttribute("aria-label")) || "").replace(/^Féliciter /, "");
+    await b.click();
+    const box = t.page.getByRole("textbox", { name: /réponse|message/i }).locator("visible=true").first();
+    await box.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("aucun champ pour le mot"); });
+    ok((await box.inputValue()).trim().length > 10, `mot préparé : « ${await box.inputValue()} »`);
+    ok(await sent() === before, "un message est parti sans que le coach l'envoie");
+    await t.shot("bravo");
+    await t.tap(/^Envoyer$/);
+    await t.page.waitForTimeout(400);
+    ok(await sent() === before + 1, "le bravo n'est pas parti");
+    await t.go("#/coach/elan");
+    await t.see(/Envoyé/);
+    ok(!(await t.page.getByRole("button", { name: `Féliciter ${who}`, exact: true }).count()), `« Bravo » se propose encore à ${who}`);
   });
 });
 

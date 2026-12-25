@@ -51,6 +51,8 @@ Les adresses (`#/coach/activite`, `?tab=fil`…) ne changent pas : les liens gar
 
 **Aujourd'hui** — « Qui a besoin de moi ? »
 - Titre « Bonjour Léa », puis UNE phrase : « 13 choses à voir. » ou « Tout est à jour. » (le même nombre que la pastille).
+- À droite du titre, l'anneau du jour avance à chaque sujet réglé. Sous la phrase, une bande : la semaine de ses élèves (séances,
+  records, sept barres), qui ouvre « Mon élan ». Tout est réglé : l'anneau plein, une fois en fête.
 - La plus importante est ouverte : visage, une phrase (« Nina a répondu oui au questionnaire santé »), deux lignes de
   détail au plus, UN bouton plein, un « ⋯ » pour le reste (appeler, voir les réponses, plus tard, pas besoin de réponse).
 - Les autres sont des lignes : visage, nom, une phrase, chevron. Toucher une ligne l'ouvre (et referme la précédente).
@@ -81,7 +83,10 @@ Les adresses (`#/coach/activite`, `?tab=fil`…) ne changent pas : les liens gar
 - « À relancer » : une ligne par élève, un geste. Personne : « Tout le monde est à jour. »
 - Le reste en lignes qui ouvrent leur page : par élève, chiffres du mois, seuils de l'année, exporter.
 
-**Moi** — des lignes, chacune ouvre sa page : Mon profil et ma marque · Ma façon de coacher · Mon copilote · Mes tarifs ·
+**Mon élan** — « Est-ce que mon travail porte ? » : la semaine en grand, qui mérite un bravo (un mot prêt, à relire et envoyer), les douze
+dernières semaines, les paliers. Aucun classement, personne montré du doigt.
+
+**Moi** — des lignes, chacune ouvre sa page : Mon profil et ma marque · Mon élan · Ma façon de coacher · Mon copilote · Mes tarifs ·
 Mes données · Affichage · Aide et mentions. Sous chaque réglage : au plus une phrase.
 
 **Éditeur, assignation, import** : garder la puissance, cacher les options rares derrière « Plus d'options » ; un seul
@@ -95,6 +100,8 @@ bouton plein ; ce qui est obligatoire d'abord.
 - La forme (sommeil, énergie, douleur) se demande quand elle sert : au moment de commencer, en une feuille de trois
   questions qu'on peut passer. Les jours sans séance : une ligne « Comment tu te sens ? ».
 - Un mot du coach non lu : une ligne avec son visage. Lu : il disparaît d'ici (il est dans Messages).
+- « Ma semaine » : l'anneau des séances, les jours, la flamme des semaines d'affilée, le niveau. Toucher la carte ouvre « Mon élan ».
+  Rien avant la première séance ; elle s'efface quand une douleur ou un signe passe avant.
 - « Ma journée » : habitudes et repas du jour, en lignes à cocher ; rien si le coach n'a rien prévu.
 - UN bouton discret « Noter quelque chose » : raconter ma journée, mon poids, un repas, une douleur, corriger hier.
 - Premier jour, pas encore de programme : « Léa prépare ton programme. Tu le recevras ici. » et une seule chose à faire.
@@ -106,7 +113,7 @@ visibles.
 **Séances** — « C'est quoi ma semaine ? » : la semaine, la suite en lignes, une ligne « Mon programme » qui ouvre le tout.
 
 **Progrès** — « Est-ce que ça marche ? » : une phrase forte et vraie, puis trois lignes au plus (mes records, mon poids,
-ma régularité) qui ouvrent chacune leur page. Pas encore de quoi le dire : « Tes premiers progrès arrivent après 2 séances. »
+ma régularité) qui ouvrent chacune leur page, et la carte du corps : les muscles travaillés en quatre semaines. Pas encore de quoi le dire : « Tes premiers progrès arrivent après 2 séances. »
 
 **Messages** — comme une messagerie connue. Un champ, un micro, une pièce jointe. L'assistant : une ligne en haut.
 
@@ -118,19 +125,20 @@ ma régularité) qui ouvrent chacune leur page. Pas encore de quoi le dire : « 
 
 `node tools/simple.mjs` les mesure dans la démo (élève et coach bien remplis : le pire cas). Hauteur de la page,
 boutons de la page, boutons et mots du premier écran. Dépasser demande une raison écrite dans le rapport.
+Les hauteurs comptent les 98 px que la page garde sous la barre d'onglets, qui flotte.
 
 | Écran | Hauteur | Boutons | 1er écran | Mots | Avant |
 |---|---|---|---|---|---|
 | Accueil | 844 | 5 | 5 | 45 | 898 px, 8 boutons, 106 mots |
-| Coach, Aujourd'hui | 1 100 | 14 | 8 | 70 | 2 313 px, 40 boutons dont 8 pleins, 131 mots |
-| Élèves | 1 500 | 22 | 12 | 80 | 2 104 px, 25 boutons |
-| Fiche élève | 1 100 | 14 | 9 | 70 | 1 983 px, 19 boutons |
-| Programmes | 1 100 | 12 | 8 | 70 | 2 236 px, 24 boutons |
-| Paiements | 1 100 | 12 | 8 | 60 | 3 452 px, 30 boutons |
+| Coach, Aujourd'hui | 1 200 | 14 | 8 | 70 | 2 313 px, 40 boutons dont 8 pleins, 131 mots |
+| Élèves | 1 600 | 22 | 12 | 80 | 2 104 px, 25 boutons |
+| Fiche élève | 1 200 | 14 | 9 | 70 | 1 983 px, 19 boutons |
+| Programmes | 1 200 | 12 | 8 | 70 | 2 236 px, 24 boutons |
+| Paiements | 1 200 | 12 | 8 | 60 | 3 452 px, 30 boutons |
 | Coach, Moi | 900 | 12 | 11 | 60 | 4 197 px, 49 boutons |
-| Élève, Aujourd'hui | 1 000 | 10 | 7 | 60 | 2 321 px, 27 boutons dont 3 pleins |
-| Séances | 1 000 | 12 | 9 | 60 | 1 923 px, 23 boutons |
-| Progrès | 1 300 | 12 | 8 | 60 | 2 564 px, 18 boutons |
+| Élève, Aujourd'hui | 1 100 | 10 | 7 | 60 | 2 321 px, 27 boutons dont 3 pleins |
+| Séances | 1 100 | 12 | 9 | 60 | 1 923 px, 23 boutons |
+| Progrès | 1 400 | 12 | 8 | 60 | 2 564 px, 18 boutons |
 | Élève, Moi | 900 | 12 | 11 | 60 | 1 894 px, 17 boutons |
 
 ## 5. Les états du premier jour (vrais comptes)

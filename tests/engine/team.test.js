@@ -59,7 +59,7 @@ test("la semaine de tous, jour par jour : faites, à venir, prévues, et celle d
   const monday = E.teamOf(w, T(D(7), 8));
   assert.equal(monday.sessions, 0);
   assert.equal(monday.last, 3);
-  assert.deepEqual(monday.shines, [], "rien à féliciter un lundi matin");
+  assert.deepEqual(monday.shines, [], "ni record ni semaine complète : rien à féliciter");
 });
 
 test("qui compte : les élèves arrivés ; en pause, ses séances restent, sa semaine n'est plus attendue ; invité, il n'est pas encore là", () => {
@@ -86,6 +86,25 @@ test("un bravo par personne, le plus rare d'abord, un mot prêt ; déjà félici
   const after = E.teamOf(said, T(D(3), 21));
   assert.deepEqual(after.shines.map(s => [s.clientId, s.sent]), [["ana", false], ["eli", false], ["ben", true]]);
   assert.equal(E.teamOf(said, T(D(3), 21)).shines.length, 3, "féliciter ne fait disparaître personne");
+});
+
+test("lundi et mardi : la semaine d'avant mérite encore un mot, sauf à qui l'a déjà reçu ; mercredi, elle est loin", () => {
+  const days = { ana: { [D(-7)]: done(D(-7)), [D(4)]: pr(D(4), 80) }, eli: { [D(0)]: done(D(0)), [D(1)]: done(D(1)), [D(2)]: done(D(2)), [D(3)]: done(D(3)) }, zac: { [D(0)]: done(D(0)) } }, w = team(days);
+  const t = E.teamOf(w, T(D(7), 8));
+  assert.deepEqual(t.shines.map(s => [s.clientId, s.text, s.bravo]), [
+    ["ana", "1 record la semaine dernière", "Bravo Ana ! Un record la semaine dernière : ton travail paie."],
+    ["eli", "Semaine dernière complète, 4 sur 4", "Bravo Eli ! Semaine dernière complète. On continue comme ça."],
+  ]);
+  assert.deepEqual(who(E.teamOf(w, T(D(8), 20))), ["ana", "eli"], "mardi encore");
+  assert.deepEqual(who(E.teamOf(w, T(D(9), 8))), [], "mercredi");
+  const friday = E.sendMessage(w, { clientId: "ana", from: "coach", kind: "texte", text: "Bravo pour ce record !" }, T(D(4), 21));
+  assert.deepEqual(who(E.teamOf(friday, T(D(7), 8))), ["eli"], "déjà félicitée vendredi");
+  const bilan = { ...w, checkins: [/** @type {any} */ ({ id: "k1", clientId: "eli", week: D(0), status: "a_valider", at: T(D(6), 18), answers: {} })] };
+  assert.deepEqual(who(E.teamOf(/** @type {World} */ (bilan), T(D(7), 8))), ["ana"], "son bilan attend : le mot partira avec la réponse");
+  const now = E.sendMessage(w, { clientId: "ana", from: "coach", kind: "texte", text: "Bravo Ana !" }, T(D(7), 7));
+  assert.deepEqual(E.teamOf(now, T(D(7), 8)).shines.map(s => [s.clientId, s.sent]), [["eli", false], ["ana", true]], "félicitée ce matin : dit, et rangé à la fin");
+  const again = team({ ...days, ana: { ...days.ana, [D(7)]: pr(D(7), 85) } });
+  assert.deepEqual(E.teamOf(again, T(D(7), 21)).shines.filter(s => s.clientId === "ana").map(s => s.text), ["1 record"], "cette semaine d'abord, une seule ligne");
 });
 
 test("jamais un bravo à côté d'un signe, d'une douleur forte ou d'une douleur écrite dans un bilan pas encore lu", () => {
