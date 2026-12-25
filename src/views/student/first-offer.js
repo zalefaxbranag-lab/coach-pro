@@ -75,26 +75,23 @@ export function placeLine(plan) {
 export const WHOLE_NEXT = "La séance entière viendra la fois suivante.";
 
 /**
- * La version prévue quand ce n'est pas la séance entière : « Version découverte », « Version courte », « Version express », ou la séance
- * douce (feu vert attendu, forme du jour) ; "" pour la séance entière.
+ * La version prévue quand ce n'est pas la séance entière : « Version courte » (la première séance, la reprise après une pause, ou faute de
+ * temps : un seul nom pour l'élève, EL1-27), ou la séance douce (feu vert attendu, forme du jour) ; "" pour la séance entière.
  * @param {TodayPlan} plan
  */
 export function versionOf(plan) {
   if (plan.mode === "legere") return `${lightWords(plan)}, sans charge`;
-  if (plan.discovery) return "Version découverte";
-  if (plan.short) return "Version courte";
-  if (plan.express) return "Version express";
-  return "";
+  return plan.discovery || plan.short || plan.express ? "Version courte" : "";
 }
 
 /**
- * En peu de mots, entre parenthèses après le nom : « version découverte, 20 min », « marche et mobilité, 30 min » ;
+ * En peu de mots, entre parenthèses après le nom : « version courte, 20 min », « marche et mobilité, 30 min » ;
  * "" pour la séance entière.
  * @param {TodayPlan|null} plan
  */
 export function shortWords(plan) {
   if (!plan) return "";
-  const v = plan.mode === "legere" ? lowerFirst(lightWords(plan)) : plan.discovery ? "version découverte" : plan.short ? "version courte" : plan.express ? "version express" : "";
+  const v = lowerFirst(plan.mode === "legere" ? lightWords(plan) : versionOf(plan));
   return v && plan.minutes ? `${v}, ${plan.minutes} min` : v;
 }
 

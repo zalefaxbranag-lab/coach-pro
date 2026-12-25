@@ -64,9 +64,9 @@ export function planSentence(plan) {
     parts.push(`${low(String(it.name || ""))}${vol ? ` ${vol}` : ""}${kg}`.trim());
   }
   // Version courte du jour (CB-13, EQ-07) : l'assistant sait pourquoi la séance est courte, et combien elle dure.
-  const tag = light ? ` (${light})` : plan.discovery ? ` (version découverte de ${plan.minutes || 20} min : sa toute première séance ; la séance entière viendra la fois suivante)`
+  const tag = light ? ` (${light})` : plan.discovery ? ` (version courte de ${plan.minutes || 20} min : sa toute première séance ; la séance entière viendra la fois suivante)`
     : plan.short ? ` (version courte de ${plan.minutes || 20} min, choisie faute de temps)`
-    : plan.express ? ` (version express de ${plan.minutes || 20} min : reprise en douceur après une pause)`
+    : plan.express ? ` (version courte de ${plan.minutes || 20} min : reprise en douceur après une pause)`
     : plan.reprise ? ` (séance de reprise après ${E.breakSaid(plan.reprise)} : une série de moins et des objectifs plus légers cette semaine)` : "";
   const s = `${name}${tag}${parts.length ? ` : ${parts.filter(Boolean).join(", ")}` : ""}`;
   return s.length > 580 ? `${s.slice(0, 577)}…` : s;

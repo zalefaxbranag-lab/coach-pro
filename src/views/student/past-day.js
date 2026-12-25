@@ -21,7 +21,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { useStopScreen, useToast } from "../../ui/screen.js";
 import { NumField, PainScale, TWICE_MS, useWeighAsk } from "./session-ui.js";
 import { noSessionYet, painWord } from "./session-plan.js";
-import { CHEST } from "./session-sheets.js";
+import { CHEST, ZonePick } from "./zone-pick.js";
 import { HistorySheet } from "./sessions-sheets.js";
 import { ENERGY, MealAsk, NO_GUILT, SLEEP, mealQuestion, mealSubline, readinessWords, weighCheck, weighShown } from "./today-parts.js";
 import { LateSheet } from "./past-session.js";
@@ -385,10 +385,7 @@ function FormEdit({ me, w, date, today, day, onDone, onClose }) {
       </div></div>
     ${pain === true && html`<div class="stack" style="--gap:12px">
       <div ref=${where}><div class="sa-q">Où ?</div>
-        <div class="sa-zones" role="group" aria-label="Zone de la douleur">
-          <${Chip} pressed=${zone === CHEST} onClick=${() => setZone(CHEST)}>Poitrine<//>
-          ${ZONES.map(z => html`<${Chip} key=${z.id} pressed=${zone === z.id} onClick=${() => setZone(z.id)}>${z.label}<//>`)}
-        </div></div>
+        <${ZonePick} zones=${ZONES} value=${zone} onPick=${setZone} label="Zone de la douleur" past=${true} /></div>
       ${chest ? html`<p class="small sa-danger-hint" role="status" ref=${chestBox}><${Icon} name="triangle-alert" size=${16} /><span>Une douleur dans la poitrine doit être prise au sérieux, même passée : « Signaler » affiche les numéros d'urgence.</span></p>`
         : html`<div><div class="sa-q">À quel point ? <span class="sa-q-word">${score === null ? "De 1 (gêne légère) à 10 (très forte)" : `${score}/10 · ${painWord(score)}`}</span></div><${PainScale} score=${score} onPick=${setScore} /></div>`}
     </div>`}

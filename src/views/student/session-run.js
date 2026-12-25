@@ -1,7 +1,8 @@
 // @ts-check
 /* Séance guidée, pendant : un exercice à la fois, en grand, et un seul bouton en bas, toujours à la même place (« Série
-   faite », puis « Suivant : … », puis « Terminer la séance »). « J'ai mal » reste visible ; tout le reste (remplacer, plan
-   de la séance, passer, terminer, arrêter là) est dans « ⋯ ». Chaque geste écrit tout de suite dans le monde. */
+   faite », puis « Suivant : … », puis « Terminer la séance »). « J'ai mal » reste visible ; « exercice 1 sur 3 » ouvre le plan
+   (la suite, revenir en arrière, terminer) ; « ⋯ » garde ce qui change la séance (remplacer, passer, arrêter là). Chaque geste
+   écrit tout de suite dans le monde. */
 import { html, useEffect, useLayoutEffect, useMemo, useRef, useState } from "../../lib/html.js";
 import { store, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
@@ -57,7 +58,7 @@ import { stopEcho } from "./echo.js";
  *   onEdit: (s: SetLog, item: PlanItem) => void, onHowTo: (item: PlanItem) => void, video: (item: PlanItem) => string, coach: string|null,
  *   close: () => void, next: Step|null, goNext: () => void, run: RunLocal, setRun: (fn: (r: RunLocal) => RunLocal) => void,
  *   setAnnounce: (t: string) => void, today: string, doneNow: (itemId: string) => number, setDo: SetDo, planMode: string, knee?: boolean,
- *   resting: boolean, onReady: () => void, again: boolean, novice: boolean }} StepProps
+ *   resting: boolean, onReady: () => void, again: boolean, novice: boolean, onWords: () => void }} StepProps
  * resting : pendant le repos (`onReady` y met fin) ; again : il vient de finir tout seul ; novice : première série de sa vie dans l'app.
  * planMode : mode de la séance (« prudente », « legere » : jamais « Ajouter une série », EN-04).
  * knee : le genou est à ménager ou douloureux ; un exercice en appui sur les genoux le dit (NE-13).
@@ -308,7 +309,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   /** Quitter en gardant la séance : « En cours · Reprendre ta séance » le dit sur Aujourd'hui, « En cours » dans Séances ; un message le
    * redirait par-dessus. Demain, elle se range ou se complète (carte « Séance pas terminée »). */
   const keep = () => { setSheet(null); nav.back(base); };
-  // Rien de noté (séance lancée par erreur, ED-20) : continuer, la garder pour plus tard, ou l'annuler.
+  // Rien de noté (séance lancée par erreur, ED-20) : continuer, ou partir ; la séance reste à faire.
   const quit = () => { if (noted) keep(); else setSheet({ kind: "leave" }); };
   /** Annuler une séance où rien n'est noté : elle ne compte pas, la séance prévue reste à faire (annulable). */
   const cancel = () => {
@@ -317,7 +318,10 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     if (!token) { toast("Impossible d'annuler la séance.", { tone: "danger" }); return; }
     setSheet(null);
     nav.go(base, { replace: true });
-    toast("Séance annulée : elle reste à faire.", { undo: () => store.revert(token) });
+    toast("Ta séance reste à faire.", { action: { label: "Reprendre", onClick: () => {
+      if (store.revert(token)) nav.go(`${base}/seance/aujourdhui`);
+      else toast("Impossible de la reprendre : quelque chose a changé depuis.", { tone: "danger" });
+    } } });
   };
   /**
    * Rien de noté : le moteur refuse de terminer (une séance « faite » mais vide ne compterait pour rien). On le dit, avec
@@ -452,7 +456,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     step, index: cur, count: steps.length, level, log, now, progItem, fresh, logOne, logMany, dropSets,
     onEdit: (s, item) => setSheet({ kind: "edit", s, item }), onHowTo: howTo, video, coach: coachName,
     close: () => closeStep(step.key), next: nextIdx >= 0 ? steps[nextIdx] : null, goNext, run, setRun, setAnnounce, today: plan.date,
-    doneNow: itemId => { const l = logIn(store.get(), me.id, log.id); return l ? setsOfItem(l, itemId).length : 0; }, setDo: setAct,
+    onWords: () => setSheet({ kind: "words" }), doneNow: itemId => { const l = logIn(store.get(), me.id, log.id); return l ? setsOfItem(l, itemId).length : 0; }, setDo: setAct,
     planMode: plan.mode, knee: avoidZones(me, plan).includes("genou"), resting, onReady: endRest, again,
     novice: level === "essentiel" && !setsDone && !E.sessionList(E.daysOf(w, me.id), 60).some(s => s.log && s.log.id !== log.id && s.sets > 0),
   } : null;
@@ -482,15 +486,13 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
         : finish("primary");
   const counting = showRest && !!rest && rest.sec !== null && level !== "essentiel";
   const warmName = step && step.kind === "mobilite" ? (step.block.warmup ? "l'échauffement" : "la mobilité") : "";
+  // « ⋯ » : ce qui change la séance. Le plan (la suite, revenir en arrière, « Terminer (j'ai fini) ») s'ouvre en touchant « exercice 1 sur 3 »,
+  // et « Les mots du sport » à côté du mot « Série ».
   const more = [
     shown && { icon: "repeat", label: `Remplacer ${shown.name}`, sub: "Machine prise, trop dur, pas le matériel", onClick: () => setSheet({ kind: "replace", item: shown }) },
-    steps.length > 0 && { icon: "list", label: "Plan de la séance", sub: "Voir la suite, changer d'exercice", onClick: () => setSheet({ kind: "plan" }) },
     warmName && !over ? { icon: "arrow-right", label: `Passer ${warmName}`, onClick: () => { closeStep(/** @type {Step} */ (step).key); goNext(); } }
-      : !over && next.index >= 0 && { icon: "arrow-right", label: "Passer à la suite", sub: "Tu pourras y revenir", onClick: () => go(next.index) },
-    cur > 0 && { icon: "arrow-left", label: "Revenir en arrière", sub: stepTitle(steps[cur - 1], level).split(" · ")[0], onClick: () => go(cur - 1) },
+      : !over && next.index >= 0 && { icon: "arrow-right", label: shown && step && step.kind === "series" ? "Passer cet exercice" : "Passer à la suite", sub: "Tu pourras y revenir", onClick: () => go(next.index) },
     counting && rest && { icon: "timer", label: "15 secondes de repos en plus", onClick: () => setRestAdj({ at: rest.at, sec: adj.sec + 15, skipped: false }) },
-    { icon: "info", label: "Les mots du sport", onClick: () => setSheet({ kind: "words" }) },
-    !allDone && steps.length > 0 && { icon: "flag", label: "Terminer (j'ai fini)", onClick: () => askFinish() },
     { icon: "circle-pause", label: "Arrêter là", sub: "Ce que tu as fait reste noté", onClick: abandon },
   ];
 
@@ -498,8 +500,10 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     <header class="sa-head">
       <button type="button" class="sa-head-btn" aria-label="Quitter" onClick=${quit}><${Icon} name="chevron-left" /></button>
       <div class="sa-head-mid">
-        <h1 class="sa-head-title clamp1">${nameOut && step ? (step.kind === "series" ? step.items[0].name : stepTitle(step, level)) : plan.name || "Séance"}</h1>
-        <div class="sa-head-sub tnum" data-sets=${`${setsDone}/${setsPlanned}`}><span role="timer" aria-label=${`Temps actif : ${elapsed}${paused ? ", en pause" : ""}`}>${elapsed}</span>${paused && html`<span> · en pause</span>`}<span aria-hidden="true"> · </span><span>${where}</span></div>
+        <h1 class="sa-head-title clamp1">${nameOut && step ? (step.kind === "series" ? step.items[0].name : stepTitle(step, level)) : `${plan.name || "Séance"}${plan.short ? " · courte" : ""}`}</h1>
+        <div class="sa-head-sub tnum" data-sets=${`${setsDone}/${setsPlanned}`}><span class="sa-head-time"><span role="timer" aria-label=${`Temps actif : ${elapsed}${paused ? ", en pause" : ""}`}>${elapsed}</span>${paused && html`<span>· en pause</span>`}<span aria-hidden="true">·</span></span>${steps.length
+          ? html`<button type="button" class="sa-head-where" aria-haspopup="dialog" aria-label=${`Plan de la séance : ${where}`} onClick=${() => setSheet({ kind: "plan" })}><span>${where}</span><${Icon} name="chevron-down" size=${14} stroke=${2.6} /></button>`
+          : html`<span>${where}</span>`}</div>
       </div>
       <div class="sa-head-right">
         <button type="button" class="sa-head-btn r" aria-label="J'ai mal" onClick=${() => setSheet({ kind: "pain" })}><${Icon} name="hand" /><span>J'ai mal</span></button>
@@ -546,7 +550,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     ${sheet?.kind === "stop" && html`<${StopSheet} onClose=${() => setSheet(null)} onPain=${() => setSheet({ kind: "pain", stopping: true })}
       onStopped=${(/** @type {World} */ token, /** @type {string|null} */ _why, /** @type {boolean} */ told) => stopped(token, told)}
       me=${me} w=${w} logId=${log.id} setsDone=${setsDone} warm=${noted > setsDone ? E.warmWord(plan) : null} mode=${mode} />`}
-    ${sheet?.kind === "leave" && html`<${LeaveSheet} onClose=${() => setSheet(null)} onKeep=${keep} onCancel=${cancel} />`}
+    ${sheet?.kind === "leave" && html`<${LeaveSheet} onClose=${() => setSheet(null)} onLeave=${cancel} />`}
     ${sheet?.kind === "words" && html`<${WordsSheet} onClose=${() => setSheet(null)} w=${w} base=${base} />`}
     ${sheet?.kind === "howto" && html`<${HowToSheet} onClose=${() => setSheet(null)} item=${sheet.item} video=${video(sheet.item)} coach=${coachName}
       why=${aimLines(sheet.item, { prog: progItem(sheet.item.itemId), level, today: plan.date })} />`}
@@ -682,9 +686,9 @@ const Dots = ({ at, of }) => (of > 1 && of <= 10 ? html`<span class="sa-dots" ar
  * Essentiel, « Modifier » reste : la charge se règle en soufflant.
  * @param {{ item: PlanItem, values: {reps?:number, kg?:number, sec?:number, m?:number}, level: string, title: string,
  *   onLog: (v: {reps?:number, kg?:number, sec?:number, m?:number}) => void, at?: number, of?: number, setDo?: SetDo,
- *   ready?: string, onReady?: () => void, novice?: boolean }} p
+ *   ready?: string, onReady?: () => void, novice?: boolean, onWords?: () => void }} p  onWords : « Les mots du sport », à côté de « Série 1 sur 3 »
  */
-export function SetEntry({ item, values, level, title, onLog, at = 0, of = 0, setDo, ready = "", onReady = () => {}, novice = false }) {
+export function SetEntry({ item, values, level, title, onLog, at = 0, of = 0, setDo, ready = "", onReady = () => {}, novice = false, onWords }) {
   const confirm = useConfirm();
   const [v, setV] = useState(values);
   // La cible change pendant la saisie (« J'ai mal », série d'avant corrigée) : les valeurs proposées suivent, sauf celles que
@@ -721,12 +725,12 @@ export function SetEntry({ item, values, level, title, onLog, at = 0, of = 0, se
   const many = (/** @type {number|null|undefined} */ n, /** @type {string} */ word) => (typeof n === "number" && n < 2 ? word : `${word}s`);
   return html`<div class="sa-entry">
     <div class="sa-entry-head">
-      <span class="sa-entry-t">${title}</span><${Dots} at=${at} of=${of} />
+      <span class="sa-entry-t">${title}</span>${words && !calm && onWords && html`<button type="button" class="sa-link sa-entry-words" aria-label="Les mots du sport" aria-haspopup="dialog" onClick=${onWords}><${Icon} name="circle-help" size=${18} /></button>`}<${Dots} at=${at} of=${of} />
       ${(calm ? !words : !open) && html`<button type="button" class="sa-link sa-entry-edit" onClick=${() => { setOpen(true); setEarly(true); }}><${Icon} name="pencil" size=${15} />Modifier</button>`}
     </div>
     ${open && !calm ? html`<div class="sa-entry-fields">
         ${typeof v.reps === "number" && html`<${NumField} big value=${v.reps} onChange=${(/** @type {number} */ x) => set({ reps: Math.round(x) })} step=${1} min=${0} max=${999} unit="rép." unitText=${many(v.reps, "répétition")} label="Répétitions" decimals=${0} />`}
-        ${showKg && html`<${NumField} big value=${typeof v.kg === "number" ? v.kg : null} onChange=${(/** @type {number} */ x) => set({ kg: x })} step=${step} min=${0} max=${500} unit="kg" unitText=${hand ? "kg par haltère" : "kg"} label=${kgWord} decimals=${2} />`}
+        ${showKg && html`<${NumField} big value=${typeof v.kg === "number" ? v.kg : null} onChange=${(/** @type {number} */ x) => set({ kg: x })} step=${step} min=${0} max=${500} unit="kg" unitText=${hand ? "kg par haltère" : "kg"} label=${kgWord} decimals=${2} placeholder="?" />`}
         ${typeof v.sec === "number" && (longSec
           ? html`<${NumField} big value=${Math.round(v.sec / 60)} onChange=${(/** @type {number} */ x) => set({ sec: Math.round(x) * 60 })} step=${1} min=${0} max=${600} unit="min" unitText=${many(Math.round(v.sec / 60), "minute")} label="Durée en minutes" decimals=${0} />`
           : html`<${NumField} big value=${v.sec} onChange=${(/** @type {number} */ x) => set({ sec: Math.round(x) })} step=${5} min=${0} max=${3600} unit="s" unitText=${many(v.sec, "seconde")} label="Durée en secondes" decimals=${0} />`)}
@@ -779,7 +783,7 @@ function StepSeries(p) {
     <${ExerciseHead} item=${item} level=${level} onHowTo=${() => p.onHowTo(item)} video=${p.video(item)} coach=${p.coach} knee=${p.knee} />
     ${!doneAll || extra ? html`<${SetEntry} key=${`${item.itemId}:${item.exerciseId}:${at}:${p.planMode}`} item=${item} values=${nextValues(item, logged, before.length, p.planMode)} level=${level}
         title=${restTitle(p, `série ${at + 1}`, at < planned ? ` sur ${planned}` : " (en plus)")} at=${at} of=${planned} setDo=${p.setDo}
-        ready=${p.resting ? `${at ? "Reprendre" : "Commencer"} : série ${at + 1}` : ""} onReady=${p.onReady} novice=${p.novice}
+        ready=${p.resting ? `${at ? "Reprendre" : "Commencer"} : série ${at + 1}` : ""} onReady=${p.onReady} novice=${p.novice} onWords=${p.onWords}
         onLog=${(/** @type {any} */ v) => { if (logOne(item, v)) setExtra(false); }} />`
       : html`<${StepDone} text=${`${doneName} : fait`} />`}
     ${logged.length > 0 && html`<div class="sa-sets" role="list" aria-label="Séries faites">
@@ -818,7 +822,7 @@ function StepGroup(p) {
     ${it && mine ? html`<${ExerciseHead} item=${it} level=${level} letter=${String.fromCharCode(65 + step.items.indexOf(it))} onHowTo=${() => p.onHowTo(it)} video=${p.video(it)} coach=${p.coach} knee=${p.knee} />
         <${SetEntry} key=${`${it.itemId}:${it.exerciseId}:${mine.cur.length}:${p.planMode}`} item=${it} values=${nextValues(it, mine.cur, mine.before.length, p.planMode)} level=${level}
           title=${restTitle(p, `tour ${pos.round + 1}`, ` sur ${pos.rounds}`)} at=${pos.round} of=${pos.rounds} setDo=${p.setDo}
-          ready=${p.resting ? `${pos.round ? "Reprendre" : "Commencer"} : tour ${pos.round + 1}` : ""} onReady=${p.onReady} novice=${p.novice} onLog=${(/** @type {any} */ v) => logOne(it, v)} />
+          ready=${p.resting ? `${pos.round ? "Reprendre" : "Commencer"} : tour ${pos.round + 1}` : ""} onReady=${p.onReady} novice=${p.novice} onWords=${p.onWords} onLog=${(/** @type {any} */ v) => logOne(it, v)} />
         ${step.items.length > 1 && html`<h3 class="h3 sa-ground-t">Dans ce tour</h3>
         <div class="list sa-ground">${step.items.filter(x => x !== it).map(line)}</div>
         <p class="small muted sa-ground-rest">${restTxt}</p>`}`

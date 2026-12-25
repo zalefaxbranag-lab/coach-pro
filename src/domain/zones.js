@@ -12,6 +12,8 @@ export const ZONES = [
   { id: "epaule", label: "Épaule" },
   { id: "coude", label: "Coude" },
   { id: "poignet", label: "Poignet" },
+  { id: "bras", label: "Bras", painOnly: true },
+  { id: "main", label: "Main", painOnly: true },
   { id: "haut_dos", label: "Haut du dos" },
   { id: "bas_dos", label: "Bas du dos" },
   { id: "abdos", label: "Abdos" },
@@ -22,7 +24,17 @@ export const ZONES = [
   { id: "cheville", label: "Cheville" },
   { id: "pied", label: "Pied" },
   { id: "tete", label: "Tête", painOnly: true },
+  { id: "machoire", label: "Mâchoire", painOnly: true },
 ];
+
+/** Tête, mâchoire : aucun exercice ne les sollicite, il n'y a donc rien à remplacer ni à ménager dans la séance ; c'est l'effort qui compte. */
+export const isHeadZone = (/** @type {unknown} */ id) => id === "tete" || id === "machoire";
+
+/**
+ * Le bras et la main se choisissent pour dire où l'on a mal : ce qui force sur l'épaule ou le coude force sur le bras, ce qui force sur le
+ * poignet force sur la main. @param {readonly string[]} zones celles d'un exercice @returns {string[]}
+ */
+export const withLimbs = zones => [...zones, ...(zones.includes("epaule") || zones.includes("coude") ? ["bras"] : []), ...(zones.includes("poignet") ? ["main"] : [])];
 
 /** Zones proposées comme « zones à ménager » (santé, coach) : pas celles qui servent seulement à dire où on a mal. */
 export const CARE_ZONES = ZONES.filter(z => !z.painOnly);

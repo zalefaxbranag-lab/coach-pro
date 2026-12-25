@@ -1,21 +1,16 @@
 // @ts-check
 /* Version courte, faute de temps (moteur : `E.shortVersion`, puis `startSession` avec `short`) : l'échauffement et les trois premiers
-   exercices, deux séries au plus, ou le bloc au chrono qui ouvre la séance. Trois entrées, un seul effet :
-   - dans les autres actions de la carte du jour (today.js) : la séance commence courte ;
-   - dans « Pas possible aujourd'hui ? », au moment où l'on allait renoncer (`ShortOffer`) ;
+   exercices, deux séries au plus, ou le bloc au chrono qui ouvre la séance. Deux entrées, un seul effet :
+   - « Pas le temps ? 20 min », sous « Commencer » (today.js, EL1-23), et « Version courte » dans son « ⋯ » : la séance commence courte, et
+     son en-tête le dit ;
    - dans l'aperçu de la séance, le choix « En entier / Courte » (`ShortPick`), réversible jusqu'à « Commencer ». Il se lit dans
      l'adresse (`?court=1`) : il survit au détour par la forme du jour et à un rechargement.
    Le coach peut ne pas la permettre (« Ma façon de coacher », ou pour un élève) : alors rien n'est proposé. */
 import { html } from "../../lib/html.js";
-import { useNav } from "../../lib/nav.js";
-import { haptic } from "../../lib/haptics.js";
 import * as E from "../../engine/index.js";
 import { Segmented } from "../../ui/components.js";
-import { Icon } from "../../ui/icons.js";
 import { NB } from "./settings-words.js";
 
-/** @typedef {import("../../lib/types.js").World} World */
-/** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 
 /** Adresse de l'aperçu ; `id` : une séance choisie dans Séances. @param {string} base @param {boolean} short @param {string} [id] */
@@ -23,22 +18,6 @@ export const previewPath = (base, short, id) => `${base}/seance/${id ? encodeURI
 
 /** « l'échauffement, puis 3 exercices, deux séries au plus », « l'échauffement, puis 6 intervalles » @param {TodayPlan} s */
 const whatIn = s => `l'échauffement, puis ${E.coreSaid(s)}${s.blocks.some(b => ["series", "superset", "circuit"].includes(b.type) && b.items.length > 0) ? ", deux séries au plus" : ""}`;
-
-/**
- * En tête de « Déplacer la séance », pour la séance d'aujourd'hui seulement : peut-être manque-t-il juste du temps.
- * @param {{ w: World, me: Client, now: number, base: string, onClose: () => void }} p
- */
-export function ShortOffer({ w, me, now, base, onClose }) {
-  const nav = useNav();
-  const s = E.shortVersion(w, me.id, now);
-  if (!s) return null;
-  return html`<div class="list plain"><button type="button" class="row tap" onClick=${() => { haptic("tap"); onClose(); nav.go(previewPath(base, true)); }}>
-    <span class="tile" aria-hidden="true"><${Icon} name="timer" /></span>
-    <span class="grow stack" style="--gap:1px;min-width:0"><span class="title">Juste peu de temps${NB}?</span>
-      <span class="subline">Fais la version courte${NB}: ${s.minutes} min, et elle compte</span></span>
-    <${Icon} name="chevron-right" class="chev" />
-  </button></div>`;
-}
 
 /**
  * Le choix de l'aperçu : la séance entière, ou la version courte, chacune avec sa durée.

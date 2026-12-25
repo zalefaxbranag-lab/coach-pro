@@ -10,7 +10,7 @@ import { CLEARANCE_WAIT, jointWhere, jointWhy, JOINT_RULE, talkPending, talkWait
 import { pregnancyAvoids, pregnancyWhy, pregnancySwap, pregnancyGone, PREGNANCY_RULE, PREGNANCY_PACE } from "../domain/pregnancy.js";
 import { clearanceWait } from "./alerts.js";
 import { pregnancyCare } from "./care.js";
-import { isCareZone, zoneLabel } from "../domain/zones.js";
+import { isCareZone, isHeadZone, zoneLabel } from "../domain/zones.js";
 import { agenda } from "./agenda.js";
 import { readinessMode, painListOf, painSaid, strongPending, zoneAu, zoneLe, zonesTon, longPain, prudentText, mildOf, lightParts, lightMinutes, lightSpares, lightText } from "./readiness.js";
 import { isSignal } from "./hurt.js";
@@ -665,7 +665,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const reprise = log ? log.reprise || null : session && R.reprise !== "meme" ? repriseOf(D, today) : null;
   if (reprise && !log && mode === "normale" && !opts.mode) { mode = "prudente"; modeWhy = repriseWhy(reprise); }
   else if (reprise && log && mode === "prudente" && rm.mode === "normale") modeWhy = repriseWhy(reprise);
-  const zonesIn = (/** @type {{zone:string}[]} */ l) => [...new Set(l.map(p => p.zone))].filter(z => z !== "tete");
+  const zonesIn = (/** @type {{zone:string}[]} */ l) => [...new Set(l.map(p => p.zone))].filter(z => !isHeadZone(z));
   // Zones que rien ne sollicite aujourd'hui, quel que soit le mode (VE-03, VE-05) : l'exercice est remplacé, sinon retiré.
   // En séance légère, une simple gêne compte aussi. `sore` : les gênes sous le seuil, évitées à choix égal.
   const spare = mode === "legere" ? [...pains, ...ask] : [...over, ...ask];
@@ -923,7 +923,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const discovery = short && !asked && !!ag.today.discovery;
   if (short && !log && session) {
     const what = `5 min pour te dérouiller, puis ${coreSaid({ items, blocks })}, ${minutes} min en tout.`;
-    why = asked ? `Version courte : ${what}` : discovery ? `Ta première séance, en version découverte : ${what} La séance entière viendra la fois suivante.` : `Tu as fait une pause : on reprend en douceur. ${what}`;
+    why = asked ? `Version courte : ${what}` : discovery ? `Ta première séance, en version courte : ${what} La séance entière viendra la fois suivante.` : `Tu as fait une pause : on reprend en douceur. ${what}`;
   }
   if (opts.sessionId && !log) { kind = "seance"; why = session ? `Séance choisie : ${session.name}${asked && short ? ", en version courte" : ""}.` : why; }
   if (open && logDay !== day) { kind = "seance"; why = `Séance en cours : ${open.name || (session && session.name) || "Séance"}.`; }

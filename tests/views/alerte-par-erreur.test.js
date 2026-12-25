@@ -70,3 +70,14 @@ test("écran rouge : une question à la fois ; pendant « Pas de malaise… ? »
   await v.tap("J'ai un de ces signes");
   assert.deepEqual(v.nodes(n => n.type === "button").map(n => clean(n.text)), ["J'ai compris", "J'ai appuyé par erreur"]);
 });
+
+test("« C'est de toi que tu parles ? » vient juste sous les numéros, avant les consignes : ses deux réponses se voient sans défiler (EL1-35)", async () => {
+  let said = 0, closed = 0;
+  const me = { question: "C'est de toi que tu parles ?", yes: "Oui, préviens Léa", no: "Non", note: "Si c'est oui : repos aujourd'hui.", onYes: () => { said++; } };
+  const v = rendu(() => html`<${StopScreen} kind="poitrine" mistake=${{ me }} onClose=${() => { closed++; }} />`);
+  const read = v.text(), at114 = read.indexOf("Écrire au 114"), ask = read.indexOf("C'est de toi que tu parles"), steps = read.indexOf(clean(v.nodes(n => n.type === "li")[0].text));
+  assert.ok(at114 >= 0 && at114 < ask && ask < steps, `numéros ${at114}, question ${ask}, consignes ${steps} : ${read.slice(0, 700)}`);
+  assert.deepEqual(v.nodes(n => n.type === "button").map(n => clean(n.text)), ["Oui, préviens Léa", "Non"], "une seule question, pas de « J'ai compris »");
+  await v.tap("Oui, préviens Léa");
+  assert.deepEqual([said, closed], [1, 1]);
+});

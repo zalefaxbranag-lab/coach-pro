@@ -3,9 +3,10 @@
    Aucun accès au DOM ni à Preact : ce module est testé sous Node (tests/views/e1-session.test.js). */
 import { fmtSec, fmtDist, sessionMinutes } from "../../domain/program.js";
 import { isPerHand, getExercise, alternativesFor, isFeasible, EQUIPMENT, onKnees } from "../../domain/exercises.js";
-import { easierFor } from "../../domain/beginner.js";
+import { drawingOf, easierFor, plainOf } from "../../domain/beginner.js";
 import { noHarder } from "../../domain/effort.js";
 import { PREGNANCY_RULE } from "../../domain/pregnancy.js";
+import { isHeadZone } from "../../domain/zones.js";
 import { SOFT } from "../../engine/swap.js";
 import { cap, num, plural } from "../../lib/format.js";
 import { fmtDuration } from "../../lib/dates.js";
@@ -78,7 +79,7 @@ export const lightWords = plan => cap((plan.light || "marche, mobilité").replac
 export const zoneWord = zone => zoneLe(zone).replace(/^(?:les? |la |l')/, "");
 
 /** « ton genou », « ton genou et ton épaule » : ce que la séance ménage aujourd'hui, douleurs du jour et sans nouvelles. @param {TodayPlan} plan */
-export const sparedWords = plan => zonesTon((plan.pains || painListOf(plan.readiness)).filter(p => p.zone !== "tete"));
+export const sparedWords = plan => zonesTon((plan.pains || painListOf(plan.readiness)).filter(p => !isHeadZone(p.zone)));
 
 /** Ce qu'une séance légère épargne vraiment aujourd'hui (RE-10, moteur : `lightSpares`). @param {TodayPlan} plan */
 export const lightSpared = plan => lightSpares(plan.pains || painListOf(plan.readiness));
@@ -285,17 +286,17 @@ export function sessionsDoneText(done, planned, ahead) {
 
 /**
  * Petit titre d'une séance proposée : les mêmes mots sur la carte d'Aujourd'hui et dans l'aperçu (P2-3). « Première
- * séance · version découverte » (CB-13, sauf séance choisie), « Ta première séance, quand tu veux » (rien encore fait),
- * « Version courte » (à sa demande), « Version express », « Séance en plus, si tu veux », « Séance choisie », sinon `fallback`.
+ * séance · version courte » (CB-13, sauf séance choisie), « Ta première séance, quand tu veux » (rien encore fait),
+ * « Version courte » (à sa demande, ou à la reprise), « Séance en plus, si tu veux », « Séance choisie », sinon `fallback`.
  * @param {{ express?: boolean, optional?: boolean, discovery?: boolean, short?: boolean, clearance?: boolean, talk?: boolean }} plan
  * @param {{ first: boolean, chosen?: boolean, fallback: string }} o
  */
 export function sessionEyebrow(plan, { first, chosen, fallback }) {
-  if (plan.discovery && !chosen) return "Première séance · version découverte";
+  if (plan.discovery && !chosen) return "Première séance · version courte";
   if (plan.short) return "Version courte";
   // Feu vert attendu, ou « en parler avant » : jamais « quand tu veux » (EN-09).
   if (first) return plan.clearance || plan.talk ? "Ta première séance, en douceur" : "Ta première séance, quand tu veux";
-  if (plan.express) return "Version express";
+  if (plan.express) return "Version courte";
   if (plan.optional) return "Séance en plus, si tu veux";
   if (chosen) return "Séance choisie";
   return fallback;
@@ -1007,7 +1008,9 @@ export function alertView({ kind, stopped, why, mother = false }) {
  * santé, douleur du jour). Une gêne ou une douleur ne passe pas par ici : elle ouvre « J'ai mal » (la douleur notée
  * adapte la séance). Si le profil donne le matériel de l'élève (`client.equipment`), seulement ce qui se fait avec ce
  * matériel ; `byKit` dit que la liste en a été réduite. Sans matériel au profil, rien n'est filtré sur le matériel.
- * « Pas le matériel » : les idées qui demandent le moins de matériel d'abord (sans matériel en tête). « Trop
+ * « Pas le matériel » : les idées qui demandent le moins de matériel d'abord (sans matériel en tête). Sinon, celles qui se passent de
+ * l'appareil d'abord (il est peut-être pris) ; et pour qui débute, à choix égal, celles que l'app sait dessiner et dire en une phrase
+ * (EL1-26). « Trop
  * difficile » (`dur`) : le même mouvement en plus facile (`easier`), et pas d'autres idées (souvent plus dures).
  * Genou à ménager ou douloureux : ce qui se fait en appui sur les genoux (« Pompes sur les genoux », à quatre pattes)
  * ne vient jamais en premier ; il passe à part, en dernier (`kneeling`, avec `byCoach` s'il était prévu par le coach),
@@ -1015,7 +1018,7 @@ export function alertView({ kind, stopped, why, mother = false }) {
  * Grossesse ou accouchement récent, séance douce (ELV-06) : rien parmi les idées de ce que la séance écarte elle-même (un sprint à
  * la place de pas écartés, en attendant l'avis d'un médecin) ; pendant une grossesse, les alternatives du coach restent s'il choisit
  * lui-même les exercices. Séance prudente : les idées de l'app ne sont jamais plus dures que l'exercice à remplacer.
- * @param {PlanItem} item @param {Client} me @param {TodayPlan} plan @param {string} why  'machine'|'materiel'|'dur'
+ * @param {PlanItem} item @param {Client} me @param {TodayPlan} plan @param {string} why  'machine'|'materiel'|'dur', "" : pas dit
  * @returns {{ coachAlts: Exercise[], others: Exercise[], easier: Exercise[], kneeling: { e: Exercise, byCoach: boolean }[],
  *   avoid: string[], kit: string[]|null, byKit: boolean }}
  */
@@ -1037,8 +1040,11 @@ export function replaceChoices(item, me, plan, why) {
   let others = pool.filter(fits);
   // Séance douce, rien autour de l'exercice prévu : les mobilités que la séance choisirait elle-même.
   if (!others.length && plan && plan.mode === "legere") others = /** @type {Exercise[]} */ (SOFT.map(getExercise)).filter(e => okBase(e) && mild(e) && fits(e));
-  // Pas le matériel : ce qui en demande le moins d'abord (le tapis et la chaise sont toujours là), dans l'ordre sinon.
-  if (why === "materiel") others = others.map((e, i) => ({ e, i, g: gearNeeded(e) })).sort((a, b) => a.g - b.g || a.i - b.i).map(x => x.e);
+  // Pas le matériel : ce qui en demande le moins d'abord (le tapis et la chaise sont toujours là). Sinon : sans l'appareil d'abord.
+  const from = getExercise(orig || cur), taken = from ? from.equipment.filter(q => SHARED.has(q)) : [];
+  const novice = (me.level || "essentiel") === "essentiel";
+  const gearOf = (/** @type {Exercise} */ e) => (why === "materiel" ? gearNeeded(e) : e.equipment.some(q => taken.includes(q)) ? 1 : 0);
+  others = others.map((e, i) => ({ e, i, g: gearOf(e), k: novice && !(plainOf(e.id) && drawingOf(e.id)) ? 1 : 0 })).sort((a, b) => a.g - b.g || a.k - b.k || a.i - b.i).map(x => x.e);
   const byKit = !!kit && (planned.length > coachAlts.length || pool.slice(0, 8).some(e => !fits(e)));
   const easier = why === "dur" ? easierFor(cur).filter(e => okBase(e) && fits(e) && mild(e)) : [];
   /** @type {{ e: Exercise, byCoach: boolean }[]} */
@@ -1058,13 +1064,16 @@ export function replaceChoices(item, me, plan, why) {
  * douleurs fortes d'un jour d'avant sans nouvelles (VE-01) ou pas encore examinées (ELV-08). @param {Client} me @param {TodayPlan} plan @returns {string[]}
  */
 export function avoidZones(me, plan) {
-  const pain = [...painListOf(plan ? plan.readiness : null), ...((plan && plan.ask) || []), ...((plan && plan.exam) || [])].map(p => p.zone).filter(z => z !== "tete");
+  const pain = [...painListOf(plan ? plan.readiness : null), ...((plan && plan.ask) || []), ...((plan && plan.exam) || [])].map(p => p.zone).filter(z => !isHeadZone(z));
   const health = (me && me.health && Array.isArray(me.health.zones) ? me.health.zones : []).map(z => z && z.zone).filter(Boolean);
   return [...new Set([...health, ...pain])];
 }
 
 /** Ce qu'il faut savoir d'un exercice en appui sur les genoux quand le genou est à ménager ou douloureux (NE-13). */
 export const KNEE_PAD = "Appui sur les genoux : pose-les sur un coussin ou un tapis plié.";
+
+/** Ce qui se partage dans une salle, et peut donc être pris. */
+const SHARED = new Set(["machine", "poulie", "rack", "banc", "barre", "barre_traction", "barres_paralleles", "landmine", "rameur", "velo", "tapis_course", "elliptique", "ski_erg"]);
 
 /** Matériel à prévoir pour un exercice (le tapis ou le sol, et une chaise, sont toujours là). @param {Exercise} e */
 const gearNeeded = e => e.equipment.filter(x => x !== "tapis" && x !== "chaise").length;
@@ -1086,17 +1095,6 @@ export const KIT_CHOICES = Object.freeze([
     "corde_sauter", "roue_abdos", "landmine", "rameur", "velo", "tapis_course", "elliptique", "ski_erg", "battle_rope", "chaise",
     "rouleau", "baton"] },
 ].map(c => ({ ...c, kit: c.kit.filter(id => EQUIPMENT.some(e => e.id === id)) })));
-
-/**
- * Raison proposée d'office dans « Remplacer » : « Machine prise » en salle (suivi en présentiel ou matériel de salle
- * noté), « Pas le matériel » à la maison et pour un suivi à distance (ED-12).
- * @param {Client} me @returns {'machine'|'materiel'}
- */
-export function defaultReason(me) {
-  if (me.format === "presentiel" || me.format === "hybride") return "machine";
-  if (Array.isArray(me.equipment)) return me.equipment.includes("machine") || me.equipment.includes("poulie") ? "machine" : "materiel";
-  return me.format === "distance" || (me.level || "essentiel") === "essentiel" ? "materiel" : "machine";
-}
 
 /**
  * Le matériel noté, en mots courts : « Rien de spécial », « Des haltères », « Haltères, Banc » (le sol, la chaise, la

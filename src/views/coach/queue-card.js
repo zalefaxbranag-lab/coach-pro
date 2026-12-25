@@ -9,7 +9,7 @@ import { haptic } from "../../lib/haptics.js";
 import { fmtTime, fmtDM, dayKey, phoneTz } from "../../lib/dates.js";
 import { clientOf, resolveCard, draftFor, todayFor, guardFor, programFor, coachTzOf, cardDone, tomorrow4h, absenceCharge, sessionCharge, leftLog, daysOf } from "../../engine/index.js";
 import { alternativesFor } from "../../domain/exercises.js";
-import { zoneLabel } from "../../domain/zones.js";
+import { isCareZone, zoneLabel } from "../../domain/zones.js";
 import { codeOfTz, homePhone, phoneOf, showPhone, telHref } from "../../lib/phone.js";
 import { Avatar, Badge, Notice, Empty } from "../../ui/components.js";
 import { More } from "../../ui/more.js";
@@ -201,7 +201,7 @@ function SwapSheet({ w, card, now, onClose, onPick }) {
             ${alts.map(e => html`<button type="button" key=${e.id} class="row ca-swap" onClick=${() => { haptic("tap"); onPick({ itemId: it.itemId, toExerciseId: e.id }); }}>
               <span class="tile ok" aria-hidden="true"><${Icon} name="repeat" /></span>
               <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${e.name}</span>
-                <span class="subline wrap-any">${(e.zones || []).length ? `Sollicite : ${e.zones.map(z => zoneLabel(z).toLowerCase()).join(", ")}` : "Sans zone sensible"}</span></span>
+                <span class="subline wrap-any">${(e.zones || []).length ? `Sollicite : ${e.zones.filter(isCareZone).map(z => zoneLabel(z).toLowerCase()).join(", ")}` : "Sans zone sensible"}</span></span>
               <${Icon} name="chevron-right" class="chev" />
             </button>`)}
           </div>` : html`<${Notice}>Aucune alternative connue pour cet exercice.<//>`}

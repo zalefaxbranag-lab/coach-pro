@@ -407,7 +407,7 @@ export function stopFor(kind, text, mother) {
 }
 
 /** « J'ai mal … » devant la note d'une zone. @type {Record<string, string>} */
-const ZONE_AT = { tete: "à la tête", nuque: "à la nuque", epaule: "à l'épaule", coude: "au coude", poignet: "au poignet", haut_dos: "en haut du dos", bas_dos: "en bas du dos",
+const ZONE_AT = { tete: "à la tête", nuque: "à la nuque", epaule: "à l'épaule", coude: "au coude", poignet: "au poignet", bras: "au bras", main: "à la main", machoire: "à la mâchoire", haut_dos: "en haut du dos", bas_dos: "en bas du dos",
   abdos: "au ventre", hanche: "à la hanche", ischios: "derrière la cuisse", genou: "au genou", mollet: "au mollet", cheville: "à la cheville", pied: "au pied" };
 /**
  * La note d'une douleur, lue avec sa zone (E5-02) : « et j'ai plus de force dans la jambe » ne dit presque rien seule ; sur le

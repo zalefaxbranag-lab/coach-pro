@@ -9,6 +9,7 @@ import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import * as E from "../../engine/index.js";
+import { isHeadZone } from "../../domain/zones.js";
 import { Button } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
@@ -93,14 +94,14 @@ export function useStart({ w, me, now, base }) {
   if (!me || !at || !plan) return { start, sheets: null };
   const close = () => setAt(null);
   if (at.step === "ask") {
-    const spared = E.zonesTon([...(plan.ask || []), ...(plan.exam || [])].filter(p => p.zone !== "tete"));
+    const spared = E.zonesTon([...(plan.ask || []), ...(plan.exam || [])].filter(p => !isHeadZone(p.zone)));
     return { start, sheets: html`<${Sheet} open=${true} onClose=${close} title="Avant de commencer"
         footer=${html`<${Button} kind="secondary" block icon="play" class="sa-wrapbtn" onClick=${() => { close(); begin(at.opts); }}>${plan.clearance || plan.talk ? "Commencer en douceur" : spared ? `Commencer en ménageant ${spared}` : plan.mode === "normale" ? "Commencer la séance" : "Commencer en douceur"}<//>`}>
       <${StrongAsk} me=${me} w=${w} plan=${plan} />
     <//>` };
   }
   const said = E.formDone(plan.readiness);
-  return { start, sheets: html`<${Sheet} open=${true} onClose=${close} title="Comment tu te sens ?"
+  return { start, sheets: html`<${Sheet} open=${true} onClose=${close} title="Ta forme du jour"
       footer=${html`<${Button} size="l" block icon="play" onClick=${() => begin(at.opts)}>C'est parti<//>`}>
     <${FormRows} base=${base} me=${me} plan=${plan} next=${nextOf(at.opts)} />
     <div class="sa-form-say" role="status">${said

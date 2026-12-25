@@ -32,8 +32,7 @@
 
 /* Écran rouge : ses sorties restent en bas de l'écran, visibles sans défiler, même en grand texte (EL1-08, EL1-35) ; le texte passe
    dessous, et finit au-dessus d'elles. */
-.stop { padding-bottom: 0; }
-.stop .sa-stop-end { padding-bottom: calc(24px + var(--safe-b)); }
+.stop.sa-stop-low { padding-bottom: 0; }
 .stop .sa-stop-out { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; gap: 8px; margin: 0 -24px; padding: 8px 24px calc(14px + var(--safe-b)); background: #7A0E16; box-shadow: 0 -8px 12px #7A0E16; }
 .stop .sa-stop-out > button { flex: 1 1 0; min-width: 0; min-height: 48px; padding-inline: 6px; white-space: normal; line-height: 1.2; }
 .stop .sa-stop-out > .btn { border: 1px solid rgba(255,255,255,.4); }
@@ -111,6 +110,8 @@
 .sa-hero-body { margin-top: 10px; }
 .sa-hero-foot { margin-top: 16px; }
 .sa-hero .btn { margin-top: 6px; }
+.sa-hero .btn.sa-hero-quick { margin: -4px 0 -10px; color: var(--accent-ink); }
+.sa-hero .btn.sa-hero-quick:hover { background: var(--accent-veil, color-mix(in srgb, var(--accent-ink) 14%, transparent)); }
 .sa-hero-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--accent-veil, color-mix(in srgb, var(--accent-ink) 14%, transparent)); } /* voile opposé à l'encre (theme.js) : ≥ 4,5:1 */
 .sa-hero-mode .small { color: var(--accent-ink); }
 .sa-hero-mode .badge { background: var(--surface); }
@@ -337,16 +338,25 @@
   .sa-head-right { grid-column: 2; grid-row: 1; }
   .sa-head-mid { grid-column: 1 / -1; grid-row: 2; padding: 0 6px 2px; }
 }
-@container screen (max-width: 340px) { .sa-head-btn.r svg { display: none; } }
+/* Étroit, ou texte « Très grande » : « exercice 1 sur 3 » se lit en entier, le temps s'efface. */
+@container screen (max-width: 340px) { .sa-head-btn.r svg { display: none; } .sa-head .sa-head-time { display: none; } }
 .sa-head-right { display: flex; align-items: center; justify-content: flex-end; min-width: 0; }
 .sa-head-btn:not(.r) { width: 48px; padding: 0; justify-content: center; }
 .sa-head-btn:not(.r) svg { width: 24px; height: 24px; }
 .sa-head-btn.r svg { width: 19px; height: 19px; flex: none; }
 .sa-head-btn:hover { background: var(--surface-2); }
 .sa-head-btn.r { padding: 0 8px; color: var(--danger); }
-.sa-head-mid { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.sa-head-mid { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .sa-head-title { font-family: var(--font-display); font-size: 17px; font-weight: 720; letter-spacing: -.015em; margin: 0; max-width: 100%; }
-.sa-head-sub { font-size: 12.5px; color: var(--text-3); font-weight: 600; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.sa-head-sub { display: flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--text-3); font-weight: 600; white-space: nowrap; min-width: 0; max-width: 100%; overflow: hidden; }
+.sa-head-time { flex: none; display: inline-flex; gap: 4px; }
+/* « exercice 1 sur 3 » ouvre le plan : toute la place du titre se touche. */
+.sa-head-where { display: inline-flex; align-items: center; gap: 2px; min-width: 0; padding: 0; border: 0; background: none; color: var(--accent-text); font: inherit; }
+.sa-head-where > span { overflow: hidden; text-overflow: ellipsis; }
+.sa-head-where > svg { flex: none; }
+.sa-head-where::after { content: ""; position: absolute; inset: -4px 0; border-radius: 12px; }
+.sa-head-where:focus-visible { outline: none; } /* au clavier, le cadre entoure ce qui se touche, sans être coupé */
+.sa-head-where:focus-visible::after { outline: 2px solid var(--accent); }
 .sa-progress { flex: none; height: 4px; background: var(--surface-3); position: relative; z-index: 6; }
 .sa-progress > i { display: block; height: 100%; background: var(--accent); border-radius: 0 3px 3px 0; transition: width 360ms var(--ease); }
 .sa-body { padding: 22px 16px 28px; }
@@ -480,6 +490,7 @@
 .sa-entry-head { display: flex; align-items: center; gap: 10px; min-height: 28px; }
 .sa-entry-t { font-weight: 700; font-size: 15px; }
 .sa-entry-edit { margin-left: auto; }
+.sa-entry-words { width: 44px; justify-content: center; margin: -12px -14px -12px -12px; color: var(--text-3); }
 .sa-entry-big { font-family: var(--font-display); font-size: 34px; font-weight: 770; letter-spacing: -.02em; line-height: 1.15; text-align: center; text-wrap: balance; padding: 8px 0 10px; }
 .sa-entry-chips { display: flex; justify-content: center; flex-wrap: wrap; gap: 8px; }
 .sa-entry-say { margin: 0; font-size: 14px; line-height: 1.4; color: var(--text-2); text-align: center; text-wrap: balance; }
@@ -617,6 +628,13 @@
 .sa-fig-cap { font-weight: 650; color: var(--text-2); text-align: center; }
 .sa-fig.small { flex: none; gap: 2px; padding: 4px 6px; border-radius: 12px; background: var(--surface); }
 .sa-fig.small .sa-fig-one { flex: none; width: 60px; }
+/* Une idée de remplacement (EL1-26) : son dessin, son nom, une phrase. */
+.row.sa-idea { padding: 12px; }
+.sa-idea .sa-fig { align-self: flex-start; background: var(--surface-2); }
+.sa-idea .sa-fig.small { min-width: 122px; } /* une posture ou deux : les noms restent alignés */
+.sa-idea .sa-fig.small .sa-fig-one { width: 46px; }
+.list > .row.sa-idea + .row::before { left: 12px; }
+@container screen (max-width: 340px) { .row.sa-idea { flex-direction: column; align-items: stretch; gap: 8px; } }
 /* En séance : le dessin et « Comment faire ? » en une seule touche de 64 px. */
 .sa-figbtn { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; margin-top: 12px; padding: 6px 12px 6px 6px; border-radius: 16px; border: 0; background: var(--surface-2); color: var(--text); text-align: left; }
 .sa-figbtn-t { flex: 1 1 auto; min-width: 0; color: var(--text); font-weight: 640; font-size: 15px; }
@@ -836,3 +854,8 @@
 .sa-hero-soft .sh-which { margin-top: 4px; padding: 14px 0 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; }
 .sh-which-said { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin: 0; }
 .sh-which-said .sa-link { margin: 0 -6px; }
+/* « Où ? », replié sur l'endroit choisi, et la question du cœur (zone-pick.js, EL1-31, EL1-35). */
+.sa-zones .sa-zone-more { margin: 0; }
+.sa-heart { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; padding: 14px; border-radius: 16px; background: var(--danger-bg); }
+.sa-heart .sa-q { margin: 0; color: var(--text); }
+.sa-heart-a { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }

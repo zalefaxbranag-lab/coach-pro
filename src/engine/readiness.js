@@ -11,7 +11,7 @@
  * Plusieurs douleurs le même jour (VE-04) : la plus forte décide, toutes les zones sont ménagées. Au seuil ou au-dessus,
  * jamais « la séance normale quand même » (`firm`). Le cycle ne change jamais le mode tout seul.
  */
-import { zoneLabel } from "../domain/zones.js";
+import { isHeadZone, zoneLabel } from "../domain/zones.js";
 import { getExercise, onKnees } from "../domain/exercises.js";
 import { cap, joinFr } from "../lib/format.js";
 import { normRules, isNum, dn, kn, dayWord } from "./util.js";
@@ -33,6 +33,8 @@ const FORMS = {
   epaule: ["à l'épaule", "l'épaule", "de l'épaule"],
   coude: ["au coude", "le coude", "du coude"],
   poignet: ["au poignet", "le poignet", "du poignet"],
+  bras: ["au bras", "le bras", "du bras"],
+  main: ["à la main", "la main", "de la main"],
   haut_dos: ["au haut du dos", "le haut du dos", "du haut du dos"],
   bas_dos: ["au bas du dos", "le bas du dos", "du bas du dos"],
   abdos: ["aux abdos", "les abdos", "des abdos"],
@@ -43,6 +45,7 @@ const FORMS = {
   cheville: ["à la cheville", "la cheville", "de la cheville"],
   pied: ["au pied", "le pied", "du pied"],
   tete: ["à la tête", "la tête", "de la tête"],
+  machoire: ["à la mâchoire", "la mâchoire", "de la mâchoire"],
 };
 /** @param {string} zone @returns {string[]} */
 function forms(zone) {
@@ -58,7 +61,7 @@ export const zoneLe = zone => forms(zone)[1];
 /** « du genou », « de l'épaule ». @param {string} zone */
 export const zoneDu = zone => forms(zone)[2];
 /** « ne le sollicite pas », « ne la… », « ne les… » : le pronom de la zone. @param {string} zone */
-const zoneIt = zone => (zone === "abdos" ? "les" : ["genou", "coude", "poignet", "haut_dos", "bas_dos", "ischios", "mollet", "pied"].includes(zone) ? "le" : "la");
+const zoneIt = zone => (zone === "abdos" ? "les" : ["genou", "coude", "poignet", "bras", "haut_dos", "bas_dos", "ischios", "mollet", "pied"].includes(zone) ? "le" : "la");
 /** « au genou (7/10) et à l'épaule (3/10) ». @param {readonly {zone:string, score:number}[]} list */
 export const painsAu = list => joinFr(list.map(p => `${zoneAu(p.zone)} (${p.score}/10)`));
 /** « le genou ou l'épaule » : zones à épargner, dites avec « ou ». @param {readonly {zone:string}[]} list */
@@ -159,8 +162,20 @@ const HEAD = {
   watch: "Arrête l'effort si elle augmente. Soudaine et très forte, après un choc, ou avec de la fièvre, des vomissements, la nuque raide, du mal à voir ou à parler : appelle le 15. Sinon : repose-toi, bois de l'eau, et on refait le point demain.",
   told: when => `repos au calme ; le 15 si la douleur est soudaine et très forte, après un choc, avec de la fièvre, des vomissements ou la nuque raide ; sinon un médecin ${when} si elle ne passe pas`,
 };
+/** Une douleur au bras ou à la mâchoire peut venir du cœur (EL1-31) : le 15 passe avant le reste. */
+const HEART = "Ça serre dans la poitrine, tu respires mal, ou tu as des sueurs froides : appelle le 15.";
+const HEART_TOLD = "le 15 si ça serre dans la poitrine, si le souffle manque ou en cas de sueurs froides";
+/** @type {PainAdvice} */
+const UPPER = { do: `${HEART} Sinon : ${ARM.do[0].toLowerCase()}${ARM.do.slice(1)}`, steps: Object.freeze([HEART, ...ARM.steps]), watch: `${HEART} ${ARM.watch}`, told: when => `${HEART_TOLD} ; sinon ${ARM.told(when)}` };
+/** @type {PainAdvice} */
+const JAW = {
+  do: `${HEART} Sinon : arrête l'effort et repose-toi. Si elle revient à l'effort, ou ne passe pas : vois un médecin aujourd'hui.`,
+  steps: Object.freeze([HEART, "Sinon, arrête l'effort et repose-toi, sans serrer les dents.", "Elle revient à l'effort, ou ne passe pas : vois un médecin aujourd'hui."]),
+  watch: `${HEART} Si elle revient à l'effort, arrête-toi et vois un médecin. Sinon : desserre les dents pendant l'effort, et on refait le point demain.`,
+  told: when => `${HEART_TOLD} ; sinon repos, et un médecin ${when} si elle revient à l'effort ou ne passe pas`,
+};
 /** @type {Record<string, PainAdvice>} */
-const ADVICE = { tete: HEAD, nuque: BACK, haut_dos: BACK, bas_dos: BACK, abdos: BELLY, epaule: ARM, coude: ARM, poignet: ARM };
+const ADVICE = { tete: HEAD, machoire: JAW, nuque: BACK, haut_dos: BACK, bas_dos: BACK, abdos: BELLY, epaule: ARM, coude: ARM, poignet: ARM, main: ARM, bras: UPPER };
 /** La conduite pour cette zone (jambe par défaut). @param {string|null|undefined} zone @returns {PainAdvice} */
 export const painAdvice = zone => (zone && ADVICE[zone]) || LEG;
 
@@ -240,7 +255,7 @@ export const AVERAGE_FORM = "Forme moyenne : séance normale. Arrête chaque sé
  */
 export function prudentText(list, ask, today, kept, small = []) {
   const sets = kept === undefined ? "une série de moins" : `on garde ${kept > 1 ? `${kept} séries par exercice` : kept === 1 ? "une série par exercice" : "tes séries"}, sans ajouter de poids`;
-  const zones = [...list, ...ask].filter(p => p.zone !== "tete");
+  const zones = [...list, ...ask].filter(p => !isHeadZone(p.zone));
   const swap = zones.length ? `, et les exercices qui sollicitent ${zonesOu(zones)} sont remplacés` : kept === undefined ? ", sans ajouter de poids" : "";
   const head = list.some(p => p.zone === "tete") ? " Si ta tête te fait plus mal, arrête-toi." : ask.some(p => p.zone === "tete") ? " Si ta tête te fait mal, arrête-toi." : "";
   const mild = small.length ? ` ${small.length > 1 ? "Gênes légères" : "Gêne légère"} ${painsAu(small)} : pas de poids en plus.` : "";
@@ -255,7 +270,7 @@ const EXAM_WAIT = "l'avis d'un professionnel de santé";
 /** « de tes nouvelles », « l'avis d'un professionnel de santé », ou les deux. @param {readonly Asked[]} ask */
 const askWait = ask => [ask.some(p => !p.exam) ? "de tes nouvelles" : "", ask.some(p => p.exam) ? EXAM_WAIT : ""].filter(Boolean).join(" et ");
 /** Les gênes sous le seuil sur une zone que la séance sollicite. @param {readonly Pain[]} list @param {number} threshold @param {readonly string[]} [zones] */
-export const mildOf = (list, threshold, zones) => list.filter(p => p.score < limitOf(p, threshold) && p.zone !== "tete" && !isSeverePain(p.score, p.note) && (!zones || zones.includes(p.zone)));
+export const mildOf = (list, threshold, zones) => list.filter(p => p.score < limitOf(p, threshold) && !isHeadZone(p.zone) && !isSeverePain(p.score, p.note) && (!zones || zones.includes(p.zone)));
 /** « Douleur au genou (7/10) », « Douleurs au genou (7/10) et à l'épaule (5/10) ». @param {readonly Pain[]} list */
 const painsHead = list => `${list.length > 1 ? "Douleurs" : "Douleur"} ${painsAu(list)}`;
 /** « Tu avais très mal au genou lundi (9/10) et à l'épaule le 3 févr. (8/10) ». @param {readonly Asked[]} ask @param {string} today */
@@ -289,7 +304,7 @@ const WALK_SOFT = ["genou", "hanche", "ischios", "bas_dos"];
  * @param {readonly {zone:string}[]} list
  */
 export function lightSpares(list) {
-  const body = list.filter(p => p.zone !== "tete");
+  const body = list.filter(p => !isHeadZone(p.zone));
   const soft = lightParts(body.map(p => p.zone)).walk ? body.filter(p => WALK_SOFT.includes(p.zone)) : [];
   const rest = body.filter(p => !soft.includes(p)), ou = zonesTon(rest).replace(/ et (?=[^,]*$)/, " ou ");
   const permits = soft.length ? `si ${zonesTon(soft)} le ${new Set(soft.map(p => p.zone)).size > 1 ? "permettent" : "permet"}` : "";
@@ -348,7 +363,7 @@ export function readinessMode(readiness, rules, opts = {}) {
   /** @type {Omit<ModeResult, "mode"|"why">} */
   const base = { pain, ...(list.length ? { painActive: true } : {}), ...(firm ? { firm: true } : {}) };
   // ---------- Séance légère : elle ménage aussi ce qui fait mal, et le dit. La douleur d'abord.
-  const body = [...list, ...ask].filter(p => p.zone !== "tete");
+  const body = [...list, ...ask].filter(p => !isHeadZone(p.zone));
   // Une gêne d'aujourd'hui là où une douleur forte attend déjà quelque chose : elle est ménagée, rien de plus à dire.
   const mild = () => mildOf(list, R.painThreshold, opts.zones).filter(p => !ask.some(a => a.zone === p.zone));
   const light = () => `séance légère aujourd'hui (${lightParts(body.map(p => p.zone)).words})${lightSpares(body).tail}`;
@@ -363,7 +378,7 @@ export function readinessMode(readiness, rules, opts = {}) {
   }
   if (head && head.score >= HEAD_SOFT) return { mode: "legere", why: `Mal de tête (${head.score}/10) : ${light()}. S'il augmente, arrête-toi.`, ...base };
   // ---------- Séance prudente : une douleur au seuil ou au-dessus sur une zone sollicitée, ou un mal de tête.
-  const now = (/** @type {Pain} */ p) => hits(p) || p.zone === "tete";
+  const now = (/** @type {Pain} */ p) => hits(p) || isHeadZone(p.zone);
   if (over.some(now) || ask.some(now)) return { mode: "prudente", why: prudentText(over, ask, today, undefined, mild()), ...base, byPain: true };
   if (list.length || ask.length) {
     // Rien ne sollicite ce qui fait vraiment mal ; les gênes sollicitées gardent leur charge.

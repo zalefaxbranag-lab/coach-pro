@@ -20,9 +20,9 @@ after(() => { Date.now = clock; closeReal(); delete g.requestAnimationFrame; del
 
 /** Séries notées dans la séance en cours. */
 const noted = () => /** @type {any} */ (E.todayFor(store.get(), "julie", Date.now())).log.sets.length;
-/** Tout ce qui se touche dans la séance, sans le plan (à droite, sur ordinateur). @param {ReturnType<typeof open>} v */
+/** Tout ce qui se touche dans la séance, sans l'en-tête (toujours là) ni le plan (à droite, sur ordinateur). @param {ReturnType<typeof open>} v */
 const touch = v => v.nodes(n => n.type === "button" && !/\bsa-plan-row\b/.test(String(n.props.class || ""))).map(n => clean(String(n.props["aria-label"] || n.text)))
-  .filter(t => !/^(?:Quitter|J'ai mal|Autres actions|Terminer \(j'ai fini\)|Arrêter là)$/.test(t));
+  .filter(t => !/^(?:Quitter|J'ai mal|Autres actions|Plan de la séance : .*|Terminer \(j'ai fini\)|Arrêter là)$/.test(t));
 /** @param {any[]} blocks @param {string} [level] */
 const begin = async (blocks, level) => { Date.now = clock; await store.init(running(blocks, level)); return open(); };
 const goblet = { ...A, items: [line("i1", "squat-goblet", "Squat goblet", { sets: 2 })] };

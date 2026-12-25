@@ -114,7 +114,7 @@ export function TodayView({ base, mode }) {
     fresh.length > 0 && coach && html`<${CoachLine} key="coach" base=${base} coach=${coach} msgs=${fresh} quiet=${E.quietWord(w, fresh[0])} />`,
     bilanDue(w, me, today) && html`<${Row} key="bilan" icon="clipboard-list" title="Ton bilan de la semaine" sub="2 minutes" onClick=${() => nav.go(`${base}/bilan`)} />`,
     said && !darkText(said) && html`<${WaitingLine} key="dictee" base=${base} me=${me} text=${said} onDrop=${() => redraw(n => n + 1)} />`, // ces mots-là ne se relisent pas ici (E5-07)
-    restForm && html`<${Row} key="forme" icon="activity" title="Comment tu te sens ?" sub=${half} onClick=${() => { haptic("tap"); setSheet("forme"); }} />`,
+    restForm && html`<${Row} key="forme" icon="activity" title="Ta forme du jour" sub=${half} onClick=${() => { haptic("tap"); setSheet("forme"); }} />`,
     news.length > 0 && html`<${Row} key="change" icon="repeat" title="Ton programme a changé" sub=${changesLine(news, today, me)} onClick=${openNews} />`,
   ].filter(Boolean);
   const note = () => {
@@ -124,7 +124,7 @@ export function TodayView({ base, mode }) {
       plan.nutrition && { icon: "utensils", label: "Un repas", onClick: () => setSheet("repas") },
       (showWeigh || !E.scaleAside(me, days, today)) && { icon: "scale", label: "Mon poids", onClick: () => setSheet("poids") },
       { icon: "hand", label: "Une douleur", onClick: () => nav.go(`${base}/forme?douleur=1`) },
-      { icon: "activity", label: "Comment je me sens", onClick: () => (E.formDone(plan.readiness) || !calm ? nav.go(`${base}/forme`) : setSheet("forme")) },
+      { icon: "activity", label: "Ma forme du jour", onClick: () => (E.formDone(plan.readiness) || !calm ? nav.go(`${base}/forme`) : setSheet("forme")) },
       past.days.length > 0 && { icon: "calendar", label: "Un jour passé", sub: "Noter ou corriger", onClick: () => past.openDay(past.days[0]) },
     ] });
   };
@@ -503,7 +503,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, back = false, onMove, on
   // écran d'un nouvel élève : on l'invite, on ne lui parle pas de repos. Les mêmes mots à l'accueil (first-offer.js, EN-06).
   if (plan.agenda.today.first && plan.kind === "seance" && plan.sessionId && nx) {
     const meta = planCount(plan);
-    const kind = plan.clearance || plan.talk ? "En douceur" : plan.discovery ? "Version découverte" : "";
+    const kind = plan.clearance || plan.talk ? "En douceur" : plan.discovery ? "Version courte" : "";
     return html`<${SoftHero} icon="flag" tone="go" title=${FIRST_OFFER_TITLE} menu=${plan.name || "Ta séance"} items=${[list, move(nx.date)]}
       foot=${html`<div class="sa-first-offer stack" style="--gap:4px">
           ${kind && html`<div class="eyebrow">${kind}</div>`}
@@ -546,6 +546,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, back = false, onMove, on
         ${special && html`<p class="small sa-hero-why sa-p">${plan.discovery ? WHOLE_NEXT : plan.why}</p>`}
         ${midWeek && html`<p class="small sa-hero-why sa-p">${midWeek}</p>`}
         <${Button} kind="inverse" size="l" block icon="play" onClick=${() => onStart()}>Commencer<//>
+        ${short && html`<${Button} kind="ghost" block class="sa-hero-quick" onClick=${() => onStart({ short: true })}>Pas le temps${NB}? ${short.minutes} min<//>`}
       </div>
     <//>`;
   }

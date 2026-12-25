@@ -696,7 +696,7 @@ const NO_PROGRAM = "Pas encore de programme.";
 /** Séance express après une pause (niveau Essentiel) : jamais de culpabilité, juste la reprise (EQ-18). */
 export const EXPRESS_WHY = "Tu as fait une pause : on reprend en douceur avec une séance courte de 20 min.";
 /** Toute première séance d'un élève Essentiel : la version découverte (CB-13). */
-export const DISCOVERY_WHY = "Ta première séance : une version découverte de 20 min, pour apprendre les mouvements sans te presser. La séance entière viendra la fois suivante.";
+export const DISCOVERY_WHY = "Ta première séance : une version courte de 20 min, pour apprendre les mouvements sans te presser. La séance entière viendra la fois suivante.";
 /**
  * Textes qui dépendent de qui suit l'élève : le coach (prénom connu), personne (solo), ou inconnu (neutre).
  * @param {Agenda} a @param {AgendaOpts} opts

@@ -190,7 +190,7 @@ export function calibrageWhy(ex, level, hold = false) {
     const floor = ex && ex.pattern === "pont" ? " Pas de barre ? Fais-le au sol, sans poids." : "";
     return `Première fois : commence avec la barre seule, sans disque. ${then}${floor}`;
   }
-  if (gear.has("machine") || gear.has("poulie")) return `Première fois : commence avec un des plus petits poids de l'appareil. ${then}`;
+  if (gear.has("machine") || gear.has("poulie")) return `Première fois : commence par la plaque la plus légère. ${then}`;
   return `Première fois : commence léger. ${then}`;
 }
 

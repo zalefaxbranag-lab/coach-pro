@@ -120,14 +120,14 @@ test("P2-3 la première séance garde son titre de la carte d'Aujourd'hui à l'a
   // Plus tard : une séance en plus dit la même chose aux deux endroits.
   assert.equal(sessionEyebrow(plan, { first: false, fallback: "Ta séance" }), "Séance en plus, si tu veux");
   assert.equal(sessionEyebrow(plan, { first: false, chosen: true, fallback: "Aujourd'hui" }), "Séance en plus, si tu veux");
-  assert.equal(sessionEyebrow({ express: true }, { first: false, fallback: "Ta séance" }), "Version express");
+  assert.equal(sessionEyebrow({ express: true }, { first: false, fallback: "Ta séance" }), "Version courte");
   assert.equal(sessionEyebrow({}, { first: false, chosen: true, fallback: "Aujourd'hui" }), "Séance choisie");
   assert.equal(sessionEyebrow({}, { first: false, fallback: "Ta séance" }), "Ta séance");
   // CB-13 : la première séance d'un élève Essentiel est la version découverte, aux deux endroits ; une séance choisie
   // (« Faire la séance entière ») ne l'est plus.
   const disc = { express: true, optional: true, discovery: true };
-  assert.equal(sessionEyebrow(disc, { first: true, fallback: "Ta séance" }), "Première séance · version découverte");
-  assert.equal(sessionEyebrow(disc, { first: true, chosen: false, fallback: "Aujourd'hui" }), "Première séance · version découverte");
+  assert.equal(sessionEyebrow(disc, { first: true, fallback: "Ta séance" }), "Première séance · version courte");
+  assert.equal(sessionEyebrow(disc, { first: true, chosen: false, fallback: "Aujourd'hui" }), "Première séance · version courte");
   assert.equal(sessionEyebrow(disc, { first: true, chosen: true, fallback: "Aujourd'hui" }), "Ta première séance, quand tu veux");
 });
 
@@ -260,11 +260,11 @@ test("EQ-19 deux séances pas faites : une entrée par séance (la dernière), p
   const sat = shownAt(w, T("2026-12-26", 9));
   const raw = E.receiptsFor(sat.w, "nadia", T("2026-12-26", 9)).map(r => r.decision.kind);
   assert.deepEqual(raw.filter(k => k === "seance_decalee").length, 1, "le moteur garde sa décision de mercredi");
-  assert.deepEqual(sat.rows.map(r => r.decision.title), ["Séance B retirée", "Séance express lundi"]);
+  assert.deepEqual(sat.rows.map(r => r.decision.title), ["Séance B retirée", "Séance courte lundi"]);
   assert.deepEqual(sat.rows.map(r => r.canUndo), [true, true], "décidé ce matin : annulable");
   // Lundi 28 : les mêmes entrées, vieilles de deux jours : plus de bouton « Annuler ».
   const mon = shownAt(w, T("2026-12-28", 9));
-  assert.deepEqual(mon.rows.map(r => r.decision.title), ["Séance B retirée", "Séance express lundi"]);
+  assert.deepEqual(mon.rows.map(r => r.decision.title), ["Séance B retirée", "Séance courte lundi"]);
   assert.deepEqual(mon.rows.map(r => r.canUndo), [false, false]);
   for (const r of mon.rows) assert.doesNotMatch(`${r.decision.title} ${r.text}`, /rat[ée]|Pas de dette/i);
   assert.equal(mon.rows[0].text, "Rien à rattraper : la séance B est retirée, on reprend avec la séance C.");
@@ -273,7 +273,7 @@ test("EQ-19 deux séances pas faites : une entrée par séance (la dernière), p
   const undone = E.undoDecision(sat.w, { decisionId: ret.id, by: "eleve" }, T("2026-12-26", 9, 5));
   const after = shownAt(undone, T("2026-12-26", 10));
   assert.deepEqual(after.rows.map(r => `${r.decision.title}${r.decision.status === "annulee" ? " (annulée)" : ""}`),
-    ["Séance B retirée (annulée)", "Séance express lundi", "Séance B décalée à lundi"]);
+    ["Séance B retirée (annulée)", "Séance courte lundi", "Séance B décalée à lundi"]);
 });
 
 test("EQ-18 « Pas faite mercredi », jamais « Tu as raté », même pour une décision écrite avant", () => {
@@ -319,7 +319,7 @@ test("Journée bloquée (douleur forte) : aucun reçu n'annonce la séance pour 
   const agM = /** @type {any} */ (E.agendaFor(m, "nadia", mon));
   assert.equal(blockedToday(agM), true);
   const rowsM = receiptsShown(E.receiptsFor(m, "nadia", mon), E.todayOf(me, mon), me, { blocked: true });
-  assert.deepEqual(rowsM.map(r => r.decision.title), ["Séance B retirée", "Séance express"]);
+  assert.deepEqual(rowsM.map(r => r.decision.title), ["Séance B retirée", "Séance courte"]);
   assert.equal(rowsM[1].text, "Tu as fait une pause : on reprend en douceur avec une séance courte de 20 min.");
   // Un jour sans blocage, ou un reçu qui visait un autre jour : rien ne change.
   const ok = /** @type {any} */ (E.agendaFor(w, "nadia", T("2026-12-24", 9)));

@@ -199,7 +199,7 @@ test("CB-13 nouvel élève Essentiel : la première séance est une découverte 
   const main = plan.items.filter(it => it.blockType !== "mobilite");
   assert.equal(main.length, 3);
   assert.ok(main.every(it => it.sets.length <= 2));
-  assert.match(plan.why, /^Ta première séance, en version découverte : 5 min pour te dérouiller, puis 3 exercices/);
+  assert.match(plan.why, /^Ta première séance, en version courte : 5 min pour te dérouiller, puis 3 exercices/);
   assert.match(plan.why, /La séance entière viendra la fois suivante\.$/);
   assert.doesNotMatch(plan.why, /pause|raté/);
   // La séance choisie explicitement (« Faire la séance entière ») : la séance entière.
@@ -265,7 +265,7 @@ test("CB-13 inscrit un jeudi (repos) : la première séance proposée dès aujou
   // Jeudi (repos) : la première séance (celle du vendredi, selon les jours du programme) est proposée dès aujourd'hui,
   // en découverte, et vendredi la même.
   assert.deepEqual([ag.today.first, !!ag.today.express, !!ag.today.discovery], [true, true, true]);
-  assert.match(ag.today.why || "", /Ta première séance : une version découverte de 20 min/);
+  assert.match(ag.today.why || "", /Ta première séance : une version courte de 20 min/);
   const fri = ag.days.find(d => d.date === addDays(thu, 1));
   assert.deepEqual([fri?.name, !!fri?.discovery], [ag.today.name, true]);
   assert.ok(!ag.days.some(d => d.discovery && d.date > addDays(thu, 1)), "une seule découverte");

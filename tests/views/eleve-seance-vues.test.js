@@ -13,7 +13,7 @@ import { checkVocabulary } from "../../src/ai/safety.js";
 import { tsAt } from "../../src/lib/dates.js";
 import {
   SPORT_WORDS, kgPicks, modeWords, exerciseCount, setWords, setText, targetText, oddValues, replaceChoices,
-  KIT_CHOICES, defaultReason, kitWords,
+  KIT_CHOICES, kitWords,
 } from "../../src/views/student/session-plan.js";
 import { dayStatus, histLine } from "../../src/views/student/sessions.js";
 
@@ -61,6 +61,11 @@ test("pour qui débute : une phrase simple par exercice courant, sans jargon ni 
     assert.match(t, /[.]$/, `${e.id} : une phrase`);
     assert.ok(checkVocabulary(t).ok, `${e.id} : vocabulaire`);
   }
+  // Les programmes pour débuter ou reprendre, remplacements compris : « Remplacer » ne montre jamais un nom tout seul (EL1-26).
+  const easy = TEMPLATES.filter(t => /débutant|douceur/i.test(t.name));
+  assert.ok(easy.length >= 2, "les programmes pour débuter");
+  const mute = new Set(easy.flatMap(t => t.sessions.flatMap(x => x.blocks.flatMap(b => (b.items || []).flatMap(it => [it.exerciseId, ...(it.alternatives || [])])))).filter(id => id && !(plainOf(id) && drawingOf(id))));
+  assert.deepEqual([...mute], [], "sans phrase ou sans dessin");
   for (const id of ["squat-goblet", "pompes", "gainage-planche", "tirage-horizontal", "pont-fessier"]) assert.ok(plainOf(id), id);
   assert.equal(plainOf("inconnu"), "");
   assert.equal(plainOf(undefined), "");
@@ -152,13 +157,7 @@ test("séance adaptée en clair, avancement en exercices", () => {
   assert.deepEqual({ done: ec.done, total: ec.total, warmup: ec.warmup }, { done: 1, total: 3, warmup: false });
 });
 
-test("matériel : raison proposée selon le suivi, choix alignés sur le mode solo, mots courts", () => {
-  const base = worldWith(TEMPLATES[0]).clients[0];
-  assert.equal(defaultReason(base), "materiel", "à distance : « Pas le matériel »");
-  assert.equal(defaultReason({ ...base, format: "presentiel" }), "machine");
-  assert.equal(defaultReason({ ...base, format: undefined, level: "complet" }), "machine");
-  assert.equal(defaultReason({ ...base, equipment: ["machine", "poulie", "tapis"] }), "machine");
-  assert.equal(defaultReason({ ...base, format: "hybride", equipment: [] }), "machine", "en salle avec le coach");
+test("matériel : choix alignés sur le mode solo, mots courts", () => {
   const ids = new Set(EQUIPMENT.map(e => e.id));
   for (const c of KIT_CHOICES) {
     assert.ok(c.kit.every(id => ids.has(id)), c.id);

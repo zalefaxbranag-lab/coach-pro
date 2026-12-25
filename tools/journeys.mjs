@@ -2124,8 +2124,13 @@ async function more(t, re, within) {
   await t.page.waitForFunction(() => !document.querySelector(".sheet[data-settling]"), null, { timeout: 3000 }).catch(() => {});
   await t.tap(re, t.sheet());
 }
-/** Pendant la séance : ce qui est rare est dans « ⋯ » (remplacer, plan, revenir, arrêter…). */
+/** Pendant la séance : ce qui la change est dans « ⋯ » (remplacer, passer, arrêter). */
 const moreRun = (t, re) => more(t, re, ".sa-head");
+/** Le plan de la séance (la suite, revenir en arrière, « Terminer (j'ai fini) ») : il s'ouvre en touchant « exercice 1 sur 3 ». */
+async function openPlan(t) {
+  await t.page.locator(".sa-head-where").first().click();
+  return t.sheetOpen(/^Plan de la séance$/);
+}
 /** Aujourd'hui → carte du jour → « ⋯ » → « Voir les exercices » : ce que la séance contient, avant de commencer. */
 async function openPreview(t) {
   await more(t, /^Voir les exercices/, ".sa-hero, .sa-hero-soft");
@@ -2146,7 +2151,7 @@ async function heroMenu(t) {
   await t.sheetClosed();
   return txt;
 }
-/** Aujourd'hui → « Noter quelque chose » → une ligne (« Mon poids », « Un repas », « Comment je me sens », « Dis-moi ce que tu as fait », « Un jour passé »). */
+/** Aujourd'hui → « Noter quelque chose » → une ligne (« Mon poids », « Un repas », « Ma forme du jour », « Dis-moi ce que tu as fait », « Un jour passé »). */
 async function openNote(t, re) {
   await t.tap(/^Noter quelque chose/);
   const s = await t.sheetOpen(/./);
@@ -2194,9 +2199,9 @@ async function noteWeight(t, kg) {
   await f.press("Tab");
   await t.tap(/^Noter$/, s);
 }
-/** Forme du jour depuis « Noter quelque chose » › « Comment je me sens » : une feuille les jours de repos, l'écran complet sinon. */
+/** Forme du jour depuis « Noter quelque chose » › « Ma forme du jour » : une feuille les jours de repos, l'écran complet sinon. */
 async function quickForme(t, answers = ["Bien dormi", "Haute", "Aucune"]) {
-  await openNote(t, /^Comment je me sens/);
+  await openNote(t, /^Ma forme du jour/);
   for (const a of answers) await t.tap(new RegExp(`^${a}$`));
   await t.tap(/^(?:Enregistrer|Mettre à jour|C'est noté)$/);
   if (/\/forme/.test(await t.page.evaluate(() => location.hash))) await t.tap(/^Retour à Aujourd'hui$/);
@@ -2444,7 +2449,7 @@ J("E02", "élève", "Santé : « oui » au questionnaire (PAR-Q+), puis signaux 
 
 J("E03", "élève", "Aujourd'hui : forme en 3 touches, pesée, repas, habitude ; tout reste après rechargement ; le coach le voit", {}, async t => {
   await t.enterStudent();
-  await t.step("« Noter quelque chose » › « Comment je me sens » : « Bien dormi », « Haute », « Aucune » → la forme est notée", async () => {
+  await t.step("« Noter quelque chose » › « Ma forme du jour » : « Bien dormi », « Haute », « Aucune » → la forme est notée", async () => {
     await quickForme(t);
     await t.see(/Ma journée/);
   });
@@ -2476,7 +2481,7 @@ J("E03", "élève", "Aujourd'hui : forme en 3 touches, pesée, repas, habitude ;
     await t.see(/Mon poids\s+63,8 kg/);
     await t.see(/Mes repas\s+(?:1 repas noté|\d[\d ]* (?:kcal|\/))/);
     ok((await t.page.getByRole("checkbox", { name: nb(/^Boire 1,5 L d'eau/) }).first().getAttribute("aria-checked")) === "true", "l'habitude n'est plus cochée après rechargement");
-    await openNote(t, /^Comment je me sens/);
+    await openNote(t, /^Ma forme du jour/);
     for (const x of ["Bien dormi", "Haute", "Aucune"]) ok(await t.page.getByRole("button", { name: x, exact: true }).first().getAttribute("aria-pressed") === "true", `« ${x} » n'est plus choisi après rechargement`);
     const d = await t.saved("demo", w => { const id = w.me.clientId; const days = w.days[id]; const k = Object.keys(days).sort().pop(); const x = days[k]; return { r: x.readiness && { s: x.readiness.sleep, e: x.readiness.energy }, kg: x.weight && x.weight.kg, meals: (x.meals || []).length, habits: x.habits || {} }; });
     ok(d.r && d.r.s === 3 && d.r.e === 3, `forme enregistrée : ${JSON.stringify(d.r)}`);
@@ -2501,7 +2506,7 @@ J("E04", "élève", "Séance complète : séries, minuteur de repos (±15 s, pas
     await startToday(t);
     // Un seul compteur (P2-5) : celui de l'en-tête, plus d'« Étape 1 sur 6 » en bas ni dans l'étape. Pendant la
     // mobilité du début, l'en-tête dit « mobilité » (NE-07).
-    await t.see(/exercice 1 sur \d+|\d:\d\d · (?:mobilité|échauffement)/);
+    await t.see(/exercice 1 sur \d+|\d:\d\d\s·\s(?:mobilité|échauffement)/);
     ok(!(await t.page.getByText(/Étape \d+ sur \d+/).count()), "« Étape … sur … » encore affiché");
   });
   await t.step("cibles d'au moins 44 px (zone touchable) : pastille « Démo », « Fermer » d'une feuille, feuille ouverte comprise", async () => {
@@ -2601,8 +2606,7 @@ J("E05", "élève", "Deuxième séance le même jour : question douce, « Pas ma
   await t.step("première séance du jour : mobilité puis « Terminer » (séance courte)", async () => {
     await startToday(t);
     await warmDone(t);
-    await moreRun(t, /^Plan de la séance/);
-    const s = await t.sheetOpen(/^Plan de la séance$/);
+    const s = await openPlan(t);
     await t.tap(/^Terminer \(j'ai fini\)$/, s);
     const c = await t.sheetOpen(/Terminer la séance \?/);
     await t.see(/Il reste \d+ séries prévues/);
@@ -2641,8 +2645,7 @@ J("E05", "élève", "Deuxième séance le même jour : question douce, « Pas ma
     await t.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 });
     await t.see(new RegExp(second));
     await runAllSteps(t, { sets: 2 });
-    await moreRun(t, /^Plan de la séance/);
-    const s = await t.sheetOpen(/^Plan de la séance$/);
+    const s = await openPlan(t);
     await t.tap(/^Terminer \(j'ai fini\)$/, s);
     const k = await t.sheetOpen(/Terminer la séance \?/);
     await t.tap(/^Terminer$/, k);
@@ -2798,8 +2801,7 @@ J("E40", "élève", "Arrêter là avec une raison : « J'avais mal » ouvre « J
     await setsDone(t, 2);
   });
   await t.step("Plan → « Arrêter là » : la différence avec « Terminer (j'ai fini) » est dite, la raison est demandée", async () => {
-    await moreRun(t, /^Plan de la séance/);
-    const s = await t.sheetOpen(/^Plan de la séance$/);
+    const s = await openPlan(t);
     await t.see(/« Arrêter là » : tu t'arrêtes avant la fin, ce que tu as fait reste noté/);
     ok(await t.btn(/^Terminer \(j'ai fini\)$/, s).isVisible(), "pas de « Terminer (j'ai fini) » dans le plan");
     await t.tap(/^Arrêter là$/, s);
@@ -2815,8 +2817,7 @@ J("E40", "élève", "Arrêter là avec une raison : « J'avais mal » ouvre « J
     await t.sheetClosed();
   });
   await t.step("« C'était trop dur » + un mot pour Léa → « Arrêter là » : retour à Aujourd'hui, séance arrêtée en route", async () => {
-    await moreRun(t, /^Plan de la séance/);
-    const s = await t.sheetOpen(/^Plan de la séance$/);
+    const s = await openPlan(t);
     await t.tap(/^Arrêter là$/, s);
     const k = await t.sheetOpen(/^Arrêter là \?$/);
     await t.chip("C'était trop dur", k);
@@ -2839,33 +2840,41 @@ J("E40", "élève", "Arrêter là avec une raison : « J'avais mal » ouvre « J
   });
 });
 
-J("E41", "élève", "Séance lancée par erreur : « Quitter » sans rien noter → « Annuler la séance » ; gardée pour plus tard → « Pas maintenant ? » sur Aujourd'hui", {}, async t => {
+J("E41", "élève", "Séance lancée par erreur : « Quitter » sans rien noter → elle reste à faire, « Reprendre » la rouvre ; app refermée en route → « Pas maintenant ? » sur Aujourd'hui", {}, async t => {
   await t.enterStudent();
-  await t.step("« C'est parti » par erreur, puis « Quitter » : rien n'est noté, trois choix clairs", async () => {
+  await t.step("« C'est parti » par erreur, puis « Quitter » : rien n'est noté, deux choix clairs", async () => {
     await startToday(t);
     await t.tap(/^Quitter$/);
-    const s = await t.sheetOpen(/^Rien n'est encore noté$/);
-    for (const b of [/^Continuer la séance$/, /^La garder pour plus tard$/, /^Annuler la séance$/]) ok(await t.btn(b, s).isVisible(), `bouton absent : ${b}`);
+    const s = await t.sheetOpen(/^Quitter la séance \?$/);
+    await t.see(/Rien n'est encore noté : elle reste à faire, quand tu veux/);
+    for (const b of [/^Continuer la séance$/, /^Quitter$/]) ok(await t.btn(b, s).isVisible(), `bouton absent : ${b}`);
+    ok(await s.locator(".btn.primary").count() === 1, "plus d'un bouton plein dans la feuille « Quitter »");
     await t.shot("quitter");
-    await t.tap(/^Annuler la séance$/, s);
-    await t.toast(/Séance annulée : elle reste à faire/);
+    await t.tap(/^Quitter$/, s);
+    await t.toast(/Ta séance reste à faire/);
     await t.page.waitForFunction(() => /^#\/eleve\/?$/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("pas de retour à Aujourd'hui"); });
-    await t.notSee(/Reprendre ta séance/, "la séance annulée est encore « en cours »");
+    await t.notSee(/Reprendre ta séance/, "la séance quittée est encore « en cours »");
     const l = await t.saved("demo", LAST_LOG);
-    ok(l && l.status === "abandonnee" && l.sets === 0, `séance annulée : ${JSON.stringify(l)}`);
+    ok(l && l.status === "abandonnee" && l.sets === 0, `séance quittée : ${JSON.stringify(l)}`);
   });
-  await t.step("relancée puis gardée pour plus tard : « Reprendre ta séance » et « Pas maintenant ? Annuler cette séance »", async () => {
-    await startToday(t);
+  await t.step("« Reprendre » dans le message : la séance se rouvre là où elle en était", async () => {
+    await (await t.toast(/Ta séance reste à faire/)).getByRole("button", { name: "Reprendre" }).click();
+    await t.page.locator(".sa-head").first().waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("« Reprendre » ne rouvre pas la séance"); });
     await t.tap(/^Quitter$/);
-    const s = await t.sheetOpen(/^Rien n'est encore noté$/);
-    await t.tap(/^La garder pour plus tard$/, s);
+    await t.tap(/^Quitter$/, await t.sheetOpen(/^Quitter la séance \?$/));
+    await t.toast(/Ta séance reste à faire/);
+  });
+  await t.step("relancée, puis l'app refermée en route : « Reprendre ta séance » et « Pas maintenant ? La faire plus tard »", async () => {
+    await startToday(t);
+    await t.reload("demo");
+    await t.go("#/eleve");
     await t.see(/Reprendre ta séance/);
-    await t.tap(/^Pas maintenant \? Annuler cette séance$/);
-    await t.toast(/Séance annulée : elle reste à faire/);
+    await t.tap(/^Pas maintenant \? La faire plus tard$/);
+    await t.toast(/Ta séance reste à faire/);
     await t.notSee(/Reprendre ta séance/, "la séance est encore « en cours » après « Pas maintenant ? »");
   });
-  await t.step("« Annuler » dans le message : la séance revient, à reprendre", async () => {
-    await t.undoToast(/Séance annulée/);
+  await t.step("« Reprendre » dans le message : la séance revient, à reprendre", async () => {
+    await (await t.toast(/Ta séance reste à faire/)).getByRole("button", { name: "Reprendre" }).click();
     await t.see(/Reprendre ta séance/);
   });
 });
@@ -2960,7 +2969,7 @@ J("E43", "élève", "Retour après trois jours sans rien (nouvelle élève) : la
     // Avant la toute première séance, un jour passé sans séance reste neutre (EN-14) : « Pas faite » seulement après.
     if (p.missed > 0) await s.see(/Pas faite/);
     else await s.notSee(/Pas faite/, "« Pas faite » avant la toute première séance");
-    await s.notSee(/version express/, "« version express » dans À venir");
+    await s.notSee(/version courte/, "« version courte » dans À venir : la durée suffit");
     await s.shot("retour");
   });
 });
@@ -2975,11 +2984,12 @@ J("E44", "élève", "Matériel : « Remplacer » › « Pas le matériel » sans
     await warmDone(t);
     ex = await nextExercise(t);
   });
-  await t.step("« Remplacer » : « Pas le matériel » d'office (suivi à distance), la question du matériel en un geste", async () => {
+  await t.step("« Remplacer » : rien de coché d'avance ; « Pas le matériel », la question du matériel en un geste", async () => {
     await moreRun(t, new RegExp(`^Remplacer ${reEsc(ex)}`));
     const s = await t.sheetOpen(new RegExp(`Remplacer ${reEsc(ex)}`));
-    const pressed = await s.getByRole("button", { name: "Pas le matériel", exact: true }).getAttribute("aria-pressed");
-    ok(pressed === "true", "« Pas le matériel » n'est pas la raison proposée pour un suivi à distance");
+    ok(await s.locator('.sa-reasons [aria-pressed="true"]').count() === 0, "une raison est cochée à la place de l'élève");
+    ok(await s.locator(".list button.row").count() === 2, "plus de deux idées d'emblée");
+    await t.chip("Pas le matériel", s);
     await t.see(/Qu'as-tu sous la main \?/);
     await t.shot("materiel");
     await t.tap(/^Rien de spécial/, s);
@@ -3005,6 +3015,7 @@ J("E44", "élève", "Matériel : « Remplacer » › « Pas le matériel » sans
   await t.step("« Remplacer » une autre fois : le matériel n'est plus demandé, il se change en un geste", async () => {
     await moreRun(t, /^Remplacer /);
     const s = await t.sheetOpen(/^Remplacer /);
+    await t.chip("Pas le matériel", s);
     await t.see(/Ton matériel : Rien de spécial/);
     await t.notSee(/Qu'as-tu sous la main \?/, "le matériel est redemandé alors qu'il est retenu");
     await t.tap(/^Fermer$/, s);
@@ -4657,8 +4668,7 @@ J("E45", "élève", "Élève invitée par lien (rien ne part chez le coach) : do
     ok(p && p.zone === "genou" && p.score === 5 && /genou en descendant/.test(p.note || ""), `douleur gardée avec sa note : ${JSON.stringify(p)}`);
   });
   await s.step("« Arrêter là » : raison et mot « gardés », une seule ligne « Préviens Samuel » ; toast sans « Samuel verra »", async () => {
-    await moreRun(s, /^Plan de la séance/);
-    const pl = await s.sheetOpen(/^Plan de la séance$/);
+    const pl = await openPlan(s);
     await s.tap(/^Arrêter là$/, pl);
     const k = await s.sheetOpen(/^Arrêter là \?$/);
     const txt = await textOf(k);
@@ -4818,8 +4828,7 @@ J("E47", "élève", "Essentiel (ED-26, NE-07) : « exercice 1 sur 5 » (la mobil
   await t.step("« Terminer (j'ai fini) » : ce qui reste se compte en exercices ; la fin ne dit pas « 4 / 13 séries »", async () => {
     await t.tap(/^Reprendre$/);
     await t.page.locator(".sa-head").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("« Reprendre » ne rouvre pas la séance"); });
-    await moreRun(t, /^Plan de la séance/);
-    const s = await t.sheetOpen(/^Plan de la séance$/);
+    const s = await openPlan(t);
     await t.tap(/^Terminer \(j'ai fini\)$/, s);
     const c = await t.sheetOpen(/Terminer la séance \?/);
     const txt = await textOf(c);
@@ -5112,10 +5121,10 @@ J("E53", "élève", "Nadia, novice invitée en Essentiel : sa première séance 
     const lvl = await t.world(w => (w.clients.find(c => c.id === w.me.clientId) || {}).level);
     ok(lvl === "essentiel", `niveau de Nadia : ${lvl}`);
   });
-  await t.step("sa première séance : « Première séance · version découverte », 20 min, et « Faire la séance entière » dans « ⋯ »", async () => {
+  await t.step("sa première séance : « Première séance · version courte », 20 min, et « Faire la séance entière » dans « ⋯ »", async () => {
     await t.go("#/eleve");
     await openPreview(t);
-    await t.see(/Première séance · version découverte/i);
+    await t.see(/Première séance · version courte/i);
     await t.see(/20 min · 3 exercices \+ échauffement/);
     await t.see(/Juste 3 exercices, pour apprendre les mouvements/);
     const p = await t.page.evaluate(`(async () => {
@@ -5125,13 +5134,13 @@ J("E53", "élève", "Nadia, novice invitée en Essentiel : sa première séance 
       return p ? { express: !!p.express, discovery: !!p.discovery, minutes: p.minutes, why: p.why } : null;
     })()`);
     ok(p && p.express && p.discovery && p.minutes === 20, `plan du jour : ${JSON.stringify(p)}`);
-    ok(/^Ta première séance, en version découverte/.test(p.why) && !/pause|raté/.test(p.why), `raison : ${p.why}`);
+    ok(/^Ta première séance, en version courte/.test(p.why) && !/pause|raté/.test(p.why), `raison : ${p.why}`);
     await t.shot("1-premiere-seance-decouverte");
     await more(t, /^Faire la séance entière/);
     await t.page.waitForFunction(() => /\/seance\//.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("« Faire la séance entière » n'ouvre pas la séance choisie"); });
     await t.settle();
     await t.see(/Séance choisie/);
-    await t.notSee(/version découverte/i, "la séance entière se dit encore « version découverte »");
+    await t.notSee(/version courte/i, "la séance entière se dit encore « version courte »");
     await t.go("#/eleve");
     await openPreview(t);
     await t.see(/20 min · 3 exercices \+ échauffement/, { msg: "rien de commencé : la découverte est de nouveau proposée" });
@@ -5166,7 +5175,7 @@ J("E53", "élève", "Nadia, novice invitée en Essentiel : sa première séance 
   await t.step("Nadia commence sa découverte, puis « J'ai mal » : genou 3/10 → la séance s'adapte (seuil fixé pour elle)", async () => {
     await t.pickStudent("Nadia");
     await t.go("#/eleve");
-    await t.see(/version découverte/i);
+    await t.see(/version courte/i);
     await t.see(/20 min · 3 exercices \+ échauffement/);
     await startToday(t);
     const log = await t.world(w => { const d = w.days[w.me.clientId] || {}; const k = Object.keys(d).sort().pop(); const l = k && (d[k].sessions || [])[0]; return l ? { express: !!l.express, discovery: !!l.discovery } : null; });
@@ -5232,7 +5241,7 @@ J("E54", "élève", "Essentiel, deux séances ratées : la reprise express annon
     ok(done.log && done.log.status !== "en_cours" && done.log.discovery && done.mode === "fixe", `découverte et jours : ${JSON.stringify(done)}`);
   });
   let day = "";
-  await t.step("deux séances ratées plus tard : « Version express », 20 min, sans « version découverte »", async () => {
+  await t.step("deux séances ratées plus tard : « Version courte », 20 min, sans « première séance »", async () => {
     const r = await t.page.evaluate(`(async () => {
       const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)});
       const S = (await import(${JSON.stringify(`${t.base}src/lib/store.js`)})).store;
@@ -5252,9 +5261,9 @@ J("E54", "élève", "Essentiel, deux séances ratées : la reprise express annon
     await t.settle();
     await t.go("#/eleve");
     await openPreview(t);
-    await t.see(/Version express/i);
+    await t.see(/Version courte/i);
     await t.see(/20 min/);
-    await t.notSee(/version découverte/i, "la reprise après une pause se dit « version découverte »");
+    await t.notSee(/première séance/i, "la reprise après une pause se dit « première séance »");
     await t.shot("1-reprise-express");
   });
   await t.step("« C'est parti » : la séance commencée est l'express (journal, 3 exercices au plus, 20 min), pas la séance entière", async () => {
@@ -5886,13 +5895,13 @@ J("E59", "élève", "Novice qui ne sait pas pour son genou : séance découverte
     await s.see(/À voir avec un professionnel de santé/);
     await s.see(/tes séances restent douces/);
     const all = await s.text();
-    ok(!/version découverte/i.test(all), "une version découverte annoncée alors que la séance reste douce");
+    ok(!/version (?:découverte|courte)/i.test(all), "une version courte annoncée alors que la séance reste douce");
     await s.tap(/^J'en ai parlé$/);
     await s.tap(/^Oui, j'en ai parlé$/);
     await s.toast(/C'est noté/);
   });
-  await s.step("Aujourd'hui : première séance en version découverte, 20 min, 3 exercices", async () => {
-    await s.see(/première séance · version découverte/i);
+  await s.step("Aujourd'hui : première séance en version courte, 20 min, 3 exercices", async () => {
+    await s.see(/première séance · version courte/i);
     await s.see(/20 min · 3 exercices \+ échauffement/);
   });
   await s.step("aperçu : le genou est ménagé par des exercices simples, l'alternative de Léa d'abord ; jamais un squat, une fente ou un exercice sur une jambe", async () => {
@@ -5913,7 +5922,7 @@ J("E59", "élève", "Novice qui ne sait pas pour son genou : séance découverte
     const ex1 = await nextExercise(s);
     ok(ex1 === "Pont fessier", `premier exercice : « ${ex1} » au lieu du Pont fessier prévu par Léa`);
     await s.see(/exercice 1 sur 3/);
-    await moreRun(s, /^Passer à la suite/);
+    await moreRun(s, /^Passer cet exercice/);
     await s.see(/exercice 2 sur 3/);
   });
   await s.step("« Remplacer » les pompes : la liste écarte ce qui sollicite le genou ; « Pompes contre le mur », puis « Quitter »", async () => {
@@ -5925,9 +5934,7 @@ J("E59", "élève", "Novice qui ne sait pas pour son genou : séance découverte
     ok(/Sans les exercices qui sollicitent : genou\./.test(txt), `la feuille ne dit pas qu'elle écarte le genou : ${txt.slice(0, 300)}`);
     await sh.locator("button.row, .list button").filter({ hasText: /Pompes contre le mur/ }).first().click();
     await s.toast(/Pompes contre le mur à la place de Pompes mains surélevées\./);
-    await s.tap(/^Quitter$/);
-    const keep = s.btn(/^La garder pour plus tard$/);
-    if (await keep.isVisible().catch(() => false)) await keep.click();
+    await s.tap(/^Quitter$/); // l'échauffement est noté : rien à demander, la séance est gardée
     await s.see(/Reprendre ta séance/);
   });
   await s.step("« Ton programme a changé » : un seul bouton, « Remettre « Pompes mains surélevées » » ; les changements pour le genou se lisent sans bouton", async () => {
@@ -6107,7 +6114,7 @@ J("C34", "coach", "Semaine d'un élève lisible et juste, même sur iPhone SE : 
 J("E60", "élève", "Novice invitée qui ne peut pas lundi : « Demain » → message prêt pour Léa ; « Finalement, je la fais aujourd'hui » même après le message ; jeudi : rien n'est en retard, jamais « Pas faite » avant sa toute première séance (EN-06, EN-13, EN-14, EN-19)", { se: true }, async t => {
   const { s, welcome } = await emmaJoins(t);
   await s.step("Bienvenue puis Aujourd'hui : la première séance est courte (20 min, 3 exercices) et le dit", async () => {
-    ok(/Version découverte · 20 min · 3 exercices \+ échauffement/.test(welcome.replace(/\s+/g, " ")), `« Bienvenue » : ${welcome.replace(/\s+/g, " ").slice(0, 300)}`);
+    ok(/Version courte · 20 min · 3 exercices \+ échauffement/.test(welcome.replace(/\s+/g, " ")), `« Bienvenue » : ${welcome.replace(/\s+/g, " ").slice(0, 300)}`);
     await s.see(/20 min · 3 exercices \+ échauffement/);
     await s.see(/En salle : [^.]*haltères/);
     await s.see(/La séance entière viendra la fois suivante\./);
@@ -6135,7 +6142,7 @@ J("E60", "élève", "Novice invitée qui ne peut pas lundi : « Demain » → me
     await back.click();
     await s.toast(/Séance A : remise à aujourd'hui\./);
     await s.sheetClosed();
-    await s.see(/première séance · version découverte/i);
+    await s.see(/première séance · version courte/i);
     ok(/Pas possible aujourd'hui/.test(await heroMenu(s)), "la séance remise à aujourd'hui ne peut plus se reporter");
   });
   await s.step("nouveau report à demain, puis « Fermer »", async () => {
@@ -8305,7 +8312,7 @@ J("E71", "élève", "Anne ajoute « Pied » à ses zones à ménager : sa séanc
     await openPreview(t);
     await t.tap(/^Adaptée pour toi/);
     await t.see(/Pied à ménager : Marche rapide → Vélo, l'alternative prévue par Léa\./);
-    await t.see(/Pied à ménager : Marche talon-pointe → Chat-vache/);
+    await t.see(/Pied à ménager : Marche talon-pointe → Dos rond puis creux \(chat-vache\)/);
     const p = await planOf(t, "pied");
     ok(!p.on.length, `exercices sur le pied encore prévus : ${p.on.join(", ")}`);
     await t.shot("pied-a-menager");
@@ -8318,7 +8325,7 @@ J("E72", "élève", "Mollet à 7/10 noté dans la forme du jour, un jour de circ
     await openPreview(t);
     await t.tap(/^Adaptée pour toi/);
     await t.see(/Douleur au mollet : exercice remplacé, Sauts écartés \(jumping jacks\) → Vélo, l'alternative prévue par Léa\./);
-    await t.see(/Montées de genoux → Chat-vache/);
+    await t.see(/Montées de genoux → Dos rond puis creux \(chat-vache\)/);
     const p = await planOf(t, "mollet");
     ok(!p.on.length, `exercices sur le mollet encore prévus : ${p.on.join(", ")}`);
     await t.shot("mollet");
@@ -9143,7 +9150,7 @@ J("E87", "élève", "Séance B, développé couché à 16 kg : « J'ai mal », g
   let planned = 0;
   await t.step("jusqu'au développé couché haltères ; une série à la charge prévue", async () => {
     await warmDone(t);
-    for (let i = 0; i < 6 && !/Développé couché/.test(await t.page.locator(".sa-ex-name").first().innerText().catch(() => "")); i++) { await moreRun(t, /^Passer à la suite/); await t.sheetClosed(); await t.page.waitForTimeout(900); }
+    for (let i = 0; i < 6 && !/Développé couché/.test(await t.page.locator(".sa-ex-name").first().innerText().catch(() => "")); i++) { await moreRun(t, /^Passer (?:cet exercice|à la suite)/); await t.sheetClosed(); await t.page.waitForTimeout(900); }
     await t.see(/Développé couché/);
     planned = await t.page.evaluate(`(async () => { const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)}), { store } = await import(${JSON.stringify(`${t.base}src/lib/store.js`)}); return E.todayFor(store.get(), "julie", Date.now()).items.find(i => /Développé couché/.test(i.name)).sets[0].kg; })()`);
     ok(planned >= 10, `charge prévue : ${planned}`);
@@ -9948,14 +9955,14 @@ J("C100", "coach", "Genou à 6/10 le matin, des exercices remplacés : la feuill
     await t.tap(/^Séance faite avec moi$/);
     await t.sheetOpen(/Séance faite avec moi/);
     await t.chip("Dos et hanches", t.sheet());
-    await row(/à la place de Mobilité des hanches/).waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("la ligne ne dit pas de qui elle prend la place"); });
+    await row(/à la place de Rotation des hanches/).waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("la ligne ne dit pas de qui elle prend la place"); });
     await t.shot("a-la-place");
   });
   await t.step("c'est celui du programme qui a été fait : ses chiffres à lui", async () => {
     await t.tap(/^Ajuster Cercles d'épaules$/, t.sheet());
-    await t.tap(/^C'était plutôt Mobilité des hanches 90\/90$/, t.sheet());
-    await row(/^Mobilité des hanches 90\/90/).waitFor({ state: "visible", timeout: 6000 });
-    ok(/2 × 6/.test((await row(/^Mobilité des hanches 90\/90/).innerText()).replace(/[\u00a0\u202f]/g, " ")), "les chiffres sont restés ceux du remplaçant");
+    await t.tap(/^C'était plutôt Rotation des hanches 90\/90$/, t.sheet());
+    await row(/^Rotation des hanches 90\/90/).waitFor({ state: "visible", timeout: 6000 });
+    ok(/2 × 6/.test((await row(/^Rotation des hanches 90\/90/).innerText()).replace(/[\u00a0\u202f]/g, " ")), "les chiffres sont restés ceux du remplaçant");
     await t.page.waitForTimeout(700);
     await t.tap(/^Noter la séance$/, t.sheet());
     await t.sheetClosed();
@@ -10121,8 +10128,8 @@ const spotted = (names, re) => names.filter(n => re.test(n.replace(/sans saut/gi
 
 J("E92", "élève", "Nina, sans matériel : « Circuit · 2 tours » dans l'aperçu et dans la séance ; la troisième séance, « Intervalles et marche », dure ce qu'elle annonce, jamais « 6 × 20 min » (ELV-01, P2)", { key: true, se: true }, async t => {
   const { s } = await ninaJoins(t);
-  await s.step("première séance, version découverte : 2 tours annoncés, 2 tours à faire", async () => {
-    await s.see(/première séance · version découverte/i);
+  await s.step("première séance, version courte : 2 tours annoncés, 2 tours à faire", async () => {
+    await s.see(/première séance · version courte/i);
     await openPreview(s);
     await s.see(/2 tours/);
     await s.notSee(/[3-9] tours/, "l'aperçu annonce plus de tours que la séance n'en compte");
@@ -13583,6 +13590,8 @@ J("E135", "élève", "« Poitrine » ou 8 sur 10 : la raison du bouton rouge se 
     await t.shot("poitrine");
   });
   await t.step("forme du jour, genou à 8 : « pas d'effort maintenant » se voit avant d'enregistrer", async () => {
+    await t.tap(/^Changer$/); // l'endroit choisi a replié la liste
+    await t.page.waitForTimeout(700); // la garde du double toucher
     await t.chip("Genou");
     await t.page.waitForTimeout(400);
     await t.tap(/^8 sur 10/);
@@ -13601,6 +13610,8 @@ J("E135", "élève", "« Poitrine » ou 8 sur 10 : la raison du bouton rouge se 
     await t.chip("Poitrine", k);
     await seen(/Une douleur dans la poitrine pendant l'effort doit être prise au sérieux/, "« J'ai mal », l'avertissement « poitrine »");
     await t.shot("seance-poitrine");
+    await t.tap(/^Changer$/, k);
+    await t.page.waitForTimeout(700);
     await t.chip("Genou", k);
     await t.page.waitForTimeout(400);
     await t.tap(/^8 sur 10/, k);
@@ -13622,8 +13633,7 @@ J("E135", "élève", "« Poitrine » ou 8 sur 10 : la raison du bouton rouge se 
     await t.sheetClosed();
   });
   await t.step("« Arrêter là », un mot grave : « Arrêter et signaler » dit pourquoi, sous les yeux", async () => {
-    await moreRun(t, /^Plan de la séance/);
-    await t.tap(/^Arrêter là$/, await t.sheetOpen(/^Plan de la séance$/));
+    await t.tap(/^Arrêter là$/, await openPlan(t));
     const k = await t.sheetOpen(/^Arrêter là \?$/);
     await t.fill(/^Un mot pour Léa/, "j'ai mal dans la poitrine", k);
     await seen(/Ce que tu décris peut être sérieux/, "« Arrêter là », un mot grave");
@@ -13733,23 +13743,28 @@ J("C130", "coach", "Les messages de tous les jours : « séance faite ! », « t
   });
 });
 
-J("E129", "élève", "« J'ai que 20 minutes » : la version courte dans « ⋯ » de la carte ou dans « Pas possible aujourd'hui », son contenu dit avant de partir ; finie, elle compte, et Léa voit que c'était la courte ; un circuit au chrono garde son chrono", { key: true, se: true }, async t => {
+J("E129", "élève", "« J'ai que 20 minutes » : la version courte sous « Commencer », ou dans « ⋯ » de la carte, son contenu dit avant de partir ; finie, elle compte, et Léa voit que c'était la courte ; un circuit au chrono garde son chrono", { key: true, se: true }, async t => {
   await t.page.clock.install({ time: MONDAY_0930 });
   await t.enterStudent("Julie");
   const pick = (/** @type {RegExp} */ re) => t.page.getByRole("group", { name: "Durée de la séance" }).getByRole("button", { name: re });
-  await t.step("Aujourd'hui : « ⋯ » de la carte propose « Version courte : 20 min »", async () => {
+  await t.step("Aujourd'hui : « Pas le temps ? 20 min » sous « Commencer », et « Version courte : 20 min » dans « ⋯ »", async () => {
+    await onScreen(t.btn(/^Pas le temps \? 20 min$/), "« Pas le temps ? 20 min »");
     ok(/Version courte : 20 min/.test(await heroMenu(t)), "pas de version courte dans « ⋯ » de la carte du jour");
+    await t.shot("pas-le-temps");
   });
-  await t.step("« Pas possible aujourd'hui » : la version courte passe avant le choix d'un autre jour", async () => {
+  await t.step("« Pas possible aujourd'hui » : trois jours au plus, aucun qui aligne trop de séances ; les autres d'un geste", async () => {
     await cantToday(t);
-    const offer = t.sheet().getByRole("button", { name: /Juste peu de temps/ });
-    await offer.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("la feuille ne propose pas la version courte"); });
-    await t.page.waitForTimeout(700);
-    await onScreen(offer, "« Juste peu de temps ? »");
+    const s = await t.sheetOpen(/Déplacer la séance/), days = s.locator("button.mv-day");
+    ok(await days.count() === 3, `${await days.count()} jours d'emblée`);
+    await t.notSee(/d'affilée/);
     await t.shot("pas-possible");
-    await offer.click();
-    await t.see(/Ta séance du jour/);
-    ok(await pick(/^Courte/).getAttribute("aria-pressed") === "true", "« Courte » n'est pas choisie d'avance");
+    await t.tap(/^Voir d'autres jours$/, s);
+    ok(await days.count() > 3, "« Voir d'autres jours » n'en montre pas plus");
+    await t.tap(/^Annuler$/, s);
+    await t.sheetClosed();
+    await openPreview(t);
+    await pick(/^Courte/).click();
+    ok(await pick(/^Courte/).getAttribute("aria-pressed") === "true", "« Courte » ne se choisit pas");
   });
   await t.step("l'aperçu dit ce qu'elle contient ; « En entier » et « Courte » se comparent ; un rechargement garde le choix", async () => {
     await t.see(/Peu de temps\s: l'échauffement, puis 3 exercices, deux séries au plus\. Elle compte comme ta séance du jour\. Léa verra que c'est la version courte\./);
@@ -13764,8 +13779,9 @@ J("E129", "élève", "« J'ai que 20 minutes » : la version courte dans « ⋯ 
     await t.reload("demo");
     await t.see(/Peu de temps\s: l'échauffement/, { timeout: 25000, msg: "le rechargement a rendu la séance entière" });
   });
-  await t.step("elle se fait comme les autres, et compte dans la semaine", async () => {
+  await t.step("elle se fait comme les autres, son en-tête dit qu'elle est courte, et elle compte dans la semaine", async () => {
     await startToday(t);
+    ok(/ · courte$/.test(await plain(textOf(t.page.locator(".sa-head-title")))), "l'en-tête ne dit pas que c'est la version courte");
     await runAllSteps(t);
     await t.tap(/^Terminer la séance$/, ".sa-dock");
     await t.page.getByRole("group", { name: "Effort ressenti" }).getByRole("button").nth(1).click();
@@ -14603,7 +14619,7 @@ J("E136", "élève", "Aujourd'hui, au premier regard : une seule chose à faire,
   await t.step("« Noter quelque chose » : six façons, à un toucher", async () => {
     await t.tap(/^Noter quelque chose/);
     const s = await t.sheetOpen(/^Noter quelque chose$/), l = (await linesOf(s)).join(" | ");
-    for (const re of [/Dis-moi ce que tu as fait/, /Un repas/, /Mon poids/, /Une douleur/, /Comment je me sens/, /Un jour passé/]) ok(re.test(l), `il manque ${re} : ${l}`);
+    for (const re of [/Dis-moi ce que tu as fait/, /Un repas/, /Mon poids/, /Une douleur/, /Ma forme du jour/, /Un jour passé/]) ok(re.test(l), `il manque ${re} : ${l}`);
     await t.shot("noter");
     await t.tap(/^Un repas/, s);
     await t.sheetOpen(/^Mes repas$/);
@@ -14614,8 +14630,9 @@ J("E136", "élève", "Aujourd'hui, au premier regard : une seule chose à faire,
     await t.page.keyboard.press("Escape");
     await t.sheetClosed();
     await openNote(t, /^Une douleur/);
-    await t.see(/Une douleur \?/);
+    await t.see(/^Une douleur$/m);
     await t.see(/Où \?/);
+    await t.notSee(/Comment as-tu dormi/, "« Une douleur » demande d'abord le sommeil");
   });
 });
 
@@ -14738,7 +14755,7 @@ J("E139", "élève", "Progrès et Séances : une phrase et trois lignes, puis un
   });
 });
 
-J("E140", "élève", "En séance : « J'ai mal » toujours sous les yeux, un seul bouton plein à chaque étape ; « ⋯ » garde le reste (remplacer, plan, revenir, arrêter), et « Quitter » ne perd rien", { key: true, se: true }, async t => {
+J("E140", "élève", "En séance : « J'ai mal » toujours sous les yeux, un seul bouton plein à chaque étape ; « ⋯ » garde trois choix (remplacer, passer, arrêter), le plan s'ouvre en touchant « exercice 1 sur 5 », et « Quitter » ne perd rien", { key: true, se: true }, async t => {
   await t.page.clock.install({ time: MONDAY_0930 });
   await t.enterStudent("Julie");
   const one = async (/** @type {string} */ where) => {
@@ -14761,10 +14778,16 @@ J("E140", "élève", "En séance : « J'ai mal » toujours sous les yeux, un seu
     await t.shot("mobilite");
     await warmDone(t);
   });
-  await t.step("exercice : « Série faite » ; « ⋯ » : remplacer, plan, revenir, mots du sport, terminer, arrêter", async () => {
+  await t.step("exercice : « Série faite » ; « ⋯ » : remplacer, passer, arrêter ; le plan et les mots du sport, là où l'on se pose la question", async () => {
     await one("exercice");
     const m = await menu();
-    for (const re of [/Remplacer /, /Plan de la séance/, /Revenir en arrière/, /Les mots du sport/, /Terminer/, /Arrêter là/]) ok(re.test(m), `il manque ${re} dans « ⋯ » : ${m}`);
+    for (const re of [/Remplacer /, /Passer cet exercice/, /Arrêter là/]) ok(re.test(m), `il manque ${re} dans « ⋯ » : ${m}`);
+    for (const re of [/Plan de la séance/, /Revenir en arrière/, /Les mots du sport/, /Terminer/]) ok(!re.test(m), `${re} est encore dans « ⋯ » : ${m}`);
+    const p = await openPlan(t);
+    ok(await t.btn(/^Terminer \(j'ai fini\)$/, p).isVisible(), "pas de « Terminer (j'ai fini) » dans le plan");
+    await t.shot("plan");
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
     await t.shot("exercice");
     await t.page.locator(".sa-dock .sa-do").first().click();
     await one("repos");
