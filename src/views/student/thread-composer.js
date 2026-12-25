@@ -388,7 +388,7 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
         </div>
         <${Button} kind="primary" icon="send" loading=${rec === "saving" || rec === "starting"} onClick=${sendRec}>Envoyer<//>
       </div>` : html`<div class="sb-inputrow">
-        <${IconButton} icon="image" label="Envoyer une photo" onClick=${() => file.current && file.current.click()} class="sb-cbtn" />
+        <${IconButton} icon="image" kind="soft" label="Envoyer une photo" onClick=${() => file.current && file.current.click()} class="sb-cbtn" />
         <div class="sb-input" ref=${box}>
           <${TextArea} value=${text} onInput=${v => setText(v)} rows=${1} maxLength=${4000}
             placeholder=${`Écris à ${coachName}…`} label=${`Message à ${coachName}`} onSubmit=${sendText} />

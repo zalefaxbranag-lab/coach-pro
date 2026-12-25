@@ -15388,16 +15388,16 @@ J("L01", "coach", "Vrais comptes : Samuel crée son espace en trois champs, ajou
     await t.fill(/^Message à Nadia/, "Parfait. Prends ton temps, je regarde ta séance ce soir.");
     await t.tap(/^Envoyer$/);
   });
-  await t.step("elle écrit encore, leur conversation ouverte chez lui : le message se voit, « Envoyer » ne passe pas sous la barre du bas", async () => {
+  await t.step("elle écrit encore, leur conversation ouverte chez lui : le message se voit, sa barre d'écriture ne passe pas sous la barre du bas", async () => {
     await s.fill(/^Message à Samuel/, "Et j'ai bien mes baskets !");
     await s.tap(/^Envoyer à Samuel$/);
     await t.see(/Et j'ai bien mes baskets !/, { timeout: 10000 });
     await t.page.waitForTimeout(400);
     const hid = await t.page.evaluate(() => {
-      const b = [...document.querySelectorAll("#app button")].filter(x => /^Envoyer$/.test((/** @type {HTMLElement} */ (x).innerText || "").trim())).pop();
-      if (!b) return "pas de bouton « Envoyer »";
+      const b = [...document.querySelectorAll("#app textarea")].pop();
+      if (!b) return "pas de champ pour lui écrire";
       const r = b.getBoundingClientRect(), hit = document.elementsFromPoint(r.left + r.width / 2, r.bottom - 4).find(e => !e.closest(".toasts, .toast")); // « Message envoyé » passe dessus un instant
-      return hit && (b.parentElement || b).contains(hit) ? "" : `« Envoyer » caché : de ${Math.round(r.top)} à ${Math.round(r.bottom)} sur ${innerHeight}, sous « ${hit ? `${hit.tagName} ${hit.className} ${(/** @type {HTMLElement} */ (hit).innerText || "").slice(0, 60)}` : "rien"} »`;
+      return hit && (b.parentElement || b).contains(hit) ? "" : `le champ est caché : de ${Math.round(r.top)} à ${Math.round(r.bottom)} sur ${innerHeight}, sous « ${hit ? `${hit.tagName} ${hit.className} ${(/** @type {HTMLElement} */ (hit).innerText || "").slice(0, 60)}` : "rien"} »`;
     });
     ok(!hid, hid);
   });
