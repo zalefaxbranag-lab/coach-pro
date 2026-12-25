@@ -111,8 +111,10 @@ export function VoiceRecorder({ onDone, onCancel, sendLabel = "Envoyer" }) {
       <span class="ca-rec-time tnum" aria-live="off">${fmtClock(sec)}</span>
       <span class="xs muted">${state === "starting" ? "Ouverture du micro…" : state === "stopping" ? "Un instant…" : `Encore ${fmtClock(left)} au plus`}</span>
     </div>
-    <button type="button" class="btn ghost ca-tap" onClick=${cancel} disabled=${state === "stopping"}>Annuler</button>
-    <${Button} kind="primary" icon="square" onClick=${stop} loading=${state === "stopping"} disabled=${state === "starting"}>Arrêter<//>
+    <div class="ca-rec-acts">
+      <button type="button" class="btn ghost ca-tap" onClick=${cancel} disabled=${state === "stopping"}>Annuler</button>
+      <${Button} kind="primary" icon="square" onClick=${stop} loading=${state === "stopping"} disabled=${state === "starting"}>Arrêter<//>
+    </div>
   </div>`;
 }
 

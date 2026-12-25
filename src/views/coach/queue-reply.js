@@ -201,7 +201,9 @@ export function useReply(o) {
   const aiLabel = ownBase.trim() ? (origin === "ia" ? "Réécrire" : "Améliorer") : text.trim() ? "Réécrire" : "Écrire avec ton copilote";
   const aiAria = ownBase.trim() ? "Améliorer mon texte avec ton copilote" : text.trim() ? "Réécrire avec ton copilote" : "Écrire avec ton copilote";
 
-  const tools = (badge || aiOn) && html`<div class="ca-reply-tools">
+  const aiBtn = html`<button type="button" class="btn soft ca-tap ca-ai-btn" aria-label=${aiAria} onClick=${rewrite}><${Icon} name="sparkles" />${aiLabel}</button>`;
+  /** @param {any} [more] un bouton de plus, devant celui du copilote */
+  const toolRow = more => (badge || aiOn) && html`<div class="ca-reply-tools">
       <span class="hstack ca-reply-links" style="--gap:6px">${!loading && badge}
         ${showOwn && html`<button type="button" class="ca-link" onClick=${backToOwn}>Revenir à mon texte</button>`}
         ${!loading && !showOwn && origin === "ia" && o.draft && html`<button type="button" class="ca-link" onClick=${backToModel}>Revenir au texte tout prêt</button>`}
@@ -209,8 +211,10 @@ export function useReply(o) {
       ${aiOn && (loading
         ? html`<span class="hstack ca-ai-wait" role="status"><${Icon} name="loader-circle" class="spin" /><span class="small">${improving.current ? "Ton copilote relit ton texte…" : "Ton copilote écrit…"}</span>
             <button type="button" class="btn ghost ca-tap" onClick=${stop}>Annuler</button></span>`
-        : html`<button type="button" class="btn soft ca-tap ca-ai-btn" aria-label=${aiAria} onClick=${rewrite}><${Icon} name="sparkles" />${aiLabel}</button>`)}
+        : more ? html`<span class="hstack" style="--gap:6px">${more}${aiBtn}</span>` : aiBtn)}
+      ${!aiOn && more}
     </div>`;
+  const tools = toolRow();
   const notes = html`${showDanger && !o.hideDangerNote && (harm ? html`<${Notice} tone="danger" icon="heart" title=${harm.title}>${harm.text} Ton copilote ne lit pas ces messages.<//>`
         : html`<${Notice} tone="danger" icon="shield-alert">${COACH_DANGER_NOTE}<//>`)}
       ${!showDanger && aside.kinds.length > 0 && html`<${Notice} tone="info" icon="shield-alert">${asideNote(aside.kinds, aiOn)}<//>`}`;
@@ -237,9 +241,12 @@ export function useReply(o) {
   // La même réponse en barre d'écriture, au bas de l'écran (fil d'un élève, sur téléphone) : une ligne, qui grandit avec le texte. Le copilote
   // est à un geste tant que rien n'est écrit ; dès qu'il y a un texte, ce qu'on peut en faire se lit juste au-dessus.
   const has = !!text.trim(), mic = o.voice !== false && canRecord();
+  const micBtn = html`<${IconButton} icon="mic" kind="soft" label="Répondre par une note vocale" onClick=${startVoice} />`;
+  // Un texte tout prêt, pas encore le sien : il peut toujours répondre de vive voix, sans l'effacer d'abord.
+  const spoken = mic && has && !loading && !own.trim() && (origin === "modele" || origin === "ia");
   const dock = recording ? body : html`<div class="ca-dock-in" ref=${wrapRef}>
     ${notes}
-    ${(loading || has || showOwn) && tools}
+    ${(loading || has || showOwn) && toolRow(spoken && micBtn)}
     ${tail}
     <div class="sb-inputrow">
       ${o.tool || null}
@@ -247,7 +254,7 @@ export function useReply(o) {
         placeholder=${waiting ? "Ton copilote écrit…" : o.placeholder || "Écris ta réponse…"} onInput=${onType} onSubmit=${sendText} /></div>
       ${aiOn && !has && !loading && html`<${IconButton} icon="sparkles" label=${aiAria} onClick=${rewrite} />`}
       ${has || !mic ? html`<${IconButton} icon="send" kind="accent" label=${o.sendLabel || "Envoyer"} disabled=${!has || loading} onClick=${sendText} />`
-        : html`<${IconButton} icon="mic" kind="soft" label="Répondre par une note vocale" onClick=${startVoice} />`}
+        : micBtn}
     </div>
   </div>`;
   const ai = origin === "ia" && !!aiText.trim() && text.trim() === aiText.trim();

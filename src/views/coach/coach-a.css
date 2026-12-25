@@ -666,6 +666,7 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-rec-take { width: 100%; }
 .ca-rec-note { margin: -4px 0 0; }
 .ca-rec-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.ca-rec:not(.err, .ca-rec-review) > :is(.grow, .ca-rec-acts) { flex: 1 0 auto; } /* « Annuler » et « Arrêter » passent à la ligne ensemble */
 /* Pied de feuille dont le bouton d'action est long (« Envoyer et terminer ») : à 320 px, les boutons passent l'un sous l'autre. */
 .ca-foot-wrap { display: flex; flex-wrap: wrap; gap: 10px; }
 .ca-foot-wrap > .btn { flex: 1 1 0; min-width: max-content; }
@@ -788,5 +789,6 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-dock .sb-inputrow > .icon-btn[aria-label^="Écrire avec"] { color: var(--accent-text); margin-inline: -4px; }
 .ca-dock .sb-input .textarea { max-height: 176px; }
 .ca-dock .ca-reply-tools { min-height: 40px; padding: 0 4px; }
+.ca-dock .ca-reply-tools .icon-btn { width: 44px; height: 44px; }
 .ca-dock .notice { padding: 10px 12px; }
 .ca-dock-ask { padding: 12px 14px; }
