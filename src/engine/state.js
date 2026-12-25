@@ -13,7 +13,7 @@ import { zoneLabel } from "../domain/zones.js";
 import { agenda, progressOf, deJour, easedOn, scheduleAt } from "./agenda.js";
 import { metrics, plannedIn, sessionsCounted, weekTally } from "./metrics.js";
 import { sessionInProgress, liveWords } from "./session.js";
-import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, gap, shift, mondayDn, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, inviteToSend, endDot, answersStudent } from "./util.js";
+import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, gap, shift, mondayDn, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, inviteToSend, endDot, answersStudent, programStart } from "./util.js";
 import { seanceNom, doneOf, deNom, low, lateTxt, latesTxt } from "./words.js";
 import { arr } from "./ops.js";
 import { noCheer } from "./said.js";
@@ -387,8 +387,8 @@ function weekGoalOf(world, c, program, days, ag, today) {
   // Le compte du bilan et de Progrès (`weekTally`), semaine entière. Programme ou jours changés en route, maladie, pause,
   // arrivée un jeudi : la fiche, Séances, Progrès et le bilan donnent le même total.
   const t = withoutUnsaid(world, c, weekTally(c, program, days, week[0].date, today)), first = !!(ag.today.first && ag.next), eve = shift(today, 1);
-  // La première séance, proposée la veille d'un jour prévu : c'est l'une ou l'autre, jamais les deux de suite (`easedOn`, EL1-16).
-  const either = first && week.some(d => d.date === eve) && easedOn(c, x => scheduleAt(program, kn(x)), /** @type {any} */ ({ ...days, [today]: { ...days[today], sessions: [{ status: "faite" }] } }), dn(eve), dn(today), today);
+  // La première séance, proposée la veille d'un jour prévu : en avance, c'est l'une ou l'autre, jamais les deux de suite (`easedOn`, EL1-16).
+  const either = first && week.some(d => d.date === eve) && easedOn(c, x => scheduleAt(program, kn(x)), /** @type {any} */ ({ ...days, [today]: { ...days[today], sessions: [{ status: "faite" }] } }), dn(eve), dn(programStart(c, program).key || today), today);
   const r = weekCount(week, t.done, first, { of: t.planned - (either ? 1 : 0) });
   return { ...r, said: r.text, ...(t.ahead ? { ahead: t.ahead } : {}), ...(t.unsaid ? { unsaid: t.unsaid, text: [r.text, unsaidSaid(t.unsaid, !r.text)].filter(Boolean).join(", ") } : {}) };
 }
