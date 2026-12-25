@@ -105,12 +105,12 @@ export function ElanPage({ me, w, now }) {
       ${trio.map(x => html`<div class=${`card gm-stat ${x.tone}`} key=${x.k}><${Icon} name=${x.icon} size=${22} /><b><${CountUp} to=${x.v} /></b><span>${x.k}</span></div>`)}
     </div>`}
     ${heavy && html`<${Card} class="gm-heavy"><span class="gm-medal accent" style="--sz:52px" aria-hidden="true"><${Icon} name="dumbbell" size=${24} /></span>
-      <span class="grow"><b>${E.tonsTxt(g.counts.kilos)} soulevées</b><span class="small sub">${heavy}, et même un peu plus</span></span><//>`}
+      <span class="grow"><b>${E.liftedTxt(g.counts.kilos)}</b><span class="small sub">${heavy}, et même un peu plus</span></span><//>`}
     ${g.next.length > 0 && html`<section class="section" aria-labelledby="gm-next">
       <div class="section-head"><h2 class="h3" id="gm-next">Les prochains</h2></div>
       <div class="list gm-next">${g.next.slice(0, 3).map(m => html`<div class="row" key=${m.id}>
         <${Medal} m=${m} size=${52} />
-        <span class="grow"><span class="title">${m.title}${m.kind === "semaines" ? ` ${m.sub}` : m.kind === "kilos" ? " soulevées" : ""}</span><span class="subline tnum">${markSaid(m)}</span></span>
+        <span class="grow"><span class="title">${m.kind === "kilos" ? E.liftedTxt(m.of) : `${m.title}${m.kind === "semaines" ? ` ${m.sub}` : ""}`}</span><span class="subline tnum">${markSaid(m)}</span></span>
       </div>`)}</div>
     </section>`}
     ${won.length > 0 && html`<section class="section" aria-labelledby="gm-won">

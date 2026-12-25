@@ -49,8 +49,12 @@ export function heavyAs(kilos) {
   const last = HEAVY.filter(([k]) => kilos >= k).pop();
   return last ? `Le poids ${last[1]}` : "";
 }
+/** En tonnes, arrondi comme il s'affiche : c'est lui qui fait l'accord (« 1,9 tonne », « 2 tonnes »). @param {number} kilos */
+const tonsOf = kilos => (kilos < 10000 ? Math.round(kilos / 100) / 10 : Math.round(kilos / 1000));
 /** « 12,4 tonnes », « 640 kg ». @param {number} kilos */
-export const tonsTxt = kilos => (kilos >= 1000 ? `${num(kilos / 1000, kilos < 10000 ? 1 : 0)}\u00a0${kilos >= 2000 ? "tonnes" : "tonne"}` : `${num(Math.round(kilos), 0)}\u00a0kg`);
+export const tonsTxt = kilos => (kilos >= 1000 ? `${num(tonsOf(kilos), 1)}\u00a0${tonsOf(kilos) >= 2 ? "tonnes" : "tonne"}` : `${num(Math.round(kilos), 0)}\u00a0kg`);
+/** « 12,4 tonnes soulevées », « 1 tonne soulevée », « 640 kg soulevés ». @param {number} kilos */
+export const liftedTxt = kilos => `${tonsTxt(kilos)} ${kilos < 1000 ? "soulevés" : tonsOf(kilos) >= 2 ? "soulevées" : "soulevée"}`;
 
 /** @type {{ kind:MarkKind, icon:string, tone:Mark["tone"], steps:number[], title:(n:number)=>string, sub:(n:number)=>string }[]} */
 const FAMILIES = [

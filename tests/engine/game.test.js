@@ -119,5 +119,8 @@ test("le poids soulevé se compare à ce qu'on connaît, à partir d'une tonne",
   assert.equal(E.heavyAs(67000), "Le poids de dix éléphants");
   assert.equal(E.tonsTxt(640), "640\u00a0kg");
   assert.equal(E.tonsTxt(1500), "1,5\u00a0tonne", "moins de deux : au singulier");
+  assert.equal(E.tonsTxt(1970), "2\u00a0tonnes", "l'accord suit le chiffre affiché");
+  assert.equal(E.tonsTxt(67300), "67\u00a0tonnes");
+  assert.deepEqual([640, 1000, 1500, 12400].map(E.liftedTxt), ["640\u00a0kg soulevés", "1\u00a0tonne soulevée", "1,5\u00a0tonne soulevée", "12\u00a0tonnes soulevées"]);
   assert.equal(E.tonsTxt(66528), "67\u00a0tonnes");
 });

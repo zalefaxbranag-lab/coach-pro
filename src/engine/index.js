@@ -60,7 +60,7 @@ export { painsOf } from "./pains.js";
 export { alertCovers } from "./subjects.js";
 export { absenceKnown } from "./presence.js";
 // L'élan de l'élève : points, niveau, semaines d'affilée et paliers, lus dans ce qui est déjà noté.
-export { gameOf, sessionGain, levelOf, heavyAs, tonsTxt, POINTS, HABITS_MAX } from "./game.js";
+export { gameOf, sessionGain, levelOf, heavyAs, tonsTxt, liftedTxt, POINTS, HABITS_MAX } from "./game.js";
 export { muscleWork, programMuscles, muscleSaid, musclesMissing } from "./muscles.js";
 export { teamOf } from "./team.js";
 export { clientState, lastActivityAt, regularWeeks, openProposals, unansweredOf, answersStudent, weekGoal, weekCount, todayTitle } from "./state.js";
