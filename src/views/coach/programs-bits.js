@@ -227,23 +227,29 @@ function conflictWhy(c, first) {
   if (c.kind.endsWith("-gone")) return oneDot(`Retiré du modèle, mais tu l'avais adapté pour ${first}.`);
   return `Changé pour ${first}, et aussi dans le modèle.`;
 }
+/** Les deux réponses, celle de l'élève (ou d'ici) d'abord. @param {Conflict} c @param {string|undefined} first */
+function conflictSays(c, first) {
+  if (first === undefined) {
+    // Le même programme changé ici et ailleurs (RC1-02) : un côté sans texte l'a retiré.
+    const say = (/** @type {string} */ a, /** @type {string} */ b) => (!a ? "Retirer" : b ? cap(a) : `Garder : ${a}`);
+    return [{ title: say(c.mine, c.theirs), sub: "Écrit ici" }, { title: say(c.theirs, c.mine), sub: "Enregistré ailleurs" }];
+  }
+  return c.kind.endsWith("-gone") ? [{ title: `Garder pour ${first}`, sub: c.mine }, { title: "Retirer, comme le modèle", sub: "Retiré du modèle" }]
+    : [{ title: `Garder : ${c.mine}`, sub: `Réglé pour ${first}` }, { title: `Prendre : ${c.theirs}`, sub: "Version du modèle" }];
+}
 
 /**
  * Choix pour chaque conflit d'une copie : « Garder » (par défaut : ce qui a été réglé pour l'élève) ou « Prendre » la
  * version du modèle ; pour ce que le modèle a retiré : « Garder pour Nadia » ou « Retirer, comme le modèle ».
- * Boutons radio (flèches au clavier), textes entiers, jamais coupés.
- * @param {{ conflicts: Conflict[], take: Take, onPick: (c: Conflict, theirs: boolean) => void, first: string }} props
+ * Boutons radio (flèches au clavier), textes entiers, jamais coupés. Sans `first` : le même programme, ici et ailleurs.
+ * @param {{ conflicts: Conflict[], take: Take, onPick: (c: Conflict, theirs: boolean) => void, first?: string }} props
  */
 export function ConflictChoices({ conflicts, take, onPick, first }) {
   return html`<div class="stack cb-conflicts" style="--gap:10px">
     ${conflicts.map(c => {
-      const gone = c.kind.endsWith("-gone");
       const theirs = isTaken(take, c);
       const label = `${c.what}${c.where ? `, ${c.where}` : ""}`;
-      const opts = [
-        { v: false, title: gone ? `Garder pour ${first}` : `Garder : ${c.mine}`, sub: gone ? c.mine : `Réglé pour ${first}` },
-        { v: true, title: gone ? "Retirer, comme le modèle" : `Prendre : ${c.theirs}`, sub: gone ? "Retiré du modèle" : "Version du modèle" },
-      ];
+      const opts = conflictSays(c, first).map((x, i) => ({ ...x, v: i === 1 }));
       /** @param {boolean} v */
       const pick = v => { if (v !== theirs) { haptic("tick"); onPick(c, v); } };
       /** @param {KeyboardEvent} e */
@@ -257,8 +263,8 @@ export function ConflictChoices({ conflicts, take, onPick, first }) {
         if (btn) btn.focus();
       };
       return html`<div key=${`${c.programId}|${c.key}`} class="cb-conflict">
-        <div class="cb-conflict-q"><${Icon} name="triangle-alert" /><span class="small wrap-any"><span class="strong">${c.what}</span>${c.where ? ` · ${c.where}` : ""}</span></div>
-        <p class="xs sub cb-conflict-why">${conflictWhy(c, first)}</p>
+        <div class="cb-conflict-q">${first !== undefined && html`<${Icon} name="triangle-alert" />`}<span class="small wrap-any"><span class="strong">${c.what}</span>${c.where ? ` · ${c.where}` : ""}</span></div>
+        ${first !== undefined && html`<p class="xs sub cb-conflict-why">${conflictWhy(c, first)}</p>`}
         <div class="list cb-when cb-conflict-opts" role="radiogroup" aria-label=${label} onKeyDown=${onKey}>
           ${opts.map(o => {
             const on = o.v === theirs;

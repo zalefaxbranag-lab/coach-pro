@@ -263,3 +263,17 @@ export function PropagateSheet({ open, onClose, preview, word, days = "", onAppl
 }
 /** Aucun conflit tranché pour le modèle. @type {Take} */
 const NO_TAKE = {};
+
+/**
+ * La même chose changée ici et ailleurs (RC1-02) : on demande avant d'enregistrer. Ce qui est écrit ici est choisi d'avance.
+ * @param {{ open: boolean, onClose: () => void, conflicts: Conflict[], take: Take, onTake: (c: Conflict, theirs: boolean) => void, onSave: () => void }} props
+ */
+export function KeepSheet({ open, onClose, conflicts, take, onTake, onSave }) {
+  return html`<${Sheet} open=${open} onClose=${onClose} title="Que gardes-tu ?" size="auto"
+    footer=${html`<${Button} kind="primary" block onClick=${onSave}>Enregistrer<//>`}>
+    <div class="stack" style="--gap:12px">
+      <p class="sub small" style="margin:0">Tu as aussi changé ça ailleurs, sur un autre appareil par exemple.</p>
+      <${ConflictChoices} conflicts=${conflicts} take=${take} onPick=${onTake} />
+    </div>
+  <//>`;
+}
