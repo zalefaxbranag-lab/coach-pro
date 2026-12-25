@@ -15239,7 +15239,7 @@ J("L08", "coach", "Le bilan de la semaine, d'un téléphone à l'autre : Nadia l
     const area = t.page.getByRole("textbox", { name: /[Rr]éponse|[Mm]essage/ }).locator("visible=true").first();
     await area.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de réponse à écrire"); });
     await area.fill("Très bonne première semaine. On garde le même rythme.");
-    await t.tap(/^Envoyer à Nadia/);
+    await readAndSend(t);
     await allGone(t);
   });
   await s.step("Nadia lit sa réponse", async () => {
