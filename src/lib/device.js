@@ -30,13 +30,14 @@ export function iconFollows() {
 
 /**
  * Le navigateur caché dans une autre app (un lien touché dans Instagram, Messenger…) : ce qu'on y range se perd, et l'icône ne s'y ajoute
- * pas. Rend le nom de cette app, pour dire à la personne d'où sortir. « » : un vrai navigateur.
+ * pas. Rend le nom de cette app (« cette app » si elle ne le dit pas), pour dire à la personne d'où sortir. « » : un vrai navigateur.
  */
 export function inAppBrowser() {
   if (typeof navigator === "undefined") return "";
   const ua = navigator.userAgent || "";
-  const m = /(Instagram|FBAN|FBAV|FB_IAB|Messenger|LinkedInApp|Snapchat|TikTok|musical_ly|BytedanceWebview|Line\/|GSA\/|Twitter)/i.exec(ua);
-  if (!m) return "";
+  const m = /(Instagram|FBAN|FBAV|FB_IAB|Messenger|LinkedInApp|Snapchat|TikTok|musical_ly|BytedanceWebview|Line\/|GSA\/|Twitter|Telegram)/i.exec(ua);
+  // Une app qui ne dit pas son nom : sur iPhone, tout vrai navigateur écrit « Safari/ » ; sur Android, une page dans une app porte « wv ».
+  if (!m) return !isStandalone() && ((isIos() && /AppleWebKit/.test(ua) && !/Safari\//.test(ua)) || /Android.*; wv\)/.test(ua)) ? "cette app" : "";
   const k = m[1].toLowerCase();
   return k.startsWith("fb") ? "Facebook" : k === "linkedinapp" ? "LinkedIn" : k === "musical_ly" || k === "bytedancewebview" ? "TikTok" : k === "gsa/" ? "Google" : k === "line/" ? "LINE" : k === "twitter" ? "X" : m[1];
 }

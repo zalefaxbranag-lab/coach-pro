@@ -163,7 +163,7 @@ function RealIphone({ ns }) {
     ${link === "" && html`<span class="small muted">Il faut du réseau, une seconde. Referme cette page, puis réessaie.</span>`}
     ${shown && html`<span class="small wrap-any" style="user-select:all;-webkit-user-select:all">${link}</span>`}`;
   if (app) {
-    return html`<p class="sub install-lead">${`Tu es dans ${app}. L'icône s'ajoute depuis Safari${NB}: copie ton lien, ouvre Safari, colle-le dans la barre d'adresse.`}</p>
+    return html`<p class="sub install-lead">${`${app === "cette app" ? "Tu n'es pas dans Safari." : `Tu es dans ${app}.`} L'icône s'ajoute depuis Safari${NB}: copie ton lien, ouvre Safari, colle-le dans la barre d'adresse.`}</p>
       <div class="stack" style="--gap:8px">${give}</div>`;
   }
   return html`

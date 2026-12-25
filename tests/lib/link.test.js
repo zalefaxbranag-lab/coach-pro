@@ -76,5 +76,12 @@ test("un lien ouvert dans Instagram, WhatsApp ou TikTok : l'app sait d'où faire
   on(`${IPHONE("18.0")} Instagram 350.0`); assert.equal(inAppBrowser(), "Instagram"); assert.equal(iconFollows(), false);
   on("Mozilla/5.0 (iPhone) [FBAN/FBIOS;FBAV/480.0]"); assert.equal(inAppBrowser(), "Facebook");
   on("Mozilla/5.0 (Linux; Android 14) musical_ly_2024"); assert.equal(inAppBrowser(), "TikTok");
+  on("Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/130.0 Mobile Safari/537.36 Telegram-Android/11.4"); assert.equal(inAppBrowser(), "Telegram");
+  // Une app qui ne dit pas son nom ; l'icône de l'écran d'accueil, elle, n'écrit pas « Safari/ » non plus : ce n'est pas une app étrangère.
+  const bare = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
+  on(bare); assert.equal(inAppBrowser(), "cette app");
+  on(bare, { icon: true }); assert.equal(inAppBrowser(), "");
+  on("Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/AP2A; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/130.0 Mobile Safari/537.36"); assert.equal(inAppBrowser(), "cette app");
+  on("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Mobile Safari/537.36"); assert.equal(inAppBrowser(), "");
   on(IPHONE("18.0")); assert.equal(inAppBrowser(), "");
 });

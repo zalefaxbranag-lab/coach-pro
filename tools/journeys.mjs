@@ -198,7 +198,9 @@ function paceTaps(page) {
     const at = box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null;
     const last = pg.__lastTap;
     const wait = last ? 650 - (Date.now() - last.at) : 0;
-    if (wait > 0 && (!at || Math.hypot(at.x - last.x, at.y - last.y) < 48)) await pg.waitForTimeout(wait);
+    // Hors de l'écran : le toucher se fera après un défilement, à une place qu'on ne connaît pas encore (peut-être la même).
+    const vp = pg.viewportSize(), away = !!at && !!vp && (at.y < 0 || at.y > vp.height || at.x < 0 || at.x > vp.width);
+    if (wait > 0 && (!at || away || Math.hypot(at.x - last.x, at.y - last.y) < 48)) await pg.waitForTimeout(wait);
     const r = await click.call(this, opts);
     pg.__lastTap = { x: at ? at.x : -1e4, y: at ? at.y : -1e4, at: Date.now() };
     return r;
