@@ -17,6 +17,7 @@ import { NB } from "./settings-words.js";
 import { Badge, Card, Chip, Empty, List, PageHead, Button, Row, Select, TopBar } from "../../ui/components.js";
 import { BarChart, LineChart } from "../../ui/charts.js";
 import { Icon } from "../../ui/icons.js";
+import { Ring } from "../../ui/ring.js";
 import { LoadChart } from "./progress-chart.js";
 import { WeighFix } from "./past-day.js";
 import { PhotosSection } from "./progress-photos.js";
@@ -26,6 +27,8 @@ import { HideWeightLink, hiddenText } from "./weight-hide.js";
 import { MyMeasures, measuresOffered } from "./my-measures.js";
 import { useShowPart } from "./show-part.js";
 import { progressSaid } from "./progress-said.js";
+import { ELAN, ElanPage, MiniBars } from "./elan.js";
+import { MuscleCard } from "../shared/muscle-card.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 
@@ -75,7 +78,7 @@ export function regularityWeeks(arrival, today) {
 }
 
 /** Les pages de Progrès, et leur titre. @type {Record<string, string>} */
-const PARTS = { records: "Mes records", poids: "Poids et photos", regularite: "Ma régularité" };
+const PARTS = { elan: ELAN, records: "Mes records", poids: "Poids et photos", regularite: "Ma régularité" };
 /** L'assistant mène ici (`?voir=…`), la dictée aussi (`?mesures=1`) : à la page qui répond. @type {Record<string, string>} */
 const SHOWS = { poids: "poids", photos: "poids" };
 
@@ -122,17 +125,19 @@ function Progress({ base, mode, part, me, now }) {
   const here = PARTS[part] ? part : nav.params.mesures ? "poids" : SHOWS[nav.params.voir || ""] || "";
   /** @type {Record<string, () => any>} */
   const pages = {
+    elan: () => html`<${ElanPage} me=${me} w=${w} now=${now} />`,
     records: () => html`${(records.length > 0 || !exercises.length) && html`<${Records} records=${records} today=${today} plain=${plain} />`}<${Loads} exercises=${exercises} days=${days} level=${level} />`,
     poids: () => html`${!ask && html`<${Weight} me=${me} w=${w} weights=${weights} today=${today} asked=${weigh} />`}
       <${MyMeasures} base=${base} me=${me} w=${w} now=${now} />
       ${ask && measuresOffered(me, days, today) && html`<div class="sh-entry center"><button type="button" class="sa-link sh-quiet" onClick=${() => setWeigh(true)}><${Icon} name="scale" size=${16} />Noter mon poids</button></div>`}
       <${PhotosSection} base=${base} me=${me} w=${w} mode=${mode} />`,
-    regularite: () => html`<${Regularity} adherence=${adherence} today=${today} streak=${E.regularWeeks(w, me.id, now).now} fromArrival=${fromArrival} />`,
+    regularite: () => html`<${Regularity} adherence=${adherence} today=${today} streak=${E.gameOf(w, me.id, now)?.streak.now || 0} fromArrival=${fromArrival} />`,
   };
   if (here) {
     return html`<div class="scroll" ref=${page}><${TopBar} title=${here === "records" && !records.length && exercises.length ? "Mes exercices" : PARTS[here]} fallback=${`${base}/progres`} /><div class="page">${pages[here]()}</div></div>`;
   }
-  const rec = records[0], regular = settled && regularLine({ adherence, streak: E.regularWeeks(w, me.id, now).now, fromArrival, told: said.kind === "rythme" });
+  const game = E.gameOf(w, me.id, now), rec = records[0], regular = settled && regularLine({ adherence, streak: E.regularWeeks(w, me.id, now).now, fromArrival, told: said.kind === "rythme" });
+  const muscles = E.muscleWork(w, me.id, now);
   /** @param {string} id */
   const open = id => nav.go(`${base}/progres/${id}`);
   return html`<div class="scroll" ref=${page}>
@@ -142,12 +147,15 @@ function Progress({ base, mode, part, me, now }) {
       ${lossOf(w, me, today) && html`<div class="mt16"><${LossNote} me=${me} w=${w} today=${today} /></div>`}
       <section class="section">
         <${List}>
-          ${(rec || exercises.length > 0) && html`<${Row} icon="trophy" tone="warn" title=${rec ? PARTS.records : "Mes exercices"} sub=${rec ? `${rec.name}${NB}: ${(plain ? plainSet(/** @type {any} */ (rec)) : setText(/** @type {any} */ (rec))).replace(/ /g, NB)}` : "Séance après séance"}
-            right=${rec && diffDays(rec.date, today) < 7 ? html`<${Badge} tone="accent">Nouveau<//>` : undefined} onClick=${() => open("records")} />`}
+          ${game && game.counts.sessions > 0 && html`<${Row} avatar=${html`<${Ring} share=${game.level.share} size=${40} width=${4}><b class="gm-lv tnum">${game.level.n}</b><//>`} title=${ELAN}
+            sub=${`Niveau ${game.level.n}${game.streak.now > 1 ? `, ${game.streak.now} semaines d'affilée` : `, ${game.level.name.toLowerCase()}`}`} onClick=${() => open("elan")} />`}
+          ${(rec || exercises.length > 0) && html`<${Row} icon="trophy" tone="gold" title=${rec ? PARTS.records : "Mes exercices"} sub=${rec ? `${rec.name}${NB}: ${(plain ? plainSet(/** @type {any} */ (rec)) : setText(/** @type {any} */ (rec))).replace(/ /g, NB)}` : "Séance après séance"}
+            right=${rec && diffDays(rec.date, today) < 7 ? html`<${Badge} tone="gold">Nouveau<//>` : undefined} onClick=${() => open("records")} />`}
           <${Row} icon="scale" title="Poids et photos" sub=${weightLine(me, days, weights, today, !w.coach)} onClick=${() => open("poids")} />
-          ${regular && html`<${Row} icon="flame" tone="ok" title="Ma régularité" sub=${regular} onClick=${() => open("regularite")} />`}
+          ${regular && html`<${Row} icon="flame" tone="flame" title="Ma régularité" sub=${regular} right=${adherence.length > 2 && html`<${MiniBars} weeks=${adherence.slice(-6)} label="Tes six dernières semaines" />`} onClick=${() => open("regularite")} />`}
         <//>
       </section>
+      <${MuscleCard} work=${muscles} title="Ce que tu as travaillé" when="4 semaines" />
     </div>
   </div>`;
 }
@@ -213,13 +221,13 @@ function Records({ records, today, plain = false }) {
           ${shown.map(r => {
             const fresh = diffDays(r.date, today) < 7;
             return html`<div class="row" key=${r.exerciseId}>
-              <span class="tile warn" aria-hidden="true"><${Icon} name="trophy" /></span>
+              <span class="tile gold" aria-hidden="true"><${Icon} name="trophy" /></span>
               <span class="grow stack" style="--gap:2px">
                 <span class="title wrap-any">${r.name}</span>
                 <span class="subline tnum">${plain ? plainSet(/** @type {any} */ (r)) : setText(/** @type {any} */ (r))}</span>
               </span>
               <span class="stack sa-rec-meta" style="--gap:4px">
-                ${fresh && html`<span class="badge accent"><span>Nouveau</span></span>`}
+                ${fresh && html`<span class="badge gold"><span>Nouveau</span></span>`}
                 <span class="xs muted">${cap(fmtDayRel(r.date, today))}</span>
               </span>
             </div>`;
@@ -291,7 +299,7 @@ function Loads({ exercises, days, level }) {
 
 /**
  * Régularité sur 12 semaines, ou depuis l'arrivée si elle est plus récente (`fromArrival`, EQ-28) : pas de semaines
- * vides d'avant, et pas de barres avant la 3e semaine. `streak` : semaines d'affilée, le compte du coach (`E.regularWeeks`).
+ * vides d'avant, et pas de barres avant la 3e semaine. `streak` : semaines d'affilée avec au moins une séance, le chiffre de « Mon élan ».
  * Semaine en cours : le total de Séances, et ce qui reste à côté (V5C-07).
  * @param {{ adherence: {week: string, planned: number, done: number, unsaid?: number, ahead?: number}[], today: string, streak: number, fromArrival?: boolean }} p
  */
@@ -302,7 +310,7 @@ function Regularity({ adherence, today, streak, fromArrival = false }) {
   const recent = fromArrival && adherence.length <= 4;
   const last4 = recent ? adherence : adherence.slice(-5, -1);
   const done4 = last4.reduce((n, a) => n + a.done, 0), planned4 = last4.reduce((n, a) => n + a.planned, 0);
-  const bars3 = !fromArrival || adherence.length >= 3;
+  const bars3 = !fromArrival || adherence.length >= 3, full = adherence.filter(a => a.planned > 0 && a.done >= a.planned).length;
   // La période, à droite du titre : jamais « 1 semaine » seul, qui se lit comme une semaine réussie (NE-14). Depuis
   // l'arrivée et moins de 4 semaines : la ligne « Depuis ton arrivée : … » le dit déjà.
   const head = !fromArrival ? "Sur 12 semaines" : recent ? "" : "Depuis ton arrivée";
@@ -317,13 +325,14 @@ function Regularity({ adherence, today, streak, fromArrival = false }) {
     };
   });
   return html`<section class="section" aria-label="Ma régularité">
-    ${head && html`<div class="section-head"><h2 class="h3">${head}</h2></div>`}
-    <${Card}>
+    <div class="gm-trio two">
+      <div class="card gm-stat flame"><${Icon} name="flame" size=${22} /><b class="tnum">${streak}</b><span>${streak > 1 ? "semaines d'affilée" : "semaine d'affilée"} avec au moins une séance</span></div>
+      <div class="card gm-stat leaf"><${Icon} name="calendar-check" size=${22} /><b class="tnum">${full}</b><span>${full > 1 ? "semaines complètes" : "semaine complète"} sur ${adherence.length}</span></div>
+    </div>
+    ${head && html`<div class="section-head mt24"><h2 class="h3">${head}</h2></div>`}
+    <${Card} class=${head ? "" : "mt12"}>
       <div class="stack" style="--gap:12px">
         <div class="sa-reg-head">
-          ${streak > 0
-            ? html`<span class="sa-streak"><${Icon} name="flame" /><span><b class="tnum">${plural(streak, "semaine complète", "semaines complètes")}</b>${streak > 1 ? " d'affilée" : ""}</span></span>`
-            : html`<span class="small sub">Chaque semaine où tu fais toutes tes séances prévues compte ici.</span>`}
           ${planned4 > 0 && html`<span class="small muted tnum">${recent ? `Depuis ton arrivée : ${E.weekDone({ done: done4, planned: planned4, ahead: last4.reduce((n, a) => n + (a.ahead || 0), 0) })}` : `4 dernières semaines : ${E.doneOf(done4, planned4)}`}</span>`}
         </div>
         ${bars3 ? html`<div class="sa-clip"><${BarChart} bars=${bars} height=${130} fmt=${(/** @type {number} */ v) => plural(v, "séance")}

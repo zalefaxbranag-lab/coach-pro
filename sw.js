@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "444f48a3274d";
+const BUILD = "05b1a62b8c58";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",
@@ -66,6 +66,7 @@ const FILES = [
   "src/domain/howto.js",
   "src/domain/meal-same.js",
   "src/domain/measures.js",
+  "src/domain/muscles.js",
   "src/domain/nutrition.js",
   "src/domain/plausible.js",
   "src/domain/pregnancy.js",
@@ -104,6 +105,7 @@ const FILES = [
   "src/engine/forfait.js",
   "src/engine/formule.js",
   "src/engine/fuseau.js",
+  "src/engine/game.js",
   "src/engine/habits.js",
   "src/engine/hard-replies.js",
   "src/engine/health-week.js",
@@ -118,6 +120,7 @@ const FILES = [
   "src/engine/metrics.js",
   "src/engine/months.js",
   "src/engine/move-ask.js",
+  "src/engine/muscles.js",
   "src/engine/names.js",
   "src/engine/noted-by.js",
   "src/engine/noted-plan.js",
@@ -204,10 +207,12 @@ const FILES = [
   "src/sync/state.js",
   "src/theme-early.js",
   "src/ui/app-overlays.js",
+  "src/ui/body-map.js",
   "src/ui/boot-view.js",
   "src/ui/charts.js",
   "src/ui/chunks.js",
   "src/ui/components.js",
+  "src/ui/count-up.js",
   "src/ui/enter.js",
   "src/ui/full-height.js",
   "src/ui/icon-data.js",
@@ -343,6 +348,7 @@ const FILES = [
   "src/views/shared/live-controls.js",
   "src/views/shared/measures-sheet.js",
   "src/views/shared/move-sheet.js",
+  "src/views/shared/muscle-card.js",
   "src/views/shared/notify.js",
   "src/views/shared/outside-links.js",
   "src/views/shared/personalize.js",
@@ -376,6 +382,7 @@ const FILES = [
   "src/views/student/dictation-text.js",
   "src/views/student/dictation.js",
   "src/views/student/echo.js",
+  "src/views/student/elan.js",
   "src/views/student/emergency-mistake.js",
   "src/views/student/exam-ask.js",
   "src/views/student/first-offer.js",

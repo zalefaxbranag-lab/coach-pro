@@ -11,7 +11,7 @@
 .sa-list.card { padding: 14px 16px 14px 32px; }
 .sa-chip { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); font-size: 12.5px; font-weight: 640; color: var(--text-2); white-space: nowrap; }
 .sa-chip svg { width: 14px; height: 14px; }
-.sa-pr { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border-radius: 999px; background: var(--warn-bg); color: var(--warn); font-size: 12px; font-weight: 720; white-space: nowrap; flex: none; }
+.sa-pr { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 9px; border-radius: 999px; background: var(--gold-bg); color: var(--gold-text); font-size: 12px; font-weight: 720; white-space: nowrap; flex: none; }
 .sa-pr svg { width: 13px; height: 13px; }
 .sa-pr.sm { height: 22px; padding: 0 8px; font-size: 11.5px; }
 .sa-sub { display: flex; align-items: flex-start; gap: 8px; margin-top: 10px; padding: 9px 12px; border-radius: var(--r-s); background: var(--warn-bg); color: var(--text); font-size: 13.5px; line-height: 1.4; }
@@ -190,7 +190,8 @@
 .sa-habit .title { font-weight: 600; }
 .sa-box { width: 30px; height: 30px; border-radius: 9px; border: 2px solid var(--line-2); display: grid; place-items: center; flex: none; color: transparent; background: var(--surface); transition: background var(--dur), border-color var(--dur), color var(--dur), transform 160ms var(--ease); }
 .sa-box svg { width: 18px; height: 18px; }
-.sa-habit.on .sa-box { background: var(--ok); border-color: var(--ok); color: var(--ok-ink); transform: scale(1.04); }
+.sa-habit.on .sa-box { background: var(--ok); border-color: var(--ok); color: var(--ok-ink); transform: scale(1.04); animation: sa-tick .36s var(--ease); }
+@keyframes sa-tick { 40% { transform: scale(1.24); } }
 .sa-habit.on .title { color: var(--text-2); }
 /* Choisir ses habitudes (shared/habits-edit.js) : la case comme sur l'accueil, à l'accent, et le texte jamais grisé. */
 .hb-row { cursor: pointer; min-height: 52px; }
@@ -306,8 +307,6 @@
 .sa-sw-pr { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2.5px solid var(--warn); vertical-align: middle; margin-right: 6px; background: var(--surface); }
 .sa-clip { overflow: hidden; margin: -2px; padding: 2px; }
 .sa-reg-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
-.sa-streak { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; }
-.sa-streak svg { width: 20px; height: 20px; color: var(--warn); flex: none; }
 .sa-privacy { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); font-weight: 600; }
 .sa-privacy svg { flex: none; }
 .sa-ph-add { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
@@ -608,8 +607,6 @@
 .sa-congrats-ico { width: 88px; height: 88px; border-radius: 50%; display: grid; place-items: center; background: var(--ok); color: var(--ok-ink); margin-bottom: 18px; box-shadow: 0 16px 40px color-mix(in srgb, var(--ok) 35%, transparent); animation: sa-pop 420ms var(--ease); }
 .sa-congrats-ico svg { width: 44px; height: 44px; }
 .sa-congrats .sub { margin: 8px 0 0; }
-.sa-congrats-pr { display: inline-flex; align-items: center; gap: 8px; margin: 16px 0 0; padding: 8px 14px; border-radius: 999px; background: var(--warn-bg); color: var(--warn); font-weight: 720; }
-.sa-congrats-pr svg { width: 18px; height: 18px; }
 .sa-congrats-msg { margin: 14px 0 0; font-size: 16px; line-height: 1.5; max-width: 40ch; }
 .sa-congrats-recs { width: 100%; margin-top: 18px; text-align: left; }
 .sa-congrats-next { width: 100%; margin-top: 16px; display: flex; align-items: center; gap: 12px; text-align: left; }

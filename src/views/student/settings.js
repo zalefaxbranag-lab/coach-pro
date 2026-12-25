@@ -233,7 +233,7 @@ export function StudentSettings({ base, mode, part = "" }) {
   const healthSub = !health.date ? "Questionnaire à remplir" : zones ? plural(zones, "zone à ménager", "zones à ménager") : health.flagged ? "Tes réponses au questionnaire" : "Aucune zone à ménager";
   const goalLabel = me.goal && me.goal.label ? me.goal.label : (GOALS.find(g => g.id === me.goal?.type)?.label || "");
   // Ses habitudes à cocher, quand personne d'autre ne peut les choisir (my-habits.js).
-  const habitsRow = canPickHabits(w) ? html`<${Row} icon="circle-check" title="Mes habitudes" sub=${habitsSummary(me)} onClick=${() => { haptic("tap"); setHabitsOpen(true); }} />` : null;
+  const habitsRow = canPickHabits(w) ? html`<${Row} icon="circle-check" tone="leaf" title="Mes habitudes" sub=${habitsSummary(me)} onClick=${() => { haptic("tap"); setHabitsOpen(true); }} />` : null;
 
   const at = PARTS[part] ? part : SHOWS[voir || ""] || "", here = at === "suivi" && solo ? "" : at;
   /** Feuille fermée : l'adresse ne la rouvrira pas. @param {(open: boolean) => void} set */
@@ -251,11 +251,11 @@ export function StudentSettings({ base, mode, part = "" }) {
 
     <section class="section">
       <${List}>
-        ${!solo && html`<${Row} icon="eye" title=${`Ce ${E.queNom(name)} voit`} sub=${seenLine(consent, cycleOn, E.habitsOf(me).length > 0)} onClick=${() => nav.go(`${base}/confidentialite`)} />`}
+        ${!solo && html`<${Row} icon="eye" tone="sky" title=${`Ce ${E.queNom(name)} voit`} sub=${seenLine(consent, cycleOn, E.habitsOf(me).length > 0)} onClick=${() => nav.go(`${base}/confidentialite`)} />`}
         ${solo && html`<${Row} icon="clipboard-list" title="Mon programme" sub=${program ? program.name : "À choisir"} onClick=${() => setProgramsOpen(true)} />`}
         ${solo && habitsRow}
         <${Row} icon="heart" title="Ma santé" sub=${healthSub} onClick=${() => nav.go(`${base}/sante`)} />
-        ${showCycle && html`<${Row} icon="droplet" title="Mon cycle" sub=${cycleSub} onClick=${() => nav.go(`${base}/cycle`)} />`}
+        ${showCycle && html`<${Row} icon="droplet" tone="rose" title="Mon cycle" sub=${cycleSub} onClick=${() => nav.go(`${base}/cycle`)} />`}
       <//>
     </section>
 

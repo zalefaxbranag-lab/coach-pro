@@ -23,6 +23,8 @@ import { coachUnreached } from "./coach-reach.js";
 import { didIt, pastWord } from "./past-words.js";
 import { useFieldSaid } from "./health-said.js";
 import { MealAgain } from "./meal-again.js";
+import { StepRing } from "../../ui/ring.js";
+import { Fly } from "./elan.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
@@ -634,11 +636,15 @@ export function MyDay({ me, w, plan, weigh, onMeals, onWeigh, onNote }) {
   if (!any && !onNote) return null;
   const day = E.daysOf(w, me.id)[plan.date];
   const done = (day && day.habits) || {}, meals = day && Array.isArray(day.meals) ? day.meals : [], kilo = day && day.weight;
+  const of = habits.length + (food ? 1 : 0) + (weigh ? 1 : 0), ticked = habits.filter(h => done[h]).length, made = ticked + (food && meals.length ? 1 : 0) + (weigh && kilo ? 1 : 0);
+  /** L'habitude qu'on vient de cocher : ses points s'envolent (jamais au-delà de ce qui compte dans une journée). */
+  const [won, setWon] = useState("");
   /** @param {string} h @param {boolean} v */
   const set = (h, v) => {
     const at = Date.now();
     const token = store.update(v ? "Habitude cochée" : "Habitude décochée", x => E.setHabit(x, { clientId: me.id, habit: h, done: v }, at));
     if (!token) toast("Impossible d'enregistrer.", { tone: "danger" });
+    else setWon(v && ticked < E.HABITS_MAX ? h : "");
   };
   /** Une ligne qui ouvre sa feuille. @param {{ title: string, sub: string, on: boolean, onClick: () => void, part: string }} p */
   const opens = ({ title, sub, on, onClick, part }) => html`<button type="button" class=${cx("row sa-habit", on && "on")} aria-haspopup="dialog" data-part=${part} onClick=${() => { haptic("tap"); onClick(); }}>
@@ -647,12 +653,13 @@ export function MyDay({ me, w, plan, weigh, onMeals, onWeigh, onNote }) {
     <${Icon} name="chevron-right" class="chev" />
   </button>`;
   return html`<section class="section" aria-label="Ma journée">
-    ${any && html`<div class="section-head"><h2 class="h3">Ma journée</h2></div>`}
+    ${any && html`<div class="section-head"><h2 class="h3">Ma journée</h2>${of > 1 && html`<span class="gm-count"><${StepRing} done=${made} of=${of} size=${26} width=${4} tone="leaf" /><span class="small tnum">${made === of ? "Tout est fait" : `${made} sur ${of}`}</span></span>`}</div>`}
     <div class="list sa-myday">
       ${habits.map(h => html`<button type="button" role="checkbox" aria-checked=${String(!!done[h])} class=${cx("row sa-habit", done[h] && "on")} key=${h}
           onClick=${() => { haptic(done[h] ? "tick" : "success"); set(h, !done[h]); }}>
         <span class="sa-box" aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>
         <span class="grow title wrap-any">${h}</span>
+        ${won === h && done[h] && html`<${Fly} n=${E.POINTS.habitude} />`}
       </button>`)}
       ${food && opens({ title: "Mes repas", sub: mealsLine(plan.nutrition ? mealsSummary(plan.nutrition, meals.length) : null, meals.length), on: meals.length > 0, onClick: onMeals, part: "repas" })}
       ${weigh && opens({ title: "Mon poids", sub: kilo ? (E.hidesWeight(me) ? "Noté" : fmtKg(kilo.kg)) : "", on: !!kilo, onClick: onWeigh, part: "pesee" })}

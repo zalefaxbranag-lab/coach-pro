@@ -28,6 +28,7 @@ import { SessionSaid, sessionSaid } from "./health-said.js";
 import { WhichSign } from "./which-sign.js";
 import { planOn, shortWords } from "./first-offer.js";
 import { NB } from "./settings-words.js";
+import { GainBox, WeekRing } from "./elan.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -50,7 +51,7 @@ function Records({ log }) {
   if (!recs.length) return null;
   return html`<div class="list sa-recs">
     ${recs.map(r => html`<div class="row" key=${r.exerciseId}>
-      <span class="tile warn" aria-hidden="true"><${Icon} name="trophy" /></span>
+      <span class="tile gold" aria-hidden="true"><${Icon} name="trophy" /></span>
       <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${r.name}</span><span class="subline tnum">${r.text}</span></span>
       <span class="sa-pr"><${Icon} name="trophy" />Record</span>
     </div>`)}
@@ -164,7 +165,7 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
           ${onlyWarm
             ? html`<div class="card pad"><${Stat} k=${cap(ec.warm || "mobilité")} v=${html`${ec.movesDone}<span class="sa-of">${level === "essentiel" ? " sur " : " / "}${ec.moves}</span>`} sub=${ec.moves > 1 ? "mouvements" : "mouvement"} /></div>`
             : html`<div class="card pad"><${Stat} k="Séries" v=${level === "essentiel" ? String(work.done) : html`${work.done}<span class="sa-of"> / ${work.planned}</span>`} sub=${warmSub} /></div>`}
-          ${!noRecTile && html`<div class="card pad"><${Stat} k="Records" v=${prs ? String(prs) : "—"} sub=${prs ? "" : "Pas cette fois"} /></div>`}
+          ${!noRecTile && html`<div class=${cx("card pad", prs > 0 && "gm-gold")}><${Stat} k="Records" v=${prs ? String(prs) : "—"} sub=${prs ? "" : "Pas cette fois"} /></div>`}
           ${level === "expert"
             ? html`<div class="card pad"><${Stat} k="Tonnage" v=${`${num(tonnage(sets), 0)} kg`} /></div>`
             : !onlyWarm && html`<div class="card pad"><${Stat} k="Exercices" v=${html`${exTouched}<span class="sa-of">${level === "essentiel" ? " sur " : " / "}${Math.max(exPlanned, exTouched)}</span>`} /></div>`}
@@ -226,26 +227,26 @@ export function Congrats({ base, mode, me, w, logId, date }) {
   // Les séries de travail, l'échauffement à part : « 6 séries + échauffement », comme la fin de séance (NE-06).
   const did = log ? E.setsWords(E.logSetCounts(w, me.id, log), E.warmWord(log)) : "";
   const prs = log ? countRecords(log.sets) : 0;
-  return html`<div class="scroll">
+  return html`<div class="sa-run"><div class="scroll">
     <div class="page sa-congrats">
-      <div class="sa-congrats-ico" aria-hidden="true"><${Icon} name="check" stroke=${3} /></div>
+      ${care || !log ? html`<div class="sa-congrats-ico" aria-hidden="true"><${Icon} name="check" stroke=${3} /></div>` : html`<${WeekRing} me=${me} w=${w} now=${now} />`}
       <h1 class="h1">Séance enregistrée</h1>
       <p class="sub tnum">${[log ? log.name : "", mins ? fmtDuration(mins) : "", did].filter(Boolean).join(" · ")}</p>
-      ${prs > 0 && !care && html`<p class="sa-congrats-pr"><${Icon} name="trophy" />${prs > 1 ? `${prs} records aujourd'hui` : "Un record aujourd'hui"}</p>`}
       ${log && html`<${SessionSaid} base=${base} me=${me} w=${w} log=${log} />`}
       ${care ? coach && coachReceives(w) && html`<p class="sa-congrats-msg">${coach.firstName} verra ta séance${log && log.note ? " et ton mot" : ""} dans ton suivi.</p>`
         : html`<p class="sa-congrats-msg">${coach && coachReceives(w) ? `Bien joué, ${me.firstName}. ${coach.firstName} la verra dans ton suivi.` : `Bien joué, ${me.firstName}. Récupère bien : c'est là que tu progresses.`}</p>`}
+      ${log && !care && html`<${GainBox} me=${me} w=${w} logId=${log.id} now=${now} />`}
       ${log && prs > 0 && !care && html`<div class="sa-congrats-recs"><${Records} log=${log} /></div>`}
       ${next && html`<div class="card pad sa-congrats-next">
         <span class="tile" aria-hidden="true"><${Icon} name="calendar" /></span>
         <span class="grow stack" style="--gap:2px"><span class="small muted">Prochaine séance</span><span class="strong wrap-any">${next.name} · ${fmtDayRel(next.date, ag ? ag.date : date)}</span>
           ${nextAbout && html`<span class="small sub wrap-any">${nextAbout}</span>`}</span>
       </div>`}
-      <${Button} size="l" block icon="house" class="mt24" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
-      ${log && !care && html`<${SendRecap} w=${w} me=${me} log=${log} class="mt8" />`}
+      ${log && !care && html`<${SendRecap} w=${w} me=${me} log=${log} class="mt16" />`}
       <${Button} kind="ghost" block class="mt8" onClick=${() => nav.go(`${base}/progres`, { replace: true })}>Voir mes progrès<//>
     </div>
-  </div>`;
+  </div>
+  <div class="sa-dock"><div class="sa-dock-in"><${Button} size="l" block icon="house" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//></div></div></div>`;
 }
 
 /**

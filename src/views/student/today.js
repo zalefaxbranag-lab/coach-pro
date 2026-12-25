@@ -17,6 +17,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { useMenu, useToast, useStopScreen } from "../../ui/screen.js";
 import { ChangesSheet, MealsSheet, MyDay, WeighCard, DICTATE, changesLine, changesOf, changesTitle, halfWords, ownSwap, weighShown } from "./today-parts.js";
 import { FormSheet } from "./form-rows.js";
+import { WeekCard } from "./elan.js";
 import { asksCycle, cycleSaid } from "./cycle-note.js";
 import { cycleCurve } from "./cycle-insight.js";
 import { useStart } from "./start.js";
@@ -160,6 +161,7 @@ export function TodayView({ base, mode }) {
           ${lines.length > 0 && html`<div class="list sa-lines">${lines}</div>`}
         </div>
         <div class="sa-today-side stack" style="--gap:16px">
+          ${calm && hasProgram && html`<${WeekCard} base=${base} me=${me} w=${w} now=${now} week=${plan.agenda.week} today=${today} />`}
           <${MyDay} me=${me} w=${w} plan=${plan} weigh=${showWeigh} onMeals=${() => setSheet("repas")} onWeigh=${() => setSheet("poids")}
             onNote=${hasProgram || Object.keys(days).length > 0 ? note : null} />
         </div>

@@ -14,6 +14,7 @@ import * as E from "../../engine/index.js";
 import { Button, Card, Empty, List, PageHead, Row, TopBar } from "../../ui/components.js";
 import { More } from "../../ui/more.js";
 import { Icon } from "../../ui/icons.js";
+import { StepRing } from "../../ui/ring.js";
 import { linked } from "../../ui/linked.js";
 import { SessionPreviewSheet, FreeSheet } from "./sessions-sheets.js";
 import { PastEntry, usePastFlow } from "./past-day.js";
@@ -241,7 +242,7 @@ export function SessionsView({ base, mode, part = "" }) {
             action=${mode === "solo" && html`<${Button} icon="arrow-right" onClick=${() => nav.go(`${base}/moi?voir=programme`)}>Choisir mon programme<//>`} />
         <//>`
       : html`<section class="section" aria-labelledby="sa-week-h">
-          <div class="section-head"><h2 class="h3" id="sa-week-h">Cette semaine</h2><span class="small muted tnum">${weekSaid(count)}</span></div>
+          <div class="section-head"><h2 class="h3" id="sa-week-h">Cette semaine</h2><span class="gm-count">${count.done > 0 && html`<${StepRing} done=${count.done} of=${Math.max(count.of, count.done)} size=${26} width=${4} tone="leaf" />`}<span class="small tnum">${weekSaid(count)}</span></span></div>
           <${Card} class="sa-weekcard">
             <div class="sa-week" role="list" aria-label="Jours de la semaine" ref=${weekRef}>${week.map(dayCell)}</div>
             <${PastEntry} me=${me} w=${w} now=${now} days=${past.days} onLate=${past.openLate} />
