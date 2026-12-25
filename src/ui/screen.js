@@ -526,9 +526,10 @@ export function StopScreen({ kind, where = "seance", mistake, onClose }) {
       <span class="call-t"><b>${n.href.startsWith("sms:") ? `Écrire au ${n.number}` : `Appeler le ${n.number}`}</b><small>${n.label}</small></span>
     </a>`)}
     <ol class="stop-steps">${c.steps.map(st => html`<li key=${st}>${st}</li>`)}</ol>
-    ${!(mistake && mistake.me) && html`<p class="small" style="opacity:.85">${c.footer}</p>`}
+    <p class="small" style="opacity:.85">${c.footer}</p>
     <div class="spacer"></div>
-    ${mistake && mistake.me
+    ${/* Les sorties, toujours visibles sans défiler, une question à la fois (EL1-08, EL1-35) ; « C'est de toi que tu parles ? », plus haute, vient après les numéros. */ ""}
+    <div class=${mistake && mistake.me ? "sa-stop-end" : "sa-stop-out"}>${mistake && mistake.me
       ? html`<div class="stop-mistake" role="group" aria-labelledby="stop-me">
           <p class="strong" id="stop-me">${mistake.me.question}</p>
           ${mistake.me.note && html`<p class="small">${mistake.me.note}</p>`}
@@ -536,21 +537,19 @@ export function StopScreen({ kind, where = "seance", mistake, onClose }) {
             <button type="button" class="btn stop-yes" onClick=${() => { mistake.me?.onYes(); onClose(); }}>${mistake.me.yes}</button>
             <button type="button" class="btn ghost" onClick=${leave}>${mistake.me.no}</button>
           </div>
-        </div>
-        <p class="small" style="opacity:.85">${c.footer}</p>`
-      : html`<button type="button" class="btn ghost block" onClick=${leave}>J'ai compris</button>`}
-    ${mistake && mistake.onMistake && (step === "none"
-      ? html`<button type="button" class="stop-err" onClick=${open}>${MISTAKE_LINK}</button>`
+        </div>`
+      : step === "none" ? html`<button type="button" class="btn ghost" onClick=${leave}>J'ai compris</button>
+        ${mistake && mistake.onMistake && html`<button type="button" class="stop-err" onClick=${open}>${MISTAKE_LINK}</button>`}`
       : html`<div class="stop-mistake" role="group" aria-labelledby="stop-mq">
           <p class="strong" id="stop-mq" tabindex="-1" ref=${ask}>${MISTAKE_QUESTION}</p>
           ${step === "failed"
             ? html`<p class="small" role="status">L'alerte n'a pas pu être retirée${"\u00a0"}: elle reste active pour aujourd'hui.</p>`
-            : mistake.note && html`<p class="small">${mistake.note}</p>`}
+            : mistake && mistake.note && html`<p class="small">${mistake.note}</p>`}
           <div class="stop-mistake-row">
             <button type="button" class="btn ghost" onClick=${no}>${step === "failed" ? "Retour" : MISTAKE_NO}</button>
             ${step !== "failed" && html`<button type="button" class="btn stop-yes" onClick=${yes}>${MISTAKE_YES}</button>`}
           </div>
-        </div>`)}
+        </div>`}</div>
   </div>`;
 }
 

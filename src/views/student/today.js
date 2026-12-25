@@ -19,7 +19,7 @@ import { ChangesSheet, MealsSheet, MyDay, WeighCard, DICTATE, changesLine, chang
 import { FormSheet } from "./form-rows.js";
 import { useStart } from "./start.js";
 import { markSeenIds, seenIds } from "./seen.js";
-import { PainFollow, StrongAsk, askPending, RecoveryFollow, WelcomeBack, awayDays, realReturn } from "./today-follow.js";
+import { PainFollow, StrongAsk, askPending, RecoveryFollow, WelcomeBack, awayDays, carried, realReturn } from "./today-follow.js";
 import { useGuardTwice } from "./session-ui.js";
 import { ExamNotice } from "./exam-ask.js";
 import { modeBadge } from "./session.js";
@@ -41,7 +41,7 @@ import { pendingDictationText, dropDictation } from "./dictation-kept.js";
 import { LiveFollow, usePresenting } from "../shared/live-controls.js";
 import { moveItem, useMoveFlow } from "./move-entry.js";
 import { usePastFlow } from "./past-day.js";
-import { FIRST_OFFER_TITLE, firstOfferLine, midWeekLine, planCount, shortWords, clearanceLine, planOn } from "./first-offer.js";
+import { FIRST_OFFER_TITLE, WHOLE_NEXT, firstOfferLine, midWeekLine, placeLine, planCount, shortWords, clearanceLine, planOn } from "./first-offer.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -93,6 +93,8 @@ export function TodayView({ base, mode }) {
   const showWeigh = weighShown(me, days, today, !coach);
   // Pastille du cycle : seulement si l'élève l'a demandée (K13), jamais sur l'écran projeté du mode présentation.
   const cyc = cycleChipOn(me, presenting) ? E.cycleInfo(me, days, today) : null;
+  // Une question à la fois (RC1-31) : la douleur forte ou le signe grave, puis « Tu vas mieux ? », puis une zone après l'autre.
+  const recovery = followOk && !asking && !!E.recoveryToFollow(days, today);
   // Retour après deux jours ou plus sans rien : un mot d'accueil, pas de rattrapage (ED-18). Pas après un simple week-end.
   const welcome = calm && hasProgram && plan.kind !== "faite" && realReturn(w, me, plan.agenda, today, awayDays(w, me, today));
   const fresh = coach ? w.messages.filter(m => m.clientId === me.id && m.from === "coach" && m.kind !== "reaction" && m.at <= now && !m.hiddenAt && !m.seenAt).sort((x, y) => y.at - x.at) : [];
@@ -135,19 +137,19 @@ export function TodayView({ base, mode }) {
           <${Icon} name="circle-dot" size=${16} /><span>Cycle · J${cyc.day}</span></button>` : null} />
       <div class="sa-today-grid">
         <div class="sa-today-main stack" style="--gap:16px">
-          ${welcome && html`<${WelcomeBack} me=${me} started=${!noSessionYet(days)} soft=${plan.kind === "seance" && (!!plan.express || plan.mode !== "normale")} />`}
+          ${welcome && html`<${WelcomeBack} me=${me} started=${!noSessionYet(days)} soft=${plan.kind === "seance" && (!!plan.express || plan.mode !== "normale")} next=${carried(plan) ? plan.name : ""} />`}
           ${asking && html`<${Card} class="sc-follow sc-ask"><${StrongAsk} key=${`${me.id}:${today}`} me=${me} w=${w} plan=${plan} /><//>`}
           <${ListenCard} me=${me} w=${w} now=${now} dark=${dark} />
           <${SaidToday} base=${base} me=${me} w=${w} date=${today} />
-          <${Hero} base=${base} mode=${mode} me=${me} w=${w} plan=${plan} now=${now} hasCoach=${flow.hasCoach} onMove=${flow.open} onStart=${go.start} />
+          <${Hero} base=${base} mode=${mode} me=${me} w=${w} plan=${plan} now=${now} hasCoach=${flow.hasCoach} back=${welcome} onMove=${flow.open} onStart=${go.start} />
           <${SessionNotices} me=${me} w=${w} plan=${plan} now=${now} />
           ${plan.clearance && !plan.agenda.today.alert && html`<${ClearanceNotice} me=${me} coach=${coachName} />`}
           <${ExamNotice} me=${me} plan=${plan} />
           ${plan.talk && talkOnToday(me) && html`<${TalkNotice} me=${me} coach=${coachName} />`}
           <${SaidNotice} me=${me} base=${base} coach=${coachName} />
           <${LossCard} me=${me} w=${w} today=${today} />
-          ${followOk && html`<${RecoveryFollow} key=${`rec:${me.id}:${today}`} me=${me} w=${w} plan=${plan} />`}
-          ${followOk && html`<${PainFollow} key=${`pain:${me.id}:${today}`} base=${base} me=${me} w=${w} plan=${plan} />`}
+          ${recovery && html`<${RecoveryFollow} key=${`rec:${me.id}:${today}`} me=${me} w=${w} plan=${plan} />`}
+          ${followOk && html`<${PainFollow} key=${`pain:${me.id}:${today}`} base=${base} me=${me} w=${w} plan=${plan} ask=${!asking && !recovery} />`}
           ${plan.consult && html`<${Notice} tone="warn" icon="info">${plan.consult}<//>`}
           ${lines.length > 0 && html`<div class="list sa-lines">${lines}</div>`}
         </div>
@@ -243,16 +245,17 @@ function AlertHero({ me, w, plan, coach }) {
   const stopped = !!(day && Array.isArray(day.sessions) && day.sessions.some(l => l && /** @type {any} */ (l).stopReason));
   const v = alertView({ kind: alert ? alert.kind : "autre", stopped, why: plan.agenda.today.why, mother: !!alert && stopFor(alert.kind, alert.note, E.isMother(me)) === "maternite" });
   const sent = coach ? alertLine(w, coach) : "";
+  const mistake = () => mistakeAgain({ me, alert, coach, reach: !!coach && coachReceives(store.get()), toast });
+  const urgent = () => stop(stopFor(v.screen, alert && alert.note, E.isMother(me)), "repos", mistake());
   return html`<${Card} pad="l" class="sa-hero-soft">
     <div class="stack" style="--gap:10px" data-toast-avoid>
       <span class="sa-hero-ico danger" aria-hidden="true"><${Icon} name="shield-alert" /></span>
       <h2 class="sa-hero-title">${v.title}</h2>
       ${sent && html`<p class="strong sa-p">${sent}</p>`}
       ${v.text && html`<p class="sub sa-p">${v.text}</p>`}
-      <${Button} kind="danger-soft" block icon="phone"
-        onClick=${() => stop(stopFor(v.screen, alert && alert.note, E.isMother(me)), "repos", mistakeAgain({ me, alert, coach, reach: !!coach && coachReceives(store.get()), toast }))}>${v.again}<//>
+      <${Button} kind="danger-soft" block icon="phone" onClick=${urgent}>${v.again}<//>
       <${TellCoach} coach=${coach} ...${tellAlert(alert, coach || "", me.firstName)} />
-      <${WhichSign} key=${alert ? alert.id : ""} me=${me} alert=${alert} coach=${coach} />
+      <${WhichSign} key=${alert ? alert.id : ""} me=${me} alert=${alert} coach=${coach} mistake=${mistake} urgent=${urgent} />
       <${WithdrawAlert} me=${me} alert=${alert || null} coach=${coach} />
     </div>
   <//>`;
@@ -348,10 +351,11 @@ function SoftHero({ icon, tone = "", title, items = [], menu, children, foot }) 
 
 /**
  * L'action dominante du jour. `onMove` : « Pas possible {jour} » (move-entry.js) ; `onStart` : « Commencer » (start.js).
- * @param {{ base: string, mode: 'demo'|'suivi'|'solo', me: Client, w: World, plan: TodayPlan, now: number, hasCoach: boolean,
+ * `back` : le mot de retour, juste au-dessus, dit déjà quelle séance on reprend (RC1-31).
+ * @param {{ base: string, mode: 'demo'|'suivi'|'solo', me: Client, w: World, plan: TodayPlan, now: number, hasCoach: boolean, back?: boolean,
  *   onMove: (date: string) => void, onStart: (o?: import("./start.js").StartOpts) => void }} p
  */
-function Hero({ base, mode, me, w, plan, now, hasCoach, onMove, onStart }) {
+function Hero({ base, mode, me, w, plan, now, hasCoach, back = false, onMove, onStart }) {
   const nav = useNav();
   const toast = useToast();
   const program = E.programFor(w, me.id);
@@ -460,7 +464,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove, onStart }) {
           ${recap.map(x => html`<span role="listitem" key=${x.k}><b>${x.v}</b><small>${x.k}</small></span>`)}
         </div>`}
         <p class="small sub sa-p">${firstDone ? `Ta base est posée : la prochaine fois, tu pourras comparer. ${after}` : after}</p>`}>
-      <div class="small sub wrap-any">${[log.name, recap.length === 1 ? recap[0].v : "", E.notedBy(w, log)].filter(Boolean).join(" · ")}</div>
+      <div class="small sub wrap-any">${[log.name, recap.length === 1 ? (recap[0].k === "durée" ? recap[0].v : `${recap[0].v} ${recap[0].k}`) : "", E.notedBy(w, log)].filter(Boolean).join(" · ")}</div>
     <//>`;
   }
 
@@ -492,6 +496,8 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove, onStart }) {
   const focus = light ? "" : plan.mode === "legere" ? `${lightWords(plan)}, sans charge` : focusOf(sessionOf(plan.sessionId || ""), plan);
   const modeLine = plan.mode !== "normale" && html`<div class="sa-hero-mode">${modeBadge(plan.mode, plan.modeBy)}<span class="small">${light || plan.modeWhy}</span></div>`;
   const list = { icon: "list", label: "Voir les exercices", onClick: go };
+  // Première séance : où, et avec quoi (EL1-13). Ensuite, on le sait.
+  const place = firstEver ? placeLine(plan) : "";
 
   // Première séance proposée un jour de repos (agenda : `today.first`) : prévue plus tard, possible dès maintenant. C'est le premier
   // écran d'un nouvel élève : on l'invite, on ne lui parle pas de repos. Les mêmes mots à l'accueil (first-offer.js, EN-06).
@@ -504,6 +510,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove, onStart }) {
           <div class="sa-first-offer-name wrap-any">${plan.name}</div>
           ${focus && html`<div class="small sub">${focus}</div>`}
           ${meta && html`<div class="small sub tnum">${meta}</div>`}
+          ${place && html`<div class="small sub">${place}</div>`}
           ${modeLine}
         </div>
         ${midWeek && html`<p class="small sub sa-p">${midWeek}</p>`}
@@ -516,7 +523,8 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove, onStart }) {
   if (plan.kind === "seance" && plan.sessionId) {
     const meta = planCount(plan), short = E.shortVersion(w, me.id, now);
     // La version courte voulue par l'agenda (découverte, express) n'a pas lieu en séance douce : sa phrase serait fausse.
-    const special = !shortLost && (plan.express || plan.optional || !/^Séance du jour/.test(plan.why));
+    // Au retour, le mot d'accueil dit déjà quelle séance on reprend (RC1-31).
+    const special = !shortLost && !(back && carried(plan)) && (plan.express || plan.optional || !/^Séance du jour/.test(plan.why));
     return html`<${Card} hero pad="l" class="sa-hero">
       <div class="sa-hero-top" data-toast-avoid>
         <div class="grow stack" style="--gap:6px">
@@ -533,8 +541,9 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove, onStart }) {
       <div class="stack sa-hero-body" style="--gap:10px">
         ${focus && html`<div class="sa-hero-focus">${focus}</div>`}
         ${meta && html`<div class="sa-hero-meta tnum">${meta}</div>`}
+        ${place && html`<div class="small sa-hero-why">${place}</div>`}
         ${modeLine}
-        ${special && html`<p class="small sa-hero-why sa-p">${plan.why}</p>`}
+        ${special && html`<p class="small sa-hero-why sa-p">${plan.discovery ? WHOLE_NEXT : plan.why}</p>`}
         ${midWeek && html`<p class="small sa-hero-why sa-p">${midWeek}</p>`}
         <${Button} kind="inverse" size="l" block icon="play" onClick=${() => onStart()}>Commencer<//>
       </div>

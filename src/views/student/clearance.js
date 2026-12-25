@@ -62,6 +62,17 @@ export function alertSaid(alert, today) {
 }
 
 /**
+ * Un « oui » (ou « je ne sais pas ») à la poitrine ou au malaise, et une séance douce proposée juste après (EL1-20) : si c'est maintenant,
+ * ce n'est pas une séance qu'il faut. "" sinon.
+ * @param {Client|null|undefined} me
+ */
+export function call15Now(me) {
+  const ids = clearanceIds(me && me.health);
+  return ids.includes("douleur_poitrine") ? "Si tu as mal à la poitrine maintenant, appelle le 15."
+    : ids.includes("malaise") ? "Si tu te sens mal maintenant, appelle le 15." : "";
+}
+
+/**
  * Le texte de la carte : pourquoi un feu vert est attendu, puis ce que ça change. `compact` : avant la séance (la
  * ligne du mode dit déjà « séance douce »).
  * @param {Client} me @param {{ ids: string[], alert: any }} wait @param {string} today @param {boolean} compact
@@ -69,7 +80,7 @@ export function alertSaid(alert, today) {
 export function clearanceText(me, wait, today, compact) {
   if (!wait.alert) {
     return compact
-      ? "Par simple précaution, ta séance reste douce jusqu'au feu vert d'un médecin."
+      ? `Par simple précaution, ta séance reste douce jusqu'au feu vert d'un médecin. ${call15Now(me)}`.trim()
       : `${clearanceWhy(me)} Par simple précaution, tes séances restent douces jusqu'au feu vert d'un médecin.`;
   }
   const said = alertSaid(wait.alert, today);
@@ -77,7 +88,7 @@ export function clearanceText(me, wait, today, compact) {
   const now = wait.alert.date === today;
   if (compact) return now
     ? `${said} Pas d'autre séance aujourd'hui${NB}; ensuite, tes séances restent douces jusqu'au feu vert d'un médecin.`
-    : `${said} Ta séance reste douce jusqu'au feu vert d'un médecin.`;
+    : `${said} Ta séance reste douce jusqu'au feu vert d'un médecin. Si ça revient, appelle le 15.`;
   const why = wait.ids.length ? ` ${clearanceWhy(me)}` : "";
   return `${said}${why}${now ? " Pas d'autre séance aujourd'hui." : ""} Avant de reprendre normalement, demande l'avis d'un médecin. En attendant, tes séances restent douces${NB}: marche et mobilité, sans charge.`;
 }

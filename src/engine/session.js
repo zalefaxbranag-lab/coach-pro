@@ -657,7 +657,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   }
   if (!log && jointNsp && mode === "normale") { mode = "prudente"; modeWhy = jointWhy(); byPain = false; } // même choisie
   if (!log && pregnant && mode === "normale") { mode = "prudente"; modeWhy = pregnancyWhy(preg); byPain = false; }
-  const guard = guardOf({ pregnant: !!preg, mode, lead }); // ce qu'aucun remplacement ne choisit aujourd'hui
+  const guard = guardOf({ pregnant: !!preg, mode, lead, novice: client.level === "essentiel" }); // ce qu'aucun remplacement ne choisit aujourd'hui
   // Prudente pour sa santé seulement, tant que ça dure : une charge que le coach a réglée en le sachant vaut (`careHold`).
   const careOnly = (pregnant && modeWhy === pregnancyWhy(preg)) || (jointNsp && modeWhy === jointWhy());
   // Reprise après une coupure (deux semaines ou plus sans séance d'entraînement) : la première semaine est prudente, une
@@ -710,18 +710,17 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const sore = painZones.filter(z => !avoid.includes(z));
   /** Remplaçant pour la douleur du jour (voir `painAlternative`). @param {Item} it @param {boolean} gentle @param {Set<string>} tk */
   const painAlt = (it, gentle, tk) => painAlternative(it, avoid, tk, { kit, bare, gentle, sore, ...guard });
-  // Séance courte (express, version découverte) pas encore commencée, avec une zone à ménager ou une douleur : les
-  // exercices choisissent leur variante avant l'échauffement, qui prend ce qui reste (le pont fessier va à l'exercice
-  // principal, pas au dérouillage, EN-11). Mêmes règles que plus bas (douleur du jour, puis zone à ménager).
+  // Séance pas encore commencée, avec une zone à ménager ou une douleur : les exercices choisissent leur variante avant
+  // l'échauffement, qui prend ce qui reste (le pont fessier va à l'exercice principal, pas au dérouillage, EN-11). Mêmes
+  // règles que plus bas (douleur du jour, puis zone à ménager), et le même ordre qu'une douleur dite en route (`spareOpen`).
   /** @type {Map<string, ReturnType<typeof zoneSafeAlternative>>} */
   const chosen = new Map();
-  if (short && !log && session && mode !== "repos" && (avoid.length || pregnant)) {
-    const firstMob = (session.blocks || []).find(b => b && b.type === "mobilite");
-    const warmIds = new Set(firstMob ? (firstMob.items || []).map(it => it && it.id) : []);
+  if (!log && session && mode !== "repos" && (avoid.length || pregnant)) {
+    const mob = new Set((session.blocks || []).flatMap(b => (b && b.type === "mobilite" ? b.items || [] : []).map(it => it && it.id)));
     const t = new Set(taken);
-    for (const it of [...planned.filter(x => !warmIds.has(x.id)), ...planned.filter(x => warmIds.has(x.id))]) {
+    for (const it of [...planned.filter(x => !mob.has(x.id)), ...planned.filter(x => mob.has(x.id))]) {
       const z = zonesOf(it.exerciseId);
-      const gentle = warmIds.has(it.id);
+      const gentle = mob.has(it.id);
       /** @type {ReturnType<typeof zoneSafeAlternative>} */
       let alt;
       if (z.some(x => spareZones.includes(x))) alt = painAlt(it, gentle, t);
@@ -731,7 +730,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
       if (alt) t.add(alt.ex.id);
     }
   }
-  /** Variante choisie d'avance (séance courte), si elle est encore libre. @param {string} id */
+  /** Variante choisie d'avance, si elle est encore libre. @param {string} id */
   const preChosen = id => { const a = chosen.get(id); return a && !taken.has(a.ex.id) ? a : null; };
   // Express (reprise après une pause) : la mobilité du début est gardée (5 min pour se dérouiller), puis
   // EXPRESS_EXERCISES exercices principaux, 2 séries chacun ; ou le bloc au chrono qui ouvre la séance (`shortPart`).

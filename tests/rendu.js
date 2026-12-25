@@ -9,7 +9,7 @@ import { options } from "../vendor/preact.mjs";
  * @param {() => any} view la vue à rendre (rejouée après chaque geste)
  * @param {{ layout?: boolean }} [opts] `layout` : comme dans un navigateur, un composant dont la clé change repart de zéro, un composant
  *   parti fait son ménage, et ce qui se règle juste avant l'affichage est joué (`useLayoutEffect` : le gros bouton du bas de la séance)
- * @returns {{ text: () => string, nodes: (pred?: (n: Node_) => boolean) => Node_[], tap: (label: string|RegExp) => Promise<void>, act: (fn: () => any) => Promise<void> }}
+ * @returns {{ text: () => string, nodes: (pred?: (n: Node_) => boolean) => Node_[], tap: (label: string|RegExp) => Promise<void>, act: (fn: () => any) => Promise<void>, tick: () => Promise<void> }}
  */
 export function rendu(view, { layout = false } = {}) {
   const o = /** @type {any} */ (options);
@@ -74,6 +74,8 @@ export function rendu(view, { layout = false } = {}) {
   const nodes = pred => (pred ? list.filter(pred) : list);
   return {
     text: () => shown, nodes, act,
+    /** Le temps passe : l'heure que les écrans gardent (`useNow`) devient celle de `Date.now()`. */
+    tick: () => act(() => { for (const c of kept.values()) for (const h of (c.__H && c.__H.__) || []) if (Array.isArray(h.__) && typeof h.__[0] === "number" && h.__[0] > 1e12) h.__[0] = Date.now(); }),
     tap: label => {
       const said = (/** @type {Node_} */ n) => clean(`${n.props["aria-label"] || n.text}`);
       const hit = nodes(n => n.type === "button" && (typeof label === "string" ? said(n) === label : label.test(said(n))));

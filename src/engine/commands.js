@@ -729,16 +729,17 @@ function spareOpen(w, was, c, open, hit, all, now, itemAt) {
   let n = light ? w : setLog(w, c.id, open.date, open.log.id, l => ({ ...l, mode: "prudente" }));
   const planOf = (/** @type {World} */ x) => sharedPlan(c, programFor(x, c.id), daysOf(x, c.id), R, now, { decisions: x.decisions, coachName: x.coach ? x.coach.firstName : undefined, solo: !x.coach, sessionId: open.log.sessionId });
   // Les lignes à l'écran, avec leurs séries d'après : une série de moins peut suffire à finir l'exercice en cours.
-  const left = new Map(planOf(n).items.map(pi => [pi.itemId, pi]));
-  const lines = planOf(was).items.map(pi => left.get(pi.itemId) || pi);
+  const left = new Map(planOf(n).items.map(pi => [pi.itemId, pi])), shown = planOf(was).items;
+  const lines = shown.map(pi => left.get(pi.itemId) || pi);
   const sess = sessionOfLog(n, c.id, open.log);
   const items = new Map(sessionItems(sess).map(it => [it.id, it]));
   // Exercices des blocs de mobilité (échauffement) : un remplaçant doux, jamais un renforcement plus dur.
   const mobility = new Set(arr(sess && sess.blocks).filter(b => b && b.type === "mobilite").flatMap(b => arr(b.items).map(it => it && it.id)));
   const kit = equipmentOf(c);
   const subs = new Map(arr(open.log.subs).map(s => [s.itemId, s]));
-  // Exercices de la séance tels qu'ils sont maintenant : un remplacement évite de les doubler.
-  const taken = new Set([...items.values()].map(it => { const s = subs.get(it.id); return s ? s.to : it.exerciseId; }).filter(Boolean));
+  // Exercices que l'élève a vraiment aujourd'hui : un remplacement évite de les doubler. Version découverte ou courte : ceux qu'elle laisse
+  // de côté restent libres (le pont fessier peut remplacer le squat, EL1-06).
+  const taken = new Set(shown.map(pi => pi.exerciseId || "").filter(Boolean));
   // À épargner : ce qui fait mal aujourd'hui, les douleurs fortes sans nouvelles (VE-01) ou pas encore examinées, les zones à ménager.
   const avoid = [...new Set([...[...hit, ...all.filter(p => light || isSignal(p, R.painThreshold)), ...strongPending(daysOf(w, c.id), todayOf(c, now)), ...examPending(daysOf(w, c.id), todayOf(c, now))].map(p => p.zone), ...careZonesOf(c)])];
   const sore = all.map(p => p.zone).filter(z => !avoid.includes(z));
@@ -751,19 +752,19 @@ function spareOpen(w, was, c, open, hit, all, now, itemAt) {
   // Sans exercice désigné : l'exercice en cours s'il n'est pas fini (ses séries restantes changent), sinon le suivant.
   const last = lastDone >= 0 ? lines[lastDone] : null;
   const startAt = fromAt >= 0 ? fromAt : last && last.done < last.sets.length ? lastDone : lastDone + 1;
-  for (const [idx, pi] of lines.entries()) {
-    if (idx < startAt) continue;
-    const it = items.get(pi.itemId);
-    if (!it) continue;
-    const cur = subs.get(it.id);
-    const curEx = cur ? cur.to : it.exerciseId;
+  const swaps = lines.slice(startAt).flatMap(pi => {
+    const it = items.get(pi.itemId), cur = it && subs.get(it.id), curEx = it && (cur ? cur.to : it.exerciseId);
     const p = curEx ? hit.find(x => zonesOf(curEx).includes(x.zone)) : undefined;
-    if (!curEx || !p) continue;
-    if (pi.done >= pi.sets.length && pi.sets.length > 0) continue; // déjà terminé
+    return !it || !p || (pi.done >= pi.sets.length && pi.sets.length > 0) ? [] : [{ it, cur, p, alt: /** @type {ReturnType<typeof painAlternative>} */ (null) }]; // déjà terminé : rien
+  });
+  // Les exercices choisissent avant l'échauffement, qui prend ce qui reste (comme au départ d'une séance courte, EN-11).
+  for (const x of [...swaps.filter(s => !mobility.has(s.it.id)), ...swaps.filter(s => mobility.has(s.it.id))]) {
     // Jamais un remplaçant qui sollicite une zone à ménager du profil santé ou une autre douleur du jour ; sans matériel
     // d'abord pour un débutant dont le matériel n'est pas connu (EN-11).
-    const alt = painAlternative(it, avoid, taken, { kit, bare: c.level === "essentiel" && !kit, gentle: mobility.has(it.id), sore, ...guardOf({ pregnant: !!pregnancyCare(c), mode: open.log.mode }) });
-    if (alt) taken.add(alt.ex.id);
+    x.alt = painAlternative(x.it, avoid, taken, { kit, bare: c.level === "essentiel" && !kit, gentle: mobility.has(x.it.id), sore, ...guardOf({ pregnant: !!pregnancyCare(c), mode: open.log.mode, novice: c.level === "essentiel" }) });
+    if (x.alt) taken.add(x.alt.ex.id);
+  }
+  for (const { it, cur, p, alt } of swaps) {
     const fromName = cur && cur.to ? (getExercise(cur.to) || { name: it.name }).name : it.name;
     const why = alt
       ? `Douleur ${zoneAu(p.zone)} (${p.score}/10) : exercice remplacé, ${fromName} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? `, l'${altBy(coach)}` : ""}.`

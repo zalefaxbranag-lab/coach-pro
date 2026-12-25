@@ -266,16 +266,34 @@ export function pastRhythms(program) {
 export const scheduleAt = (program, key) => { const p = pastRhythms(program).find(r => dn(key) <= r.to); return p ? p.sc : scheduleOf(program); };
 
 /**
+ * Un jour prévu qui reste au repos (EL1-16) : l'élève s'est entraîné la veille, un jour sans séance prévue, et son programme laisse
+ * toujours un jour entre deux séances. La suivante attend alors le prochain jour prévu, jamais « demain ». Ce que le coach ou l'élève ont
+ * voulu ne bouge pas : des jours d'affilée dans le programme, une séance déplacée exprès, un rendez-vous, une séance menée par le coach.
+ * @param {Client} client @param {(d:number) => ReturnType<typeof scheduleOf>} scAt le rythme en vigueur un jour donné
+ * @param {Record<string, Day>|undefined} days @param {number} d @param {number} from premier jour de ce programme @param {string} [today]
+ */
+export function easedOn(client, scAt, days, d, from, today) {
+  const key = kn(d), eve = kn(d - 1), last = days && days[eve], day = days && days[key];
+  if (d <= from || !last || !logsOf(last).some(l => l.by !== "coach" && countsForAgenda(l)) || hasCounted(day) || rdvOf(last) || rdvOf(day)) return false;
+  const s = scAt(d), was = scAt(d - 1);
+  return s.mode === "fixe" && s.days.includes(wdn(d)) && !s.days.some(x => s.days.includes((x % 7) + 1)) && was.mode === "fixe" && !was.days.includes(wdn(d - 1))
+    && !moveAt(days, eve, today) && !moveAt(days, key, today) && !inPersonOn(client, key, null);
+}
+
+/**
  * Séances faites un autre jour de la semaine que prévu (C15) : chaque jour manqué prend la première séance en plus
  * d'après, sinon la dernière d'avant, dans la même semaine (lundi → dimanche). « Lundi fait mardi » n'est pas manqué.
+ * Un jour laissé au repos (`eased`, `easedOn`) prend celle de la veille, si elle ne rattrape rien.
  * @param {number[]} missed @param {number[]} extra  numéros de jour, croissants (un jour répété : autant de séances en plus)
+ * @param {Set<number>} [eased]
  * @returns {Map<number, number>}  jour manqué → jour où la séance a été faite
  */
-export function pairMadeUp(missed, extra) {
+export function pairMadeUp(missed, extra, eased) {
   const left = extra.slice();
   /** @type {Map<number, number>} */
   const out = new Map();
   for (const d of missed) {
+    if (eased && eased.has(d)) { const e = left.indexOf(d - 1); if (e >= 0) out.set(d, left.splice(e, 1)[0]); continue; }
     const mon = mondayDn(d);
     let i = left.findIndex(x => x > d && mondayDn(x) === mon);
     if (i < 0) for (let k = left.length - 1; k >= 0; k--) if (left[k] < d && mondayDn(left[k]) === mon) { i = k; break; }
@@ -456,6 +474,8 @@ function walk(client, program, days, rules, today, overrides) {
   const weekendOf = d => (wdn(d) >= 6 ? mondayDn(d) + 13 : mondayDn(d) + 6);
   /** Séances en plus du planning, jour par jour (rythme fixe) : celles qui rattrapent un jour manqué (C15). @type {number[]} */
   const extra = [];
+  /** Jours prévus laissés au repos après une séance faite la veille (`easedOn`), jusqu'à aujourd'hui. @type {number[]} */
+  const eased = [];
   const changes = new Set(rhythms.map(r => r.to + 1)); // premier jour d'un nouveau planning
   for (let d = startDn; d <= endDn; d++) {
     const key = kn(d), day = days[key], wd = wdn(d);
@@ -529,6 +549,12 @@ function walk(client, program, days, rules, today, overrides) {
       continue;
     }
     if (fixed) {
+      if (train && easedOn(client, scAt, days, d, progDn, today)) {
+        out.push({ date: key, kind: "repos", status: "repos" }); prevSession = false;
+        lag = Math.min(0, lag + 1); // la séance de la veille en tient lieu : ni avance, ni retard
+        if (!(d > todayDn)) eased.push(d);
+        continue;
+      }
       const catchDay = !!catchup && !train && wd >= 6 && d <= catchup.until;
       const mv = moved(d);
       if (past) {
@@ -627,7 +653,7 @@ function walk(client, program, days, rules, today, overrides) {
   // déplacement, et la règle des séances manquées n'a rien à dire (C15). Un rendez-vous en présentiel reste au coach.
   if (extra.length) {
     const lost = out.filter(e => e.status === "manquee" && !e.sick && !e.absent && !e.before).map(e => dn(e.date));
-    for (const [d, on] of pairMadeUp(lost, extra)) {
+    for (const [d, on] of pairMadeUp([...lost, ...eased].sort((a, b) => a - b), extra, new Set(eased))) {
       out[d - startDn] = { date: kn(d), kind: "repos", status: "repos", movedTo: kn(on), madeUp: true };
       const to = out[on - startDn];
       if (to && !to.movedFrom) to.movedFrom = kn(d);

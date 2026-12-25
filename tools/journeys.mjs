@@ -2077,8 +2077,10 @@ async function runAllSteps(t, { max = 120, sets = null } = {}) {
     if (/^Terminer la séance/.test(st.label)) { if (sets != null) throw new Check(`séance finie avant ${sets} séries`); return i; }
     if (st.free) { await page.locator(".sa-step").getByRole("button", { name: st.free, exact: true }).first().click(); await page.waitForTimeout(60); continue; }
     ok(st.mains === 1, `${st.mains} boutons pleins en bas de la séance au lieu d'un (« ${st.where} »)`);
-    // Le même bouton, au même endroit : un doigt qui insiste (0,6 s) ne noterait rien de plus, une personne non plus.
-    await page.locator(".sa-dock .btn.primary").first().click();
+    // Pendant le repos, « Reprendre : série 2 », puis « Série faite » au même endroit : un doigt qui insiste (0,6 s) ne noterait rien de plus ;
+    // une personne, elle, ne retombe jamais au même point : un toucher à gauche, un toucher à droite.
+    const btn = page.locator(".sa-dock .btn.primary").first(), box = await btn.boundingBox();
+    await btn.click(box && box.width > 160 ? { position: { x: i % 2 ? 40 : box.width - 40, y: box.height / 2 } } : {});
     await page.waitForTimeout(60);
   }
   throw new Check(`séance interminable (plus de ${max} gestes)`);
@@ -2200,6 +2202,25 @@ async function bilanAnswers(t, notes) {
 async function warmDone(t) {
   await t.tap(/^(?:Mobilité faite|Échauffement fait)$/, ".sa-dock");
   await t.page.locator(".sa-ex-name").first().waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("après la mobilité, le premier exercice ne s'affiche pas"); });
+}
+
+/**
+ * « Série faite », `n` fois. Pendant le repos, le seul gros bouton est « Reprendre : série 2 » (EL1-05) : on le touche d'abord, comme une
+ * personne pressée, puis on laisse passer le temps d'un double toucher.
+ */
+async function setsDone(t, n = 1) {
+  const P = t.page, go = P.locator(".sa-dock .sa-do").first(), ready = P.locator(".sa-dock .sa-ready").first();
+  for (let i = 0; i < n; i++) {
+    await P.waitForFunction(() => !!document.querySelector(".sa-dock .sa-do, .sa-dock .sa-ready"), null, { timeout: 8000 }).catch(() => { throw new Check("ni « Série faite » ni « Reprendre » en bas de la séance"); });
+    if (await ready.isVisible().catch(() => false)) {
+      await P.waitForTimeout(650);
+      await ready.click();
+      await go.waitFor({ state: "visible", timeout: 4000 }).catch(() => { throw new Check("« Reprendre : série … » ne rend pas « Série faite »"); });
+      await P.waitForTimeout(650);
+    }
+    await go.click();
+    await P.waitForTimeout(80);
+  }
 }
 
 /** Échappe un texte pour une expression régulière. @param {string} x */
@@ -2497,20 +2518,27 @@ J("E04", "élève", "Séance complète : séries, minuteur de repos (±15 s, pas
     await rest.waitFor({ state: "visible", timeout: 4000 }).catch(() => { throw new Check("pas de minuteur de repos après la série"); });
     const v1 = await textOf(rest.locator(".sa-rest-v"));
     await t.page.waitForTimeout(2200);
-    const v2 = await textOf(rest.locator(".sa-rest-v"));
+    const v2 = await textOf(rest.locator(".sa-rest-v")), at2 = Date.now();
     const sec = v => { const m = v.match(/(\d+):(\d\d)/); return m ? Number(m[1]) * 60 + Number(m[2]) : NaN; };
     ok(sec(v2) < sec(v1), `le repos ne décompte pas (${v1} puis ${v2})`);
-    await t.tap(/^Ajouter 15 secondes$/);
+    await moreRun(t, /^15 secondes de repos en plus$/);
+    await t.sheetClosed();
     const v3 = await textOf(rest.locator(".sa-rest-v"));
-    ok(sec(v3) >= sec(v2) + 13, `+15 s n'ajoute pas 15 s (${v2} → ${v3})`);
+    const spent = Math.ceil((Date.now() - at2) / 1000); // le temps d'ouvrir et de refermer « ⋯ » : le repos, lui, continue
+    ok(sec(v3) >= sec(v2) + 13 - spent, `+15 s n'ajoute pas 15 s (${v2} → ${v3} en ${spent} s)`);
+    // Pendant le repos : le temps, le ressenti, et un seul gros bouton qui dit la suite (EL1-05).
+    ok(await t.page.locator(".sa-dock .btn.primary").locator("visible=true").count() === 1, "plus d'un gros bouton pendant le repos");
+    ok(!(await t.page.locator(".sa-dock .sa-do").count()), "« Série faite » reste sous le doigt pendant le repos");
+    ok(!(await t.page.locator(".sa-entry input").locator("visible=true").count()), "le champ de poids reste affiché pendant le repos");
   });
-  await t.step("ressenti de la série : « Dur », puis « Passer » le repos", async () => {
+  await t.step("ressenti de la série : « Dur », puis « Reprendre : série 2 » coupe le repos", async () => {
     const feel = t.page.locator(".sa-rest").getByRole("button", { name: "Dur", exact: true });
     await feel.click();
     await t.page.waitForFunction(() => [...document.querySelectorAll(".sa-rest button")].some(b => b.innerText.trim() === "Dur" && b.getAttribute("aria-pressed") === "true"), null, { timeout: 3000 })
       .catch(() => { throw new Check("le ressenti « Dur » n'est pas retenu"); });
-    await t.tap(/^Passer$/);
-    await t.page.locator(".sa-rest").waitFor({ state: "detached", timeout: 3000 }).catch(() => { throw new Check("le repos ne disparaît pas après « Passer »"); });
+    await t.tap(/^Reprendre : série 2$/, ".sa-dock");
+    await t.page.locator(".sa-rest").waitFor({ state: "detached", timeout: 3000 }).catch(() => { throw new Check("le repos ne disparaît pas après « Reprendre »"); });
+    ok(/^Série faite$/.test((await textOf(t.page.locator(".sa-dock .sa-do").first())).trim()), "après « Reprendre », le gros bouton n'est pas « Série faite »");
   });
   await t.step("toutes les étapes jusqu'à « Terminer la séance », seul bouton plein", async () => {
     await runAllSteps(t);
@@ -2652,12 +2680,12 @@ J("E06", "élève", "Remplacer un exercice (machine prise) : annuler, remplacer 
     await row.click();
     await t.toast(new RegExp(`à la place de ${reEsc(ex)}`));
     await t.page.locator(".sa-dock .sa-do").first().click();
-    await t.see(/Série 2 sur \d/);
+    await t.see(/Ensuite : série 2 sur \d/);
   });
   await t.step("enregistré : après rechargement, la séance reprend sur l'exercice remplacé", async () => {
     await t.reload();
     await t.see(new RegExp(reEsc(to)));
-    await t.see(/Série 2 sur \d/);
+    await t.see(/série 2 sur \d/i);
     const d = await t.saved("demo", TODAY_LOGS);
     ok(d.logs[0] && d.logs[0].subs === 1 && d.logs[0].status === "en_cours", `séance enregistrée : ${JSON.stringify(d.logs)}`);
   });
@@ -2751,7 +2779,7 @@ J("E40", "élève", "Arrêter là avec une raison : « J'avais mal » ouvre « J
     await startToday(t);
     await warmDone(t);
     await nextExercise(t);
-    for (let i = 0; i < 2; i++) { await t.page.locator(".sa-dock .sa-do").first().click(); await t.page.waitForTimeout(80); }
+    await setsDone(t, 2);
   });
   await t.step("Plan → « Arrêter là » : la différence avec « Terminer (j'ai fini) » est dite, la raison est demandée", async () => {
     await moreRun(t, /^Plan de la séance/);
@@ -2833,7 +2861,7 @@ J("E42", "élève", "Séance oubliée ouverte : quittée lundi après deux séri
     await startToday(t);
     await warmDone(t);
     await nextExercise(t);
-    for (let i = 0; i < 2; i++) { await t.page.locator(".sa-dock .sa-do").first().click(); await t.page.waitForTimeout(80); }
+    await setsDone(t, 2);
     await t.tap(/^Quitter$/);
     await t.see(/Reprendre ta séance/);
   });
@@ -2910,7 +2938,8 @@ J("E43", "élève", "Retour après trois jours sans rien (nouvelle élève) : la
     await s.notSee(/express|Tu as fait une pause/i, "reprise express proposée à une élève qui n'a pas encore commencé");
     await s.tap(/^Séances$/);
     await s.see(/À venir/);
-    await s.see(/version découverte/);
+    // La ligne dit le jour et les chiffres de la version découverte (son nom se lit sur la carte d'Aujourd'hui), jamais ceux de la séance entière.
+    await s.see(/Séance A\s+[^·]*· 20 min · 3 exercices \+ échauffement/);
     await s.notSee(/Manquée/, "« Manquée » dans la semaine");
     // Avant la toute première séance, un jour passé sans séance reste neutre (EN-14) : « Pas faite » seulement après.
     if (p.missed > 0) await s.see(/Pas faite/);
@@ -4587,7 +4616,7 @@ J("E45", "élève", "Élève invitée par lien (rien ne part chez le coach) : do
     await startToday(s);
     await warmDone(s);
     await nextExercise(s);
-    for (let i = 0; i < 2; i++) { await s.page.locator(".sa-dock .sa-do").first().click(); await s.page.waitForTimeout(80); }
+    await setsDone(s, 2);
   });
   await s.step("« J'ai mal » : « Facultatif, gardé avec ta douleur » ; genou 5/10 et une note → « C'est noté » sans « Samuel est au courant »", async () => {
     await s.tap(/^J'ai mal$/);
@@ -4695,7 +4724,7 @@ J("E46", "élève", "Séance restée ouverte le soir : « Commencée à 18 h »,
     await startToday(t);
     await warmDone(t);
     await nextExercise(t);
-    for (let i = 0; i < 2; i++) { await t.page.locator(".sa-dock .sa-do").first().click(); await t.page.waitForTimeout(80); }
+    await setsDone(t, 2);
     await t.tap(/^Quitter$/);
     await t.see(/Reprendre ta séance/);
     await t.see(/En cours · depuis \d+ min/i);
@@ -4846,7 +4875,7 @@ J("E48", "élève", "Essentiel : une charge tapée trop haute est ramenée au pl
     const todo = await textOf(t.page.locator(".sa-step").first());
     ok(/Série 1 sur \d/.test(todo) && /\d+ répétitions/.test(todo) && !/×/.test(todo), `série à faire : « ${todo} »`);
     await t.page.locator(".sa-dock .sa-do").first().click();
-    await t.see(/Série 2 sur \d/); // la série faite se lit dessous, sans rien toucher (dans un circuit : « Voir les séries notées »)
+    await t.see(/Ensuite : série 2 sur \d/); // la série faite se lit dessous, sans rien toucher (dans un circuit : « Voir les séries notées »)
     const done = t.page.locator(".sa-set.done").first();
     await done.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de série notée"); });
     const txt = await textOf(done);
@@ -4912,7 +4941,7 @@ async function clipped(t, sel) {
     .map(el => `${(el.innerText || "").trim().replace(/\s+/g, " ")} (${el.scrollWidth}/${el.clientWidth} px)`), sel);
 }
 
-J("E50", "élève", "iPhone SE (320 px) : les 12 messages de Samuel en une ligne, « Moyenne » tient dans son bouton, la dictée en attente, « Valider … » et les séries en mots aussi", {}, async t => {
+J("E50", "élève", "iPhone SE (320 px) : les 12 messages de Samuel en une ligne, « Moyenne » tient dans son bouton, la dictée en attente, « Série faite » et les séries en mots aussi", {}, async t => {
   await t.page.clock.install({ time: at8(appDay()) });
   await t.page.setViewportSize({ width: 320, height: 568 });
   await t.enterCoach("Samuel");
@@ -4954,7 +4983,7 @@ J("E50", "élève", "iPhone SE (320 px) : les 12 messages de Samuel en une ligne
     await startToday(t);
     await warmDone(t);
     await t.see(/Tour 1 sur 2/);
-    // Libellé long (« Valider 11 répétitions à 102,5 kg ») : il passe à la ligne, rien ne sort du bouton.
+    // Quoi qu'on note (11 répétitions à 102,5 kg), le gros bouton dit « Série faite » (EL1-04), et rien n'en sort.
     await t.page.locator(".sa-entry").getByRole("button", { name: /^Modifier$/ }).first().click();
     const plus = t.page.getByRole("button", { name: /^Répétitions : plus/ }).first();
     for (let k = 0; k < 3; k++) await plus.click();
@@ -4962,11 +4991,11 @@ J("E50", "élève", "iPhone SE (320 px) : les 12 messages de Samuel en une ligne
     await kg.fill("102,5");
     await kg.press("Enter");
     const btn = t.page.locator(".sa-dock .sa-do").first();
-    ok(/^Valider 11 répétitions à 102,5 kg$/.test((await textOf(btn)).trim()), `bouton : « ${await textOf(btn)} »`);
+    ok(/^Série faite$/.test((await textOf(btn)).trim()), `bouton : « ${await textOf(btn)} »`);
     const cutBtn = await clipped(t, ".sa-dock .sa-do");
-    ok(!cutBtn.length, `bouton « Valider » coupé : ${cutBtn.join(" ; ")}`);
+    ok(!cutBtn.length, `bouton « Série faite » coupé : ${cutBtn.join(" ; ")}`);
     await btn.scrollIntoViewIfNeeded();
-    await t.shot("se-valider-long");
+    await t.shot("se-serie-faite");
     // Retour aux valeurs prévues (rien n'est noté entre-temps), puis la série comme prévu.
     const minus = t.page.getByRole("button", { name: /^Répétitions : moins/ }).first();
     for (let k = 0; k < 3; k++) await minus.click();
@@ -6063,7 +6092,8 @@ J("E60", "élève", "Novice invitée qui ne peut pas lundi : « Demain » → me
   await s.step("Bienvenue puis Aujourd'hui : la première séance est courte (20 min, 3 exercices) et le dit", async () => {
     ok(/Version découverte · 20 min · 3 exercices \+ échauffement/.test(welcome.replace(/\s+/g, " ")), `« Bienvenue » : ${welcome.replace(/\s+/g, " ").slice(0, 300)}`);
     await s.see(/20 min · 3 exercices \+ échauffement/);
-    await s.see(/Ta première séance, en version découverte : 5 min pour te dérouiller, puis 3 exercices, 20 min en tout\./);
+    await s.see(/En salle : [^.]*haltères/);
+    await s.see(/La séance entière viendra la fois suivante\./);
   });
   const prevenir = async () => {
     await cantToday(s);
@@ -6106,10 +6136,11 @@ J("E60", "élève", "Novice invitée qui ne peut pas lundi : « Demain » → me
     await s.see(/Ta première séance\s+Prévue demain ; tu peux aussi la faire maintenant\./);
     await s.shot("jeudi");
     await s.tap(/^Séances$/);
-    await s.see(/2 séances possibles/);
+    // Aujourd'hui ou demain, jamais les deux de suite (EL1-16) : une seule séance reste possible cette semaine.
+    await s.see(/1 séance possible/);
     await s.notSee(/\b0 séance/, "un « 0 séance » à une élève qui n'a pas commencé");
     await s.notSee(/Pas faite|Manquée/, "« Pas faite » ou « Manquée » avant la toute première séance");
-    await s.see(/version découverte/);
+    await s.see(/Séance A\s+Demain, ou dès aujourd'hui · 20 min · 3 exercices \+ échauffement/);
   });
 });
 
@@ -14699,7 +14730,8 @@ J("E140", "élève", "En séance : « J'ai mal » toujours sous les yeux, un seu
     await t.shot("exercice");
     await t.page.locator(".sa-dock .sa-do").first().click();
     await one("repos");
-    await t.see(/Ajouter 15 secondes|\+ ?15/);
+    ok((await fullButtons(t)).join() === "Reprendre : série 2", `le gros bouton du repos : ${await fullButtons(t)}`);
+    ok(/15 secondes de repos en plus/.test(await menu()), "« 15 secondes de repos en plus » a disparu de « ⋯ »");
     await t.shot("repos");
   });
   await t.step("« Quitter », puis « Reprendre » : la série notée est là", async () => {

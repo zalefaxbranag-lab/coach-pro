@@ -6,8 +6,9 @@
      sur Aujourd'hui, dans Séances et à l'accueil (EN-06). */
 import { tsAt } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
-import { shortCount } from "./session.js";
+import { gearOfPlan, shortCount } from "./session.js";
 import { lightSpared, lightWords, lowerFirst } from "./session-plan.js";
+import { call15Now } from "./clearance.js";
 import { NB } from "./settings-words.js";
 import { talkPending, talkWho } from "../../domain/health.js";
 
@@ -54,6 +55,25 @@ export function planCount(plan) {
   return [plan.minutes ? `${plan.minutes} min` : "", plan.items.length ? shortCount(plan) : ""].filter(Boolean).join(" · ");
 }
 
+/** Ce qui ne se trouve guère qu'en salle : la séance se dit alors « En salle ». */
+const GYM = new Set(["barre", "rack", "machine", "poulie", "barres_paralleles", "landmine", "rameur", "elliptique", "tapis_course", "ski_erg", "battle_rope", "traineau"]);
+
+/**
+ * Où se fait la première séance, et avec quoi (EL1-13) : « En salle : haltères, poulie, tapis », « Chez toi ou en salle : tapis, table »,
+ * d'après les exercices du jour, donc le matériel noté par l'élève. "" pour une séance douce (marche et mobilité), ou sans exercice.
+ * @param {TodayPlan} plan
+ */
+export function placeLine(plan) {
+  if (plan.mode === "legere" || !plan.items.length) return "";
+  const gear = gearOfPlan(plan), gym = gear.some(g => GYM.has(g.id));
+  const what = gear.filter(g => !gym || !g.home).map(g => lowerFirst(g.label.replace(/\s*\(.*\)$/, "")));
+  const where = gear.some(g => g.id === "piscine") ? "À la piscine" : gym ? "En salle" : "Chez toi ou en salle";
+  return what.length ? `${where}${NB}: ${what.join(", ")}` : `${where}, sans matériel`;
+}
+
+/** Sous la première séance, en version découverte : sa durée et ses exercices sont déjà dits juste au-dessus. */
+export const WHOLE_NEXT = "La séance entière viendra la fois suivante.";
+
 /**
  * La version prévue quand ce n'est pas la séance entière : « Version découverte », « Version courte », « Version express », ou la séance
  * douce (feu vert attendu, forme du jour) ; "" pour la séance entière.
@@ -81,11 +101,13 @@ export function shortWords(plan) {
 /**
  * Séance douce en attendant le feu vert d'un médecin : « Marche et mobilité, 30 min : tes séances restent douces
  * jusqu'au feu vert d'un médecin. » (EN-08), ou d'en avoir parlé à un professionnel de santé (grossesse, autre raison de `me`,
- * ELV-06). "" sinon.
+ * ELV-06). Après un « oui » à la poitrine ou au malaise, le 15 d'abord (EL1-20) : la carte du feu vert, juste dessous, dit le reste. "" sinon.
  * @param {TodayPlan} plan @param {Client} [me]
  */
 export function clearanceLine(plan, me) {
   if (!(plan.clearance || (plan.talk && me)) || plan.mode !== "legere") return "";
+  const now = plan.clearance ? call15Now(me) : "";
+  if (now) return `${lightWords(plan)}, sans charge.${lightSpared(plan).said} ${now}`;
   const until = plan.clearance ? "jusqu'au feu vert d'un médecin" : `tant que tu n'en as pas parlé ${talkWho(talkPending(me && me.health))}`;
   return `${lightWords(plan)}${plan.minutes ? `, ${plan.minutes} min` : ""}${NB}: tes séances restent douces ${until}.${lightSpared(plan).said}`;
 }

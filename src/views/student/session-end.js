@@ -322,6 +322,8 @@ export function StoppedToday({ base, me, w, today, coach }) {
   const sent = coach ? alertLine(w, coach.firstName) : "";
   const did = log ? E.setsWords(E.logSetCounts(w, me.id, log), E.warmWord(log)) : ""; // NE-06
   const mins = log ? E.activeMinutes(log) : null;
+  const mistake = () => mistakeAgain({ me, alert, coach: coach ? coach.firstName : null, reach: !!coach && coachReceives(store.get()), toast, inSession: true });
+  const urgent = () => stop(stopFor(v.screen, alert && alert.note, E.isMother(me)), "repos", mistake());
   return html`<div class="scroll"><${TopBar} title="Séance du jour" fallback=${base} />
     <div class="page stack" style="--gap:16px">
       <div class="card pad-l sa-donetoday" role="status">
@@ -331,10 +333,9 @@ export function StoppedToday({ base, me, w, today, coach }) {
         ${sent && html`<p class="strong mt12">${sent}</p>`}
         ${v.text && html`<p class="sub sa-p mt8">${v.text}</p>`}
       </div>
-      <${Button} kind="danger-soft" block icon="phone" onClick=${() => stop(stopFor(v.screen, alert && alert.note, E.isMother(me)), "repos",
-        mistakeAgain({ me, alert, coach: coach ? coach.firstName : null, reach: !!coach && coachReceives(store.get()), toast, inSession: true }))}>${v.again}<//>
+      <${Button} kind="danger-soft" block icon="phone" onClick=${urgent}>${v.again}<//>
       <${TellCoach} coach=${coach && coach.firstName} ...${tellAlert(alert, coach ? coach.firstName : "", me.firstName)} />
-      <${WhichSign} key=${alert ? alert.id : ""} me=${me} alert=${alert} coach=${coach ? coach.firstName : null} />
+      <${WhichSign} key=${alert ? alert.id : ""} me=${me} alert=${alert} coach=${coach ? coach.firstName : null} mistake=${mistake} urgent=${urgent} />
       <${Button} kind="secondary" block icon="arrow-left" onClick=${() => nav.go(base, { replace: true })}>Retour à Aujourd'hui<//>
       <${WithdrawAlert} me=${me} alert=${alert || null} coach=${coach ? coach.firstName : null} />
     </div>

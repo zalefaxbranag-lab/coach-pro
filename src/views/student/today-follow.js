@@ -149,12 +149,13 @@ function PainAsk({ follow, today, onAnswer, more, id }) {
 }
 
 /**
- * Suivi des douleurs des jours d'avant (EQ-08), une carte par zone : la question tant qu'aujourd'hui n'en dit rien ;
- * ensuite, la réponse, ce qu'elle change et, si elle augmente, le conseil de se faire examiner. Une douleur forte sans
- * nouvelles a sa question plus haut (`StrongAsk`).
- * @param {{ base: string, me: Client, w: World, plan: TodayPlan }} p
+ * Suivi des douleurs des jours d'avant (EQ-08) : la question tant qu'aujourd'hui n'en dit rien ; ensuite, la réponse, ce qu'elle
+ * change et, si elle augmente, le conseil de se faire examiner. Une seule question à la fois (RC1-31) : la zone suivante vient quand la
+ * première a sa réponse ; d'ici là, des réponses données, seul le conseil d'une douleur qui augmente reste. Une douleur forte sans
+ * nouvelles a sa question plus haut (`StrongAsk`), et `ask` est faux tant qu'une autre question attend.
+ * @param {{ base: string, me: Client, w: World, plan: TodayPlan, ask?: boolean }} p
  */
-export function PainFollow({ base, me, w, plan }) {
+export function PainFollow({ base, me, w, plan, ask = true }) {
   const days = E.daysOf(w, me.id) || {};
   const today = days[plan.date] && days[plan.date].readiness;
   const list = E.painsToFollow(days, plan.date, E.rulesOf(w, me.id)).filter(f => {
@@ -163,7 +164,9 @@ export function PainFollow({ base, me, w, plan }) {
     // (elle a dit ce qui fait mal aujourd'hui).
     return !f.severe && !(today && today.sleep && E.painAnswered(today));
   });
-  return html`${list.slice(0, 4).map(f => html`<${PainFollowOne} key=${f.zone} base=${base} me=${me} plan=${plan} follow=${f} ans=${followAnswer(f, today)} />`)}`;
+  const all = list.slice(0, 4).map(f => ({ f, ans: followAnswer(f, today) })), next = all.find(x => !x.ans);
+  const shown = next ? all.filter(x => (x === next ? ask : x.ans && x.ans.trend === "pire")) : all;
+  return html`${shown.map(({ f, ans }) => html`<${PainFollowOne} key=${f.zone} base=${base} me=${me} plan=${plan} follow=${f} ans=${ans} />`)}`;
 }
 
 /** @param {{ base: string, me: Client, plan: TodayPlan, follow: FollowPain, ans: ReturnType<typeof followAnswer> }} p */
@@ -182,9 +185,9 @@ function PainFollowOne({ base, me, plan, follow, ans }) {
     // L'intensité reste collée au jour (« lundi (5/10) ») : jamais seule sur sa ligne.
     const head = ans.trend === "partie" ? `${who} : aucune douleur aujourd'hui`
       : `${who} : ${ans.trend === "mieux" ? "mieux" : ans.trend === "pire" ? "pire" : "pareil"} ${que(ref)}${NB}(${ans.score}/10)`;
-    // Jour de repos : le héros le dit déjà ; « Pareil » et « Pire » ont leur conduite à tenir juste en dessous.
+    // Séance adaptée, ou jour de repos : le héros le dit déjà (RC1-31) ; « Pareil » et « Pire » ont leur conduite à tenir juste en dessous.
     const what = ans.trend === "partie" ? "Tant mieux ! Si elle revient, dis-le dans ta forme du jour."
-      : plan.kind === "seance" ? plan.modeWhy
+      : plan.kind === "seance" ? (plan.mode === "normale" ? plan.modeWhy : "")
       : ans.trend === "mieux" ? "Tant mieux. Ménage encore la zone : on refait le point demain." : "";
     return html`<${Card} class="sc-follow">
       <div class="sc-follow-done">
@@ -347,16 +350,21 @@ export function realReturn(w, me, ag, today, away) {
 /**
  * Les mots du retour : « on reprend » seulement après une première séance. Une élève qui n'a encore rien fait lit tout
  * au pied de la lettre : rien n'est à reprendre, et rien n'est en retard (EN-17). « En douceur » seulement si la séance du jour
- * l'est vraiment (version découverte, séance douce ou prudente, ELV-06).
- * @param {string} first @param {boolean} started une séance a déjà été faite, même en partie @param {boolean} [soft]
+ * l'est vraiment (version découverte, séance douce ou prudente, ELV-06). `next` : la séance pas faite passe à aujourd'hui ; « Pas de
+ * rattrapage » juste au-dessus se contredirait (RC1-31), et ce mot-là suffit.
+ * @param {string} first @param {boolean} started une séance a déjà été faite, même en partie @param {boolean} [soft] @param {string} [next]
  */
-export function welcomeWords(first, started, soft = false) {
-  return { head: `Bon retour, ${first}.`, body: started ? "Pas de rattrapage : on reprend simplement." : `Rien n'est en retard : on commence ${soft ? "en douceur" : "simplement"}.` };
+export function welcomeWords(first, started, soft = false, next = "") {
+  return { head: `Bon retour, ${first}.`, body: started ? (next ? `On reprend avec ${E.laSeance(next)}.` : "Pas de rattrapage : on reprend simplement.")
+    : `Rien n'est en retard : on commence ${soft ? "en douceur" : "simplement"}.` };
 }
 
-/** Retour après deux jours ou plus sans rien : un mot d'accueil, sans rattrapage. @param {{ me: Client, started: boolean, soft?: boolean }} p */
-export function WelcomeBack({ me, started, soft = false }) {
-  const t = welcomeWords(me.firstName, started, soft);
+/** La séance du jour est celle d'un jour d'avant, pas faite (agenda : « … passe à aujourd'hui. »). @param {TodayPlan} plan */
+export const carried = plan => plan.kind === "seance" && / passe à aujourd'hui\.$/.test(plan.why);
+
+/** Retour après deux jours ou plus sans rien : un mot d'accueil, sans rattrapage. @param {{ me: Client, started: boolean, soft?: boolean, next?: string }} p */
+export function WelcomeBack({ me, started, soft = false, next = "" }) {
+  const t = welcomeWords(me.firstName, started, soft, next);
   return html`<div class="sc-welcome" role="note">
     <span class="sc-welcome-ico" aria-hidden="true"><${Icon} name="smile" /></span>
     <p class="sa-p"><b>${t.head}</b> ${t.body}</p>

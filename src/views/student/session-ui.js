@@ -287,18 +287,18 @@ export function StepDone({ text }) {
  * Le seul bouton plein de la séance est dans le dock du bas, toujours à la même place : l'étape affichée y pose le sien (« Série
  * faite », « Mobilité faite », « Lancer le chrono », « +1 tour »). `label` vide : rien.
  * @param {import("./session-run.js").SetDo|undefined} setDo @param {string} label @param {() => void} go
- * @param {{ icon?: string, disabled?: boolean }} [o]
+ * @param {{ icon?: string, disabled?: boolean, ready?: boolean }} [o] `ready` : il lance la série d'après et finit le repos ; il ne note rien
  */
-export function useDock(setDo, label, go, { icon = "check", disabled = false } = {}) {
+export function useDock(setDo, label, go, { icon = "check", disabled = false, ready = false } = {}) {
   const ref = useRef(go);
   ref.current = go;
   useLayoutEffect(() => {
     if (!setDo || !label) return undefined;
     /** @type {import("./session-run.js").DockDo} */
-    const a = { label, icon, disabled, go: () => { ref.current(); } };
+    const a = { label, icon, disabled, ready, go: () => { ref.current(); } };
     setDo(a);
     return () => setDo(x => (x === a ? null : x));
-  }, [label, icon, disabled, setDo]);
+  }, [label, icon, disabled, ready, setDo]);
 }
 
 /** Pastille « Remplacé : … ». @param {{ why: string }} p */

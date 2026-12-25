@@ -8,7 +8,8 @@
  *   saute pas (des burpees ne deviennent pas des sauts écartés pour un dos qui fait mal), et l'app ne choisit rien d'exigeant
  *   (`isDemanding`) même à la place d'un exercice exigeant ;
  * - se fait avec le matériel noté par l'élève (`kit`), quand il est connu ;
- * - n'est pas déjà dans la séance (`taken`) ;
+ * - n'est pas déjà dans la séance du jour, telle que l'élève la voit (`taken`) ;
+ * - pour qui débute (`novice`), est la version simple du mouvement, jamais celle d'après : « Pont fessier », pas « une jambe » (EL1-06) ;
  * - n'est pas de ceux que la santé de l'élève ou une séance douce écartent (`ban`, `guardOf`), quelle que soit la raison du
  *   remplacement : un rowing sans élastique ne devient pas un Superman à plat ventre pendant une grossesse, ni un oiseau aux
  *   haltères dans une séance « sans charge ».
@@ -17,6 +18,7 @@
  */
 import { getExercise, alternativesFor, isFeasible, bodyweightVariant, isDemanding, isEasy, onKnees, KNEELING } from "../domain/exercises.js";
 import { noHarder, impactOf, effortOf } from "../domain/effort.js";
+import { easierFor } from "../domain/beginner.js";
 import { pregnancyAvoids, pregnancyLast } from "../domain/pregnancy.js";
 
 /** @typedef {import("../domain/exercises.js").Exercise} Exercise */
@@ -25,10 +27,10 @@ import { pregnancyAvoids, pregnancyLast } from "../domain/pregnancy.js";
 /**
  * bare : débutant (Essentiel) dont le matériel n'est pas connu : ce qui se fait sans matériel d'abord (EN-11) ;
  * gentle : échauffement, bloc de mobilité : un mouvement de mobilité ou un exercice simple sans matériel ;
- * ban : jamais ceux-là ; last : seulement si rien d'autre ne convient ; lead : le coach a choisi lui-même les exercices de cette
+ * novice : débutant (Essentiel), matériel connu ou non ; ban : jamais ceux-là ; last : seulement si rien d'autre ne convient ; lead : le coach a choisi lui-même les exercices de cette
  * grossesse, ses alternatives à lui passent donc.
  * @typedef {{ avoid?:string[], sore?:string[], kit?:string[]|null, taken?:Set<string>, bare?:boolean, gentle?:boolean } & SwapGuard} SwapOpts
- * @typedef {{ ban?:(e:Exercise) => boolean, last?:(e:Exercise) => boolean, lead?:boolean }} SwapGuard
+ * @typedef {{ ban?:(e:Exercise) => boolean, last?:(e:Exercise) => boolean, lead?:boolean, novice?:boolean }} SwapGuard
  */
 
 /** Mobilité, ou mouvement simple sans matériel. @param {Exercise} e */
@@ -46,12 +48,12 @@ export const notCalm = id => { const e = getExercise(id); return !!e && (isDeman
  * Ce que l'app ne choisit pas, ni ne propose, à cet élève aujourd'hui (ELV-06) : la même règle pour un remplacement d'office,
  * « Remplacer », l'assistant et « Changer l'exercice » chez le coach. Grossesse ou accouchement récent : ce que ses séances écartent.
  * Séance douce : ce qui n'est pas doux (`isCalm`), même si le coach choisit les exercices (`lead`).
- * @param {{ pregnant?: boolean, mode?: string|null, lead?: boolean }} o @returns {SwapGuard} vide : rien de particulier
+ * @param {{ pregnant?: boolean, mode?: string|null, lead?: boolean, novice?: boolean }} o @returns {SwapGuard} vide : rien de particulier
  */
-export function guardOf({ pregnant = false, mode = "", lead = false }) {
-  const soft = mode === "legere";
-  if (!pregnant && !soft) return {};
-  return { ban: e => (pregnant && pregnancyAvoids(e)) || (soft && !isCalm(e)), last: pregnant ? pregnancyLast : undefined, lead: lead && !soft };
+export function guardOf({ pregnant = false, mode = "", lead = false, novice = false }) {
+  const soft = mode === "legere", easy = novice ? { novice } : {};
+  if (!pregnant && !soft) return easy;
+  return { ...easy, ban: e => (pregnant && pregnancyAvoids(e)) || (soft && !isCalm(e)), last: pregnant ? pregnancyLast : undefined, lead: lead && !soft };
 }
 
 /** Mobilité douce, dernier recours : un mouvement simple, sans matériel, dans cet ordre. */
@@ -150,9 +152,14 @@ function search(item, why, o) {
   const fits = e => !!e && e.id !== item.exerciseId && !taken.has(e.id) && !hits(e, avoid) && (!kit || isFeasible(e.id, kit))
     && (from ? noHarder(e.id, from.id) : !isDemanding(e)) && (jumps || !impactOf(e.id));
   const ban = o.ban || never;
+  /** Pour qui débute : pas la version d'après d'un mouvement dont la version simple convient, ou est déjà dans la séance. @param {Exercise} e */
+  const nextUp = e => !!o.novice && !isEasy(e.id) && easierFor(e.id).some(x => isEasy(x.id) && (taken.has(x.id) || fits(x)) && !ban(x));
   const firstOf = (/** @type {(() => Swap[])[]} */ tiers, /** @type {readonly string[]} */ zones) => bestOf(o.last ? lastly(tiers, o.last) : tiers, zones);
-  const lib = (/** @type {(Exercise|undefined)[]} */ list) => list.filter(e => fits(e) && !APART.has(e.id) && (why === "materiel" || !isDemanding(e)) && !ban(e)).map(e => ({ ex: /** @type {Exercise} */ (e), byCoach: false }));
-  const coach = (Array.isArray(item.alternatives) ? item.alternatives : []).map(getExercise).filter(fits).filter(e => o.lead || !ban(e)).map(ex => ({ ex, byCoach: true }));
+  const lib = (/** @type {(Exercise|undefined)[]} */ list) => list.filter(e => fits(e) && !APART.has(e.id) && (why === "materiel" || !isDemanding(e)) && !ban(e) && !nextUp(e))
+    .map(e => ({ ex: /** @type {Exercise} */ (e), byCoach: false }));
+  // La liste du programme : le choix du coach ; copiée telle quelle de la bibliothèque (un modèle), ce n'en est pas un.
+  const alts = Array.isArray(item.alternatives) ? item.alternatives : [], copied = !!from && alts.every((x, i) => x === from.alternatives[i]);
+  const coach = alts.map(getExercise).filter(fits).filter(e => (o.lead || !ban(e)) && !(copied && nextUp(e))).map(ex => ({ ex, byCoach: true }));
   const byCoach = () => coach;
   const soft = () => { const s = firstOf([() => lib(SOFT.map(getExercise))], sore); return s ? { ...s, soft: true } : null; };
   const wide = () => (from ? lib(around(from.id, avoid)) : []);
