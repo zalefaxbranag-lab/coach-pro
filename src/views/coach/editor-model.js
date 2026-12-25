@@ -11,7 +11,7 @@ import { uid } from "../../lib/ids.js";
 import { plural } from "../../lib/format.js";
 import { validateProgram, newSession, newBlock, newItem, itemsOf, sessionMinutes, videoUrlOf } from "../../domain/program.js";
 import { getExercise, defaultPrescription, normText } from "../../domain/exercises.js";
-import { scheduleOf } from "../../engine/index.js";
+import { doseFor, scheduleOf } from "../../engine/index.js";
 import { weekday } from "../../lib/dates.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
@@ -424,6 +424,19 @@ export function makeItem(what, blockType, mkId = defaultMkId) {
   // Exercice libre : jamais relié d'office à la bibliothèque (le coach l'a voulu hors bibliothèque).
   return newItem("", { ...startPrescription(undefined, blockType), name: String(what.name || "").trim().slice(0, 120) || "Exercice", id });
 }
+/**
+ * « Changer d'exercice » (RC1-21) : le nouveau arrive avec ses valeurs à lui, comme s'il était ajouté là. Rien de l'ancien ne le suit, ni ses
+ * séries, ni sa charge, ni sa note (« Par jambe »), ni sa vidéo. Dans un bloc enchaîné ou au chrono, un long effort (20 min de vélo) se ramène
+ * à celui qu'il remplace (engine/dose.js). @param {Item} it @param {{ exerciseId?: string, name?: string }} what @param {BlockType} type @returns {Item}
+ */
+export function swapItem(it, what, type) {
+  const next = makeItem(what, type, () => it.id), ex = getExercise(next.exerciseId);
+  if (!ex || type === "series" || type === "mobilite" || !((next.sec || 0) > 120 || (next.m || 0) > 400)) return next;
+  const d = doseFor(it, ex, type) || it;
+  return patchOf(next, { reps: d.reps, sec: d.sec, m: d.m });
+}
+/** Met cet exercice à la place de celui qui porte le même id. @param {Program} p @param {Item} item */
+export const putItem = (p, item) => withSessions(p, s => withBlocks(s, b => withItems(b, it => (it.id === item.id ? item : it))));
 /** @param {Program} p @param {string} iid @param {Record<string, any>} patch */
 export const patchItem = (p, iid, patch) => withSessions(p, s => withBlocks(s, b => withItems(b, it => (it.id === iid ? patchOf(it, patch) : it))));
 /** @param {Program} p @param {string} bid @param {Item} item @param {string|null} [afterId] */

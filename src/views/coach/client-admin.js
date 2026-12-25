@@ -201,7 +201,7 @@ export function amountHelp(text) {
   return { hint: `Montant lu : ${eur(n)}`, error: null };
 }
 /** Montant dans un champ (« 59,9 »), vide s'il n'y en a pas. @param {unknown} v */
-const priceField = v => (typeof v === "number" && Number.isFinite(v) && v > 0 ? String(v).replace(".", ",") : "");
+const priceField = v => (typeof v === "number" && Number.isFinite(v) && v > 0 ? (Number.isInteger(v) ? String(v) : v.toFixed(2)).replace(".", ",") : "");
 
 /**
  * Champ date du navigateur (« AAAA-MM-JJ »), même style et même hauteur que les autres champs.
@@ -293,7 +293,7 @@ export function ActivitySection({ w, client, now, onLog }) {
   return html`<div class="stack" style="--gap:14px">
     ${client.format === "hybride" && !erased && html`<${CoachDays} client=${client} />`}
     <div class=${`card pad flat stack${hold.held ? " ca-uncounted held" : ""}`} style="--gap:10px" onClickCapture=${hold.swallow}>
-      <div class="between" style="align-items:flex-start">
+      <div class="between ca-bill-top" style="align-items:flex-start">
         <div class="stack" style="--gap:2px"><span class="strong">${f ? `Forfait de ${plural(f.total, "séance")}` : FORMULA_LABEL[b.formula] || "Formule"}</span>
           <span class="small sub tnum">${b.price > 0 ? `${eur(b.price)}${per}` : "Tarif non renseigné"}${since ? ` · depuis le ${fmtShort(since)}` : ""}</span></div>
         ${late > 0 ? html`<${Status} tone="danger" icon="triangle-alert" label=${`${eur(late)} en retard`} />`
@@ -301,7 +301,7 @@ export function ActivitySection({ w, client, now, onLog }) {
           : f && f.over > 0 ? html`<${Status} tone="warn" icon="triangle-alert" label="Forfait dépassé" />`
           : owes && closed ? html`<${Status} tone="warn" icon="wallet" label="Payé d'avance" />`
           : asks ? html`<${Status} tone="warn" icon="circle-help" label=${asks} />`
-          : html`<${Status} tone="ok" icon="circle-check" label="À jour" />`}
+          : b.price > 0 && html`<${Status} tone="ok" icon="circle-check" label="À jour" />`}
       </div>
       ${nextLine && html`<span class="xs muted">${nextLine}</span>`}
       ${b.formula === "seance" && !closed && aheadText(client, now) && html`<span class="xs muted">${aheadText(client, now)}</span>`}

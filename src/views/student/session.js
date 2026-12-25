@@ -204,7 +204,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
   return html`<div class="sa-run">
     <div class="scroll">
       <${TopBar} title=${chosen ? "Séance choisie" : "Ta séance du jour"} fallback=${base} right=${html`<${More} title=${plan.name || "Séance"} size="l" items=${[
-        plan.discovery && !chosen && plan.sessionId && { icon: "play", label: "Faire la séance entière", sub: "Plus longue que la version découverte", onClick: () => nav.go(`${base}/seance/${encodeURIComponent(/** @type {string} */ (plan.sessionId))}`, { replace: true }) },
+        plan.discovery && !chosen && plan.sessionId && { icon: "play", label: "Faire la séance entière", sub: "Plus longue que la version courte", onClick: () => nav.go(`${base}/seance/${encodeURIComponent(/** @type {string} */ (plan.sessionId))}`, { replace: true }) },
         canOverride && { icon: "zap", label: "Faire la séance normale quand même", onClick: () => setOverride("normale") },
         (special || kit) && { icon: "house", label: kit ? "Changer mon matériel" : "Je n'ai pas ce matériel", sub: kit ? `Aujourd'hui${NB}: ${kitWords(kit)}` : "La séance s'adapte", onClick: kitOpen },
         essentiel && { icon: "circle-help", label: "Les mots du sport", onClick: () => setSheet({ kind: "words" }) },

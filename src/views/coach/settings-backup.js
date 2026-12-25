@@ -11,7 +11,7 @@ import { deNom } from "../../lib/elision.js";
 import { slug, frDate, paymentsOf, statusOf, paidDayOf, PAY_METHOD_LABEL } from "./activity-data.js";
 import { activeMinutes } from "../../engine/session.js";
 import { coachDays } from "../../engine/shared.js";
-import { countsForAgenda, rulesOf } from "../../engine/util.js";
+import { countsForAgenda, rulesOf, twinOf, visitsOf } from "../../engine/util.js";
 import { painListOf } from "../../engine/readiness.js";
 import { painWord } from "../../engine/week-said.js";
 import { cmTxt } from "../../engine/measures.js";
@@ -133,12 +133,12 @@ export function clientDossier(w, clientId, now) {
   /** @type {string[]} */
   const done = [];
   for (const k of keys) {
-    for (const l of days[k].sessions || []) {
+    for (const l of visitsOf(days[k])) { // notée des deux côtés : une seule fois (RC1-14)
       // Le même compte que partout (VE-13) : une séance arrêtée avec des séries a été faite, et c'est dit.
       if (!l || !countsForAgenda(l) || (l.status === "en_cours" && k === dayKey(now, tz))) continue;
       // Temps actif (pauses de plus de 20 min exclues) : une séance laissée ouverte la nuit ne dure pas « 9 h ».
       const min = Number.isFinite(l.endedAt) && Number.isFinite(l.startedAt) ? activeMinutes(l) || 0 : 0;
-      const bits = [min ? `${min} min` : "", Number.isFinite(l.rpe) ? `effort ${l.rpe}/10` : "", l.by === "coach" ? "avec le coach" : "", l.status !== "faite" ? "arrêtée avant la fin" : ""].filter(Boolean);
+      const bits = [min ? `${min} min` : "", Number.isFinite(l.rpe) ? `effort ${l.rpe}/10` : "", l.by === "coach" || twinOf(days[k], l) ? "avec le coach" : "", l.status !== "faite" ? "arrêtée avant la fin" : ""].filter(Boolean);
       done.push(`${frDate(k)} : ${l.name || "Séance"}${bits.length ? ` (${bits.join(", ")})` : ""}`);
     }
   }

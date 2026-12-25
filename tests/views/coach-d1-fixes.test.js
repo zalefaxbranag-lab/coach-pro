@@ -10,7 +10,7 @@ import {
   wordPlural, splitQueue, bilansMinutes, savedLine, savedOf, actionToast, approvedToast, replyHours, replyDue, questionDue,
   FICHE_TABS, ficheTab, detailWithout, progressText, withProgress, topicState, decisionFact, lightWeeks,
   gesturesOf, lightOf, summaryMetrics, checkinNotes, extraTags, sameText, keepUnits,
-  deNom, queNom, effortOf, withoutLabel,
+  deNom, queNom, withoutLabel,
 } from "../../src/views/coach/queue-logic.js";
 import { brouillonCtx, bilanCard, bilanRequests, bilanFacts } from "../../src/views/coach/queue-ai.js";
 import { checkinKpis, formeWord } from "../../src/views/coach/checkin-step.js";
@@ -20,6 +20,7 @@ import { targetLine, NUTRITION_CHOICES } from "../../src/views/coach/client-admi
 import { effortWord } from "../../src/views/coach/client-today.js";
 import { newCyclePath } from "../../src/views/coach/queue-card.js";
 import { activityBadge, queueBadge } from "../../src/views/coach/badges.js";
+import { linesOf } from "../../src/views/coach/queue-lines.js";
 import { activityOf } from "../../src/views/coach/activity-data.js";
 
 const BAD = /\bNaN\b|undefined|\bnull\b|\[object Object\]|Invalid Date/;
@@ -411,11 +412,11 @@ test("nutrition (K6) : mode du coach, jamais de cible inventée", () => {
   assert.equal(E.nutritionFor(w3, c.id, NOW), null, "pas de carte en mode « aucune »");
 });
 
-test("pastilles : chaque onglet compte ce que son écran annonce (Activité = « À faire », À traiter = sujets)", () => {
+test("pastilles : chaque onglet compte ce que son écran annonce (Paiements = « À faire », Aujourd'hui = ses lignes)", () => {
   /** « À faire » de l'écran Activité (activity.js : retards + forfaits à renouveler). @param {any} w @param {number} t */
   const todo = (w, t) => { const a = activityOf(w, t); return a.late.length + a.forfaits.length; };
-  /** Sous-titre de la file : « 9 sujets ». @param {any} w @param {number} t */
-  const subjects = (w, t) => effortOf(E.queue(w, t), E.pendingCheckins(w, t).length).subjects;
+  /** Les lignes d'« Aujourd'hui ». @param {any} w @param {number} t */
+  const subjects = (w, t) => linesOf(w, t, E.queue(w, t)).items.length;
   assert.equal(activityBadge(WORLD, NOW), todo(WORLD, NOW));
   assert.equal(queueBadge(WORLD, NOW), subjects(WORLD, NOW));
   assert.ok(todo(WORLD, NOW) > 0, "la démo a des paiements ou forfaits à suivre");

@@ -65,5 +65,5 @@ test("N-01 : ce que la vue replie est nommé, l'argent d'abord avec son montant"
   assert.equal(lines[1].key, "reprise");
   assert.ok(lines.every(l => !/undefined|NaN/.test(l.text)));
   const dec = lines.find(l => l.key === "decrochage");
-  if (dec) assert.match(dec.text, /^\d+ élèves? silencieux$/);
+  if (dec) assert.match(dec.text, /^\d+ élèves? à relancer$/);
 });

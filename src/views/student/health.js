@@ -160,9 +160,7 @@ export function HealthView({ base }) {
               <div class="sc-fact-t">Aucune zone à ménager</div>
               <div class="sc-fact-s">Un genou, un dos fragile${NB}? Ajoute-le, tes séances en tiendront compte.</div>
             </div>`}
-        ${zones.length > 0 && html`<p class="sc-hint">${coach
-          ? `Les exercices qui sollicitent ces zones sont remplacés par les alternatives prévues par ${name}.`
-          : "Les exercices qui sollicitent ces zones sont remplacés par les alternatives prévues dans ton programme."}</p>`}
+        ${zones.length > 0 && html`<p class="sc-hint">L'app remplace les exercices qui sollicitent ces zones.</p>`}
         ${free.length > 0 && html`<div class="mt8"><${Button} kind="soft" icon="plus" onClick=${openAdd}>Ajouter une zone<//></div>`}
       </section>
 

@@ -94,6 +94,8 @@ function coachEdits(w, now, edit, clientId = "alex") {
 }
 /** Messages du fil d'un élève. @param {World} w @param {string} [clientId] */
 const thread = (w, clientId = "alex") => w.messages.filter(m => m.clientId === clientId).map(m => m.text);
+/** Ce que son dernier message dit de changé, une phrase simple par ligne (RC1-10). @param {World} w */
+const changes = w => w.messages.filter(m => m.clientId === "alex").slice(-1)[0].change?.lines;
 
 test("charge du coach plus forte que l'historique : la cible de la prochaine séance, même en « Mon accord »", () => {
   let w = week(world("2026-11-30", { autoProgression: false }), "2026-11-30");
@@ -114,7 +116,7 @@ test("charge du coach plus forte que l'historique : la cible de la prochaine sé
   assert.equal(w.decisions.find(d => d.id === prop?.id)?.status, "refusee");
   assert.equal(E.approveDecision(w, { decisionId: /** @type {string} */ (prop?.id) }, sat + 60000), w);
   // Le fil dit le vrai changement : de sa charge actuelle à la nouvelle.
-  assert.deepEqual(thread(w).slice(said), ["Ton programme a été modifié par Léa : Séance A : Squat goblet 20 kg → 30 kg. Effet à ta prochaine séance."]);
+  assert.deepEqual([thread(w).slice(said), changes(w)], [["Léa a ajusté ton programme."], ["Squat goblet : 30 kg au lieu de 20 kg"]]);
   // Rouvert dans l'éditeur : 30 kg.
   assert.equal(shown(w, sat + 60000, "squat-goblet").kg, 30);
   // Douleur au genou ce jour-là : pas de hausse sur cet exercice, même choisie (la sécurité d'abord).
@@ -134,7 +136,7 @@ test("baisse puis séance faite à cette charge : la progression repart de ce qu
   assert.equal(shown(w, sat, "fentes-arriere").kg, up, "l'éditeur montre la charge de sa prochaine séance");
   const said = thread(w).length;
   w = coachEdits(w, sat, it => { if (it.exerciseId === "fentes-arriere") it.kg = 4; });
-  assert.deepEqual(thread(w).slice(said), [`Ton programme a été modifié par Léa : Séance B : Fentes arrière ${String(up).replace(".", ",")} kg → 4 kg par haltère. Effet à ta prochaine séance.`]);
+  assert.deepEqual([thread(w).slice(said), changes(w)], [["Léa a ajusté ton programme."], [`Fentes arrière : 4 kg par haltère au lieu de ${String(up).replace(".", ",")} kg`]]);
   const fe = planned(w, T("2026-12-09", 17), "fentes-arriere");
   assert.deepEqual(fe.sets.map(s => s.kg), [4, 4]);
   assert.equal(fe.target.why, "Charge choisie par Léa : 4 kg par haltère.");
@@ -209,8 +211,7 @@ test("aucune modification : rien ne change, rien n'est annoncé ; une autre modi
   const fe = itemsOf(/** @type {Program} */ (E.programFor(w2, "alex"))).find(x => x.exerciseId === "fentes-arriere");
   assert.equal(fe?.kgAt, undefined);
   assert.equal(fe?.kg, itemsOf(p0).find(x => x.exerciseId === "fentes-arriere")?.kg);
-  const last = thread(w2).slice(-1)[0];
-  assert.match(last, /^Ton programme a été modifié par Léa : Séance B : Fentes arrière 2×8–10 · [\d,]+ kg par haltère · repos 1 min → 2×8–10 · [\d,]+ kg par haltère · repos 1 min 30\. Effet à ta prochaine séance\.$/);
+  assert.deepEqual([thread(w2).slice(-1)[0], changes(w2)], ["Léa a ajusté ton programme.", ["Fentes arrière : repos de 1 min 30 au lieu de 1 min"]]);
   assert.deepEqual(planned(w2, T("2026-12-09", 17), "fentes-arriere").sets.map(s => s.kg), planned(w0, T("2026-12-09", 17), "fentes-arriere").sets.map(s => s.kg));
 });
 

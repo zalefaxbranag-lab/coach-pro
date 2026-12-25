@@ -39,7 +39,7 @@ export const TAP_GUARD_MS = 400;
 
 /** Reprises proposées (en jours) ; « date » : un jour au choix ; « aucune » : sans date. */
 const PAUSES = /** @type {const} */ ([
-  { id: "7", label: "Dans 1 semaine", days: 7 }, { id: "14", label: "Dans 2 semaines", days: 14 }, { id: "30", label: "Dans 1 mois", days: 30 },
+  { id: "7", label: "Reprise dans 1 semaine", days: 7 }, { id: "14", label: "Reprise dans 2 semaines", days: 14 }, { id: "30", label: "Reprise dans 1 mois", days: 30 },
   { id: "date", label: "Autre date", days: 0 }, { id: "aucune", label: "Sans date", days: 0 },
 ]);
 

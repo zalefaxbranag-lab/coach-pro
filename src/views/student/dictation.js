@@ -74,7 +74,7 @@ import { SaidAsk, SaidNotice } from "./weight-care.js";
 /** Morceaux lus par l'IA dans une même dictée, au plus (un appel par jour dit) ; au-delà, l'analyse du téléphone. */
 const MAX_CALLS = 4;
 
-const PLACEHOLDER = "Squat 3 séries de 8 à 60 kg, bien dormi, midi : riz poulet";
+const PLACEHOLDER = "20 minutes de marche, bien dormi, midi : riz poulet";
 /** Lignes modifiables dans l'aperçu. */
 const EDITABLE = new Set(["serie", "poids", "mesure", "repas"]);
 

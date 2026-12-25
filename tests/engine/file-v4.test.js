@@ -112,7 +112,7 @@ test("C07 : ce qui interrompt une douleur : sept jours sans la noter, ou trois �
   assert.equal(E.todayFor(form(w, "nadia", "2027-01-22", null), "nadia", T("2027-01-22"))?.consult, undefined);
 });
 
-test("C07 : une carte vue revient quand il y a du nouveau : nettement plus forte, autre zone, forte ; pas pour un point de plus", () => {
+test("C07 : une carte vue revient quand il y a du nouveau : redite au seuil un autre jour (RC1-18), nettement plus forte, autre zone, forte ; pas quand elle baisse", () => {
   let w = join(blank(), "ana", "Ana", "2026-11-02");
   const D = "2026-12-07";
   w = form(w, "ana", D, { zone: "genou", score: 5 });
@@ -121,15 +121,15 @@ test("C07 : une carte vue revient quand il y a du nouveau : nettement plus forte
   w = E.resolveCard(w, first.id, "vu", T(D));
   assert.equal(E.clientState(w, "ana", T(D, 10)).label, "À surveiller", "vue : plus « Sécurité », jamais « Tout roule »");
   const next = (/** @type {any} */ pain, d = 1) => of(form(w, "ana", addDays(D, d), pain), T(addDays(D, d)), "ana", "securite").map(c => c.title);
-  assert.deepEqual(next({ zone: "genou", score: 5 }), [], "la même, le lendemain");
-  assert.deepEqual(next({ zone: "genou", score: 6 }), [], "un point de plus");
+  assert.deepEqual(next({ zone: "genou", score: 5 }), ["Ana a mal au genou (5/10)"], "la même, redite le lendemain, au-dessus du seuil");
+  assert.deepEqual(next({ zone: "genou", score: 3 }), [], "sous le seuil : elle baisse");
   assert.deepEqual(next({ zone: "genou", score: 7 }), ["Ana a mal au genou (7/10)"], "deux points de plus");
   assert.deepEqual(next({ zone: "epaule", score: 5 }), ["Ana a mal à l'épaule (5/10)"], "une autre zone");
   assert.deepEqual(next({ zone: "genou", score: 4, note: "ça a craqué, je ne peux plus appuyer" }), ["Ana : douleur forte au genou (4/10)"]);
-  // Toujours là une semaine après : un rappel, qui dit ce qui a été fait.
+  // Légère, mais toujours là une semaine après : un rappel, qui dit ce qui a été fait.
   let x = w;
-  for (let i = 1; i <= 7; i++) { x = form(x, "ana", addDays(D, i), { zone: "genou", score: 5 }); assert.equal(of(x, T(addDays(D, i)), "ana", "securite").length, i === 7 ? 1 : 0, `jour ${i}`); }
-  assert.match(of(x, T(addDays(D, 7)), "ana", "securite")[0].why, /^Vu avec Ana le 7 déc\., toujours là\. Douleur signalée/);
+  for (let i = 1; i <= 7; i++) { x = form(x, "ana", addDays(D, i), { zone: "genou", score: 3 }); assert.equal(of(x, T(addDays(D, i)), "ana", "securite").length, i === 7 ? 1 : 0, `jour ${i}`); }
+  assert.match(of(x, T(addDays(D, 7)), "ana", "securite")[0].why, /^Vu avec Ana le 7 déc\., toujours là\. Signalée depuis le 7 déc\./);
   // Plus notée depuis trois jours : pas de rappel.
   assert.deepEqual(of(form(w, "ana", addDays(D, 7), null), T(addDays(D, 7)), "ana", "securite"), []);
 });
@@ -531,9 +531,9 @@ test("homonymes : l'initiale du nom, seulement quand deux élèves ont le même 
   w = join(w, "k", "Karim", "2026-12-07", { last: "Bensaïd" });
   assert.deepEqual(["j1", "k"].map(id => E.shownName(w, id)), ["Julie", "Karim"], "seule : son prénom");
   w = join(w, "j2", "julie", "2026-12-07", { last: "Bernard" });
-  assert.deepEqual(["j1", "j2", "k"].map(id => E.shownName(w, id)), ["Julie M.", "julie B.", "Karim"]);
+  assert.deepEqual(["j1", "j2", "k"].map(id => E.shownName(w, id)), ["Julie M.", "Julie B.", "Karim"]);
   let m = join(w, "j3", "Julié", "2026-12-07", { last: "Martin" });
-  assert.deepEqual(["j1", "j2", "j3"].map(id => E.shownName(m, id)), ["Julie Mo.", "julie B.", "Julié Ma."], "l'initiale ne suffit pas ; accents et majuscules ne trompent pas");
+  assert.deepEqual(["j1", "j2", "j3"].map(id => E.shownName(m, id)), ["Julie Mo.", "Julie B.", "Julié Ma."], "l'initiale ne suffit pas ; accents et majuscules ne trompent pas");
   // Un élève parti sans rien devoir ne donne pas d'initiale aux autres pour toujours.
   m = E.setClientStatus(m, { clientId: "j3", status: "termine" }, T("2026-12-08"));
   assert.equal(E.shownName(m, "j1"), "Julie M.");
@@ -545,7 +545,7 @@ test("homonymes : l'initiale du nom, seulement quand deux élèves ont le même 
     w = E.sendMessage(w, { clientId: id, from: "eleve", kind: "texte", text: "Je peux décaler ?" }, T(D, 8));
   }
   const t = T(D);
-  assert.deepEqual(E.queue(w, t).filter(c => c.type === "securite" || c.type === "question").map(c => c.title).sort(), ["Julie M. a mal au genou (5/10)", "Julie M. t'a écrit", "julie B. a mal au genou (5/10)", "julie B. t'a écrit"]);
+  assert.deepEqual(E.queue(w, t).filter(c => c.type === "securite" || c.type === "question").map(c => c.title).sort(), ["Julie B. a mal au genou (5/10)", "Julie B. t'a écrit", "Julie M. a mal au genou (5/10)", "Julie M. t'a écrit"]);
   for (const c of E.queue(w, t)) {
     assert.doesNotMatch(`${c.title} ${c.why}`, /[MB]\.\./, c.why);
     assert.doesNotMatch(E.draftFor(w, c, t), /[MB]\.(\s|,|$)/, "brouillon");
@@ -646,7 +646,7 @@ test("vacances du coach : au retour, noter une séance ne fait pas disparaître 
   // Une seule élève, trois séances : une carte à son nom.
   let s = join(blank(), "so", "Sophie", "2026-11-16", { format: "presentiel" });
   for (const k of span("2026-11-16", "2026-12-11")) s = coached(s, "so", k);
-  assert.equal(unnoted(s, T("2026-12-19"))[0].title, "3 séances avec Sophie pas notées");
+  assert.equal(unnoted(s, T("2026-12-19"))[0].title, "Sophie : 3 séances pas notées");
   assert.equal(unnoted(s, T("2026-12-17")).length, 2, "deux séances : deux cartes");
   // Un coach qui ne note jamais ses séances : une semaine, pas cinq.
   const never = join(blank(), "so", "Sophie", "2026-11-16", { format: "presentiel" });
@@ -839,13 +839,13 @@ test("VE-13 : plusieurs bilans : chaque élève une fois, avec son nombre, et le
   let w = blank();
   for (const [id, first, n] of /** @type {[string, string, number][]} */ ([["n", "Nadia", 4], ["j", "Julie", 1], ["k", "Karim", 1]])) {
     w = join(w, id, first, "2026-11-02");
-    w = { ...w, checkins: [...w.checkins, ...Array.from({ length: n }, (_, i) => /** @type {any} */ ({ id: `chk_${id}_${i}`, clientId: id, week: addDays("2026-11-09", 7 * i), status: "a_valider", metrics: {}, proposals: [] }))] };
+    w = { ...w, checkins: [...w.checkins, ...Array.from({ length: n }, (_, i) => /** @type {any} */ ({ id: `chk_${id}_${i}`, clientId: id, week: addDays("2026-11-09", 7 * i), status: "a_valider", answers: { energy: 3 }, metrics: {}, proposals: [] }))] };
     if (id === "n") assert.match(sp(E.queue(w, T("2026-12-14")).find(x => x.type === "bilan")?.why), /^Nadia : environ \d+ min/, "seule : le nombre est déjà dans le titre");
   }
   const c = E.queue(w, T("2026-12-14")).find(x => x.type === "bilan");
   assert.equal(c?.title, "6 bilans à valider");
   assert.match(sp(c?.why), /^Nadia \(4\), Julie et Karim : environ \d+ min/);
-  for (const [id, first] of [["a", "Ana"], ["s", "Seb"]]) { w = join(w, id, first, "2026-11-02"); w = { ...w, checkins: [...w.checkins, /** @type {any} */ ({ id: `chk_${id}`, clientId: id, week: "2026-11-09", status: "a_valider", metrics: {}, proposals: [] })] }; }
+  for (const [id, first] of [["a", "Ana"], ["s", "Seb"]]) { w = join(w, id, first, "2026-11-02"); w = { ...w, checkins: [...w.checkins, /** @type {any} */ ({ id: `chk_${id}`, clientId: id, week: "2026-11-09", status: "a_valider", answers: { energy: 3 }, metrics: {}, proposals: [] })] }; }
   assert.match(sp(E.queue(w, T("2026-12-14")).find(x => x.type === "bilan")?.why), /^Nadia \(4\), Julie, Karim et 2 autres : /);
 });
 

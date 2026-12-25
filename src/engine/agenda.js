@@ -13,7 +13,7 @@
  * de la règle pour le jour concerné.
  */
 import { dayName } from "../lib/dates.js";
-import { dn, kn, shift, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart, logsOf, awaitingInvite, hasCounted, inPersonOn, rdvOf, ficheAt, endDot } from "./util.js";
+import { dn, kn, shift, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart, logsOf, awaitingInvite, hasCounted, visitsOf, twinOf, inPersonOn, rdvOf, ficheAt, endDot } from "./util.js";
 import { laSeance, SeanceNom } from "./words.js";
 import { activeAlertsOf, alertTodayWhy } from "./alerts.js";
 import { painOf, isSeverePain, severePainWhy } from "./readiness.js";
@@ -99,6 +99,7 @@ function counted(day) {
   /** @type {SessionLog[]|null} */
   let out = null;
   for (let i = 0; i < list.length; i++) { const l = list[i]; if (l && typeof l === "object" && countsForAgenda(l)) (out || (out = [])).push(l); }
+  if (out && out.length > 1) { const once = visitsOf(day); return out.filter(l => once.includes(l)); } // notée des deux côtés : une seule (RC1-14)
   return out || NONE;
 }
 
@@ -266,18 +267,69 @@ export function pastRhythms(program) {
 export const scheduleAt = (program, key) => { const p = pastRhythms(program).find(r => dn(key) <= r.to); return p ? p.sc : scheduleOf(program); };
 
 /**
+ * Un jour prévu qui reste au repos (EL1-16) : la séance de la veille était en avance, elle en tient lieu, et son programme laisse toujours
+ * un jour entre deux séances. La suivante attend alors le prochain jour prévu, jamais « demain ». La veille rattrapait un jour manqué de la
+ * semaine (« lundi fait mardi ») : le planning du coach ne bouge pas, la semaine garde toutes ses séances (C15). Au niveau Essentiel, qui
+ * débute, on souffle dans les deux cas. La même règle pour l'agenda, le compte de la semaine et l'objectif.
+ * @param {Client} client @param {(d:number) => ReturnType<typeof scheduleOf>} scAt le rythme en vigueur un jour donné
+ * @param {Record<string, Day>|undefined} days @param {number} d @param {number} from premier jour de ce programme @param {string} [today]
+ */
+export const easedOn = (client, scAt, days, d, from, today) =>
+  !!days && mayRest(client, scAt, days, d, from, today) && (ficheAt(client, kn(d)).level === "essentiel" || aheadOn(client, scAt, days, d - 1, from, today) > 0);
+
+/**
+ * Les séances du jour `e` faites en avance : celles qui ne rattrapent aucun jour prévu manqué plus tôt dans la même semaine. Le compte de
+ * `pairMadeUp` : chaque jour manqué prend la première séance en plus d'après. Un jour excusé (malade), annulé, en pause, au repos (`easedOn`)
+ * ou en présentiel n'est pas à rattraper.
+ * @param {Client} client @param {(d:number) => ReturnType<typeof scheduleOf>} scAt @param {Record<string, Day>} days @param {number} e
+ * @param {number} from @param {string} [today] @returns {number}
+ */
+function aheadOn(client, scAt, days, e, from, today) {
+  const start = Math.max(mondayDn(e), from), offs = pausesOf(client, days, /** @type {string} */ (today || kn(e)));
+  let owed = 0, ahead = 0;
+  for (let x = start; x <= e; x++) {
+    const key = kn(x), day = days[key], mv = moveAt(days, key, today), s = scAt(x), eve = ahead;
+    const due = mv ? mv.kind === "in" : s.mode === "fixe" && s.days.includes(wdn(x)), more = visitsOf(day).filter(countsForAgenda).length - (due ? 1 : 0);
+    ahead = 0;
+    if (more > 0) { ahead = Math.max(0, more - owed); owed = Math.max(0, owed - more); continue; }
+    if (!due || more === 0 || excusedBy(day) || (day && day.cancelled) || rdvOf(day) || offIn(offs, key) || inPersonOn(client, key, mv && mv.kind === "in" ? mv.from : null)) continue;
+    // Au repos après une séance en avance : rien à rattraper. Le lundi regarde la fin de la semaine d'avant.
+    const rests = mayRest(client, scAt, days, x, from, today) && (ficheAt(client, key).level === "essentiel" || (x > start ? eve : aheadOn(client, scAt, days, x - 1, from, today)) > 0);
+    if (!rests) owed++;
+  }
+  return ahead;
+}
+
+/**
+ * Un jour prévu, sans séance, au lendemain d'une séance faite un jour où rien n'était prévu. Ce que le coach ou l'élève ont voulu ne bouge
+ * pas : des jours d'affilée dans le programme, une séance déplacée exprès, un rendez-vous, une séance menée par le coach.
+ * @param {Client} client @param {(d:number) => ReturnType<typeof scheduleOf>} scAt @param {Record<string, Day>} days @param {number} d
+ * @param {number} from @param {string} [today]
+ */
+function mayRest(client, scAt, days, d, from, today) {
+  const key = kn(d), eve = kn(d - 1), last = days[eve], day = days[key];
+  if (d <= from || !last || !logsOf(last).some(l => l.by !== "coach" && !twinOf(last, l) && countsForAgenda(l)) || hasCounted(day) || rdvOf(last) || rdvOf(day)) return false;
+  const s = scAt(d), was = scAt(d - 1);
+  return s.mode === "fixe" && s.days.includes(wdn(d)) && !s.days.some(x => s.days.includes((x % 7) + 1)) && was.mode === "fixe" && !was.days.includes(wdn(d - 1))
+    && !moveAt(days, eve, today) && !moveAt(days, key, today) && !inPersonOn(client, key, null);
+}
+
+/**
  * Séances faites un autre jour de la semaine que prévu (C15) : chaque jour manqué prend la première séance en plus
  * d'après, sinon la dernière d'avant, dans la même semaine (lundi → dimanche). « Lundi fait mardi » n'est pas manqué.
+ * Un jour laissé au repos (`eased`, `easedOn`) prend d'abord celle de la veille.
  * @param {number[]} missed @param {number[]} extra  numéros de jour, croissants (un jour répété : autant de séances en plus)
+ * @param {Set<number>} [eased]
  * @returns {Map<number, number>}  jour manqué → jour où la séance a été faite
  */
-export function pairMadeUp(missed, extra) {
+export function pairMadeUp(missed, extra, eased) {
   const left = extra.slice();
   /** @type {Map<number, number>} */
   const out = new Map();
   for (const d of missed) {
     const mon = mondayDn(d);
-    let i = left.findIndex(x => x > d && mondayDn(x) === mon);
+    let i = eased && eased.has(d) ? left.indexOf(d - 1) : -1;
+    if (i < 0) i = left.findIndex(x => x > d && mondayDn(x) === mon);
     if (i < 0) for (let k = left.length - 1; k >= 0; k--) if (left[k] < d && mondayDn(left[k]) === mon) { i = k; break; }
     if (i >= 0) out.set(d, left.splice(i, 1)[0]);
   }
@@ -456,6 +508,8 @@ function walk(client, program, days, rules, today, overrides) {
   const weekendOf = d => (wdn(d) >= 6 ? mondayDn(d) + 13 : mondayDn(d) + 6);
   /** Séances en plus du planning, jour par jour (rythme fixe) : celles qui rattrapent un jour manqué (C15). @type {number[]} */
   const extra = [];
+  /** Jours prévus laissés au repos après une séance faite la veille (`easedOn`), jusqu'à aujourd'hui. @type {number[]} */
+  const eased = [];
   const changes = new Set(rhythms.map(r => r.to + 1)); // premier jour d'un nouveau planning
   for (let d = startDn; d <= endDn; d++) {
     const key = kn(d), day = days[key], wd = wdn(d);
@@ -529,6 +583,12 @@ function walk(client, program, days, rules, today, overrides) {
       continue;
     }
     if (fixed) {
+      if (train && easedOn(client, scAt, days, d, progDn, today)) {
+        out.push({ date: key, kind: "repos", status: "repos" }); prevSession = false;
+        lag = Math.min(0, lag + 1); // la séance de la veille en tient lieu : ni avance, ni retard
+        if (!(d > todayDn)) eased.push(d);
+        continue;
+      }
       const catchDay = !!catchup && !train && wd >= 6 && d <= catchup.until;
       const mv = moved(d);
       if (past) {
@@ -627,7 +687,7 @@ function walk(client, program, days, rules, today, overrides) {
   // déplacement, et la règle des séances manquées n'a rien à dire (C15). Un rendez-vous en présentiel reste au coach.
   if (extra.length) {
     const lost = out.filter(e => e.status === "manquee" && !e.sick && !e.absent && !e.before).map(e => dn(e.date));
-    for (const [d, on] of pairMadeUp(lost, extra)) {
+    for (const [d, on] of pairMadeUp([...lost, ...eased].sort((a, b) => a - b), extra, new Set(eased))) {
       out[d - startDn] = { date: kn(d), kind: "repos", status: "repos", movedTo: kn(on), madeUp: true };
       const to = out[on - startDn];
       if (to && !to.movedFrom) to.movedFrom = kn(d);
@@ -670,7 +730,7 @@ const NO_PROGRAM = "Pas encore de programme.";
 /** Séance express après une pause (niveau Essentiel) : jamais de culpabilité, juste la reprise (EQ-18). */
 export const EXPRESS_WHY = "Tu as fait une pause : on reprend en douceur avec une séance courte de 20 min.";
 /** Toute première séance d'un élève Essentiel : la version découverte (CB-13). */
-export const DISCOVERY_WHY = "Ta première séance : une version découverte de 20 min, pour apprendre les mouvements sans te presser. La séance entière viendra la fois suivante.";
+export const DISCOVERY_WHY = "Ta première séance : une version courte de 20 min, pour apprendre les mouvements sans te presser. La séance entière viendra la fois suivante.";
 /**
  * Textes qui dépendent de qui suit l'élève : le coach (prénom connu), personne (solo), ou inconnu (neutre).
  * @param {Agenda} a @param {AgendaOpts} opts

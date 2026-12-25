@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
 import { tsAt } from "../../src/lib/dates.js";
 import { simulate } from "../../src/demo/simulate.js";
-import { weekCount as studentWeekCount } from "../../src/views/student/sessions.js";
+import { weekSaid } from "../../src/views/student/sessions.js";
 import { activityOf, heldText, pauseMoneyText, activeOn, pastPauseDues } from "../../src/views/coach/activity-data.js";
 import { pauseSheetText } from "../../src/views/coach/client-status.js";
 import { dayStatus } from "../../src/views/coach/client-today.js";
@@ -45,14 +45,13 @@ test("NC-05 : arrivée un jour de repos : même objectif de semaine pour la fich
   const t = T("2026-12-24", 7, 30);
   const ag = E.agendaFor(w, "nadia", t);
   assert.ok(ag && ag.today.first && ag.next, "la première séance est proposée dès aujourd'hui");
+  // Jeudi ou vendredi, pas les deux : un jour de repos entre deux séances (EL1-16).
   const goal = E.weekGoal(w, "nadia", t);
-  assert.deepEqual({ text: goal.text, of: goal.of, done: goal.done, possible: goal.possible }, { text: "0 séance sur 2 possibles", of: 2, done: 0, possible: true });
-  // Élève (Séances) : le même compteur.
-  const done = E.sessionsCounted(E.daysOf(w, "nadia"), ag.week[0].date, ag.week[6].date, ag.date);
-  assert.equal(studentWeekCount(ag.week, done, true).text, goal.text);
+  assert.deepEqual({ text: goal.text, of: goal.of, done: goal.done, possible: goal.possible }, { text: "0 séance sur 1 possible", of: 1, done: 0, possible: true });
+  assert.equal(sp(weekSaid(goal)), "1 séance possible", "élève (Séances) : le même compteur");
   // Coach (fiche, liste) : le même, jamais « 0 séance sur 3 ».
   const st = E.clientState(w, "nadia", t);
-  assert.match(st.detail, /0 séance sur 2 possibles/);
+  assert.match(st.detail, /0 séance sur 1 possible/);
   assert.doesNotMatch(st.detail, /sur 3/);
   // Ce que la fiche dit d'aujourd'hui : ce que voit l'élève (« prévue demain, tu peux aussi la faire maintenant »).
   assert.equal(E.todayTitle(ag.today, ag.date, ag.next), `Première séance prévue demain (${ag.next.name}), possible dès aujourd'hui`);
@@ -63,7 +62,7 @@ test("NC-05 : arrivée un jour de repos : même objectif de semaine pour la fich
   assert.equal(E.todayTitle(plan.agenda.today, plan.date, plan.agenda.next), "Première séance prévue demain (Séance A), possible dès aujourd'hui");
 });
 
-test("NC-05 : la première séance faite le jour d'arrivée compte, l'objectif ne bouge pas : « 1 séance sur 2 » des deux côtés", () => {
+test("NC-05 : la première séance faite le jour d'arrivée compte, l'objectif ne bouge pas : « 1 séance sur 1 » des deux côtés", () => {
   let w = nadia();
   const day = "2026-12-24";
   w = E.startSession(w, { clientId: "nadia" }, T(day, 18));
@@ -73,12 +72,9 @@ test("NC-05 : la première séance faite le jour d'arrivée compte, l'objectif n
   w = E.finishSession(w, { clientId: "nadia", rpe: 6 }, T(day, 18, 30));
   const t = T(day, 20);
   const goal = E.weekGoal(w, "nadia", t);
-  assert.equal(goal.text, "1 séance sur 2");
-  assert.match(E.clientState(w, "nadia", t).detail, /1 séance sur 2/);
-  const ag = E.agendaFor(w, "nadia", t);
-  assert.ok(ag);
-  const done = E.sessionsCounted(E.daysOf(w, "nadia"), ag.week[0].date, ag.week[6].date, ag.date);
-  assert.equal(studentWeekCount(ag.week, done, !!(ag.today.first && ag.next)).text, "1 séance sur 2");
+  assert.equal(goal.text, "1 séance sur 1");
+  assert.equal(sp(weekSaid(goal)), "1 séance sur 1");
+  assert.match(E.clientState(w, "nadia", t).detail, /1 séance sur 1/);
 });
 
 test("NC-05 : un jour passé avant la toute première séance n'est pas « Manquée » sur la fiche (l'élève y voit « Repos »)", () => {

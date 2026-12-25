@@ -47,6 +47,8 @@ export function plainSet(s) {
 
 /** Séances qu'il faut pour tracer une courbe (avant : les chiffres seuls). */
 export const CURVE_MIN = 3;
+/** « Ma régularité » vient après deux semaines : le jour de l'arrivée, « 1 séance sur 2 » ne dit rien et se lit comme une note (EL1-29). */
+const REGULAR_FROM = 14;
 
 /**
  * Jour d'arrivée de l'élève : le début du suivi (`since`), ou le jour où il a rejoint s'il est plus tardif ; jamais
@@ -105,16 +107,16 @@ function Progress({ base, mode, part, me, now }) {
     const records = E.recordsOf(days, nameOf).filter(r => getExercise(r.exerciseId)?.region !== "mobilite");
     const exercises = E.exercisesOf(days, nameOf);
     // Régularité depuis l'arrivée : pas de semaines vides avant (EQ-28).
-    const weeks = regularityWeeks(arrivalOf(me, days), today);
+    const arrival = arrivalOf(me, days), weeks = regularityWeeks(arrival, today);
     // Séances faites par semaine : la règle de Séances et du Bilan (arrêtée ou laissée ouverte : comptée dès sa première
     // série ; en cours aujourd'hui : pas encore), P2-4.
     // Séances avec le coach que personne n'a notées : ni faites ni manquées (VC-12).
     const adherence = program ? E.weeklyAdherence(me, program, days, weeks, today).map(a => E.withoutUnsaid(w, me, a)) : [];
     const weights = E.weightSeries(days, addDays(today, -89), today);
     const said = progressSaid({ days, today, adherence, sinceArrival: weeks < 12, gentle: !!E.pregnancyCare(me) });
-    return { records, exercises, adherence, weights, said, fromArrival: weeks < 12 };
+    return { records, exercises, adherence, weights, said, fromArrival: weeks < 12, settled: !arrival || diffDays(arrival, today) >= REGULAR_FROM };
   }, [days, program, me, today]);
-  const { records, exercises, adherence, weights, said, fromArrival } = data, plain = level === "essentiel";
+  const { records, exercises, adherence, weights, said, fromArrival, settled } = data, plain = level === "essentiel";
   // Niveau Essentiel, jamais pesé : pas de section Poids d'office (ED-04), un lien discret qui l'ouvre.
   const place = weighPlace(me, days, today, !w.coach), ask = place === "lien" && !weigh;
   const here = PARTS[part] ? part : nav.params.mesures ? "poids" : SHOWS[nav.params.voir || ""] || "";
@@ -130,7 +132,7 @@ function Progress({ base, mode, part, me, now }) {
   if (here) {
     return html`<div class="scroll" ref=${page}><${TopBar} title=${here === "records" && !records.length && exercises.length ? "Mes exercices" : PARTS[here]} fallback=${`${base}/progres`} /><div class="page">${pages[here]()}</div></div>`;
   }
-  const rec = records[0], regular = regularLine({ adherence, streak: E.regularWeeks(w, me.id, now).now, fromArrival, told: said.kind === "rythme" });
+  const rec = records[0], regular = settled && regularLine({ adherence, streak: E.regularWeeks(w, me.id, now).now, fromArrival, told: said.kind === "rythme" });
   /** @param {string} id */
   const open = id => nav.go(`${base}/progres/${id}`);
   return html`<div class="scroll" ref=${page}>

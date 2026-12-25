@@ -113,6 +113,6 @@ test("l'assistant reçoit la vraie durée d'une version courte, pas « 20 min »
   for (const [zones, min] of /** @type {[string[], number][]} */ ([[[], 20], [["bas_dos", "epaule"], 10]])) {
     const p = plan(solo(zones));
     assert.ok(p.discovery && p.minutes === min, `${zones} : ${p.minutes} min`);
-    assert.match(planSentence(p), new RegExp(`\\(version découverte de ${min} min : `));
+    assert.match(planSentence(p), new RegExp(`\\(version courte de ${min} min : `));
   }
 });

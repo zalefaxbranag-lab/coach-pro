@@ -5,14 +5,15 @@
  * note.
  * - Un signal (note au seuil du coach ou au-dessus, `limitOf`, ou douleur forte) reste dans la file tant qu'il n'est pas vu : l'app a
  *   dit à l'élève que son coach était prévenu. Une douleur forte n'a pas de limite ; un signal plus léger, `SIGNAL_DAYS`.
- * - Une carte vue ne revient pas chaque matin parce que la même douleur est notée au même niveau. Elle revient quand il y
- *   a du nouveau : une douleur forte, une note nettement plus haute (`PAIN_STEP` points), le seuil du coach atteint,
- *   « J'ai mal » pendant une séance, une autre zone ; sinon au rappel (follow.js), tant que la douleur dure.
+ * - Une carte vue revient quand il y a du nouveau : une douleur forte, une note nettement plus haute (`PAIN_STEP` points),
+ *   « J'ai mal » pendant une séance, une autre zone ; et le jour où l'élève redit une douleur au seuil du coach (« Pareil »,
+ *   RC1-18 : son app a dit qu'il le verrait), au plus tous les `AGAIN_DAYS` jours quand elle dure. Plus légère, notée au même
+ *   niveau chaque matin, elle ne revient qu'au rappel (follow.js), tant qu'elle dure.
  * - Consentement : forme pas partagée (ou pendant une période restée privée), le coach ne sait que les signaux ; la durée se
  *   compte sur eux seuls (`coachPainDays`, shared.js).
  */
 import { painListOf, painEpisode, painSaid, isLongPain, isSeverePain, limitOf, zoneAu, SEVERE_PAIN } from "./readiness.js";
-import { rulesOf, daysOf, todayOf, tzOf, gap, shift, logsOf, isNum, isKey, at, dayWord, endDot } from "./util.js";
+import { rulesOf, daysOf, todayOf, tzOf, gap, shift, logsOf, isNum, isKey, at, dayKeyOf, dayWord, endDot } from "./util.js";
 import { arr } from "./ops.js";
 import { followOf, gesturesOf, hiddenAs } from "./follow.js";
 import { coachPainDays } from "./shared.js";
@@ -26,13 +27,16 @@ import { coachPainDays } from "./shared.js";
  *   séance. @typedef {PainEntry & { at:number, signal:boolean, during:boolean }} PainNote */
 /**
  * `note` : la note montrée ; `latest` : ce que l'élève a dit depuis (null : rien de plus récent ; score 0 : « aucune
- * douleur ») ; `days` : durée de l'épisode ; `long` : plus de 7 jours ; `past` : finie ; `shown` : la carte est dans la file.
+ * douleur ») ; `days` : durée de l'épisode ; `long` : plus de 7 jours ; `past` : finie ; `shown` : la carte est dans la file ;
+ * `again` : déjà vue, et redite depuis, un autre jour, sans être plus forte.
  * @typedef {{ id:string, zone:string, since:string, days:number, max:number, long:boolean, past:boolean, note:PainNote,
- *   latest:{date:string, score:number}|null, follow:import("../lib/types.js").Follow, shown:boolean }} PainSubject
+ *   latest:{date:string, score:number}|null, follow:import("../lib/types.js").Follow, shown:boolean, again?:boolean }} PainSubject
  */
 
 /** « Nettement plus forte » : deux points de plus que ce que le coach a vu. */
 export const PAIN_STEP = 2;
+/** Une douleur de plus de 7 jours, redite chaque matin au seuil : le coach la revoit tous les trois jours, pas tous les jours. */
+export const AGAIN_DAYS = 3;
 /** Un signal pas vu qui n'est pas une douleur forte se rappelle deux semaines (des vacances) ; une douleur forte, toujours. */
 export const SIGNAL_DAYS = 14;
 
@@ -106,7 +110,11 @@ export function painsOf(world, c, now) {
     const seenLevel = g => (isNum(g.level) ? g.level : levelOf(notes.filter(n => n.at <= g.at).pop() || notes[0]));
     /** Du nouveau depuis ce geste ? @param {PainNote} n @param {Gesture} g */
     const isNews = (n, g) => n.at > g.at && (n.severe || (n.signal && n.during) || levelOf(n) >= seenLevel(g) + PAIN_STEP || (n.signal && seenLevel(g) < limitOf(n, threshold)));
-    const news = seen ? notes.filter(n => isNews(n, seen)) : [];
+    let news = seen ? notes.filter(n => isNews(n, seen)) : [];
+    // Redite un autre jour, toujours au seuil : elle remonte ce jour-là. « Aucune » depuis : le coach l'a vue, elle est finie.
+    const said = seen && !news.length && !past ? notes[notes.length - 1] : null;
+    const again = !!said && !!seen && said.signal && said.at > seen.at && gap(dayKeyOf(seen.at, tzOf(c)), said.date) >= (long ? AGAIN_DAYS : 1) && (latestOf(days, said, today) || said).score > 0;
+    if (said && again) news = [said];
     const signals = seen ? news : notes.filter(n => n.signal);
     // Rien vu : il faut un signal, ou une douleur qui dure. Déjà vu : du nouveau, ou une douleur toujours là (une douleur
     // courte que l'élève ne note plus depuis trois jours est finie pour le coach qui l'a vue).
@@ -115,7 +123,7 @@ export function painsOf(world, c, now) {
     const follow = followOf(world, id, { others: legacy, level: levelOf(note), worse: () => news.length > 0 });
     out.push({
       id, zone, since, days: past ? ep.days : gap(since, today) + 1, max: ep.max, long, past, note, latest: latestOf(days, note, today), follow,
-      shown: !hiddenAs(world, /** @type {any} */ ({ id, follow }), now),
+      shown: !hiddenAs(world, /** @type {any} */ ({ id, follow }), now), ...(again ? { again } : {}),
     });
   }
   return out.sort((a, b) => Number(painOver(a)) - Number(painOver(b)) || levelOf(b.note) - levelOf(a.note) || b.note.at - a.note.at);

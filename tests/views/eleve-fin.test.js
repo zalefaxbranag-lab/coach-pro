@@ -160,7 +160,7 @@ test("E : en Essentiel, une série notée se lit « 10 répétitions à 4 kg » 
   const ui = readFileSync("src/views/student/session-ui.js", "utf8");
   assert.match(ui, /const v = words \? setWords\(s\) : setText\(s\);/);
   const run = readFileSync("src/views/student/session-run.js", "utf8");
-  assert.match(run, /words \? setWords\(\{ \.\.\.v, kg: picks \? undefined : v\.kg \}, hand\) : setText\(v, hand\)/);
+  assert.match(run, /words \? setWords\(\{ \.\.\.v, kg: picks && !calm \? undefined : v\.kg \}, hand\) : setText\(v, hand\)/); // au repos, le poids choisi se lit (seance-repos.test.js)
 });
 
 /* ================= H. Dictée pas encore notée ================= */

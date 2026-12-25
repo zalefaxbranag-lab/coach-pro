@@ -210,9 +210,9 @@ export function SessionsView({ base, mode, part = "" }) {
   /** Une séance à venir : son jour, ce qu'elle travaille, sa durée (« Corps entier · 40 min » : « Séance B » ne dit rien, ED-26). @param {(typeof upcoming)[number]} u */
   const nextRow = u => {
     // Version découverte, express ou douce : ses chiffres à elle, ceux d'Aujourd'hui, jamais la durée de la séance entière.
-    // La toute première, possible dès aujourd'hui : le jour et la durée ; « version découverte » se lit sur sa carte d'Aujourd'hui.
+    // La toute première, possible dès aujourd'hui : le jour et la durée ; « version courte » se lit sur sa carte d'Aujourd'hui.
     const about = u.plan ? (u.offered ? planCount(u.plan) : `${lowerFirst(versionOf(u.plan))} · ${planCount(u.plan)}`)
-      : u.express ? (u.discovery ? "version découverte" : "version express")
+      : u.express ? "version courte"
       : sessionAbout(program && Array.isArray(program.sessions) ? program.sessions.find(s => s && s.id === u.sessionId) : null, u.minutes);
     // Proposée dès aujourd'hui (première séance) : elle s'ouvre comme sur Aujourd'hui.
     const now_ = u.date === today || u.offered;

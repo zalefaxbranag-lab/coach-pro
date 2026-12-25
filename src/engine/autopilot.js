@@ -29,7 +29,7 @@ export const SAVED_MINUTES = Object.freeze({
 });
 /**
  * Temps pour valider un bilan déjà préparé dans le parcours des bilans (minutes, estimation) : la file l'annonce
- * (« 5 bilans à valider · ≈ 8 min ») et le compte dans son temps estimé. Le temps gagné, lui, est `SAVED_MINUTES
+ * (« 4 bilans à valider · ≈ 6 min ») et le compte dans son temps estimé. Le temps gagné, lui, est `SAVED_MINUTES
  * .bilan_prepare` par bilan validé. Même barème partout (CR-08) : aucune constante dans les vues.
  */
 export const BILAN_REVIEW_MINUTES = 1.5;

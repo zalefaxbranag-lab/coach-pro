@@ -306,7 +306,7 @@ export function StudentSettings({ base, mode, part = "" }) {
             <${Row} icon="upload" title="Restaurer une sauvegarde" sub="Elle remplace les données de ce téléphone." onClick=${restoring.pick} />`
           : html`<${Row} icon="file-up" title="Créer une sauvegarde" sub=${keptFull ? backupLine(keptFull, own, today, tz).text : "Pour tout retrouver sur un autre téléphone."} onClick=${() => files.save(w, me, "complet")} />
             <${Row} icon="upload" title="Restaurer une sauvegarde" sub=${`Elle remplace ton suivi ici${NB}; tu confirmes avant.`} onClick=${() => { haptic("tap"); setSaved(true); }} />`)}
-        <${Row} icon="share-2" title="Exporter vers une autre app" sub="Un fichier technique (JSON)." onClick=${() => files.save(w, me, "technique")} />
+        <${Row} icon="share-2" title="Exporter vers une autre app" sub="Si tu changes d'app un jour." onClick=${() => files.save(w, me, "technique")} />
       <//>
       ${solo && restoring.view}
       ${unreached && !presenting && html`<${SavedSheet} open=${saved} onClose=${() => setSaved(false)} />`}

@@ -26,7 +26,7 @@ import { NB } from "./settings-words.js";
 /** Ce que l'élève a sur ce téléphone, en nombres. @param {World} w @param {string} clientId */
 export function ownCounts(w, clientId) {
   const days = E.daysOf(w, clientId) || {}, keys = Object.keys(days);
-  return { days: keys.length, sessions: keys.reduce((n, k) => n + (days[k].sessions || []).filter(l => l && E.countsForAgenda(l)).length, 0), ...countMedia(mediaOf(w, clientId)) };
+  return { days: keys.length, sessions: keys.reduce((n, k) => n + E.visitsOf(days[k]).filter(l => E.countsForAgenda(l)).length, 0), ...countMedia(mediaOf(w, clientId)) };
 }
 
 /** « 42 journées notées, 18 séances faites » : ce qui vaut zéro ne se dit pas. @param {{ days: number, sessions: number }} o */

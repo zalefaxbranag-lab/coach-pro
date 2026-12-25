@@ -43,6 +43,8 @@ export const SCALES = /** @type {{ key: ScaleKey, label: string, icon: string, w
 ]);
 /** La question de chaque écran. @type {Record<ScaleKey, string>} */
 const ASK = { energy: "Ton énergie, cette semaine ?", hunger: "Ta faim ?", stress: "Ton stress ?", sleep: "Ton sommeil ?" };
+/** Pourquoi on demande, quand ça surprend : sans raison, « Ta faim ? » se lit comme une surveillance (EL1-25). @type {Partial<Record<ScaleKey, string>>} */
+const WHY = { hunger: "Pour voir si tu manges assez." };
 /** Les quatre réponses, puis un mot. */
 const STEPS = SCALES.length + 1;
 /** Le temps de voir sa réponse choisie, avant la question suivante. */
@@ -187,7 +189,9 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
     if (h) h.focus({ preventScroll: true });
   }, [step]);
 
-  const facts = [cap(weekRange(week)), m ? sessionsDoneText(done, planned, ahead) : "", m && records > 0 ? plural(records, "record").replace(" ", "\u00a0") : ""].filter(Boolean).join(" · ");
+  // Le compte des séances se lit une fois, sous le bilan envoyé : répété à chaque question, il ressemble à une note (EL1-25). Rien de
+  // fait : l'élève le sait, son coach le voit ; ici, on n'en dit rien.
+  const facts = [cap(weekRange(week)), m && done > 0 ? sessionsDoneText(done, planned, ahead) : "", m && records > 0 ? plural(records, "record").replace(" ", "\u00a0") : ""].filter(Boolean).join(" · ");
   const recap = html`<p class="sb-wk-head small sub tnum" ref=${head}>${facts}</p>`;
   /** @param {number} to */
   const goTo = to => { clearTimeout(timer.current); setStep(to); };
@@ -247,7 +251,7 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
         </div>
       </div>
       ${weighs && html`<div class="sb-wk-care" role="status"><${HeavySaid} key=${weighs.text} me=${c} text=${weighs.text} alone=${!reach} before="Tu as bien fait de l'écrire." /></div>`}
-      ${coach && html`<${TellCoach} kind="primary" call=${false} class="sb-wk-tell" coach=${coachName} label=${`Envoyer mon bilan à ${coachName}`} text=${bilanReachText(coachName, c.firstName,
+      ${/* Relié, il part tout seul, même plus tard : rien à envoyer soi-même (EL1-17). */ coach && !reach && html`<${TellCoach} kind="primary" call=${false} class="sb-wk-tell" coach=${coachName} label=${`Envoyer mon bilan à ${coachName}`} text=${bilanReachText(coachName, c.firstName,
         { range: weekRange(week), lines: [...(m && planned > 0 ? [`Séances : ${sessionsDoneText(done, planned, ahead)}`] : []), ...SCALES.map(s => scaleLine(s, a[s.key])).filter(Boolean)], win: a.win, hard: a.hard })} />`}
       <${Answers} a=${a} coachName=${reach ? coachName : ""} />
       <div class="sb-wk-actions">
@@ -260,10 +264,10 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
   return html`<div class="sb-wk-top" ref=${head}>
       <div class="sb-wk-bar" role="progressbar" aria-label="Avancée du bilan" aria-valuemin="1" aria-valuemax=${STEPS} aria-valuenow=${step + 1} aria-valuetext=${`Question ${step + 1} sur ${STEPS}`}>
         ${Array.from({ length: STEPS }, (_, k) => html`<i key=${k} class=${k <= step ? "on" : ""}></i>`)}</div>
-      <p class="small sub tnum">${facts}</p>
+      <p class="small sub tnum">${cap(weekRange(week))}</p>
     </div>
     ${q ? html`<div class="sb-step" key=${q.key}>
-        <h2 class="h2 sb-wk-q" tabindex="-1" ref=${ask}>${frSpace(ASK[q.key])}</h2>
+        <h2 class="h2 sb-wk-q" tabindex="-1" ref=${ask}>${frSpace(ASK[q.key])}${WHY[q.key] && html` <small>${WHY[q.key]}</small>`}</h2>
         <div class="sb-scale-keys" role="radiogroup" aria-label=${q.label}>
           ${q.words.map((word, k) => html`<button type="button" key=${k} role="radio" aria-checked=${String(d[q.key] === k + 1)} aria-label=${`${word} (${k + 1} sur 5)`} class="sb-key" onClick=${() => answer(q.key, k + 1)}>
             <span class="sb-key-bars" aria-hidden="true">${[1, 2, 3, 4, 5].map(n => html`<i key=${n} class=${n <= k + 1 ? "on" : ""}></i>`)}</span>
@@ -277,7 +281,7 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
         <div class="stack" style="--gap:14px">
           <${Field} label="Ta victoire de la semaine">
             <${TextArea} value=${d.win} onInput=${v => setD({ ...d, win: v })} rows=${2} maxLength=${MAX_TXT}
-              placeholder="Ex. : j'ai tenu mes 3 séances" label="Ta victoire de la semaine" />
+              placeholder="Ex. : j'ai marché dimanche" label="Ta victoire de la semaine" />
           <//>
           <${Field} label="Ce qui a été dur">
             <${TextArea} value=${d.hard} onInput=${v => setD({ ...d, hard: v })} rows=${2} maxLength=${MAX_TXT}

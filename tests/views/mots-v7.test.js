@@ -282,7 +282,7 @@ test("ELV-10 « C'était quoi ? », la vraie carte : un toucher suffit, l'écran
   const v = rendu(() => html`<${MemoryNav} start="/eleve"><${Screen}><${WhichSign} me=${me()} alert=${active().find(a => a.id === "a_rouge")} coach="Léa" /><//><//>`);
   const kind = () => active().find(a => a.id === "a_rouge")?.kind;
   assert.match(v.text(), /^C'était quoi \? Si ça dure ou si ça revient, appelle le 15 d'abord\./);
-  assert.deepEqual(buttons(v), SIGNS.map(s => s.label));
+  assert.deepEqual(buttons(v), [...SIGNS.map(s => s.label), "C'était une erreur"], "les quatre réponses, puis la sortie d'un appui par erreur (EL1-01)");
   await v.tap("Une douleur dans la poitrine");
   assert.equal(kind(), "coeur");
   assert.match(v.text(), /C'était une douleur dans la poitrine\. Changer/);

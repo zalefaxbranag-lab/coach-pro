@@ -74,8 +74,8 @@ test("EN-07 version découverte : Aujourd'hui, Séances (À venir) et l'accueil 
   assert.ok(plan && plan.discovery && plan.express);
   assert.equal(plan?.minutes, 20);
   assert.equal(planCount(/** @type {any} */ (plan)), "20 min · 3 exercices + échauffement");
-  assert.equal(versionOf(/** @type {any} */ (plan)), "Version découverte");
-  assert.equal(shortWords(plan), "version découverte, 20 min");
+  assert.equal(versionOf(/** @type {any} */ (plan)), "Version courte");
+  assert.equal(shortWords(plan), "version courte, 20 min");
   // La même séance vue depuis Séances (entrée d'aujourd'hui) : le plan d'Aujourd'hui, pas la séance entière.
   assert.deepEqual(planOn(w, emma(w), { date: MON, sessionId: plan?.sessionId, express: true }, now), plan);
   // Séance entière du programme : 40 min, 8 exercices ; jamais annoncée pour la première fois.
@@ -95,7 +95,7 @@ test("EN-07 séance reportée à demain : la carte de repos et À venir disent �
   const p = planOn(w, emma(w), { date: TUE, sessionId: tue?.sessionId, express: !!tue?.express }, now);
   assert.ok(p, "mardi, vu de mardi : la même séance, en découverte");
   assert.equal(p?.date, TUE);
-  assert.equal(shortWords(p), "version découverte, 20 min");
+  assert.equal(shortWords(p), "version courte, 20 min");
   assert.equal(planCount(/** @type {any} */ (p)), planCount(/** @type {any} */ (E.todayFor(w, "emma", T(TUE, 9)))), "les chiffres qu'Aujourd'hui montrera mardi");
   // Une séance qui ne sera plus la même ce jour-là (la première reste la première) : rien d'inventé.
   const wed = ag.week.find(d => d.date === WED);
@@ -182,7 +182,7 @@ test("EN-12 ce que le coach a vraiment reçu : questionnaire santé et « Efface
   assert.equal(healthIntro("Léa", false), HEALTH_INTRO.replace("ton coach", "Léa"));
   const inv = healthIntro("Léa", true);
   assert.doesNotMatch(inv, /aident Léa/);
-  assert.match(inv, new RegExp(`^Si tu hésites, réponds «${NB}Je ne sais pas${NB}»`));
+  assert.match(inv, new RegExp(`^Si tu hésites, ou si tu préfères ne pas répondre, choisis «${NB}Je ne sais pas${NB}»`));
   assert.match(inv, /Tes réponses adaptent tes séances sur ce téléphone\./);
   assert.match(inv, new RegExp(`Démo${NB}: Léa ne les reçoit pas, dis-lui toi-même ce qui compte\\.$`));
   assert.equal(wipeNothingElsewhere("Léa"), `Léa n'a rien reçu de ce téléphone${NB}: ce que tu effaces ici disparaît pour de bon. Pour pouvoir y revenir, fais d'abord une sauvegarde.`);

@@ -82,14 +82,43 @@ export function halfWords(r) {
  * `agenda` : celui de la carte du jour, pour qu'aucune ligne n'annonce une séance aujourd'hui quand la journée est bloquée.
  * @param {World} w @param {Client} me @param {number} now @param {{ today: any } | null} [agenda]
  */
-export const changesOf = (w, me, now, agenda) =>
-  receiptsShown(E.receiptsFor(w, me.id, now).filter(r => r.decision.kind !== "journee_recalculee"), E.todayOf(me, now), me, { blocked: blockedToday(agenda) });
+export const changesOf = (w, me, now, agenda) => {
+  const told = toldOf(w, me, now), since = told.find(r => r.fresh)?.from || 0;
+  return [...told, ...receiptsShown(E.receiptsFor(w, me.id, now).filter(r => r.decision.kind !== "journee_recalculee" && !(r.decision.at < since && PLAN.includes(r.decision.kind))), E.todayOf(me, now), me, { blocked: blockedToday(agenda) })];
+};
+
+/** @typedef {{ decision: import("../../lib/types.js").Decision, canUndo: boolean, text: string, lines?: string[] }} Receipt  `lines` : ce que le coach a changé, une phrase par ligne */
+/**
+ * Le message du jour sur son programme (engine/program-words.js), prêt à lire avec les reçus : « Samuel a ajusté ton programme », puis une ligne
+ * par changement. Un nouvel ajustement le même jour change son repère : il redevient une nouvelle. @param {import("../../lib/types.js").Message} m @returns {Receipt}
+ */
+export function toldReceipt(m) {
+  const text = m.text || "", ch = /** @type {NonNullable<typeof m.change>} */ (m.change);
+  const [, title, rest = ""] = (ch.given && /^(Nouveau programme [^:]+|.+? te remet ton programme d'avant) : (.*)$/s.exec(text)) || /^(.*?)\.(?: (Le programme suivant, .*))?$/s.exec(text) || ["", text];
+  return { decision: /** @type {any} */ ({ id: `${m.id}:${ch.at}`, clientId: m.clientId, at: ch.at, family: "programme", kind: ch.given ? "programme_donne" : "programme_ajuste", title, why: rest, status: "appliquee" }), canUndo: false, text: rest, lines: ch.lines || [] };
+}
+/**
+ * Ce que le coach a donné ou ajusté ces 7 derniers jours, dans le programme de l'élève ou celui qui l'attend : le programme donné d'abord
+ * (`from` : depuis quand il est le sien, `fresh`). Son tout premier programme n'est pas un changement. @param {World} w @param {Client} me @param {number} now
+ */
+function toldOf(w, me, now) {
+  const mine = [me.programId, me.nextProgram && me.nextProgram.programId];
+  return (w.coach ? w.messages : []).filter(m => m.clientId === me.id && m.change && mine.includes(m.change.program) && m.at <= now && m.change.at > now - 7 * 864e5 && (!m.change.given || m.change.program !== me.programId || (me.pastPrograms || []).length > 0))
+    .map(m => ({ ...toldReceipt(m), from: m.at, fresh: !!m.change && !!m.change.given && m.change.program === me.programId }))
+    .sort((a, b) => Number(b.fresh) - Number(a.fresh) || b.decision.at - a.decision.at);
+}
 
 /** Un exercice qu'on vient soi-même de remplacer (« machine prise ») n'est pas une nouvelle ; pour une zone à ménager ou une douleur, si. @param {import("../../lib/types.js").Decision} d */
 export const ownSwap = d => d.kind === "exercice_remplace" && !(d.data && d.data.safety);
 
-/** Une ligne pour ce qui est nouveau : « Goblet squat : 12 kg → 14 kg », ou combien. @param {ReturnType<typeof changesOf>} list @param {string} today @param {Client} me */
-export const changesLine = (list, today, me) => (list.length > 1 ? `${list.length} changements à voir` : oneLine(receiptView(list[0].decision, list[0].text, today, me).title));
+/** Le titre de la ligne : un programme donné se dit en premier. @param {Receipt[]} list */
+export const changesTitle = list => (list[0].decision.kind === "programme_donne" ? list[0].decision.title : "Ton programme a changé");
+/** Une ligne pour ce qui est nouveau : « Goblet squat : 12 kg → 14 kg », ou combien ; un programme donné : son nom. @param {Receipt[]} list @param {string} today @param {Client} me */
+export const changesLine = (list, today, me) => {
+  if (list[0].decision.kind === "programme_donne") return list[0].text.replace(/ \(.*$/s, "");
+  const n = list.reduce((k, r) => k + Math.max(1, (r.lines || []).length), 0);
+  return n > 1 ? `${n} changements à voir` : oneLine((list[0].lines || [])[0] || receiptView(list[0].decision, list[0].text, today, me).title);
+};
 /** Un nom long : « Soulevé de terre une jambe : 12 kg », sans la charge d'avant (la feuille la dit). @param {string} t */
 export const oneLine = t => (t.length > 36 ? t.replace(/([\s\u00a0]:[\s\u00a0])[^:→]+ → /, "$1") : t);
 
@@ -103,13 +132,15 @@ export function onlyWhy(title, text) {
  * « Ce qui a changé » : chaque changement avec sa raison ; les décisions d'organisation s'annulent, et le bouton dit ce qu'il fait
  * (« Remettre la séance B », EN-01). Une adaptation de sécurité (zone à ménager, douleur) n'en a jamais (`E.canUndo`).
  * `onLate` : « Pas faite mercredi », alors qu'elle l'est : « Je l'ai faite » la note à son jour (VE-12, past-day.js).
- * @param {{ me: Client, w: World, now: number, list: ReturnType<typeof changesOf>, onLate?: (date: string) => void, onClose: () => void }} p
+ * @param {{ me: Client, w: World, now: number, list: Receipt[], onLate?: (date: string) => void, onClose: () => void }} p
  */
 export function ChangesSheet({ me, w, now, list, onLate, onClose }) {
   const toast = useToast();
   const [all, setAll] = useState(false);
   const today = E.todayOf(me, now);
   const long = list.length > 5, shown = all || !long ? list : list.slice(0, 4); // jamais « Tout voir » pour une seule ligne cachée
+  // Programme changé pendant sa séance : elle garde ce qu'elle avait au départ (`log.session`, commands.js). Dit une fois, là où on se le demande.
+  const live = list.some(r => r.lines) ? E.sessionInProgress(w, me.id, now) : null, kept = live && live.log.session ? shown.find(r => r.lines) : null;
   // Le jour d'une séance dite « pas faite », tant qu'on peut encore la noter à ce jour-là.
   const back = onLate ? E.backDays(w, me.id, now) : [];
   /** @param {import("../../lib/types.js").Decision} d @returns {string|null} */
@@ -129,10 +160,12 @@ export function ChangesSheet({ me, w, now, list, onLate, onClose }) {
   return html`<${Sheet} open=${true} onClose=${onClose} title="Ce qui a changé">
     <div class="list plain sa-changes">
       ${shown.map(r => { const v = receiptView(r.decision, r.text, today, me), late = lateOf(r.decision); return html`<div class="row sa-receipt" key=${r.decision.id}>
-        <span class="tile neutral" aria-hidden="true"><${Icon} name=${r.decision.family === "progression" ? "trending-up" : r.decision.kind === "exercice_remplace" || r.decision.kind === "exercice_retire" ? "repeat" : "calendar-clock"} /></span>
+        <span class="tile neutral" aria-hidden="true"><${Icon} name=${r.lines ? "clipboard-list" : r.decision.family === "progression" ? "trending-up" : r.decision.kind === "exercice_remplace" || r.decision.kind === "exercice_retire" ? "repeat" : "calendar-clock"} /></span>
         <span class="grow stack" style="--gap:2px">
           <span class="title wrap-any">${v.title}</span>
-          <span class="subline wrap-any">${onlyWhy(v.title, v.text)}</span>
+          ${v.text && html`<span class="subline wrap-any">${onlyWhy(v.title, v.text)}</span>`}
+          ${r.lines && r.lines.length > 0 && html`<ul class="sa-told">${r.lines.map(l => html`<li key=${l} class="wrap-any">${l}</li>`)}</ul>`}
+          ${r === kept && html`<span class="subline">La séance que tu as commencée ne change pas.</span>`}
           <span class="xs muted">${v.past ? "" : fmtAgo(r.decision.at, now)}${r.decision.status === "annulee" ? `${v.past ? "" : " · "}annulée` : ""}</span>
           ${late && html`<span class="sa-receipt-undo sh-did"><${Button} kind="secondary" size="s" icon="check" label=${didIt(late, today)} onClick=${() => { onClose(); /** @type {(d: string) => void} */ (onLate)(late); }}>Je l'ai faite<//></span>`}
           ${r.canUndo && html`<span class="sa-receipt-undo"><${Button} kind="ghost" size="s" icon="undo-2" onClick=${() => undo(r.decision)}>${undoWords(r.decision).label}<//></span>`}
@@ -180,6 +213,8 @@ export function blockedToday(agenda) {
 
 /** Décisions d'agenda qui disent où va une séance donnée : pour une même séance, seule la dernière reste vraie. */
 const MOVES = ["seance_decalee", "seance_sautee", "rattrapage_propose", "seance_retiree"];
+/** Ce qui parle du planning : ne vaut plus rien une fois le programme remplacé par un autre. */
+const PLAN = [...MOVES, "seance_express"];
 /** Même jour raté : le moteur retire la séance après l'avoir décalée ; la séance retirée est la dernière décision. @param {any} d */
 const moveRank = d => (d.kind === "seance_retiree" ? 1 : 0);
 

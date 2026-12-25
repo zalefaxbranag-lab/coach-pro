@@ -6,7 +6,7 @@
    Quitter l'écran n'efface rien (ELV-05) : ce qui est dit s'enregistre, et s'annule d'un toucher.
    Préremplissage : paramètres `?sommeil=&energie=&douleur=1` (« Oui » à la douleur en touchant « Commencer », start.js : la séance
    démarre ensuite d'ici), `?douleur=1&zone=genou` (« Noter une douleur » de l'assistant) ou forme déjà notée. */
-import { html, useEffect, useRef, useState } from "../../lib/html.js";
+import { html, useRef, useState } from "../../lib/html.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
@@ -26,7 +26,7 @@ import { SLEEP, ENERGY } from "./today-parts.js";
 import { coachReceives, coachHears, coachAway, awareLine, alertLine, painDayText } from "./coach-reach.js";
 import { TellCoach } from "./reach-sheet.js";
 import { ALERT_BUTTON, CHEST, painAlertNote } from "./session-sheets.js";
-import { PainsField, AskRow, startRows, savedRows, saidOf, formMissing, optionalLeft, halfRow, rowsWords, graveOf } from "./pains-field.js";
+import { PainsField, AskRow, startRows, savedRows, saidOf, formMissing, rowsMissing, optionalLeft, halfRow, rowsWords, graveOf } from "./pains-field.js";
 import { HealthSaid } from "./health-said.js";
 import { undoPress, MISTAKE_NOTE, MISTAKE_NOTE_DAY } from "./emergency-mistake.js";
 import { SevereSteps, painsToTell, strongOf } from "./severe-steps.js";
@@ -56,13 +56,17 @@ const p13 = v => { const n = Number(v); return Number.isInteger(n) && n >= 1 && 
  */
 export const zoneParam = q => (q && q.douleur === "1" && isZone(q.zone) ? q.zone : null);
 
+/** Venu dire une douleur (« Une douleur », l'assistant, « Oui » avant de commencer) : elle seule, sans demander le sommeil d'abord (EL1-31).
+ * @param {Record<string, string>|null|undefined} q */
+const hurts = q => !!q && q.douleur === "1";
+
 /** @param {{ base: string, mode: 'demo'|'suivi'|'solo' }} props */
 export function ReadinessView({ base, mode }) {
   const w = useWorld();
   const now = useNow(30000);
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
   const plan = me ? E.todayFor(w, me.id, now) : null;
-  const top = html`<${TopBar} title="Ta forme du jour" fallback=${base} />`;
+  const top = html`<${TopBar} title=${hurts(useNav().params) ? "Une douleur" : "Ta forme du jour"} fallback=${base} />`;
   if (!me || !plan) {
     return html`<div class="scroll">${top}<div class="page"><${Empty} icon="user" title="Aucun profil élève" text="Choisis un élève dans le menu de la démo." /></div></div>`;
   }
@@ -82,7 +86,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   // La note part chez le coach seulement s'il reçoit ce qui est noté ici (EQ-15) ; sinon, elle reste avec la douleur.
   const reach = !!coach && coachReceives(w), tells = coach && coachHears(w) ? ` et prévient ${coach.firstName}` : "";
   const r = plan.readiness && (plan.readiness.sleep || plan.readiness.energy) ? plan.readiness : null;
-  const q = nav.params || {};
+  const q = nav.params || {}, only = hurts(q);
   const [sleep, setSleep] = useState(/** @type {number|null} */ (p13(q.sommeil) || (r && r.sleep) || null));
   const [sleepH, setSleepH] = useState(/** @type {number|null} */ (r && typeof r.sleepH === "number" ? r.sleepH : null));
   // « 80 », « 14 » : une question avant de noter, comme pour la pesée, jamais « 16 h » à la place (VE-11).
@@ -94,8 +98,8 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   // Douleurs déjà dites aujourd'hui, même sans sommeil ni énergie (suivi d'une douleur, « J'ai mal »), et douleurs fortes
   // sans nouvelles : chacune a sa ligne, jamais effacée en enregistrant la forme (EQ-08, VE-04). Zone venue de
   // l'assistant : sa ligne est prête.
-  const [rows, setRows] = useState(() => startRows(plan, zoneParam(q), q.douleur === "1"));
-  const [pain, setPain] = useState(/** @type {boolean|null} */ (q.douleur === "1" || E.painListOf(plan.readiness).length ? true : E.painAnswered(plan.readiness) ? false : null));
+  const [rows, setRows] = useState(() => startRows(plan, zoneParam(q), only));
+  const [pain, setPain] = useState(/** @type {boolean|null} */ (only || E.painListOf(plan.readiness).length ? true : E.painAnswered(plan.readiness) ? false : null));
   const [result, setResult] = useState(/** @type {Result|null} */ (null));
   const touched = useRef(false);
   /** Un geste de l'élève sur ses réponses. @template T @param {(v: T) => void} fn @returns {(v: T) => void} */
@@ -108,7 +112,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   const asks = rows.map((x, i) => ({ x, i })).filter(o => o.x.from === "avant");
   // Une douleur forte sans nouvelles se demande d'abord ; puis le sommeil, l'énergie, et « Une (autre) douleur ? ». Une douleur
   // dite s'enregistre seule.
-  const missing = formMissing({ rows, pain, sleep, energy }), ready = chest || !!grave || !missing;
+  const missing = only ? rowsMissing(rows, pain) : formMissing({ rows, pain, sleep, energy }), ready = chest || !!grave || !missing;
   // Forte, et pas encore enregistrée : dit tout de suite, sous la ligne.
   const severe = !chest && !grave && saidOf(rows, pain).some(p => E.isSeverePain(p.score, p.note) && !rows.some(x => x.zone === p.zone && x.from === "jour" && x.was === p.score && x.told === (p.note || "")));
   const onYes = () => { touched.current = true; setPain(true); if (!rows.some(x => x.from !== "avant")) setRows([...rows, { zone: null, from: "ici", score: null, note: "" }]); };
@@ -245,18 +249,8 @@ function ReadinessForm({ base, mode, me, plan, top }) {
     toast("Repos aujourd'hui. Prends soin de toi.", { icon: "heart", undo: () => store.revert(token) });
   };
 
-  // Venue pour noter une douleur (« Oui » d'Aujourd'hui, assistant), sommeil et énergie déjà connus : la question
-  // douleur s'affiche d'emblée, sans avoir à faire défiler.
   // Douleur forte : « Enregistrer » ne sera pas un simple enregistrement, et ça se lit avant de le toucher.
   const severeBox = useReveal(severe, { atMount: false, keepField: true });
-  const painRef = useRef(/** @type {HTMLElement|null} */ (null));
-  const jump = useRef(q.douleur === "1" && !!sleep && !!energy);
-  useEffect(() => {
-    const el = painRef.current;
-    if (!jump.current || !el) return;
-    jump.current = false;
-    scrollInto(el, "start", false);
-  }, []);
 
   if (result) return html`<${ResultView} base=${base} me=${me} result=${result} coach=${coach} onEdit=${() => setResult(null)} top=${top} />`;
 
@@ -272,9 +266,9 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   return html`<div class="scroll">
     ${top}
     <div class="page sa-ready">
-      <p class="sub sa-p sa-ready-intro">${asks.length ? "Quelques questions" : "Trois questions"}. Ta séance s'adapte à ta journée.</p>
+      ${!only && html`<p class="sub sa-p sa-ready-intro">${asks.length ? "Quelques questions" : "Trois questions"}. Ta séance s'adapte à ta journée.</p>`}
       ${asks.map(({ x, i }) => html`<${AskRow} key=${x.zone} row=${x} onChange=${by((/** @type {any} */ p) => setRows(rs => rs.map((y, k) => (k === i ? { ...y, ...p } : y))))} />`)}
-      ${choices({ id: "sa-rq-sleep", title: "Comment as-tu dormi ?", opts: SLEEP, value: sleep, onPick: by(setSleep) })}
+      ${!only && html`${choices({ id: "sa-rq-sleep", title: "Comment as-tu dormi ?", opts: SLEEP, value: sleep, onPick: by(setSleep) })}
       ${hours ? html`<div class="sa-hours">
         <div class="grow small strong">Heures de sommeil</div>
         <${NumField} value=${sleepH} onChange=${by(setSleepH)} step=${0.5} min=${0} max=${999} unit="h" label="Heures de sommeil" decimals=${2} from=${7} placeholder="—" onBad=${() => setSleepH(null)} />
@@ -284,8 +278,8 @@ function ReadinessForm({ base, mode, me, plan, top }) {
           ${sleepAsk.keep && html`<${Button} kind="secondary" size="s" onClick=${() => { haptic("tick"); setSleepOk(sleepH); }}>${`Oui, ${hoursText(/** @type {number} */ (sleepH))}`}<//>`}
           <${Button} kind="ghost" size="s" onClick=${() => { haptic("tick"); setSleepH(null); }}>Effacer<//>
         </div>`}><span role="alert">${sleepAsk.msg}</span><//></div>`}
-      ${choices({ id: "sa-rq-energy", title: "Ton énergie ?", opts: ENERGY, value: energy, onPick: by(setEnergy) })}
-      <${PainsField} rows=${rows} setRows=${by(setRows)} pain=${pain} onNone=${onNone} onYes=${onYes} me=${me} sectionRef=${painRef}
+      ${choices({ id: "sa-rq-energy", title: "Ton énergie ?", opts: ENERGY, value: energy, onPick: by(setEnergy) })}`}
+      <${PainsField} rows=${rows} setRows=${by(setRows)} pain=${pain} onNone=${onNone} onYes=${onYes} me=${me} only=${only}
         alertButton=${html`<button type="button" class="btn danger block sa-alert-btn" onClick=${() => raise("signe", "", true)}>
           <${Icon} name="shield-alert" /><span>${ALERT_BUTTON}</span></button>`}
         chestHint=${html`<p class="small sa-danger-hint" role="status"><${Icon} name="triangle-alert" size=${16} />
@@ -296,15 +290,15 @@ function ReadinessForm({ base, mode, me, plan, top }) {
         noteName=${reach && coach ? `Note pour ${coach.firstName}` : "Note sur la douleur"} />
       ${severe && html`<p class="small sa-danger-hint" role="status" ref=${severeBox}><${Icon} name="triangle-alert" size=${16} />
         <span>Une douleur aussi forte est un signal d'arrêt : pas d'effort maintenant. « Enregistrer » te montre quoi faire${tells}.</span></p>`}
-      <div class="sa-sick">
+      ${!only && html`<div class="sa-sick">
         <${Button} kind="ghost" icon="heart" onClick=${sick}>Je suis malade aujourd'hui<//>
-      </div>
+      </div>`}
     </div>
   </div>
   <div class="sa-dock">
     <div class="sa-dock-in">
       ${!ready && missing ? html`<div class="sa-dock-hint small muted" aria-live="polite">${missing}</div>`
-        : !chest && !grave && optionalLeft(sleep, energy) && html`<div class="sa-dock-hint small muted" aria-live="polite">${optionalLeft(sleep, energy)}</div>`}
+        : !only && !chest && !grave && optionalLeft(sleep, energy) && html`<div class="sa-dock-hint small muted" aria-live="polite">${optionalLeft(sleep, energy)}</div>`}
       ${chest || grave
         ? html`<${Button} size="l" block kind="danger" icon="shield-alert" class="sa-alert-go" onClick=${save}>Signaler<//>`
         : html`<${Button} size="l" block icon="check" disabled=${!ready} onClick=${save}>${r ? "Mettre à jour" : "Enregistrer"}<//>`}

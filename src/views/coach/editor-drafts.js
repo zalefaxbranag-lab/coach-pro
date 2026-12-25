@@ -157,6 +157,9 @@ export function flushDrafts() {
   }
 }
 
+/** En quittant un programme pas enregistré (RC1-25). Rangement refusé : le brouillon tient tant que l'app reste ouverte, pas plus. */
+export const draftKept = () => (store.memoryOnly || failing ? "Pas enregistré : brouillon gardé tant que l'app reste ouverte." : "Brouillon gardé, pas encore enregistré.");
+
 /** Un brouillon pourrait se perdre en quittant la page maintenant (écriture pas encore confirmée, ou impossible). */
 export const draftsAtRisk = () => store.memoryOnly || failing || timers.size > 0 || inflight > 0;
 

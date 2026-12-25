@@ -14,11 +14,11 @@ import { apostrophes } from "../ai/safety.js";
 import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopyDetail, fmtSec, fmtDist, GOALS as GOAL_LIST } from "../domain/program.js";
 import { getTemplate } from "../domain/templates.js";
 import { setClient, setDay, upsertProgram, setCardState, upsertCheckin, setCoach as storeSetCoach } from "../lib/store.js";
-import { clean, cleanText, plural } from "../lib/format.js";
+import { clean, cleanText, plural, properName } from "../lib/format.js";
 import { fmtDM, fmtLong } from "../lib/dates.js";
 import { cleanPhone } from "../lib/phone.js";
 import { hash } from "../lib/rng.js";
-import { guardOf } from "./swap.js";
+import { guardOf, coachPicked } from "./swap.js";
 import { sharedPlan, painAlternative, zonesOf, LIGHT_RULE, CALM_RULE, isDeloadWeek, activityEnd, activeMinutes, TAIL_MS, careZonesOf, HEALTH_RULE, equipmentOf, warmItemIds, logSetCounts, setsWords, warmWord } from "./session.js";
 import { bestsBeforeSet, beatsRecord, mainItemsOf, addBestLog, studentChanges } from "./progression.js";
 import { nutritionFor, nutritionModeOf, isNutritionMode, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
@@ -32,7 +32,7 @@ import { queue, draftFor, proposalExpired } from "./queue.js";
 import { agenda, progressOf, scheduleOf, moveAt } from "./agenda.js";
 import {
   normRules, rulesOf, cleanClientRules, isNum, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, wdn, isKey,
-  cleanId, findSessionAny, sessionOf, sessionOfLog, sessionItems, logsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS, endDot,
+  cleanId, findSessionAny, sessionOf, sessionOfLog, sessionItems, logsOf, visitsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS, endDot,
   programStart, awaitingInvite, hasCounted, inPersonOn, programWith, dayWord,
 } from "./util.js";
 import { laSeance, effortWordLow, deNom } from "./words.js";
@@ -56,6 +56,7 @@ import { takeBack, correctSession, settleAfter } from "./retrait.js";
 import { startedOn, fromFirst } from "./arrival.js";
 import { closeOthers, leftAt, leftLog, takenOver } from "./left-open.js";
 import { leaveProgram, nextAside, takeProgramBack, worthKeeping } from "./program-back.js";
+import { tellAdjusted } from "./program-words.js";
 import { joinToSave, sameProgram } from "./program-join.js";
 import { keepRdv } from "./rdv.js"; // la séance d'aujourd'hui avec le coach, pas notée, ne part pas avec l'ancien planning (V5C-01)
 import { shownName } from "./names.js";
@@ -100,11 +101,11 @@ const cmd = fn => (w, a, now) => {
 };
 /**
  * Séance en cours pendant que le programme de l'élève change (modifié, remplacé, cycle suivant démarré, décision validée) :
- * elle garde son contenu jusqu'au bout (`log.session`, la séance d'avant). « Effet à ta prochaine séance » est donc vrai :
+ * elle garde son contenu jusqu'au bout (`log.session`, la séance d'avant). « La séance que tu as commencée ne change pas » est donc vrai :
  * jamais un exercice qui disparaît sous les doigts, ni une série refusée.
  * @param {World} w  monde d'avant @param {World} n  monde d'après @param {number} now @returns {World}
  */
-function keepOpen(w, n, now) {
+export function keepOpen(w, n, now) {
   let out = n;
   for (const c of arr(n.clients)) {
     const was = clientOf(w, c.id);
@@ -178,13 +179,13 @@ const altBy = coach => (coach ? `alternative prévue par ${coach === "ton coach"
 /**
  * Règle affichée pour un remplacement sur douleur. `own` : prénom de l'élève quand son seuil lui est propre (CP-31).
  * `old` : le seuil d'alors, changé depuis (VC-08).
- * @param {number} threshold @param {string|null} coach @param {string} [own] @param {boolean} [old]
+ * @param {number} threshold @param {string} [own] @param {boolean} [old]
  */
-const painRule = (threshold, coach, own, old = false) => `Douleur au-dessus ${old ? "du seuil d'alors" : own ? `du seuil fixé pour ${own}` : "de ton seuil"} (${threshold}/10) : ${altBy(coach)}, sinon exercice retiré.`;
+const painRule = (threshold, own, old = false) => `Douleur au-dessus ${old ? "du seuil d'alors" : own ? `du seuil fixé pour ${own}` : "de ton seuil"} (${threshold}/10) : exercice remplacé, ou retiré si rien ne convient.`;
 /** Prénom de l'élève si son seuil de douleur lui est propre (CP-31), sinon undefined. @param {World} w @param {Client} c */
 const ownPain = (w, c) => (rulesOf(w, c.id).painThreshold !== rulesOf(w).painThreshold ? c.firstName || "cet élève" : undefined);
 /** La règle d'un exercice changé pour cette douleur, avec le seuil qui l'a jugée. @param {World} w @param {Client} c @param {import("./hurt.js").Pain|undefined} p */
-const ruleOfPain = (w, c, p) => { const now = rulesOf(w, c.id).painThreshold, at = p ? limitOf(p, now) : now; return painRule(at, coachName(w), ownPain(w, c), at !== now); };
+const ruleOfPain = (w, c, p) => { const now = rulesOf(w, c.id).painThreshold, at = p ? limitOf(p, now) : now; return painRule(at, ownPain(w, c), at !== now); };
 /** Pourquoi il n'y a pas encore de séance possible. @param {World} w */
 const noProgramWhy = w => { const c = coachName(w); return c ? `Pas encore de programme : ${c} le prépare.` : "Pas encore de programme : choisis-en un dans Séances."; };
 
@@ -487,7 +488,7 @@ export function canStartSession(w, clientId, now, sessionId) {
   if (activeAlertsOf(day).some(x => physicalAlert(x.kind))) return { ok: false, why: "Séance arrêtée après ton signalement : pas d'autre séance aujourd'hui." };
   // N'importe laquelle des douleurs du jour, si elle est forte (VE-04) : noter autre chose ne lève pas l'arrêt.
   if (painListOf(day && day.readiness).some(p => isSeverePain(p.score, p.note))) return { ok: false, why: "Douleur forte aujourd'hui : pas de séance. Repose-toi ; si ça ne passe pas, fais-toi examiner." };
-  const done = logsOf(day).filter(countsForAgenda).length;
+  const done = visitsOf(day).filter(countsForAgenda).length;
   if (done) {
     const nth = done === 1 ? "Deuxième" : done === 2 ? "Troisième" : `${done + 1}e`;
     const coach = coachName(w);
@@ -621,7 +622,7 @@ export const substituteItem = cmd((w, a, now) => {
   if (!it) return w;
   const to = a.toExerciseId === null ? null : getExercise(a.toExerciseId);
   if (a.toExerciseId !== null && (!to || to.id === it.exerciseId)) return w;
-  const coachAlt = !!to && arr(it.alternatives).includes(to.id);
+  const coachAlt = !!to && coachPicked(it, to.id);
   const solo = !w.coach;
   const why = clean(a.why, 200) || (to ? `Exercice remplacé : ${it.name} → ${to.name}${coachAlt ? (solo ? ", une alternative prévue dans ton programme" : ", une alternative prévue par ton coach") : ""}.` : `Exercice retiré pour aujourd'hui : ${it.name}.`);
   const sub = { itemId: it.id, from: it.exerciseId || "", to: to ? to.id : "", why };
@@ -630,7 +631,7 @@ export const substituteItem = cmd((w, a, now) => {
   let n = setLog(w, c.id, open.date, open.log.id, l => ({ ...l, subs: [...arr(l.subs).filter(s => s && s.itemId !== it.id), sub] }));
   n = substitutionDecision(n, {
     clientId: c.id, logId: open.log.id, date: open.date, itemId: it.id, from: sub.from, fromName: it.name, to: to ? to.id : null,
-    toName: to ? to.name : undefined, why, rule: coachAlt ? (solo ? "Alternative prévue dans ton programme." : "Alternative prévue par le coach.") : solo ? "Ton choix." : "Choix de l'élève.",
+    toName: to ? to.name : undefined, why, rule: a.by === "coach" ? "Choix du coach." : coachAlt ? (solo ? "Alternative prévue dans ton programme." : "Alternative prévue par le coach.") : solo ? "Ton choix." : "Choix de l'élève.",
     ...(prev ? { prev: { itemId: prev.itemId, from: prev.from, to: prev.to, why: prev.why } } : {}),
   }, now);
   return n;
@@ -729,16 +730,17 @@ function spareOpen(w, was, c, open, hit, all, now, itemAt) {
   let n = light ? w : setLog(w, c.id, open.date, open.log.id, l => ({ ...l, mode: "prudente" }));
   const planOf = (/** @type {World} */ x) => sharedPlan(c, programFor(x, c.id), daysOf(x, c.id), R, now, { decisions: x.decisions, coachName: x.coach ? x.coach.firstName : undefined, solo: !x.coach, sessionId: open.log.sessionId });
   // Les lignes à l'écran, avec leurs séries d'après : une série de moins peut suffire à finir l'exercice en cours.
-  const left = new Map(planOf(n).items.map(pi => [pi.itemId, pi]));
-  const lines = planOf(was).items.map(pi => left.get(pi.itemId) || pi);
+  const left = new Map(planOf(n).items.map(pi => [pi.itemId, pi])), shown = planOf(was).items;
+  const lines = shown.map(pi => left.get(pi.itemId) || pi);
   const sess = sessionOfLog(n, c.id, open.log);
   const items = new Map(sessionItems(sess).map(it => [it.id, it]));
   // Exercices des blocs de mobilité (échauffement) : un remplaçant doux, jamais un renforcement plus dur.
   const mobility = new Set(arr(sess && sess.blocks).filter(b => b && b.type === "mobilite").flatMap(b => arr(b.items).map(it => it && it.id)));
   const kit = equipmentOf(c);
   const subs = new Map(arr(open.log.subs).map(s => [s.itemId, s]));
-  // Exercices de la séance tels qu'ils sont maintenant : un remplacement évite de les doubler.
-  const taken = new Set([...items.values()].map(it => { const s = subs.get(it.id); return s ? s.to : it.exerciseId; }).filter(Boolean));
+  // Exercices que l'élève a vraiment aujourd'hui : un remplacement évite de les doubler. Version découverte ou courte : ceux qu'elle laisse
+  // de côté restent libres (le pont fessier peut remplacer le squat, EL1-06).
+  const taken = new Set(shown.map(pi => pi.exerciseId || "").filter(Boolean));
   // À épargner : ce qui fait mal aujourd'hui, les douleurs fortes sans nouvelles (VE-01) ou pas encore examinées, les zones à ménager.
   const avoid = [...new Set([...[...hit, ...all.filter(p => light || isSignal(p, R.painThreshold)), ...strongPending(daysOf(w, c.id), todayOf(c, now)), ...examPending(daysOf(w, c.id), todayOf(c, now))].map(p => p.zone), ...careZonesOf(c)])];
   const sore = all.map(p => p.zone).filter(z => !avoid.includes(z));
@@ -751,22 +753,22 @@ function spareOpen(w, was, c, open, hit, all, now, itemAt) {
   // Sans exercice désigné : l'exercice en cours s'il n'est pas fini (ses séries restantes changent), sinon le suivant.
   const last = lastDone >= 0 ? lines[lastDone] : null;
   const startAt = fromAt >= 0 ? fromAt : last && last.done < last.sets.length ? lastDone : lastDone + 1;
-  for (const [idx, pi] of lines.entries()) {
-    if (idx < startAt) continue;
-    const it = items.get(pi.itemId);
-    if (!it) continue;
-    const cur = subs.get(it.id);
-    const curEx = cur ? cur.to : it.exerciseId;
+  const swaps = lines.slice(startAt).flatMap(pi => {
+    const it = items.get(pi.itemId), cur = it && subs.get(it.id), curEx = it && (cur ? cur.to : it.exerciseId);
     const p = curEx ? hit.find(x => zonesOf(curEx).includes(x.zone)) : undefined;
-    if (!curEx || !p) continue;
-    if (pi.done >= pi.sets.length && pi.sets.length > 0) continue; // déjà terminé
+    return !it || !p || (pi.done >= pi.sets.length && pi.sets.length > 0) ? [] : [{ it, cur, p, alt: /** @type {ReturnType<typeof painAlternative>} */ (null) }]; // déjà terminé : rien
+  });
+  // Les exercices choisissent avant l'échauffement, qui prend ce qui reste (comme au départ d'une séance courte, EN-11).
+  for (const x of [...swaps.filter(s => !mobility.has(s.it.id)), ...swaps.filter(s => mobility.has(s.it.id))]) {
     // Jamais un remplaçant qui sollicite une zone à ménager du profil santé ou une autre douleur du jour ; sans matériel
     // d'abord pour un débutant dont le matériel n'est pas connu (EN-11).
-    const alt = painAlternative(it, avoid, taken, { kit, bare: c.level === "essentiel" && !kit, gentle: mobility.has(it.id), sore, ...guardOf({ pregnant: !!pregnancyCare(c), mode: open.log.mode }) });
-    if (alt) taken.add(alt.ex.id);
+    x.alt = painAlternative(x.it, avoid, taken, { kit, bare: c.level === "essentiel" && !kit, gentle: mobility.has(x.it.id), sore, ...guardOf({ pregnant: !!pregnancyCare(c), mode: open.log.mode, novice: c.level === "essentiel" }) });
+    if (x.alt) taken.add(x.alt.ex.id);
+  }
+  for (const { it, cur, p, alt } of swaps) {
     const fromName = cur && cur.to ? (getExercise(cur.to) || { name: it.name }).name : it.name;
     const why = alt
-      ? `Douleur ${zoneAu(p.zone)} (${p.score}/10) : exercice remplacé, ${fromName} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? `, l'${altBy(coach)}` : ""}.`
+      ? `Douleur ${zoneAu(p.zone)} (${p.score}/10) : exercice remplacé${alt.byCoach ? "" : " par l'app"}, ${fromName} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? `, l'${altBy(coach)}` : ""}.`
       : `Douleur ${zoneAu(p.zone)} (${p.score}/10) : exercice retiré pour aujourd'hui (${fromName} sollicite ${zoneLe(p.zone)}, et rien d'assez doux ne le remplace).`;
     const sub = { itemId: it.id, from: it.exerciseId || "", to: alt ? alt.ex.id : "", why };
     n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, subs: [...arr(l.subs).filter(s => s && s.itemId !== it.id), sub] }));
@@ -1667,7 +1669,7 @@ export const acceptInvite = cmd((w, a, now) => {
   if (a.firstName !== undefined && a.firstName !== null && typeof a.firstName !== "string") return w;
   const c = arr(w.clients).find(x => x && x.invite && x.invite.code === code);
   if (!c || !c.invite) return w;
-  const first = clean(a.firstName, 40);
+  const first = properName(clean(a.firstName, 40));
   const rename = !!first && !!c.provisionalName;
   const fresh = !isNum(c.invite.joinedAt);
   let n = w;
@@ -1799,6 +1801,8 @@ export function templateOf(w, id) {
   return own || getTemplate(id) || null;
 }
 
+/** Un programme donné, tel qu'il se dit : « Haut / Bas (4 séances par semaine) ». @param {Program} p */
+const givenAs = p => `${p.name} (${rythme(p)})`;
 /** Texte du rythme d'un programme. @param {Program} p */
 function rythme(p) {
   const sc = p.schedule;
@@ -1871,8 +1875,8 @@ export const assignProgram = cmd((w, a, now) => {
     const known = nextStartOf(clientOf(n, cid), today);
     const on = known ? ` le ${fmtDM(known)}` : ", après la reprise du suivi";
     const when = !startKey ? "Il commence à ta prochaine séance." : endDot(`${a.start === "apres_actuel" ? "Il prend la suite de ton programme actuel" : "Il commence"}${on}`);
-    const text = coach ? `Nouveau programme ${deNom(coach)} : ${copy.name} (${rythme(copy)}). ${when}` : `Ton programme : ${copy.name} (${rythme(copy)}). ${when}`;
-    n = addMessage(keepRdv(was, n, cid, now), { clientId: cid, from: "app", at: now, kind: "evenement", text }, now);
+    const text = coach ? `Nouveau programme ${deNom(coach)} : ${givenAs(copy)}. ${when}` : `Ton programme : ${givenAs(copy)}. ${when}`;
+    n = addMessage(keepRdv(was, n, cid, now), { clientId: cid, from: "app", at: now, kind: "evenement", text, change: { program: id, at: now, given: true } }, now);
   }
   return n;
 });
@@ -1963,7 +1967,7 @@ export const startNextProgramNow = cmd((w, a, now) => {
   const old = programFor(w, c.id);
   let n = upsertProgram(w, /** @type {Program} */ ({ ...prog, assignedAt: now }));
   n = setClient(n, c.id, x => { const { nextProgram, ...rest } = x; const today = todayOf(x, now), keep = !!old && worthKeeping(w, c, old); return { ...leaveProgram(rest, old, shift(today, -1), { keep, next: keep && old ? nextAside(w, c, old, today) : undefined }), programId: prog.id }; });
-  return addMessage(keepRdv(w, n, c.id, now), { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${prog.name} commence aujourd'hui.` }, now);
+  return addMessage(keepRdv(w, n, c.id, now), { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${prog.name} commence aujourd'hui.`, change: { program: prog.id, at: now, given: true } }, now);
 });
 
 /**
@@ -1980,7 +1984,7 @@ export const startNextProgramNow = cmd((w, a, now) => {
  * `programIds` : leurs ids ; `pending: true` : seule la copie en attente l'est ; `changes` : ceux de la première copie
  * touchée ; `conflicts` : ceux de toutes ses copies, chacun avec son `programId`.
  * Avec `now` (ce que voit le coach) : les changements dits en valeurs de la prochaine séance de chaque élève
- * (`studentChanges`, comme son message) ; une charge du modèle que sa progression remplace ne change rien pour lui et
+ * (`studentChanges`) ; une charge du modèle que sa progression remplace ne change rien pour lui et
  * n'y est pas. Sans `now` : les changements de la copie, tels qu'enregistrés.
  * @param {World} w @param {string} templateId @param {Record<string, string[]>} [take] @param {number} [now]
  */
@@ -2035,10 +2039,14 @@ function pendingOf(w, c) {
   const id = c && c.nextProgram && c.nextProgram.programId;
   return (id && arr(w.programs).find(p => p && p.id === id && p.clientId === c.id)) || null;
 }
-/** « Ton prochain programme (« Force », dès le 27 déc.) a été modifié. » @param {Client} c @param {Program} p @param {number} now */
-const nextChanged = (c, p, now) => {
-  const on = nextStartOf(c, todayOf(c, now));
-  return `Ton prochain programme (« ${p.name} »${on ? `, dès le ${fmtDM(on)}` : ""}) a été modifié.`;
+/**
+ * « Samuel a ajusté ton programme. » : ce qui change se lit derrière, en mots simples (engine/program-words.js, RC1-10) ; « Samuel a ajusté ton
+ * prochain programme (« Force », dès le 27 déc.). » pour un cycle en attente. @param {World} w @param {Client} c @param {Program} p @param {boolean} pending @param {number} now
+ */
+const adjustedText = (w, c, p, pending, now) => {
+  const coach = coachName(w), on = pending ? nextStartOf(c, todayOf(c, now)) : null;
+  const what = pending ? `ton prochain programme (« ${p.name} »${on ? `, dès le ${fmtDM(on)}` : ""})` : "ton programme";
+  return coach ? `${coach} a ajusté ${what}.` : `T${what.slice(1)} a été mis à jour.`;
 };
 
 /**
@@ -2117,6 +2125,16 @@ function followText(w, cid, on) {
 }
 
 /**
+ * Sa copie a changé (`a` → `b`, déjà rangée dans `n`) : le cycle suivant suit sa fin, et l'élève l'apprend, un message par jour (RC1-10).
+ * @param {World} w  monde d'avant @param {World} n  monde d'après @param {Client} c @param {Program} a @param {Program} b @param {boolean} pending @param {number} now
+ */
+function tellChanged(w, n, c, a, b, pending, now) {
+  const { world, on } = pending ? { world: n, on: null } : followEnd(w, n, c.id, now);
+  const next = followText(world, c.id, on || nextStartOf(clientOf(world, c.id) || c, todayOf(c, now)));
+  return tellAdjusted(w, world, c, a, b, now, { text: adjustedText(w, c, b, pending, now), coach: coachName(w), title: givenAs, next, moved: !!on });
+}
+
+/**
  * Applique la nouvelle version d'un modèle à ses copies (fusion à trois voies, `mergeTemplateDetail`) : élèves
  * `clientIds` (tous si absent), et seulement les copies `programIds` si fourni (la copie ouverte dans l'éditeur, le
  * programme en cours de la fiche). `take[programId]` : conflits tranchés pour le modèle (sinon la version de l'élève
@@ -2131,7 +2149,6 @@ export const propagateTemplate = cmd((w, a, now) => {
   const only = Array.isArray(a.clientIds) ? new Set(a.clientIds) : null;
   const onlyP = Array.isArray(a.programIds) ? new Set(a.programIds) : null;
   let n = w;
-  const coach = coachName(w);
   for (const c of arr(w.clients)) {
     if ((only && !only.has(c.id)) || c.status === "termine") continue;
     // Le programme en cours et la copie en attente (cycle suivant) ; jamais un ancien programme.
@@ -2150,13 +2167,7 @@ export const propagateTemplate = cmd((w, a, now) => {
       n = upsertProgram(n, { ...next, version: (p.version || 1) + 1, updatedAt: now });
       // Les changements réels de sa copie (fusion à trois voies), pas ceux du modèle, en valeurs de sa prochaine séance :
       // une charge du modèle qui ne change rien pour lui (sa progression la remplace) n'est pas annoncée.
-      const seen = studentChanges(prev, n, c.id, p, next, now);
-      const follow = pending ? { world: n, on: null } : followEnd(prev, n, c.id, now);
-      n = follow.world;
-      if (!seen.length) continue;
-      const what = `${plural(seen.length, "changement")} (${seen[0].label}). Effet à ta prochaine séance.${followText(n, c.id, follow.on)}`;
-      const text = pending ? nextChanged(c, next, now) : coach ? `Programme mis à jour par ${coach} : ${what}` : `Ton programme a été mis à jour : ${what}`;
-      n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
+      n = tellChanged(prev, n, c, p, next, pending, now);
     }
   }
   return n;
@@ -2168,8 +2179,7 @@ export const propagateTemplate = cmd((w, a, now) => {
  * valeur enregistrée (la progression continue) ; une charge ou une durée changée devient la cible de sa prochaine
  * séance, même avec un historique (`settleLoads`, `coachSetting`), et une hausse encore proposée pour cet exercice est
  * écartée (l'approuver annoncerait une charge qu'il ne fera pas). L'élève reçoit un message pour son programme en
- * cours ou son cycle prévu, seulement si quelque chose change pour lui, dit en valeurs de sa prochaine séance
- * (`studentChanges` : « Fentes arrière 14 kg → 4 kg par haltère »).
+ * cours ou son cycle prévu, seulement si quelque chose change pour lui : un par jour, qui se met à jour (`tellChanged`).
  * `base` : la version que le coach avait sous les yeux en commençant. Enregistrée ailleurs entre-temps (son autre appareil), les
  * deux se rejoignent (engine/program-join.js, RC1-02) ; `take` : ses réponses là où il avait changé la même chose des deux côtés.
  */
@@ -2197,15 +2207,7 @@ export const updateProgram = cmd((w, a, now) => {
     for (const d of chosen.size ? arr(n.decisions) : []) {
       if (d && d.clientId === c.id && d.family === "progression" && d.status === "proposee" && d.data && chosen.has(d.data.itemId)) n = patchDecision(n, d.id, { status: "refusee" });
     }
-    const ch = studentChanges(w, n, c.id, old, next, now);
-    const follow = pending ? { world: n, on: null } : followEnd(w, n, c.id, now);
-    n = follow.world;
-    const coach = coachName(w);
-    // Jusqu'à trois changements dits un à un ; au-delà, leur nombre et les deux premiers.
-    const what = ch.length <= 3 ? ch.map(x => x.label).join(" ; ") : `${ch.length} changements, dont ${ch[0].label} ; ${ch[1].label}`;
-    const text = pending ? nextChanged(c, next, now)
-      : coach ? `Ton programme a été modifié par ${coach} : ${what}. Effet à ta prochaine séance.${followText(n, c.id, follow.on)}` : "Ton programme a été mis à jour.";
-    if (ch.length) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
+    n = tellChanged(w, n, c, old, next, pending, now);
     if (!pending) n = keepRdv(w, n, c.id, now);
   }
   return n;
@@ -2999,7 +3001,7 @@ export const updateClient = cmd((w, a, now) => {
   const o = {};
   /** @type {string[]} */
   const drop = [];
-  if (p.firstName !== undefined) { const v = clean(p.firstName, 40); if (!v) return w; o.firstName = v; if (/** @type {any} */ (c).provisionalName) drop.push("provisionalName"); }
+  if (p.firstName !== undefined) { const v = properName(clean(p.firstName, 40)); if (!v) return w; o.firstName = v; if (/** @type {any} */ (c).provisionalName) drop.push("provisionalName"); }
   if (p.lastName !== undefined) o.lastName = clean(p.lastName, 60);
   if (p.phone !== undefined) { if (p.phone === null || p.phone === "") drop.push("phone"); else { const v = cleanPhone(p.phone); if (!v) return w; o.phone = v; } }
   if (p.level !== undefined) { if (!["essentiel", "complet", "expert"].includes(p.level)) return w; o.level = p.level; }
@@ -3133,7 +3135,7 @@ export function inviteCode(seed) {
 export const addClient = cmd((w, a, now) => {
   // `firstName` est attendu (chaîne, vide permise : nom provisoire) ; sans lui, l'appel est invalide (même monde).
   if (typeof a.firstName !== "string") return w;
-  let first = clean(a.firstName, 40);
+  let first = properName(clean(a.firstName, 40));
   const provisional = !first;
   if (provisional) {
     const word = w.coach && w.coach.word === "client" ? "Nouveau client" : w.coach && w.coach.word === "athlète" ? "Nouvel athlète" : "Nouvel élève";
@@ -3281,7 +3283,7 @@ export const setCoach = cmd((w, a) => {
   if (!w.coach) return w;
   /** @type {any} */
   const o = {};
-  if (a.firstName !== undefined) { const v = clean(a.firstName, 40); if (!v) return w; o.firstName = v; }
+  if (a.firstName !== undefined) { const v = properName(clean(a.firstName, 40)); if (!v) return w; o.firstName = v; }
   if (a.lastName !== undefined) o.lastName = clean(a.lastName, 60);
   if (a.color !== undefined) { if (typeof a.color !== "string" || !/^#[0-9a-f]{6}$/i.test(a.color)) return w; o.brand = { ...(w.coach.brand || {}), color: a.color }; }
   if (a.word !== undefined) { if (!["élève", "client", "athlète"].includes(a.word)) return w; o.word = a.word; }
@@ -3347,6 +3349,8 @@ export function syncWorld(world, now) {
   if (!world || typeof world !== "object" || !isNum(now)) return world;
   try {
     let w = repairDoses(world, id => templateOf(world, id)); // 6 × 20 min de marche déjà enregistrées (ELV-01)
+    // « samuel », tapé vite sur un ordinateur : ses élèves liraient « Nouveau programme de samuel » (RC1-33).
+    if (w.ns === "pro" && w.coach && properName(w.coach.firstName) !== w.coach.firstName) w = { ...w, coach: { ...w.coach, firstName: properName(w.coach.firstName) } };
     /** @type {Set<string>} */
     const there = new Set();
     for (const c of arr(world.clients)) {
@@ -3498,7 +3502,7 @@ export function resolveCard(world, cardId, actionId, now, payload) {
         if (typeof p.itemId !== "string" || !getExercise(p.toExerciseId)) return world;
         const c = clientOf(world, card.clientId);
         if (!c) return world;
-        let w = substituteItem(world, { clientId: c.id, itemId: p.itemId, toExerciseId: p.toExerciseId, why: world.coach ? `Alternative choisie par ${coachName(world)}.` : "Alternative choisie." }, now);
+        let w = substituteItem(world, { clientId: c.id, itemId: p.itemId, toExerciseId: p.toExerciseId, why: world.coach ? `Choisi par ${coachName(world)}.` : "Ton choix.", ...(world.coach ? { by: "coach" } : {}) }, now);
         if (w === world) {
           const prog = programFor(world, c.id);
           const f = prog && findItem(prog, p.itemId);

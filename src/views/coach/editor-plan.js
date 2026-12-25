@@ -68,23 +68,24 @@ export function ProgramHead({ p, act, selected, nameRef, say }) {
   </div>`;
 }
 
-/** Les notes d'un programme : ce que lira l'élève, et celles que le coach garde pour lui. @param {{ p: Program, full?: boolean }} props */
-export function ProgramNotes({ p, full = false }) {
+/** Les notes d'un programme : ce que lira l'élève, et celles que le coach garde pour lui (`own` : pas déjà montrées ailleurs). @param {{ p: Program, full?: boolean, own?: boolean }} props */
+export function ProgramNotes({ p, full = false, own = true }) {
   const { word } = useWord();
   const notes = (p.notes || "").trim(), mine = (p.coachNotes || "").trim();
   return html`
     ${notes && html`<${NotesBox} id=${`cb-notes-${p.id}`} label=${`Ce que lira ${leMot(word)}`} icon="message-circle" text=${notes} full=${full} />`}
-    ${mine && html`<${NotesBox} id=${`cb-mine-${p.id}`} label=${`Notes pour toi, ${leMot(word)} ne les voit pas`} icon="lock" text=${mine} full=${full} private=${true} />`}`;
+    ${mine && own && html`<${NotesBox} id=${`cb-mine-${p.id}`} label=${`Notes pour toi, ${leMot(word)} ne les voit pas`} icon="lock" text=${mine} full=${full} private=${true} />`}`;
 }
 
 /**
  * Notes de l'en-tête : un intitulé (pour qui elles sont), deux lignes et « Lire tout » quand elles sont longues.
- * @param {{ id: string, label: string, icon: string, text: string, full: boolean, private?: boolean }} props
+ * `beside` : un texte à recopier, qui reste à côté pendant la saisie (RC1-39).
+ * @param {{ id: string, label: string, icon: string, text: string, full: boolean, private?: boolean, beside?: boolean }} props
  */
-export function NotesBox({ id, label, icon, text, full, private: own }) {
+export function NotesBox({ id, label, icon, text, full, private: own, beside = false }) {
   const [more, setMore] = useState(full);
   const long = text.length > 140 || text.split("\n").length > 2;
-  return html`<div class=${`cb-phead-notes-box${own ? " is-private" : ""}`}>
+  return html`<div class=${`cb-phead-notes-box${own ? " is-private" : ""}${beside ? " is-beside" : ""}`}>
     <span class="xs cb-phead-lbl"><${Icon} name=${icon} size=${13} />${label}</span>
     <p class=${`small sub cb-phead-notes wrap-any${long && !more ? " clamp2" : ""}`} id=${id}>${text}</p>
     ${long && html`<button type="button" class="link small cb-more" aria-expanded=${String(more)} aria-controls=${id}
@@ -284,6 +285,7 @@ function PlanItem({ it, act, selected, readOnly, free, fromBlock, issue, mark, h
   // La note se lit dans le plan : « par jambe », « Minutes impaires », « max », « 2 × 14 kg »… ; une longue note
   // s'arrête à deux lignes (« … »), elle se lit en entier dans l'exercice (CP-27).
   const note = typeof it.note === "string" ? it.note.trim() : "";
+  const instead = act.insteadOf(it.id);
   const body = html`
     <span class="cb-item-main">
       <span class="cb-item-name">${it.name}</span>
@@ -291,6 +293,7 @@ function PlanItem({ it, act, selected, readOnly, free, fromBlock, issue, mark, h
         ? html`<span class="cb-item-desc"><${Chunks} desc=${desc} /></span>`
         : !free && html`<span class="cb-item-desc muted">${readOnly ? "Libre" : "À préciser"}</span>`}
       ${note && html`<span class="cb-item-note wrap-any">${note}</span>`}
+      ${instead && html`<span class="cb-instead"><${Icon} name="repeat" />${instead}</span>`}
     </span>
     ${mark && html`<span class="cb-mark">${mark}</span>`}
     ${!linked && !readOnly && html`<span class="cb-free" title="Exercice libre, hors bibliothèque">libre</span>`}
@@ -304,7 +307,7 @@ function PlanItem({ it, act, selected, readOnly, free, fromBlock, issue, mark, h
       : html`<div class="cb-item is-ro" data-node=${it.id}>${body}</div>`;
   }
   return html`<button type="button" class=${`cb-item${hl ? " is-hl" : ""}`} aria-current=${selected ? "true" : undefined} data-node=${it.id} data-nav="1"
-    onClick=${() => act.select("item", it.id)} aria-label=${`${it.name}${desc ? ` : ${desc}` : ""}${note ? `. ${note}` : ""}${doubt ? ". Exercice à vérifier" : ""}`}>
+    onClick=${() => act.select("item", it.id)} aria-label=${`${it.name}${desc ? ` : ${desc}` : ""}${note ? `. ${note}` : ""}${instead ? `. ${instead}` : ""}${doubt ? ". Exercice à vérifier" : ""}`}>
     ${body}
     <${Icon} name="chevron-right" class="chev" />
   </button>`;

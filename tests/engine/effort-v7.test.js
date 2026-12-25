@@ -12,7 +12,8 @@ import { TEMPLATES } from "../../src/domain/templates.js";
 import { CARE_ZONES } from "../../src/domain/zones.js";
 import { HEALTH_IDS } from "../../src/domain/health.js";
 import { sessionMinutes } from "../../src/domain/program.js";
-import { doseFor, dosePatch, shortItem, calmBlock, repairDoses, LASTS } from "../../src/engine/dose.js";
+import { doseFor, shortItem, calmBlock, repairDoses, LASTS } from "../../src/engine/dose.js";
+import { swapItem } from "../../src/views/coach/editor-model.js";
 import { buildSoloWorld, equipmentOf } from "../../src/views/student/onboarding-solo.js";
 import { joinWorld } from "../../src/views/student/onboarding.js";
 import { createInvite } from "../../src/views/coach/invite-data.js";
@@ -209,11 +210,12 @@ test("« Remplacer » pendant la séance : chaque choix montre la dose qu'il don
 });
 
 test("l'éditeur du coach : « Changer d'exercice » écrit une dose qui se tient", () => {
-  const ex = (/** @type {string} */ id) => /** @type {any} */ (getExercise(id));
-  const p = dosePatch(/** @type {any} */ ({ id: "i", exerciseId: "burpees", name: "Burpees", reps: [8, 8], kg: 10 }), ex("marche-rapide"), "emom");
-  assert.equal(p.sec, 30);
-  assert.ok("reps" in p && p.reps === undefined && "kg" in p && p.kg === undefined, "ni répétitions ni charge d'un autre exercice");
-  assert.deepEqual(dosePatch(/** @type {any} */ ({ id: "i", exerciseId: "squat", name: "Squat", sets: 4, reps: [6, 8], kg: 60 }), ex("presse-cuisses")), {});
+  const p = swapItem(/** @type {any} */ ({ id: "i", exerciseId: "burpees", name: "Burpees", reps: [8, 8], kg: 10 }), { exerciseId: "marche-rapide" }, "emom");
+  assert.equal(p.sec, 30, "une demi-minute dans « chaque minute », pas les vingt minutes d'une marche");
+  assert.ok(!("reps" in p) && !("kg" in p), "ni répétitions ni charge d'un autre exercice");
+  // Dans une série ordinaire : les valeurs du nouveau (RC1-21), jamais les 4 × 6–8 à 60 kg du squat.
+  const q = swapItem(/** @type {any} */ ({ id: "i", exerciseId: "squat", name: "Squat", sets: 4, reps: [6, 8], kg: 60 }), { exerciseId: "presse-cuisses" }, "series");
+  assert.deepEqual([q.id, q.sets, q.reps, q.kg, q.restSec], ["i", 3, [8, 12], undefined, 90]);
 });
 
 test("une séance courte reste courte, un « max de tours » calmé tient dans le même temps", () => {

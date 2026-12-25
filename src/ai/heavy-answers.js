@@ -7,6 +7,7 @@
  * - Un sujet des questions courantes qui répond déjà juste (faq.js) garde sa réponse (`KEEP`). Pur.
  */
 import { heavyRead } from "./heavy-read.js";
+import { plainText } from "./health-read.js";
 import { say, tel } from "./faq-kit.js";
 
 /** @typedef {import("./heavy-read.js").Heavy} Heavy */
@@ -68,6 +69,12 @@ export function meanwhile(text, o = {}) {
   const t = (waiting(text, o) || { t: "" }).t;
   return o.alone ? t.replace(/^D'ici là, (.)/, (_, c) => c.toUpperCase()).replace("répond aussi, tous", "répond tous").replace("parles-en aussi à", "parles-en à") : t;
 }
+/**
+ * Sous un message du fil qui dit une crainte (`peur`, health-read.js). « Avoir peur au début, c'est normal » répond à une peur ; à
+ * quelqu'un qui a honte de son corps, il fait mal (EL1-30). @param {string} text
+ */
+export const fearLine = text => (heavyRead(text) === "corps" ? "Tu as bien fait de l'écrire. Ton corps ne dit pas ce que tu vaux."
+  : /\bhonte/.test(plainText(text)) ? "Tu n'as à avoir honte de rien : tu avances à ton rythme." : "Avoir peur au début, c'est normal : tu avances à ton rythme.");
 /** Le numéro cité par cette conduite, à toucher (`helpLink`) ; "" : aucun. @param {string} text @param {{ born?: boolean }} [o] */
 export const meanwhileCall = (text, o = {}) => (waiting(text, o) || {}).call || "";
 

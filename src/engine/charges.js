@@ -38,7 +38,7 @@ import { missingMonths, offeredOf } from "./months.js";
 import { forfaitBought, forfaitCounted, forfaitUsage, forfaitUnit } from "./forfait.js";
 import { cents, paymentsOf, payFor, dueCovered, dueDayOf, nextDueAfter, deMoisOf, restLabel, restPayment, onDueDay, keptDays, AHEAD_LABEL } from "./payments.js";
 import { beforeSession, familyOf, missingIn, onPaidDay, paidIn, rootOf, waitingSessions, withoutPayments } from "./payments.js";
-import { clientOf, daysOf, programOn, ficheAt, isKey, isNum, inPersonOn, rdvOf, logsOf, setsOf, countsForAgenda, logDays, todayOf, wdn, dn, gap, shift, awaitingInvite, dayKeyOf, tzOf } from "./util.js";
+import { clientOf, daysOf, programOn, ficheAt, isKey, isNum, inPersonOn, rdvOf, logsOf, visitsOf, twinOf, setsOf, countsForAgenda, logDays, todayOf, wdn, dn, gap, shift, awaitingInvite, dayKeyOf, tzOf } from "./util.js";
 import { arr, newId } from "./ops.js";
 import { leftCounts } from "./left-open.js";
 
@@ -284,6 +284,15 @@ export function sessionCharge(c, log, date) {
 }
 
 /**
+ * Notée des deux côtés le même jour (RC1-14) : le journal qui porte l'argent de la séance, le sien d'abord. Seul : lui-même.
+ * @param {World} w @param {Client} c @param {string} date @param {SessionLog} log @returns {SessionLog}
+ */
+export function billedLog(w, c, date, log) {
+  const twin = twinOf(daysOf(w, c.id)[date], log);
+  return twin && !sessionCharge(c, log, date) && (sessionCharge(c, twin, date) || waivedOf(c.billing).includes(twin.id)) ? twin : log;
+}
+
+/**
  * Rend ce qu'une séance notée avait coûté, quand elle est retirée (notée par erreur, pour le mauvais élève) ou rouverte. À
  * appeler AVANT de retirer son journal (une séance d'un ancien monde se reconnaît à lui) ; `sessionCharge` dit avant ce qui
  * sera rendu, pour l'écrire. Elle rend exactement :
@@ -401,6 +410,8 @@ export function countSession(w, clientId, date, logId, now, o = {}) {
   // Déjà son paiement. Rouverte puis reterminée : ce qui en restait à payer est demandé de nouveau.
   if (own.length) return own.some(p => cents(p.owing) > 0) && log.status !== "en_cours" && countsForAgenda(log) ? askOwing(w, c.id, own.map(p => p.id), now) : w;
   const waived = waivedOf(b).includes(logId);
+  // La même séance, déjà comptée (ou offerte) avec le journal de l'autre : jamais deux fois (RC1-14).
+  if (billedLog(w, c, date, log) !== log) return w;
   if (o.force ? (log.status === "en_cours" && !leftCounts(log, date, todayOf(c, now))) || !countsForAgenda(log) : log.status !== "faite" || waived || !countsAlone(w, c, date) || sameVisit(w, c, date, logId, todayOf(c, now))) return w;
   if (waived) return countSession(setWaived(w, c.id, [logId], false), c.id, date, logId, now, o);
   const abs = absenceCharge(c, date);
@@ -542,7 +553,8 @@ export function uncountedSessions(w, c, today) {
     if (e.key < start) break;
     if (e.key > today || absenceCharge(c, e.key)) continue;
     const met = logsOf(e.day).some(l => l.by === "coach"), alone = countsAlone(w, c, e.key), mine = b.formula === "seance" && !(b.was && e.key === b.start);
-    for (const l of logsOf(e.day)) {
+    for (const l of visitsOf(e.day)) {
+      if (billedLog(w, c, e.key, l) !== l) continue; // notée aussi par le coach, et déjà comptée : rien à demander (RC1-14)
       const open = l.by === "coach" ? mine && l.status === "faite" : alone && (l.status === "faite" || (!met && (l.status !== "en_cours" ? setsOf(l).length > 0 : leftCounts(l, e.key, today))));
       if (open && !waived.includes(l.id) && !sessionCharge(c, l, e.key)) out.push({ date: e.key, log: l });
     }

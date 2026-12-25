@@ -169,7 +169,7 @@ test("CR-08 : temps de validation des bilans, le même partout (barème du moteu
   assert.equal(E.bilansReviewMinutes(1), 2);
   assert.equal(E.bilansReviewMinutes(0), 0);
   assert.equal(E.bilansReviewMinutes(NaN), 0);
-  // La carte « 5 bilans à valider » annonce ce même temps.
+  // La carte « 4 bilans à valider » annonce ce même temps.
   const group = /** @type {any} */ (E.queue(W, NOW).find(c => c.type === "bilan" && c.ref && Array.isArray(c.ref.checkinIds)));
   assert.ok(group);
   assert.match(group.why, new RegExp(`environ ${E.bilansReviewMinutes(group.ref.checkinIds.length)} min avec le parcours des bilans`));
@@ -178,12 +178,12 @@ test("CR-08 : temps de validation des bilans, le même partout (barème du moteu
 test("CR-08 : un bilan validé compte dans « gagnées cette semaine » au moment de sa validation", () => {
   const from = tsAt(mondayOf(MON), 4, 0, TZ);
   const pending = E.pendingCheckins(W, NOW);
-  assert.equal(pending.length, 5);
+  assert.equal(pending.length, 4, "ceux que l'élève a envoyés : Thomas n'a pas répondu (RC1-40)");
   const before = E.autopilot(W, from, NOW).minutes;
   let w = W, t = NOW;
   for (const chk of pending) { t += 60000; w = E.validateCheckin(w, { checkinId: chk.id, reply: REPLY }, t); }
   const after = E.autopilot(w, from, t);
-  assert.equal(after.minutes - before, pending.length * E.SAVED_MINUTES.bilan_prepare, "5 bilans → +50 min, comme la fin du parcours");
+  assert.equal(after.minutes - before, pending.length * E.SAVED_MINUTES.bilan_prepare, "4 bilans → +40 min, comme la fin du parcours");
   // Pas encore validé : pas encore compté.
   assert.equal(E.autopilot(W, from, t).minutes, before);
   // Un bilan validé hors de la période n'y compte pas.

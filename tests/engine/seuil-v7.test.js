@@ -213,14 +213,14 @@ test("séance en cours, légère, avec une gêne gardée pour elle : le seuil ba
   const w5 = E.reportPain(E.startSession(knee(1), { clientId: "julie", id: "l1" }, NOW), { clientId: "julie", zone: "genou", score: 5 }, NOW + 60000), n5 = own(w5, 7, NOW + 120000);
   const s5 = /** @type {any} */ (E.daysOf(n5, "julie")[MON].sessions[0]).subs.find((/** @type {any} */ s) => /genou \(5\/10\)/.test(s.why));
   assert.ok(s5);
-  assert.match(s5.why, /, l'alternative prévue par Léa\.$/, "pour Julie");
-  assert.equal(E.coachSwap(n5, C(n5, "julie"), MON, s5), s5.why.replace("l'alternative prévue par Léa", "ton alternative"), "pour Léa");
+  assert.match(s5.why, /^Douleur au genou \(5\/10\) : exercice remplacé par l'app, .+ → .+\.$/, "pour Julie : l'app a choisi, pas Léa (RC1-08)");
+  assert.equal(E.coachSwap(n5, C(n5, "julie"), MON, s5), s5.why, "pour Léa : la même phrase");
 });
 
 test("une carte déjà vue ne revient pas, et une nouvelle ne disparaît pas, parce que le seuil change", () => {
   const id = "julie", mal = (/** @type {World} */ w, /** @type {number} */ score, /** @type {string} */ k) => E.saveReadiness(E.syncWorld(w, T(k, 8)), { clientId: id, sleep: 2, energy: 2, pains: [{ zone: "genou", score }] }, T(k, 8));
   const seen = (/** @type {World} */ w, /** @type {number} */ now) => { const card = cards(w, now, id)[0]; assert.ok(card); return E.cardDone(w, { cardId: card.id, how: "vu" }, now); };
-  const now = T(TUE, 9), five = mal(seen(mal(W, 5, MON), T(MON, 9)), 5, TUE);
+  const now = T(TUE, 9), five = seen(mal(mal(W, 5, MON), 5, TUE), now); // redite mardi, vue mardi (RC1-18)
   assert.deepEqual(cards(five, now, id), [], "même douleur, même note : déjà vue");
   assert.deepEqual(cards(own(five, 7, now), now, id), [], "relevé : elle ne revient pas");
   assert.deepEqual(cards(own(five, 2, now), now, id), [], "baissé non plus");

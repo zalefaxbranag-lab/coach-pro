@@ -23,7 +23,7 @@ import { html, useEffect, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, logError, clearBlobs, repair } from "../../lib/store.js";
 import { idbGet } from "../../lib/idb.js";
-import { clean, cleanText } from "../../lib/format.js";
+import { clean, cleanText, properName } from "../../lib/format.js";
 import { phoneTz } from "../../lib/dates.js";
 import { deNom } from "../../lib/elision.js";
 import { cleanPhone, ownPhone } from "../../lib/phone.js";
@@ -125,7 +125,7 @@ const LEGACY_ID = "inv-lien";
  * @param {string} [first] prénom de l'élève, s'il est connu @param {boolean} [hasProgram] programme de départ choisi
  */
 export function defaultWelcome(first, hasProgram = true) {
-  const f = clean(first, 40);
+  const f = properName(clean(first, 40));
   return hasProgram
     ? `Bienvenue${f ? ` ${f}` : ""} ! Ton programme est prêt. Avant chaque séance, remplis ta forme du jour : la séance s'adapte. Écris-moi quand tu veux.`
     : `Bienvenue${f ? ` ${f}` : ""} ! Je prépare ton programme : tu le verras ici très vite. En attendant, écris-moi quand tu veux.`;

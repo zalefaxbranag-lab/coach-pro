@@ -1641,9 +1641,9 @@ export { healthRead, MALAISE_DO, DOUBT_DO };
 
 /** « ton genou », « ta nuque », « le bas de ton dos ». @type {Record<string, string>} */
 const ZONE_TON = {
-  nuque: "ta nuque", epaule: "ton épaule", coude: "ton coude", poignet: "ton poignet", haut_dos: "le haut de ton dos",
+  nuque: "ta nuque", epaule: "ton épaule", coude: "ton coude", poignet: "ton poignet", bras: "ton bras", main: "ta main", haut_dos: "le haut de ton dos",
   bas_dos: "le bas de ton dos", abdos: "tes abdos", hanche: "ta hanche", ischios: "l'arrière de ta cuisse", genou: "ton genou",
-  mollet: "ton mollet", cheville: "ta cheville", pied: "ton pied", tete: "ta tête",
+  mollet: "ton mollet", cheville: "ta cheville", pied: "ton pied", tete: "ta tête", machoire: "ta mâchoire",
 };
 /** « a, b ou c ». @param {string[]} items */
 const joinOu = items => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} ou ${items[items.length - 1]}`);

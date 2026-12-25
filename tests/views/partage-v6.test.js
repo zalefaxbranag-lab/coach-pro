@@ -13,7 +13,7 @@ import { store } from "../../src/lib/store.js";
 import { MemoryNav } from "../../src/lib/nav.js";
 import { EXERCISES } from "../../src/domain/exercises.js";
 import { TodaySection, WeekSection } from "../../src/views/coach/client-today.js";
-import { SuiviTab } from "../../src/views/coach/client-suivi.js";
+import { Changes, SuiviTab } from "../../src/views/coach/client-suivi.js";
 import { InfosTab } from "../../src/views/coach/client-infos.js";
 import { HealthSection } from "../../src/views/coach/client-health.js";
 import { TrendsSection } from "../../src/views/coach/client-trends.js";
@@ -64,9 +64,16 @@ async function coachReads(w, id, now) {
   // ---- Les écrans, avec les vrais composants
   await store.init({ ...x, ns: "test" }).catch(() => {});
   /** @param {any} View @param {any} [props] */
-  const see = (View, props = {}) => rendu(() => html`<${MemoryNav} start="/coach"><${View} w=${x} client=${c} now=${now} base="/coach" onOpen=${() => {}} onAction=${() => {}} ...${props} /><//>`).nodes().forEach(n => add([n.props["aria-label"], n.props.title, n.props.placeholder, typeof n.props.value === "string" ? n.props.value : "", n.own ? n.text.trim() : ""]));
+  const page = (View, props = {}) => rendu(() => html`<${MemoryNav} start="/coach"><${View} w=${x} client=${c} now=${now} base="/coach" onOpen=${() => {}} onAction=${() => {}} ...${props} /><//>`);
+  const read = (/** @type {ReturnType<typeof rendu>} */ v) => v.nodes().forEach(n => add([n.props["aria-label"], n.props.title, n.props.placeholder, typeof n.props.value === "string" ? n.props.value : "", n.own ? n.text.trim() : ""]));
+  /** @param {any} View @param {any} [props] */
+  const see = (View, props = {}) => read(page(View, props));
   for (const View of [TodaySection, WeekSection, HealthSection, TrendsSection, ThreadSection, ProgramSection]) see(View);
   see(SuiviTab, { waiting: false, far: false, onPage: () => {} });
+  // « N changements » : sa page, chaque ligne ouverte (le pourquoi et la règle).
+  const moved = page(Changes), shut = () => moved.nodes(n => n.type === "button" && n.props["aria-expanded"] === "false")[0];
+  for (let b = shut(); b; b = shut()) await moved.act(() => b.props.onClick({ preventDefault() {}, stopPropagation() {}, currentTarget: {} }));
+  read(moved);
   see(InfosTab, { who: c.firstName, waiting: false, away: false, notShared: "", onEdit: () => {}, onPage: () => {} });
   for (const card of cards) { see(QueueContext, { card }); see(QueuePreview, { card }); }
   see(AutopilotView);
@@ -166,6 +173,6 @@ test("forme partagée : rien ne se tait, la raison d'un exercice changé se lit 
   assert.ok(all.some(s => /Douleur (à la cheville|au genou) : exercice remplacé/.test(s)));
   assert.ok(all.some(s => /aucun exercice ne sollicite une zone douloureuse/.test(s)), "la règle");
   assert.ok(all.some(s => s === "Douleur : cheville, 3/10") && all.some(s => s === "Douleur : genou, 2/10"), "une ligne par douleur (RE-11)");
-  // Rien à cacher : la même décision, dite au coach (« ton alternative », pas « l'alternative prévue par Léa »).
-  for (const d of w.decisions) assert.deepEqual(E.coachDecision(w, d), { ...d, why: d.why.replace("l'alternative prévue par Léa", "ton alternative") });
+  // Rien à cacher : la même décision, dite au coach (« pour ménager son genou », pas « ton genou »).
+  for (const d of w.decisions) assert.deepEqual(E.coachDecision(w, d), { ...d, why: d.why.replace(/^(Remplacé par l'app pour ménager .*?)\bton\b/, "$1son") });
 });

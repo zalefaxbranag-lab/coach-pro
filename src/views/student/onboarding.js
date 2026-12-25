@@ -11,7 +11,7 @@ import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
 import { isUnavailable } from "../../lib/idb.js";
 import * as E from "../../engine/index.js";
-import { Badge, Button, Chip, Empty, Field, Input, Notice } from "../../ui/components.js";
+import { Badge, Button, Chip, Collapsible, Empty, Field, Input, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { UNAVAILABLE_LEAD } from "../../ui/app-overlays.js";
@@ -26,7 +26,7 @@ import { PREGNANCY_WITHOUT } from "../../domain/pregnancy.js";
 import { isCareZone } from "../../domain/zones.js";
 import { GOALS, programSummary, sessionMinutes, itemsOf } from "../../domain/program.js";
 import { firstOfferLine, midWeekLine, planCount, planOn, versionOf } from "./first-offer.js";
-import { initials, clean, cap, plural } from "../../lib/format.js";
+import { initials, clean, cap, plural, properName } from "../../lib/format.js";
 import { dayName, fmtDayRel, weekday, phoneTz } from "../../lib/dates.js";
 import { FlowFrame, Chrono, StepTitle, BigChoice, PendingButton, pointTo, HOLD_MS } from "./onboarding-flow.js";
 import { HealthQuestions, HealthAdvice, allAnswered, answeredCount, zonesAsked } from "./health-questions.js";
@@ -62,9 +62,10 @@ const remaining = form => HEALTH_IDS.length - answeredCount(form);
  * maintenant. »), puis, arrivée en milieu de semaine, celle qui dit que rien n'est manqué (`midWeekLine`).
  * Durée et exercices : la séance que le moteur construira ce jour-là (version découverte, séance douce en attendant le
  * feu vert…), les chiffres d'Aujourd'hui (EN-07) : `minutes`, `exercises`, `count` (« 20 min · 3 exercices +
- * échauffement ») et `version` (« Version découverte », "" pour la séance entière).
+ * échauffement ») et `version` (« Version découverte », "" pour la séance entière). `due` : « Prévue demain », sans inviter à
+ * la faire avant (feu vert attendu) ; "" si c'est aujourd'hui.
  * @param {World} w0 @param {Client} me0 @param {number} now
- * @returns {{ when: string, rel: string, today: boolean, why: string, name: string, minutes: number, exercises: number,
+ * @returns {{ when: string, rel: string, today: boolean, why: string, due: string, name: string, minutes: number, exercises: number,
  *   count: string, version: string }|null}
  */
 export function firstSession(w0, me0, now) {
@@ -84,10 +85,10 @@ export function firstSession(w0, me0, now) {
   let pick = null;
   // Première séance possible dès aujourd'hui, un jour de repos (nouvel élève, `today.first`) : la phrase d'Aujourd'hui
   // et de Séances (« Prévue demain ; tu peux aussi la faire maintenant. »).
-  let why = "";
+  let why = "", due = "";
   if (ag.today && ag.today.kind === "seance") {
     pick = { date: today, sessionId: ag.today.sessionId, name: ag.today.name, optional: !!ag.today.optional };
-    if (ag.today.first && ag.next) why = firstOfferLine(ag.next.date, today);
+    if (ag.today.first && ag.next) { why = firstOfferLine(ag.next.date, today); due = `Prévue ${E.dayWord(ag.next.date, today)}`; }
   } else if (ag.next) pick = ag.next;
   if (!pick) return null;
   const s = program.sessions.find(x => x.id === pick?.sessionId);
@@ -101,7 +102,7 @@ export function firstSession(w0, me0, now) {
   const exercises = plan ? plan.items.length : s ? itemsOf(s).length : 0;
   const count = plan ? planCount(plan) : [minutes ? `${minutes} min` : "", exercises ? plural(exercises, "exercice") : ""].filter(Boolean).join(" · ");
   why = [why, midWeekLine(w, me, { date: today, sessionId: pick.sessionId, agenda: ag })].filter(Boolean).join(" ");
-  return { when, rel: fmtDayRel(pick.date, today), today: isToday, why, name, minutes, exercises, count, version: plan ? versionOf(plan) : "" };
+  return { when, rel: fmtDayRel(pick.date, today), today: isToday, why, due: due || (isToday ? "" : `Prévue ${fmtDayRel(pick.date, today)}`), name, minutes, exercises, count, version: plan ? versionOf(plan) : "" };
 }
 
 /**
@@ -154,7 +155,7 @@ export function joinWorld(w0, a, now) {
   const c = x.clients.find(k => k.id === a.clientId);
   if (!c || !c.invite) return w0;
   const clientId = c.id;
-  const first = clean(a.firstName, 40);
+  const first = properName(clean(a.firstName, 40));
   if (first && first !== c.firstName) x = E.updateClient(x, { clientId, patch: { firstName: first } }, now);
   const { answers, unsure } = splitForm(a.answers);
   const picked = zonesAsked(a.answers) && Array.isArray(a.zones) ? a.zones : [];
@@ -164,10 +165,10 @@ export function joinWorld(w0, a, now) {
   for (const z of picked) if (isCareZone(z)) x = E.addZone(x, { clientId, zone: z }, now);
   for (const s of TOGGLE_SCOPES) x = E.setConsent(x, { clientId, scope: s, value: !!a.share[s] }, now);
   x = E.setConsent(x, { clientId, scope: "cycle", value: "rien" }, now);
-  // Le mot automatique reprend le prénom choisi ici (« Sam »), pas celui du lien (« Nadia ») ; un mot écrit par le coach
-  // reste tel quel (P2-1). Déjà posté (sous l'un ou l'autre prénom) : pas de second mot.
+  // Le mot automatique reprend le prénom choisi ici (« Sam »), pas celui du lien (« Nadia », ou « nadia » tapé vite) ; un mot
+  // écrit par le coach reste tel quel (P2-1). Déjà posté (sous l'un ou l'autre prénom) : pas de second mot.
   const stored = c.invite.joinedAt ? "" : welcomeOf(c);
-  const welcome = welcomeFor(stored, c.firstName, first);
+  const welcome = welcomeFor(welcomeFor(stored, c.firstName.toLowerCase(), first), c.firstName, first);
   const thread = x.messages.filter(m => m && m.clientId === clientId);
   const already = !!welcome && thread.some(m => m.from === "coach" && (m.text === welcome || m.text === stored));
   if (welcome && !already) {
@@ -383,7 +384,7 @@ export function JoinFlow({ base, clientId }) {
     footer = html`<${Button} kind="primary" size="l" block onClick=${next}>J'ai lu, continuer<//>`;
   } else {
     center = true;
-    const firstName = clean(name, 40) || me.firstName;
+    const firstName = properName(clean(name, 40)) || me.firstName;
     const ready = `${agree(me.sex, "Prêt", "Prête", "Tout est prêt")} en ${fmtChrono(sec).replace(/ /g, NB)}`;
     // Ce que disent ses réponses santé, en une phrase, avant la carte (EN-09) : jamais « quand tu veux » si elle doit
     // attendre un feu vert ou en parler d'abord.
@@ -404,16 +405,15 @@ export function JoinFlow({ base, clientId }) {
         <div class="eyebrow">${eyebrow}</div>
         ${first
           ? html`<div class="sc-first-t wrap-any">${first.name}</div>
-            <div class="sc-first-s">${soft
-              ? [first.today ? "" : `Prévue ${first.rel}`, `En douceur${NB}: marche et mobilité, sans charge`, first.count].filter(Boolean).join(" · ")
-              : [first.today ? "" : `Prévue ${first.rel}`, first.version, first.count].filter(Boolean).join(" · ")}</div>
-            ${first.why && html`<div class="sc-first-s">${first.why}</div>`}`
+            <div class="sc-first-s">${(soft ? [first.due, first.count] : [first.today ? "" : first.due, first.version, first.count]).filter(Boolean).join(" · ")}</div>
+            ${/* L'encadré dit d'attendre : ni la même phrase une seconde fois, ni « tu peux aussi la faire maintenant ». */ first.why && !soft && html`<div class="sc-first-s">${first.why}</div>`}`
           : html`<div class="sc-first-t">${Coach} la prépare en ce moment.</div>`}
       </div>
       ${unreached && html`<p class="sc-note"><${Icon} name="smartphone" />Tu acceptes de partager${NB}: ${lowerFirst(sharedSummary({ ...share, seances: true, cycle: "rien" }, false, habits))}. Démo${NB}: rien ne part de ce téléphone.</p>`}
-      ${flagged && html`<${HealthAdvice} form=${answers} coach=${coach ? coach.firstName : null} zones=${zones} title="Avant ta première séance" />`}`;
+      ${/* Lus à l'instant, sous ses réponses : ici, ce qui décide est dans l'encadré, le reste se rouvre. */ flagged && html`<div class="sc-again"><${Collapsible} title="Relire les conseils"><${HealthAdvice} form=${answers} coach=${coach ? coach.firstName : null} zones=${zones} title="Avant ta première séance" /><//></div>`}`;
+    // Vrai suivi : l'accueil le propose dès l'arrivée (link-tips.js). Ici, une seule chose à faire.
     footer = html`<${Button} kind="primary" size="l" block loading=${saving} iconRight="arrow-right" onClick=${finish}>C'est parti<//>
-      ${!presenting && installWay !== "deja" && html`<${Button} kind="ghost" block icon="smartphone" onClick=${() => setInstallOpen(true)}>Garde ${APP_NAME} sous la main<//>`}`;
+      ${!presenting && !real && installWay !== "deja" && html`<${Button} kind="ghost" block icon="smartphone" onClick=${() => setInstallOpen(true)}>Mets ${APP_NAME} sur ton écran d'accueil<//>`}`;
   }
 
   return html`<${FlowFrame} label=${`Accueil : ${JOIN_STEPS[step]}`} step=${step - (real ? 1 : 0)} count=${JOIN_STEPS.length - (real ? 1 : 0)} dir=${motion.current.dir}
@@ -601,7 +601,7 @@ export function SoloOnboarding({ base }) {
     body = html`
       <div class="eyebrow">Avant de commencer</div>
       <${StepTitle}>Ta santé, en 7 questions<//>
-      <p class="sc-lead">Si tu hésites, réponds «${NB}Je ne sais pas${NB}»${NB}: ça compte comme un oui, par prudence. Tes réponses restent sur ce téléphone.</p>
+      <p class="sc-lead">Si tu hésites, choisis «${NB}Je ne sais pas${NB}»${NB}: ça compte comme un oui, par prudence. Tes réponses restent sur ce téléphone.</p>
       <${HealthQuestions} form=${answers} onChange=${setAnswers} coach=${null} idPrefix="solo-hq" okText=${HEALTH_OK}
         zones=${zones} onZones=${setZones} />`;
     footer = done

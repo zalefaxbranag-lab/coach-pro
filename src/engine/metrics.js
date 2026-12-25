@@ -4,8 +4,8 @@
  * Jamais de NaN, d'infini ni de valeur négative (sauf la pente du poids, qui a un signe). Une valeur absente faute
  * de données reste `undefined`. Vue du coach : ce que l'élève ne partage pas est retiré.
  */
-import { scheduleOf, moveAt, pastRhythms, pairMadeUp } from "./agenda.js";
-import { isNum, roundTo, mean, dn, kn, wdn, mondayDn, isKey, logsOf, setsOf, countsForAgenda, programStart, awaitingInvite, hasCounted, sessionOf, inPersonOn, rdvOf } from "./util.js";
+import { scheduleOf, scheduleAt, moveAt, pastRhythms, pairMadeUp, easedOn } from "./agenda.js";
+import { isNum, roundTo, mean, dn, kn, wdn, mondayDn, isKey, logsOf, setsOf, countsForAgenda, programStart, awaitingInvite, hasCounted, visitsOf, twinOf, sessionOf, inPersonOn, rdvOf } from "./util.js";
 import { painListOf } from "./readiness.js";
 import { isRecordSet } from "./progression.js";
 import { activeMinutes, setCounts } from "./session.js";
@@ -141,6 +141,8 @@ export function plannedIn(client, program, days, from, to, today, o = {}) {
   // Séances en plus du planning, et jours manqués qu'elles rattrapent dans la même semaine (`pairMadeUp`, C15).
   /** @type {number[]} */
   const extra = [], lost = /** @type {number[]} */ ([]);
+  /** Jours prévus laissés au repos : la séance de la veille en tient lieu (`easedOn`, EL1-16). @type {Set<number>} */
+  const eased = new Set();
   /** Séances prévues avant la toute première du programme en cours (`o.begun`). @type {Set<number>} */
   const early = new Set();
   /** Rythme libre, semaine par semaine (son lundi). @type {Map<number, { raw:number, per:number, did:number }>} */
@@ -156,9 +158,10 @@ export function plannedIn(client, program, days, from, to, today, o = {}) {
   const quiet = k => { const e = detourOn(idle, k); return !!e && (e.rdv ? !rdvOf(days[k]) : !inPersonOn(client, k)); };
   const ps = programStart(client, program);
   const firsts = firstDays(days, ps), begun = o.begun ? firsts.program : -Infinity;
-  /** Jours [lo, hi] jugés avec un rythme ; `own` : celui du programme en cours. @param {ReturnType<typeof scheduleOf>} s @param {number} lo @param {number} hi @param {boolean} [own] */
-  const judge = (s, lo, hi, own) => {
+  /** Jours [lo, hi] jugés avec un rythme ; `own` : celui du programme en cours ; `born` : premier jour de ce programme. @param {ReturnType<typeof scheduleOf>} s @param {number} lo @param {number} hi @param {number} born @param {boolean} [own] */
+  const judge = (s, lo, hi, born, own) => {
     if (s.mode === "fixe") {
+      const at = own ? (/** @type {number} */ x) => scheduleAt(program, kn(x)) : () => s;
       for (let d = lo; d <= hi; d++) {
         if (off(d)) { if (hasCounted(days[kn(d)])) planned++; continue; }
         const day = days[kn(d)];
@@ -169,6 +172,7 @@ export function plannedIn(client, program, days, from, to, today, o = {}) {
         for (let i = countedOn(day) - (due ? 1 : 0); i > 0; i--) extra.push(d);
         const done = hasCounted(day);
         if (!due || (day && !done && (excusedBy(day) || day.cancelled))) continue; // malade, arrêté par l'app, ou pas eu lieu (presence.js)
+        if (easedOn(client, at, days, d, born, today)) { planned++; lost.push(d); eased.add(d); continue; }
         if (d === t && !done && !o.ahead) continue;
         const inPerson = !done && d < t && (met || inPersonOn(client, kn(d), mv && mv.kind === "in" ? mv.from : null));
         if (own && !done && d < t && d < begun && !inPerson) early.add(d); // pas encore commencé
@@ -200,7 +204,7 @@ export function plannedIn(client, program, days, from, to, today, o = {}) {
   const other = (e, lo, hi) => {
     let x = lo;
     if (e.aside) while (x <= hi && !hasCounted(days[kn(x)])) x++;
-    if (x <= hi) judge(scheduleOf(/** @type {any} */ ({ schedule: e.schedule })), x, hi);
+    if (x <= hi) judge(scheduleOf(/** @type {any} */ ({ schedule: e.schedule })), x, hi, dn(e.from));
   };
   // Avant le programme en cours : le rythme des programmes d'avant (`client.pastPrograms`, K7), sinon jours neutres.
   const a = ps.key ? Math.max(a0, dn(ps.key)) : a0;
@@ -218,14 +222,15 @@ export function plannedIn(client, program, days, from, to, today, o = {}) {
   for (const e of detours) other(e, Math.max(a, dn(e.from)), Math.min(b, dn(e.to)));
   /** @param {ReturnType<typeof scheduleOf>} s @param {number} lo @param {number} hi */
   const own = (s, lo, hi) => {
+    const born = Math.max(dn(since), ps.key ? dn(ps.key) : -Infinity);
     let x = lo;
     for (const e of detours) {
       if (dn(e.to) < x) continue;
       if (dn(e.from) > hi) break;
-      if (dn(e.from) > x) judge(s, x, dn(e.from) - 1, true);
+      if (dn(e.from) > x) judge(s, x, dn(e.from) - 1, born, true);
       x = dn(e.to) + 1;
     }
-    if (x <= hi) judge(s, x, hi, true);
+    if (x <= hi) judge(s, x, hi, born, true);
   };
   // Planning changé en cours de programme (`program.rhythms`, C06) : chaque période avec ses jours.
   let lo = a;
@@ -237,7 +242,8 @@ export function plannedIn(client, program, days, from, to, today, o = {}) {
   }
   if (lo <= b) own(sc, lo, b);
   for (const e of free.values()) planned += Math.max(Math.round(e.raw), Math.min(e.per, e.did));
-  const made = extra.length ? pairMadeUp(lost, extra) : null;
+  const made = extra.length ? pairMadeUp(lost, extra, eased) : null;
+  for (const x of eased) if (!made || !made.has(x)) planned--; // la séance de la veille compte ailleurs (autre semaine, jour rattrapé) : un repos, rien de plus
   const rest = made && made.size ? missed.filter(k => !made.has(dn(k))) : missed;
   if (!early.size) return { planned, missed: rest };
   // Pas encore commencé : ni prévu, ni manqué, sauf rattrapé un autre jour de la semaine (c'est sa première séance).
@@ -260,7 +266,7 @@ function firstDays(days, ps) {
   return { ever, program };
 }
 /** Séances comptées un jour (0 sans journée). @param {Day|undefined} day */
-const countedOn = day => logsOf(day).filter(countsForAgenda).length;
+const countedOn = day => visitsOf(day).filter(countsForAgenda).length;
 
 /**
  * Programmes d'avant d'un élève (K7), valides et rangés par date de début.
@@ -306,14 +312,14 @@ export function metrics(client, days, from, to, opts = {}) {
     if (dayHasEntry(all[key])) loggedDays++;
     lastAt = Math.max(lastAt, lastEntryAt(all[key]));
     for (const e of freeOf(day)) freeSets += e.sets.length;
-    for (const l of logsOf(day)) {
+    for (const l of visitsOf(day)) {
       if (!countsForAgenda(l)) continue;
       // Une séance encore en cours aujourd'hui ne compte pas encore (`sessionsCounted`) ; ses séries, si.
       if (l.status !== "en_cours" || key !== opts.today) {
         done++;
         if (l.status !== "faite") abandoned++;
         else if (isNum(l.rpe) && l.rpe >= 1 && l.rpe <= 10) rpes.push(l.rpe);
-        if (l.by === "coach") byCoach++;
+        if (l.by === "coach" || twinOf(day, l)) byCoach++;
         if (l.short === true) short++;
       }
       if (l.deload === true) deload = true;
@@ -354,7 +360,7 @@ export function metrics(client, days, from, to, opts = {}) {
   let tonnagePrev = 0;
   const back = Math.max(7, b - a + 1);
   for (let d = a - back; d <= b - back; d++) {
-    for (const l of logsOf(D[kn(d)])) {
+    for (const l of visitsOf(D[kn(d)])) {
       if (!countsForAgenda(l)) continue;
       if (l.deload === true) prevDeload = true;
       for (const s of setsOf(l)) if (isNum(s.kg) && s.kg > 0 && isNum(s.reps) && s.reps > 0) tonnagePrev += s.kg * s.reps;
@@ -484,7 +490,7 @@ export function sessionsCounted(days, from, to, today) {
   const b = Math.min(dn(to), dn(today));
   for (let d = dn(from); d <= b; d++) {
     const key = kn(d);
-    for (const l of logsOf((days || {})[key])) {
+    for (const l of visitsOf((days || {})[key])) {
       if (l.status === "en_cours" && key === today) continue;
       if (countsForAgenda(l)) n++;
     }
@@ -556,7 +562,7 @@ export function exercisesOf(days, names) {
     m.set(exId, e);
   };
   for (const key of Object.keys(days || {})) {
-    for (const l of logsOf(days[key])) {
+    for (const l of visitsOf(days[key])) {
       if (!countsForAgenda(l)) continue;
       for (const s of setsOf(l)) if (typeof s.exerciseId === "string") add(s.exerciseId, l.id, key);
     }
@@ -620,7 +626,7 @@ export function freeList(days, limit = 50) {
 export function sessionList(days, limit = 50, program = null) {
   const out = [];
   for (const key of Object.keys(days || {}).sort().reverse()) {
-    for (const l of logsOf(days[key])) {
+    for (const l of visitsOf(days[key])) {
       if (!countsForAgenda(l) && l.status !== "en_cours") continue;
       const sets = setsOf(l);
       let tonnage = 0;

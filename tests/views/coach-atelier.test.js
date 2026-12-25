@@ -34,7 +34,7 @@ const full = v => v.nodes(n => n.type === "button" && /\b(primary|inverse)\b/.te
 
 test("Paiements : un grand chiffre, à qui écrire, un seul bouton plein ; les comptes de l'année derrière une ligne", async () => {
   const v = await vue(ActivityView, "/coach/activite");
-  assert.match(v.text(), /Encaissé ce mois-ci 1 365 €.*en retard.*À relancer Fiche de Thomas Petit .*En retard de 12 jours 150 € Marquer payé Relancer À prévoir.*Sophie Laurent/);
+  assert.match(v.text(), /Encaissé ce mois-ci 1 365 €.*en retard.*À relancer .*Thomas Petit En retard de 12 jours 150 € Marquer payé Relancer À prévoir.*Sophie Laurent/);
   assert.deepEqual(full(v), ["Noter un paiement reçu"]);
   assert.doesNotMatch(v.text(), /franchise|micro-|vs |projection|À jour|prochaine version/i);
   assert.ok(words(v.text()) <= 110, `${words(v.text())} mots`);
@@ -64,10 +64,11 @@ test("Compte neuf : Paiements et Programmes disent par quoi commencer, sans chif
   assert.match(none.text(), /Ajouter un élève/, "personne à qui le donner : on invite");
 });
 
-test("Programmes : le nom, une phrase, un chevron ; une seule façon d'ajouter", async () => {
+test("Programmes : le nom, une phrase, un chevron ; une seule façon d'ajouter, et rien d'autre à toucher que les programmes et les modèles", async () => {
   const v = await vue(ProgramsView, "/coach/programmes");
   assert.match(v.text(), /Full body progressif 3 séances par semaine, 3 élèves/);
-  assert.ok(v.nodes(n => n.type === "button").length <= 8);
+  const buttons = v.nodes(n => n.type === "button"), rows = buttons.filter(n => /\d séances? par semaine/.test(n.text));
+  assert.ok(rows.length >= 3 && buttons.length - rows.length <= 2, `${buttons.length} boutons, dont ${rows.length} programmes`);
   assert.ok(full(v).length <= 1);
 });
 

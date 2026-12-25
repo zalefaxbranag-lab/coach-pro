@@ -50,7 +50,7 @@ test("remplacement : autre unité ou autre famille → la prescription par défa
   assert.deepEqual({ ...replacementItem(ankle, exercise("etirement-mollets"), blk({ type: "mobilite", minutes: 5 })) }, { id: "a", exerciseId: "etirement-mollets", name: "Étirement des mollets", sets: 1, sec: 30 });
   // Un développé couché remplacé par une mobilité : 2 séries de 8 à 10, 30 s de repos, sans RIR.
   const bench = /** @type {Item} */ ({ id: "b", exerciseId: "developpe-couche", name: "Développé couché", sets: 4, reps: [6, 8], kg: 60, restSec: 150, rir: 2 });
-  assert.deepEqual({ ...replacementItem(bench, exercise("chat-vache"), blk({})) }, { id: "b", exerciseId: "chat-vache", name: "Chat-vache", sets: 2, reps: [8, 10], restSec: 30 });
+  assert.deepEqual({ ...replacementItem(bench, exercise("chat-vache"), blk({})) }, { id: "b", exerciseId: "chat-vache", name: "Dos rond puis creux (chat-vache)", sets: 2, reps: [8, 10], restSec: 30 });
   // Gainage tenu ↔ gainage dynamique : les séries et le repos du coach, l'unité du nouvel exercice.
   const plank = /** @type {Item} */ ({ id: "p", exerciseId: "gainage-planche", name: "Gainage planche", sets: 2, sec: 40, restSec: 45 });
   assert.deepEqual({ ...replacementItem(plank, exercise("dead-bug"), blk({})) }, { id: "p", exerciseId: "dead-bug", name: "Insecte mort (dead bug)", sets: 2, reps: [8, 12], restSec: 45 });

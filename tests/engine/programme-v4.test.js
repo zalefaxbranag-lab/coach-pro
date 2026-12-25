@@ -161,8 +161,8 @@ test("C15 : en avance aussi ; une semaine à deux séances sur trois garde sa s�
   let w = train(train(train(w0, "2026-11-16"), "2026-11-18"), "2026-11-19");
   let ag = E.agendaFor(w, "julie", T("2026-11-23", 9));
   assert.equal(ag?.days.find(d => d.date === "2026-11-20")?.madeUp, true);
-  // Une seule séance en plus pour deux jours manqués : il en reste un.
-  w = train(train(w0, "2026-11-17"), "2026-11-20");
+  // Une seule séance en plus (jeudi) pour deux jours manqués (lundi, mercredi) : il en reste un.
+  w = train(train(w0, "2026-11-19"), "2026-11-20");
   ag = E.agendaFor(w, "julie", T("2026-11-23", 9));
   assert.deepEqual(ag?.days.filter(d => d.date >= "2026-11-16" && d.status === "manquee").map(d => d.date), ["2026-11-18"]);
   const c = E.clientOf(w, "julie"), p = E.programFor(w, "julie");

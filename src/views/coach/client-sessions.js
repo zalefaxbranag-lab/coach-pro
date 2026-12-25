@@ -216,7 +216,7 @@ function MineSheet({ w, client, date, log, now, onClose, finish, done }) {
       ${none && html`<${Notice} tone="warn" icon="info">Plus aucun exercice coché : si la séance n'a pas eu lieu, retire-la.<//>`}
       <${EffortField} value=${rpe} onChange=${setRpe} disabled=${done} />
       ${log.note && html`<blockquote class="ca-quote"><p class="pre wrap-any">${log.note}</p></blockquote>`}
-      <${SessionMoney} client=${client} date=${date} log=${log} now=${now} done=${done} finish=${finish} />
+      <${SessionMoney} w=${w} client=${client} date=${date} log=${log} now=${now} done=${done} finish=${finish} />
     </div>
   <//>`;
 }
@@ -268,7 +268,7 @@ function TheirsSheet({ w, client, date, log, now, onClose, finish, done, onWrite
       ${(log.sets || []).length ? html`<${SetsRead} w=${w} clientId=${client.id} log=${log} />` : html`<${Notice} icon="dumbbell">Aucune série notée pour cette séance.<//>`}
       ${typeof log.rpe === "number" && html`<p class="small" style="margin:0">Effort ressenti : ${log.rpe}/10, ${effortWordLow(log.rpe)}.</p>`}
       ${log.note && html`<blockquote class="ca-quote"><p class="pre wrap-any">${log.note}</p></blockquote>`}
-      <${SessionMoney} client=${client} date=${date} log=${log} now=${now} done=${done} finish=${finish} />
+      <${SessionMoney} w=${w} client=${client} date=${date} log=${log} now=${now} done=${done} finish=${finish} />
     </div>
   <//>`;
 }

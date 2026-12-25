@@ -9,10 +9,11 @@ import { tsAt, dayKey } from "../../src/lib/dates.js";
 import { simulate } from "../../src/demo/simulate.js";
 import { queue, pendingCheckins, autopilot, clientOf, coachTzOf, speaksToStudent } from "../../src/engine/index.js";
 import {
-  effortOf, effortLabel, aboutMinutes, gesturesOf, actionToast, foldText, matchesQuery, searchFields, monthYear,
+  effortLabel, gesturesOf, actionToast, foldText, matchesQuery, searchFields, monthYear,
   answerWord, withoutLabel, asSeenBy, roundMin, checkinOrder, savedMinutes, fmtElapsed,
   nextCheckinDay, groupBy, cut, trimFacts, safe,
 } from "../../src/views/coach/queue-logic.js";
+import { linesCount } from "../../src/views/coach/queue-lines.js";
 import { shareableMetrics, checkinKpis, prTxt } from "../../src/views/coach/checkin-step.js";
 import { plainText, templateOr } from "../../src/views/coach/queue-ai.js";
 import * as FALLBACK from "../../src/ai/fallback.js";
@@ -26,21 +27,14 @@ const WORLD = simulate({ now: NOW });
 /** @param {any} card */
 const mk = card => ({ id: "c1", clientId: "x", title: "T", why: "W", actions: [], ...card });
 
-test("file : temps estimé et sous-titre", () => {
-  assert.equal(effortLabel(0, 0), "Tout est à jour.");
-  assert.equal(effortLabel(NaN, 10), "Tout est à jour.");
-  assert.equal(effortLabel(1, 30), "1 chose à voir, environ 1 min.");
-  assert.equal(effortLabel(7, 12 * 60), "7 choses à voir, environ 12 min.");
-  assert.equal(aboutMinutes(3725), "environ 1 h 03");
-  // Les cartes de bilan sont remplacées par les bilans à valider quand le parcours est en tête ;
-  // chaque bilan est un sujet (CR-06) : 1 question + 2 bilans = 3 sujets, comme le badge et les lignes élèves.
-  const cards = [mk({ type: "question" }), mk({ type: "bilan", ref: { checkinIds: ["a", "b"] } })];
-  const e = effortOf(cards, 2);
-  assert.equal(e.subjects, 3);
-  assert.ok(e.seconds > 0);
-  const live = effortOf(queue(WORLD, NOW), pendingCheckins(WORLD, NOW).length);
-  assert.ok(live.subjects > 0 && Number.isFinite(live.seconds));
-  assert.doesNotMatch(effortLabel(live.subjects, live.seconds), BAD);
+test("file : la phrase dit combien de lignes attendent, sans minutes (RC1-17)", () => {
+  assert.equal(effortLabel(0), "Tout est à jour.");
+  assert.equal(effortLabel(NaN), "Tout est à jour.");
+  assert.equal(effortLabel(1), "1 chose à voir.");
+  assert.equal(effortLabel(7), "7 choses à voir.");
+  const live = linesCount(WORLD, NOW);
+  assert.ok(live > 0);
+  assert.doesNotMatch(effortLabel(live), BAD);
 });
 
 test("gestes des cartes : un bouton plein, un second discret, rien de perdu dans « ⋯ », toasts au singulier", () => {

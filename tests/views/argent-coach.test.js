@@ -7,11 +7,13 @@ import * as E from "../../src/engine/index.js";
 import { demoCoach } from "../../src/demo/simulate.js";
 import { addDays, dayKey, fmtDM, tsAt } from "../../src/lib/dates.js";
 import { html } from "../../src/lib/html.js";
-import { MemoryNav } from "../../src/lib/nav.js";
+import { MemoryNav, useNav } from "../../src/lib/nav.js";
 import { store } from "../../src/lib/store.js";
 import { Screen } from "../../src/ui/screen.js";
+import { ActivityView, headline } from "../../src/views/coach/activity.js";
+import { asksWords } from "../../src/views/coach/activity-data.js";
 import { RemindSheet } from "../../src/views/coach/activity-remind.js";
-import { BillingSheet, PaymentSheet } from "../../src/views/coach/client-admin.js";
+import { ActivitySection, BillingSheet, PaymentSheet } from "../../src/views/coach/client-admin.js";
 import { rendu } from "../rendu.js";
 import { closeReal, openReal } from "../lib/vrais-mondes.js";
 
@@ -111,4 +113,76 @@ test("RC1-05 : relancer quand le suivi est terminé : WhatsApp ou SMS d'abord, e
   assert.ok(v.nodes(n => n.type === "a" && /^https:\/\/wa\.me\/33612345678\?/.test(String(n.props.href))).length === 1, "vers son numéro");
   await v.tap("Envoyer dans l'app");
   assert.equal(/** @type {World} */ (store.get()).messages.filter(m => m.from === "coach").length, 1);
+});
+
+/** Où mène un toucher : l'adresse de l'écran, à côté de lui. */
+const Where = () => { const n = useNav(); return html`<i id="where" data-to=${`${n.path}${n.params.tab ? `?tab=${n.params.tab}` : ""}`}></i>`; };
+/** Paiements. @param {World} w @param {string} [page] */
+async function paiements(w, page = "") {
+  await store.init(w);
+  const v = rendu(() => html`<${MemoryNav} start=${`/coach/activite${page ? `/${page}` : ""}`}><${Screen}><${ActivityView} base="/coach" page=${page} /><${Where} /><//><//>`);
+  return { ...v, text: () => sp(v.text()), at: () => v.nodes(n => n.props.id === "where")[0].props["data-to"] };
+}
+/** Trois élèves dont l'échéance tombe dans le mois en cours, au jour `ago` jours d'ici. */
+const due = (/** @type {number} */ ago) => {
+  let w = arrived(blank(T(addDays(TODAY, -20), 8)), "karim", "Karim", ago, { formula: "mensuel", price: 120 });
+  w = arrived(w, "julie", "Julie", ago, { formula: "mensuel", price: 90 });
+  return arrived(w, "marc", "Marc", ago, { formula: "forfait", price: 450, sessionsTotal: 10 });
+};
+
+test("RC1-12 : dès le jour de l'échéance, « À recevoir » dit qui doit quoi ; jamais « tout le monde est à jour » à côté", async () => {
+  const v = await paiements(due(0)), text = v.text();
+  assert.match(text, /660 €/);
+  assert.match(text, /À recevoir .*Karim Aujourd'hui 120 €|À recevoir .*Julie Aujourd'hui 90 €/);
+  for (const [who, sum] of [["Julie", 90], ["Karim", 120], ["Marc", 450]]) assert.match(text, new RegExp(`${who} Aujourd'hui ${sum} € Payé par ${who} Payé`));
+  assert.doesNotMatch(text, /Tout le monde est à jour|À relancer|en retard/);
+  // « Payé » : la feuille du paiement, déjà remplie ; puis la ligne s'en va.
+  await v.tap("Payé par Karim");
+  await v.tap("Marquer payé");
+  assert.equal(pays(/** @type {World} */ (store.get()), "karim").filter((/** @type {string} */ p) => / paye 120$/.test(p)).length, 1);
+  assert.doesNotMatch(v.text().replace(/Paiement .*$/, ""), /Payé par Karim/);
+  assert.match(v.text(), /Payé par Julie/);
+  // Cinq jours après : toujours là, avec son jour ; huit jours après : « À relancer », et plus « À recevoir ».
+  const later = (await paiements(due(5))).text();
+  assert.match(later, new RegExp(`À recevoir .*Karim Depuis ${sp(E.dayWord(addDays(TODAY, -5), TODAY)).replace(".", "\\.")} 120 €`));
+  const late = (await paiements(due(8))).text();
+  assert.match(late, /À relancer .*Karim En retard de 8 jours 120 €/);
+  assert.doesNotMatch(late, /À recevoir|Tout le monde est à jour/);
+});
+
+test("RC1-29 : rien d'encaissé et des retards : une phrase qui se tient ; sans tarif, pas de « à jour »", async () => {
+  const say = (/** @type {any} */ a) => { const h = headline(a); return h && sp(`${h.say}${h.late ? `${h.join}${h.late}.` : ""}`); };
+  assert.equal(say({ paidMonth: 0, expected: 66000, lateTotal: 66000 }), "Rien d'encaissé pour l'instant, et 660 € en retard.");
+  assert.equal(say({ paidMonth: 29000, expected: 53990, lateTotal: 37000 }), "Encore 539,90 € attendus, dont 370 € en retard.");
+  const w = arrived(blank(T(addDays(TODAY, -7), 8)), "sophie", "Sophie", 7, { formula: "mensuel", price: 0 });
+  const page = (/** @type {World} */ x) => sp(shown(() => html`<${ActivitySection} w=${x} client=${C(x, "sophie")} now=${NOW} />`).text());
+  await store.init(w);
+  assert.match(page(w), /Tarif non renseigné/);
+  assert.doesNotMatch(page(w), /À jour/);
+  // Un prix à virgule s'écrit comme sur une facture.
+  const priced = E.syncBilling(E.changeFormula(w, { clientId: "sophie", price: 79.9, unasked: { as: "en_attente", keys: [addDays(TODAY, -7)] } }, NOW), "sophie", NOW);
+  const sheet = shown(() => html`<${PaymentSheet} w=${priced} client=${C(priced, "sophie")} now=${NOW} onClose=${() => {}} />`);
+  assert.equal(sheet.nodes(n => n.type === "input" && /Montant/.test(String(n.props["aria-label"])))[0].props.value, "79,90");
+});
+
+test("RC1-13, RC1-28 : une ligne de Paiements mène aux paiements de la personne ; les invités pas encore arrivés à part", async () => {
+  // Marc, en présentiel et au forfait : trois séances passées que personne n'a notées.
+  let w = arrived(blank(T(addDays(TODAY, -20), 8)), "marc", "Marc", 12, { formula: "forfait", price: 450, sessionsTotal: 10 }, { format: "presentiel" });
+  const asks = E.moneyAsks(w, C(w, "marc"), NOW);
+  assert.ok(asks.noted > 1 && !asks.counted, JSON.stringify(asks));
+  const v = await paiements(w);
+  assert.match(v.text(), new RegExp(`${asks.noted} séances à noter Marc`));
+  await v.act(() => v.nodes(n => n.type === "button" && /séances à noter/.test(n.text))[0].props.onClick({ currentTarget: {} }));
+  assert.equal(v.at(), "/coach/eleve/marc?tab=activite");
+  assert.equal(sp(asksWords({ noted: 4, counted: 1 })), "4 séances à noter, 1 pas comptée", "les nombres des cartes d'Aujourd'hui, jamais leur somme");
+  // Par élève : la rangée ouvre ses paiements ; deux invités sans argent sont derrière une ligne.
+  w = E.addClient(w, { id: "lou", firstName: "Lou", timezone: TZ }, NOW);
+  w = E.addClient(w, { id: "max", firstName: "Max", timezone: TZ }, NOW);
+  const by = await paiements(w, "eleves");
+  assert.match(by.text(), /Marc/);
+  assert.doesNotMatch(by.text(), /\bLou\b|\bMax\b/);
+  await by.tap("Voir les 2 qui n'ont pas encore ouvert leur lien");
+  assert.match(by.text(), /\bLou\b.*\bMax\b/);
+  await by.act(() => by.nodes(n => n.type === "button" && /Marc/.test(`${n.props["aria-label"] || ""} ${n.text}`))[0].props.onClick({ stopPropagation() {}, currentTarget: {} }));
+  assert.equal(by.at(), "/coach/eleve/marc?tab=activite");
 });

@@ -265,9 +265,9 @@ function hoursText(h) {
 
 /** @type {Record<string, string>} */
 const ZONE_AU = {
-  nuque: "à la nuque", epaule: "à l'épaule", coude: "au coude", poignet: "au poignet", haut_dos: "au haut du dos",
+  nuque: "à la nuque", epaule: "à l'épaule", coude: "au coude", poignet: "au poignet", bras: "au bras", main: "à la main", haut_dos: "au haut du dos",
   bas_dos: "au bas du dos", abdos: "aux abdos", hanche: "à la hanche", ischios: "à l'arrière de la cuisse",
-  genou: "au genou", mollet: "au mollet", cheville: "à la cheville", pied: "au pied", tete: "à la tête",
+  genou: "au genou", mollet: "au mollet", cheville: "à la cheville", pied: "au pied", tete: "à la tête", machoire: "à la mâchoire",
 };
 /** « au genou », « à l'épaule » ; zone inconnue : « (libellé) ». @param {string} zone */
 export const zoneAu = zone => ZONE_AU[zone] || `(${zoneLabel(zone).toLowerCase()})`;

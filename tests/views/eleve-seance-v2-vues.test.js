@@ -163,7 +163,7 @@ test("EN-15 assistant : « Je n'ai pas pu faire ma séance, je fais quoi ? », e
   assert.match(String(r && r.reply), /^Pas de souci\./);
   assert.doesNotMatch(String(r && r.reply), /rat[ée]/i);
   // Le nom de la séance du jour, parenthèse refermée (version découverte).
-  assert.match(String(r && r.reply), /Au programme aujourd'hui : Séance A \(version découverte de 20 min\)\./);
+  assert.match(String(r && r.reply), /Au programme aujourd'hui : Séance A \(version courte de 20 min\)\./);
   const reply = String(r && r.reply);
   assert.equal(reply.split("(").length, reply.split(")").length, reply);
 });

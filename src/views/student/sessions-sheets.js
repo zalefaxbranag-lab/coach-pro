@@ -261,7 +261,7 @@ export function firstLog(days, date, log) {
   const at = typeof log.startedAt === "number" ? log.startedAt : Infinity;
   for (const [k, d] of Object.entries(days || {})) {
     if (k > date || !d || !Array.isArray(d.sessions)) continue;
-    for (const l of d.sessions) {
+    for (const l of E.visitsOf(d)) {
       if (!l || l === log || l.id === log.id || !Array.isArray(l.sets) || !l.sets.length) continue;
       if (k < date || (typeof l.startedAt === "number" && l.startedAt < at)) return false;
     }

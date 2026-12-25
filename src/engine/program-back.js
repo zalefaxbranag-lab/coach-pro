@@ -214,7 +214,7 @@ export function takeProgramBack(w, a, now, rythme) {
   const week = to.over || !to.week ? "" : `, là où tu en étais (semaine ${to.week} sur ${to.weeks})`;
   const then = to.next && to.next.startsOn ? ` Le programme suivant, ${to.next.name}, commencera le ${fmtLong(to.next.startsOn)}.` : "";
   return addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement",
-    text: `${w.coach ? `${w.coach.firstName || "Ton coach"} te remet ton programme d'avant` : "Ton programme d'avant est de retour"} : ${p.name} (${rythme(p)}). Tu le reprends à ta prochaine séance${week}.${then}` }, now);
+    text: `${w.coach ? `${w.coach.firstName || "Ton coach"} te remet ton programme d'avant` : "Ton programme d'avant est de retour"} : ${p.name} (${rythme(p)}). Tu le reprends à ta prochaine séance${week}.${then}`, change: { program: p.id, at: now, given: true } }, now);
 }
 
 /**

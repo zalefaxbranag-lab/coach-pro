@@ -11,14 +11,14 @@ import { scrollInto } from "../../lib/scroll.js";
 import * as E from "../../engine/index.js";
 import { ZONES } from "../../domain/zones.js";
 import { noteRead } from "../../ai/health-read.js";
-import { Button, Chip, TextArea } from "../../ui/components.js";
+import { Button, TextArea } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { skipSecondTap, useReveal } from "../../ui/reveal.js";
 import { PainScale, TWICE_MS } from "./session-ui.js";
 import { painWord, zoneWord } from "./session-plan.js";
 import { dayRef, yourZone } from "./today-follow.js";
 import { NB } from "./settings-words.js";
-import { CHEST } from "./session-sheets.js";
+import { CHEST, ZonePick, alsoWords, mayBeHeart } from "./zone-pick.js";
 import { HealthSaid } from "./health-said.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -27,8 +27,8 @@ import { HealthSaid } from "./health-said.js";
 /**
  * Une ligne. from : déjà notée aujourd'hui (`jour`), douleur forte d'un jour d'avant sans nouvelles (`avant`), ajoutée ici
  * (`ici`). was : la note connue avant ce formulaire (`told` : le mot déjà dit avec elle) ; when : son jour (« lundi »).
- * score null : pas encore de réponse.
- * @typedef {{ zone:string|null, from:'jour'|'avant'|'ici', score:number|null, note:string, was?:number, told?:string, when?:string }} PainRow
+ * score null : pas encore de réponse ; ask : l'endroit dont la question du cœur attend sa réponse (zone null d'ici là).
+ * @typedef {{ zone:string|null, from:'jour'|'avant'|'ici', score:number|null, note:string, was?:number, told?:string, when?:string, ask?:string }} PainRow
  */
 
 /**
@@ -43,7 +43,7 @@ export function startRows(plan, asked, open) {
     ...(plan.ask || []).map(p => /** @type {PainRow} */ ({ zone: p.zone, from: "avant", score: null, note: "", was: p.score, when: dayRef(p.date, plan.date) })),
     ...E.painListOf(plan.readiness).map(p => /** @type {PainRow} */ ({ zone: p.zone, from: "jour", score: p.score, note: p.note || "", was: p.score, told: p.note || "" })),
   ];
-  if (open && !(asked ? rows.some(r => r.zone === asked) : rows.length)) rows.push({ zone: asked, from: "ici", score: null, note: "" });
+  if (open && !(asked ? rows.some(r => r.zone === asked) : rows.length)) rows.push({ ...(asked && mayBeHeart(asked) ? { zone: null, ask: asked } : { zone: asked }), from: "ici", score: null, note: "" });
   return rows;
 }
 
@@ -53,7 +53,7 @@ export function rowsMissing(rows, pain) {
   if (wait) return `Et ${yourZone(/** @type {string} */ (wait.zone)).replace(/^T/, "t")}, aujourd'hui ?`;
   if (pain === null) return rows.some(r => r.from === "avant") ? "Une autre douleur aujourd'hui ?" : "Une douleur aujourd'hui ?";
   const half = pain ? rows.find(r => r.from === "ici" && (!r.zone || r.score === null)) : undefined;
-  return half ? (half.zone ? "À quel point ?" : "Où as-tu mal ?") : "";
+  return !half ? "" : half.ask ? "Réponds d'abord : oui ou non." : half.zone ? "À quel point ?" : "Où as-tu mal ?";
 }
 
 /**
@@ -158,9 +158,10 @@ function NotedRow({ me, row, open, onOpen, onChange, noteLabel, graveHint }) {
  * La question « Une douleur ? » : « Aucune » ou « Oui », puis une ligne par zone. « Aucune » avec des douleurs déjà notées
  * aujourd'hui demande confirmation en les nommant (`onNone`) : jamais effacées d'un toucher.
  * @param {{ rows: PainRow[], setRows: (rows: PainRow[]) => void, pain: boolean|null, onNone: () => void, onYes: () => void,
- *   me: Client, alertButton: any, chestHint: any, graveHint: any, noteLabel: () => any, noteName: string, sectionRef: any }} p
+ *   me: Client, alertButton: any, chestHint: any, graveHint: any, noteLabel: () => any, noteName: string, only?: boolean }} p
+ *   only : on vient pour ça, « Aucune » ou « Oui » ne se demande plus
  */
-export function PainsField({ rows, setRows, pain, onNone, onYes, me, alertButton, chestHint, graveHint, noteLabel, noteName, sectionRef }) {
+export function PainsField({ rows, setRows, pain, onNone, onYes, me, alertButton, chestHint, graveHint, noteLabel, noteName, only = false }) {
   const [open, setOpen] = useState(/** @type {string|null} */ (null));
   const health = (me.health && Array.isArray(me.health.zones) ? me.health.zones : []).map(z => z.zone);
   const zones = [...ZONES].sort((a, b) => (health.includes(b.id) ? 1 : 0) - (health.includes(a.id) ? 1 : 0));
@@ -180,16 +181,16 @@ export function PainsField({ rows, setRows, pain, onNone, onYes, me, alertButton
   const where = useReveal(pain === true, { atMount: false });
   // « Poitrine » : le pourquoi du bouton rouge vient avec lui (il naissait derrière la barre du bas, même sur un grand iPhone).
   const chestBox = useReveal(!!cur && cur.zone === CHEST, { atMount: false, keepField: true });
-  /** @param {string} id */
-  const pickZone = id => change(last, { zone: id });
+  /** @param {string|null} id @param {string} [from] */
+  const pickZone = (id, from) => change(last, { zone: id, ask: id ? undefined : from, ...(id && from && !rows[last].note.trim() ? { note: alsoWords(from) } : {}) });
   const add = () => { haptic("tick"); added.current = performance.now(); setOpen(null); setRows([...rows, { zone: null, from: "ici", score: null, note: "" }]); };
   const title = others ? "Une autre douleur ?" : "Une douleur ?";
-  return html`<section class="sa-rq" aria-labelledby="sa-rq-pain" ref=${sectionRef}>
-    <h2 class="sa-rq-t" id="sa-rq-pain">${title}</h2>
+  return html`<section class="sa-rq" aria-label=${title}>
+    ${!only && html`<h2 class="sa-rq-t" id="sa-rq-pain">${title}</h2>
     <div class="sa-rq-opts two" role="group" aria-labelledby="sa-rq-pain">
       <button type="button" class="choice" aria-pressed=${String(pain === false)} onClick=${() => { haptic("tick"); onNone(); }}><${Icon} name="circle-check" /><span>Aucune</span></button>
       <button type="button" class="choice" aria-pressed=${String(pain === true)} onClick=${() => { haptic("tick"); onYes(); }}><${Icon} name="hand" /><span>Oui</span></button>
-    </div>
+    </div>`}
     ${pain && html`<div class="sa-paindetail stack" style="--gap:16px">
       ${alertButton}
       ${shown.filter(x => x.r !== cur).map(({ r, i }) => html`<${NotedRow} key=${r.zone} me=${me} row=${r} open=${open === r.zone} graveHint=${graveHint}
@@ -197,10 +198,7 @@ export function PainsField({ rows, setRows, pain, onNone, onYes, me, alertButton
       ${cur && html`<div class="stack sa-painnew" style="--gap:16px" key="ici" ref=${fresh}>
         <div ref=${where}>
           <div class="sa-q">${shown.length > 1 ? "Où encore ?" : "Où ?"}</div>
-          <div class="sa-zones" role="group" aria-label="Zone de la douleur">
-            <${Chip} key=${CHEST} pressed=${cur.zone === CHEST} onClick=${() => pickZone(CHEST)}>Poitrine<//>
-            ${zones.filter(z => !rows.some((r, k) => k !== last && r.zone === z.id)).map(z => html`<${Chip} key=${z.id} pressed=${cur.zone === z.id} onClick=${() => pickZone(z.id)}>${z.label}<//>`)}
-          </div>
+          <${ZonePick} key=${last} zones=${zones.filter(z => !rows.some((r, k) => k !== last && r.zone === z.id))} value=${cur.zone} asking=${cur.ask || null} onPick=${pickZone} label="Zone de la douleur" />
         </div>
         ${cur.zone === CHEST ? html`<div ref=${chestBox}>${chestHint}</div>` : html`<div>
           <div class="sa-q">À quel point ? <span class="sa-q-word">${cur.score === null ? "De 1 (gêne légère) à 10 (très forte)" : `${cur.score}/10 · ${painWord(cur.score)}`}</span></div>

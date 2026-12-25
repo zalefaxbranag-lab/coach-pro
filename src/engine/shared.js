@@ -256,10 +256,14 @@ export function citesOf(d) {
 const COACH_ALT = /(?:l'|une )?alternative prévue par .+?(?=\.(?:\s|$)|\s:|,|$)/gi;
 /** @param {string} t */
 const yourAlt = t => t.replace(COACH_ALT, x => (x[0] === "A" ? "Ton alternative" : "ton alternative"));
-/** Une raison, telle que le coach la lit. Si elle tutoie l'élève (« en attendant de tes nouvelles »), elle lui est montrée citée (« Expliqué à Julie : « … » ») : les mots de l'élève, sans y toucher. @param {string} t */
-const toCoach = t => (speaksToStudent(t) ? t : yourAlt(t));
+/** Écrit pour l'élève, lu par son coach (RC1-08) : « pour ménager ton genou » → « son genou » ; « Choisi par Léa. » → « Ton alternative. » */
+const SPARED = /^Remplacé par l'app pour ménager .+? : /, PICKED = /^Choisi par .+\.$/;
+/** @param {string} t */
+const aboutHim = t => t.replace(PICKED, "Ton alternative.").replace(SPARED, x => x.replace(/\bt(on|a|es)\b/g, "s$1"));
+/** Une raison, telle que le coach la lit. Si elle tutoie l'élève (« en attendant de tes nouvelles »), elle lui est montrée citée (« Expliqué à Julie : « … » ») : les mots de l'élève, sans y toucher. @param {string} said */
+const toCoach = said => { const t = aboutHim(said); return speaksToStudent(t) ? t : yourAlt(t); };
 /** Une règle, que seul le coach lit, avec son mot pour la personne : « Choix du client. » @param {World} w @param {string} t */
-const inHisWords = (w, t) => yourAlt(t).replace(/\bpar l'élève\b/, `par ${leMot(motOf(w))}`).replace(/\bde l'élève\b/, duMot(motOf(w)));
+const inHisWords = (w, t) => yourAlt(t).replace(/^Choix du coach\.$/, "Ton choix.").replace(/\bpar l'élève\b/, `par ${leMot(motOf(w))}`).replace(/\bde l'élève\b/, duMot(motOf(w)));
 
 /** Le coach peut-il lire ce que cite cette décision ? @param {Client|null|undefined} client @param {Decision|null|undefined} d */
 export const whyShared = (client, d) => citesOf(d).every(s => coachSees(client, s)) && !offThatDay(client, d);

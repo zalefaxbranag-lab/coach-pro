@@ -1,5 +1,5 @@
 // @ts-check
-/* Questionnaire santé (7 questions : non, oui ou « je ne sais pas »), partagé par l'accueil de l'élève invité,
+/* Questionnaire santé (7 questions : non, oui, « je ne sais pas » ou « je préfère ne pas répondre »), partagé par l'accueil de l'élève invité,
    l'accueil solo et l'écran Santé. Une seule page qui défile ; aucune réponse n'est cochée d'avance ; après chaque
    réponse, la question suivante sans réponse vient à l'écran. « Je ne sais pas » compte comme un « oui », par
    prudence (ED-22). Sous un « oui » ou un « je ne sais pas » aux os et articulations : « Où ? », plusieurs zones
@@ -7,7 +7,7 @@
    « oui » qui ne lui dit pas assez se précise en une ligne, facultative (« Laquelle ? », `HEALTH_ASK`, RC1-16). Le
    résultat dit, sujet par sujet, ce que ça change vraiment, sans jamais alarmer : feu vert d'un médecin et séances
    douces en attendant (ED-01), zones ménagées, séance prudente, ou « ta séance ne change pas », à qui en parler. */
-import { html, useRef } from "../../lib/html.js";
+import { html, useRef, useState } from "../../lib/html.js";
 import { HEALTH_QUESTIONS, HEALTH_IDS, HEALTH_ASK, WORDS_MAX, UNSURE, WHERE_UNSURE, isAnswered, healthAdvice, formFlagged } from "../../domain/health.js";
 import { CARE_ZONES, zoneLabel, isCareZone } from "../../domain/zones.js";
 import { Chip, Input, Notice } from "../../ui/components.js";
@@ -108,6 +108,9 @@ function MoreWords({ id, me, value, onInput }) {
 
 /** Les trois réponses, dans l'ordre d'affichage. @type {{ v: HealthChoice, label: string }[]} */
 const CHOICES = [{ v: false, label: "Non" }, { v: true, label: "Oui" }, { v: UNSURE, label: "Je ne sais pas" }];
+/** La question la plus intime a sa sortie sous les yeux : « Je préfère ne pas répondre », gardé comme « Je ne sais pas » (EL1-19). Pour les
+ * autres, l'introduction le dit. */
+const PRIVATE_Q = "grossesse";
 
 /**
  * @param {{ form: HealthForm, onChange: (next: HealthForm) => void, coach: string|null, okText?: string,
@@ -118,15 +121,17 @@ const CHOICES = [{ v: false, label: "Non" }, { v: true, label: "Oui" }, { v: UNS
  */
 export function HealthQuestions({ form, onChange, coach, okText, idPrefix = "hq", zones = [], onZones, me = null, words = {}, onWords }) {
   const root = useRef(/** @type {HTMLDivElement|null} */ (null));
+  const [quiet, setQuiet] = useState(false);
   const done = allAnswered(form);
   const flagged = formFlagged(form);
   /** Cette réponse se précise-t-elle ? @param {string} id @param {unknown} v */
   const asks = (id, v) => v === true && !!coach && !!onWords && !!HEALTH_ASK[id];
   /** @param {string} sel */
   const show = sel => setTimeout(() => bringIntoView(root.current?.querySelector(sel) || null), 60);
-  /** @param {string} id @param {HealthChoice} v */
-  const answer = (id, v) => {
+  /** @param {string} id @param {HealthChoice} v @param {boolean} [mute] touché sur « Je préfère ne pas répondre » */
+  const answer = (id, v, mute = false) => {
     haptic("tick");
+    if (id === PRIVATE_Q) setQuiet(mute);
     const next = { ...form, [id]: v };
     onChange(next);
     // « Où ? » vient juste sous la question : on le montre avant de passer à la suite.
@@ -150,6 +155,7 @@ export function HealthQuestions({ form, onChange, coach, okText, idPrefix = "hq"
       const v = form[q.id];
       const tid = `${idPrefix}-${q.id}`;
       const where = q.id === ZONE_Q && !!onZones && zonesAsked(form);
+      const own = q.id === PRIVATE_Q, mute = own && quiet && v === UNSURE;
       return html`<div class=${`sc-hq${isAnswered(v) ? " done" : ""}`} key=${q.id} data-q=${q.id} role="group" aria-labelledby=${tid}>
         <div class="sc-hq-q">
           <span class="sc-hq-n" aria-hidden="true">${i + 1}</span>
@@ -160,8 +166,10 @@ export function HealthQuestions({ form, onChange, coach, okText, idPrefix = "hq"
         </div>
         <div class="sc-yn-row three">
           ${CHOICES.map(c => html`<button type="button" key=${String(c.v)} class=${`sc-yn${c.v === UNSURE ? " nsp" : ""}`}
-            aria-pressed=${String(v === c.v)} onClick=${() => answer(q.id, c.v)}>${c.label}</button>`)}
+            aria-pressed=${String(v === c.v && !mute)} onClick=${() => answer(q.id, c.v)}>${c.label}</button>`)}
+          ${own && html`<button type="button" key="prive" class="sc-yn nsp wide" aria-pressed=${String(mute)} onClick=${() => answer(q.id, UNSURE, true)}>Je préfère ne pas répondre</button>`}
         </div>
+        ${mute && coach && coachReceives(store.has() ? store.get() : null) && html`<div class="sc-hq-h" role="status">${coach} lira «${NB}Ne sait pas${NB}».</div>`}
         ${where && html`<div class="sc-hq-where" data-zones=${idPrefix}>
           <div class="sc-hq-where-t">Où${NB}? <span class="muted">Plusieurs choix possibles</span></div>
           <div class="sc-chip-wrap" role="group" aria-label="Zones à ménager">

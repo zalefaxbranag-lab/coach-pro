@@ -1,5 +1,5 @@
 // @ts-check
-// Fiche élève d'un coup d'œil (docs/SIMPLE.md) : « Suivi » dit la semaine, le jour et ce qui a changé ; « Infos » dit qui est cette personne ;
+// Fiche élève d'un coup d'œil (docs/SIMPLE.md) : « Suivi » dit la semaine et le jour, le reste en une ligne par sujet ; « Infos » dit qui est cette personne ;
 // chaque détail a sa page. Rien de noté : rien à l'écran. Ce qui touche à la sécurité garde sa couleur et sa phrase.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -10,7 +10,7 @@ import { html } from "../../src/lib/html.js";
 import { store } from "../../src/lib/store.js";
 import { MemoryNav } from "../../src/lib/nav.js";
 import { Screen } from "../../src/ui/screen.js";
-import { SuiviTab } from "../../src/views/coach/client-suivi.js";
+import { Changes, SuiviTab, changesOf } from "../../src/views/coach/client-suivi.js";
 import { InfosTab, healthSay } from "../../src/views/coach/client-infos.js";
 import { ClientView } from "../../src/views/coach/client.js";
 import { moneySay } from "../../src/views/coach/client-admin.js";
@@ -35,15 +35,16 @@ function show(View, w, id, props = {}) {
   return { v, pages, text: flat(v.text()) };
 }
 
-test("Suivi : la semaine, ce qui est prévu, ce qui a changé, puis une ligne par sujet, chacune sa page", async () => {
+test("Suivi : la semaine, ce qui est prévu, puis une ligne par sujet (ce qui a changé compris), chacune sa page", async () => {
   const s = show(SuiviTab, W, "julie");
   assert.match(s.text, /Sa semaine 3 séances prévues/, "lundi matin : ce qui vient, pas un zéro");
   assert.match(s.text, /Prévu aujourd'hui : Séance B/);
-  assert.match(s.text, /Ce qui a changé/);
+  const n = changesOf(W, C(W, "julie"), NOW).length;
+  assert.ok(n > 1 && new RegExp(`${n} changements Le dernier : `).test(s.text), "les changements tiennent sur une ligne");
   assert.match(s.text, /Ses progrès \d+ séances sur 12 en 4 semaines/);
   assert.match(s.text, /Séances passées \d+ séances, la dernière /);
   assert.doesNotMatch(s.text, /Pas encore noté|Assiduité|—/);
-  for (const [re, page] of /** @type {[RegExp, string][]} */ ([[/^Sa semaine/, "semaine"], [/^Ses progrès/, "tendances"], [/^Séances passées/, "passees"]])) {
+  for (const [re, page] of /** @type {[RegExp, string][]} */ ([[/^Sa semaine/, "semaine"], [/^\d+ changements/, "changements"], [/^Ses progrès/, "tendances"], [/^Séances passées/, "passees"]])) {
     const b = s.v.nodes(n => n.type === "button" && re.test(flat(n.text)));
     assert.equal(b.length, 1, page);
     await s.v.act(() => b[0].props.onClick({}));
@@ -55,7 +56,7 @@ test("Suivi : un changement de l'app dit pourquoi au toucher, et s'annule de là
   await store.init({ ...W, ns: "test" }).catch(() => {});
   const id = W.clients.map(c => c.id).find(k => E.receiptsFor(W, k, NOW, { by: "coach" }).some(r => r.canUndo));
   assert.ok(id, "un changement qui s'annule");
-  const s = show(SuiviTab, W, id), r = E.receiptsFor(W, id, NOW, { by: "coach" }).find(x => x.canUndo);
+  const s = show(Changes, W, id), r = E.receiptsFor(W, id, NOW, { by: "coach" }).find(x => x.canUndo);
   assert.ok(r);
   const title = flat(E.decisionTitle(r.decision)), row = () => s.v.nodes(n => n.type === "button" && flat(n.text).startsWith(title));
   assert.equal(s.v.nodes(n => n.type === "button" && /Annuler ce changement/.test(n.text)).length, 0);
@@ -78,7 +79,7 @@ test("Infos : son numéro s'appelle, le reste s'ouvre ; sans numéro, la ligne p
   const s = show(InfosTab, W, "julie");
   assert.match(s.text, /Téléphone 06 39 98 12 00/);
   assert.equal(s.v.nodes(n => n.type === "a" && String(n.props.href).startsWith("tel:")).length, 1);
-  assert.match(s.text, /Son suivi Niveau (Essentiel|Complet|Expert), .*depuis /);
+  assert.match(s.text, /Son suivi (Essentiel|Complet|Expert), .*depuis /);
   for (const [re, page] of /** @type {[RegExp, string][]} */ ([[/^Santé/, "sante"], [/^Repas/, "nutrition"], [/^Habitudes/, "habitudes"], [/^Formule et paiements/, "activite"], [/^Notes privées/, "notes"], [/^Objectif/, "fiche"]])) {
     const b = s.v.nodes(n => n.type === "button" && re.test(flat(n.text)));
     assert.equal(b.length, 1, page);

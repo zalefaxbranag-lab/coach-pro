@@ -4,7 +4,6 @@
    préparés…), jour par jour, avec « Annuler », et le temps rendu (une estimation, toujours dite : son calcul s'ouvre). Ce qui
    attend un accord est dans « Aujourd'hui », pas ici. */
 import { html, useState, useMemo } from "../../lib/html.js";
-import { motOf, mots } from "../../lib/elision.js";
 import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
@@ -171,13 +170,13 @@ function SeenToday({ w, now, list }) {
 }
 
 /**
- * « À suivre » : déjà vus ou relancés, et toujours là (élève relancé et silencieux, paiement rappelé et dû) ; chaque sujet
+ * « En attente » : déjà vus ou relancés, et toujours là (élève relancé et silencieux, paiement rappelé et dû) ; chaque sujet
  * revient tout seul au jour dit. @param {{ w: World, base: string, list: import("../../engine/queue.js").FollowRow[] }} props
  */
 function FollowList({ w, base, list }) {
   const nav = useNav();
   return html`<section class="ca-sec2" aria-labelledby="ca-follow-h">
-    <h2 class="ca-sec2-h" id="ca-follow-h">À suivre</h2>
+    <h2 class="ca-sec2-h" id="ca-follow-h">En attente</h2>
     <ul class="list ca-follow">
       ${list.map(x => html`<li key=${x.card ? x.card.id : x.clientId}>
         <button type="button" class="row" onClick=${() => { haptic("tap"); nav.go(x.card ? openPath(x.card, base) : `${base}/eleve/${encodeURIComponent(x.clientId)}`); }}>
@@ -258,7 +257,6 @@ export function AutopilotView({ base }) {
         <p class="ca-gere-text">${month ? "Ces 4 semaines" : "Cette semaine"} : ${auto.count > 0 ? endDot(auto.text.replace(/^./, x => x.toLowerCase()).replace(/\.$/, "")) : "rien à régler."}
           ${minutes > 0 && html` Environ ${fmtDuration(minutes)} gagnées. <button type="button" class="ca-link" onClick=${() => setEst(true)}>Comment c'est compté</button>`}</p>
         ${days.map(g => html`<div key=${g.key} class="ca-dayblock"><h3 class="ca-dayh">${dayTitle(g.key, today)}</h3><ul class="list">${g.items.map(row)}</ul></div>`)}
-        ${!list.length && html`<p class="ca-gere-text">${`Tes ${mots(motOf(w))} ont suivi leur plan sans accroc.`}</p>`}
         ${entries.length > limit && html`<button type="button" class="btn secondary ca-more-btn" onClick=${() => setLimit(l => l + PAGE)}>Voir ${Math.min(PAGE, entries.length - limit)} de plus</button>`}
         <button type="button" class="ca-link" onClick=${() => { haptic("tick"); setPeriod(month ? "semaine" : "mois"); setLimit(PAGE); }}>${month ? "Revenir à cette semaine" : "Voir les 4 dernières semaines"}</button>
       </section>

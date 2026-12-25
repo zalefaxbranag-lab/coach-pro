@@ -119,7 +119,7 @@ export function PrivacyView({ base }) {
         </div>`)}
         ${fiche && html`<div class="sc-why"><div class="sc-scope-t">Ta fiche</div><div class="sc-scope-what">${name} voit aussi${NB}: ${fiche}. Ça sert à calculer tes repères. Une erreur${NB}? Dis-le à ${name}.</div></div>`}
         <div class="sc-why"><div class="sc-scope-t">Son copilote IA</div><div class="sc-scope-what">Si ${name} le demande, il peut résumer ce que tu partages, jamais le reste, pour l'aider à te répondre.</div></div>
-        <div class="sc-why"><div class="sc-scope-t">Tes données</div><div class="sc-scope-what">Elles servent uniquement à ton suivi. Tu peux les exporter à tout moment, dans Moi, « Mes données ».</div></div>
+        <div class="sc-why"><div class="sc-scope-t">Tes données</div><div class="sc-scope-what">Elles servent uniquement à ton suivi.</div></div>
       </div>
     <//>
     ${again.sheet}

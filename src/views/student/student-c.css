@@ -148,6 +148,7 @@
 .sc-yn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
 .sc-yn-row.three { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.5fr); }
 .sc-yn.nsp { font-size: 14px; line-height: 1.15; padding: 4px 6px; }
+.sc-yn.wide { grid-column: 1 / -1; }
 @media (max-width: 400px) { .sc-yn-row.three { padding-left: 0; } }
 .sc-hq-where { padding-left: 38px; display: flex; flex-direction: column; gap: 8px; }
 @media (max-width: 400px) { .sc-hq-where { padding-left: 0; } }
@@ -383,6 +384,7 @@
 .sc-decide svg { width: 20px; height: 20px; flex: none; margin-top: 1px; color: var(--info); }
 .sc-decide.douceur { background: var(--accent-soft); }
 .sc-decide.douceur svg { color: var(--accent-text); }
+.sc-again { width: 100%; text-align: left; }
 
 /* Aujourd'hui : la première séance proposée un jour de repos (EN-06), dans la carte de repos. */
 .sa-first-offer { padding: 12px 14px; border-radius: 16px; background: var(--surface-2); border: 1px solid var(--line); }

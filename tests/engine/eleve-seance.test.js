@@ -265,7 +265,7 @@ test("EQ-05 premier poids : en Essentiel un repère concret selon le matériel, 
   assert.match(sq.target.why, /^Première fois : commence léger, 2 à 4 kg \(une bouteille d'eau d'1,5 L pèse 1,5 kg\)\. Si c'est facile jusqu'au bout, prends un peu plus à la série suivante\. Pas de poids \? Fais-le sans, c'est très bien aussi\.$/);
   assert.doesNotMatch(sq.target.why, /charge|dures mais propres/);
   const tir = ess?.items.find(i => i.exerciseId === "tirage-horizontal");
-  assert.match(String(tir?.target.why), /plus petits poids de l'appareil/);
+  assert.match(String(tir?.target.why), /commence par la plaque la plus légère/);
   const comp = E.todayFor(world("2026-12-07", { level: "complet" }), "nadia", T("2026-12-07", 18));
   assert.match(String(comp?.items.find(i => i.exerciseId === "squat-goblet")?.target.why), /dures mais propres/);
 });
@@ -311,5 +311,6 @@ test("ED-12 variante sans matériel : le même mouvement d'abord, un repli proch
   const tir = equipmentAlternative(/** @type {any} */ ({ id: "i2", name: "Tirage horizontal", exerciseId: "tirage-horizontal" }), [], new Set());
   assert.equal(tir?.ex.id, "superman");
   const el = equipmentAlternative(/** @type {any} */ ({ id: "i2", name: "Tirage horizontal", exerciseId: "tirage-horizontal", alternatives: ["rowing-elastique"] }), ["elastique"], new Set());
-  assert.deepEqual([el?.ex.id, el?.byCoach], ["rowing-elastique", true]);
+  // Celui de sa séance d'abord ; mis d'office depuis la bibliothèque, il n'est pas dit « choisi par le coach » (RC1-08).
+  assert.deepEqual([el?.ex.id, el?.byCoach], ["rowing-elastique", false]);
 });

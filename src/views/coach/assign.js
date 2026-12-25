@@ -18,13 +18,14 @@ import { useNav } from "../../lib/nav.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { addDays, fmtDM, tsAt } from "../../lib/dates.js";
-import { joinFr, plural } from "../../lib/format.js";
+import { cap, joinFr, plural } from "../../lib/format.js";
 import { APP_NAME } from "../../config.js";
 import { isLinked } from "../../lib/link.js";
 import * as E from "../../engine/index.js";
+import { careZonesOf } from "../../engine/session.js";
 import { awayTail } from "./away.js";
-import { programSummary, cleanProgramName, firstNamesIn } from "../../domain/program.js";
-import { normText } from "../../domain/exercises.js";
+import { programSummary, cleanProgramName, firstNamesIn, itemsOf } from "../../domain/program.js";
+import { getExercise, normText } from "../../domain/exercises.js";
 import { isFlagged } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { TEMPLATES } from "../../domain/templates.js";
@@ -143,9 +144,9 @@ export const someNames = (list, w) => {
 /**
  * Ce qui mérite un regard avant d'assigner `t` à ces élèves (CP-15), par groupes. D'abord ce qui passe avant tout
  * programme (VC-06) : un signe grave signalé, le feu vert d'un médecin attendu, une douleur forte. Puis questionnaire santé
- * « oui » pas encore vu avec le coach ; zones à ménager ; élèves en reprise ou en suivi Essentiel face à un programme exigeant
- * (suivi Expert ou public confirmé) ; programme déjà suivi (une copie neuve remplace la leur, réglages propres compris).
- * Un élève n'apparaît que dans le premier groupe qui le concerne.
+ * « oui » pas encore vu avec le coach ; élèves en reprise ou en suivi Essentiel face à un programme exigeant (suivi Expert ou public
+ * confirmé) ; programme déjà suivi (une copie neuve remplace la leur, réglages propres compris). Une zone à ménager n'en est pas un :
+ * l'app s'en sert déjà (`zonesLine`). Un élève n'apparaît que dans le premier groupe qui le concerne.
  * @param {World} w @param {Program} t @param {Client[]} chosen @param {number} [now] @returns {Check[]}
  */
 export function assignChecks(w, t, chosen, now = Date.now()) {
@@ -177,9 +178,6 @@ export function assignChecks(w, t, chosen, now = Date.now()) {
     many => `Tu n'as pas encore confirmé avoir vu ${many ? "leurs" : "ses"} réponses (dans « Aujourd'hui »).`);
   // Grossesse, avis attendu (ELV-06) : ce que l'app fera de ce programme.
   for (const c of chosen) { const x = careCheck(w, c, t); if (x) add(`avis-${c.id}`, "heart", [c], () => x.title, x.sub); }
-  const zoned = chosen.filter(c => !!c.health && Array.isArray(c.health.zones) && c.health.zones.length > 0);
-  add("zones", "triangle-alert", zoned, l => `Zones à ménager : ${joinFr(l.slice(0, 3).map(c => `${E.shownName(w, c) || c.firstName} (${joinFr(c.health.zones.slice(0, 2).map(z => zoneLabel(z.zone).toLowerCase()))})`))}${l.length > 3 ? ` et ${l.length - 3} autres` : ""}`,
-    "Vérifie les exercices qui les sollicitent.");
   const demanding = t.level === "expert" || t.audience === "confirme";
   const below = demanding ? chosen.filter(c => gentle(c) || (RANK[c.level] || 0) < (RANK[t.level] || 0)) : [];
   add("niveau", "triangle-alert", below, l => `${someNames(l, w)} : en reprise ou en suivi Essentiel`,
@@ -201,6 +199,18 @@ export function careLine(w, c, now) {
   if (care && care.kind === "douleur") return `Douleur ${care.pain.score}/10 ${E.zoneAu(care.pain.zone)} ${E.dayWord(care.pain.date, today)}`;
   if (E.clearanceWait(c, E.daysOf(w, c.id))) return "Attend le feu vert d'un médecin";
   return c.health && (c.health.flagged || isFlagged(c.health.answers)) && !c.health.coachAck ? "Questionnaire santé à lire" : "";
+}
+
+/**
+ * Zones à ménager d'un élève coché, dites une fois, sur sa rangée, sans rien à cocher (RC1-26) : ses séances les épargnent déjà
+ * (« Zones à ménager du profil santé », engine/session.js), sauf un exercice que l'app ne connaît pas : elle ne promet pas de l'adapter.
+ * "" : aucune. @param {Client} c @param {Program} t
+ */
+export function zonesLine(c, t) {
+  const zones = careZonesOf(c).map(z => zoneLabel(z).toLowerCase());
+  if (!zones.length) return "";
+  const known = (t.sessions || []).every(s => itemsOf(s).every(it => !!getExercise(it.exerciseId || "")));
+  return `${cap(joinFr(zones))} à ménager : l'app adapte ${known ? "ses exercices" : "les exercices qu'elle connaît"}.`;
 }
 
 /**
@@ -559,7 +569,7 @@ function ConfirmSheet({ open, onClose, onConfirm, chosen, checks, replacing, bac
       ${far && html`<p class="small sub"><${Icon} name="smartphone" class="ca-inline" />${far}</p>`}
       ${checks.length > 0 && html`<div class="stack" style="--gap:8px">
         <h3 class="h3">À vérifier</h3>
-        <p class="xs muted">Décoche ce que tu préfères ne pas faire.</p>
+        <p class="xs muted">Décoche une ligne pour ne pas leur donner ce programme.</p>
         <div class="list cb-as-checks" role="group" aria-label="À vérifier">
           ${checks.map(c => {
             const on = !off.includes(c.id);
@@ -696,8 +706,9 @@ function ClientCheck({ c, on, prog, t, onToggle, cycle, after, care = "" }) {
     ? (prog ? (after ? `Nouveau cycle après ${quote(prog.name)}, ${after}` : `Nouveau cycle, remplace ${quote(prog.name)}`) : "Nouveau cycle")
     : same ? "Suit déjà ce programme"
     : !prog ? "Sans programme" : !on ? `Suit ${quote(prog.name)}` : after ? `Après ${quote(prog.name)}, ${after}` : `Remplace ${quote(prog.name)}`;
+  const zones = on ? zonesLine(c, t) : "";
   return html`<button type="button" class=${`row cb-check-row cb-as-row${on ? " is-on" : ""}`} role="checkbox" aria-checked=${String(on)}
-      aria-label=${[name, care, sub].filter(Boolean).join(", ")} onClick=${() => onToggle(c.id)}>
+      aria-label=${[name, care, sub, zones].filter(Boolean).join(", ")} onClick=${() => onToggle(c.id)}>
     <span class="check" data-on=${String(on)} aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>
     <${Avatar} person=${c} />
     <span class="grow stack" style="--gap:2px">
@@ -706,6 +717,7 @@ function ClientCheck({ c, on, prog, t, onToggle, cycle, after, care = "" }) {
         ${same && html`<${Icon} name="circle-check" size=${14} class="cb-as-same" />`}${sub}
       </span>
       ${care && html`<span class="cb-as-care"><${Icon} name="shield-alert" size=${15} />${care}</span>`}
+      ${zones && html`<span class="subline wrap-any">${zones}</span>`}
     </span>
   </button>`;
 }

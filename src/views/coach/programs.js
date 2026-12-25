@@ -1,8 +1,8 @@
 // @ts-check
 /**
- * Programmes (onglet racine du coach) : « Qu'est-ce que je donne à mes élèves ? ». Mes programmes tout de suite, une
- * phrase chacun ; « Ajouter » propose trois chemins (importer le mien, partir d'un modèle, partir de zéro), les mêmes,
- * en grand, tant qu'il n'y a aucun programme. Les modèles prêts à l'emploi ont leur page (`/programmes/modeles`), avec
+ * Programmes (onglet racine du coach) : « Qu'est-ce que je donne à mes élèves ? ». Ceux que mes élèves suivent d'abord, les miens
+ * comme les modèles prêts, puis le reste des miens, une phrase chacun ; « Ajouter » propose trois chemins (importer le mien, partir
+ * d'un modèle, partir de zéro), les mêmes, en grand, tant que personne n'a de programme. Les modèles prêts à l'emploi ont leur page (`/programmes/modeles`), avec
  * la recherche et les filtres. Sur ordinateur, la liste devient un tableau lisible (requête de conteneur).
  */
 import { html, useMemo, useState, useEffect } from "../../lib/html.js";
@@ -29,8 +29,8 @@ import { loadKept } from "./import-keep.js";
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
 
-/** Recherche dans « Mes programmes » : à partir de ce nombre. En dessous, tout se voit d'un coup d'œil. */
-const SEARCH_FROM = 8;
+/** Recherche dans la liste : à partir de ce nombre. En dessous, tout se voit d'un coup d'œil. */
+const SEARCH_FROM = 10;
 
 /** Texte de recherche d'un programme : nom, objectif, public, suivi, séances et exercices. @param {Program} p */
 function haystack(p) {
@@ -50,6 +50,11 @@ export function ProgramsView({ base, page }) {
     .filter(p => p && !p.clientId && !getTemplate(p.id))
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)), [w.programs]);
   const followers = useMemo(() => followersByTemplate(w), [w]);
+  // Donnés à quelqu'un, en cours ou à venir : les plus suivis d'abord, à égalité les miens (RC1-35).
+  const given = useMemo(() => {
+    const n = (/** @type {Program} */ p) => { const f = followers.get(p.id); return f ? f.following.length + f.upcoming.length : 0; };
+    return [...mine, ...TEMPLATES].filter(p => n(p) > 0).sort((a, b) => n(b) - n(a));
+  }, [mine, followers]);
   // Venu de la fiche d'un élève (CP-32, `?pour=<id>`) : chaque programme s'ouvre prêt à lui être donné.
   const pour = useMemo(() => {
     const id = nav.params.pour;
@@ -64,7 +69,7 @@ export function ProgramsView({ base, page }) {
   const For = pour ? html`<${ForWho} client=${pour} base=${base} />` : null;
   return page === "modeles"
     ? html`<${Models} base=${base} mine=${mine} table=${table} head=${For} />`
-    : html`<${Mine} base=${base} mine=${mine} table=${table} head=${For} pour=${pour} />`;
+    : html`<${Mine} base=${base} mine=${mine} given=${given} table=${table} head=${For} pour=${pour} />`;
 }
 
 /** @typedef {{ followers: Map<string, import("./programs-bits.js").Follow>, word?: string, onOpen: (p: Program) => void, pour: string }} Shared Ce que partagent les listes */
@@ -80,8 +85,8 @@ function ForWho({ client, base }) {
 
 /* ================= Mes programmes ================= */
 
-/** @param {{ base: string, mine: Program[], table: Shared, head: any, pour: Client|null }} props */
-function Mine({ base, mine, table, head, pour }) {
+/** @param {{ base: string, mine: Program[], given: Program[], table: Shared, head: any, pour: Client|null }} props `given` : ceux que des élèves suivent, à moi ou non */
+function Mine({ base, mine, given, table, head, pour }) {
   const nav = useNav();
   const toast = useToast();
   const [adding, setAdding] = useState(false);
@@ -90,7 +95,8 @@ function Mine({ base, mine, table, head, pour }) {
   // Relecture d'import pas encore enregistrée (rechargement, app fermée par iOS) : on peut la reprendre (CP-08).
   const [kept, setKept] = useState(/** @type {import("./import-keep.js").KeptReview|null} */ (null));
   useEffect(() => { let alive = true; loadKept().then(r => { if (alive) setKept(r); }); return () => { alive = false; }; }, []);
-  const f = useFinder(mine);
+  const all = useMemo(() => [...given, ...mine.filter(p => !given.includes(p))], [given, mine]);
+  const f = useFinder(all), live = f.shown.filter(p => given.includes(p)), rest = f.shown.filter(p => !given.includes(p));
 
   const create = () => {
     const now = Date.now();
@@ -108,6 +114,7 @@ function Mine({ base, mine, table, head, pour }) {
     haptic("tap");
     nav.go(id === "modele" ? models : `${base}/importer`);
   };
+  const mineTitle = mine.some(p => given.includes(p)) ? "Mes autres programmes" : "Mes programmes";
   const back = kept && html`<${List}>
     <${Row} icon="file-text" title="Reprendre ta relecture" sub=${`${kept.review.fileName}, ${fmtAgo(kept.at, Date.now())}`}
       onClick=${() => { haptic("tap"); nav.go(`${base}/importer?reprendre=1`); }} />
@@ -115,23 +122,26 @@ function Mine({ base, mine, table, head, pour }) {
 
   return html`<div class="scroll">
     <div class="page wide wrap-rows cb-programs">
-      <${PageHead} title="Programmes" right=${mine.length > 0 && html`<${Button} kind="soft" icon="plus" label="Ajouter un programme" onClick=${() => { haptic("tap"); setAdding(true); }}><span class="cb-add-t">Ajouter</span><//>`} />
+      <${PageHead} title="Programmes" right=${all.length > 0 && html`<${Button} kind="soft" icon="plus" label="Ajouter un programme" onClick=${() => { haptic("tap"); setAdding(true); }}><span class="cb-add-t">Ajouter</span><//>`} />
       <div class="cb-stackpage">
         ${head}
         ${back}
-        ${!mine.length
+        ${!all.length
           ? html`<section aria-labelledby="cb-first">
               <h2 class="h2 cb-first" id="cb-first">Par quoi commencer ?</h2>
               <${StartWays} big onPick=${start} />
             </section>`
           : html`
-            <section aria-labelledby="cb-mine">
-              <${SectionHead} id="cb-mine" title="Mes programmes" />
-              ${mine.length >= SEARCH_FROM && html`<${Finder} f=${f} all=${mine} />`}
-              ${f.shown.length
-                ? html`<${ProgramTable} ...${table} list=${f.shown} label="Mes programmes" draftOf=${drafts.has} />`
-                : html`<${NoMatch} reset=${f.reset} />`}
-            </section>
+            ${all.length >= SEARCH_FROM && html`<${Finder} f=${f} all=${all} />`}
+            ${live.length > 0 && html`<section aria-labelledby="cb-given">
+              <${SectionHead} id="cb-given" title=${`Donnés à mes ${wordPlural(table.word || "élève")}`} />
+              <${ProgramTable} ...${table} list=${live} label=${`Donnés à mes ${wordPlural(table.word || "élève")}`} draftOf=${drafts.has} />
+            </section>`}
+            ${rest.length > 0 && html`<section aria-labelledby="cb-mine">
+              <${SectionHead} id="cb-mine" title=${mineTitle} />
+              <${ProgramTable} ...${table} list=${rest} label=${mineTitle} draftOf=${drafts.has} />
+            </section>`}
+            ${!f.shown.length && html`<${NoMatch} reset=${f.reset} />`}
             <${List}>
               <${Row} icon="layers" title="Modèles prêts à l'emploi" sub=${`${plural(TEMPLATES.length, "programme")} à adapter`} onClick=${() => { haptic("tap"); nav.go(models); }} />
             <//>`}

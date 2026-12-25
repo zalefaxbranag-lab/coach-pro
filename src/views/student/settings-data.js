@@ -316,7 +316,7 @@ th{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:#4A5161}ul
 <p class="muted">Créé par ${esc(APP_NAME)} le ${dayText(today)}${coach ? `, suivi avec ${esc(coachName)}` : ""}.</p>
 ${mediaNote ? `<p class="note">${mediaNote}</p>
 ` : ""}${body}
-<p class="muted">Une version technique de ces données existe pour une autre application : Moi, puis « Exporter vers une autre app ».</p>
+<p class="muted">Si tu changes d'app un jour : dans Moi, « Mes données », puis « Exporter vers une autre app ».</p>
 </main></body></html>
 `;
 }

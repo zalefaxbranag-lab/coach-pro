@@ -37,7 +37,7 @@
 @keyframes ca-in { from { grid-template-rows: 0fr; opacity: 0; } to { grid-template-rows: 1fr; opacity: 1; } }
 @keyframes ca-out { from { grid-template-rows: 1fr; opacity: 1; } to { grid-template-rows: 0fr; opacity: 0; } }
 .ca-item { position: relative; border-radius: var(--r); }
-.ca-item h2 { margin: 0; font: inherit; min-width: 0; }
+.ca-item :is(h2, h3) { margin: 0; font: inherit; min-width: 0; }
 .ca-item-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 4px; }
 .ca-hit { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 66px; padding: 9px 8px; border: 0; border-radius: var(--r); background: none; font: inherit; color: inherit; text-align: left; }
 button.ca-hit { cursor: pointer; transition: background var(--dur); }
@@ -47,11 +47,21 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-hit .chev { width: 18px; height: 18px; flex: none; color: var(--text-3); }
 .ca-cards > li + li .ca-item:not(.open)::before { content: ""; position: absolute; top: 0; left: 66px; right: 8px; height: 1px; background: var(--line); }
 .ca-cards > li:has(.ca-item.open) + li .ca-item::before { display: none; }
+/* Un autre sujet de la même personne : sa phrase seule, sous son nom ; dans la colonne du visage, l'icône dit de quoi il s'agit. */
+.ca-cards > li.next .ca-item::before { display: none; }
+.ca-cards > li.next .ca-item:not(.open) .ca-hit { min-height: 48px; padding-top: 5px; padding-bottom: 7px; }
+.ca-cards > li:has(+ li.next) .ca-item.open { margin-bottom: 4px; }
+.ca-item-next { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
+.ca-item-next .badge, .ca-item-next .ca-go { flex: none; }
+.ca-item.open .ca-item-next .ca-go { margin-top: 4px; }
 
 /* Le visage, et de quoi il s'agit */
 .ca-face { position: relative; flex: none; display: block; }
 .ca-face .avatar.m, .ca-face .avatar:not(.l) { --sz: 44px; }
 .ca-face .presence { top: -1px; bottom: auto; }
+.ca-face.sub { width: 44px; display: grid; place-items: center; }
+.ca-face.sub .ca-kind-dot { position: static; width: 26px; height: 26px; }
+.ca-face.sub .ca-kind-dot svg { width: 15px; height: 15px; }
 .ca-kind-dot { position: absolute; right: -5px; bottom: -4px; width: 21px; height: 21px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); color: var(--text-2); box-shadow: 0 0 0 1px var(--line-2); }
 .ca-kind-dot svg { width: 12.5px; height: 12.5px; stroke-width: 2.4; }
 .ca-kind-dot.t-danger { background: var(--danger-fill); color: #fff; box-shadow: 0 0 0 2px var(--bg); }
@@ -233,6 +243,8 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-table tbody tr:last-child td { border-bottom: 0; }
 .ca-fiche .topbar .title { transition: opacity .16s ease; }
 .ca-fiche:not(.ca-bar-name) .topbar .title { opacity: 0; }
+/* Une page de la fiche (« Paiements de Christophe ») : un long titre passe sur deux lignes au lieu d'être coupé. */
+.ca-onpage .topbar .title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; line-height: 1.15; text-wrap: balance; overflow-wrap: anywhere; }
 .ca-cell-name { display: flex; align-items: center; gap: 14px; width: 100%; min-width: 0; min-height: 52px; padding: 4px 0; border: 0; background: none; text-align: left; color: inherit; font: inherit; cursor: pointer; }
 .ca-mweek { display: inline-flex; gap: 4px; }
 .ca-mweek i { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; font-style: normal; font-size: 10px; background: var(--surface-3); color: var(--text-3); }
@@ -628,6 +640,8 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-draft-line svg { width: 14px; height: 14px; flex: none; }
 .ca-tab-draft { display: inline-flex; align-items: center; margin-left: 4px; color: var(--accent-text); }
 .ca-tab-draft svg { width: 13px; height: 13px; }
+.ca-tab-draft.alert { color: var(--danger); }
+.chip[aria-pressed="true"] .ca-tab-draft { color: inherit; }
 .ca-reply-links { flex-wrap: wrap; row-gap: 0; }
 .ca-ctx-head { margin: 0; }
 .ca-ctx-more { align-self: flex-start; }
@@ -707,3 +721,5 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 
 /* lot v7-mots */
 /* « Julie parle de sa santé : à lire d'abord », sous « 6 bilans à valider » (ELV-03). */
+/* Carte de la formule, iPhone en affichage agrandi (320 px) : la pastille passe sous le nom, elle ne l'écrase plus. */
+@media (max-width: 345px) { .ca-bill-top { flex-wrap: wrap; gap: 8px; } .ca-bill-top > .stack { flex: 1 1 100%; } }

@@ -10,9 +10,9 @@ import { CLEARANCE_WAIT, jointWhere, jointWhy, JOINT_RULE, talkPending, talkWait
 import { pregnancyAvoids, pregnancyWhy, pregnancySwap, pregnancyGone, PREGNANCY_RULE, PREGNANCY_PACE } from "../domain/pregnancy.js";
 import { clearanceWait } from "./alerts.js";
 import { pregnancyCare } from "./care.js";
-import { isCareZone, zoneLabel } from "../domain/zones.js";
+import { isCareZone, isHeadZone, zoneLabel } from "../domain/zones.js";
 import { agenda } from "./agenda.js";
-import { readinessMode, painListOf, painSaid, strongPending, zoneAu, zoneLe, zonesTon, longPain, prudentText, mildOf, lightParts, lightMinutes, lightSpares, lightText } from "./readiness.js";
+import { readinessMode, painListOf, painSaid, strongPending, zoneAu, zoneLe, zoneTon, zonesTon, longPain, prudentText, mildOf, lightParts, lightMinutes, lightSpares, lightText } from "./readiness.js";
 import { isSignal } from "./hurt.js";
 import { examsOf, strongPains } from "./exam.js";
 import { equipmentAlternative, zoneSafeAlternative, painAlternative, missingGear, guardOf, isLoaded, notCalm } from "./swap.js";
@@ -20,7 +20,7 @@ import { itemHistory, nextTarget, historyHold, afterStrong, careHold, PRUDENT_HO
 import { doseFor, shortItem, shortBlock, TIMED, calmBlock, builtMinutes } from "./dose.js";
 import { repriseOf, repriseWhy } from "./reprise.js";
 import { nutritionFor, nutritionModeOf } from "./nutrition.js";
-import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf, daysOf, programFor, rulesOf, todayOf, ageAt, rulesKey, carriedLog, inPersonOn, LIVE_MS, dn, kn, mondayDn, sessionOfLog, tzOf } from "./util.js";
+import { normRules, isNum, round05, sessionOf, logsOf, visitsOf, setsOf, openLog, clientOf, daysOf, programFor, rulesOf, todayOf, ageAt, rulesKey, carriedLog, inPersonOn, LIVE_MS, dn, kn, mondayDn, sessionOfLog, tzOf } from "./util.js";
 import { plural } from "../lib/format.js";
 import { doneOf, deEx } from "./words.js";
 import { timeKnown } from "./noted-by.js";
@@ -577,7 +577,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   // La séance et sa forme du jour vont ensemble : celle d'hier si la séance a commencé hier.
   const logDay = !openLog(day) && carried ? D[carried.date] : day;
   // Nouvelle séance (`fresh`) : elle part de zéro, même si c'est la même séance qu'une déjà faite aujourd'hui.
-  let doneLog = open || opts.fresh ? null : logsOf(day).find(l => l.status === "faite" || (l.status === "abandonnee" && setsOf(l).length > 0)) || null;
+  let doneLog = open || opts.fresh ? null : visitsOf(day).find(l => l.status === "faite" || (l.status === "abandonnee" && setsOf(l).length > 0)) || null;
   // Deuxième séance de la journée (K10) : une autre séance choisie ne reprend rien de celle déjà faite.
   if (doneLog && opts.sessionId && opts.sessionId !== doneLog.sessionId) doneLog = null;
   const log = open || doneLog;
@@ -657,7 +657,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   }
   if (!log && jointNsp && mode === "normale") { mode = "prudente"; modeWhy = jointWhy(); byPain = false; } // même choisie
   if (!log && pregnant && mode === "normale") { mode = "prudente"; modeWhy = pregnancyWhy(preg); byPain = false; }
-  const guard = guardOf({ pregnant: !!preg, mode, lead }); // ce qu'aucun remplacement ne choisit aujourd'hui
+  const guard = guardOf({ pregnant: !!preg, mode, lead, novice: client.level === "essentiel" }); // ce qu'aucun remplacement ne choisit aujourd'hui
   // Prudente pour sa santé seulement, tant que ça dure : une charge que le coach a réglée en le sachant vaut (`careHold`).
   const careOnly = (pregnant && modeWhy === pregnancyWhy(preg)) || (jointNsp && modeWhy === jointWhy());
   // Reprise après une coupure (deux semaines ou plus sans séance d'entraînement) : la première semaine est prudente, une
@@ -665,7 +665,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const reprise = log ? log.reprise || null : session && R.reprise !== "meme" ? repriseOf(D, today) : null;
   if (reprise && !log && mode === "normale" && !opts.mode) { mode = "prudente"; modeWhy = repriseWhy(reprise); }
   else if (reprise && log && mode === "prudente" && rm.mode === "normale") modeWhy = repriseWhy(reprise);
-  const zonesIn = (/** @type {{zone:string}[]} */ l) => [...new Set(l.map(p => p.zone))].filter(z => z !== "tete");
+  const zonesIn = (/** @type {{zone:string}[]} */ l) => [...new Set(l.map(p => p.zone))].filter(z => !isHeadZone(z));
   // Zones que rien ne sollicite aujourd'hui, quel que soit le mode (VE-03, VE-05) : l'exercice est remplacé, sinon retiré.
   // En séance légère, une simple gêne compte aussi. `sore` : les gênes sous le seuil, évitées à choix égal.
   const spare = mode === "legere" ? [...pains, ...ask] : [...over, ...ask];
@@ -710,18 +710,17 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const sore = painZones.filter(z => !avoid.includes(z));
   /** Remplaçant pour la douleur du jour (voir `painAlternative`). @param {Item} it @param {boolean} gentle @param {Set<string>} tk */
   const painAlt = (it, gentle, tk) => painAlternative(it, avoid, tk, { kit, bare, gentle, sore, ...guard });
-  // Séance courte (express, version découverte) pas encore commencée, avec une zone à ménager ou une douleur : les
-  // exercices choisissent leur variante avant l'échauffement, qui prend ce qui reste (le pont fessier va à l'exercice
-  // principal, pas au dérouillage, EN-11). Mêmes règles que plus bas (douleur du jour, puis zone à ménager).
+  // Séance pas encore commencée, avec une zone à ménager ou une douleur : les exercices choisissent leur variante avant
+  // l'échauffement, qui prend ce qui reste (le pont fessier va à l'exercice principal, pas au dérouillage, EN-11). Mêmes
+  // règles que plus bas (douleur du jour, puis zone à ménager), et le même ordre qu'une douleur dite en route (`spareOpen`).
   /** @type {Map<string, ReturnType<typeof zoneSafeAlternative>>} */
   const chosen = new Map();
-  if (short && !log && session && mode !== "repos" && (avoid.length || pregnant)) {
-    const firstMob = (session.blocks || []).find(b => b && b.type === "mobilite");
-    const warmIds = new Set(firstMob ? (firstMob.items || []).map(it => it && it.id) : []);
+  if (!log && session && mode !== "repos" && (avoid.length || pregnant)) {
+    const mob = new Set((session.blocks || []).flatMap(b => (b && b.type === "mobilite" ? b.items || [] : []).map(it => it && it.id)));
     const t = new Set(taken);
-    for (const it of [...planned.filter(x => !warmIds.has(x.id)), ...planned.filter(x => warmIds.has(x.id))]) {
+    for (const it of [...planned.filter(x => !mob.has(x.id)), ...planned.filter(x => mob.has(x.id))]) {
       const z = zonesOf(it.exerciseId);
-      const gentle = warmIds.has(it.id);
+      const gentle = mob.has(it.id);
       /** @type {ReturnType<typeof zoneSafeAlternative>} */
       let alt;
       if (z.some(x => spareZones.includes(x))) alt = painAlt(it, gentle, t);
@@ -731,7 +730,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
       if (alt) t.add(alt.ex.id);
     }
   }
-  /** Variante choisie d'avance (séance courte), si elle est encore libre. @param {string} id */
+  /** Variante choisie d'avance, si elle est encore libre. @param {string} id */
   const preChosen = id => { const a = chosen.get(id); return a && !taken.has(a.ex.id) ? a : null; };
   // Express (reprise après une pause) : la mobilité du début est gardée (5 min pour se dérouiller), puis
   // EXPRESS_EXERCISES exercices principaux, 2 séries chacun ; ou le bloc au chrono qui ouvre la séance (`shortPart`).
@@ -785,13 +784,15 @@ function buildPlan(client, program, days, R, now, opts, carried) {
           if (!alt) { cut++; removed.push({ itemId: it.id, name, why: `Retiré aujourd'hui : ${name} sollicite ${zoneLe(p.zone)}, et rien d'assez doux ne le remplace.`, ...rule }); continue; }
           swapped++;
           const why = p.date ? `${zoneLabel(p.zone)} à ménager en attendant ${p.exam ? "un avis médical" : "de tes nouvelles"}` : `Douleur ${zoneAu(p.zone)}`;
-          sub = { from: exId || "", fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `${why} : exercice remplacé, ${name} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? (coach ? `, l'alternative prévue par ${coach}` : ", l'alternative prévue dans ton programme") : ""}.`, ...rule };
+          sub = { from: exId || "", fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `${why} : exercice remplacé${alt.byCoach ? "" : " par l'app"}, ${name} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? (coach ? `, l'alternative prévue par ${coach}` : ", l'alternative prévue dans ton programme") : ""}.`, ...rule };
         } else if (care.length && !log && exId && zonesOf(exId).some(z => care.includes(z))) {
           // Zone à ménager : la variante qui l'épargne, d'office, avant de commencer (notée dans le journal au départ).
           const zone = /** @type {string} */ (zonesOf(exId).find(z => care.includes(z)));
           const alt = preChosen(it.id) || zoneSafeAlternative(it, avoid, kit, taken, { bare, gentle: b.type === "mobilite", sore, ...guard });
           if (!alt) { removed.push({ itemId: it.id, name, why: `Retiré : ${name} sollicite ${zoneLe(zone)}, une zone à ménager, et aucune variante ne l'épargne.`, rule: HEALTH_RULE }); continue; }
-          sub = { from: exId, fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `${zoneLabel(zone)} à ménager : ${name} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? (coach ? `, l'alternative prévue par ${coach}` : ", l'alternative prévue dans ton programme") : ""}.`, rule: HEALTH_RULE };
+          sub = { from: exId, fromName: name, to: alt.ex.id, toName: alt.ex.name, rule: HEALTH_RULE,
+            why: alt.byCoach && !alt.soft ? `${zoneLabel(zone)} à ménager : ${name} → ${alt.ex.name}, l'alternative prévue ${coach ? `par ${coach}` : "dans ton programme"}.`
+              : `Remplacé par l'app pour ménager ${zoneTon(zone)} : ${name} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : ""}.` };
         } else if (pregnant && !log && exId && getExercise(exId) && pregnancyAvoids({ id: exId })) {
           // Grossesse ou accouchement récent : un exercice plus doux, d'office, avant de commencer (ELV-06).
           const alt = preChosen(it.id) || zoneSafeAlternative(it, avoid, kit, taken, { bare, gentle: b.type === "mobilite", sore, ...guard });
@@ -924,7 +925,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const discovery = short && !asked && !!ag.today.discovery;
   if (short && !log && session) {
     const what = `5 min pour te dérouiller, puis ${coreSaid({ items, blocks })}, ${minutes} min en tout.`;
-    why = asked ? `Version courte : ${what}` : discovery ? `Ta première séance, en version découverte : ${what} La séance entière viendra la fois suivante.` : `Tu as fait une pause : on reprend en douceur. ${what}`;
+    why = asked ? `Version courte : ${what}` : discovery ? `Ta première séance, en version courte : ${what} La séance entière viendra la fois suivante.` : `Tu as fait une pause : on reprend en douceur. ${what}`;
   }
   if (opts.sessionId && !log) { kind = "seance"; why = session ? `Séance choisie : ${session.name}${asked && short ? ", en version courte" : ""}.` : why; }
   if (open && logDay !== day) { kind = "seance"; why = `Séance en cours : ${open.name || (session && session.name) || "Séance"}.`; }

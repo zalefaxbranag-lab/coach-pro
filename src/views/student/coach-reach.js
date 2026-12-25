@@ -62,6 +62,10 @@ export function awareLine(w, name) {
  */
 export const onceSent = (w, name, said) => (coachLater(w) ? awareLine(w, name) : said);
 
+/** « Je suis malade » : le coach l'apprend tout seul (EL1-18), tout de suite ou au retour du réseau ; "" en solo, ou d'où rien ne part.
+ * @param {World|null|undefined} w @param {string} name */
+export const sickLine = (w, name) => (coachLater(w) ? `${name} le verra dès que tu auras du réseau.` : coachHears(w) ? `${name} le voit.` : "");
+
 /** Après une alerte (douleur forte, malaise) : partie pour de vrai, ou à transmettre soi-même. @param {World|null|undefined} w @param {string} name */
 export function alertLine(w, name) {
   if (coachLater(w)) return `Pas de réseau${NB}: l'alerte partira dès que tu en retrouves. Préviens ${name} toi-même.`;

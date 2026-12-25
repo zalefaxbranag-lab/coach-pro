@@ -4,62 +4,21 @@
 // Le vrai écran, joué dans tous les ordres : passer le premier, le dernier, tous, revenir par « Plan de la séance », supprimer une série.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { html } from "../../src/lib/html.js";
 import { store } from "../../src/lib/store.js";
-import { MemoryNav } from "../../src/lib/nav.js";
-import { Screen } from "../../src/ui/screen.js";
 import * as E from "../../src/engine/index.js";
-import { StudentShell } from "../../src/views/student/shell.js";
 import * as P from "../../src/views/student/session-plan.js";
-import { rendu } from "../rendu.js";
-import { closeReal, openReal, state, studentWorld } from "../lib/vrais-mondes.js";
+import { closeReal, openReal, state } from "../lib/vrais-mondes.js";
+import { A, AMRAP, B, C, clean, EMOM, EV, IV, MOB, only, open, running, seen, SS, TXT } from "../lib/seance-ouverte.js";
 
-/** @typedef {import("../../src/lib/types.js").World} World */
 const g = /** @type {any} */ (globalThis);
 before(async () => { await openReal(); g.requestAnimationFrame = () => 0; state("ok"); });
 after(() => { closeReal(); delete g.requestAnimationFrame; delete g.localStorage; });
 
-const line = (/** @type {string} */ id, /** @type {string} */ exerciseId, /** @type {string} */ name, more = {}) => ({ id, exerciseId, name, sets: 1, reps: 10, restSec: 60, ...more });
-const MOB = { id: "bm", type: "mobilite", minutes: 5, items: [line("m1", "chat_vache", "Chat-vache", { reps: 8, restSec: undefined }), line("m2", "bird_dog", "Bird dog", { reps: 8, restSec: undefined })] };
-const A = { id: "ba", type: "series", items: [line("i1", "squat_goblet", "Squat goblet")] };
-const B = { id: "bb", type: "series", items: [line("i2", "rowing_poulie", "Tirage horizontal")] };
-const C = { id: "bc", type: "series", items: [line("i3", "gainage_planche", "Gainage", { reps: undefined, sec: 20 })] };
-const SS = { id: "bs", type: "superset", restSec: 60, items: [line("s1", "developpe_couche", "Développé couché", { sets: 2 }), line("s2", "rowing_poulie", "Tirage horizontal", { sets: 2 })] };
-const TXT = { id: "bt", type: "texte", text: "Bois un peu d'eau.", items: [] };
-const EMOM = { id: "be", type: "emom", minutes: 2, items: [line("e1", "squat_goblet", "Squat goblet")] };
-const AMRAP = { id: "bx", type: "amrap", minutes: 6, items: [line("x1", "pompes", "Pompes")] };
-const IV = { id: "bv", type: "intervalles", restSec: 30, items: [line("v1", "rameur", "Rameur", { sets: 2, reps: undefined, sec: 30, restSec: undefined })] };
-
-/** Nadia, sa séance commencée (rien de noté), avec ces blocs. @param {any[]} blocks @returns {World} */
-function running(blocks) {
-  g.localStorage = { m: /** @type {Record<string, string>} */ ({}), getItem(/** @type {string} */ k) { return this.m[k] ?? null; }, setItem(/** @type {string} */ k, /** @type {string} */ v) { this.m[k] = String(v); }, removeItem(/** @type {string} */ k) { delete this.m[k]; } };
-  const now = Date.now(), src = studentWorld("julie"), c = src.clients[0], p = /** @type {any} */ (E.programFor(src, "julie"));
-  /** @type {any} */
-  let w = { ...src, days: { julie: {} }, messages: [], checkins: [], decisions: [], clients: [{ ...c, firstName: "Nadia", level: "essentiel", health: { answers: {}, date: E.todayOf(c, now), flagged: false, zones: [] }, equipment: undefined }],
-    programs: [{ ...p, schedule: { mode: "souple", perWeek: 3 }, sessions: [{ id: "sA", name: "Séance A", minutes: 30, blocks }] }] };
-  w = E.startSession(w, { clientId: "julie", sessionId: "sA" }, now);
-  assert.ok(E.todayFor(w, "julie", now)?.inProgress, "la séance est en cours");
-  return w;
-}
-const open = () => rendu(() => html`<${Screen}><${MemoryNav} start="/suivi/seance/aujourdhui"><${StudentShell} base="/suivi" mode="suivi" /><//><//>`, { layout: true });
-const clean = (/** @type {string} */ s) => s.replace(/[\s\u00a0\u202f]+/g, " ").trim();
-const big = (/** @type {ReturnType<typeof open>} */ v) => v.nodes(n => n.type === "button" && /\bprimary\b/.test(String(n.props.class || "")));
-const EV = { preventDefault() {}, stopPropagation() {}, currentTarget: {}, detail: 0 };
-
-/** Où l'on en est, pour l'essai : l'écran sans le chrono. @param {ReturnType<typeof open>} v */
-const seen = v => v.text().replace(/\d+:\d\d/g, "0:00");
-/** Le seul gros bouton de l'écran ; échoue s'il manque, s'il y en a deux, ou s'il est éteint sans raison. @param {ReturnType<typeof open>} v @param {string} how */
-function only(v, how) {
-  const b = big(v), at = `${how} : « ${v.text().slice(0, 420)} »`;
-  assert.equal(b.length, 1, `${b.length} gros bouton(s) après ${at}`);
-  const label = clean(b[0].text);
-  assert.ok(!b[0].props.disabled || label === "Fait pour cette minute", `gros bouton éteint « ${label} » après ${at}`);
-  return { label, go: () => v.act(() => b[0].props.onClick(EV)) };
-}
-
 /** Les gestes de la séance, tels qu'on les touche. @type {Record<string, (v: ReturnType<typeof open>) => Promise<boolean>>} */
 const DO = {
   "le gros bouton": async v => { const b = only(v, "le gros bouton"); if (/^Terminer/.test(b.label)) return false; await b.go(); return true; },
+  // Pendant le repos, le gros bouton lance d'abord la série (« Reprendre : série 2 »), puis il la note (« Série faite »).
+  "une série": async v => { if (/^(?:Commencer|Reprendre) : /.test(only(v, "une série").label)) await only(v, "une série").go(); const b = only(v, "une série"); if (/^Terminer/.test(b.label)) return false; await b.go(); return true; },
   "« Passer »": async v => {
     await v.tap("Autres actions");
     const b = v.nodes(n => n.type === "button" && /^\s*Passer /.test(clean(n.text)));
@@ -98,10 +57,10 @@ test("trois exercices, dans tous les ordres : toujours un gros bouton, un seul, 
     if (known.has(key)) continue;
     known.add(key);
     labels.add(b.label);
-    if (path.length < 5) for (const g1 of Object.keys(DO)) todo.push([...path, g1]);
+    if (path.length < 5) for (const g1 of Object.keys(DO)) if (g1 !== SET) todo.push([...path, g1]);
     // En touchant toujours le gros bouton, on finit la séance.
     let last = b, i = 0;
-    for (; i < 14 && !/^Terminer la séance$/.test(last.label); i++) { await last.go(); last = only(v, `${how}, puis le gros bouton ${i + 1} fois`); }
+    for (; i < 20 && !/^Terminer la séance$/.test(last.label); i++) { await last.go(); last = only(v, `${how}, puis le gros bouton ${i + 1} fois`); }
     assert.match(last.label, /^Terminer la séance$/, `${how} : le gros bouton ne mène pas à la fin`);
     n++;
   }
@@ -116,22 +75,22 @@ async function played(blocks, path) {
   for (const k of path) assert.ok(await DO[k](v), `« ${k} » impossible : ${v.text().slice(0, 300)}`);
   return v;
 }
-const GO = "le gros bouton", SKIP = "« Passer »", PLAN = (/** @type {number} */ i) => `le plan, ligne ${i}`;
+const GO = "le gros bouton", SET = "une série", SKIP = "« Passer »", PLAN = (/** @type {number} */ i) => `le plan, ligne ${i}`;
 
 test("le chemin vu en vrai : exercice 1 fait, 2 passé, 3 fini → « Il te reste : Tirage horizontal », « Le faire », « Terminer la séance »", async () => {
-  const v = await played([A, B, C], [GO, GO, SKIP, GO]);
+  const v = await played([A, B, C], [SET, GO, SKIP, SET]);
   assert.match(v.text(), /Il te reste : Tirage horizontal Le faire Terminer la séance$/);
   assert.equal(only(v, "l'exercice 3").label, "Le faire");
   assert.equal(v.nodes(n => n.type === "button" && clean(n.text) === "Terminer la séance").length, 1, "on peut aussi finir là");
   await only(v, "l'exercice 3").go();
   assert.match(v.text(), /Tirage horizontal .*Série 1 sur 1/, "« Le faire » ouvre l'exercice passé");
-  await DO[GO](v);
+  await DO[SET](v);
   assert.equal(only(v, "tout fait").label, "Terminer la séance");
   assert.doesNotMatch(v.text(), /Il te reste/);
 });
 
 test("« Terminer la séance » sous « Il te reste : … » : ce qui reste vient d'être dit, on ne le redemande pas", async () => {
-  const v = await played([A, B, C], [GO, GO, SKIP, GO]);
+  const v = await played([A, B, C], [SET, GO, SKIP, SET]);
   await v.tap("Terminer la séance");
   assert.doesNotMatch(v.text(), /Terminer la séance \?/);
   assert.match(v.text(), /Fin de séance/);
@@ -141,7 +100,7 @@ test("échauffement, superset, consigne et blocs au chrono : un gros bouton à c
   const at = Date.now, wait = (/** @type {number} */ s) => { const t = Date.now() + s * 1000; Date.now = () => t; };
   try {
     // L'échauffement laissé de côté par le plan : il ne se réclame pas une fois les exercices faits.
-    const v = await played([MOB, A, B, C], [PLAN(2), GO, GO, GO, GO, GO]);
+    const v = await played([MOB, A, B, C], [PLAN(2), SET, GO, SET, GO, SET]);
     assert.equal(only(v, "les trois exercices faits").label, "Terminer la séance", v.text().slice(0, 300));
     for (const [blocks, name] of /** @type {[any[], string][]} */ ([[[MOB, SS, A], "superset"], [[A, TXT], "consigne"], [[TXT, A], "consigne d'abord"], [[A, EMOM], "chaque minute"], [[EMOM, A], "chaque minute d'abord"], [[A, AMRAP], "max de tours"], [[AMRAP, B], "max de tours d'abord"]])) {
       Date.now = at;
@@ -176,10 +135,10 @@ test("intervalles : le chrono mène, et il y a quand même un gros bouton (effor
 });
 
 test("« Ajouter une série » touché par erreur : on en revient", async () => {
-  const v = await played([A, B], [GO]);
+  const v = await played([A, B], [SET]);
   assert.equal(only(v, "exercice 1 fait").label, "Suivant : Tirage horizontal");
   await v.tap("Ajouter une série");
-  assert.match(only(v, "une série en plus").label, /^(?:Série faite|Valider)/);
+  assert.equal(only(v, "une série en plus, pendant le repos").label, "Reprendre : série 2");
   await v.tap("Pas de série en plus");
   assert.equal(only(v, "finalement non").label, "Suivant : Tirage horizontal");
 });
@@ -187,7 +146,7 @@ test("« Ajouter une série » touché par erreur : on en revient", async () => 
 test("plus aucun exercice dans la séance (tous retirés) : « Terminer la séance », en bas, à sa place", async () => {
   const w = running([A]), k = Object.keys(w.days.julie)[0], day = /** @type {any} */ (w.days.julie[k]);
   const s = day.sessions[0];
-  await store.init(/** @type {any} */ ({ ...w, days: { julie: { [k]: { ...day, sessions: [{ ...s, subs: [{ itemId: "i1", from: "squat_goblet", to: null, why: "Retiré." }] }] } } } }));
+  await store.init(/** @type {any} */ ({ ...w, days: { julie: { [k]: { ...day, sessions: [{ ...s, subs: [{ itemId: "i1", from: "squat-goblet", to: null, why: "Retiré." }] }] } } } }));
   const v = open();
   assert.match(v.text(), /Plus rien à faire dans cette séance/);
   assert.equal(only(v, "séance vidée").label, "Terminer la séance");

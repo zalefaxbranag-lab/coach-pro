@@ -519,8 +519,9 @@ export function StopScreen({ kind, where = "seance", mistake, onClose }) {
     try { ok = !!mistake?.onMistake?.(); } catch { ok = false; }
     if (ok) onClose(); else setStep("failed");
   };
-  return html`<div class="stop" role="alertdialog" aria-modal="true" aria-labelledby="stop-t" aria-describedby="stop-d" tabindex="-1" ref=${ref} onClickCapture=${guard}>
-    ${!(mistake && mistake.me) && html`<${Icon} name="shield-alert" size=${44} />`}
+  const who = mistake && mistake.me;
+  return html`<div class=${who ? "stop" : "stop sa-stop-low"} role="alertdialog" aria-modal="true" aria-labelledby="stop-t" aria-describedby="stop-d" tabindex="-1" ref=${ref} onClickCapture=${guard}>
+    ${!who && html`<${Icon} name="shield-alert" size=${44} />`}
     <h1 class="h1" id="stop-t">${c.title}</h1>
     <p id="stop-d">${c.lead}</p>
     <p class="strong">${c.line}</p>
@@ -528,32 +529,31 @@ export function StopScreen({ kind, where = "seance", mistake, onClose }) {
       <${Icon} name=${n.href.startsWith("sms:") ? "message-circle" : "phone"} />
       <span class="call-t"><b>${n.href.startsWith("sms:") ? `Écrire au ${n.number}` : `Appeler le ${n.number}`}</b><small>${n.label}</small></span>
     </a>`)}
-    <ol class="stop-steps">${c.steps.map(st => html`<li key=${st}>${st}</li>`)}</ol>
-    ${!(mistake && mistake.me) && html`<p class="small" style="opacity:.85">${c.footer}</p>`}
-    <div class="spacer"></div>
-    ${mistake && mistake.me
-      ? html`<div class="stop-mistake" role="group" aria-labelledby="stop-me">
-          <p class="strong" id="stop-me">${mistake.me.question}</p>
-          ${mistake.me.note && html`<p class="small">${mistake.me.note}</p>`}
-          <div class="stop-mistake-row me">
-            <button type="button" class="btn stop-yes" onClick=${() => { mistake.me?.onYes(); onClose(); }}>${mistake.me.yes}</button>
-            <button type="button" class="btn ghost" onClick=${leave}>${mistake.me.no}</button>
-          </div>
+    ${/* Juste sous les numéros : sur un petit iPhone, ses deux réponses se voient sans défiler (EL1-35). */
+      who && html`<div class="stop-mistake" role="group" aria-labelledby="stop-me">
+        <p class="strong" id="stop-me">${who.question}</p>
+        ${who.note && html`<p class="small">${who.note}</p>`}
+        <div class="stop-mistake-row me">
+          <button type="button" class="btn stop-yes" onClick=${() => { who.onYes(); onClose(); }}>${who.yes}</button>
+          <button type="button" class="btn ghost" onClick=${leave}>${who.no}</button>
         </div>
-        <p class="small" style="opacity:.85">${c.footer}</p>`
-      : html`<button type="button" class="btn ghost block" onClick=${leave}>J'ai compris</button>`}
-    ${mistake && mistake.onMistake && (step === "none"
-      ? html`<button type="button" class="stop-err" onClick=${open}>${MISTAKE_LINK}</button>`
+      </div>`}
+    <ol class="stop-steps">${c.steps.map(st => html`<li key=${st}>${st}</li>`)}</ol>
+    <p class="small" style="opacity:.85">${c.footer}</p>
+    <div class="spacer"></div>
+    ${/* Les sorties, toujours visibles sans défiler, une question à la fois (EL1-08, EL1-35). */
+      !who && html`<div class="sa-stop-out">${step === "none" ? html`<button type="button" class="btn ghost" onClick=${leave}>J'ai compris</button>
+        ${mistake && mistake.onMistake && html`<button type="button" class="stop-err" onClick=${open}>${MISTAKE_LINK}</button>`}`
       : html`<div class="stop-mistake" role="group" aria-labelledby="stop-mq">
           <p class="strong" id="stop-mq" tabindex="-1" ref=${ask}>${MISTAKE_QUESTION}</p>
           ${step === "failed"
             ? html`<p class="small" role="status">L'alerte n'a pas pu être retirée${"\u00a0"}: elle reste active pour aujourd'hui.</p>`
-            : mistake.note && html`<p class="small">${mistake.note}</p>`}
+            : mistake && mistake.note && html`<p class="small">${mistake.note}</p>`}
           <div class="stop-mistake-row">
             <button type="button" class="btn ghost" onClick=${no}>${step === "failed" ? "Retour" : MISTAKE_NO}</button>
             ${step !== "failed" && html`<button type="button" class="btn stop-yes" onClick=${yes}>${MISTAKE_YES}</button>`}
           </div>
-        </div>`)}
+        </div>`}</div>`}
   </div>`;
 }
 

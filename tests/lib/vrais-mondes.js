@@ -47,7 +47,7 @@ export function state(phase) {
 }
 
 export const PEOPLE = ["julie", "sophie", "gerard", "mehdi", "nina", "nadia", "samir", "rose", "hugo", "chloe", "paul"];
-export const TABS = ["aujourdhui", "programme", "fil", "dossier"], PAGES = ["semaine", "tendances", "passees", "regles", "sante", "nutrition", "habitudes", "activite", "notes"];
+export const TABS = ["aujourdhui", "programme", "fil", "dossier"], PAGES = ["semaine", "changements", "tendances", "passees", "regles", "sante", "nutrition", "habitudes", "activite", "notes"];
 export const COACH = ["", "/eleves", "/inviter", "/inviter?liste=1", "/inviter?envoyer=1", "/inviter?eleve=nadia", "/inviter?eleve=samir", "/inviter?eleve=rose", "/inviter?comme=paul", "/bilans", "/gere", "/programmes", "/programmes/modeles", "/importer",
   "/activite", "/activite/eleves", "/activite/mois", "/activite/seuils", "/moi", ...["profil", "facon", "copilote", "tarifs", "donnees", "affichage", "aide"].map(p => `/moi/${p}`)];
 export const STUDENT = ["", "/forme", "/dicter", "/seances", "/seances/programme", "/seances/historique", "/progres", "/progres/records", "/progres/poids", "/progres/regularite", "/fil", "/assistant", "/bilan", "/moi", "/moi/suivi", "/moi/donnees", "/moi/affichage",

@@ -3,7 +3,7 @@
    élève du coach et l'agenda de l'élève. Les jours possibles vont d'aujourd'hui à 13 jours. Le plus tôt des jours qui
    laissent le plus de repos autour est « Conseillé » ; un jour qui enchaîne plus de séances que d'habitude (et au moins
    trois) le dit. */
-import { html, useMemo } from "../../lib/html.js";
+import { html, useMemo, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, fmtLong, weekday, addDays } from "../../lib/dates.js";
@@ -67,14 +67,25 @@ export function dayChoices(ag, from, list, origin) {
 }
 
 /**
- * Feuille « Déplacer la séance ». Côté élève, sur un téléphone invité (le coach ne reçoit rien d'ici), elle le dit ;
- * `tellAfter` : la vue ouvre juste après le message déjà écrit pour le coach. `onUndo` : « Annuler » du toast. `top` : ce que
- * l'élève peut faire sans changer de jour (la version courte de sa séance).
- * @param {{ w: World, clientId: string, from: string, now: number, by: 'eleve'|'coach', onClose: () => void, onDone?: (to: string) => void,
- *   tellAfter?: boolean, onUndo?: () => void, top?: any }} props
+ * Côté élève, trois jours d'abord (EL1-23) : son jour d'origine, le conseillé, le plus proche, puis ceux qui laissent du repos autour ; jamais
+ * un jour qui aligne trop de séances. Les autres, d'un geste. @param {readonly DayChoice[]} choices @param {number} [max] @returns {DayChoice[]}
  */
-export function MoveSheet({ w, clientId, from, now, by, onClose, onDone, tellAfter, onUndo, top }) {
+export function firstDays(choices, max = 3) {
+  const near = choices.find(c => !c.warn);
+  const rank = (/** @type {DayChoice} */ c) => (c.origin ? 0 : c.best ? 1 : c === near ? 2 : c.warn ? 5 : c.hint ? 4 : 3);
+  const kept = new Set(choices.map((c, i) => ({ c, i })).sort((a, b) => rank(a.c) - rank(b.c) || a.i - b.i).slice(0, max).map(x => x.c));
+  return choices.filter(c => kept.has(c));
+}
+
+/**
+ * Feuille « Déplacer la séance ». Côté élève, sur un téléphone invité (le coach ne reçoit rien d'ici), elle le dit ;
+ * `tellAfter` : la vue ouvre juste après le message déjà écrit pour le coach. `onUndo` : « Annuler » du toast.
+ * @param {{ w: World, clientId: string, from: string, now: number, by: 'eleve'|'coach', onClose: () => void, onDone?: (to: string) => void,
+ *   tellAfter?: boolean, onUndo?: () => void }} props
+ */
+export function MoveSheet({ w, clientId, from, now, by, onClose, onDone, tellAfter, onUndo }) {
   const toast = useToast();
+  const [all, setAll] = useState(by === "coach");
   const minute = Math.floor(now / 60000);
   const opt = useMemo(() => moveOptions(w, clientId, from, now, by), [w, clientId, from, by, minute]);
   const ag = useMemo(() => agendaFor(w, clientId, now), [w, clientId, minute]);
@@ -117,7 +128,6 @@ export function MoveSheet({ w, clientId, from, now, by, onClose, onDone, tellAft
   return html`<${Sheet} open=${true} onClose=${onClose} title="Déplacer la séance"
       footer=${html`<${Button} kind="secondary" block onClick=${onClose}>Annuler<//>`}>
     <div class="stack mv-sheet" style="--gap:12px">
-      ${top}
       <p class="small sub" style="margin:0">
         <span class="strong">${name}</span>, prévue ${dayWord(from, today)}${origin ? ` (déplacée ${deJour(origin, today)})` : ""}. Choisis le jour où ${by === "coach" ? `${first} la fera` : "tu la feras"}.
       </p>
@@ -125,7 +135,7 @@ export function MoveSheet({ w, clientId, from, now, by, onClose, onDone, tellAft
       ${choices.length === 0
         ? html`<${Notice} icon="calendar-x">Aucun jour libre dans les deux semaines qui viennent.<//>`
         : html`<div class="list plain mv-days" role="group" aria-label="Jours possibles">
-            ${choices.map(ch => {
+            ${(all ? choices : firstDays(choices)).map(ch => {
               const d = ch.date;
               const far = dayWord(d, today).startsWith("le ");
               const sub = [far ? "" : fmtShort(d), ch.hint].filter(Boolean).join(" · ");
@@ -142,7 +152,8 @@ export function MoveSheet({ w, clientId, from, now, by, onClose, onDone, tellAft
                 <${Icon} name="chevron-right" class="chev" />
               </button>`;
             })}
-          </div>`}
+          </div>
+          ${!all && choices.length > 3 && html`<${Button} kind="ghost" block onClick=${() => setAll(true)}>Voir d'autres jours<//>`}`}
       ${who && html`<p class="xs muted" style="margin:0">${who}</p>`}
     </div>
   <//>`;

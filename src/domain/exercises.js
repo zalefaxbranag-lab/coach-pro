@@ -6,6 +6,7 @@
  */
 
 import { effortOf, impactOf, noHarder } from "./effort.js";
+import { withLimbs } from "./zones.js";
 
 /** @typedef {'haut'|'bas'|'tronc'|'cardio'|'mobilite'} Region */
 /**
@@ -93,7 +94,7 @@ function E(id, name, region, pattern, equipment, zones, alternatives, o = {}) {
     else inc = 2;
   }
   /** @type {Exercise} */
-  const ex = { id, name, aliases: o.a || [], region, pattern, equipment, unit: o.unit || "reps", load, incrementKg: inc, zones, alternatives };
+  const ex = { id, name, aliases: o.a || [], region, pattern, equipment, unit: o.unit || "reps", load, incrementKg: inc, zones: withLimbs(zones), alternatives };
   if (o.cue) ex.cue = o.cue;
   // Ce qu'il faut sous la main sans être du matériel (« Table ou plan de travail ») : dit dans « Ce qu'il te faut ».
   if (o.setup) ex.setup = o.setup;
@@ -470,14 +471,14 @@ export const EXERCISES = [
     { a: ["nage", "piscine", "crawl", "brasse", "nager"], unit: "m", cue: "Allure régulière, souffle calé sur les mouvements." }),
 
   // ——— Mobilité, étirements, équilibre ———
-  E("chat-vache", "Chat-vache", "mobilite", "mobilite", ["tapis"], ["bas_dos", "haut_dos", "poignet"], ["rotation-thoracique", "genoux-poitrine", "posture-enfant"],
-    { a: ["cat cow", "dos rond dos creux", "chat vache"], cue: "Lentement, au rythme de ta respiration." }),
-  E("rotation-thoracique", "Rotations thoraciques", "mobilite", "mobilite", ["tapis"], ["haut_dos", "epaule"], ["chat-vache", "extension-thoracique", "cercles-epaules"],
-    { a: ["open book", "livre ouvert", "rotation thoracique", "ouverture thoracique"], cue: "Sur le côté, ouvre le bras et suis-le du regard." }),
+  E("chat-vache", "Dos rond puis creux (chat-vache)", "mobilite", "mobilite", ["tapis"], ["bas_dos", "haut_dos", "poignet"], ["rotation-thoracique", "genoux-poitrine", "posture-enfant"],
+    { a: ["chat-vache", "cat cow", "dos rond dos creux", "dos rond puis creux", "chat vache"], cue: "Lentement, au rythme de ta respiration." }),
+  E("rotation-thoracique", "Rotation du haut du dos", "mobilite", "mobilite", ["tapis"], ["haut_dos", "epaule"], ["chat-vache", "extension-thoracique", "cercles-epaules"],
+    { a: ["rotations thoraciques", "open book", "livre ouvert", "rotation thoracique", "ouverture thoracique"], cue: "Sur le côté, ouvre le bras et suis-le du regard." }),
   E("extension-thoracique", "Extension thoracique", "mobilite", "mobilite", ["rouleau"], ["haut_dos"], ["rotation-thoracique", "etirement-pectoraux", "chat-vache"],
     { a: ["extension thoracique rouleau", "rouleau thoracique", "foam roller dos"], cue: "Mains derrière la tête, bascule doucement en arrière." }),
-  E("mobilite-hanches", "Mobilité des hanches 90/90", "mobilite", "mobilite", ["tapis"], ["hanche", "genou"], ["fente-basse", "etirement-fessiers", "chat-vache"],
-    { a: ["90 90", "mobilite hanche", "cercles de hanches", "ouverture de hanches", "hip 90 90"], cue: "Au sol, genoux à 90°, bascule d'un côté à l'autre." }),
+  E("mobilite-hanches", "Rotation des hanches 90/90", "mobilite", "mobilite", ["tapis"], ["hanche", "genou"], ["fente-basse", "etirement-fessiers", "chat-vache"],
+    { a: ["mobilité des hanches 90/90", "mobilité des hanches", "rotation des hanches", "90 90", "mobilite hanche", "cercles de hanches", "ouverture de hanches", "hip 90 90"], cue: "Au sol, genoux à 90°, bascule d'un côté à l'autre." }),
   E("fente-basse", "Étirement en fente basse", "mobilite", "etirement", ["tapis"], ["hanche", "genou", "cheville"], ["mobilite-hanches", "etirement-quadriceps", "etirement-ischios"],
     { a: ["etirement psoas", "psoas", "etirement hip flexor", "fente basse", "etirement flechisseurs de hanche"], unit: "sec", cue: "Genou arrière au sol, avance le bassin sans cambrer." }),
   E("etirement-ischios", "Étirement arrière de cuisse", "mobilite", "etirement", ["tapis"], ["ischios", "bas_dos"], ["etirement-fessiers", "mobilite-hanches", "etirement-mollets"],

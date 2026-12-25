@@ -63,13 +63,13 @@ export function FormRows({ base, me, plan, next = "" }) {
 }
 
 /**
- * « Comment tu te sens ? », sans séance derrière (jour de repos, « Noter quelque chose »).
+ * « Ta forme du jour », sans séance derrière (jour de repos, « Noter quelque chose »).
  * @param {{ base: string, me: Client, plan: TodayPlan, onClose: () => void }} p
  */
 export function FormSheet({ base, me, plan, onClose }) {
   const nav = useNav();
   const said = E.formDone(plan.readiness);
-  return html`<${Sheet} open=${true} onClose=${onClose} title="Comment tu te sens ?"
+  return html`<${Sheet} open=${true} onClose=${onClose} title="Ta forme du jour"
       footer=${html`<${Button} kind=${said ? "primary" : "secondary"} block onClick=${onClose}>${said ? "C'est noté" : "Fermer"}<//>`}>
     <${FormRows} base=${base} me=${me} plan=${plan} />
     <div class="sa-form-more"><button type="button" class="sa-link" onClick=${() => nav.go(`${base}/forme`)}>Préciser, ou dire que je suis malade<${Icon} name="chevron-right" size=${16} /></button></div>

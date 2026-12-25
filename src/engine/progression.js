@@ -17,7 +17,7 @@
 import { getExercise } from "../domain/exercises.js";
 import { diffPrograms } from "../domain/program.js";
 import { fmtKg, num, secTxt, roundSec } from "./util.js";
-import { normRules, isNum, isKey, round05, dn, logsOf, setsOf, countsForAgenda, logDays, clientOf, daysOf, rulesOf, todayOf, tzOf, shift, programStart, dayKeyOf, dayWord } from "./util.js";
+import { normRules, isNum, isKey, round05, dn, logsOf, visitsOf, setsOf, countsForAgenda, logDays, clientOf, daysOf, rulesOf, todayOf, tzOf, shift, programStart, dayKeyOf, dayWord } from "./util.js";
 import { painOn, zoneAu } from "./readiness.js";
 import { strongPains } from "./exam.js";
 import { careSince } from "./care.js";
@@ -144,7 +144,7 @@ function dayIndex(day) {
   let v = DAY_INDEX.get(day);
   if (v) return v;
   v = [];
-  for (const l of logsOf(day)) {
+  for (const l of visitsOf(day)) {
     if (!countsForAgenda(l)) continue;
     /** @type {Map<string, SetLog[]>} */
     const byItem = new Map();
@@ -190,7 +190,7 @@ export function calibrageWhy(ex, level, hold = false) {
     const floor = ex && ex.pattern === "pont" ? " Pas de barre ? Fais-le au sol, sans poids." : "";
     return `Première fois : commence avec la barre seule, sans disque. ${then}${floor}`;
   }
-  if (gear.has("machine") || gear.has("poulie")) return `Première fois : commence avec un des plus petits poids de l'appareil. ${then}`;
+  if (gear.has("machine") || gear.has("poulie")) return `Première fois : commence par la plaque la plus légère. ${then}`;
   return `Première fois : commence léger. ${then}`;
 }
 

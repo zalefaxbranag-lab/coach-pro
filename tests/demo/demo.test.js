@@ -95,7 +95,7 @@ test("18 élèves, 12 semaines, références et dates cohérentes, rien dans le 
 });
 
 /** Bilans laissés à valider au départ : cinq profils contrastés (C-P1-3) ; celui d'Hugo est déjà traité (historique). */
-const FIVE = ["antoine", "thomas", "karim", "ines", "emilie"];
+const FOUR = ["antoine", "karim", "ines", "emilie"]; // Thomas n'a pas répondu : rien à valider pour lui (RC1-40)
 
 /**
  * Ce que montre la file de départ : une carte par fonction de l'app (9 au plus). Chaque fonction montrée en démo a sa
@@ -117,7 +117,7 @@ const SHOWN = [
 
 /**
  * La file de départ d'un monde de démo : 9 cartes au plus, une par fonction montrée (voir SHOWN), Sécurité d'abord,
- * « 5 bilans à valider », la décision −150 kcal d'Antoine, la fin de programme d'Émilie, l'absence de Sophie, le
+ * « 4 bilans à valider », la décision −150 kcal d'Antoine, la fin de programme d'Émilie, l'absence de Sophie, le
  * paiement de Thomas ; jamais deux cartes du même type pour un élève ; 11 à 13 élèves « Tout roule ».
  * @param {World} w @param {number} now @param {string} iso
  */
@@ -131,9 +131,9 @@ function checkStart(w, now, iso) {
   for (let i = 1; i < q.length; i++) assert.ok(q[i - 1].rank <= q[i].rank, `${iso} : cartes rangées`);
   const bilans = q.filter(c => c.type === "bilan");
   assert.equal(bilans.length, 1, `${iso} : une seule carte pour les bilans`);
-  assert.equal(bilans[0].title, "5 bilans à valider", iso);
+  assert.equal(bilans[0].title, "4 bilans à valider", iso);
   const ids = /** @type {string[]} */ (bilans[0].ref.checkinIds);
-  assert.deepEqual(ids.map(id => /** @type {any} */ (w.checkins.find(k => k.id === id)).clientId).sort(), [...FIVE].sort(), iso);
+  assert.deepEqual(ids.map(id => /** @type {any} */ (w.checkins.find(k => k.id === id)).clientId).sort(), [...FOUR].sort(), iso);
   const abs = q.find(c => c.ref && c.ref.kind === "absence");
   assert.ok(abs && abs.clientId === "sophie", `${iso} : absence de Sophie`);
   const pay = q.find(c => c.ref && c.ref.paymentId);

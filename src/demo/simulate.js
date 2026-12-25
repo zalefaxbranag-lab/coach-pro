@@ -778,7 +778,7 @@ function settleForfait(w, p, now, tz) {
 
 /* ================= État de départ ================= */
 
-/** Cartes voulues au départ (préfixes d'identifiant), par élève. Six bilans à valider, de profils contrastés. */
+/** Cartes voulues au départ (préfixes d'identifiant), par élève. Quatre bilans à valider, de profils contrastés ; Thomas n'a pas répondu au sien. */
 const KEEP = /** @type {Record<string, string[]>} */ ({
   nina: ["c-sec-health-"], ines: ["c-q-", "c-bilan-"], antoine: ["c-bilan-", "c-decision-dec_antoine_calories_"],
   thomas: ["c-dec-", "c-act-pay-", "c-bilan-"], karim: ["c-bravo-pr-", "c-bilan-"], emilie: ["c-act-fin-", "c-bilan-"],

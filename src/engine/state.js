@@ -10,10 +10,10 @@ import { signed, plural } from "../lib/format.js";
 import { fmtLong } from "../lib/dates.js";
 import { fmtKg } from "./util.js";
 import { zoneLabel } from "../domain/zones.js";
-import { agenda, progressOf, deJour } from "./agenda.js";
+import { agenda, progressOf, deJour, easedOn, scheduleAt } from "./agenda.js";
 import { metrics, plannedIn, sessionsCounted, weekTally } from "./metrics.js";
 import { sessionInProgress, liveWords } from "./session.js";
-import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, gap, shift, mondayDn, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, inviteToSend, endDot, answersStudent } from "./util.js";
+import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, gap, shift, mondayDn, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, inviteToSend, endDot, answersStudent, logsOf, visitsOf, twinOf, programStart } from "./util.js";
 import { seanceNom, doneOf, deNom, low, lateTxt, latesTxt } from "./words.js";
 import { arr } from "./ops.js";
 import { noCheer } from "./said.js";
@@ -28,7 +28,7 @@ import { shownName } from "./names.js";
 import { gestureWords, hiddenAs } from "./follow.js";
 import { lastActivityAt, silenceOf, silenceTitle, silenceDone } from "./silence.js";
 import { painsOf, painSentence } from "./pains.js";
-import { alertsToSee, alertCovers, healthOf, lossOf, clearanceOf, latePaymentsOf, owedTogether, spentForfaitOf } from "./subjects.js";
+import { alertsToSee, alertCovers, healthOf, clearedOf, clearedTitle, lossOf, clearanceOf, latePaymentsOf, owedTogether, sickTitle, spentForfaitOf } from "./subjects.js";
 import { unnotedOpen, withoutUnsaid } from "./presence.js";
 import { unsaidSaid } from "./week-said.js";
 import { answersDay } from "./asks-day.js";
@@ -96,13 +96,23 @@ export function proposalExpired(d, today) {
 }
 
 /**
+ * Séance notée des deux côtés (RC1-14) : la même hausse, proposée par chaque journal. Celle du journal qu'on lit (`visitsOf`) suffit.
+ * @param {World} world @param {Client} c @param {import("../lib/types.js").Decision[]} all ses décisions @param {import("../lib/types.js").Decision} d
+ */
+function saidTwice(world, c, all, d) {
+  if (d.family !== "progression" || !d.data || !isKey(d.data.date)) return false;
+  const day = daysOf(world, c.id)[d.data.date], log = logsOf(day).find(l => l.id === d.data.logId), twin = log ? twinOf(day, log) : null;
+  return !!log && !!twin && !visitsOf(day).includes(log) && all.some(x => x.data && x.data.logId === twin.id && x.data.itemId === d.data.itemId);
+}
+
+/**
  * Propositions d'un élève à trancher, les mêmes dans la file, la liste et la fiche : pas périmées, et rien qui cite ce que
  * l'élève ne partage pas, ou plus (`whyShared`, VE-10). Une hausse de charge attend, gardée telle quelle, tant que ses séances
  * n'ajoutent aucun poids (`noRaise`, ELV-06) : la retirer la ferait partir ensuite sans l'accord du coach.
  * @param {World} world @param {Client} c @param {string} today @returns {import("../lib/types.js").Decision[]}
  */
 export function openProposals(world, c, today) {
-  const open = arr(world.decisions).filter(d => d && d.clientId === c.id && d.status === "proposee" && !proposalExpired(d, today) && whyShared(c, d));
+  const all = arr(world.decisions).filter(d => d && d.clientId === c.id), open = all.filter(d => d.status === "proposee" && !proposalExpired(d, today) && whyShared(c, d) && !saidTwice(world, c, all, d));
   return open.some(d => d.kind === "hausse_charge") && noRaise(c, daysOf(world, c.id)) ? open.filter(d => d.kind !== "hausse_charge") : open;
 }
 
@@ -135,8 +145,10 @@ export function clientState(world, clientId, now) {
   if (inviteToSend(c, days)) return out("info", "À envoyer", "send", "Invitation prête, pas encore envoyée.");
   if (awaitingInvite(c, days)) return out("info", "Invitation envoyée", "clock", "Invitation envoyée, en attente de son arrivée.");
   // Sécurité
-  const asked = healthOf(world, c, now), said = asked ? `${first} a répondu « ${flaggedAnswers(c.health).word} » au questionnaire santé.` : "";
+  const asked = healthOf(world, c, now), said = asked ? (asked.cleared !== null ? `${clearedTitle(first)}.` : `${first} a répondu « ${flaggedAnswers(c.health).word} » au questionnaire santé.`) : "";
   if (asked && asked.shown) return out("danger", "Sécurité", "shield-alert", said);
+  const told = clearedOf(world, c, now); // feu vert dit par l'élève (EL1-07) : tant que sa carte est là
+  if (told && told.shown) return out("danger", "Sécurité", "shield-alert", `${clearedTitle(first)}.`);
   // Douleur à partir du seuil : transmise quel que soit le consentement « forme », comme la carte Sécurité ; « Sécurité »
   // tant que sa carte est là. Plus légère, mais qui dure : « À surveiller ». Un sujet déjà traité mais qui dure passe
   // après ce qui attend encore le coach (`waiting`, plus bas), jamais dans « Tout roule ».
@@ -153,6 +165,7 @@ export function clientState(world, clientId, now) {
   const needsGo = clearance && clearance.talk ? `${first} doit en parler à un professionnel de santé : ses séances restent douces.` : `${first} attend le feu vert d'un médecin : ses séances restent douces.`;
   const goLabel = clearance && clearance.talk ? "Avis attendu" : "Feu vert attendu";
   if (clearance && clearance.shown) return out("warn", goLabel, "triangle-alert", needsGo);
+  if (days[today] && days[today].sick) return out("info", "Malade", "moon", `${sickTitle(first)}.`); // (EL1-18)
   // Nouvel élève : arrivé (invitation ouverte) il y a moins de 3 jours
   const joined = c.invite && isNum(c.invite.joinedAt) ? dayKeyOf(c.invite.joinedAt, tzOf(c)) : c.since;
   if (joined && gap(joined, today) < 3 && gap(joined, today) >= 0) return out("info", "Vient d'arriver", "info", endDot(`${first} a rejoint ton suivi ${dayWord(joined, today)}`));
@@ -170,7 +183,7 @@ export function clientState(world, clientId, now) {
   const strat = props.find(d => d.family !== "progression");
   if (strat) return out("info", "À valider", "clock", `${first} : ${low(strat.title)}, à valider.`);
   if (props.length) return out("info", "À valider", "clock", props.length > 1 ? `${props.length} hausses de charge à valider.` : "Hausse de charge à valider.");
-  if (arr(world.checkins).some(k => k && k.clientId === c.id && k.status === "a_valider")) return out("info", "Bilan", "clock", `Bilan ${deNom(first)} à valider.`);
+  if (arr(world.checkins).some(k => k && k.clientId === c.id && k.status === "a_valider" && k.answers)) return out("info", "Bilan", "clock", `Bilan ${deNom(first)} à valider.`);
   const lates = latePaymentsOf(world, c, now), spent = spentForfaitOf(world, c, now);
   // Un paiement, ou plusieurs : leur total, comme la carte, la fiche et Activité (jamais le premier seulement).
   const owes = () => { const { total, n, first: x, follow } = owedTogether(lates); return out("warn", "Paiement", "triangle-alert", `${n > 1 ? latesTxt(total, n) : lateTxt(x.payment.amount, x.late)}.${did(gestureWords(world, follow, now, "rappel"))}`); };
@@ -224,21 +237,26 @@ export function clientState(world, clientId, now) {
 
 /** Message lié à la santé (douleur, signe grave) : `ref` posé par la carte Sécurité ou par « J'ai mal ». @param {import("../lib/types.js").Message} m */
 const aboutHealth = m => !!m.ref && m.ref.type === "alerte";
+/** De quel sujet de santé il s'agit : une douleur, sa zone (notée un autre jour, c'est la même) ; sinon, le signalement. @param {import("../lib/types.js").Message} m */
+const aboutWhat = m => String(m.ref && m.ref.id).replace(/^pain_\d{4}-\d{2}-\d{2}_/, "pain_");
 
 /**
  * Messages d'un élève sans réponse, dans l'ordre, la règle de la carte « Question » : après le dernier message du coach qui
  * vaut réponse (`answersStudent` : ni envoi groupé, ni réponse de bilan), texte, note vocale ou photo, sans les simples
  * « merci », ni ceux que porte une alerte encore active (`covered`, carte Sécurité). Une réponse partie d'une carte
- * Sécurité parle de la douleur : elle ne ferme que les messages de santé, « Je peux décaler vendredi ? » attend toujours.
+ * Sécurité ne ferme que ce dont elle parle (RC1-18) : après un mot sur le dos, la gêne à l'épaule et « Je peux décaler
+ * vendredi ? » attendent toujours.
  * « Ok samedi », quand le coach vient de demander un jour, est une réponse, pas un simple « ok » (asks-day.js, V5C-11).
  * @param {import("../lib/types.js").Message[]} list ses messages @param {number} now @param {{ has: (id: string) => boolean }} covered
  */
 export function openMessages(list, now, covered) {
-  let any = 0, health = 0;
-  for (const m of list) if (answersStudent(m) && m.at <= now) { if (aboutHealth(m)) health = Math.max(health, m.at); else any = Math.max(any, m.at); }
+  let any = 0;
+  /** Dernière réponse à chaque sujet de santé. @type {Map<string, number>} */
+  const health = new Map();
+  for (const m of list) if (answersStudent(m) && m.at <= now) { if (aboutHealth(m)) health.set(aboutWhat(m), Math.max(health.get(aboutWhat(m)) || 0, m.at)); else any = Math.max(any, m.at); }
   /** Le coach venait de demander ce jour. @param {import("../lib/types.js").Message} m */
   const answers = m => { let q = null; for (const x of list) if (answersStudent(x) && x.at < m.at && (!q || x.at > q.at)) q = x; return !!q && answersDay(q.text, m.text); };
-  return list.filter(m => m.from === "eleve" && m.at <= now && m.at > (aboutHealth(m) ? Math.max(any, health) : any) && ["texte", "vocal", "photo"].includes(m.kind)
+  return list.filter(m => m.from === "eleve" && m.at <= now && m.at > (aboutHealth(m) ? Math.max(any, health.get(aboutWhat(m)) || 0) : any) && ["texte", "vocal", "photo"].includes(m.kind)
     && !(m.kind === "texte" && isAck(m.text) && !answers(m)) && !covered.has(m.id)).sort((a, b) => a.at - b.at);
 }
 
@@ -386,6 +404,9 @@ function weekGoalOf(world, c, program, days, ag, today) {
   if (!week.length) return { text: "", of: 0, done: 0, possible: false };
   // Le compte du bilan et de Progrès (`weekTally`), semaine entière. Programme ou jours changés en route, maladie, pause,
   // arrivée un jeudi : la fiche, Séances, Progrès et le bilan donnent le même total.
-  const t = withoutUnsaid(world, c, weekTally(c, program, days, week[0].date, today)), r = weekCount(week, t.done, !!(ag.today.first && ag.next), { of: t.planned });
+  const t = withoutUnsaid(world, c, weekTally(c, program, days, week[0].date, today)), first = !!(ag.today.first && ag.next), eve = shift(today, 1);
+  // La première séance, proposée la veille d'un jour prévu : en avance, c'est l'une ou l'autre, jamais les deux de suite (`easedOn`, EL1-16).
+  const either = first && week.some(d => d.date === eve) && easedOn(c, x => scheduleAt(program, kn(x)), /** @type {any} */ ({ ...days, [today]: { ...days[today], sessions: [{ status: "faite" }] } }), dn(eve), dn(programStart(c, program).key || today), today);
+  const r = weekCount(week, t.done, first, { of: t.planned - (either ? 1 : 0) });
   return { ...r, said: r.text, ...(t.ahead ? { ahead: t.ahead } : {}), ...(t.unsaid ? { unsaid: t.unsaid, text: [r.text, unsaidSaid(t.unsaid, !r.text)].filter(Boolean).join(", ") } : {}) };
 }

@@ -2,7 +2,7 @@
 // Lot « file et états » (v4), côté écran (sans DOM) : ce que disent les messages, les comptes et la semaine du coach.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { actionToast, approvedToast, cardMeta, cardSubjects, effortOf, seenWords, topicState, endDot } from "../../src/views/coach/queue-logic.js";
+import { actionToast, approvedToast, cardMeta, cardSubjects, seenWords, topicState, endDot } from "../../src/views/coach/queue-logic.js";
 import { foldLines } from "../../src/views/coach/queue.js";
 import { aiForCard, sentToast } from "../../src/views/coach/queue-reply.js";
 import { alertAside, copilotFacts } from "../../src/views/coach/queue-ai.js";
@@ -30,10 +30,8 @@ test("homonymes : un seul point final dans chaque message, avec ou sans l'initia
   assert.equal(actionToast(six, "pas_la", "Sophie"), "Noté : 3 séances n'ont pas eu lieu, rien n'est décompté.");
 });
 
-test("séances en présentiel pas notées : une carte ou trois, le même nombre de sujets partout", () => {
+test("séances en présentiel pas notées : repliées, une carte dit combien il y en a", () => {
   const apart = ["a", "b", "c"].map(id => card("activite", { kind: "absence", date: "2026-12-14" }, { id }));
-  assert.equal(effortOf([six], 0).subjects, 3);
-  assert.equal(effortOf(apart, 0).subjects, 3);
   assert.deepEqual([cardSubjects(six), cardSubjects(six, "s"), cardSubjects(six, "g"), cardSubjects(six, "x")], [3, 2, 1, 0]);
   assert.equal(cardMeta(six).label, "À noter");
   assert.deepEqual(foldLines([six, apart[0]], "élève").map(l => l.text), ["4 séances en présentiel à noter"]);
@@ -43,7 +41,7 @@ test("séances en présentiel pas notées : une carte ou trois, le même nombre 
 
 test("plusieurs paiements en retard dans une carte : un sujet, le bon nombre et le bon montant quand elle est repliée, un rappel pour le total", () => {
   const four = card("activite", { kind: "paiement", paymentId: "p1", amount: 220, date: "2026-12-01", to: "2026-12-09", cardIds: ["c-act-pay-p1", "c-act-pay-p2", "c-act-pay-p3", "c-act-pay-p4"], again: 0 }, { id: "c-act-pays-j1-x", rank: 5 });
-  assert.deepEqual([effortOf([four], 0).subjects, cardMeta(four).label], [1, "Paiement"]);
+  assert.deepEqual([cardSubjects(four), cardMeta(four).label], [1, "Paiement"]);
   assert.deepEqual(foldLines([four, card("activite", { kind: "paiement", paymentId: "p9", amount: 80, date: "2026-12-02" })], "élève").map(l => l.text.replace(/[\u00a0\u202f]/g, " ")), ["5 paiements en retard · 300 €"]);
   const pay = (/** @type {string} */ id, /** @type {string} */ date) => ({ id, date, amount: 55, status: "en_attente", label: "Séance" });
   const w = /** @type {any} */ ({ v: 1, coach: { firstName: "Léa" }, programs: [], messages: [], checkins: [], decisions: [], cards: {}, days: {},

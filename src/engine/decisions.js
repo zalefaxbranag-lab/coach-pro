@@ -84,7 +84,7 @@ function agendaTexts0(ev) {
     case "seance_retiree":
       return { title: `${SeanceNom(ev.name)} retirée`, why: `Rien à rattraper : ${laSeance(ev.name)} est retirée, on reprend avec ${laSeance(ev.nextName)}.`, rule: RULE_LABELS.seance_retiree };
     default:
-      return { title: `Séance express${to ? ` ${to}` : ""}`, why: endDot(`Tu as fait une pause : on reprend en douceur avec une séance courte de 20 min${to ? ` ${to}` : ""}`), rule: RULE_LABELS.seance_express };
+      return { title: `Séance courte${to ? ` ${to}` : ""}`, why: endDot(`Tu as fait une pause : on reprend en douceur avec une séance courte de 20 min${to ? ` ${to}` : ""}`), rule: RULE_LABELS.seance_express };
   }
 }
 
