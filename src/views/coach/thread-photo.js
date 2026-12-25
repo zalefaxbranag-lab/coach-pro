@@ -26,10 +26,11 @@ export function Photo({ blobId, alt, text = "" }) {
 }
 
 /**
- * « Envoyer une photo » : un exercice, une posture, un plan écrit à la main. L'aperçu d'abord, un mot si on veut.
- * @param {{ first: string, onSend: (p: { blobId: string, text: string, photo: true }) => boolean }} props
+ * « Envoyer une photo » : un exercice, une posture, un plan écrit à la main. L'aperçu d'abord, un mot si on veut. Le bouton va dans la
+ * barre d'écriture ; la feuille, elle, se pose en dehors (la barre est posée au bas de l'écran : dedans, la feuille s'y retrouvait écrasée).
+ * @param {{ first: string, onSend: (p: { blobId: string, text: string, photo: true }) => boolean }} o @returns {{ button: any, sheet: any }}
  */
-export function PhotoPick({ first, onSend }) {
+export function usePhotoPick({ first, onSend }) {
   const toast = useToast(), file = useRef(/** @type {HTMLInputElement|null} */ (null));
   const [photo, setPhoto] = useState(/** @type {{ file: File, url: string }|null} */ (null)), [said, setSaid] = useState(""), [busy, setBusy] = useState(false);
   useEffect(() => () => release(photo && photo.url), [photo]);
@@ -51,11 +52,12 @@ export function PhotoPick({ first, onSend }) {
     }
     setBusy(false);
   };
-  return html`<${IconButton} icon="image" kind="soft" label="Envoyer une photo" onClick=${() => { haptic("tap"); file.current?.click(); }} />
-    <input ref=${file} type="file" accept="image/*" class="sr-only" tabindex="-1" aria-hidden="true" onChange=${onFile} />
-    <${Sheet} open=${!!photo} onClose=${() => setPhoto(null)} title=${`Photo pour ${first}`}
+  const button = html`<${IconButton} icon="image" kind="soft" label="Envoyer une photo" onClick=${() => { haptic("tap"); file.current?.click(); }} />
+    <input ref=${file} type="file" accept="image/*" class="sr-only" tabindex="-1" aria-hidden="true" onChange=${onFile} />`;
+  const sheet = html`<${Sheet} open=${!!photo} onClose=${() => setPhoto(null)} title=${`Photo pour ${first}`}
       footer=${html`<${Button} kind="secondary" onClick=${() => setPhoto(null)} disabled=${busy}>Annuler<//><${Button} kind="primary" icon="send" loading=${busy} onClick=${send}>Envoyer<//>`}>
       ${photo && html`<div class="ca-photo-big pick"><img src=${photo.url} alt="Aperçu de la photo choisie" onError=${() => { setPhoto(null); toast(PHOTO_UNREADABLE, { tone: "danger" }); }} />
         <${Input} value=${said} onInput=${setSaid} placeholder="Ajouter un mot (facultatif)" maxLength=${1000} label="Mot avec la photo" onEnter=${send} /></div>`}
     <//>`;
+  return { button, sheet };
 }

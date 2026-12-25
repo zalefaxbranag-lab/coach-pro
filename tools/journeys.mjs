@@ -15237,6 +15237,30 @@ J("C145", "coach", "L'élan du coach : l'anneau du jour avance à chaque sujet r
   });
 });
 
+J("C147", "coach", "Une photo depuis la barre d'écriture, chez le coach puis chez l'élève : la feuille prend l'écran, l'aperçu, le mot et « Envoyer » s'y voient ensemble, et la photo part", { se: true }, async t => {
+  /** @param {string} from @param {RegExp} title @param {RegExp} field @param {string} words */
+  const post = async (from, title, field, words) => {
+    const [fc] = await Promise.all([t.page.waitForEvent("filechooser", { timeout: 8000 }), t.tap(/^Envoyer une photo$/)]);
+    await fc.setFiles(await upright(t, "#2a9d8f", "machine.jpg"));
+    const sh = await t.sheetOpen(title);
+    await t.fill(field, words, sh);
+    await t.page.waitForFunction(() => !document.querySelector(".sheet[data-settling]"), null, { timeout: 4000 }); // elle se laisse toucher une fois posée
+    const bad = await sh.evaluate((/** @type {HTMLElement} */ el) => {
+      const r = (/** @type {string} */ q) => /** @type {HTMLElement} */ (el.querySelector(q)).getBoundingClientRect(), img = r(".sheet-body img"), f = r("textarea, input:not([type=file])"), foot = r(".sheet-foot"), b = r(".sheet-foot .btn.primary");
+      const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      return f.bottom > foot.top + 1 || f.top < 0 ? `le champ du mot est caché : de ${Math.round(f.top)} à ${Math.round(f.bottom)}, boutons à ${Math.round(foot.top)}`
+        : Math.min(img.bottom, foot.top) - Math.max(img.top, 0) < 90 ? `l'aperçu ne se voit pas : de ${Math.round(img.top)} à ${Math.round(img.bottom)}` : !hit || !hit.closest(".sheet-foot") ? "« Envoyer » est sous autre chose" : "";
+    });
+    ok(!bad, `${from} : ${bad}`);
+    await t.shot(`photo-${from}`);
+    await t.tap(/^Envoyer$/, sh);
+    await t.see(new RegExp(words.replace(/[.]/g, "\\.")), { timeout: 8000 });
+  };
+  await t.enterCoach();
+  await t.step("chez le coach : la photo et son mot partent", async () => { await t.go("#/coach/eleve/julie?tab=fil"); await post("coach", /^Photo pour Julie$/, /^Mot avec la photo/, "Le siège au cran 4."); });
+  await t.step("chez l'élève : elle part aussi", async () => { await t.go("#/eleve/fil"); await post("eleve", /^Envoyer une photo$/, /^Légende de la photo/, "Voilà mon réglage."); });
+});
+
 /* ============================== Parcours : vrais comptes, deux téléphones reliés (L…) ============================== */
 // Ils passent par le banc de liaison (relay/coachpro-sync/local.ts : le vrai gestionnaire, la vraie base) : ELAN_SYNC=http://127.0.0.1:8787.
 // Sans lui : IGNORÉ. Chaque personne a son navigateur (`t.spawn`) : rien ne passe de l'un à l'autre que par le service.

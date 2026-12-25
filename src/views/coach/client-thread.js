@@ -13,7 +13,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { linked } from "../../ui/linked.js";
 import { VoicePlayer } from "./client-voice.js";
-import { Photo, PhotoPick } from "./thread-photo.js";
+import { Photo, usePhotoPick } from "./thread-photo.js";
 import { useReply, undoSend } from "./queue-reply.js";
 import { useAskedDay } from "./reply-move.js";
 import { groupBy, openQuestion } from "./queue-logic.js";
@@ -132,10 +132,11 @@ export function ThreadSection({ w, client, now, focusKey = 0, ready = "" }) {
     toast(away ? keptHere(first, p.photo ? "photo" : !!p.blobId) : sentSaid(w, said), { tone: "ok", undo: () => (p.photo ? store.revert(token) : undoSend(w, token, client.id, p)) });
     return true;
   };
+  const pick = usePhotoPick({ first, onSend: send });
   const r = useReply({
     w, clientId: client.id, now, intent: "repondre", draft: day.draft, card: pending, follow: !!day.key, ctxKey: day.key, label: `Message à ${first}`,
     placeholder: `Écris à ${first}…`, rows: 3, sendLabel: "Envoyer",
-    onSend: send, tool: html`<${PhotoPick} first=${first} onSend=${send} />`,
+    onSend: send, tool: pick.button,
   });
   useEffect(() => { if (ready) r.put(ready); }, [ready]);
   // « Écrire à … », ou la fiche ouverte sur le fil : la réponse au centre, prête à écrire. Un instant après l'affichage : sur grand
@@ -180,7 +181,7 @@ export function ThreadSection({ w, client, now, focusKey = 0, ready = "" }) {
       ${r.footer}
     </div>` : html`${!r.recording && day.body && html`<div class="card pad flat ca-dock-ask">${day.body}</div>`}
       <div class="ca-composer ca-dock" ref=${boxRef} key="barre">${r.dock}</div>`}
-    ${day.sheet}
+    ${day.sheet}${pick.sheet}
     <${UnsendSheet} w=${w} client=${client} m=${unsend} onClose=${() => setUnsend(null)} onWrite=${r.put} />
   </div>`;
 }

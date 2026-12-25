@@ -25,6 +25,13 @@ export async function audit(page) {
     const root = document.querySelector("#app") || document.body;
     // Une zone qui coupe ce qui dépasse, décalée toute seule : l'écran remonte et laisse un vide en bas (clavier, focus).
     for (const el of [se, ...root.querySelectorAll("*")]) if (el && (el.scrollTop > 1 || el.scrollLeft > 1) && (el === se || getComputedStyle(el).overflowY === "hidden")) out.overflow.push(`${el === se ? "la page" : desc(el)} a glissé de ${Math.round(el.scrollTop || el.scrollLeft)} px`);
+    // Une feuille ouverte dans un bloc posé (barre d'écriture, carte) se mesure sur lui et non sur l'écran : écrasée, ou cachée sous les onglets.
+    for (const el of root.querySelectorAll(".sheet:not(.gone)")) {
+      const veil = el.previousElementSibling, host = veil && veil.classList.contains("backdrop") ? veil.getBoundingClientRect().height : 0, sc = el.closest(".screen"), full = sc ? sc.getBoundingClientRect().height : vh;
+      const inSheet = !!el.parentElement.closest(".sheet"), bd = el.querySelector(".sheet-body");
+      if (host && host < full * 0.6 && !inSheet) out.overflow.push(`feuille enfermée : ${desc(el).slice(0, 80)} s'ouvre dans un bloc de ${Math.round(host)}px, l'écran en fait ${Math.round(full)}`);
+      else if (bd && bd.clientHeight < Math.min(bd.scrollHeight, 96) - 1) out.overflow.push(`feuille écrasée : ${desc(el).slice(0, 80)} montre ${bd.clientHeight}px sur ${bd.scrollHeight}`);
+    }
     for (const el of root.querySelectorAll("*")) {
       if (!vis(el)) continue;
       const b = el.getBoundingClientRect();
