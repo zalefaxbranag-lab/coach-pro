@@ -9,7 +9,7 @@ import { addDays, tsAt } from "../../src/lib/dates.js";
 import { EXERCISES, getExercise, isFeasible } from "../../src/domain/exercises.js";
 import { effortOf, hasEffort, impactOf, noHarder } from "../../src/domain/effort.js";
 import { TEMPLATES } from "../../src/domain/templates.js";
-import { ZONE_IDS } from "../../src/domain/zones.js";
+import { isCareZone, ZONE_IDS } from "../../src/domain/zones.js";
 import { KIT_CHOICES } from "../../src/views/student/session-plan.js";
 import { swapFor, missingGear } from "../../src/engine/swap.js";
 import { agendaTexts } from "../../src/engine/decisions.js";
@@ -89,6 +89,7 @@ function sweep(budget) {
     const w = world({ templateId: t.id, level: t.level && t.level !== "tous" ? t.level : "complet" });
     const client = E.clientOf(w, ID), program = E.programFor(w, ID);
     for (const session of /** @type {any} */ (program).sessions) for (const kit of kits) for (const zone of CARE) for (const how of ["douleur", "gêne", "zone", "légère", "sans nouvelles"]) {
+      if (how === "zone" && !isCareZone(zone)) continue; // bras, main : on y a mal, on ne les choisit pas comme « zone à ménager »
       cases.push({ client, program, session, kit, zone, how });
     }
     cases.push(...kits.flatMap(kit => /** @type {any} */ (program).sessions.map((/** @type {any} */ session) => ({ client, program, session, kit, zone: "", how: "rien" }))));
