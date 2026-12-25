@@ -66,6 +66,9 @@ export async function audit(page) {
     }
     const text = root.innerText || "";
     for (const line of text.split("\n")) if (SUSP.test(line)) out.suspicious.push(line.trim().slice(0, 120));
+    // Un nombre écrit en dur devant un pluriel : « 1 séances », « Voir les 1 autres », « 0 records ».
+    const flat = text.replace(/\s+/g, " "), INVARIABLE = /^(fois|mois|repas|dos|bras|pas|plus|temps|poids|corps|cours|jus|sans|dans|vers|puis|depuis|après|très|dès|des|les|tes|ses|mes|nos|vos|ces|sous|moins|jamais|toujours|alors|avis|suis|tapis|abdos|dips|burpees|gros|bas|frais|trois|dehors)$/;
+    for (const m of flat.matchAll(/(?<![\p{L}\p{N}.,:×/–−-])(?<!\p{N} )[01] (\p{Ll}{2,}s)(?!\p{L})/gu)) if (!INVARIABLE.test(m[1])) out.suspicious.push(`accord : « ${flat.slice(Math.max(0, m.index - 24), m.index + 30).trim()} »`);
     // Tout ce qui se lit à l'écran, sous-titres et textes préremplis compris : --textes les garde pour la relecture.
     out.text = [text, ...[...root.querySelectorAll("textarea, input:not([type=hidden])")].map(e => e.value || e.placeholder || ""), ...[...root.querySelectorAll("[aria-label]")].map(e => e.getAttribute("aria-label") || "")];
     const CTRL = "button, a[href], [role=button], [role=tab], [role=switch], [role=checkbox], input:not([type=hidden]), select, textarea";
