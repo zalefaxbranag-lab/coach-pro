@@ -6,6 +6,7 @@ import { useReveal } from "./reveal.js";
 import { useNav } from "../lib/nav.js";
 import { initials, parseTyped, parseEuros, num } from "../lib/format.js";
 import { haptic } from "../lib/haptics.js";
+import { enterKey } from "./enter.js";
 import { logError } from "../lib/store.js";
 import { scrollerOf } from "../lib/scroll.js";
 
@@ -182,7 +183,7 @@ export function Field({ label, hint, error, children, class: extra }) {
   </label>`;
 }
 /**
- * Champ texte contrôlé. `onInput(valeur)`. `onEnter` = Entrée.
+ * Champ texte contrôlé. `onInput(valeur)`. `onEnter` = Entrée ; sans lui, la touche fait ce qu'elle dit (`enterKeyHint`, ui/enter.js).
  * @param {{ value: string, onInput: (v: string) => void, placeholder?: string, type?: string, inputMode?: string,
  *   maxLength?: number, autoFocus?: boolean, onEnter?: () => void, label?: string, class?: string, enterKeyHint?: string,
  *   autoComplete?: string, disabled?: boolean, id?: string, onBlur?: () => void }} p
@@ -194,7 +195,7 @@ export function Input({ value, onInput, placeholder, type = "text", inputMode, m
     inputmode=${inputMode} maxlength=${maxLength} aria-label=${label} enterkeyhint=${enterKeyHint} autocomplete=${autoComplete}
     autocorrect="on" spellcheck=${type === "text" ? "true" : "false"} disabled=${disabled} onBlur=${onBlur}
     onInput=${(/** @type {any} */ e) => onInput(e.currentTarget.value)}
-    onKeyDown=${(/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter" && onEnter && !e.isComposing) { e.preventDefault(); onEnter(); } }} />`;
+    onKeyDown=${(/** @type {KeyboardEvent} */ e) => { if (e.key === "Enter" && onEnter && !e.isComposing) { e.preventDefault(); onEnter(); } else enterKey(e); }} />`;
 }
 /**
  * Ajuste une zone de texte à son contenu, jusqu'à 40 % de l'écran (au-delà, elle défile en elle-même : le bouton d'envoi

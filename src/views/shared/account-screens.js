@@ -11,6 +11,7 @@ import { secretIn } from "../../lib/link.js";
 import { okMail } from "../../sync/crypt.js";
 import { accounts, startPro } from "../../sync/live.js";
 import { applyAccent } from "../../ui/theme.js";
+import { enterKey, readyToType } from "../../ui/enter.js";
 import { ready } from "../../ui/lazy.js";
 import { Button, Field, IconButton, Input, Notice, TopBar } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -36,10 +37,16 @@ export function MailField({ value, onInput, error }) {
   const fix = mailFix(value);
   return html`<div class="stack" style="--gap:6px"><${Field} label="Ton e-mail" error=${error}>
       <input class="input" type="email" inputmode="email" value=${value} maxlength="200" aria-label="Ton e-mail" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="next"
-        placeholder="prenom@exemple.fr" onInput=${(/** @type {any} */ e) => onInput(e.currentTarget.value)} />
+        placeholder="prenom@exemple.fr" onInput=${(/** @type {any} */ e) => onInput(e.currentTarget.value)} onKeyDown=${enterKey} />
     <//>
     ${fix && html`<button type="button" class="li-fix" onClick=${() => { haptic("tap"); onInput(fix); }}>Tu voulais écrire <b>${fix}</b> ?</button>`}</div>`;
 }
+
+/** Le champ à corriger prend le curseur, dans le geste même : un iPhone n'ouvre pas son clavier après coup. @param {string} [field] */
+const toField = field => {
+  const css = { first: "input[autocomplete=given-name]", mail: "input[type=email]", pass: ".li-pass input", code: ".li-code" }[field || ""];
+  if (css) /** @type {HTMLElement|null} */ (document.querySelector(`.li-form ${css}`))?.focus();
+};
 
 /** @param {{ t: Trouble|null }} p */
 function Says({ t }) {
@@ -50,7 +57,9 @@ function Says({ t }) {
 
 /** Une page de compte : un titre, une phrase, un formulaire. @param {{ title: string, lead?: any, onSubmit: () => void, children?: any, foot?: any }} p */
 function Page({ title, lead, onSubmit, children, foot }) {
-  return html`<${TopBar} title="" fallback="/" /><div class="scroll"><form class="li-form" novalidate onSubmit=${(/** @type {Event} */ e) => { e.preventDefault(); onSubmit(); }}>
+  const form = useRef(/** @type {HTMLFormElement|null} */ (null));
+  useEffect(() => { readyToType(form.current); }, []);
+  return html`<${TopBar} title="" fallback="/" /><div class="scroll"><form ref=${form} class="li-form" novalidate onSubmit=${(/** @type {Event} */ e) => { e.preventDefault(); onSubmit(); }}>
     <div class="li-head"><h1 class="h1">${title}</h1>${lead && html`<p class="li-say-text">${lead}</p>`}</div>
     ${children}
     ${foot && html`<div class="li-foot">${foot}</div>`}
@@ -81,7 +90,7 @@ export function CreateScreen() {
     const bad = !clean(first, 40) ? { field: "first", text: "Écris ton prénom." } : !okMail(mail) ? { field: "mail", text: "Vérifie ton e-mail." }
       : pass.length < PASS_MIN ? { field: "pass", text: `Il faut ${PASS_MIN} caractères au moins.` } : null;
     setT(bad);
-    if (bad) { haptic("warn"); return; }
+    if (bad) { haptic("warn"); toField(bad.field); return; }
     setBusy(true);
     try {
       const r = await accounts.create({ mail, password: pass });
@@ -115,7 +124,7 @@ export function LoginScreen() {
     /** @type {Trouble|null} */
     const bad = !okMail(mail) ? { field: "mail", text: "Vérifie ton e-mail." } : !pass ? { field: "pass", text: "Écris ton mot de passe." } : null;
     setT(bad);
-    if (bad) { haptic("warn"); return; }
+    if (bad) { haptic("warn"); toField(bad.field); return; }
     setBusy(true);
     try {
       const r = await accounts.login({ mail, password: pass });
@@ -166,7 +175,7 @@ export function RecoverScreen() {
     /** @type {Trouble|null} */
     const bad = !okMail(mail) ? { field: "mail", text: "Vérifie ton e-mail." } : pass.length < PASS_MIN ? { field: "pass", text: `Il faut ${PASS_MIN} caractères au moins.` } : null;
     setT(bad);
-    if (bad) { haptic("warn"); return; }
+    if (bad) { haptic("warn"); toField(bad.field); return; }
     setBusy(true);
     try {
       const r = await accounts.setPassword(back.ns, { mail, password: pass });

@@ -11,6 +11,7 @@ import { fmtAgo, fmtLong, isKey, dayKey, addDays } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
 import { tonMot, motOf } from "../../lib/elision.js";
 import { isFictional, phoneOf, showPhone, telHref } from "../../lib/phone.js";
+import { isLinked } from "../../lib/link.js";
 import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, programFor, daysOf, todayOf, withCoachSince, studentAway, unnotedOpen, inviteToSend, habitsOf, isErased } from "../../engine/index.js";
 import { farAway, willRead } from "./away.js";
 import { TopBar, IconButton, Avatar, Button, Empty, Tabs, LinkButton } from "../../ui/components.js";
@@ -342,7 +343,7 @@ function Fiche({ w, client, now, base }) {
             <a class="ca-call-b" href=${links.sms} onClick=${() => haptic("tap")} aria-label=${`Écrire un SMS à ${who}`}><${Icon} name="message-square-text" /><span>SMS</span></a>
             <a class="ca-call-b" href=${links.whatsapp} target="_blank" rel="noopener noreferrer" onClick=${() => haptic("tap")} aria-label=${`Continuer sur WhatsApp avec ${who} (nouvel onglet)`}><${Icon} name="message-circle" /><span>WhatsApp</span></a>
           </div>
-          ${isFictional(tel) && html`<p class="xs muted">Numéro fictif de la démo : WhatsApp s'ouvre sans lui.</p>`}
+          ${!isLinked(w.ns) && isFictional(tel) && html`<p class="xs muted">Numéro fictif de la démo : WhatsApp s'ouvre sans lui.</p>`}
         </div>`
       : html`<div class="ca-menu-call">
           <${Button} kind="soft" icon="phone" block onClick=${openEdit}>Ajouter son numéro<//>

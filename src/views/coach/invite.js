@@ -2,7 +2,7 @@
 /* Ajouter un élève : son prénom, son programme, et son lien est prêt. Le reste (mobile à part) attend sous « Plus d'options », avec
    des valeurs qui conviennent à presque tout le monde. Puis l'écran du lien à envoyer (invite-share.js), à l'adresse
    …/inviter?eleve=<id>, pour qu'on puisse y revenir. Rien n'est dû avant l'arrivée de l'élève : la première échéance tombe ce jour-là. */
-import { html, useState, useMemo } from "../../lib/html.js";
+import { html, useState, useMemo, useEffect } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
 import { isLinked } from "../../lib/link.js";
@@ -16,6 +16,7 @@ import { GOALS, programSummary } from "../../domain/program.js";
 import { TopBar, Card, Button, Field, Input, Segmented, Select, Stepper, Chip, TextArea } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useReveal } from "../../ui/reveal.js";
+import { hasMouse, readyToType } from "../../ui/enter.js";
 import { useToast } from "../../ui/screen.js";
 import {
   LEVEL_INFO, NUTRITION_INFO, PLACE_INFO, formAgain, suggestTemplate, placeNote, defaultNutrition, newClientId, createInvite,
@@ -55,6 +56,8 @@ function InviteForm({ base, like }) {
   const [more, setMore] = useState(false), moreBox = useReveal(more);
   // Prix tel que tapé (« 59,90 ») : jamais arrondi à l'euro ; le formulaire garde le montant lu, au centime. Vide : pas encore fixé.
   const [priceRaw, setPriceRaw] = useState(() => priceText(f.price));
+  const [mouse] = useState(hasMouse);
+  useEffect(() => { readyToType(document.getElementById("cc-inv-first")?.parentElement); }, []);
   const word = w.coach?.word || "élève";
   const templates = useMemo(() => E.templatesOf(w), [w.programs]);
   /** @param {Partial<InviteForm>} patch */
@@ -106,9 +109,9 @@ function InviteForm({ base, like }) {
             <div class="stack" style="--gap:18px">
               <${Field} label="Prénom" error=${noName ? "Écris son prénom." : null}>
                 <${Input} id="cc-inv-first" value=${f.firstName} onInput=${v => set({ firstName: v })} maxLength=${40}
-                  placeholder="Nadia" autoComplete="off" enterKeyHint="done" />
+                  placeholder="Nadia" autoComplete="off" enterKeyHint="done" onEnter=${mouse ? create : undefined} />
               <//>
-              <${PhoneField} value=${f.phone} onInput=${v => set({ phone: v })} strict=${tried} hint="Pour envoyer le lien directement dans la bonne conversation." />
+              <${PhoneField} value=${f.phone} onInput=${v => set({ phone: v })} strict=${tried} onEnter=${mouse ? create : undefined} hint="Pour envoyer le lien directement dans la bonne conversation." />
               <${Field} label="Programme" hint=${nb(tpl ? [programSummary(tpl), placeNote(tpl, f.place)].filter(Boolean).join(" · ") : "Tu le choisiras depuis sa fiche.")}>
                 <${Select} label="Programme" value=${f.templateId}
                   options=${[...templates.map(t => ({ value: t.id, label: t.name })), { value: "", label: "Choisir plus tard" }]}

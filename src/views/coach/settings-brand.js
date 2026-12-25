@@ -37,7 +37,7 @@ export function BrandPage({ base, w, coach }) {
         </div>
         <${Button} kind="soft" icon="pencil" label="Modifier mon profil" onClick=${() => setProfile(true)}>Modifier<//>
       </div>
-      ${coach.proCard && html`<div class="cc-pro"><${Badge} icon="badge-check" title=${`Carte n° ${coach.proCard}`}>Carte pro renseignée (non vérifiée en démo)<//></div>`}
+      ${coach.proCard && html`<div class="cc-pro"><${Badge} icon="badge-check" title=${`Carte n° ${coach.proCard}`}>Carte pro renseignée<//></div>`}
     <//>
     <section class="section" aria-labelledby="cc-couleur">
       <${SectionHead} id="cc-couleur" title="Ma couleur" />
