@@ -39,6 +39,8 @@ export function CoachShell({ base }) {
   /** @type {any} */
   let view = null;
   let tab = "queue";
+  // On fabrique ou on envoie quelque chose : son bouton prend le bas de l'écran, la barre d'onglets s'efface, « Retour » reste.
+  const task = ["bilans", "inviter", "importer", "programme", "assigner"].includes(a);
   if (a === "") view = html`<${QueueView} base=${base} />`;
   else if (a === "eleves") { tab = "eleves"; view = html`<${ClientsView} base=${base} />`; }
   else if (a === "eleve" && b) { tab = "eleves"; view = html`<${ClientView} base=${base} key=${b} />`; }
@@ -69,9 +71,9 @@ export function CoachShell({ base }) {
   return html`<div class="shell ca-shell">
     <${SideNav} brand=${{ mark: initials(coach.firstName, coach.lastName), name: `${coach.firstName} ${coach.lastName}`.trim() }}
       tabs=${tabs} active=${tab} onSelect=${select} />
-    <div class="shell-main">
+    <div class=${task ? "shell-main" : "shell-main tabbed"}>
       <${ErrorBoundary} key=${nav.path} where=${`coach:${a || "a-traiter"}`} onReset=${() => nav.go(base, { replace: true })}>${view}<//>
-      ${a !== "bilans" && html`<${TabBar} tabs=${tabs} active=${tab} onSelect=${select} />`}
+      ${!task && html`<${TabBar} tabs=${tabs} active=${tab} onSelect=${select} />`}
     </div>
   </div>`;
 }

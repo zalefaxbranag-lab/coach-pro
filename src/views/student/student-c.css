@@ -52,7 +52,7 @@
 .sc-big { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 64px; padding: 12px 14px; position: relative;
   border-radius: 18px; border: 1.5px solid var(--line-2); background: var(--surface); text-align: left; color: var(--text);
   transition: border-color var(--dur), background var(--dur), transform 120ms var(--ease); }
-.sc-big:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); }
+@media (hover: hover) { .sc-big:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); } }
 .sc-big:active { transform: scale(.985); }
 .sc-big[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .sc-big-ico, .sc-big-num { width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; flex: none;
@@ -86,7 +86,7 @@
 .sc-prop { display: flex; flex-direction: column; gap: 12px; width: 100%; padding: 16px; border-radius: var(--r-l);
   border: 1.5px solid var(--line-2); background: var(--surface); text-align: left; color: var(--text);
   transition: border-color var(--dur), box-shadow var(--dur), transform 120ms var(--ease); }
-.sc-prop:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); }
+@media (hover: hover) { .sc-prop:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line-2)); } }
 .sc-prop:active { transform: scale(.99); }
 .sc-prop.selected { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .sc-prop-head { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
@@ -255,12 +255,12 @@
 .sc-obs { margin: 0; font-size: 15.5px; font-weight: 620; color: var(--text); line-height: 1.45; }
 .sc-opt { display: flex; flex-direction: column; gap: 3px; width: 100%; padding: 14px 16px; border-radius: 16px; border: 1.5px solid var(--line-2);
   background: var(--surface); text-align: left; color: var(--text); transition: border-color var(--dur), transform 120ms var(--ease); }
-.sc-opt:hover { border-color: var(--text-3); }
+@media (hover: hover) { .sc-opt:hover { border-color: var(--text-3); } }
 .sc-opt:active { transform: scale(.99); }
 .sc-opt-t { font-weight: 680; font-size: 15.5px; }
 .sc-opt-s { font-size: 13.5px; color: var(--text-2); line-height: 1.4; }
 .sc-opt.danger { border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
-.sc-opt.danger:hover { border-color: var(--danger); }
+@media (hover: hover) { .sc-opt.danger:hover { border-color: var(--danger); } }
 .sc-opt.danger .sc-opt-t { color: var(--danger); }
 
 /* ---------- Santé ---------- */

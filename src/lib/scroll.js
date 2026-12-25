@@ -38,7 +38,8 @@ export function showFromTabs(bar, body) {
  */
 export function room(el, sc) {
   const box = sc.getBoundingClientRect(), cs = getComputedStyle(el);
-  return { top: box.top + (parseFloat(cs.scrollMarginTop) || parseFloat(getComputedStyle(sc).scrollPaddingTop) || 8), bottom: box.bottom - (parseFloat(cs.scrollMarginBottom) || 8) };
+  const pane = getComputedStyle(sc);
+  return { top: box.top + (parseFloat(cs.scrollMarginTop) || parseFloat(pane.scrollPaddingTop) || 8), bottom: box.bottom - (parseFloat(cs.scrollMarginBottom) || 8) - (parseFloat(pane.scrollPaddingBottom) || 0) };
 }
 
 /**

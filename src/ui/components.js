@@ -375,7 +375,7 @@ export function TopBar({ title, back = true, onBack, right, fallback }) {
 /** @typedef {{ id: string, label: string, icon: string, badge?: number|null }} TabDef */
 /** Onglets du bas (mobile). @param {{ tabs: TabDef[], active: string, onSelect: (id: string) => void }} p */
 export function TabBar({ tabs, active, onSelect }) {
-  return html`<nav class="tabbar" aria-label="Navigation principale">
+  return html`<nav class="tabbar" aria-label="Navigation principale" style=${`--n:${tabs.length};--i:${Math.max(0, tabs.findIndex(t => t.id === active))}`}>
     ${tabs.map(t => html`<button type="button" key=${t.id} aria-current=${t.id === active ? "page" : undefined}
         onClick=${() => { haptic("tick"); onSelect(t.id); }}
         aria-label=${t.badge ? `${t.label}, ${t.badge} à voir` : t.label}>

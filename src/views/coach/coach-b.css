@@ -18,7 +18,7 @@
 .cb-facts { margin: 0; min-width: 0; }
 
 /* Barres du bas : collées en bas de la vue qui défile (téléphone), simple pied de page en grand. */
-.cb-bar, .cb-savebar { position: sticky; bottom: 0; z-index: 15; margin-top: auto; padding: 10px 16px; background: var(--glass-bar); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); border-top: 1px solid var(--line); }
+.cb-bar, .cb-savebar { position: sticky; bottom: 0; z-index: 15; margin-top: auto; padding: 10px 16px calc(10px + max(var(--bar-zone, 0px), var(--safe-b))); background: var(--glass-bar); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); border-top: 1px solid var(--line); }
 .cb-bar-in { max-width: 720px; margin: 0 auto; display: flex; gap: 10px; }
 .cb-bar-in > .btn { flex: 1 1 auto; min-width: 0; padding: 0 14px; }
 .cb-bar-in > .btn:is(.secondary, .ghost) { flex: 0 0 auto; }

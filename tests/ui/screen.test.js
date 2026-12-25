@@ -37,7 +37,7 @@ test("séance en cours : le toast se pose 8 px sous l'en-tête marqué, jamais s
   /** @param {{ top: number, bottom: number, width?: number, sheet?: boolean }[]} heads @param {boolean} [sheetOpen] */
   const withHeads = (heads, sheetOpen = false) => {
     const box = screenWith(heads);
-    box.parentElement.querySelector = (/** @type {string} */ sel) => (sel === ".sheet" && sheetOpen ? {} : null);
+    box.parentElement.querySelector = (/** @type {string} */ sel) => (sel === ".sheet:not(.gone)" && sheetOpen ? {} : null);
     return box;
   };
   assert.equal(toastTop(withHeads([{ top: 0, bottom: 104 }])), 104 + 8);

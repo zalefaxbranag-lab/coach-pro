@@ -7,6 +7,8 @@
     var dark = p === "sombre" || (p !== "clair" && !!window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
     root.setAttribute("data-theme", dark ? "dark" : "light");
   } catch (e) { /* stockage indisponible : thème clair */ }
+  // Un iPhone ne montre `:active` (le bouton qui s'enfonce) que si la page écoute le doigt.
+  document.addEventListener("touchstart", function () {}, { passive: true });
   // Ce dont l'app ne peut pas se passer (Safari 16.4, Chrome 111, Firefox 113) : sans ça, ses fichiers ne se lisent même pas.
   var old = false;
   try {

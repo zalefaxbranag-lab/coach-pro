@@ -1,7 +1,7 @@
 // @ts-check
 /* Coquille de l'app élève (démo et solo) : onglets, routes, barrière d'erreur par écran. Un élève invité qui n'a pas
    encore rejoint voit l'accueil (JoinFlow) ; un élève dont le suivi est terminé, l'écran de fin (EndedView) ;
-   pendant une séance guidée, les onglets s'effacent. */
+   pendant une séance guidée, un bilan, la forme du jour ou une dictée, les onglets s'effacent. */
 import { html, useEffect } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { useWorld } from "../../lib/store.js";
@@ -55,16 +55,16 @@ export function StudentShell({ base, mode }) {
   /** @type {any} */
   let view = null;
   let tab = "today";
-  let immersive = false;
+  let immersive = false, task = false; // `task` : on remplit quelque chose jusqu'au bout ; la barre du bas s'efface, « Retour » reste
   if (a === "") view = html`<${TodayView} ...${p} />`;
-  else if (a === "forme") view = html`<${ReadinessView} ...${p} />`;
-  else if (a === "dicter") view = html`<${DictationView} ...${p} />`;
+  else if (a === "forme") { task = true; view = html`<${ReadinessView} ...${p} />`; }
+  else if (a === "dicter") { task = true; view = html`<${DictationView} ...${p} />`; }
   else if (a === "seances") { tab = "seances"; view = html`<${SessionsView} ...${p} part=${b} />`; }
   else if (a === "seance" && b) { tab = "seances"; immersive = true; view = html`<${SessionRunner} ...${p} key=${b} />`; }
   else if (a === "progres") { tab = "progres"; view = html`<${ProgressView} ...${p} part=${b} />`; }
   else if (a === "fil") { tab = "fil"; view = html`<${ThreadView} ...${p} />`; }
   else if (a === "assistant") { tab = "fil"; view = html`<${AssistantView} ...${p} />`; }
-  else if (a === "bilan") view = html`<${WeeklyView} ...${p} />`;
+  else if (a === "bilan") { task = true; view = html`<${WeeklyView} ...${p} />`; }
   else if (a === "moi") { tab = "moi"; view = html`<${StudentSettings} ...${p} part=${b} />`; }
   else if (a === "confidentialite") { tab = "moi"; view = html`<${PrivacyView} ...${p} />`; }
   else if (a === "cycle") { tab = "moi"; view = html`<${CycleView} ...${p} />`; }
@@ -89,9 +89,9 @@ export function StudentShell({ base, mode }) {
     : { mark: initials(me.firstName, me.lastName), name: me.firstName };
   return html`<div class="shell">
     ${!immersive && html`<${SideNav} brand=${brand} tabs=${tabs} active=${tab} onSelect=${select} />`}
-    <div class="shell-main">
+    <div class=${immersive || task ? "shell-main" : "shell-main tabbed"}>
       <${ErrorBoundary} key=${nav.path} where=${`eleve:${a || "aujourdhui"}`} onReset=${() => nav.go(base, { replace: true })}>${view}<//>
-      ${!immersive && html`<${TabBar} tabs=${tabs} active=${tab} onSelect=${select} />`}
+      ${!immersive && !task && html`<${TabBar} tabs=${tabs} active=${tab} onSelect=${select} />`}
     </div>
   </div>`;
 }

@@ -32,6 +32,8 @@
   --shadow-l: 0 2px 6px rgba(17, 20, 30, .06), 0 18px 48px rgba(17, 20, 30, .16);
   --glass: rgba(242, 243, 246, .82);
   --glass-bar: rgba(255, 255, 255, .86);
+  --bar: rgba(255, 255, 255, .84); --bar-line: rgba(17, 20, 30, .07); --bar-ring: #FFFFFF;
+  --bar-shadow: 0 16px 36px -12px rgba(17, 20, 30, .34), 0 2px 10px rgba(17, 20, 30, .08);
   --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
   --accent-soft-2: color-mix(in srgb, var(--accent) 20%, transparent);
   --accent-text: color-mix(in srgb, var(--accent) var(--accent-mix, 80%), black); /* --accent-mix : theme.js (≥ 4,5:1) */
@@ -49,19 +51,31 @@
   --shadow-l: 0 24px 60px rgba(0, 0, 0, .6);
   --glass: rgba(10, 11, 15, .8);
   --glass-bar: rgba(20, 22, 28, .88);
+  --bar: rgba(30, 33, 42, .8); --bar-line: rgba(255, 255, 255, .1); --bar-ring: #1E212A;
+  --bar-shadow: 0 18px 40px -10px rgba(0, 0, 0, .85), 0 2px 10px rgba(0, 0, 0, .35);
   --accent-soft: color-mix(in srgb, var(--accent) 17%, transparent);
   --accent-soft-2: color-mix(in srgb, var(--accent) 28%, transparent);
   --accent-text: color-mix(in srgb, var(--accent) var(--accent-mix-d, 62%), white);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; height: 100%; }
+/* Jusqu'au bord de l'écran. Ouverte depuis son icône, un iPhone peut annoncer une page trop courte, de la hauteur exacte de sa barre
+   d'état (WebKit 313800, 237961) : il restait une bande vide sous la barre du bas. `100vh`, lui, dit vrai ; jamais plus que ce qui
+   manque (la zone sûre du haut), pour que rien ne sorte de l'écran là où c'est lui qui se trompe (316008). Reste : full-height.js.
+   Dans un navigateur, sa barre à lui compte : la page s'arrête à ce qu'il montre (100 %). */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: manipulation; }
 html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); }
-body { height: 100%; overflow: hidden; font-family: var(--font); font-size: 15px; line-height: 1.45; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; -webkit-tap-highlight-color: transparent; }
+@media (display-mode: standalone) { html { height: var(--app-h, min(100vh, calc(100% + env(safe-area-inset-top, 0px)))); } }
+body { height: 100%; overflow: hidden; overscroll-behavior: none; font-family: var(--font); font-size: 15px; line-height: 1.45; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; -webkit-tap-highlight-color: transparent; }
 #app { height: 100%; }
 .app-main { display: contents; } /* enveloppe sans boîte : figée (inert) sous « Ouvert dans un autre onglet » */
 button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; }
+/* Une commande n'est pas un texte à copier : ni sélection ni loupe quand le doigt s'attarde. */
+button, [role="button"], summary, .tabbar, .sidebar, .topbar { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+a[href^="#"] { -webkit-touch-callout: none; }
+/* Sous le doigt, tout répond (`touchstart` de theme-early.js : sans lui, un iPhone ne montre jamais `:active`). */
+:where(button, a[href], [role="button"], summary):active { opacity: .7; }
 a { color: var(--accent-text); text-decoration: none; }
 img, svg { display: block; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
@@ -74,11 +88,20 @@ img, svg { display: block; }
 
 /* ---------- Coquille ---------- */
 /* `clip` : rien, ni un champ qui prend le focus, ni `scrollIntoView`, ne peut faire défiler l'écran lui-même (`hidden` : iOS avant 16). */
-.screen { position: relative; height: 100%; width: 100%; display: flex; flex-direction: column; overflow: hidden; overflow: clip; background: var(--bg); color: var(--text); container: screen / inline-size; isolation: isolate; }
+.screen { --safe-t0: var(--safe-t); --bar-gap: max(12px, calc(var(--safe-b) - 10px)); position: relative; height: 100%; width: 100%; display: flex; flex-direction: column; overflow: hidden; overflow: clip; background: var(--bg); color: var(--text); container: screen / inline-size; isolation: isolate; }
 .shell { flex: 1 1 auto; min-height: 0; display: flex; }
-.shell-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; min-height: 0; position: relative; }
-.scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; scroll-padding-top: calc(var(--top-h) + 12px); }
-.page { padding: 12px max(16px, var(--safe-r)) 36px max(16px, var(--safe-l)); max-width: 720px; margin: 0 auto; width: 100%; } /* encoche en paysage */
+.shell-main { --bar-zone: 0px; flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; min-height: 0; position: relative; }
+/* La barre du bas flotte, la page passe dessous jusqu'au bord : `--bar-zone` est la place qu'elle prend, réservée en bas de chaque page. */
+.shell-main.tabbed { --bar-zone: calc(var(--tab-h) + var(--bar-gap)); }
+/* Clavier à l'écran (screen.js, `--kb`) : l'app s'arrête juste au-dessus, sans barre d'onglets. */
+.screen[data-kb] { height: calc(100% - var(--kb)); --safe-b: 0px; }
+.screen[data-kb] .tabbar { display: none; }
+.screen[data-kb] .shell-main { --bar-zone: 0px; }
+/* Sous l'heure et la batterie : la page s'efface en défilant, les deux restent lisibles (`data-scrolled`, screen.js). */
+.shell-main::before { content: ""; position: absolute; inset: 0 0 auto; height: calc(var(--safe-t) + 6px); z-index: 18; pointer-events: none; background: linear-gradient(var(--bg) 62%, transparent); opacity: 0; transition: opacity var(--dur); }
+.screen[data-scrolled] .shell-main::before { opacity: .94; }
+.scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; scroll-padding: calc(var(--top-h) + 12px) 0 var(--bar-zone, 0px); }
+.page { --page-b: calc(24px + max(var(--bar-zone, 0px), var(--safe-b))); padding: 12px max(16px, var(--safe-r)) var(--page-b) max(16px, var(--safe-l)); max-width: 720px; margin: 0 auto; width: 100%; } /* encoche en paysage */
 .page.wide { max-width: 1180px; }
 .page.top-safe { padding-top: calc(var(--safe-t) + 14px); }
 .section { margin-top: 28px; }
@@ -142,7 +165,7 @@ img, svg { display: block; }
   .topbar .title { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; font-size: 15px; line-height: 1.15; overflow-wrap: anywhere; hyphens: auto; }
 }
 /* Le surtitre prend toute la largeur ; le titre et les boutons se partagent la ligne du dessous. */
-.page-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0 12px; padding: calc(var(--safe-t) + 18px) 4px 14px; }
+.page-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 0 12px; padding: calc(var(--safe-t) + 14px) 4px 14px; }
 .page-head > .grow { display: contents; }
 .page-head .eyebrow { grid-column: 1 / -1; }
 .page-head .h1 { grid-column: 1; }
@@ -150,20 +173,27 @@ img, svg { display: block; }
 .page-head .h1 { margin-top: 2px; }
 
 /* ---------- Barre d'onglets (mobile) ---------- */
-.tabbar { flex: none; display: flex; justify-content: space-around; align-items: stretch; height: calc(var(--tab-h) + var(--safe-b)); padding: 0 var(--safe-r) var(--safe-b) var(--safe-l); background: var(--glass-bar); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); border-top: 1px solid var(--line); position: relative; z-index: 20; }
-.tabbar button { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0; background: none; color: var(--text-3); font-size: 11px; font-weight: 620; letter-spacing: .005em; position: relative; padding: 6px 0 4px; min-width: 0; transition: color var(--dur); }
+/* Une capsule posée au-dessus du bord. Le fond de l'onglet ouvert glisse de l'un à l'autre (`--i`, le rang ; `--n`, leur nombre). */
+.tabbar { position: absolute; left: max(14px, var(--safe-l)); right: max(14px, var(--safe-r)); bottom: var(--bar-gap); z-index: 20; display: flex; align-items: stretch; height: var(--tab-h); max-width: 440px; margin: 0 auto; padding: 5px; border: 1px solid var(--bar-line); border-radius: calc(var(--tab-h) / 2); background: var(--bar); -webkit-backdrop-filter: saturate(180%) blur(22px); backdrop-filter: saturate(180%) blur(22px); box-shadow: var(--bar-shadow); animation: bar-in 360ms var(--ease); }
+.tabbar::before { content: ""; position: absolute; top: 5px; bottom: 5px; left: 5px; width: calc((100% - 10px) / var(--n, 5)); border-radius: calc(var(--tab-h) / 2 - 6px); background: var(--accent-soft-2); transform: translateX(calc(var(--i, 0) * 100%)); transition: transform 320ms var(--ease); }
+@keyframes bar-in { from { transform: translateY(calc(100% + var(--bar-gap))); } }
+.tabbar button { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; border-radius: calc(var(--tab-h) / 2 - 6px); background: none; color: var(--text-2); font-size: 10.5px; font-weight: 640; letter-spacing: .005em; position: relative; padding: 3px 0 2px; min-width: 0; transition: color var(--dur), transform 160ms var(--ease); }
+.tabbar button:active { opacity: 1; transform: scale(.92); }
 .tabbar button svg { width: 24px; height: 24px; }
 .tabbar button[aria-current="page"] { color: var(--accent-text); }
 .tabbar button[aria-current="page"] svg { stroke-width: 2.3; }
-.tabbar .dot { position: absolute; top: 5px; left: calc(50% + 7px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger-fill); color: #fff; font-size: 11px; font-weight: 760; display: grid; place-items: center; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--surface); }
+.tabbar .dot { position: absolute; top: 1px; left: calc(50% + 6px); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--danger-fill); color: #fff; font-size: 11px; font-weight: 760; display: grid; place-items: center; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 2px var(--bar-ring); }
 /* Libellé d'onglet : sans marge et à peine resserré, « Aujourd'hui » tient entier sur une ligne dans un onglet de 64 px (320 px, ou
    texte « Très grande ») ; au-delà (zoom 200 %, ED-14), deux lignes coupées proprement, « Aujour-d'hui » plutôt que « Auj… ». */
 .tabbar .lbl { max-width: 100%; overflow: hidden; text-align: center; line-height: 1.15; letter-spacing: -.005em; overflow-wrap: break-word; -webkit-hyphens: auto; hyphens: auto; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-@container screen (max-width: 300px) { .tabbar button { gap: 2px; padding: 4px 0 3px; } .tabbar button svg { width: 20px; height: 20px; } .tabbar .lbl { font-size: 9px; letter-spacing: -.01em; padding: 0; } }
+@container screen (max-width: 340px) { .tabbar { left: 8px; right: 8px; padding: 4px; } .tabbar::before { top: 4px; bottom: 4px; left: 4px; width: calc((100% - 8px) / var(--n, 5)); } .tabbar .lbl { font-size: 9.8px; letter-spacing: -.025em; } }
+@container screen (max-width: 300px) { .tabbar button { padding: 2px 0; } .tabbar button svg { width: 20px; height: 20px; } .tabbar .lbl { font-size: 8.6px; } }
 /* Téléphone tourné : la hauteur est rare. Onglets sur une ligne (icône et mot côte à côte), barres moins hautes. */
 @media (orientation: landscape) and (max-height: 480px) {
-  :root { --tab-h: 46px; --top-h: 46px; }
-  .tabbar button { flex-direction: row; gap: 7px; }
+  :root { --tab-h: 48px; --top-h: 46px; }
+  .screen { --bar-gap: max(8px, calc(var(--safe-b) - 12px)); }
+  .tabbar { max-width: 640px; }
+  .tabbar button { flex-direction: row; gap: 7px; font-size: 11px; }
   .tabbar button svg { width: 20px; height: 20px; }
   .tabbar .dot { position: static; order: 2; }
 }
@@ -172,6 +202,8 @@ img, svg { display: block; }
 .sidebar { display: none; }
 @container screen (min-width: 900px) {
   .tabbar { display: none; }
+  .shell-main.tabbed { --bar-zone: 0px; }
+  .shell-main::before { content: none; }
   .sidebar { display: flex; flex-direction: column; width: calc(var(--side-w) + var(--safe-l)); flex: none; border-right: 1px solid var(--line); background: var(--surface); padding: calc(var(--safe-t) + 16px) 12px 16px max(12px, var(--safe-l)); gap: 2px; overflow-y: auto; }
   .page { padding-left: max(28px, var(--safe-l)); padding-right: max(28px, var(--safe-r)); }
   .page-head { padding-top: 26px; }
@@ -182,7 +214,7 @@ img, svg { display: block; }
 .sidebar .brand .name { font-family: var(--font-display); font-weight: 760; font-size: 17px; letter-spacing: -.02em; }
 .side-link { display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 12px; border-radius: 12px; border: 0; background: none; color: var(--text-2); font-weight: 600; font-size: 14.5px; width: 100%; text-align: left; position: relative; }
 .side-link svg { width: 20px; height: 20px; flex: none; }
-.side-link:hover { background: var(--surface-2); color: var(--text); }
+@media (hover: hover) { .side-link:hover { background: var(--surface-2); color: var(--text); } }
 .side-link[aria-current="page"] { background: var(--accent-soft); color: var(--accent-text); }
 .side-link .count { margin-left: auto; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; background: var(--danger-fill); color: #fff; font-size: 12px; font-weight: 750; display: grid; place-items: center; font-variant-numeric: tabular-nums; }
 .side-foot { margin-top: auto; padding-top: 16px; display: flex; flex-direction: column; gap: 2px; }
@@ -211,7 +243,7 @@ img, svg { display: block; }
 .btn.secondary { background: var(--surface); color: var(--text); border-color: var(--line-2); }
 .btn.soft { background: var(--accent-soft); color: var(--accent-text); }
 .btn.ghost { background: transparent; color: var(--text-2); }
-.btn.ghost:hover { background: var(--surface-2); }
+@media (hover: hover) { .btn.ghost:hover { background: var(--surface-2); } }
 .btn.danger { background: var(--danger-fill); color: #fff; }
 .btn.danger-soft { background: var(--danger-bg); color: var(--danger); }
 .btn.ok-soft { background: var(--ok-bg); color: var(--ok); }
@@ -224,7 +256,7 @@ img, svg { display: block; }
 .btn .spin-ico { animation: spin .8s linear infinite; }
 .btn .btn-note { font-weight: 500; font-size: .93em; opacity: .72; white-space: nowrap; }
 .icon-btn { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; border: 0; background: transparent; color: var(--text-2); flex: none; transition: background var(--dur), transform 120ms var(--ease); position: relative; padding: 0; }
-.icon-btn:hover { background: var(--surface-2); }
+@media (hover: hover) { .icon-btn:hover { background: var(--surface-2); } }
 .icon-btn:active { transform: scale(.93); }
 .icon-btn svg { width: 22px; height: 22px; }
 .icon-btn.filled { background: var(--surface); border: 1px solid var(--line-2); }
@@ -252,7 +284,7 @@ img, svg { display: block; }
 .card.hero::after { content: ""; position: absolute; right: -60px; top: -60px; width: 220px; height: 220px; border-radius: 50%; background: radial-gradient(circle, var(--accent-glow, transparent), transparent 70%); pointer-events: none; }
 .card.hero > * { position: relative; z-index: 1; }
 .card.interactive { transition: transform 140ms var(--ease), border-color var(--dur), box-shadow var(--dur); cursor: pointer; }
-.card.interactive:hover { border-color: var(--line-2); }
+@media (hover: hover) { .card.interactive:hover { border-color: var(--line-2); } }
 .card.interactive:active { transform: scale(.985); }
 .card.selected { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .list { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); overflow: hidden; box-shadow: var(--shadow); }
@@ -262,7 +294,7 @@ img, svg { display: block; }
 .list > .row + .row::before { content: ""; position: absolute; top: 0; left: 64px; right: 0; height: 1px; background: var(--line); }
 .list.plain > .row + .row::before { left: 14px; }
 button.row, a.row { cursor: pointer; }
-button.row:hover, a.row:hover { background: var(--surface-2); }
+@media (hover: hover) { button.row:hover, a.row:hover { background: var(--surface-2); } }
 button.row:active, a.row:active { background: var(--surface-3); }
 .row .chev { color: var(--text-3); width: 18px; height: 18px; flex: none; }
 .row .meta { margin-left: auto; text-align: right; flex: none; color: var(--text-3); font-size: 13px; }
@@ -389,7 +421,7 @@ button.row:active, a.row:active { background: var(--surface-3); }
 
 /* ---------- Feuille, boîte de dialogue, toasts ---------- */
 .backdrop { position: absolute; inset: 0; z-index: 80; background: rgba(8, 10, 14, .44); animation: fade 160ms var(--ease); }
-.sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 81; text-align: start; max-height: calc(100% - var(--safe-t) - 28px); display: flex; flex-direction: column; background: var(--surface); border-radius: 26px 26px 0 0; box-shadow: var(--shadow-l); animation: up 260ms var(--ease); padding-bottom: var(--safe-b); outline: none; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 81; text-align: start; max-height: calc(100% - var(--safe-t) - 28px); display: flex; flex-direction: column; background: var(--surface); border-radius: 26px 26px 0 0; box-shadow: var(--shadow-l); animation: up 340ms cubic-bezier(.32, .72, 0, 1); padding-bottom: var(--safe-b); outline: none; }
 .sheet .grab { width: 38px; height: 5px; border-radius: 3px; background: var(--line-2); margin: 8px auto 0; flex: none; }
 .sheet .sheet-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 20px; flex: none; }
 .sheet .sheet-head .h3 { flex: 1; min-width: 0; }
@@ -397,28 +429,29 @@ button.row:active, a.row:active { background: var(--surface-3); }
 .sheet .sheet-foot { flex: none; padding: 12px 20px 16px; border-top: 1px solid var(--line); display: flex; gap: 10px; }
 .sheet .sheet-foot > * { flex: 1; }
 .sheet.full { height: calc(100% - var(--safe-t) - 16px); }
-/* Clavier à l'écran (sheet.js, --kb) : la feuille remonte au-dessus, le champ reste visible */
-.sheet[data-kb] { bottom: var(--kb); max-height: calc(100% - var(--safe-t) - 28px - var(--kb)); padding-bottom: 0; }
-.sheet.full[data-kb] { height: calc(100% - var(--safe-t) - 16px - var(--kb)); }
 @container screen (min-width: 760px) {
   .sheet { left: 50%; right: auto; bottom: auto; top: 50%; width: min(560px, calc(100% - 48px)); transform: translate(-50%, -50%); border-radius: 24px; max-height: min(86%, 820px); animation: pop 200ms var(--ease); padding-bottom: 0; }
   .sheet.wide { width: min(920px, calc(100% - 48px)); }
   .sheet.full { height: min(86%, 820px); }
   .sheet .grab { display: none; }
   .sheet .sheet-head { padding-top: 16px; }
-  .sheet[data-kb] { top: auto; bottom: calc(var(--kb) + 12px); transform: translateX(-50%); max-height: calc(100% - var(--kb) - 24px); }
-  .sheet.full[data-kb] { height: calc(100% - var(--kb) - 24px); }
+  .screen[data-kb] .sheet { max-height: calc(100% - 24px); }
 }
 @keyframes fade { from { opacity: 0; } }
-@keyframes up { from { transform: translateY(48px); opacity: .5; } }
+@keyframes up { from { transform: translateY(100%); } }
+/* Une feuille fermée glisse dehors (sheet-move.js) : la vraie est déjà partie, celle-ci ne reçoit plus rien. */
+.leaving { position: absolute; inset: 0; z-index: 82; overflow: hidden; pointer-events: none; }
+.leaving:empty { display: none; }
+.leaving-box { position: absolute; }
+.sheet.gone, .backdrop.gone { animation: none; }
 @keyframes pop { from { transform: translate(-50%, -47%) scale(.97); opacity: 0; } }
 /* --toast-clear (screen.js) : hauteur des barres du bas (zone de saisie, barre d'enregistrement, dock de séance) à laisser libre */
-.toasts { position: absolute; left: 0; right: 0; bottom: var(--toast-clear, calc(var(--tab-h) + var(--safe-b) + 12px)); z-index: 90; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; padding: 0 max(12px, var(--safe-r)) 0 max(12px, var(--safe-l)); }
+.toasts { position: absolute; left: 0; right: 0; bottom: var(--toast-clear, calc(var(--tab-h) + var(--bar-gap) + 10px)); z-index: 90; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; padding: 0 max(12px, var(--safe-r)) 0 max(12px, var(--safe-l)); }
 .screen.no-tabs .toasts { bottom: var(--toast-clear, calc(var(--safe-b) + 16px)); }
 /* Feuille ouverte : les toasts passent en haut, pour ne jamais couvrir ses boutons (un « Annuler » de toast confondu avec celui de la feuille) */
 /* Séance en cours : sous l'en-tête marqué data-toast-below (screen.js), jamais sur la carte de série ni le dock */
 .screen > .toasts.below-head { top: var(--toast-top); bottom: auto; }
-.screen:has(.sheet) > .toasts { top: calc(var(--safe-t) + 10px); bottom: auto; }
+.screen:has(.sheet:not(.gone)) > .toasts { top: calc(var(--safe-t) + 10px); bottom: auto; }
 @container screen (min-width: 900px) { .toasts { bottom: var(--toast-clear, 24px); } }
 /* La bulle laisse passer les taps vers ce qu'elle recouvre un instant ; seuls ses boutons (Annuler, Voir) les prennent. */
 .toast { pointer-events: none; display: flex; align-items: center; gap: 12px; max-width: min(520px, 100%); min-height: 50px; padding: 8px 8px 8px 16px; border-radius: 16px; background: #12141A; color: #F2F4F8; box-shadow: 0 12px 34px rgba(0,0,0,.28); font-size: 14.5px; animation: toastin 220ms var(--ease); }
@@ -448,7 +481,8 @@ button.row:active, a.row:active { background: var(--surface-3); }
 .stop .call svg { width: 24px; height: 24px; }
 .stop .call.alt { background: rgba(255,255,255,.14); color: #fff; }
 .stop .btn.ghost { color: rgba(255,255,255,.85); }
-.stop .btn.ghost:hover, .stop .btn.ghost:active { background: rgba(255,255,255,.14); color: #fff; }
+.stop .btn.ghost:active { background: rgba(255,255,255,.14); color: #fff; }
+@media (hover: hover) { .stop .btn.ghost:hover { background: rgba(255,255,255,.14); color: #fff; } }
 .stop .call { justify-content: flex-start; padding: 10px 18px; text-align: left; }
 .stop .call-t { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
 .stop .call-t small { font-size: 13px; font-weight: 600; opacity: .8; }
@@ -495,7 +529,7 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -1
 .entry .logo { width: 56px; height: 56px; border-radius: 18px; background: var(--accent-fill, var(--accent)); color: var(--accent-ink); display: grid; place-items: center; font-family: var(--font-display); font-weight: 820; font-size: 26px; box-shadow: 0 12px 30px color-mix(in srgb, var(--accent) 35%, transparent); }
 .door { display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: 20px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); width: 100%; text-align: left; color: inherit; transition: transform 140ms var(--ease), border-color var(--dur); }
 .door:active { transform: scale(.985); }
-.door:hover { border-color: var(--line-2); }
+@media (hover: hover) { .door:hover { border-color: var(--line-2); } }
 .door .tile { width: 48px; height: 48px; border-radius: 15px; }
 .door .tile svg { width: 24px; height: 24px; }
 .swatch { width: 38px; height: 38px; border-radius: 50%; border: 0; background: var(--sw); box-shadow: inset 0 0 0 1px rgba(0,0,0,.1); position: relative; flex: none; padding: 0; }
@@ -540,7 +574,12 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -1
 /* ---------- Espace de démo : bandeau du haut ---------- */
 .demo-top { flex: none; display: flex; justify-content: center; align-items: center; gap: 8px; padding: calc(var(--safe-t) + 5px) max(12px, var(--safe-r)) 5px max(12px, var(--safe-l)); background: var(--bg); position: relative; z-index: 25; }
 .space-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; position: relative; }
-.demo-top + .space-body { --safe-t: 0px; }
+.demo-top + .sb-demo-age { margin-top: calc(var(--safe-t) + 38px); }
+@container screen (min-width: 900px) { .demo-top + .sb-demo-age { margin-top: 0; } }
+/* Téléphone : la pastille flotte, la page passe dessous ; sa place compte dans la zone du haut. */
+.demo-top + .space-body { --safe-t: calc(var(--safe-t0) + 34px); }
+@container screen (max-width: 899.98px) { .demo-top { position: absolute; inset: 0 0 auto; padding-top: calc(var(--safe-t) + 3px); background: none; pointer-events: none; } .demo-top > * { pointer-events: auto; } }
+@container screen (min-width: 900px) { .demo-top + .space-body { --safe-t: 0px; } }
 /* Côté élève (ED-24) : la zone de tap de la pastille (≥ 44 px, elle déborde sous la barre) reste au-dessus de ce qui
    s'ouvre dans l'espace, feuille et voile compris : l'espace forme sa propre pile, sous la barre de démo. */
 .demo-top[data-where="eleve"] ~ .space-body { isolation: isolate; }
@@ -569,7 +608,7 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -1
 .present-head .brand { display: flex; align-items: center; gap: 10px; font-family: var(--font-display); font-weight: 760; font-size: 17px; letter-spacing: -.02em; min-width: 0; }
 .present-head .demo-ribbon { background: rgba(255,255,255,.06); color: #C9CEDA; border-color: rgba(255,255,255,.1); box-shadow: none; }
 .present-btn { height: 34px; padding: 0 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.06); color: #E7EAF0; font-weight: 650; font-size: 13.5px; display: inline-flex; align-items: center; gap: 6px; flex: none; }
-.present-btn:hover { background: rgba(255,255,255,.1); }
+@media (hover: hover) { .present-btn:hover { background: rgba(255,255,255,.1); } }
 .present-btn svg { width: 16px; height: 16px; }
 /* Liste des élèves : 44 px de zone de tap pour 34 px dessinés (une liste n'a pas de pseudo-élément). 5 px de bordure
    transparente en haut et en bas, hors du fond, rattrapés par la marge ; le liseré est une ombre intérieure. */
@@ -690,7 +729,8 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -1
 /* lot v3-securite */
 /* Écran d'urgence : « J'ai appuyé par erreur », discret, sous « J'ai compris » ; puis la question, en clair (NE-02). */
 .stop .stop-err { align-self: center; min-height: 44px; padding: 0 12px; border: 0; background: transparent; color: rgba(255,255,255,.78); font: inherit; font-size: 14px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
-.stop .stop-err:hover, .stop .stop-err:active { color: #fff; }
+.stop .stop-err:active { color: #fff; }
+@media (hover: hover) { .stop .stop-err:hover { color: #fff; } }
 .stop .stop-mistake { display: grid; gap: 10px; padding: 14px; border-radius: 16px; background: rgba(0,0,0,.18); }
 .stop .stop-mistake p { font-size: 15.5px; }
 .stop .stop-mistake p.small { font-size: 14px; opacity: .9; }
@@ -700,7 +740,8 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -1
 .stop .stop-mistake-row.me .btn { flex: 1 1 96px; padding-inline: 12px; border: 1px solid rgba(255,255,255,.28); }
 .stop .stop-mistake-row.me .stop-yes { flex: 3 1 176px; border-color: rgba(255,255,255,.75); }
 .stop .stop-yes { background: transparent; color: #fff; border-color: rgba(255,255,255,.6); }
-.stop .stop-yes:hover, .stop .stop-yes:active { background: rgba(255,255,255,.14); }
+.stop .stop-yes:active { background: rgba(255,255,255,.14); }
+@media (hover: hover) { .stop .stop-yes:hover { background: rgba(255,255,255,.14); } }
 /* Fiche du coach : ce que les séances font vraiment sous « os ou articulation » (NC-02). */
 .ca-yes-note { display: block; margin-top: 2px; color: var(--text-2); font-size: 12.5px; }
 /* lot v3-seance */

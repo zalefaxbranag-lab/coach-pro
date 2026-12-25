@@ -26,7 +26,6 @@
 
 /* Barre d'action du bas (au-dessus des onglets, ou en bas de l'écran immersif) */
 .sa-dock { flex: none; position: relative; z-index: 5; border-top: 1px solid var(--line); background: var(--glass-bar); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); padding: 10px 16px calc(var(--safe-b) + 10px); }
-.shell-main > .sa-dock + .tabbar, .sa-dock + .tabbar { border-top: 0; }
 .sa-dock-in { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
 .sa-dock-hint { text-align: center; margin-bottom: -2px; }
 
@@ -106,12 +105,12 @@
 .sa-hero-top { display: flex; align-items: flex-start; gap: 12px; }
 .sa-hero-top > .icon-btn { margin: -8px -10px 0 0; }
 .sa-hero .icon-btn { color: var(--accent-ink); }
-.sa-hero .icon-btn:hover { background: var(--accent-veil, color-mix(in srgb, var(--accent-ink) 14%, transparent)); }
+@media (hover: hover) { .sa-hero .icon-btn:hover { background: var(--accent-veil, color-mix(in srgb, var(--accent-ink) 14%, transparent)); } }
 .sa-hero-body { margin-top: 10px; }
 .sa-hero-foot { margin-top: 16px; }
 .sa-hero .btn { margin-top: 6px; }
 .sa-hero .btn.sa-hero-quick { margin: -4px 0 -10px; color: var(--accent-ink); }
-.sa-hero .btn.sa-hero-quick:hover { background: var(--accent-veil, color-mix(in srgb, var(--accent-ink) 14%, transparent)); }
+@media (hover: hover) { .sa-hero .btn.sa-hero-quick:hover { background: var(--accent-veil, color-mix(in srgb, var(--accent-ink) 14%, transparent)); } }
 .sa-hero-mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 14px; background: var(--accent-veil, color-mix(in srgb, var(--accent-ink) 14%, transparent)); } /* voile opposé à l'encre (theme.js) : ≥ 4,5:1 */
 .sa-hero-mode .small { color: var(--accent-ink); }
 .sa-hero-mode .badge { background: var(--surface); }
@@ -256,7 +255,7 @@
 .sa-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
 .sa-wd-cell { min-width: 0; display: flex; }
 .sa-wd { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 0 7px; border: 0; border-radius: 14px; background: transparent; color: var(--text-2); position: relative; transition: background var(--dur); }
-.sa-wd:not([disabled]):hover { background: var(--surface-2); }
+@media (hover: hover) { .sa-wd:not([disabled]):hover { background: var(--surface-2); } }
 .sa-wd[disabled] { cursor: default; }
 .sa-wd-k { font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: .04em; color: var(--text-3); }
 .sa-wd-n { font-family: var(--font-display); font-size: 16px; font-weight: 720; color: var(--text); line-height: 1.1; }
@@ -345,7 +344,7 @@
 .sa-head-btn:not(.r) { width: 48px; padding: 0; justify-content: center; }
 .sa-head-btn:not(.r) svg { width: 24px; height: 24px; }
 .sa-head-btn.r svg { width: 19px; height: 19px; flex: none; }
-.sa-head-btn:hover { background: var(--surface-2); }
+@media (hover: hover) { .sa-head-btn:hover { background: var(--surface-2); } }
 .sa-head-btn.r { padding: 0 8px; color: var(--danger); }
 .sa-head-mid { position: relative; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .sa-head-title { font-family: var(--font-display); font-size: 17px; font-weight: 720; letter-spacing: -.015em; margin: 0; max-width: 100%; }
@@ -444,7 +443,7 @@
 .sa-exlinks { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; margin-top: 6px; }
 .sa-help { width: 44px; height: 44px; margin: -4px -8px -4px 0; border: 0; background: none; color: var(--accent-text); display: grid; place-items: center; border-radius: 12px; flex: none; }
 .sa-help svg { width: 20px; height: 20px; }
-.sa-help:hover { background: var(--surface-2); }
+@media (hover: hover) { .sa-help:hover { background: var(--surface-2); } }
 .sa-exlinks .sa-link, .sa-howto-link { min-height: 48px; margin: -6px -6px; }
 .sa-howto-link.small { font-size: 13.5px; min-height: 44px; margin: -8px -6px -10px; }
 /* Feuille « Comment faire ? » */
@@ -563,7 +562,7 @@
 /* Plan de la séance (feuille et colonne) */
 .sa-plan { display: flex; flex-direction: column; gap: 4px; }
 .sa-plan-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 56px; padding: 8px 10px; border: 0; border-radius: 14px; background: transparent; text-align: left; color: var(--text); }
-.sa-plan-row:hover { background: var(--surface-2); }
+@media (hover: hover) { .sa-plan-row:hover { background: var(--surface-2); } }
 .sa-plan-row.cur { background: var(--accent-soft); }
 .sa-plan-ico { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-3); color: var(--text-2); font-size: 13px; font-weight: 750; flex: none; }
 .sa-plan-row.fait .sa-plan-ico { background: var(--ok); color: var(--ok-ink); }
@@ -726,7 +725,7 @@
 .live-pill .lp-btn { position: relative; flex: none; width: 36px; height: 28px; border: 0; border-radius: 999px; background: rgba(255,255,255,.12); color: inherit; display: inline-grid; place-items: center; }
 .live-pill .lp-btn + .lp-btn { margin-left: -2px; }
 .live-pill .lp-btn::after { content: ""; position: absolute; inset: -8px -4px; }
-.live-pill .lp-btn:hover { background: rgba(255,255,255,.2); }
+@media (hover: hover) { .live-pill .lp-btn:hover { background: rgba(255,255,255,.2); } }
 .live-pill .lp-btn svg { width: 16px; height: 16px; }
 
 /* lot eleve-seance */

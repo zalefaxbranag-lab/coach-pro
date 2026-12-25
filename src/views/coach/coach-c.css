@@ -87,7 +87,7 @@
 .cc-table td:nth-child(4) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cc-table th:last-child, .cc-table td:last-child { text-align: right; padding-right: 16px; color: var(--text); }
 .cc-table tbody tr { cursor: pointer; transition: background var(--dur); }
-.cc-table tbody tr:hover { background: var(--surface-2); }
+@media (hover: hover) { .cc-table tbody tr:hover { background: var(--surface-2); } }
 .cc-table tbody tr:last-child td { border-bottom: 0; }
 .cc-table tr.late td:first-child { box-shadow: inset 3px 0 0 var(--danger); }
 /* Une case ne déborde jamais sur sa voisine, et ne coupe rien : « 100 € à payer dim. 28 févr. · puis dim. 28 mars », « 2 séances à noter »
@@ -195,7 +195,7 @@
 .cc-option[aria-pressed="true"] .cc-radio::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--accent); }
 .cc-inv-prices { display: flex; flex-wrap: wrap; gap: 12px 24px; }
 .cc-inv-aside { display: none; }
-.cc-inv-cta { position: sticky; bottom: 0; z-index: 5; margin: 8px -16px -36px; padding: 14px 16px calc(14px + var(--safe-b)); background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 0%, transparent), var(--bg) 26%); }
+.cc-inv-cta { position: sticky; bottom: 0; z-index: 5; margin: 8px -16px calc(-1 * var(--page-b, 36px)); padding: 14px 16px calc(14px + max(var(--bar-zone, 0px), var(--safe-b))); background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 0%, transparent), var(--bg) 26%); }
 .cc-inv-preview { position: sticky; top: calc(var(--top-h) + 16px); display: flex; flex-direction: column; gap: 10px; }
 .cc-inv-preview-k { display: flex; align-items: center; gap: 6px; font-weight: 650; text-transform: uppercase; letter-spacing: .05em; }
 .cc-inv-card { display: flex; flex-direction: column; }

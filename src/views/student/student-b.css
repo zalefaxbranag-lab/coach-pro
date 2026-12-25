@@ -17,7 +17,8 @@
 
 /* L'assistant : une ligne sous le nom du coach, toujours là. */
 .sb-assist { display: flex; align-items: center; gap: 8px; width: 100%; max-width: 760px; margin: 0 auto; min-height: 44px; padding: 0 12px 0 18px; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--text-2); text-align: left; font-size: 14px; transition: background var(--dur); }
-.sb-assist:hover, .sb-assist:active { background: var(--surface-2); }
+.sb-assist:active { background: var(--surface-2); }
+@media (hover: hover) { .sb-assist:hover { background: var(--surface-2); } }
 .sb-assist > svg:first-child { width: 17px; height: 17px; flex: none; color: var(--accent-text); }
 .sb-assist b { color: var(--text); font-weight: 650; }
 @container screen (max-width: 350px) { .sb-assist { font-size: 13.5px; } .sb-assist > svg:first-child { display: none; } } /* la phrase entière tient */
@@ -51,7 +52,7 @@
 .sb-seen { color: var(--accent-text); font-weight: 650; }
 .sb-undo { position: relative; vertical-align: middle; margin-left: 8px; padding: 2px 10px; height: 26px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface); color: var(--text); font-size: 12.5px; font-weight: 680; animation: sb-pop 160ms var(--ease); }
 .sb-undo::after { content: ""; position: absolute; inset: -9px -4px; } /* zone de toucher de 44 px */
-.sb-undo:hover { background: var(--surface-2); }
+@media (hover: hover) { .sb-undo:hover { background: var(--surface-2); } }
 .sb-about { display: flex; align-items: flex-start; gap: 6px; font-size: 12.5px; font-weight: 620; line-height: 1.35; color: var(--text-2); margin: 0 0 6px; padding: 4px 8px; border-radius: 10px; background: var(--surface-2); min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .sb-row.mine .sb-about { background: color-mix(in srgb, var(--accent-ink) 16%, transparent); color: inherit; }
 .sb-about svg { width: 14px; height: 14px; flex: none; margin-top: 1px; }
@@ -79,7 +80,8 @@
 button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-picker { display: flex; gap: 2px; padding: 4px; margin-top: 6px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--shadow-l); animation: sb-pop 160ms var(--ease); position: relative; z-index: 2; }
 .sb-picker button { width: 44px; height: 44px; border-radius: 50%; border: 0; background: transparent; font-size: 22px; line-height: 1; display: grid; place-items: center; transition: transform 120ms var(--ease), background var(--dur); }
-.sb-picker button:hover, .sb-picker button[aria-pressed="true"] { background: var(--accent-soft); }
+.sb-picker button[aria-pressed="true"] { background: var(--accent-soft); }
+@media (hover: hover) { .sb-picker button:hover { background: var(--accent-soft); } }
 .sb-picker button:active { transform: scale(.88); }
 .sb-picker .sb-picker-del { color: var(--text-3); border-left: 1px solid var(--line); border-radius: 0 22px 22px 0; }
 .sb-picker-del svg { width: 19px; height: 19px; }
@@ -87,7 +89,7 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-row.last .sb-react-btn { align-self: center; }
 .sb-react-btn svg { width: 19px; height: 19px; }
 .sb-react-btn.show, .sb-react-btn:focus-visible, .sb-row.picking .sb-react-btn { opacity: 1; pointer-events: auto; }
-.sb-react-btn:hover { background: var(--surface-2); color: var(--text-2); }
+@media (hover: hover) { .sb-react-btn:hover { background: var(--surface-2); color: var(--text-2); } }
 @media (hover: hover) { .sb-row:hover .sb-react-btn { opacity: 1; pointer-events: auto; } }
 
 /* Pastille « Nouveau message » */
@@ -121,6 +123,7 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 
 /* Composer */
 .sb-composer { flex: none; position: relative; z-index: 6; background: var(--glass-bar); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); border-top: 1px solid var(--line); }
+.sb-composer { padding-bottom: max(var(--bar-zone, 0px), var(--safe-b)); }
 .sb-composer-in { max-width: 760px; margin: 0 auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
 .sb-composer-note .notice { padding: 10px 12px; }
 .sb-inputrow { display: flex; align-items: flex-end; gap: 6px; }
@@ -138,7 +141,7 @@ button.sb-pill::after { content: ""; position: absolute; inset: -9px -4px; }
 .sb-links { display: flex; flex-wrap: wrap; gap: 8px; }
 .sb-suggest::after { content: ""; position: absolute; inset: -4px 0; } /* zone de toucher de 44 px */
 .sb-suggest svg { width: 15px; height: 15px; flex: none; }
-.sb-suggest:hover { background: var(--surface-2); }
+@media (hover: hover) { .sb-suggest:hover { background: var(--surface-2); } }
 /* « Question pratique ? » : l'assistant répond tout de suite (l'envoi au coach reste possible). */
 .sb-suggest-ai { border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: var(--accent-soft); color: var(--text); }
 .sb-suggest-ai svg { color: var(--accent-text); }

@@ -8,6 +8,7 @@ import { HashNav, useNav } from "./lib/nav.js";
 import { logError } from "./lib/store.js";
 import { applyTheme, watchSystemTheme } from "./ui/theme.js";
 import { ErrorBoundary } from "./ui/components.js";
+import { keepFullHeight } from "./ui/full-height.js";
 import { Screen } from "./ui/screen.js";
 import { Entry } from "./views/shared/entry.js";
 import { Legal } from "./views/shared/legal.js";
@@ -30,6 +31,7 @@ const Presentation = lazy("presentation", () => import("./views/shared/presentat
 /** @param {HTMLElement} root */
 export function start(root) {
   applyTheme();
+  keepFullHeight();
   watchSystemTheme();
   installErrorLog();
   installAppAlerts();

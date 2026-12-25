@@ -7,10 +7,10 @@
    second toucher d'un doigt qui insiste (60 à 300 ms après le premier) tombe sinon sur le fond (la feuille se
    refermait aussitôt) ou sur un bouton apparu sous le doigt (« Arrêter la séance » d'une fiche qui venait de s'ouvrir).
    À la fermeture aussi (`isSecondTap`) : après « Envoyer », le second toucher tombait sur l'onglet « Activité », dessous. */
-import { html, useEffect, useRef, useState } from "../lib/html.js";
+import { html, useEffect, useLayoutEffect, useRef, useState } from "../lib/html.js";
 import { onBackGesture } from "../lib/nav.js";
 import { Icon } from "./icons.js";
-import { scrollInto } from "../lib/scroll.js";
+import { dragToClose, slideAway } from "./sheet-move.js";
 
 /** Feuilles ouvertes, de la plus ancienne à celle du dessus. @type {{ close: () => void }[]} */
 const OPEN = [];
@@ -82,8 +82,8 @@ export function Sheet({ open, onClose, title, children, footer, size = "auto", c
     // Focus sur la feuille (pas sur le premier champ : évite d'ouvrir le clavier iOS d'office). Sauf si un champ de
     // la feuille l'a déjà pris (autoFocus explicite) : ce qu'on tape tout de suite n'est pas perdu.
     requestAnimationFrame(() => { try { if (el && !el.contains(document.activeElement)) el.focus({ preventScroll: true }); } catch { /* rien */ } });
-    const stopKeyboard = el ? followKeyboard(el) : () => {};
     const me = { close: () => { if (live.current.open && live.current.dismissable) live.current.onClose(); } };
+    const stopDrag = el ? dragToClose(el, { can: () => live.current.open && live.current.dismissable, close: me.close }) : () => {};
     OPEN.push(me);
     if (!docKeys) { docKeys = true; document.addEventListener("keydown", onDocKey); document.addEventListener("click", onDocClick, true); }
     // Geste retour : la feuille du dessus se ferme (ou reste, si elle ne se ferme pas), l'écran ne change pas.
@@ -102,7 +102,7 @@ export function Sheet({ open, onClose, title, children, footer, size = "auto", c
     return () => {
       clearTimeout(settled);
       openedAt.current = 0;
-      stopKeyboard();
+      stopDrag();
       stopBack();
       const i = OPEN.lastIndexOf(me);
       if (i >= 0) OPEN.splice(i, 1);
@@ -110,6 +110,13 @@ export function Sheet({ open, onClose, title, children, footer, size = "auto", c
       const p = /** @type {HTMLElement|null} */ (prevFocus.current);
       try { if (p && document.contains(p)) p.focus({ preventScroll: true }); } catch { /* rien */ }
     };
+  }, [open]);
+  // Fermée, elle part en glissant (sheet-move.js) : sa place et son voile se retiennent tant qu'elle est là.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!open || !el) return undefined;
+    const screen = el.closest(".screen"), frame = el.offsetParent, veil = /** @type {HTMLElement|null} */ (el.previousElementSibling);
+    return () => slideAway(el, { screen, frame, veil: veil && veil.classList.contains("backdrop") ? veil : null, zoom: screen ? parseFloat(getComputedStyle(screen).zoom || "1") || 1 : 1 });
   }, [open]);
   if (!open) return null;
   if (!openedAt.current) openedAt.current = performance.now();
@@ -130,44 +137,6 @@ export function Sheet({ open, onClose, title, children, footer, size = "auto", c
       <div class="sheet-body">${children}</div>
       ${footer && html`<div class="sheet-foot sa-sheetfoot">${footer}</div>`}
     </div>`;
-}
-
-const EDITABLE = 'input:not([type="checkbox"]):not([type="radio"]):not([type="button"]):not([type="submit"]):not([type="range"]), textarea, select, [contenteditable]:not([contenteditable="false"])';
-/**
- * Clavier à l'écran (iOS : la page ne rétrécit pas) : tant qu'un champ de la feuille a le focus, la feuille remonte
- * au-dessus du clavier (variable `--kb`) et le champ reste visible. Renvoie de quoi arrêter.
- * @param {HTMLElement} el
- */
-function followKeyboard(el) {
-  const vv = typeof visualViewport === "undefined" ? null : visualViewport;
-  if (!vv) return () => {};
-  let raf = 0;
-  const apply = () => {
-    raf = 0;
-    const a = document.activeElement;
-    const typing = !!a && el.contains(a) && a.matches(EDITABLE);
-    const kb = typing && Math.abs(vv.scale - 1) < 0.01 ? Math.round(innerHeight - vv.height - vv.offsetTop) : 0;
-    if (kb > 60) {
-      el.style.setProperty("--kb", `${kb}px`);
-      el.dataset.kb = "";
-      scrollInto(a, "nearest", false);
-    } else if ("kb" in el.dataset) {
-      el.style.removeProperty("--kb");
-      delete el.dataset.kb;
-    }
-  };
-  const on = () => { if (!raf) raf = requestAnimationFrame(apply); };
-  vv.addEventListener("resize", on);
-  vv.addEventListener("scroll", on);
-  el.addEventListener("focusin", on);
-  el.addEventListener("focusout", on);
-  return () => {
-    if (raf) cancelAnimationFrame(raf);
-    vv.removeEventListener("resize", on);
-    vv.removeEventListener("scroll", on);
-    el.removeEventListener("focusin", on);
-    el.removeEventListener("focusout", on);
-  };
 }
 
 /** Garde le focus clavier dans la feuille. @param {KeyboardEvent} e @param {HTMLElement} root */

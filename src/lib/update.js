@@ -22,7 +22,7 @@ const readySubs = new Set();
 export function isQuiet() {
   if (isBusy()) return false;
   if (typeof document === "undefined") return true;
-  if (document.querySelector(".sheet, .stop")) return false;
+  if (document.querySelector(".sheet:not(.gone), .stop")) return false;
   const a = document.activeElement;
   return !(a && a !== document.body && a.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])'));
 }

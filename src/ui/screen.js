@@ -2,9 +2,10 @@
 /* Un « écran » = la coquille d'un espace (app entière, ou un volet du mode présentation). Il porte ses propres
    toasts, sa boîte de confirmation et l'écran d'arrêt de sécurité, pour que tout reste dans son cadre.
    Les vues utilisent : useToast(), useConfirm(), useStopScreen(). */
-import { html, createContext, useContext, useState, useMemo, useRef, useEffect } from "../lib/html.js";
+import { html, createContext, useContext, useState, useMemo, useRef, useEffect, useLayoutEffect } from "../lib/html.js";
 import { Icon } from "./icons.js";
 import { Sheet } from "./sheet.js";
+import { holdAboveKeyboard } from "./keyboard.js";
 import { haptic } from "../lib/haptics.js";
 import { oneDot } from "../lib/format.js";
 import { stopScreenFor } from "../ai/stop-screen.js";
@@ -25,7 +26,7 @@ import { stopScreenFor } from "../ai/stop-screen.js";
  * fermer. `onYes` enregistre l'alerte ; « non » ne change rien.
  * `onLeave` : l'écran vient de se fermer sans « oui » (« J'ai compris », « Non », « Pas maintenant »).
  * @typedef {{ onMistake?: () => boolean, onLeave?: () => void, note?: string, me?: { question: string, yes: string, no: string, note?: string, onYes: () => void } }} StopOpts */
-/** @typedef {{ toast: (text: string, opts?: ToastOpts) => string, dismiss: (id: string) => void, leave: () => void,
+/** @typedef {{ toast: (text: string, opts?: ToastOpts) => string, dismiss: (id: string) => void, leave: () => void, fresh?: () => void,
  *   confirm: (opts: ConfirmOpts) => Promise<boolean>, menu: (opts: MenuOpts) => void, stop: (kind?: StopKind, where?: StopWhere, opts?: StopOpts) => void }} ScreenApi */
 
 /** @type {any} */
@@ -86,7 +87,7 @@ function stuckAtBottom(screen, sr) {
  */
 export function toastTop(box) {
   const screen = box.parentElement;
-  if (!screen || screen.querySelector(".sheet")) return 0; // feuille ouverte : sa propre règle (en haut de l'écran)
+  if (!screen || screen.querySelector(".sheet:not(.gone)")) return 0; // feuille ouverte : sa propre règle (en haut de l'écran)
   const sr = screen.getBoundingClientRect();
   let top = 0;
   for (const el of screen.querySelectorAll("[data-toast-below]")) {
@@ -311,6 +312,7 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
           return keep;
         });
       },
+      fresh() { root.current?.removeAttribute("data-scrolled"); },
       confirm(opts) { return new Promise(resolve => setDialog({ ...opts, resolve })); },
       menu(opts) { haptic("tap"); setMenu(opts); },
       stop(kind = "autre", where = "seance", opts) { haptic("warn"); setStop({ kind, where, opts }); },
@@ -334,7 +336,7 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
     let raf = 0, rewatch = false, sheet = false;
     /** Une feuille vient-elle de s'ouvrir ? Les toasts d'avant se ferment (règle plus haut). */
     const sheetOpened = () => {
-      const open = !!el.parentElement && !!el.parentElement.querySelector(".sheet");
+      const open = !!el.parentElement && !!el.parentElement.querySelector(".sheet:not(.gone)");
       const opened = open && !sheet;
       sheet = open;
       return opened;
@@ -358,7 +360,7 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
       if (c) el.style.setProperty("--toast-clear", `${Math.round(c / z)}px`); else el.style.removeProperty("--toast-clear");
       let at = t ? `t${t}` : "";
       // Ni bouton principal sous la bulle, ni commande sous « Annuler » (NC-03) ; feuille ouverte : sa propre règle.
-      if (!t && screen && !screen.querySelector(".sheet")) {
+      if (!t && screen && !screen.querySelector(".sheet:not(.gone)")) {
         const from = Math.round(screen.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom);
         const v = toastLift(el, from);
         if (v > from) el.style.setProperty("--toast-clear", `${Math.round(v / z)}px`);
@@ -430,6 +432,15 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
       if (raf) cancelAnimationFrame(raf);
     };
   }, []);
+  // Le clavier monte : tout l'écran s'arrête au-dessus. Et la page qui défile passe sous l'heure et la batterie, estompée.
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return undefined;
+    const stop = holdAboveKeyboard(el, zoomOf);
+    const onScroll = (/** @type {Event} */ e) => { const at = /** @type {Element} */ (e.target); if (at.closest && at.clientWidth > el.clientWidth * .7 && at.getBoundingClientRect().top < el.getBoundingClientRect().top + 4) el.toggleAttribute("data-scrolled", at.scrollTop > 4); };
+    el.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => { stop(); el.removeEventListener("scroll", onScroll, { capture: true }); };
+  }, []);
   /** @param {boolean} v */
   const close = v => { dialog?.resolve(v); setDialog(null); };
   return html`<div class=${`screen${noTabs ? " no-tabs" : ""}${cls ? ` ${cls}` : ""}`} ref=${root}>
@@ -446,6 +457,7 @@ export function Screen({ class: cls = "", noTabs = false, children }) {
     <${Sheet} open=${!!menu} onClose=${() => setMenu(null)} title=${menu?.title || "Autres actions"}>
       <div class="list plain">${menuItems(menu).map(it => html`<${MenuRow} key=${it.label} it=${it} close=${() => setMenu(null)} />`)}</div>
     <//>
+    <div class="leaving" aria-hidden="true"></div>
     ${stop && html`<${StopScreen} kind=${stop.kind} where=${stop.where} mistake=${stop.opts} onClose=${() => setStop(null)} />`}
   </div>`;
 }
@@ -569,6 +581,7 @@ export function useLeaveToasts(key) {
   const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback;
   const last = useRef(key);
   useEffect(() => { if (last.current !== key) { last.current = key; a.leave(); } }, [key]);
+  useLayoutEffect(() => { a.fresh?.(); }, [key]); // un nouvel écran commence en haut
 }
 /** @returns {(opts: ConfirmOpts) => Promise<boolean>} */
 export function useConfirm() { const a = /** @type {ScreenApi|null} */ (useContext(Ctx)) || fallback; return a.confirm; }

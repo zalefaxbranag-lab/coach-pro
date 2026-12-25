@@ -71,6 +71,14 @@ return html`<div class="scroll"><div class="cols three">
 </div></div>`;
 ```
 
+**L'app tient tout l'écran, comme une app installée.** La page va jusqu'au bord ; la barre d'onglets flotte dessus
+(`.shell-main.tabbed`) et prend la place `--bar-zone`, déjà réservée en bas de `.page` et dans `scroll-padding` : ne la
+recalcule jamais. Un écran où l'on remplit quelque chose jusqu'au bout (séance, bilan, forme, import, programme) n'a pas
+d'onglets : `task` dans son `shell.js`. Une barre à toi, collée en bas, finit par
+`padding-bottom: calc(10px + max(var(--bar-zone, 0px), var(--safe-b)))`. Clavier ouvert, tout l'écran s'arrête au-dessus
+(`ui/keyboard.js`) : rien à faire dans une vue. Une feuille se tire vers le bas pour se fermer (`ui/sheet-move.js`) ; ce qui
+se manipule au doigt dedans porte `data-no-drag`.
+
 - `.page` (720 px max) ; `.page.wide` (1180 px) pour les tableaux du coach.
 - Sections : `<section class="section">` + `<${SectionHead} title=… action=… />`.
 - Grilles : `.grid2`, `.grid3`, `.kpis` (2 colonnes, 4 sur large) ; empilements : `.stack` (`--gap`), `.hstack`, `.between`.
@@ -112,7 +120,8 @@ Rien de l'accueil (`entry.js`, `kept.js`, `ui/`, `lib/`) n'importe le moteur, la
 
 Cibles ≥ 44 px ; chaque bouton icône a un `label` ; un seul `h1` par écran (PageHead/TopBar le portent) ; ordre de
 tabulation naturel ; `aria-live` seulement pour ce qui change sans geste (minuteur de repos : annonce à la fin, pas
-chaque seconde) ; contrastes AA (jetons déjà conformes) ; rien ne repose sur le survol (le toucher n'en a pas).
+chaque seconde) ; contrastes AA (jetons déjà conformes) ; rien ne repose sur le survol (le toucher n'en a pas), et chaque
+`:hover` s'écrit dans `@media (hover: hover)`. Tout ce qui se touche réagit sous le doigt (`:active`, déjà posé pour tous).
 
 ## 6. Démo et réalisme
 
