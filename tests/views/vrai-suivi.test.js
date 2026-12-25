@@ -60,7 +60,7 @@ test("Moi, dans un vrai espace : « Mon compte » des deux côtés ; aucun mot d
   const coach = (await shown(pro(), "/pro/moi", html`<${CoachSettings} base="/pro" page="" />`));
   assert.match(coach.text(), /Mon compte Connexion, notifications, appareils/);
   assert.doesNotMatch(coach.text(), /démo/i);
-  assert.equal(coach.nodes(n => n.type === "button").length, 8);
+  assert.equal(coach.nodes(n => n.type === "button").length, 9);
   const eleve = await shown(suivi(), "/suivi/moi", html`<${StudentSettings} base="/suivi" mode="suivi" page="" />`);
   assert.match(eleve.text(), /Mon compte/);
   assert.doesNotMatch(eleve.text(), /démo/i);

@@ -26,16 +26,16 @@ async function moi(page, w = WORLD) {
   return rendu(() => html`<${Screen}><${MemoryNav} start=${`/coach/moi${page ? `/${page}` : ""}`}><${CoachSettings} base="/coach" page=${page} /><//><//>`);
 }
 
-test("Moi : une ligne par page, un titre, une phrase courte, une icône qui existe ; sept boutons en tout", async () => {
-  assert.deepEqual(LINES.map(l => l.id), ["profil", "facon", "copilote", "tarifs", "compte", "donnees", "affichage", "aide"]);
+test("Moi : une ligne par page, un titre, une phrase courte, une icône qui existe ; huit boutons en tout", async () => {
+  assert.deepEqual(LINES.map(l => l.id), ["profil", "elan", "facon", "copilote", "tarifs", "compte", "donnees", "affichage", "aide"]);
   for (const l of LINES) {
     const sub = l.sub(WORLD);
     assert.ok(/** @type {any} */ (ICONS)[l.icon], l.icon);
     assert.ok(words(sub) <= 7 && !/undefined|null/.test(sub), `${l.id} : ${sub}`);
   }
   const v = await moi("");
-  assert.equal(v.nodes(n => n.type === "button").length, 7);
-  assert.match(v.text(), /Léa Martin Mon profil et ma marque .*Ma façon de coacher.*Mon copilote.*Mes tarifs Ce que paie chaque élève.*Mes données.*Affichage.*Aide et mentions/);
+  assert.equal(v.nodes(n => n.type === "button").length, 8);
+  assert.match(v.text(), /Léa Martin Mon profil et ma marque .*Mon élan \d.* séances depuis le début.*Ma façon de coacher.*Mon copilote.*Mes tarifs Ce que paie chaque élève.*Mes données.*Affichage.*Aide et mentions/);
   assert.equal(v.nodes(n => /\b(primary|inverse)\b/.test(String(n.props.class))).length, 0, "aucun bouton plein");
 });
 

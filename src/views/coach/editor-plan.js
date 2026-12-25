@@ -12,9 +12,10 @@ import { useReveal } from "../../ui/reveal.js";
 import { describeItem, describeBlock, sessionMinutes, BLOCK_TYPES } from "../../domain/program.js";
 import { getExercise, isPerHand } from "../../domain/exercises.js";
 import { cap, plural } from "../../lib/format.js";
-import { sessionCounts, agenda, clientOf, daysOf, programFor, rulesOf } from "../../engine/index.js";
+import { sessionCounts, agenda, clientOf, daysOf, programFor, rulesOf, programMuscles, musclesMissing } from "../../engine/index.js";
 import { letterOf, isChained, setsFromBlock, realDays, weekPlan, weekPlanParts, DAY_SHORT, DAY_LONG } from "./editor-model.js";
 import { programSentence, memo, useWord, leMot } from "./programs-bits.js";
+import { MuscleCard } from "../shared/muscle-card.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
 /** @typedef {import("../../lib/types.js").Session} Session */
@@ -66,6 +67,12 @@ export function ProgramHead({ p, act, selected, nameRef, say }) {
     ${say}
     ${turns && html`<${WeekLine} week=${week} />`}
   </div>`;
+}
+
+/** Ce que ce programme fait travailler en une semaine, et ce qu'il laisse presque de côté : la carte suit chaque changement. @param {{ p: Program }} props */
+export function ProgramMuscles({ p }) {
+  const work = useMemo(() => programMuscles(p), [p]);
+  return html`<${MuscleCard} work=${work} title="Ce qu'il fait travailler" when="par semaine" missing=${musclesMissing(work)} class="cb-muscles" />`;
 }
 
 /** Les notes d'un programme : ce que lira l'élève, et celles que le coach garde pour lui (`own` : pas déjà montrées ailleurs). @param {{ p: Program, full?: boolean, own?: boolean }} props */

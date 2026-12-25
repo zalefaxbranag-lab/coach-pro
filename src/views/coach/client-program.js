@@ -6,13 +6,14 @@ import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, dayKey, fmtDuration } from "../../lib/dates.js";
-import { programFor, templateOf, propagateTemplate, propagationPreview, tzOf, todayOf, daysOf, rulesOf, programProgress, showLoads, sessionCounts, exercisesWords,
+import { programMuscles, muscleSaid, programFor, templateOf, propagateTemplate, propagationPreview, tzOf, todayOf, daysOf, rulesOf, programProgress, showLoads, sessionCounts, exercisesWords,
   repriseOf, repriseCut, breakSaid, resumePlanned, sessionsUnseen, doneInstead } from "../../engine/index.js";
 import { describeItem, describeBlock, programSummary, sessionMinutes } from "../../domain/program.js";
 import { Button, Notice, Empty, ProgressBar, Badge } from "../../ui/components.js";
 import { progressText, cycleEnding, deNom, firstWords } from "./queue-logic.js";
 import { NextCycle, nextCycleOf, ChangeList, propagationNote, quote, ConflictChoices, withTake } from "./programs-bits.js";
 import { Icon } from "../../ui/icons.js";
+import { BodyMap } from "../../ui/body-map.js";
 import { useReveal } from "../../ui/reveal.js";
 import { useToast } from "../../ui/screen.js";
 import { linked } from "../../ui/linked.js";
@@ -133,6 +134,7 @@ export function ProgramSection({ w, client, base, now, busy = false, onPage }) {
   const today = todayOf(client, now);
   const shown = useMemo(() => (p ? showLoads(w, client.id, p, p, now) : null), [w, p, client.id, today]);
   const instead = useMemo(() => doneInstead(w, client.id, p, now), [w, p, client.id, today]);
+  const worked = useMemo(() => (p ? programMuscles(p) : null), [p]);
   // Avancement (K7) : « Semaine 6 sur 8 », fin proche ou dépassée, sauf si le cycle suivant est déjà prévu.
   const { prog, newCycle: ending, tone, card } = programEnd(w, client, now);
   // La suite prévue n'est pas redite ici : la carte du cycle suivant est juste dessous.
@@ -157,11 +159,11 @@ export function ProgramSection({ w, client, base, now, busy = false, onPage }) {
   const made = `Version ${p.version || 1} du ${fmtShort(dayKey(p.updatedAt || now, tzOf(client)))}${t ? `, d'après «\u00a0${t.name}\u00a0»` : ""}`;
   return html`<div class="ca-tabbody">
     <div class="card pad ca-prog">
-      <div class="stack" style="--gap:3px">
+      <div class="ca-prog-top"><div class="stack" style="--gap:3px">
         <h2 class="ca-prog-t wrap-any">${p.name}</h2>
         <p class="small sub">${programSummary(p)}${p.weeks && !progTxt ? `, ${p.weeks} semaines` : ""}</p>
         ${drafts.has(p.id) && html`<span class="cb-draft-badge"><${Badge} tone="warn" icon="pencil">Brouillon non enregistré<//></span>`}
-      </div>
+      </div>${worked && worked.total > 0 && html`<${BodyMap} share=${worked.share} size=${76} label=${muscleSaid(worked)} />`}</div>
       ${progTxt && html`<div class=${`stack ca-prog-at${ending ? " end" : ""}`} style="--gap:8px">
         <${ProgressBar} value=${prog.over ? 1 : Math.min(1, prog.week / prog.weeks)} tone=${tone} label=${progTxt} />
         <div class="between small"><span class="strong">${progTxt}</span>${prog && !prog.over && Number.isFinite(prog.daysLeft) && prog.daysLeft > 0 && html`<span class="muted tnum ca-nw">${prog.daysLeft > 1 ? `${prog.daysLeft} jours restants` : "1 jour restant"}</span>`}</div>

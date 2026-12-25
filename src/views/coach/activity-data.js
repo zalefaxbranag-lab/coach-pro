@@ -573,8 +573,10 @@ export function activityOf(w, now) {
     const ratio = total / (t.amount * 100);
     return { ...t, ratio, near: ratio >= ALERT_RATIO && ratio < 1, passed: ratio >= 1 };
   });
+  // Le meilleur mois depuis le début : dit seulement quand il y a au moins deux mois à dépasser, et qu'ils le sont tous.
+  const past = [...paidByMonth].filter(([m, v]) => m < ym && v > 0).map(([, v]) => v), bestMonth = past.length >= 2 && paidMonth > Math.max(...past);
   return {
-    today, ym, prevYm, from, to, prevFrom, prevTo, year,
+    today, ym, prevYm, from, to, prevFrom, prevTo, year, bestMonth,
     paidMonth, paidPrev, expected, lateTotal, overTotal,
     active: activeNow.length, activePrev, paused: pausedNow.length, held,
     sessions: sessionsDone(w, from, today), sessionsPrev: sessionsDone(w, prevFrom, prevTo), sessionsWithMe: sessionsDone(w, from, today, undefined, true),

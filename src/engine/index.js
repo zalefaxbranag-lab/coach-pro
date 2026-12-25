@@ -62,6 +62,7 @@ export { absenceKnown } from "./presence.js";
 // L'élan de l'élève : points, niveau, semaines d'affilée et paliers, lus dans ce qui est déjà noté.
 export { gameOf, sessionGain, levelOf, heavyAs, tonsTxt, POINTS, HABITS_MAX } from "./game.js";
 export { muscleWork, programMuscles, muscleSaid, musclesMissing } from "./muscles.js";
+export { teamOf } from "./team.js";
 export { clientState, lastActivityAt, regularWeeks, openProposals, unansweredOf, answersStudent, weekGoal, weekCount, todayTitle } from "./state.js";
 // Pause du suivi (NC-07, NC-08) : jours neutres, échéances suspendues, historique des pauses, mots de la pause.
 export { pauseStart, pausesOf, offIn, breaksOf, resumedOn, resumePlanned, nextStartOf, dueSuspended, monthlyDues, suspendedDues, nextAskedDue, paidWhileOff, pauseWhy } from "./pause.js";

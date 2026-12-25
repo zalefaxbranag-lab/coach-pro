@@ -9,11 +9,11 @@ import * as E from "../../engine/index.js";
 import { eur, plural, cap, joinFr } from "../../lib/format.js";
 import { fmtAgo, fmtDM, fmtShort } from "../../lib/dates.js";
 import { haptic } from "../../lib/haptics.js";
-import { PageHead, TopBar, SectionHead, Card, Button, Avatar, List, Row, Empty, ProgressBar, SearchInput } from "../../ui/components.js";
+import { PageHead, TopBar, SectionHead, Card, Button, Avatar, Badge, List, Row, Empty, ProgressBar, SearchInput } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useReveal } from "../../ui/reveal.js";
-import { activityOf, nb, asksWords } from "./activity-data.js";
+import { activityOf, nb, asksWords, monthShort } from "./activity-data.js";
 import { ByStudent, money, rowWords } from "./activity-rows.js";
 import { ExportSheet, MonthPage, YearPage, yearWords } from "./activity-year.js";
 import { RemindSheet, remindersSent, targetOfCard } from "./activity-remind.js";
@@ -123,7 +123,8 @@ function Payments({ w, a, now, base, word }) {
       <div class="cc-act-col">
         <${Card} class="cc-head">
           ${head ? html`
-            <div class="stack" style="--gap:6px"><span class="small sub">${head.label}</span><span class="cc-huge">${head.amount}</span></div>
+            <div class="cc-head-top"><div class="stack" style="--gap:6px"><span class="small sub">${head.label}</span><span class="cc-huge">${head.amount}</span></div><${MonthSpark} a=${a} /></div>
+            ${a.bestMonth && html`<div><${Badge} tone="gold" icon="trophy">Ton meilleur mois<//></div>`}
             ${a.paidMonth > 0 && a.expected > 0 && html`<${MonthBar} a=${a} />`}
             <p class="sub cc-say">${nb(head.say)}${head.late ? html`${head.join}<b class="cc-flag danger">${head.late}</b>.` : head.say.endsWith(".") ? "" : "."}</p>`
           : html`<p class="sub cc-say">${priced ? "Rien d'attendu ce mois-ci." : `Fixe le tarif de chaque ${word} : l'app compte le reste.`}</p>`}
@@ -179,6 +180,15 @@ const sumAsks = rows => rows.reduce((n, r) => ({ noted: n.noted + (r.asks?.noted
 function YearRow({ a, onClick }) {
   const y = yearWords(a);
   return html`<${Row} icon="target" tone=${y.alert ? "warn" : "accent"} title="Seuils de l'année" sub=${nb(y.short)} onClick=${onClick} />`;
+}
+
+/** Les derniers mois, en petit : ce mois-ci en plein, ce qu'on attend encore en clair. Rien avant deux mois d'argent (« Chiffres du mois » les détaille). @param {{ a: Activity }} p */
+function MonthSpark({ a }) {
+  const first = a.months.findIndex(m => m.paid > 0), months = first < 0 ? [] : a.months.slice(first), max = Math.max(1, ...months.map(m => m.paid + m.expected));
+  if (months.length < 2) return null;
+  const h = (/** @type {number} */ v) => `height:${((v / max) * 100).toFixed(1)}%`;
+  return html`<span class="cc-spark" aria-hidden="true">${months.map((m, i) => html`<i key=${m.ym} class=${i === months.length - 1 ? "now" : ""}>
+    <span>${m.expected > 0 && html`<u style=${h(m.expected)}></u>`}<b style=${h(m.paid)}></b></span><em>${monthShort(m.ym).slice(0, 1).toUpperCase()}</em></i>`)}</span>`;
 }
 
 /** Le mois en une barre : encaissé, en retard, encore attendu (la phrase dessous dit les montants). @param {{ a: Activity }} p */

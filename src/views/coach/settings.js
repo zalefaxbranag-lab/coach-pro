@@ -7,7 +7,7 @@ import { html, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
 import { APP_NAME, VERSION, FLAGS } from "../../config.js";
-import { initials } from "../../lib/format.js";
+import { initials, plural } from "../../lib/format.js";
 import { PageHead, TopBar, Card, Segmented, List, Row, ToggleRow, Collapsible, Empty } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
@@ -20,6 +20,7 @@ import { InstallSheet, installWhy, useInstallWay } from "../shared/install.js";
 import { showPrices, setShowPrices } from "./settings-pricing.js";
 import { nb } from "./activity-data.js";
 import { autoBilans, setAutoBilans } from "./queue-ai.js";
+import { ELAN, teamNow } from "./elan.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Coach} Coach */
@@ -28,7 +29,7 @@ import { autoBilans, setAutoBilans } from "./queue-ai.js";
  * Une ligne de « Moi » : `title` (le titre de sa page aussi), `sub` (une phrase courte, ou l'état du réglage), `view` (la page),
  * `part` : 1 = le métier, 2 = l'app ; `bar` : titre plus court pour la barre du haut. `show` faux : la ligne n'existe pas ici.
  * `to` : la page vit ailleurs, à cette adresse de l'espace.
- * @typedef {{ id: string, part: 1|2, icon: string, title: string, bar?: string, sub: (w: World) => string, view?: (p: PageProps) => any, to?: string, show?: () => boolean }} Line
+ * @typedef {{ id: string, part: 1|2, icon: string, tone?: string, title: string, bar?: string, sub: (w: World) => string, view?: (p: PageProps) => any, to?: string, show?: () => boolean }} Line
  */
 
 const THEMES = { auto: "Comme ton appareil", clair: "Toujours clair", sombre: "Toujours sombre" };
@@ -36,9 +37,10 @@ const THEMES = { auto: "Comme ton appareil", clair: "Toujours clair", sombre: "T
 /** Les lignes de « Moi », dans l'ordre où elles se lisent. @type {Line[]} */
 export const LINES = [
   { id: "profil", part: 1, icon: "user", title: "Mon profil et ma marque", bar: "Profil et marque", sub: () => "", view: BrandPage },
+  { id: "elan", part: 1, icon: "trending-up", tone: "leaf", title: ELAN, sub: w => { const n = teamNow(w, Date.now()).totals.sessions; return n ? `${plural(n, "séance")} depuis le début` : "La semaine, les records, les paliers"; }, to: "/elan" },
   { id: "facon", part: 1, icon: "sliders-horizontal", title: "Ma façon de coacher", bar: "Façon de coacher", sub: () => "Séance manquée, charges, douleur", view: RulesPage },
-  { id: "copilote", part: 1, icon: "sparkles", title: "Mon copilote", sub: () => (autoBilans() ? "Il prépare tes bilans" : "Rien ne part sans ton geste"), view: CopilotPage, show: () => !!FLAGS.ai },
-  { id: "tarifs", part: 1, icon: "euro", title: "Mes tarifs", sub: w => `Ce que paie chaque ${(w.coach && w.coach.word) || "élève"}`, view: PricesPage },
+  { id: "copilote", part: 1, icon: "sparkles", tone: "sky", title: "Mon copilote", sub: () => (autoBilans() ? "Il prépare tes bilans" : "Rien ne part sans ton geste"), view: CopilotPage, show: () => !!FLAGS.ai },
+  { id: "tarifs", part: 1, icon: "euro", tone: "gold", title: "Mes tarifs", sub: w => `Ce que paie chaque ${(w.coach && w.coach.word) || "élève"}`, view: PricesPage },
   { id: "compte", part: 2, icon: "lock", title: "Mon compte", sub: () => "Connexion, notifications, appareils", to: "/compte", show: () => store.ns === "pro" },
   { id: "donnees", part: 2, icon: "download", title: "Mes données", sub: w => (w.ns === "pro" ? "En garder une copie" : "Sauvegarder, restaurer"), view: DataPage },
   { id: "affichage", part: 2, icon: "sun", title: "Affichage", sub: () => THEMES[themePref()], view: DisplayPage },
@@ -68,7 +70,7 @@ export function CoachSettings({ base, page = "" }) {
       <${Icon} name="chevron-right" class="chev" />
     </button>
     ${[1, 2].map(part => html`<${List} key=${part}>
-      ${lines.filter(l => l !== me && l.part === part).map(l => html`<${Row} key=${l.id} icon=${l.icon} tone=${part === 1 ? "accent" : "neutral"}
+      ${lines.filter(l => l !== me && l.part === part).map(l => html`<${Row} key=${l.id} icon=${l.icon} tone=${l.tone || (part === 1 ? "accent" : "neutral")}
         title=${l.title} sub=${nb(l.sub(w))} onClick=${() => (l.to ? nav.go(`${base}${l.to}`) : open(l.id))} />`)}
     <//>`)}
     <p class="xs muted cc-version">${APP_NAME} · version ${VERSION}${store.ns === "demo" ? " · démo" : ""}</p>

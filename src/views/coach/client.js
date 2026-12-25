@@ -273,7 +273,7 @@ function Fiche({ w, client, now, base }) {
   const bodies = {
     aujourdhui: () => html`<${SuiviTab} w=${w} client=${client} now=${now} base=${base} waiting=${waiting} far=${far} busy=${led()} onOpen=${openSession} onPage=${openPage} />`,
     programme: () => html`<${ProgramSection} w=${w} client=${client} base=${base} now=${now} busy=${led()} onPage=${openPage} />`,
-    fil: () => html`<${ThreadSection} w=${w} client=${client} now=${now} focusKey=${focusKey} />`,
+    fil: () => html`<${ThreadSection} w=${w} client=${client} now=${now} focusKey=${focusKey} ready=${nav.params.texte || ""} />`,
     dossier: () => html`<${InfosTab} w=${w} client=${client} now=${now} who=${who} waiting=${waiting} away=${away} notShared=${notShared} onEdit=${openEdit} onPage=${openPage} />`,
     semaine: () => html`<${WeekSection} w=${w} client=${client} now=${now} onOpen=${openSession} />`,
     passees: () => html`<${PastSessions} w=${w} client=${client} now=${now} onOpen=${openSession} />`,
@@ -324,7 +324,7 @@ function Fiche({ w, client, now, base }) {
   const pageTitle = page ? PAGES[page](provisional ? who : first) : "";
   const thread = html`<section class="ca-sec ca-side" id="ca-sec-fil" aria-label="Messages"><h2 class="ca-sec2-h">Messages</h2>${bodies.fil()}</section>`;
 
-  return [html`<div class=${`scroll ca-scope ca-fiche${barName ? " ca-bar-name" : ""}${page ? " ca-onpage" : ""}`} ref=${rootRef} key="fiche">
+  return [html`<div class=${`scroll ca-scope ca-fiche${barName ? " ca-bar-name" : ""}${page ? " ca-onpage" : ""}${!wide && !page && at === "fil" ? " ca-onfil" : ""}`} ref=${rootRef} key="fiche">
     <${TopBar} title=${page && !wide ? pageTitle : name} fallback=${page ? `${nav.path}?tab=${tab}` : `${base}/eleves`} right=${page && !wide ? null : more} />
     <div class=${`page wide${wide ? " ca-fgrid" : ""}`}>
       ${page && !wide ? html`<section class="ca-sec ca-subpage" id=${`ca-sec-${page}`} key=${page} aria-label=${pageTitle}>${bodies[page]()}</section>` : html`<div class="ca-fmain" key="fiche">

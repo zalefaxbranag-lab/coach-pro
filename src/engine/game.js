@@ -21,7 +21,7 @@ import { clientOf, daysOf, programFor, todayOf, visitsOf, twinOf, countsForAgend
 /** @typedef {import("../lib/types.js").Day} Day */
 /** @typedef {'seances'|'semaines'|'records'|'kilos'} MarkKind */
 /** @typedef {{ n:number, name:string, from:number, to:number, left:number, share:number }} Level `from`, `to` : ses points de départ et d'arrivée ; `share` : la part faite (0 à 1) */
-/** @typedef {{ id:string, kind:MarkKind, icon:string, tone:'leaf'|'flame'|'gold'|'accent', title:string, sub:string, n:number, of:number, share:number, won:string|null }} Mark un palier ; `won` : le jour où il a été atteint */
+/** @typedef {{ id:string, kind:MarkKind, icon:string, tone:'leaf'|'flame'|'gold'|'accent'|'sky', title:string, sub:string, n:number, of:number, share:number, won:string|null }} Mark un palier ; `won` : le jour où il a été atteint */
 /** @typedef {{ sessions:number, records:number, kilos:number, bilans:number, habits:number, fullWeeks:number }} Counts */
 /** @typedef {{ now:number, best:number, wait:boolean }} Streak semaines d'affilée avec au moins une séance ; `wait` : celle en cours n'en a pas encore */
 /** @typedef {{ points:number, level:Level, streak:Streak, counts:Counts, marks:Mark[], next:Mark[], last:Mark|null }} Game */
@@ -43,7 +43,7 @@ export function levelOf(points) {
 }
 
 /** Les tonnes, en choses qu'on connaît (ordres de grandeur). @type {[number, string][]} */
-const HEAVY = [[1000, "d'une petite voiture"], [5000, "d'un éléphant"], [10000, "d'un bus"], [25000, "d'une baleine à bosse"], [50000, "de dix éléphants"], [100000, "d'une baleine bleue"], [250000, "de vingt-cinq bus"], [500000, "de cent éléphants"], [1000000, "de cent bus"]];
+const HEAVY = [[1000, "d'une petite voiture"], [5000, "d'un éléphant"], [10000, "d'un bus"], [25000, "d'une baleine à bosse"], [50000, "de dix éléphants"], [100000, "d'une baleine bleue"], [250000, "de vingt-cinq bus"], [500000, "de cent éléphants"], [1000000, "de cent bus"], [2500000, "de cinq cents éléphants"], [5000000, "de cinq cents bus"], [10000000, "de la tour Eiffel"]];
 /** « Le poids d'un éléphant » : la plus grande chose déjà soulevée, "" avant la première tonne. @param {number} kilos */
 export function heavyAs(kilos) {
   const last = HEAVY.filter(([k]) => kilos >= k).pop();
@@ -64,9 +64,9 @@ const FAMILIES = [
 const MEMO = new WeakMap();
 
 /** Records d'une séance : un par exercice. @param {any} l */
-const recordsIn = l => new Set(setsOf(l).filter(isRecordSet).map(s => s.exerciseId)).size;
+export const recordsIn = l => new Set(setsOf(l).filter(isRecordSet).map(s => s.exerciseId)).size;
 /** Kilos d'une séance : charge × répétitions, comme le tonnage de l'historique. @param {any} l */
-const kilosIn = l => setsOf(l).reduce((n, s) => n + (isNum(s.kg) && isNum(s.reps) && s.kg > 0 && s.reps > 0 ? s.kg * s.reps : 0), 0);
+export const kilosIn = l => setsOf(l).reduce((n, s) => n + (isNum(s.kg) && isNum(s.reps) && s.kg > 0 && s.reps > 0 ? s.kg * s.reps : 0), 0);
 
 /**
  * Le compte, à partir des journées (celles de l'élève, ou les mêmes sans une séance : `sessionGain`).

@@ -12,6 +12,7 @@ import { Card, Collapsible } from "../../ui/components.js";
 import { CountUp } from "../../ui/count-up.js";
 import { Icon } from "../../ui/icons.js";
 import { Ring, StepRing } from "../../ui/ring.js";
+import { Medal, markSaid, Burst } from "../shared/medal.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
@@ -71,15 +72,6 @@ function LevelLine({ level, from }) {
     <span class="gm-bar"><i style=${`--w:${(level.share * 100).toFixed(1)}%;--from:${((from ?? 0) * 100).toFixed(1)}%`}></i></span>
   </span>`;
 }
-
-/** Un palier : sa médaille, pleine une fois gagnée ; avant, l'anneau dit la part faite. @param {{ m: Mark, size?: number }} p */
-export function Medal({ m, size = 56 }) {
-  if (m.won) return html`<span class=${`gm-medal ${m.tone}`} style=${`--sz:${size}px`} aria-hidden="true"><${Icon} name=${m.icon} size=${Math.round(size * 0.42)} /></span>`;
-  return html`<${Ring} share=${m.share} size=${size} width=${5} tone=${m.tone}><${Icon} name=${m.icon} size=${Math.round(size * 0.38)} /><//>`;
-}
-
-/** « 31 sur 50 », « 67 sur 100 tonnes ». @param {Mark} m */
-export const markSaid = m => (m.kind === "kilos" ? `${m.of >= 1000 ? num(m.n / 1000, m.n < 10000 ? 1 : 0) : m.n} sur ${num(m.of / 1000, 0)}` : `${m.n} sur ${m.of}`);
 
 /** Comment on gagne des points, en cinq lignes : aucune ne pousse à forcer. */
 const RULES = [
@@ -159,10 +151,9 @@ export function GainBox({ me, w, logId, now }) {
 /** L'anneau de la semaine, en grand, avec sa coche : il gagne un cran à la fin de la séance. @param {{ me: Client, w: World, now: number }} p */
 export function WeekRing({ me, w, now }) {
   const goal = E.weekGoal(w, me.id, now), of = Math.max(goal.of, goal.done, 1);
-  return html`<div class="gm-burst">
-    ${Array.from({ length: 14 }, (_, i) => html`<i key=${i} style=${`--a:${Math.round((360 / 14) * i)}deg;--d:${(i % 3) * 14}px`} aria-hidden="true"></i>`)}
+  return html`<${Burst}>
     <${StepRing} done=${goal.done} of=${of} size=${128} width=${12} tone="leaf" label=${`${goal.done} sur ${of} cette semaine`}><${Icon} name="check" size=${52} stroke=${3} /><//>
-  </div>`;
+  <//>`;
 }
 
 /** « +5 » qui s'envole d'une case qu'on vient de cocher. @param {{ n: number }} p */

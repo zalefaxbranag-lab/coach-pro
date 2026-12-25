@@ -24,6 +24,7 @@ import { effortLabel, roundMin, wordPlural, bilansMinutes, savedLine, savedOf, d
 import { QueueItem, useCardActions } from "./queue-card.js";
 import { QueuePreview, QueueContext } from "./queue-detail.js";
 import { StartSteps, startLine } from "./queue-start.js";
+import { useDay, DayRing, DayDone, WeekStrip } from "./elan.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -101,6 +102,8 @@ export function QueueView({ base }) {
   // Élèves arrivés seulement : une invitation pas encore ouverte ne « suit » rien (le même compte que Paiements et Moi).
   const active = (w.clients || []).filter(c => c && activeNowOf(w, c)).length;
   const side = wide && !start && !!shown;
+  // La journée : ce qui est réglé, sur tout ce que la liste a montré depuis ce matin (elan.js).
+  const day = useDay(w, now, useMemo(() => items.map(x => x.id), [items]));
   /** Les travaux groupés : quoi, et où ils mènent. @param {string} id */
   const group = id => (id === "~bilans" ? { icon: "clipboard-list", name: `${plural(recent.length, "bilan")} à valider`, say: care || hurt || `Environ ${bilansMinutes(recent.length)} min en tout`, alert: !!care, told: !!hurt,
       act: "Commencer les bilans", go: () => go(`/bilans${late ? "?recents=1" : ""}`) }
@@ -111,8 +114,9 @@ export function QueueView({ base }) {
   return [html`<div class=${`ca-q ca-scope${hold.held ? " held" : ""}${side ? "" : " alone"}`} ref=${rootRef} key="q" onClickCapture=${hold.swallow}>
     <div class="scroll ca-q-list">
       <div class="page">
-        <${PageHead} title=${`${greeting(now, tz)} ${(w.coach && w.coach.firstName) || ""}`.trim()} />
+        <${PageHead} title=${`${greeting(now, tz)} ${(w.coach && w.coach.firstName) || ""}`.trim()} right=${!start && html`<${DayRing} day=${day} />`} />
         <p class="ca-effort tnum">${start ? startLine(w, start) : effortLabel(items.length)}</p>
+        ${!start && html`<${WeekStrip} base=${base} w=${w} now=${now} />`}
         ${start ? html`<${StartSteps} w=${w} now=${now} base=${base} start=${start} />`
           : list.length ? html`<ul class="ca-cards" aria-label="Ce qui t'attend" onKeyDown=${onKey}>
             ${list.map(x => html`<li key=${x.id} class=${x.next ? "next" : undefined}>${x.card ? html`<${QueueItem} w=${w} card=${x.card} now=${now} open=${x === shown} next=${!!x.next} live=${live.has(x.card.clientId)} compact=${wide}
@@ -121,7 +125,8 @@ export function QueueView({ base }) {
               : html`<${GroupItem} id=${x.id} g=${group(x.id)} open=${x === shown} compact=${wide} onPick=${(/** @type {Event} */ e) => { haptic("tick"); show(x.id, e); }}
                 extra=${x.id === "~anciens" ? html`<${OldBilans} list=${old} onOpen=${() => go("/bilans?anciens=1")} />` : null} />`}</li>`)}
           </ul>`
-          : html`<div class="ca-clear"><span class="ca-clear-ico" aria-hidden="true"><${Icon} name="check" /></span>
+          : html`<div class="ca-clear">${day.done ? html`<${DayDone} day=${day} />` : html`<span class="ca-clear-ico" aria-hidden="true"><${Icon} name="check" /></span>`}
+            ${day.done > 1 && html`<p class="h2 ca-clear-h">${day.done} sujets réglés aujourd'hui</p>`}
             <p class="ca-clear-t">${active ? `${active} ${active > 1 ? wordPlural(word) : word} ${active > 1 ? "suivent leur" : "suit son"} plan.` : "Rien ne t'attend pour l'instant."}</p>
             <${Button} kind="secondary" iconRight="chevron-right" onClick=${() => go("/eleves")}>Voir mes ${wordPlural(word)}<//>
           </div>`}

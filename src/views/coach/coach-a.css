@@ -441,6 +441,8 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-exo { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
 .ca-prog { display: flex; flex-direction: column; gap: 16px; }
 .ca-prog p { margin: 0; }
+.ca-prog-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.ca-prog-top > .bm { margin: -4px -4px -8px 0; }
 .ca-prog-t { margin: 0; font-family: var(--font-display); font-size: 19px; font-weight: 720; letter-spacing: -.016em; line-height: 1.25; }
 .ca-prog-at.end { padding: 12px 14px; border-radius: var(--r-s); background: var(--warn-bg); }
 /* « Semaine 8 sur 8 : dernière semaine » peut passer sur deux lignes ; « 6 jours restants » reste sur une, en face de la première. */
@@ -729,3 +731,62 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 /* « Julie parle de sa santé : à lire d'abord », sous « 6 bilans à valider » (ELV-03). */
 /* Carte de la formule, iPhone en affichage agrandi (320 px) : la pastille passe sous le nom, elle ne l'écrase plus. */
 @media (max-width: 345px) { .ca-bill-top { flex-wrap: wrap; gap: 8px; } .ca-bill-top > .stack { flex: 1 1 100%; } }
+
+/* ---------- L'élan du coach (elan.js) ---------- */
+.ca-day-n { font-family: var(--font-display); font-size: 18px; font-weight: 790; letter-spacing: -.03em; }
+.ca-day-n small { font-size: 11px; font-weight: 650; letter-spacing: 0; color: var(--text-3); }
+.ca-q .page-head { align-items: center; }
+.ca-clear-h { margin: 2px 0 -8px; }
+.ca-clear .gm-burst { margin-bottom: 0; }
+/* La semaine de ses élèves, en une bande. */
+.card.ca-wk { display: flex; align-items: center; gap: 16px; width: 100%; min-height: 72px; margin: -6px 0 16px; padding: 11px 16px 10px; text-align: left; }
+/* Une seule ligne : la pastille des records passe à la suivante, cachée, quand la place manque (petit téléphone, colonne d'ordinateur). */
+.ca-wk-t { display: flex; flex-wrap: wrap; align-items: baseline; gap: 14px 5px; height: 28px; overflow: hidden; font-size: 15.5px; font-weight: 640; line-height: 1.25; white-space: nowrap; }
+.ca-wk-rec { display: inline-flex; align-items: center; gap: 4px; align-self: center; margin-left: 6px; padding: 2px 8px 2px 7px; border-radius: 999px; background: var(--gold-bg); color: var(--gold-text); font-size: 13px; font-weight: 720; }
+.ca-wk-t b { font-family: var(--font-display); font-size: 27px; font-weight: 790; letter-spacing: -.035em; line-height: 1; margin-right: 1px; }
+.ca-wk-bars { flex: none; display: flex; align-items: flex-end; gap: 5px; height: 50px; }
+.ca-wk-bars > i { width: 12px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; font-style: normal; }
+.ca-wk-bars em { font-style: normal; font-size: 10px; font-weight: 650; line-height: 10px; color: var(--text-3); }
+.ca-wk-bars .today em { color: var(--text); font-weight: 800; }
+.ca-wk-bars > i > span { flex: 0 0 auto; width: 100%; height: max(4px, calc(var(--h) * .72)); border-radius: 4px; background: var(--leaf); transform-origin: bottom; }
+.ca-wk-bars > i.ahead > span { background: var(--surface-3); }
+@media (prefers-reduced-motion: no-preference) { .ca-wk-bars > i > span, .ca-weeks > i > span { animation: ca-grow .6s calc(var(--i) * 45ms + .1s) var(--ease) backwards; } }
+@keyframes ca-grow { from { transform: scaleY(0); } }
+/* La page « Mon élan ». */
+.gm-stat.accent { background: var(--accent-soft); } .gm-stat.accent svg { color: var(--accent-text); }
+.ca-shines .row { gap: 8px; padding-right: 12px; }
+.ca-shine-who { flex: 1 1 0; min-width: 0; min-height: 48px; display: flex; align-items: center; gap: 14px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.ca-shine-dot.gold { color: var(--gold-text); } .ca-shine-dot.leaf { color: var(--leaf-text); }
+.ca-shine-ok { display: inline-flex; align-items: center; gap: 5px; flex: none; color: var(--leaf-text); font-size: 13.5px; font-weight: 640; }
+.ca-weeks { display: flex; align-items: flex-end; gap: 6px; height: 132px; }
+.ca-weeks > i { flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 5px; font-style: normal; }
+.ca-weeks > i > b { font-size: 12px; font-weight: 640; color: var(--text-2); }
+.ca-weeks > i > span { width: 100%; max-width: 30px; height: max(4px, calc(var(--h) * .82)); border-radius: 6px; background: color-mix(in srgb, var(--leaf) 46%, var(--surface-3)); transform-origin: bottom; }
+.ca-weeks > .now > span { background: var(--leaf); } .ca-weeks > .now > b { color: var(--text); font-weight: 780; }
+.ca-weeks-x { margin-top: 8px; }
+@container screen (max-width: 350px) { .ca-weeks { gap: 3px; } .ca-weeks > i > b { font-size: 10.5px; } .card.ca-wk { gap: 10px; padding-inline: 13px; } .ca-wk-bars { gap: 4px; } .ca-wk-bars > i { width: 10px; } }
+/* La semaine de chacun, dans la liste. */
+.ca-ring-n { font-size: 13px; font-weight: 740; color: var(--text); }
+.ca-crow .ring { margin-right: -4px; }
+/* « Ses progrès » : séances, records, tonnes, chacun sa couleur. */
+.ca-prog3.kpis { gap: 10px; }
+.ca-prog3 .stat { padding: 12px; border-radius: var(--r-l); background: var(--leaf-bg); }
+.ca-prog3 .stat:nth-child(2) { background: var(--gold-bg); } .ca-prog3 .stat:nth-child(3) { background: var(--accent-soft); }
+.ca-prog3 .stat .k, .ca-prog3 .stat .xs { color: var(--text-2); }
+.ca-prog3 .stat .v { font-size: 25px; font-weight: 780; letter-spacing: -.03em; }
+
+/* ---------- La barre d'écriture du fil, sur téléphone : au bas de l'écran, au-dessus de la barre des onglets ou du clavier ---------- */
+@container screen (max-width: 899.98px) {
+  .ca-onfil, .ca-onfil > .page, .ca-onfil .ca-fmain, .ca-onfil .ca-fcols, .ca-onfil .ca-fcol, .ca-onfil .ca-sec, .ca-onfil .ca-fil { display: flex; flex-direction: column; }
+  .ca-onfil > .page, .ca-onfil .ca-fmain, .ca-onfil .ca-fcols, .ca-onfil .ca-fcol, .ca-onfil .ca-sec, .ca-onfil .ca-fil, .ca-onfil .ca-fil > .ca-thread-box { flex: 1 0 auto; }
+  .ca-onfil > .page { padding-bottom: 0; }
+}
+.ca-dock { position: sticky; bottom: 0; z-index: 8; margin: 0 calc(-1 * max(16px, var(--safe-r))) 0 calc(-1 * max(16px, var(--safe-l))); padding: 8px max(10px, var(--safe-r)) calc(max(var(--bar-zone, 0px), var(--safe-b)) + 8px) max(10px, var(--safe-l)); background: var(--glass-bar); -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); border-top: 1px solid var(--line); }
+.ca-dock-in { display: flex; flex-direction: column; gap: 6px; max-width: 760px; margin: 0 auto; }
+.ca-dock .sb-inputrow > .icon-btn { width: 44px; height: 44px; border-radius: 50%; }
+.ca-dock .sb-inputrow > .icon-btn svg { width: 21px; height: 21px; }
+.ca-dock .sb-inputrow > .icon-btn[aria-label^="Écrire avec"] { color: var(--accent-text); margin-inline: -4px; }
+.ca-dock .sb-input .textarea { max-height: 176px; }
+.ca-dock .ca-reply-tools { min-height: 40px; padding: 0 4px; }
+.ca-dock .notice { padding: 10px 12px; }
+.ca-dock-ask { padding: 12px 14px; }

@@ -9,24 +9,31 @@ import { BodyMap } from "../../ui/body-map.js";
 import { Icon } from "../../ui/icons.js";
 
 /**
- * @param {{ work: import("../../engine/muscles.js").Work, title: string, when: string, missing?: string, class?: string }} p
- *   when : la période (« 4 semaines », « par semaine ») ; missing : ce qui manque, pour le coach seulement
+ * La carte seule, dans une section qui a déjà son titre. @param {{ work: import("../../engine/muscles.js").Work, missing?: string }} p
+ *   missing : ce qui manque, pour le coach seulement
  */
-export function MuscleCard({ work, title, when, missing = "", class: extra = "" }) {
+export function MuscleBody({ work, missing = "" }) {
   const said = E.muscleSaid(work);
   if (!said) return null;
-  const top = work.list.slice(0, 5), id = `mc-${title.length}`;
+  const top = work.list.slice(0, 5);
+  return html`<div class="card pad">
+  <p class="mc-said">${said}${missing && html` <span class="sub">${missing}</span>`}</p>
+  <div class="mc-in">
+    <${BodyMap} share=${work.share} size=${184} label=${`Le corps, de face et de dos. ${joinFr(work.list.map(x => `${x.name.toLowerCase()} ${plural(x.sets, "série")}`))}.`} />
+    <div class="mc-list" aria-hidden="true">
+      ${top.map((x, i) => html`<div class="mc-row" key=${x.id}><span class="between"><span>${x.name}</span><b class="tnum">${x.sets}${i === 0 ? html`<small> séries</small>` : ""}</b></span><i style=${`--w:${Math.round(x.share * 100)}%`}></i></div>`)}
+    </div>
+  </div>
+  ${work.cardio >= 5 && html`<p class="mc-cardio"><${Icon} name="heart" size=${18} />${fmtDuration(work.cardio)} de cardio en plus</p>`}
+</div>`;
+}
+
+/** La même, avec son titre et sa période (« 4 semaines », « par semaine »). @param {{ work: import("../../engine/muscles.js").Work, title: string, when: string, missing?: string, class?: string }} p */
+export function MuscleCard({ work, title, when, missing = "", class: extra = "" }) {
+  if (!E.muscleSaid(work)) return null;
+  const id = `mc-${title.length}`;
   return html`<section class=${`section ${extra}`} aria-labelledby=${id}>
     <div class="section-head"><h2 class="h3" id=${id}>${title}</h2><span class="small muted">${when}</span></div>
-    <div class="card pad">
-      <p class="mc-said">${said}${missing && html` <span class="sub">${missing}</span>`}</p>
-      <div class="mc-in">
-        <${BodyMap} share=${work.share} size=${184} label=${`Le corps, de face et de dos. ${joinFr(work.list.map(x => `${x.name.toLowerCase()} ${plural(x.sets, "série")}`))}.`} />
-        <div class="mc-list" aria-hidden="true">
-          ${top.map((x, i) => html`<div class="mc-row" key=${x.id}><span class="between"><span>${x.name}</span><b class="tnum">${x.sets}${i === 0 ? html`<small> séries</small>` : ""}</b></span><i style=${`--w:${Math.round(x.share * 100)}%`}></i></div>`)}
-        </div>
-      </div>
-      ${work.cardio >= 5 && html`<p class="mc-cardio"><${Icon} name="heart" size=${18} />${fmtDuration(work.cardio)} de cardio en plus</p>`}
-    </div>
+    <${MuscleBody} work=${work} missing=${missing} />
   </section>`;
 }

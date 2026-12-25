@@ -516,7 +516,7 @@ button.row:active, a.row:active { background: var(--surface-3); }
 .demo-ribbon { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; font-size: 12px; font-weight: 700; letter-spacing: .01em; color: var(--text-2); background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--shadow); white-space: nowrap; }
 .demo-ribbon i { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); display: block; flex: none; }
 button.demo-ribbon { cursor: pointer; position: relative; }
-button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -14px; } /* zone de tap ≥ 44 px (pastille de 26 px), même collée au haut de l'écran */
+button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -17px; } /* zone de tap ≥ 44 px (pastille de 26 px), même collée au haut de l'écran */
 
 /* ---------- Mode présentation ---------- */
 .present { height: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr); background: #07080B; } /* ligne bornée : le volet coach défile dedans, la page ne bouge pas */
@@ -592,14 +592,14 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -1
 .ring.leaf { --ring: var(--leaf); --ring-soft: var(--leaf-bg); }
 .ring > svg { position: absolute; inset: 0; overflow: visible; }
 .ring circle, .ring path { fill: none; }
-.ring-t { stroke: var(--surface-3); }
+.ring-t { stroke: color-mix(in srgb, var(--ring) 17%, var(--surface-3)); }
 .ring-v { stroke: var(--ring); stroke-linecap: round; transition: stroke-dashoffset .6s var(--ease); animation: ring-in .9s var(--ease) backwards; }
 .ring-v.soft { stroke: var(--ring-soft); }
-.ring-s { stroke: var(--surface-3); stroke-linecap: round; transition: stroke .3s var(--ease); }
+.ring-s { stroke: color-mix(in srgb, var(--ring) 17%, var(--surface-3)); stroke-linecap: round; transition: stroke .3s var(--ease); }
 .ring-s.on { stroke: var(--ring); animation: ring-step .45s calc(var(--i, 0) * 110ms) var(--ease) backwards; }
 .ring-in { position: relative; display: grid; place-items: center; text-align: center; line-height: 1.05; }
 @keyframes ring-in { from { stroke-dashoffset: var(--c); } }
-@keyframes ring-step { from { stroke: var(--surface-3); } }
+@keyframes ring-step { from { stroke: color-mix(in srgb, var(--ring) 17%, var(--surface-3)); } }
 
 /* ---------- L'élan : la semaine, le niveau, les paliers (views/student/elan.js) ---------- */
 .badge.leaf { background: var(--leaf-bg); color: var(--leaf-text); border-color: transparent; }
@@ -700,7 +700,6 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -1
 .gm-gold.card { background: var(--gold-bg); border-color: transparent; box-shadow: none; }
 .gm-gold .k { color: var(--gold-text); }
 .gm-count { align-self: center; display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); }
-.gm-count .ring-s:not(.on), .gm-count .ring-t { stroke: var(--line-2); }
 .gm-fly { position: absolute; left: 20px; top: 8px; font-family: var(--font-display); font-size: 17px; font-weight: 800; color: var(--leaf-text); opacity: 0; pointer-events: none; animation: gm-fly .95s var(--ease); }
 @keyframes gm-fly { 0% { opacity: 0; transform: translateY(6px) scale(.7); } 25% { opacity: 1; transform: translateY(-8px) scale(1.1); } 100% { opacity: 0; transform: translateY(-34px); } }
 .gm-trio.two { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 0; }

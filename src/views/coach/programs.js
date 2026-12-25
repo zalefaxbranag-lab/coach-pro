@@ -14,6 +14,7 @@ import { fmtAgo } from "../../lib/dates.js";
 import { APP_NAME } from "../../config.js";
 import { Button, IconButton, Chip, Chips, Empty, List, PageHead, Row, SearchInput, SectionHead, Badge, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
+import { BodyMap } from "../../ui/body-map.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import * as E from "../../engine/index.js";
@@ -282,14 +283,14 @@ function ProgramTable({ list, followers, word, onOpen, lib, label, draftOf, pour
 /** @param {{ p: Program, follow: import("./programs-bits.js").Follow, word?: string, onOpen: (p: Program) => void, lib: boolean, draft?: boolean, pour?: string }} props */
 const ProgramRow = memo(function ProgramRow({ p, follow, word, onOpen, lib, draft, pour }) {
   const f = programFacts(p);
-  const summary = programSummary(p);
+  const summary = programSummary(p), worked = E.programMuscles(p);
   // Suivi (programme en cours) et à venir (cycle suivant prévu, K7) : « Utilisé par 2 élèves · 1 à venir ».
   const who = followText(follow, word), short = followShort(follow, word);
   const aria = [p.name, draft ? "brouillon non enregistré" : "", lib ? `modèle ${APP_NAME}` : "", goalLabel(p.goal), audienceLabel(p.audience), levelFact(p.level), summary, f.minutes ? `séance d'environ ${f.minutes} minutes` : "", who || `Aucun ${word || "élève"}`,
     pour ? `à donner à ${pour}` : ""].filter(Boolean).join(", ");
   return html`<div role="listitem" class="cb-li">
     <button type="button" class="row cb-prow" onClick=${() => onOpen(p)} aria-label=${aria}>
-      <span class="tile" aria-hidden="true"><${Icon} name=${goalIcon(p.goal)} /></span>
+      ${worked.total ? html`<span class="cb-prow-body" aria-hidden="true"><${BodyMap} share=${worked.share} size=${46} /></span>` : html`<span class="tile" aria-hidden="true"><${Icon} name=${goalIcon(p.goal)} /></span>`}
       <span class="cb-prow-name">
         <span class="title wrap-any">${p.name}</span>
         <span class="subline cb-only-narrow">${lib ? `${perWeek(p)}${f.minutes ? `, ${f.minutes}\u00a0min` : ""}` : programLine(p, follow, word)}</span>

@@ -218,10 +218,10 @@ const typed = s => s.replace(/\u00a0/g, " ");
  * Un texte prérempli suit la typographie de l'app (un « ? » ne commence jamais une ligne) ; ce qu'on tape n'est jamais
  * réécrit sous le curseur, et `onInput` rend toujours des espaces ordinaires.
  * @param {{ value: string, onInput: (v: string) => void, placeholder?: string, rows?: number, maxLength?: number,
- *   autoFocus?: boolean, label?: string, class?: string, onSubmit?: () => void }} p
+ *   autoFocus?: boolean, label?: string, class?: string, onSubmit?: () => void, fit?: boolean }} p `fit` : une ligne qui grandit avec le texte
  */
-export function TextArea({ value, onInput, placeholder, rows = 4, maxLength = 4000, autoFocus, label, class: extra, onSubmit }) {
-  const ref = useRef(/** @type {HTMLTextAreaElement|null} */ (null)), grow = rows > 1;
+export function TextArea({ value, onInput, placeholder, rows = 4, maxLength = 4000, autoFocus, label, class: extra, onSubmit, fit = false }) {
+  const ref = useRef(/** @type {HTMLTextAreaElement|null} */ (null)), grow = rows > 1 || fit;
   useEffect(() => { if (autoFocus) ref.current?.focus(); }, []);
   useLayoutEffect(() => { if (grow && ref.current) fitText(ref.current); }, [value, grow]);
   // Section dépliée, téléphone tourné : une autre largeur, un autre nombre de lignes.

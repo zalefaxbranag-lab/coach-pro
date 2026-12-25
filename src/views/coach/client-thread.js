@@ -4,7 +4,7 @@
 import { html, useState, useEffect, useLayoutEffect, useMemo, useRef } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { scrollInto, holdBottom, holdLast } from "../../lib/scroll.js";
+import { scrollInto, scrollerOf, holdLast } from "../../lib/scroll.js";
 import { fmtTime, fmtDayRel, fmtClock, dayKey } from "../../lib/dates.js";
 import { eventForCoach } from "./event-words.js";
 import { sendMessage, resolveCard, tzOf, todayOf, studentAway, coachEvent, written } from "../../engine/index.js";
@@ -96,9 +96,10 @@ function Bubble({ m, text, tz, first, wait = "", bin = false, onPick = null, onU
 
 /**
  * Fil + réponse. S'il y a une question en attente, la réponse part avec le modèle préparé et règle la carte.
- * @param {{ w: World, client: Client, now: number, focusKey?: number }} props
+ * `ready` : un mot déjà écrit (« Bravo Karim ! … », depuis « Mon élan »), à relire puis à envoyer.
+ * @param {{ w: World, client: Client, now: number, focusKey?: number, ready?: string }} props
  */
-export function ThreadSection({ w, client, now, focusKey = 0 }) {
+export function ThreadSection({ w, client, now, focusKey = 0, ready = "" }) {
   const toast = useToast();
   const first = client.firstName || "ton élève";
   // Même question que la file, même remise à plus tard ou hors des 12 cartes ; « Pas besoin de réponse » la ferme.
@@ -136,11 +137,12 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
     placeholder: `Écris à ${first}…`, rows: 3, sendLabel: "Envoyer",
     onSend: send, tool: html`<${PhotoPick} first=${first} onSend=${send} />`,
   });
+  useEffect(() => { if (ready) r.put(ready); }, [ready]);
   // « Écrire à … », ou la fiche ouverte sur le fil : la réponse au centre, prête à écrire. Un instant après l'affichage : sur grand
   // écran, le fil devient une colonne juste après le premier rendu ; la réponse y est toujours à l'écran, la page ne bouge pas.
   useEffect(() => {
     if (!focusKey) return undefined;
-    const go = setTimeout(() => { const s = boxRef.current && boxRef.current.closest(".screen"); scrollInto(boxRef.current, s && s.clientWidth >= 900 ? "nearest" : "center"); }, 120);
+    const go = setTimeout(() => { const s = boxRef.current && boxRef.current.closest(".screen"); if (s && s.clientWidth >= 900) scrollInto(boxRef.current, "nearest"); }, 120);
     const write = setTimeout(() => { const ta = boxRef.current && boxRef.current.querySelector("textarea"); if (ta) ta.focus({ preventScroll: true }); }, 250);
     return () => { clearTimeout(go); clearTimeout(write); };
   }, [focusKey]);
@@ -151,16 +153,19 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
     if (!el || !wide) return;
     el.scrollTop = el.scrollHeight;
   }, [lastId, wide]);
-  // Téléphone : l'onglet Fil s'ouvre aussi sur les derniers messages, juste au-dessus de la réponse (les onglets
-  // restent collés en haut). « Écrire à … » (focusKey) centre déjà la réponse : rien à faire de plus.
+  // Téléphone : la page est la conversation. Elle s'ouvre sur les derniers messages (les onglets restent collés en haut, la barre
+  // d'écriture en bas), et y reste quand un message arrive, que le texte grandit ou que le clavier s'ouvre. Remonté dans la lecture : rien ne bouge.
   useLayoutEffect(() => {
-    const box = boxRef.current;
-    const screen = box && box.closest(".screen");
-    if (!box || !screen || screen.clientWidth >= 900 || focusKey) return;
-    scrollInto(box, "end", false);
-  }, []);
-  // Téléphone : la réponse reste sous les yeux quand un message arrive ou que le texte grandit.
-  useEffect(() => (boxRef.current && !wide ? holdBottom(boxRef.current) : undefined), [wide]);
+    const pane = /** @type {HTMLElement|null} */ (rootRef.current && scrollerOf(rootRef.current)), screen = pane && pane.closest(".screen");
+    if (!pane || !screen || screen.clientWidth >= 900) return undefined;
+    pane.scrollTop = pane.scrollHeight;
+    return holdLast(pane);
+  }, [wide]);
+  // « Écrire à … », un nouveau message : la fin de la conversation, sans perdre ce qu'on relisait plus haut.
+  useLayoutEffect(() => {
+    const pane = /** @type {HTMLElement|null} */ (rootRef.current && scrollerOf(rootRef.current)), screen = pane && pane.closest(".screen");
+    if (focusKey && pane && screen && screen.clientWidth < 900) pane.scrollTop = pane.scrollHeight;
+  }, [focusKey]);
   useEffect(() => (listRef.current && wide ? holdLast(listRef.current) : undefined), [wide, !lastId]); // fil encore vide : à refaire au premier message
   return html`<div class="stack ca-fil" style="--gap:14px" ref=${rootRef}>
     <div class=${`ca-thread-box${wide ? " wide" : ""}`} ref=${listRef} role=${wide ? "region" : undefined} tabindex=${wide ? "0" : undefined}
@@ -168,12 +173,13 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
       <${ThreadList} w=${w} client=${client} now=${now} onUnsend=${(/** @type {Message} */ m) => { haptic("tap"); setUnsend(m); }} />
     </div>
     ${away && html`<${AwayBox} w=${w} client=${client} first=${first} text=${(mine && mine.text) || ""} />`}
-    <div class="card pad ca-composer" ref=${boxRef}>
+    ${wide ? html`<div class="card pad ca-composer" ref=${boxRef} key="carte">
       ${pending && html`<p class="xs muted ca-mb8"><${Icon} name="clock" class="ca-inline" />${first} attend ta réponse : un modèle est prêt.</p>`}
       ${!r.recording && day.body}
       ${r.body}
       ${r.footer}
-    </div>
+    </div>` : html`${!r.recording && day.body && html`<div class="card pad flat ca-dock-ask">${day.body}</div>`}
+      <div class="ca-composer ca-dock" ref=${boxRef} key="barre">${r.dock}</div>`}
     ${day.sheet}
     <${UnsendSheet} w=${w} client=${client} m=${unsend} onClose=${() => setUnsend(null)} onWrite=${r.put} />
   </div>`;

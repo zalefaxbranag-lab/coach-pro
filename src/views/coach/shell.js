@@ -20,6 +20,7 @@ import { AssignView } from "./assign.js";
 import { ActivityView } from "./activity.js";
 import { CoachSettings } from "./settings.js";
 import { InviteView } from "./invite.js";
+import { CoachElan } from "./elan.js";
 
 const ImportView = lazy("importer", () => import("./import.js"), m => m.ImportView);
 
@@ -47,6 +48,7 @@ export function CoachShell({ base }) {
   else if (a === "inviter") { tab = "eleves"; view = html`<${InviteView} base=${base} />`; }
   else if (a === "bilans") view = html`<${CheckinFlow} base=${base} />`;
   else if (a === "gere") view = html`<${AutopilotView} base=${base} />`;
+  else if (a === "elan") view = html`<${CoachElan} base=${base} />`;
   else if (a === "programmes") { tab = "programmes"; view = html`<${ProgramsView} base=${base} page=${b} />`; }
   else if (a === "programme" && b) { tab = "programmes"; view = html`<${ProgramEditor} base=${base} key=${b} />`; }
   else if (a === "importer") { tab = "programmes"; view = html`<${ImportView} base=${base} />`; }

@@ -10,8 +10,18 @@
 .cc-say { margin: 0; text-wrap: pretty; }
 .cc-head .btn { margin-top: 4px; }
 .cc-monthbar { display: flex; gap: 2px; height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
-.cc-monthbar i { display: block; height: 100%; min-width: 4px; background: var(--accent); transition: width 420ms var(--ease); }
+.cc-monthbar i { display: block; height: 100%; min-width: 4px; background: var(--leaf); transition: width 420ms var(--ease); }
 .cc-monthbar i.late { background: var(--danger); }
+/* Les derniers mois, en petit, à droite du montant. */
+.cc-head-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; }
+.cc-spark { flex: none; display: flex; align-items: flex-end; gap: 6px; height: 62px; }
+.cc-spark > i { width: 13px; height: 100%; display: flex; flex-direction: column; align-items: center; gap: 5px; font-style: normal; }
+.cc-spark > i > span { flex: 1 1 0; width: 100%; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 1.5px; }
+.cc-spark b { display: block; min-height: 3px; border-radius: 4px; background: color-mix(in srgb, var(--leaf) 46%, var(--surface-3)); }
+.cc-spark u { display: block; border-radius: 4px; background: var(--leaf-bg); }
+.cc-spark .now b { background: var(--leaf); }
+.cc-spark em { font-style: normal; font-size: 10px; font-weight: 650; line-height: 10px; color: var(--text-3); }
+.cc-spark .now em { color: var(--text); font-weight: 800; }
 /* Un mot en couleur dans une phrase : il y a quelque chose à faire. */
 .cc-flag { font-weight: 640; color: var(--text); }
 .cc-flag.danger { color: var(--danger); }

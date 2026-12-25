@@ -4,12 +4,13 @@
 import { html, useMemo, useState } from "../../lib/html.js";
 import { fmtDM, fmtShort, addDays, mondayOf } from "../../lib/dates.js";
 import { kg as fmtKg, num, plural, signed, pct } from "../../lib/format.js";
-import { daysOf, coachDaysOf, programFor, todayOf, exerciseSeries, weightSeries, weeklyAdherence, withoutUnsaid, exercisesOf, recordsOf, metrics, studentAway, sessionsUnseen, stillAhead, unsaidSaid, hidesWeight } from "../../engine/index.js";
+import { muscleWork, musclesMissing, daysOf, coachDaysOf, programFor, todayOf, exerciseSeries, weightSeries, weeklyAdherence, withoutUnsaid, exercisesOf, recordsOf, metrics, studentAway, sessionsUnseen, stillAhead, unsaidSaid, hidesWeight } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { fmtSec } from "../../domain/program.js"; // une durée se lit comme chez l'élève : « 15 min 31 », jamais « 931 s »
 import { Select, Stat, Empty } from "../../ui/components.js";
 import { LineChart, BarChart, Sparkline } from "../../ui/charts.js";
 import { Icon } from "../../ui/icons.js";
+import { MuscleBody } from "../shared/muscle-card.js";
 import { NotShared } from "./client-today.js";
 import { MeasuresSection } from "./client-measures.js";
 
@@ -106,10 +107,12 @@ export function TrendsSection({ w, client, now }) {
   const more = m4.tonnagePrev && m4.tonnage ? Math.round(((m4.tonnage - m4.tonnagePrev) / m4.tonnagePrev) * 100) : null;
   const moved = more === null ? "au total" : more === 0 ? "comme avant" : `${num(Math.abs(more), 0)} % de ${more > 0 ? "plus" : "moins"} qu'avant`;
 
+  // Ce que ses séances ont fait travailler : la vue du coach dit aussi ce qui manque ; l'élève, jamais (views/student/progress.js).
+  const worked = useMemo(() => (unseen ? null : muscleWork(w, client.id, now)), [days, k, unseen]);
   return html`<div class="stack" style="--gap:18px">
     <section class="stack" style="--gap:10px" aria-label=${per4.title}>
     <h3 class="ca-h4">${per4.title}</h3>
-    <div class="kpis ca-k3">
+    <div class="kpis ca-k3 ca-prog3">
       <${Stat} k="Séances" v=${`${m4.done}`} sub=${`${unseen ? "notées ici, le reste est sur son téléphone" : m4.planned ? `sur ${m4.planned} ${m4.planned > 1 ? "prévues" : "prévue"}${m4.ahead || m4.done >= m4.planned ? "" : `, soit ${pct(m4.done / m4.planned)}`}` : "faites"}${unseen ? "" : `${aheadWord(m4.ahead)}${unsaidWord(m4.unsaid)}`}${stoppedWord(m4.abandoned)}`} />
       <${Stat} k="Records" v=${`${prs}`} sub=${per4.to === today ? "au total" : "cette semaine comprise"} />
       <${Stat} k="Total soulevé" v=${m4.tonnage ? `${num(Math.round(m4.tonnage / 100) / 10, 1)} t` : "—"} sub=${moved} />
@@ -129,6 +132,11 @@ export function TrendsSection({ w, client, now }) {
         </div>`
         : html`<${Empty} icon="dumbbell" title="Pas encore assez de séances" text=${`Une courbe apparaît quand ${unseen ? "un même exercice est noté ici" : `${first} a fait le même exercice`} dans deux séances.`} />`}
     </section>
+
+    ${worked && worked.total >= 6 && html`<section class="stack" style="--gap:10px" aria-label="Muscles travaillés">
+      <div class="between"><h3 class="ca-h4">Muscles travaillés</h3><span class="small muted">4 semaines</span></div>
+      <${MuscleBody} work=${worked} missing=${musclesMissing(worked)} />
+    </section>`}
 
     <section class="stack" style="--gap:10px" aria-label="Poids">
       <h3 class="ca-h4">Poids</h3>
@@ -167,7 +175,7 @@ export function TrendsSection({ w, client, now }) {
       <h3 class="ca-h4">Records récents</h3>
       ${recs.length ? html`<ul class="list plain">
         ${recs.map(r => html`<li key=${r.exerciseId} class="row">
-          <span class="tile ok" aria-hidden="true"><${Icon} name="trophy" /></span>
+          <span class="tile gold" aria-hidden="true"><${Icon} name="trophy" /></span>
           <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${r.name}</span>
             <span class="subline tnum">${[Number.isFinite(r.kg) && /** @type {number} */ (r.kg) > 0 ? fmtKg(/** @type {number} */ (r.kg)) : "", Number.isFinite(r.reps) ? `${r.reps} rép.` : "", Number.isFinite(r.sec) ? fmtSec(/** @type {number} */ (r.sec)) : ""].filter(Boolean).join(" × ")}</span></span>
           <span class="meta">${fmtShort(r.date)}</span>

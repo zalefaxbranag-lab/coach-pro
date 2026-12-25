@@ -191,6 +191,7 @@ export function useReply(o) {
     deliver({ text: t, ai: origin === "ia" && t === aiText.trim() });
   };
 
+  const startVoice = () => { cop.cancel(); haptic("tap"); setRecording(true); };
   const loading = cop.st.status === "loading";
   const showDanger = alarm || cop.st.status === "danger";
   const badge = origin === "ia" ? html`<${AiBadge} label="Brouillon IA" />` : origin === "modele" ? html`<span class="small muted">Texte tout prêt</span>`
@@ -210,26 +211,44 @@ export function useReply(o) {
             <button type="button" class="btn ghost ca-tap" onClick=${stop}>Annuler</button></span>`
         : html`<button type="button" class="btn soft ca-tap ca-ai-btn" aria-label=${aiAria} onClick=${rewrite}><${Icon} name="sparkles" />${aiLabel}</button>`)}
     </div>`;
+  const notes = html`${showDanger && !o.hideDangerNote && (harm ? html`<${Notice} tone="danger" icon="heart" title=${harm.title}>${harm.text} Ton copilote ne lit pas ces messages.<//>`
+        : html`<${Notice} tone="danger" icon="shield-alert">${COACH_DANGER_NOTE}<//>`)}
+      ${!showDanger && aside.kinds.length > 0 && html`<${Notice} tone="info" icon="shield-alert">${asideNote(aside.kinds, aiOn)}<//>`}`;
+  const tail = cop.st.status === "fallback" && asked.current !== "auto" && html`<p class="xs muted ca-note" role="status">${cop.st.note} ${cop.st.text ? (improving.current ? "Ton texte reste tel quel." : "Texte tout prêt à la place.") : ""}</p>`;
+  const onType = (/** @type {string} */ v) => { touched.current = true; typed.current = true; if (loading) cop.cancel(); setText(v); if (origin !== "libre" && origin !== "brouillon") setOrigin("libre"); saveDraft(o.w, key, v, { own }); };
   const body = recording
     ? html`<${VoiceRecorder} onCancel=${() => setRecording(false)} onDone=${(/** @type {{blobId: string, sec: number}} */ r) => deliver({ blobId: r.blobId, sec: r.sec })}
         sendLabel=${o.sendLabel || "Envoyer"} />`
     : html`<div class="ca-reply stack" style="--gap:8px" ref=${wrapRef}>
-      ${showDanger && !o.hideDangerNote && (harm ? html`<${Notice} tone="danger" icon="heart" title=${harm.title}>${harm.text} Ton copilote ne lit pas ces messages.<//>`
-        : html`<${Notice} tone="danger" icon="shield-alert">${COACH_DANGER_NOTE}<//>`)}
-      ${!showDanger && aside.kinds.length > 0 && html`<${Notice} tone="info" icon="shield-alert">${asideNote(aside.kinds, aiOn)}<//>`}
+      ${notes}
       ${!o.low && tools}
       <${TextArea} value=${text} rows=${o.rows || 5} label=${o.label || "Ton message"}
         placeholder=${waiting ? "Ton copilote prépare ta réponse…" : o.placeholder || "Écris ta réponse…"}
-        onInput=${(/** @type {string} */ v) => { touched.current = true; typed.current = true; if (loading) cop.cancel(); setText(v); if (origin !== "libre" && origin !== "brouillon") setOrigin("libre"); saveDraft(o.w, key, v, { own }); }} onSubmit=${o.submit || sendText} />
+        onInput=${onType} onSubmit=${o.submit || sendText} />
       ${o.low}${o.low && tools}
-      ${cop.st.status === "fallback" && asked.current !== "auto" && html`<p class="xs muted ca-note" role="status">${cop.st.note} ${cop.st.text ? (improving.current ? "Ton texte reste tel quel." : "Texte tout prêt à la place.") : ""}</p>`}
+      ${tail}
     </div>`;
 
-  const startVoice = () => { cop.cancel(); haptic("tap"); setRecording(true); };
   const footer = recording ? null : html`<div class="ca-reply-foot">
     ${o.tool || null}
     ${o.voice !== false && canRecord() && html`<${IconButton} icon="mic" kind="soft" label="Répondre par une note vocale" onClick=${startVoice} />`}
     <${Button} kind="primary" icon="send" disabled=${!text.trim() || loading} onClick=${sendText}>${o.sendLabel || "Envoyer"}<//>
+  </div>`;
+  // La même réponse en barre d'écriture, au bas de l'écran (fil d'un élève, sur téléphone) : une ligne, qui grandit avec le texte. Le copilote
+  // est à un geste tant que rien n'est écrit ; dès qu'il y a un texte, ce qu'on peut en faire se lit juste au-dessus.
+  const has = !!text.trim(), mic = o.voice !== false && canRecord();
+  const dock = recording ? body : html`<div class="ca-dock-in" ref=${wrapRef}>
+    ${notes}
+    ${(loading || has || showOwn) && tools}
+    ${tail}
+    <div class="sb-inputrow">
+      ${o.tool || null}
+      <div class="sb-input"><${TextArea} value=${text} rows=${1} fit label=${o.label || "Ton message"}
+        placeholder=${waiting ? "Ton copilote écrit…" : o.placeholder || "Écris ta réponse…"} onInput=${onType} onSubmit=${sendText} /></div>
+      ${aiOn && !has && !loading && html`<${IconButton} icon="sparkles" label=${aiAria} onClick=${rewrite} />`}
+      ${has || !mic ? html`<${IconButton} icon="send" kind="accent" label=${o.sendLabel || "Envoyer"} disabled=${!has || loading} onClick=${sendText} />`
+        : html`<${IconButton} icon="mic" kind="soft" label="Répondre par une note vocale" onClick=${startVoice} />`}
+    </div>
   </div>`;
   const ai = origin === "ia" && !!aiText.trim() && text.trim() === aiText.trim();
   /** En quittant (feuille fermée, tap à côté) : ce que le coach a tapé reste en brouillon, il le sait. @param {string} [who] */
@@ -239,7 +258,7 @@ export function useReply(o) {
     if (!kept) return;
     toast(who ? endDot(`Brouillon gardé pour ${who}`) : "Brouillon gardé.", { icon: "pencil", action: { label: "Effacer", onClick: () => clearDraft(o.w, key) } });
   };
-  return { body, footer, recording, text, ai, busy: loading, startVoice, leave, put };
+  return { body, footer, dock, recording, text, ai, busy: loading, startVoice, leave, put };
 }
 
 /**

@@ -30,7 +30,7 @@ import { isBlankProgram } from "../../domain/program.js";
 import { duplicateProgram, programToSave, rebaseDraft, sameContent } from "./editor-model.js";
 import { getDraft, putDraft, dropDraft, draftKept, restoreOf, startOf, useDrafts, draftsAtRisk, flushDrafts } from "./editor-drafts.js";
 import { useWidth } from "./editor-fields.js";
-import { Plan, ProgramHead, ProgramNotes, NotesBox, IssuesBox } from "./editor-plan.js";
+import { Plan, ProgramHead, ProgramMuscles, ProgramNotes, NotesBox, IssuesBox } from "./editor-plan.js";
 import { NodePanel } from "./editor-panels.js";
 import { KeepSheet, PropagateSheet } from "./editor-sheets.js";
 import { keptText } from "./kept-days.js";
@@ -122,6 +122,7 @@ function LibraryView({ base, t }) {
         ${followed && html`<p class="cb-who small sub"><${AvatarStack} people=${follow.following} later=${follow.upcoming} /><span>${followed}</span></p>`}
       </div>
       <${Plan} program=${t} act=${act} selId="" selSession="" open=${(/** @type {string} */ id) => opened.has(id)} extKeys=${NO_KEYS} readOnly=${true} />
+      <${ProgramMuscles} p=${t} />
       ${t.notes && html`<${NotesBox} id=${`cb-notes-${t.id}`} label=${`Ce que lira ${leMot(word || "élève")}`} icon="message-circle" text=${t.notes} full=${false} />`}
     </div>
     <div class="cb-bar">
@@ -527,6 +528,7 @@ function EditView({ base, saved }) {
     ${beside && html`<${NotesBox} id="cb-beside" label=${`Ton texte, ${leMot(word || "élève")} ne le voit pas`} icon="clipboard-list" text=${beside} full=${true} private=${true} beside=${true} />`}
     <${IssuesBox} issues=${ws.issues} act=${ws.act} />
     <${Plan} ...${ws.planProps} />
+    <${ProgramMuscles} p=${current} />
     <${ProgramNotes} p=${current} own=${!beside} />`;
 
   const right = html`<${IconButton} icon="ellipsis" label="Plus d'actions" onClick=${() => setMenu(true)} />`;

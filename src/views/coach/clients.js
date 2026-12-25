@@ -19,6 +19,7 @@ import { More } from "../../ui/more.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
+import { StepRing } from "../../ui/ring.js";
 import { useClock, queueOf, stateOf, minuteOf, useWide, fullName, firstNameOf } from "./queue-data.js";
 import { matchesQuery, searchFields, FORMULA_LABEL, wordPlural, topicState, rowSay, endDot } from "./queue-logic.js";
 import { paymentsOf, isLate, cents } from "./activity-data.js";
@@ -259,7 +260,7 @@ export function ClientsView({ base }) {
     });
   }, [w, k]);
   const agendas = useMemo(() => (wide ? new Map(rows.map(r => [r.c.id, agendaFor(w, r.c.id, now)])) : new Map()), [w, k, wide]);
-  const goals = useMemo(() => (wide ? new Map(rows.map(r => [r.c.id, weekGoal(w, r.c.id, now)])) : new Map()), [w, k, wide]);
+  const goals = useMemo(() => new Map(rows.map(r => [r.c.id, weekGoal(w, r.c.id, now)])), [w, k]);
 
   const count = {
     avoir: rows.filter(r => r.see).length,
@@ -282,6 +283,12 @@ export function ClientsView({ base }) {
   const dotOf = (/** @type {R} */ r) => (r.st.label === "En séance" || (!r.see && r.st.tone === "ok") ? null : html`<i class=${`ca-kind-dot t-${r.see ? r.st.tone : "info"}`} aria-hidden="true"><${Icon} name=${ROW_ICON[r.st.label] || r.st.icon} /></i>`);
   const faceOf = (/** @type {R} */ r) => html`<span class="ca-face"><${Avatar} person=${r.c} presence=${r.st.label === "En séance" ? "live" : null} />${dotOf(r)}</span>`;
   const alarm = (/** @type {R} */ r) => r.see && r.st.tone === "danger";
+  /** Sa semaine, en un anneau : une part par séance prévue. Rien quand rien n'est prévu, ou quand ses séances sont sur un autre téléphone. */
+  const weekOf = (/** @type {R} */ r) => {
+    const g = goals.get(r.c.id), of = g ? Math.max(g.of, g.done) : 0;
+    if (!g || of < 1 || (r.c.status && r.c.status !== "actif") || farAway(w, r.c) || sessionsUnseen(w, r.c)) return null;
+    return html`<${StepRing} done=${g.done} of=${of} size=${34} width=${4.5} tone="leaf" label=${`${g.done} sur ${of} cette semaine`}>${g.done >= of ? html`<${Icon} name="check" size=${15} stroke=${3} />` : html`<b class="ca-ring-n tnum">${g.done}</b>`}<//>`;
+  };
   /** @param {string} id */
   const go = id => { haptic("tap"); nav.go(`${base}/eleve/${encodeURIComponent(id)}`); };
   /** @param {Filter} f */
@@ -345,7 +352,7 @@ export function ClientsView({ base }) {
       : html`<ul class="list ca-clist" aria-label=${cap(words)}>
           ${shown.map(r => html`<li key=${r.c.id}><button type="button" class="row ca-crow" onClick=${() => go(r.c.id)}>
             ${faceOf(r)}<span class="grow stack" style="--gap:1px"><span class="title clamp1">${fullName(r.c)}</span> <span class=${`subline ${alarm(r) ? "ca-alert clamp2" : "clamp1"}`}>${sayFor(r)}</span></span>
-            <${Icon} name="chevron-right" class="chev" />
+            ${weekOf(r)}<${Icon} name="chevron-right" class="chev" />
           </button></li>`)}
         </ul>`}
       ${shown.length > 0 && !q.trim() && filter === "tous" && rows.length >= FILTER_FROM && html`<p class="small muted ca-foot-note">${followLine(w, word)}</p>`}

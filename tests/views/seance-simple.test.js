@@ -52,7 +52,7 @@ test("« ⋯ » en séance : remplacer, passer, arrêter ; le plan et les mots d
   const v = await begin([A, B, C]);
   await v.tap("Autres actions");
   const all = buttons(v), menu = all.slice(all.lastIndexOf("Fermer") + 1);
-  assert.deepEqual(menu, ["Remplacer Squat goblet Machine prise, trop dur, pas le matériel", "Passer cet exercice Tu pourras y revenir", "Arrêter là Ce que tu as fait reste noté"]);
+  assert.deepEqual(menu, ["Remplacer Squat goblet Machine prise, trop dur, pas le matériel", "Passer cet exercice Tu pourras y revenir", "Mon cycle me gêne Le reste de la séance s'allège", "Arrêter là Ce que tu as fait reste noté"]);
   const w = await begin([A, B, C]);
   await w.tap("Plan de la séance : exercice 1 sur 3");
   const text = clean(w.text());

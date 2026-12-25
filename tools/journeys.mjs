@@ -273,7 +273,11 @@ function makeT({ page, ctx, base, rec, ctxDef, browser, shotDir, def }) {
       if (a.crash) rec.audit.push({ step: where, kind: "écran d'erreur", text: "« Un souci sur cet écran »" });
     },
     /** Texte visible de l'app. */
-    async text() { return page.evaluate(() => (document.querySelector("#app")?.innerText || "").replace(/[\u00a0\u202f]/g, " ")); },
+    async text() {
+      // Une feuille qu'on vient de fermer glisse encore hors de l'écran (ui/sheet-move.js) : elle n'est plus là pour personne.
+      await page.waitForFunction(() => !document.querySelector(".leaving-box"), null, { timeout: 2000 }).catch(() => {});
+      return page.evaluate(() => (document.querySelector("#app")?.innerText || "").replace(/[\u00a0\u202f]/g, " "));
+    },
     /** Attend un texte visible (expression régulière ou texte). */
     async see(re, { timeout = 8000, msg } = {}) {
       const src = re instanceof RegExp ? re.source : re.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -8485,6 +8489,8 @@ J("E76", "élève", "Sarah s'entraîne sans matériel : « Rien de spécial » v
     await t.page.getByRole("button", { name: /Haut B/ }).locator("visible=true").first().click();
     await t.tap(/^(?:Commencer|Voir la séance|Faire cette séance|Ouvrir)/).catch(() => {});
     await t.see(/Ta séance du jour|Séance choisie/);
+    // Son cycle allège sa journée (« Séance douce ») : elle garde la séance normale, qui demande du matériel.
+    await more(t, /^Faire la séance normale quand même/);
     await more(t, /^Je n'ai pas ce matériel/);
     const s = t.sheet();
     await s.waitFor({ state: "visible", timeout: 6000 });
@@ -9258,11 +9264,12 @@ J("E88", "élève", "Forme du jour : genou 9/10 « ça a craqué », sans le som
     await t.page.getByRole("textbox", { name: /^Note/ }).last().fill("ça a craqué");
     await t.see(/Une douleur aussi forte est un signal d'arrêt/);
   };
-  await t.step("9/10 posé, puis l'onglet « Aujourd'hui » : la douleur est notée, et plus de séance proposée", async () => {
+  await t.step("9/10 posé, puis « Retour » (les onglets se rangent pendant une saisie) : la douleur est notée, et plus de séance proposée", async () => {
     await say();
     await t.page.waitForTimeout(700);
     await t.shot("sans-le-sommeil");
-    await t.tap(/^Aujourd'hui$/);
+    ok(!(await t.page.locator(".tabbar").locator("visible=true").count()), "les onglets restent sur un écran de saisie");
+    await t.tap(/^Retour$/);
     await t.toast(/Douleur notée : genou 9\/10/);
     ok((await pains()) === "genou 9 ça a craqué", `enregistré : « ${await pains()} »`);
     ok(!(await t.page.getByRole("button", { name: /^Commencer$/ }).locator("visible=true").count()), "la séance entière est encore proposée sur un genou à 9/10");
