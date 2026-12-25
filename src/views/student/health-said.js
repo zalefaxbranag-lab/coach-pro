@@ -100,14 +100,14 @@ export function HeavySaid({ me, text, before = "", alone = false, onClose = null
 
 /**
  * @param {{ me: import("../../lib/types.js").Client, text: string, read?: HealthRead|null, link?: import("./danger-ask.js").AlertLink,
- *   past?: boolean, more?: string, once?: string, inThread?: boolean, onPain?: ((zone: string|null) => void)|null, onClose?: (() => void)|null, onAnswer?: ((mine: boolean) => void)|null }} p
+ *   past?: boolean, more?: string, once?: string, inThread?: boolean, quiet?: boolean, onPain?: ((zone: string|null) => void)|null, onClose?: (() => void)|null, onAnswer?: ((mine: boolean) => void)|null }} p
  *   read : la lecture, si l'écran l'a déjà ; link : la séance ou le message auquel l'alerte se rattache ; past : l'écran parle du
  *   passé (bilan de la semaine) ; more : une phrase après la conduite (« Léa a ton message… ») ; onPain : ouvrir la note d'une
  *   douleur (une gêne, ou la zone d'un accident) ; onClose : « Compris » (sinon la carte reste) ; onAnswer : « C'est de toi que tu parles ? » a sa réponse ; once : une
  *   page qu'on rouvre (« bilan-2026-12-21 »), où un « Non » reste répondu, et où la carte des violences, une fois lue, ne revient pas ;
- *   inThread : ces mots sont un message du fil (il s'efface)
+ *   inThread : ces mots sont un message du fil (il s'efface) ; quiet : ils partent déjà au coach (questionnaire), rien d'autre à envoyer
  */
-export function HealthSaid({ me, text, read, link, past = false, more = "", once = "", inThread = false, onPain = null, onClose = null, onAnswer = null }) {
+export function HealthSaid({ me, text, read, link, past = false, more = "", once = "", inThread = false, quiet = false, onPain = null, onClose = null, onAnswer = null }) {
   const w = useWorld();
   const toast = useToast();
   const stop = useStopScreen();
@@ -163,7 +163,7 @@ export function HealthSaid({ me, text, read, link, past = false, more = "", once
     action=${html`<div class="stack sh-said-acts" style="--gap:8px" onClickCapture=${stopEcho}>${reach}<div class="hstack wrap" style="--gap:8px">
       ${c.call && html`<a class="btn secondary" href="tel:15"><${Icon} name="phone" />Appeler le 15</a>`}
       ${c.listen && html`<a class="btn secondary" href=${STOP_SCREEN.prevention.href}><${Icon} name="phone" />Appeler le ${STOP_SCREEN.prevention.number}</a>`}
-      ${c.tell && !told && html`<${Button} kind="danger-soft" icon="shield-alert" onClick=${tell}>${coach ? `Prévenir ${coach}` : careAlert(r) === "autre" ? "Noter cet accident" : "Noter ce malaise"}<//>`}
+      ${c.tell && !told && !quiet && html`<${Button} kind="danger-soft" icon="shield-alert" onClick=${tell}>${coach ? `Prévenir ${coach}` : careAlert(r) === "autre" ? "Noter cet accident" : "Noter ce malaise"}<//>`}
       ${hitZone && html`<${Button} kind="secondary" icon="hand" onClick=${() => onPain && onPain(hitZone)}>Noter une douleur<//>`}
       ${ask && ask.me && html`<${Button} kind="secondary" onClick=${itsMe}>${ask.me.yes}<//><${Button} kind="ghost" onClick=${close}>${ask.me.no}<//>`}
       ${(onClose || kept) && r.kind !== "proche" && html`<${Button} kind="ghost" onClick=${close}>Compris<//>`}

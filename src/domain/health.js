@@ -15,6 +15,7 @@
  */
 import { isCareZone } from "./zones.js";
 import { PREGNANCY_WITHOUT } from "./pregnancy.js";
+import { clean } from "../lib/format.js";
 
 /** @typedef {{ id:string, text:string, hint?:string }} HealthQuestion */
 
@@ -144,6 +145,34 @@ export const HEALTH_SHORT = Object.freeze(/** @type {Record<string, string>} */ 
   grossesse: "grossesse ou accouchement récent",
   autre: "autre raison de faire attention",
 }));
+
+/**
+ * Un « oui » qui ne dit pas assez au coach (« os ou articulation » : laquelle ?) : ce que l'app demande dessous, en une ligne
+ * facultative, et un exemple (RC1-16). Rien sous la poitrine ni le malaise : c'est un médecin qui doit l'entendre ; ni sous les
+ * médicaments : leur nom n'aide pas un coach.
+ */
+export const HEALTH_ASK = Object.freeze(/** @type {Record<string, { ask: string, eg: string }>} */ ({
+  avis_medecin: { ask: "Pour quelle raison\u00a0?", eg: "opération du genou" },
+  os_articulations: { ask: "Qu'est-ce que c'est\u00a0?", eg: "vieille entorse" },
+  grossesse: { ask: "Où en es-tu\u00a0?", eg: "enceinte de 4 mois" },
+  autre: { ask: "Laquelle\u00a0?", eg: "opération du dos en mars" },
+}));
+/** Longueur d'une précision : une ligne. */
+export const WORDS_MAX = 120;
+/**
+ * Les mots de l'élève sous ses « oui », nettoyés : seulement là où l'app les demande, et tant que la réponse est « oui ».
+ * @param {unknown} raw @param {HealthForm|null|undefined} form @returns {Record<string, string>}
+ */
+export function healthWords(raw, form) {
+  const w = raw && typeof raw === "object" ? /** @type {Record<string, unknown>} */ (raw) : {};
+  /** @type {Record<string, string>} */
+  const out = {};
+  for (const id of HEALTH_IDS) {
+    const t = HEALTH_ASK[id] && form && form[id] === true && typeof w[id] === "string" ? clean(w[id], WORDS_MAX) : "";
+    if (t) out[id] = t;
+  }
+  return out;
+}
 
 /**
  * Réponses à signaler, telles qu'elles ont été données : `yes`, les « oui » ; `unsure`, les « je ne sais pas »

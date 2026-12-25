@@ -3,17 +3,20 @@
    l'accueil solo et l'écran Santé. Une seule page qui défile ; aucune réponse n'est cochée d'avance ; après chaque
    réponse, la question suivante sans réponse vient à l'écran. « Je ne sais pas » compte comme un « oui », par
    prudence (ED-22). Sous un « oui » ou un « je ne sais pas » aux os et articulations : « Où ? », plusieurs zones
-   possibles, qui deviennent des zones à ménager (ED-07), ou « Je ne sais pas où » (séance prudente, NC-02). Le
+   possibles, qui deviennent des zones à ménager (ED-07), ou « Je ne sais pas où » (séance prudente, NC-02). Avec un coach, un
+   « oui » qui ne lui dit pas assez se précise en une ligne, facultative (« Laquelle ? », `HEALTH_ASK`, RC1-16). Le
    résultat dit, sujet par sujet, ce que ça change vraiment, sans jamais alarmer : feu vert d'un médecin et séances
    douces en attendant (ED-01), zones ménagées, séance prudente, ou « ta séance ne change pas », à qui en parler. */
 import { html, useRef } from "../../lib/html.js";
-import { HEALTH_QUESTIONS, HEALTH_IDS, UNSURE, WHERE_UNSURE, isAnswered, healthAdvice, formFlagged } from "../../domain/health.js";
+import { HEALTH_QUESTIONS, HEALTH_IDS, HEALTH_ASK, WORDS_MAX, UNSURE, WHERE_UNSURE, isAnswered, healthAdvice, formFlagged } from "../../domain/health.js";
 import { CARE_ZONES, zoneLabel, isCareZone } from "../../domain/zones.js";
-import { Chip, Notice } from "../../ui/components.js";
+import { Chip, Input, Notice } from "../../ui/components.js";
+import { healthRead, mustCare } from "../../ai/health-read.js";
 import { haptic } from "../../lib/haptics.js";
 import { NB } from "./settings-words.js";
 import { store } from "../../lib/store.js";
 import { coachReceives, notReceivedLine } from "./coach-reach.js";
+import { HealthSaid } from "./health-said.js";
 
 /** @typedef {import("../../domain/health.js").HealthForm} HealthForm */
 /** @typedef {import("../../domain/health.js").HealthChoice} HealthChoice */
@@ -89,18 +92,36 @@ export function HealthAdvice({ form, coach, zones = [], title = "Ce que ça chan
   <//>`;
 }
 
+/**
+ * La précision d'un « oui » : une ligne, jamais obligatoire. Ses mots parlent d'un signe grave (« vertiges ») : la conduite, dessous,
+ * comme partout où l'élève écrit ; un proche (« mon père, un infarctus ») est une réponse, pas un signe.
+ * @param {{ id: string, me?: import("../../lib/types.js").Client|null, value: string, onInput: (v: string) => void }} p
+ */
+function MoreWords({ id, me, value, onInput }) {
+  const { ask, eg } = HEALTH_ASK[id], read = me && value ? healthRead(value) : null;
+  return html`<div class="sc-hq-where" data-more=${id}>
+    <div class="sc-hq-where-t">${ask} <span class="muted">Facultatif</span></div>
+    <${Input} value=${value} onInput=${onInput} maxLength=${WORDS_MAX} label=${`${ask} Facultatif`} placeholder=${`Par exemple${NB}: ${eg}`} enterKeyHint="done" />
+    ${read && read.kind !== "proche" && mustCare(read) && html`<div class="sa-said" role="status"><${HealthSaid} key=${read.kind} me=${me} text=${value} read=${read} quiet=${true} /></div>`}
+  </div>`;
+}
+
 /** Les trois réponses, dans l'ordre d'affichage. @type {{ v: HealthChoice, label: string }[]} */
 const CHOICES = [{ v: false, label: "Non" }, { v: true, label: "Oui" }, { v: UNSURE, label: "Je ne sais pas" }];
 
 /**
  * @param {{ form: HealthForm, onChange: (next: HealthForm) => void, coach: string|null, okText?: string,
- *   idPrefix?: string, zones?: string[], onZones?: (next: string[]) => void }} props
- *   coach : prénom du coach (null en solo) ; zones/onZones : « Où ? » sous la question des os et articulations.
+ *   idPrefix?: string, zones?: string[], onZones?: (next: string[]) => void, me?: import("../../lib/types.js").Client|null,
+ *   words?: Record<string, string>, onWords?: (next: Record<string, string>) => void }} props
+ *   coach : prénom du coach (null en solo) ; zones/onZones : « Où ? » sous la question des os et articulations ; words/onWords : ses
+ *   précisions, que son coach lira (`me` : qui écrit). Sans coach, personne ne les lirait : rien à remplir.
  */
-export function HealthQuestions({ form, onChange, coach, okText, idPrefix = "hq", zones = [], onZones }) {
+export function HealthQuestions({ form, onChange, coach, okText, idPrefix = "hq", zones = [], onZones, me = null, words = {}, onWords }) {
   const root = useRef(/** @type {HTMLDivElement|null} */ (null));
   const done = allAnswered(form);
   const flagged = formFlagged(form);
+  /** Cette réponse se précise-t-elle ? @param {string} id @param {unknown} v */
+  const asks = (id, v) => v === true && !!coach && !!onWords && !!HEALTH_ASK[id];
   /** @param {string} sel */
   const show = sel => setTimeout(() => bringIntoView(root.current?.querySelector(sel) || null), 60);
   /** @param {string} id @param {HealthChoice} v */
@@ -110,6 +131,7 @@ export function HealthQuestions({ form, onChange, coach, okText, idPrefix = "hq"
     onChange(next);
     // « Où ? » vient juste sous la question : on le montre avant de passer à la suite.
     if (id === ZONE_Q && onZones && zonesAsked(next)) { show(`[data-zones="${idPrefix}"]`); return; }
+    if (asks(id, v)) { show(`[data-more="${id}"]`); return; }
     const i = HEALTH_IDS.indexOf(id);
     const nextId = HEALTH_IDS.find((q, j) => j > i && !isAnswered(next[q])) || HEALTH_IDS.find(q => !isAnswered(next[q]));
     // Après le rendu : la prochaine question sans réponse, ou le résultat.
@@ -147,6 +169,7 @@ export function HealthQuestions({ form, onChange, coach, okText, idPrefix = "hq"
             <${Chip} key="nsp" pressed=${zones.includes(WHERE_UNSURE)} onClick=${() => toggleZone(WHERE_UNSURE)}>Je ne sais pas où<//>
           </div>
         </div>`}
+        ${asks(q.id, v) && onWords && html`<${MoreWords} key="mots" id=${q.id} me=${me} value=${words[q.id] || ""} onInput=${(/** @type {string} */ t) => onWords({ ...words, [q.id]: t })} />`}
       </div>`;
     })}
     <div class="sc-hq-result" aria-live="polite">

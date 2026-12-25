@@ -1,14 +1,33 @@
 // @ts-check
-/* Mentions, confidentialité et crédits. Texte simple, sans jargon. Ce qui part, où, et qui peut le lire est dit exactement : d'un
-   téléphone à l'autre (vrais comptes), et vers l'IA (toujours après un geste, sauf le réglage « Bilans préparés »). */
+/* Mentions, confidentialité et crédits. D'abord trois lignes pour la personne qui lit : qui voit quoi, ce qui reste à elle, comment tout
+   effacer ; « Tout lire » ouvre le texte entier (EL1-14). Texte simple, sans jargon. Ce qui part, où, et qui peut le lire est dit
+   exactement : d'un téléphone à l'autre (vrais comptes), et vers l'IA (toujours après un geste, sauf le réglage « Bilans préparés »). */
 import { html } from "../../lib/html.js";
+import { useNav } from "../../lib/nav.js";
+import { clean } from "../../lib/format.js";
 import { APP_NAME, VERSION } from "../../config.js";
-import { TopBar } from "../../ui/components.js";
+import { Collapsible, List, Row, TopBar } from "../../ui/components.js";
+
+/** @typedef {[icon: string, title: string, say: string]} Line */
+/** @type {Line} */
+const ERASE = ["trash-2", "Tu peux tout effacer", "Quand tu veux, dans Moi."];
+/**
+ * L'essentiel, en trois lignes. `coach` : le prénom de son coach, quand c'est l'élève qui lit (`?coach=`) ; `alone` : sans coach
+ * (`?seul=1`). Sinon (l'accueil, un coach) : ce qui vaut pour les deux. @param {string} [coach] @param {boolean} [alone] @returns {Line[]}
+ */
+export function legalBrief(coach = "", alone = false) {
+  if (coach) return [["eye", `${coach} voit`, "Tes séances et tes réponses santé. Ta forme du jour aussi, sauf si tu la coupes."], ["lock", "Poids, repas, photos", "Seulement si tu l'allumes."], ERASE];
+  if (alone) return [["smartphone", "Tout reste sur ton téléphone", "Personne d'autre ne voit ce que tu notes."], ["send", "Tes questions à l'assistant", "Certaines partent à une IA (États-Unis)."], ERASE];
+  return [["lock", "Chiffré avant de partir", "Seuls le coach et son élève ont la clé."], ["eye", "L'élève choisit", "Poids, repas, photos : son coach les voit seulement avec son accord."], ERASE];
+}
 
 export function Legal() {
+  const nav = useNav();
   return html`<div class="shell-main">
-    <${TopBar} title="Mentions et confidentialité" fallback="/" />
-    <div class="scroll"><article class="page prose">
+    <${TopBar} title="Confidentialité" fallback="/" />
+    <div class="scroll"><div class="page wrap-rows">
+      <${List}>${legalBrief(clean(nav.params.coach || "", 30), !!nav.params.seul).map(([icon, title, say]) => html`<${Row} key=${title} icon=${icon} title=${title} sub=${say} />`)}<//>
+      <div class="mt16"><${Collapsible} title="Tout lire"><article class="prose">
       <h2>Ce qu'est ${APP_NAME}</h2>
       <p>${APP_NAME} est une version d'essai (V${VERSION}) d'une app pour les coachs sportifs indépendants et leurs élèves.
         Elle n'est pas commercialisée.</p>
@@ -17,6 +36,7 @@ export function Legal() {
         <li>Ce que tu notes est <strong>chiffré sur ton téléphone</strong>, puis gardé sur notre serveur. Le serveur ne peut pas le
           lire : seules les personnes concernées ont la clé, le coach et l'élève.</li>
         <li>L'élève choisit ce que son coach voit. Ce qui n'est pas partagé est chiffré à part : le coach n'en a pas la clé.
+          Exception, pour sa sécurité : une douleur à partir du seuil fixé par son coach, ou une alerte (malaise…), lui est toujours transmise.
           Les notes privées et les paiements du coach n'arrivent jamais sur le téléphone de l'élève.</li>
         <li>Le serveur voit seulement : coach ou élève, le type d'appareil (« iPhone »), qui est relié à qui (des numéros, jamais des noms),
           les dates de passage et la taille de ce qui passe. Ton e-mail n'y est pas écrit en clair. Comme pour tout site, l'hébergeur
@@ -73,6 +93,7 @@ export function Legal() {
       <h2>Crédits</h2>
       <p>Polices Inter et Inter Tight (licence SIL Open Font), icônes Lucide (licence ISC), Preact (licence MIT),
         htm (licence Apache 2.0).</p>
-    </article></div>
+      </article><//></div>
+    </div></div>
   </div>`;
 }

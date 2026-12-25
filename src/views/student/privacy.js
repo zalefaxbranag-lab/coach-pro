@@ -47,6 +47,7 @@ export function PrivacyView({ base }) {
   const cycleOn = !!(me.cycle && me.cycle.enabled);
   const showCycle = cycleOn || me.sex !== "M";
   const habits = E.habitsOf(me).length > 0; // elles suivent le partage des repas : c'est écrit partout ici
+  const pain = E.rulesOf(w, me.id).painThreshold; // transmise même sans partage
   // Taille, âge et sexe notés par le coach (ou apportés par l'élève) : ses données, à relire ici.
   const fiche = unreached ? "" : bodySaid(me, E.todayOf(me, now));
   const cyclePreview = cycleOn && consent.cycle === "phase" ? E.coachCycleView(w, me.id, now) : null;
@@ -56,13 +57,13 @@ export function PrivacyView({ base }) {
     if (value === true) { again.share(/** @type {any} */ (id)); return; }
     const t = Date.now();
     const token = store.update(`Partage : ${scopeOf(id).title.toLowerCase()}`, x => E.setConsent(x, { clientId: me.id, scope: id, value }, t));
-    if (token) toast(consentReceipt(id, value, name, unreached, habits), { icon: value === false || value === "rien" ? "eye-off" : "eye", undo: () => store.revert(token) });
+    if (token) toast(consentReceipt(id, value, name, unreached, habits, pain), { icon: value === false || value === "rien" ? "eye-off" : "eye", undo: () => store.revert(token) });
   };
   // Téléphone d'un élève invité (EQ-15) : « Pas encore consulté » ferait croire que le coach pourra le consulter.
   const seen = (/** @type {ScopeId} */ id) => (!isShared(consent, id, cycleOn) ? `Non partagé${NB}: ${name} ne le voit pas`
     : unreached ? "Reste sur ce téléphone (démo)" : seenText(views[id], now, tz, name));
   /** Pourquoi, périmètre par périmètre. @param {ScopeId} id */
-  const why = id => (id === "forme" ? `${scopeOf(id).why} ${formeSafety(name, E.rulesOf(w, me.id).painThreshold, unreached)}` : scopeOf(id, habits).why);
+  const why = id => (id === "forme" ? `${scopeOf(id).why} ${formeSafety(name, pain, unreached)}` : scopeOf(id, habits).why);
   /** @param {ScopeId} id */
   const when = id => (id === "sante" ? (unreached ? "Reste sur ce téléphone (démo)" : healthSeen(me.health, name, tz)) : seen(id));
 
@@ -79,7 +80,7 @@ export function PrivacyView({ base }) {
             <div class="mt4"><button type="button" class="link" onClick=${() => nav.go(`${base}/sante`)}>${me.health && me.health.date ? "Voir mes réponses" : "Remplir le questionnaire"}</button></div>
           <//>
           ${TOGGLE_SCOPES.map(id => html`<${ScopeRow} key=${id} scope=${scopeOf(id, habits)} on=${!!consent[id]} coach=${name}
-            what=${id === "nutrition" ? mealsWhat(E.nutritionModeOf(me), habits) : undefined}
+            what=${id === "nutrition" ? mealsWhat(E.nutritionModeOf(me), habits) : id === "forme" && !consent.forme && !unreached ? `${name} voit seulement une douleur à partir de ${pain}/10.` : undefined}
             why="" onChange=${(/** @type {boolean} */ v) => set(id, v)}>
               ${!!consent[id] && html`<${StillPrivate} id=${id} left=${again.hidden(id)} coach=${name} onShow=${() => again.showAll(id)} />`}
             <//>`)}

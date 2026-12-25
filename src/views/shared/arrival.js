@@ -109,7 +109,7 @@ export function Arrival() {
   }
   const copy = async () => { toast((await copyText(coachLink(inv.secret, inv.coach))) ? "Lien copié." : "Appuie longuement sur l'adresse pour la copier.", { tone: "ok" }); };
   const real = isIos() ? "Safari" : "ton navigateur";
-  return html`<${Welcome} coach=${coach} first=${first} busy=${busy} onStart=${start} onLegal=${() => nav.go("/mentions")}
+  return html`<${Welcome} coach=${coach} first=${first} busy=${busy} onStart=${start} onLegal=${() => nav.go(`/mentions?coach=${encodeURIComponent(coach || "Ton coach")}`)}
     note=${html`
       ${app && html`<${Notice} tone="warn" icon="triangle-alert" title=${`Ouvre ce lien dans ${real}`} action=${html`<${Button} kind="secondary" size="s" icon="copy" onClick=${copy}>Copier le lien<//>`}>${`Ici, dans ${app}, ce que tu notes ne serait pas gardé.`}<//>`}
       ${opened > 0 && !app && html`<${Notice} tone="info" icon="smartphone">Déjà ouvert sur un autre appareil. C'était toi ? Continue : ton suivi t'attend.<//>`}

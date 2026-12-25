@@ -84,7 +84,10 @@
  * said : grossesse ou accouchement récent dit ailleurs qu'au questionnaire (message, bilan, assistant) : la même prudence
  *   sur les calories et les séances, jusqu'à la réponse au questionnaire ou « Ce n'est pas ça ». priv : dit dans un échange privé (le
  *   coach n'en sait rien) (engine/care.js).
+ * words : ce que l'élève précise sous un « oui », par question (`healthWords`, facultatif). newsAt : dernière mise à jour qui apporte du
+ *   nouveau au coach (un « oui » ou une précision de plus) : sa carte revient tout de suite (`healthOf`, engine/subjects.js).
  * @typedef {{ answers:Record<string,boolean>, date:string, flagged:boolean, coachAck?:number, coachPlan?:number, careAt?:number, unsure?:string[],
+ *   words?:Record<string,string>, newsAt?:number,
  *   said?:{ at:number, priv?:boolean, born?:boolean },
  *   cleared?:{ at:number, by:'eleve'|'coach', ids:string[], before?:{ at:number, by:'eleve'|'coach', ids:string[] } }, talked?:{ at:number, ids:string[] }, whereUnsure?:boolean,
  *   zones:{zone:string, since:string, note?:string}[] }} Health */

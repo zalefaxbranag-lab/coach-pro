@@ -29,7 +29,8 @@ import { freshCheckin, sessionsSaid, decisionTitle, deloadWeek } from "./checkin
 import { bilansReviewMinutes } from "./autopilot.js";
 import { recordsOfDay, recordsWord, recordsSentence, recordsList } from "./records.js";
 import { alertTitle, alertWhat, alertWhy, clearanceWait, stillTitle, betterTitle, unnamed, fromCare } from "./alerts.js";
-import { HEALTH_SHORT, flaggedAnswers, needsClearance, talkPending } from "../domain/health.js";
+import { zoneLabel } from "../domain/zones.js";
+import { HEALTH_SHORT, JOINT_ID, flaggedAnswers, jointWhere, needsClearance, talkPending } from "../domain/health.js";
 import { careSessions } from "./care-plan.js";
 import { toldMother, careOf, NO_SCALE } from "./care.js";
 import { hidesWeight } from "./weight.js";
@@ -303,8 +304,10 @@ function cardsFor(world, c, now, msgsBy) {
   const asked = healthOf(world, c, now);
   if (asked) {
     // Chaque réponse telle qu'elle a été donnée (« oui », ou « je ne sais pas ») ; feu vert attendu : séances douces.
-    const said = flaggedAnswers(c.health);
-    const names = (/** @type {string[]} */ ids) => `${joinFr(ids.slice(0, 3).map(id => HEALTH_SHORT[id]))}${ids.length > 3 ? ` et ${plural(ids.length - 3, "autre")}` : ""}`;
+    const said = flaggedAnswers(c.health), words = said.yes.map(id => (c.health.words || {})[id]).filter(Boolean);
+    // « Laquelle ? » (RC1-16) : les zones choisies sous « Où ? », sinon que l'élève ne l'a pas dit.
+    const where = jointWhere(c.health), joint = where === "zones" ? joinFr(arr(c.health.zones).map(z => zoneLabel(z.zone).toLowerCase())) : where === "nsp" ? "sans savoir où" : "sans dire où";
+    const names = (/** @type {string[]} */ ids) => `${joinFr(ids.slice(0, 3).map(id => HEALTH_SHORT[id] + (id === JOINT_ID && (where === "zones" || ids === said.yes) ? ` (${joint})` : "")))}${ids.length > 3 ? ` et ${plural(ids.length - 3, "autre")}` : ""}`;
     const list = [said.yes.length || !said.unsure.length ? `Oui à : ${said.yes.length ? names(said.yes) : "une question"}` : "", said.unsure.length ? `Ne sait pas pour : ${names(said.unsure)}` : ""].filter(Boolean).join(". ");
     const t = c.invite && isNum(c.invite.joinedAt) && dayKeyOf(c.invite.joinedAt, tz) === c.health.date ? c.invite.joinedAt : at(c.health.date || today, 9, 0, tz);
     // Feu vert attendu : la règle unique du moteur (questionnaire et signe grave signalé, NE-01).
@@ -312,10 +315,12 @@ function cardsFor(world, c, now, msgsBy) {
       ? "En attendant le feu vert d'un médecin, ses séances restent douces (marche et mobilité, sans charge) ; note-le dans sa fiche quand il arrive."
       : careSessions(c) ? `${careSessions(c)}.${talkPending(c.health).length ? " Quand c'est fait, note-le dans sa fiche." : ""}`
       : `Ses séances ne sont pas bloquées : son app lui a donné un conseil pour ${said.unsure.length ? "chaque réponse" : "chaque « oui »"}.`;
-    const done = gestureWords(world, asked.follow, now, "relance");
-    out.push(card(c, "securite", asked.id, `${first} a répondu « ${said.word} » au questionnaire santé`,
-      `${done ? `${endDot(done)} ` : ""}${list}. ${wait} Confirme que tu en as tenu compte.`,
-      cap(t), [{ id: "vu", label: coachWord, primary: true }, { id: "repondre", label: "Répondre" }, { id: "ouvrir", label: "Voir les réponses" }],
+    // Le coach a déjà écrit, et rien de neuf depuis : la carte demande la suite, elle ne répète pas l'alerte (RC1-16).
+    const done = gestureWords(world, asked.follow, now, "relance"), last = asked.follow.gestures[asked.follow.gestures.length - 1];
+    const back = !!last && asked.shown && !asked.follow.news, talked = back && arr(world.messages).some(m => m && m.clientId === c.id && m.from === "eleve" && m.at > last.at);
+    out.push(card(c, "securite", asked.id, talked ? `${first} : vous avez pu parler de sa santé ?` : back ? `${first} ne t'a pas encore répondu sur sa santé` : `${first} a répondu « ${said.word} » au questionnaire santé`,
+      `${words.length ? `${first} précise : « ${words.join(" ; ")} ». ` : ""}${done ? `${endDot(done)} ` : ""}${list}. ${wait} Confirme que tu en as tenu compte.`,
+      cap(t), [{ id: "repondre", label: "Écrire", ...(talked ? {} : { primary: true }) }, { id: "vu", label: coachWord, ...(talked ? { primary: true } : {}) }, { id: "ouvrir", label: "Voir les réponses" }],
       { kind: "sante", date: c.health.date }, asked.follow));
   }
   // Feu vert d'un médecin attendu : la carte d'origine est vue, ses séances restent douces, le coach ne l'oublie pas (C08).
