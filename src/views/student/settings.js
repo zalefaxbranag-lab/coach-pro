@@ -193,8 +193,9 @@ export function StudentSettings({ base, mode, part = "" }) {
   /** @param {string} c */
   const pickAccent = c => { haptic("tick"); saveSoloAccent(c); applyAccent(c); setAccent(c); };
   const openLegal = () => {
-    if (nav.root === "/") nav.go("/mentions");
-    else window.open("#/mentions", "_blank", "noopener"); // mode présentation : l'app garde son cadre
+    const to = `/mentions?${solo ? "seul=1" : `coach=${encodeURIComponent(name)}`}`;
+    if (nav.root === "/") nav.go(to);
+    else window.open(`#${to}`, "_blank", "noopener"); // mode présentation : l'app garde son cadre
   };
   // Sans coach : les programmes quittés depuis peu, à reprendre là où ils en étaient (VC-07, comme sur la fiche du coach).
   const before = solo ? E.programsBefore(w, me.id, now) : [];
@@ -261,7 +262,7 @@ export function StudentSettings({ base, mode, part = "" }) {
     <section class="section">
       <${List}>
         ${was && html`<${Row} icon="message-circle" tone="neutral" title=${`Mes messages avec ${was}`} sub="À relire quand tu veux." onClick=${() => nav.go("/suivi/fil")} />`}
-        ${real && html`<${Row} icon="lock" tone=${accountMail() ? "neutral" : "warn"} title="Mon compte" sub=${accountMail() ? "Connexion, notifications, appareils" : "À protéger : choisis un mot de passe"} onClick=${() => nav.go(`${base}/compte`)} />`}
+        ${real && html`<${Row} icon="lock" tone=${accountMail() ? "neutral" : "warn"} title="Mon compte" sub=${accountMail() ? "Connexion, notifications, appareils" : "Un mot de passe, si tu veux"} onClick=${() => nav.go(`${base}/compte`)} />`}
         <${Row} icon="smartphone" tone="neutral" title="Mes données" sub="Les garder, les effacer" onClick=${() => open("donnees")} />
         <${Row} icon="sun" tone="neutral" title="Affichage" sub="Clair, sombre, taille du texte" onClick=${() => open("affichage")} />
         <${Row} icon="circle-help" tone="neutral" title="Aide" sub="Les mots du sport, installer l'app" onClick=${() => open("aide")} />
@@ -292,9 +293,12 @@ export function StudentSettings({ base, mode, part = "" }) {
   </div>`;
 
   const canSave = solo || (unreached && !presenting);
+  // Sans mot de passe, rien ne revient sur un nouveau téléphone : ne jamais le promettre, dire comment (EL1-15).
+  const unlocked = real && !accountMail();
   const donnees = () => html`<div class="page wrap-rows" data-part="donnees">
     <section class="section">
       <${List}>
+        ${unlocked && html`<${Row} icon="lock" tone="warn" title="Choisir un mot de passe" sub="Il te rendra tout sur un nouveau téléphone." onClick=${() => nav.go(`${base}/compte`)} />`}
         <${Row} icon="download" title="Exporter mes données" sub=${`Un document à lire ou imprimer${own.photos ? ", photos comprises" : ""}.`} onClick=${exportData} />
         ${own.photos > 0 && html`<${Row} icon="image" title="Enregistrer mes photos" sub=${`${own.photos > 1 ? `Tes ${own.photos} photos` : "Ta photo"}, hors de l'app.`} onClick=${() => files.save(w, me, "photos")} />`}
         ${canSave && (solo
@@ -309,6 +313,7 @@ export function StudentSettings({ base, mode, part = "" }) {
       <p class="sc-hint">${solo
         ? `Tout reste sur ce téléphone${NB}: seule une sauvegarde te suit sur un nouveau.`
         : unreached ? `Tout reste sur ce téléphone${NB}: en démo, ${name} n'en reçoit rien. Seule une sauvegarde te suit sur un nouveau.`
+        : unlocked ? "Tout est aussi gardé en ligne, chiffré."
         : real ? `Tout est aussi gardé en ligne, chiffré. Nouveau téléphone${NB}? « Mon compte » te rend tout.`
         : `Tes données servent uniquement à ton suivi avec ${name}.`}</p>
     </section>
@@ -360,7 +365,7 @@ export function StudentSettings({ base, mode, part = "" }) {
         <${Row} icon="sparkles" title="Poser une question" sub=${coach ? `À l'assistant ${E.deNom(name)}` : "À ton assistant"} onClick=${() => nav.go(`${base}/assistant`)} />
         <${Row} icon="circle-help" title="Les mots du sport" sub="Série, répétition, repos, gainage…" onClick=${() => setWordsOpen(true)} />
         ${!presenting && installWay !== "deja" && html`<${Row} icon="smartphone" title=${`Garder ${APP_NAME} sous la main`} sub="Mets l'app sur ton écran d'accueil." onClick=${() => setInstallOpen(true)} />`}
-        <${Row} icon="file-text" tone="neutral" title="Mentions et confidentialité" sub="Ce que fait l'app, où vont tes données." onClick=${openLegal} />
+        <${Row} icon="file-text" tone="neutral" title="Confidentialité" sub="Qui voit quoi, où vont tes données." onClick=${openLegal} />
       <//>
       <p class="sc-version">${APP_NAME} · version ${VERSION}${mode === "demo" ? " · démo, personnes fictives" : ""}</p>
     </section>
@@ -452,7 +457,7 @@ function LeaveSheet({ open, onClose, name, program, busy, onExport, onLeave, unr
         <li><${Icon} name="clipboard-list" /><span>Ton programme actuel.</span></li>
         <li><${Icon} name="calendar" /><span>Tout ton historique${NB}: séances, séries, forme, pesées, repas et cycle.</span></li>
         <li><${Icon} name="heart" /><span>Tes réponses santé et tes questions à l'assistant.</span></li>
-        <li><${Icon} name="message-circle" /><span>Vos messages, à relire quand tu veux.</span></li>
+        <li><${Icon} name="message-circle" /><span>${`Tes messages avec ${name}, à relire quand tu veux.`}</span></li>
       </ul>
     </div>`}
     <div class="sc-keep">

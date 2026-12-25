@@ -440,6 +440,8 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 /* Santé, activité, notes */
 .ca-yes { display: flex; flex-direction: column; gap: 6px; }
 .ca-yes li { display: flex; gap: 8px; align-items: flex-start; font-size: 13.5px; line-height: 1.4; }
+.ca-yes-note, .ca-yes-said { display: block; margin-top: 2px; }
+.ca-yes-said { font-weight: 620; }
 .ca-nsp { display: inline-block; margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: var(--surface-3); color: var(--text-2); font-size: 12px; font-weight: 650; white-space: nowrap; }
 .ca-yes svg { width: 14px; height: 14px; flex: none; margin-top: 3px; color: var(--danger); }
 .ca-check { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
@@ -486,6 +488,7 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-ck-name:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 .ca-ck-name .ca-go { flex: none; width: 18px; height: 18px; color: var(--text-3); }
 .ca-ck-sub { margin: 2px 0 0; font-size: 15px; color: var(--text-2); overflow-wrap: anywhere; }
+.ca-ck-sub > span { white-space: nowrap; }
 .ca-ck-flag { display: flex; align-items: flex-start; gap: 6px; margin: 6px 0 0; font-size: 15px; font-weight: 600; line-height: 1.35; }
 .ca-ck-flag > svg { width: 17px; height: 17px; flex: none; margin-top: 2px; }
 .ca-ck-flag.t-danger { color: var(--danger); }
@@ -506,6 +509,12 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-ck-scores { margin: 0; font-size: 15px; line-height: 1.5; color: var(--text-2); }
 .ca-ck-scores .strong { color: var(--text); }
 .ca-ck-said > figure + .ca-ck-scores { padding-top: 12px; border-top: 1px solid var(--line); }
+/* Une question posée dans ses réponses : elle se voit, sa réponse est juste dessous. */
+.ca-ck-ask { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); color: var(--accent-text); font-size: 15px; font-weight: 600; line-height: 1.4; }
+.ca-ck-ask > svg { flex: none; width: 18px; height: 18px; margin-top: 1px; }
+.ca-ck-pains { display: flex; flex-direction: column; gap: 8px; }
+/* La fin de la réponse : vue, elle peut partir (read-first.js). */
+.ca-read-end { display: block; height: 1px; margin-top: -1px; scroll-margin-bottom: 16px; }
 /* Sa semaine : une phrase, ce qui fait mal, puis les chiffres derrière une ligne. */
 .ca-ck-week { overflow: hidden; }
 .ca-sum { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 16px; }

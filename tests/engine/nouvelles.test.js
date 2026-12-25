@@ -194,6 +194,19 @@ test("EL1-07 : Nadia dit avoir le feu vert : une nouvelle chez Samuel, avec « V
   assert.equal(safety(go, "2027-02-01").some(c => /dit avoir/.test(c.title)), false);
 });
 
+test("EL1-07 : la nouvelle la plus récente donne le titre ; « Vu » d'abord pour un feu vert, « Écrire » d'abord pour un « oui »", () => {
+  const k = "2027-01-08", top = (/** @type {World} */ w, /** @type {string} */ d, h = 10) => safety(w, d, h).map(c => [c.title, c.actions.find(a => a.primary)?.label]);
+  const ok = E.clearHealth(flagged(start(), k), { clientId: "nadia", by: "eleve" }, T(k, 9));
+  assert.deepEqual(top(ok, k), [["Nadia dit avoir le feu vert d'un médecin", "Vu avec Nadia"]]);
+  // Un autre « oui » le lendemain, qui ne demande pas de médecin : c'est lui, la nouvelle.
+  const more = E.answerHealth(ok, { clientId: "nadia", answers: { ...(/** @type {any} */ (E.clientOf(ok, "nadia")).health.answers), os_articulations: true }, words: { os_articulations: "tendinite au coude" } }, T("2027-01-09", 9));
+  assert.deepEqual(top(more, "2027-01-09"), [["Nadia a répondu « oui » au questionnaire santé", "Écrire"]]);
+  // Samuel a répondu au feu vert, et rien n'est venu : la carte demande la suite, elle ne répète pas la nouvelle.
+  const wrote = vu(ok, safety(ok, k)[0].id, k, 10, "repondre", { text: "Super ! Il t'a dit quoi ?" });
+  assert.deepEqual(top(wrote, "2027-01-09"), []);
+  assert.deepEqual(top(wrote, "2027-01-18"), [["Nadia ne t'a pas encore répondu sur sa santé", "Écrire"]]);
+});
+
 /* ================= EL1-18 : « Je suis malade » ================= */
 
 test("EL1-18 : « Je suis malade » : Samuel le voit, avec « Prendre des nouvelles » ; une carte par maladie", () => {

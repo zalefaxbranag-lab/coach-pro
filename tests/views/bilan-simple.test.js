@@ -1,5 +1,5 @@
 // @ts-check
-// Un bilan d'un coup d'œil : ce que l'élève en dit, sa semaine en une phrase, la réponse prête, un seul bouton. Les chiffres sont
+// Un bilan d'un coup d'œil : ce que l'élève en dit, la réponse prête juste dessous, sa semaine en une phrase, un seul bouton. Les chiffres sont
 // repliés, sauf ce qui touche à la sécurité ; « Envoyer à … » dit à qui ça part, « Passer » n'est jamais le même geste.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -41,11 +41,11 @@ test("un seul bouton plein, qui dit à qui la réponse part ; « Passer » est �
   assert.doesNotMatch(said, /Valider et suivant|\d+ s(?=[ .,]|$)|modèle|undefined|NaN|null/);
 });
 
-test("dans l'ordre : ce que l'élève en dit, sa semaine, ce qui se décide, la réponse", async t => {
+test("dans l'ordre : ce que l'élève en dit, ce qui se décide, la réponse, puis sa semaine (RC1-06)", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: NOW });
   await load(DEMO);
   const said = sp(serie("?id=chk_antoine_2026-12-14").text());
-  const at = ["Ce qu'Antoine en dit", "Sa semaine", "À décider", "Ta réponse à Antoine"].map(x => said.indexOf(x));
+  const at = ["Ce qu'Antoine en dit", "À décider", "Ta réponse à Antoine", "Sa semaine"].map(x => said.indexOf(x));
   assert.ok(at.every((x, i) => x >= 0 && (!i || x > at[i - 1])), `ordre : ${at.join(", ")}`);
 });
 
@@ -59,19 +59,19 @@ test("les chiffres sont repliés, et s'ouvrent d'un toucher", async t => {
   assert.match(sp(r.text()), /Séances .*Total soulevé .*Poids moyen/);
 });
 
-test("une douleur se lit sans rien ouvrir : celle de ce matin sous le nom, celle de la semaine du bilan dans « Sa semaine »", async t => {
+test("une douleur se lit sans rien ouvrir : celle de ce matin sous le nom, celle de la semaine du bilan avec ses mots", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: NOW });
   const pain = (/** @type {number} */ score) => ({ clientId: "ines", sleep: /** @type {any} */ (2), energy: /** @type {any} */ (2), pain: { zone: "genou", score } });
   await load(E.saveReadiness(DEMO, pain(5), NOW - 60000));
-  assert.match(sp(serie("?id=chk_ines_2026-12-14").text()), /Semaine du 14 décembre Sécurité : A mal au genou \(5\/10\)/);
+  assert.match(sp(serie("?id=chk_ines_2026-12-14").text()), /Semaine du 14 décembre · 3 séances sur 3 Sécurité : A mal au genou \(5\/10\)/);
   await load(E.saveReadiness(DEMO, pain(3), tsAt("2026-12-18", 8, 0, "Europe/Paris")));
-  assert.match(sp(serie("?id=chk_ines_2026-12-14").text()), /Sa semaine .*Gêne au genou, vendredi/);
+  assert.match(sp(serie("?id=chk_ines_2026-12-14").text()), /Ce qu'Inès en dit .*Gêne au genou, vendredi.* Ta réponse à Inès/);
 });
 
 test("un silence se dit comme dans « Aujourd'hui », pas par une étiquette", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: NOW });
   await load(answered(DEMO));
-  assert.match(sp(serie("?id=chk_thomas_2026-12-14").text()), /Semaine du 14 décembre N'a rien noté depuis 3 jours/);
+  assert.match(sp(serie("?id=chk_thomas_2026-12-14").text()), /Semaine du 14 décembre · 1 séance sur 3 N'a rien noté depuis 3 jours/);
 });
 
 test("deux personnes du même prénom : « Thomas P. » à l'écran, et sa semaine ne répète pas son nom", async t => {

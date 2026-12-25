@@ -112,14 +112,15 @@ function toldCleared(world, c) {
 
 /**
  * Questionnaire santé avec un « oui » (ou « je ne sais pas ») que le coach n'a pas encore dit avoir vu avec l'élève. Lui
- * écrire ne suffit pas à le régler : la carte revient, jusqu'à « Vu avec Nina » (`health.coachAck`). `cleared` : l'élève dit
- * avoir le feu vert d'un médecin depuis (EL1-07) : la même carte le dit, et revient si le coach avait déjà écrit.
+ * écrire ne suffit pas à le régler : la carte revient, jusqu'à « Vu avec Nina » (`health.coachAck`) ; tout de suite si l'élève a
+ * ajouté un « oui » ou une précision depuis (`newsAt`), ou dit avoir le feu vert d'un médecin (EL1-07). `cleared` : ce feu vert,
+ * quand c'est lui, le plus récent : la même carte le dit.
  * @param {World} world @param {Client} c @param {number} now @returns {{ id:string, follow:Follow, shown:boolean, cleared:number|null }|null}
  */
 export function healthOf(world, c, now) {
   if (!c.health || !c.health.flagged || c.health.coachAck) return null;
-  const id = `c-sec-health-${c.id}-${c.health.date}`, cleared = toldCleared(world, c);
-  const follow = followOf(world, id, { legacy: "repondre", worse: seen => cleared !== null && cleared > seen.at });
+  const id = `c-sec-health-${c.id}-${c.health.date}`, added = c.health.newsAt || 0, go = toldCleared(world, c), cleared = go !== null && go >= added ? go : null;
+  const follow = followOf(world, id, { legacy: "repondre", worse: seen => Math.max(added, cleared || 0) > seen.at });
   return { id, follow, shown: isShown(world, id, follow, now), cleared };
 }
 

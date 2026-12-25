@@ -839,13 +839,13 @@ test("VE-13 : plusieurs bilans : chaque élève une fois, avec son nombre, et le
   let w = blank();
   for (const [id, first, n] of /** @type {[string, string, number][]} */ ([["n", "Nadia", 4], ["j", "Julie", 1], ["k", "Karim", 1]])) {
     w = join(w, id, first, "2026-11-02");
-    w = { ...w, checkins: [...w.checkins, ...Array.from({ length: n }, (_, i) => /** @type {any} */ ({ id: `chk_${id}_${i}`, clientId: id, week: addDays("2026-11-09", 7 * i), status: "a_valider", metrics: {}, proposals: [] }))] };
+    w = { ...w, checkins: [...w.checkins, ...Array.from({ length: n }, (_, i) => /** @type {any} */ ({ id: `chk_${id}_${i}`, clientId: id, week: addDays("2026-11-09", 7 * i), status: "a_valider", answers: { energy: 3 }, metrics: {}, proposals: [] }))] };
     if (id === "n") assert.match(sp(E.queue(w, T("2026-12-14")).find(x => x.type === "bilan")?.why), /^Nadia : environ \d+ min/, "seule : le nombre est déjà dans le titre");
   }
   const c = E.queue(w, T("2026-12-14")).find(x => x.type === "bilan");
   assert.equal(c?.title, "6 bilans à valider");
   assert.match(sp(c?.why), /^Nadia \(4\), Julie et Karim : environ \d+ min/);
-  for (const [id, first] of [["a", "Ana"], ["s", "Seb"]]) { w = join(w, id, first, "2026-11-02"); w = { ...w, checkins: [...w.checkins, /** @type {any} */ ({ id: `chk_${id}`, clientId: id, week: "2026-11-09", status: "a_valider", metrics: {}, proposals: [] })] }; }
+  for (const [id, first] of [["a", "Ana"], ["s", "Seb"]]) { w = join(w, id, first, "2026-11-02"); w = { ...w, checkins: [...w.checkins, /** @type {any} */ ({ id: `chk_${id}`, clientId: id, week: "2026-11-09", status: "a_valider", answers: { energy: 3 }, metrics: {}, proposals: [] })] }; }
   assert.match(sp(E.queue(w, T("2026-12-14")).find(x => x.type === "bilan")?.why), /^Nadia \(4\), Julie, Karim et 2 autres : /);
 });
 

@@ -388,6 +388,7 @@ d'une douleur ou un bilan qui parle de cœur, de poitrine, de souffle, de malais
   « mot » (larmes, naissance, `readFirst`) ou "". Elle donne `ref.care` et `ref.told` sur la carte, `ref.careIds` sur la carte groupée, et la
   ligne du bandeau. Un tel bilan ne part jamais dans « Archiver sans réponse », même vieux ; `checkinTold` → `toldNotice` dans son écran ;
 - **sa réponse prête parle d'abord de ça** (`bilanDraft`), ensuite de la victoire et des chiffres, jamais d'un bravo à qui ne mange plus ;
+- **une question posée dans ses réponses** (`bilan-asks.js`, `bilanAsks(answers)`) n'est ni une victoire, ni une difficulté : la réponse prête y répond à part quand l'app la connaît (`dayReplies`, `knownReplies`), sinon « je regarde et je te réponds vite », et l'écran du coach la signale (RC1-06) ;
 - **rien ne part au copilote** (`noCopilot`, `quietWords`, `dangerIn` côté vues), personne n'est prévenu à la place de l'élève ;
 - `foodTalk(w, c, now)` : a écrit ne plus manger, ou ne plus avoir ses règles, il y a moins de 21 jours (fil et bilans, jamais l'assistant) :
   aucune baisse de calories proposée (`proposals.js`, `weeklyCheckin`, `settle.js`), et `foodTalkLine` dit pourquoi au coach ;

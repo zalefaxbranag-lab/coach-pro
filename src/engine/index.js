@@ -131,6 +131,7 @@ export { moneyAsks } from "./presence.js";
 // « Je décale ma séance à dimanche, ok ? » : la demande, lue à la date du message, et où en est l'agenda (V5C-11).
 export { moveAsk, moveFact, writtenOn } from "./move-ask.js";
 // Une semaine en mots, le même compte partout, et le même mot pour une douleur (V5C-07 à V5C-09).
+export { bilanAsks } from "./bilan-asks.js";
 export { weekDone, stillAhead, unsaidSaid, weekOver, painWord, painsWord, bilanPains } from "./week-said.js";
 // La séance que le coach note pour un jour : ses exercices d'avant ce qui l'a arrêté (VC-04).
 export { notedPlan, notedLines } from "./noted-plan.js";
