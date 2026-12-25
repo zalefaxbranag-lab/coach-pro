@@ -1617,7 +1617,7 @@ J("C23", "coach", "Paiements : chiffres du mois, relancer un retard, filtres, ex
   });
   await t.step("« Relancer » un paiement en retard : message proposé, envoyé", async () => {
     const card = t.page.locator("button.cc-who").first();
-    late = ((await card.getAttribute("aria-label")) || "").replace(/^Fiche de /, "").split(" ")[0];
+    late = (await card.locator(".strong").first().innerText()).split(" ")[0];
     await t.tap(/^Relancer$/);
     const s = await t.sheetOpen(/./);
     const v = await plain(s.getByRole("textbox", { name: "Message" }).inputValue());

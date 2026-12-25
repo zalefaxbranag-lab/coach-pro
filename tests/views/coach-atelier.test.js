@@ -34,7 +34,7 @@ const full = v => v.nodes(n => n.type === "button" && /\b(primary|inverse)\b/.te
 
 test("Paiements : un grand chiffre, à qui écrire, un seul bouton plein ; les comptes de l'année derrière une ligne", async () => {
   const v = await vue(ActivityView, "/coach/activite");
-  assert.match(v.text(), /Encaissé ce mois-ci 1 365 €.*en retard.*À relancer Paiements de Thomas Petit .*En retard de 12 jours 150 € Marquer payé Relancer À prévoir.*Sophie Laurent/);
+  assert.match(v.text(), /Encaissé ce mois-ci 1 365 €.*en retard.*À relancer .*Thomas Petit En retard de 12 jours 150 € Marquer payé Relancer À prévoir.*Sophie Laurent/);
   assert.deepEqual(full(v), ["Noter un paiement reçu"]);
   assert.doesNotMatch(v.text(), /franchise|micro-|vs |projection|À jour|prochaine version/i);
   assert.ok(words(v.text()) <= 110, `${words(v.text())} mots`);

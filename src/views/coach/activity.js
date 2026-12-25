@@ -207,7 +207,7 @@ function CareFirst({ text, onCare }) {
 function OwingItem({ o, care, onCare, sentAt, now, onOpen, onPaid, onRemind }) {
   const c = o.client, name = `${c.firstName} ${c.lastName}`.trim(), n = o.items.length, late = `En retard de ${plural(o.days, "jour")}`;
   return html`<div class="cc-owe">
-    <button type="button" class="cc-who" onClick=${() => onOpen(c)} aria-label=${`Paiements ${E.deNom(name)}`}>
+    <button type="button" class="cc-who" onClick=${() => onOpen(c)}>
       <${Avatar} person=${c} />
       <span class="grow stack" style="--gap:2px">
         <span class="strong wrap-any">${name}</span>
@@ -230,7 +230,7 @@ function OwingItem({ o, care, onCare, sentAt, now, onOpen, onPaid, onRemind }) {
 function DueItem({ o, today, onOpen, onPaid }) {
   const c = o.client, name = `${c.firstName} ${c.lastName}`.trim(), n = o.items.length, since = E.dayWord(o.items[0].payment.date, today);
   return html`<div class="cc-due">
-    <button type="button" class="cc-who" onClick=${() => onOpen(c)} aria-label=${`Paiements ${E.deNom(name)}`}>
+    <button type="button" class="cc-who" onClick=${() => onOpen(c)}>
       <${Avatar} person=${c} />
       <span class="grow stack" style="--gap:2px"><span class="strong wrap-any">${name}</span>
         <span class="small sub">${o.items[0].daysLate ? `Depuis ${since}` : "Aujourd'hui"}${n > 1 ? ` · ${n} paiements` : ""}</span></span>

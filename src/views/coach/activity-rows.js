@@ -164,7 +164,7 @@ function StudentRows({ rows, year, today, word, onOpen }) {
           ${rows.map(r => {
             const c = r.client, b = payBadge(r, today), paid = paidIn(c, year);
             return html`<tr key=${c.id} onClick=${() => onOpen(c)} class=${r.late.length ? "late" : undefined}>
-              <td><button type="button" class="cc-cell-who" onClick=${(/** @type {Event} */ e) => { e.stopPropagation(); onOpen(c); }} aria-label=${`Fiche ${E.deNom(nameOf(c))}`}>
+              <td><button type="button" class="cc-cell-who" onClick=${(/** @type {Event} */ e) => { e.stopPropagation(); onOpen(c); }}>
                 <${Avatar} person=${c} size="s" /><span class="clamp1">${nameOf(c)}</span></button></td>
               <td class="tnum"><span class="clamp1">${keep(priceText(r))}</span></td>
               <td>${c.status === "en_pause" ? html`<span>${dueText(r, today)}</span>` : html`<span class="clamp1">${dueText(r, today)}</span>`}</td>
