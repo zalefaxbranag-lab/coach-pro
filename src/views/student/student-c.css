@@ -300,9 +300,13 @@
 .sc-keep .sc-bullets svg { width: 16px; height: 16px; }
 .sc-ended { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 24px 4px 0; max-width: 520px; }
 .sc-ended .sc-page-lead { margin: 0; }
-.sc-ended-ico { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; background: var(--surface-2); color: var(--text-2); }
-.sc-ended-ico svg { width: 26px; height: 26px; }
+.sc-last { width: 100%; }
+.sc-ended-all { margin: -4px 0 0 -8px; }
 .sc-ended-actions { width: 100%; margin-top: 14px; }
+/* Suivi terminé : sous les messages relus, où écrire désormais. */
+.sc-over { flex: none; border-top: 1px solid var(--line); background: var(--glass); padding: 10px 16px calc(10px + var(--safe-b)); }
+.sc-over-in { display: flex; flex-direction: column; gap: 8px; max-width: 736px; margin: 0 auto; }
+.sc-over-in p { margin: 0; text-align: center; }
 .sc-ended .sc-hint { margin: 0 4px; }
 
 /* ---------- Aujourd'hui : suivis des jours d'avant (EQ-08, EQ-31), retour (ED-18), forme repliée, repas (EQ-24) ---------- */

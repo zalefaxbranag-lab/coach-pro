@@ -15,7 +15,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { appToast, useConfirm, useToast } from "../../ui/screen.js";
 import { applyAccent, setThemePref, themePref, setTextSizePref, textSizePref } from "../../ui/theme.js";
 import { haptic } from "../../lib/haptics.js";
-import { coachOnDevice, ownFollowUp, saveSoloAccent, saveSoloFrom, soloAccent, soloSpace, wipeSolo } from "../shared/spaces.js";
+import { coachOnDevice, ownFollowUp, realHints, saveSoloAccent, saveSoloFrom, soloAccent, soloSpace, wipeSolo } from "../shared/spaces.js";
 import { coachLater, coachUnreached } from "./coach-reach.js";
 import { accountMail, unsent, useSync } from "../../sync/state.js";
 import { APP_NAME, VERSION, ACCENTS, DEFAULT_ACCENT } from "../../config.js";
@@ -34,6 +34,7 @@ import { WordsSheet } from "./session-sheets.js";
 import { SoloProfileSheet } from "./solo-profile.js";
 import { MyHabits, canPickHabits, habitsSummary } from "./my-habits.js";
 import { HideWeightRow } from "./weight-hide.js";
+import { LastWords, lastWords, wordsFrom } from "./thread-list.js";
 import { beforeSub, beforeText, LEVEL_NAME, LEVEL_TEXT, monthText, NB, textSizeNote, wipeNothingElsewhere } from "./settings-words.js";
 
 /** Un essai né de la démo laisse la place : il n'y a rien de vrai à y perdre, et on le dit quand même. */
@@ -110,6 +111,8 @@ export function StudentSettings({ base, mode, part = "" }) {
   const zones = Array.isArray(health.zones) ? health.zones.length : 0;
   const month = monthText(me.since, today);
   const name = coach ? coach.firstName : "ton coach";
+  // Sans coach, après un vrai suivi : ses messages se relisent, dans l'espace de ce suivi (toujours relié : une relance y arrive aussi).
+  const was = solo && w.real ? realHints().suivi?.coach || "" : "";
   // Mode présentation : l'espace coach partage ce monde ; on ne change pas d'espace et on n'efface rien ici.
   const presenting = nav.root !== "/";
   // Démo sur l'appareil du coach : effacer remet toute la démo à zéro, espace du coach compris (dit avant, jamais caché).
@@ -257,6 +260,7 @@ export function StudentSettings({ base, mode, part = "" }) {
 
     <section class="section">
       <${List}>
+        ${was && html`<${Row} icon="message-circle" tone="neutral" title=${`Mes messages avec ${was}`} sub="À relire quand tu veux." onClick=${() => nav.go("/suivi/fil")} />`}
         ${real && html`<${Row} icon="lock" tone=${accountMail() ? "neutral" : "warn"} title="Mon compte" sub=${accountMail() ? "Connexion, notifications, appareils" : "À protéger : choisis un mot de passe"} onClick=${() => nav.go(`${base}/compte`)} />`}
         <${Row} icon="smartphone" tone="neutral" title="Mes données" sub="Les garder, les effacer" onClick=${() => open("donnees")} />
         <${Row} icon="sun" tone="neutral" title="Affichage" sub="Clair, sombre, taille du texte" onClick=${() => open("affichage")} />
@@ -448,6 +452,7 @@ function LeaveSheet({ open, onClose, name, program, busy, onExport, onLeave, unr
         <li><${Icon} name="clipboard-list" /><span>Ton programme actuel.</span></li>
         <li><${Icon} name="calendar" /><span>Tout ton historique${NB}: séances, séries, forme, pesées, repas et cycle.</span></li>
         <li><${Icon} name="heart" /><span>Tes réponses santé et tes questions à l'assistant.</span></li>
+        <li><${Icon} name="message-circle" /><span>Vos messages, à relire quand tu veux.</span></li>
       </ul>
     </div>`}
     <div class="sc-keep">
@@ -469,19 +474,25 @@ function LeaveSheet({ open, onClose, name, program, busy, onExport, onLeave, unr
   <//>`;
 }
 
-/** Suivi terminé (K2, ou fin décidée par le coach) : l'app du suivi s'arrête là ; l'historique continue en solo. */
-export function EndedView() {
+/**
+ * Suivi terminé (K2, ou fin décidée par le coach) : l'app du suivi s'arrête là ; l'historique continue en solo. Les derniers mots du
+ * coach se lisent ici, sans rien toucher (son au revoir, une relance écrite après) ; tout le fil est à un toucher.
+ * @param {{ base: string }} p
+ */
+export function EndedView({ base }) {
   const w = useWorld();
   const nav = useNav();
   const toast = useToast(), confirm = useConfirm();
   // « error » : le stockage n'a pas répondu, on ne sait pas si un espace solo est déjà là (rien n'est créé par-dessus).
   const { space, again, set } = useSoloSpace();
   const [busy, setBusy] = useState(false);
-  const files = useDataFiles(), sync = useSync();
+  const files = useDataFiles(), sync = useSync(), now = useNow(30000);
   const me = w ? w.clients.find(c => c.id === w.me.clientId) || null : null;
+  const [from] = useState(() => (w && me ? wordsFrom(w, me) : 0));
   if (!w || !me) return null;
   const name = w.coach ? w.coach.firstName : "ton coach", follow = w.ns === "suivi";
-  const byMe = me.endedBy === "eleve";
+  const byMe = me.endedBy === "eleve", last = lastWords(w, me, from);
+  const toThread = () => nav.go(`${base}/fil`);
   /** Arrêté sans réseau : le coach ne le sait pas encore. */
   const untold = follow && byMe && sync.phase === "off" && unsent(me.id, "client");
   const when = typeof me.endedAt === "number" ? fmtLong(E.todayOf(me, me.endedAt)) : "";
@@ -519,11 +530,13 @@ export function EndedView() {
   const ready = known && !!space && (byMe || apart);
   return html`<div class="scroll"><div class="page top-safe">
     <div class="sc-ended">
-      <span class="sc-ended-ico" aria-hidden="true"><${Icon} name="log-out" /></span>
       <h1 class="h2">Ton suivi avec ${name} est terminé</h1>
-      <p class="sc-page-lead">${byMe ? `Tu l'as arrêté${when ? ` ${when}` : ""}. ` : `${name} a mis fin à ton suivi. `}${apart
+      <p class="sc-page-lead">${byMe ? `Tu l'as arrêté${when ? ` ${when}` : ""}. ` : ""}${apart
         ? "C'est la démo : rien n'est ajouté à ton vrai espace solo."
-        : byMe ? "Ton historique continue dans ton espace solo." : "Tu peux continuer en solo, avec ton historique."}</p>
+        : byMe ? "Ton historique continue dans ton espace solo."
+        : `Tout ce que tu as noté reste à toi${NB}: tu peux continuer sans coach${E.programFor(w, me.id) ? ", avec ton programme" : ""}.`}</p>
+      ${w.coach && html`<${LastWords} w=${w} me=${me} coach=${w.coach} now=${now} from=${from} onAll=${toThread} />`}
+      ${last.any && html`<${Button} kind="ghost" class="sc-ended-all" icon="message-circle" onClick=${toThread}>${last.left ? `Lire ${plural(last.left, "autre message", "autres messages")}` : "Relire nos messages"}<//>`}
       <div class="stack sc-ended-actions" style="--gap:10px">
         ${untold && html`<${Notice} tone="warn" icon="wifi-off">${`Pas de réseau${NB}: ${name} ne le sait pas encore. Rouvre cette page quand il revient.`}<//>`}
         ${space === "error" && html`<${Notice} tone="warn" icon="triangle-alert" title="Le stockage du téléphone n'a pas répondu">

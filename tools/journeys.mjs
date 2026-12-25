@@ -15270,7 +15270,7 @@ J("L10", "coach", "Toute sa liste d'un coup : trois lignes collées, un lien cha
   });
 });
 
-J("L11", "élève", "Nadia arrête son suivi : écran de fin, son historique à elle ; Samuel l'apprend ; il le rouvre, son app revient", { needsSync: true }, async t => {
+J("L11", "élève", "Nadia arrête son suivi : écran de fin, son historique à elle ; Samuel l'apprend ; il le rouvre, son app revient ; il le termine : elle lit ses derniers mots", { needsSync: true }, async t => {
   const { s, cid } = await pair(t);
   await s.step("Moi › Mon suivi › « Arrêter mon suivi »", async () => {
     await s.go("#/suivi/moi/suivi");
@@ -15289,6 +15289,34 @@ J("L11", "élève", "Nadia arrête son suivi : écran de fin, son historique à 
   await s.step("rouvert par Samuel : son app revient", async () => {
     await s.go("#/suivi");
     await s.see(/Bon(?:jour|soir) Nadia/, { timeout: 15000 });
+  });
+  const word = (/** @type {string} */ text) => `E.sendMessage(w, { clientId: ${JSON.stringify(cid)}, from: "coach", kind: "texte", text: ${JSON.stringify(text)} }, now)`;
+  await t.step("Samuel termine à son tour, avec un dernier mot, puis relance un paiement", async () => {
+    await engineDo(t, "Fin", `return E.setClientStatus(${word("Merci Nadia, bonne continuation !")}, { clientId: ${JSON.stringify(cid)}, status: "termine" }, now)`);
+    await engineDo(t, "Relance", `return ${word("Bonjour Nadia, il reste 120 € pour décembre.")}`);
+  });
+  await s.step("Nadia lit les deux sans rien toucher, après rechargement aussi ; tout le fil se relit, sans champ pour écrire", async () => {
+    await s.see(/Ton suivi avec Samuel est terminé/, { timeout: 15000 });
+    await s.see(/bonne continuation[^]*120 €/, { timeout: 15000 });
+    await s.shot("2-derniers-mots");
+    await allGone(s);
+    await s.page.reload();
+    await s.see(/bonne continuation[^]*120 €/, { timeout: 15000 });
+    ok(!/a mis fin/.test(await s.text()), "une phrase dure sur l'écran de fin");
+    await s.tap(/^Relire nos messages/);
+    await s.see(/Suivi terminé : ici, tu peux tout relire/);
+    ok(await s.page.locator(".sb-composer").count() === 0, "un champ pour écrire à qui ne lira plus");
+    await s.shot("3-tout-le-fil");
+    await s.tap(/^Retour/);
+  });
+  await s.step("en solo, Moi mène à ses messages avec Samuel, et « Retour » la ramène", async () => {
+    await s.tap(/^Continuer en solo/);
+    await atHash(s, /^#\/solo/, "« Continuer en solo » n'ouvre pas son espace");
+    await s.go("#/solo/moi");
+    await s.tap(/^Mes messages avec Samuel/);
+    await s.see(/bonne continuation[^]*120 €/, { timeout: 15000 });
+    await s.tap(/^Retour/);
+    await atHash(s, /^#\/solo\/moi/, "« Retour » ne ramène pas en solo");
   });
 });
 
