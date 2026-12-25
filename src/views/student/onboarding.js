@@ -145,8 +145,8 @@ export function healthIntro(coach, unreached) {
  * coach (K12 : son premier message, posté avant l'arrivée, une seule fois), puis l'invitation acceptée. Invitation
  * refusée (code inconnu) : même monde, rien d'enregistré.
  * Santé : `answers` est le formulaire (oui, non ou « je ne sais pas », compté « oui ») ; `zones` : les zones choisies
- * sous « Où ? » (os et articulations), qui deviennent des zones à ménager.
- * @param {World} w0 @param {{ clientId: string, firstName: string, answers: HealthForm, zones?: string[],
+ * sous « Où ? » (os et articulations), qui deviennent des zones à ménager ; `words` : ses précisions, pour son coach.
+ * @param {World} w0 @param {{ clientId: string, firstName: string, answers: HealthForm, zones?: string[], words?: Record<string, string>,
  *   share: Record<string, boolean> }} a @param {number} now @returns {World}
  */
 export function joinWorld(w0, a, now) {
@@ -160,7 +160,7 @@ export function joinWorld(w0, a, now) {
   const picked = zonesAsked(a.answers) && Array.isArray(a.zones) ? a.zones : [];
   // « Je ne sais pas où », sans zone cochée : séance prudente jusqu'à ce qu'une zone soit choisie (NC-02).
   const whereUnsure = picked.includes(UNSURE) && !picked.some(isCareZone);
-  x = E.answerHealth(x, { clientId, answers, unsure, whereUnsure }, now);
+  x = E.answerHealth(x, { clientId, answers, unsure, whereUnsure, words: a.words || {} }, now);
   for (const z of picked) if (isCareZone(z)) x = E.addZone(x, { clientId, zone: z }, now);
   for (const s of TOGGLE_SCOPES) x = E.setConsent(x, { clientId, scope: s, value: !!a.share[s] }, now);
   x = E.setConsent(x, { clientId, scope: "cycle", value: "rien" }, now);
@@ -222,6 +222,7 @@ export function JoinFlow({ base, clientId }) {
   const [name, setName] = useState(() => (draft ? draft.name : me && !provisional ? me.firstName : ""));
   const [answers, setAnswers] = useState(/** @type {HealthForm} */ (draft ? draft.answers : {}));
   const [zones, setZones] = useState(/** @type {string[]} */ (draft ? draft.zones : []));
+  const [words, setWords] = useState(/** @type {Record<string, string>} */ ((draft && draft.words) || {}));
   const [share, setShare] = useState(() => ({ ...consentPreset(me ? me.level : undefined), ...(draft ? draft.share : {}) }));
   const [sec, setSec] = useState(0);
   const [saving, setSaving] = useState(false);
@@ -269,8 +270,8 @@ export function JoinFlow({ base, clientId }) {
   if (step > 0) started.current = true;
   useEffect(() => {
     if (!me || !started.current) return;
-    saveJoinDraft({ clientId, step, name, answers, zones, share, at: Date.now() });
-  }, [step, name, answers, zones, share]);
+    saveJoinDraft({ clientId, step, name, answers, zones, words, share, at: Date.now() });
+  }, [step, name, answers, zones, words, share]);
 
   if (!me) {
     return html`<div class="scroll"><div class="page top-safe">
@@ -308,7 +309,7 @@ export function JoinFlow({ base, clientId }) {
     setSaving(true);
     const now = Date.now();
     const firstName = clean(name, 40);
-    store.update("Bienvenue", w0 => joinWorld(w0, { clientId, firstName, answers, zones, share }, now), { undoable: false });
+    store.update("Bienvenue", w0 => joinWorld(w0, { clientId, firstName, answers, zones, words, share }, now), { undoable: false });
     const after = store.get().clients.find(c => c.id === clientId);
     if (after && after.invite && after.invite.joinedAt) {
       clearJoinDraft();
@@ -360,7 +361,7 @@ export function JoinFlow({ base, clientId }) {
       <${StepTitle}>Ta santé, en 7 questions<//>
       <p class="sc-lead">${healthIntro(coachName, unreached)}</p>
       <${HealthQuestions} form=${answers} onChange=${setAnswers} coach=${coach ? coach.firstName : null} idPrefix="join-hq"
-        okText=${HEALTH_OK} zones=${zones} onZones=${setZones} />`;
+        okText=${HEALTH_OK} zones=${zones} onZones=${setZones} me=${me} words=${words} onWords=${setWords} />`;
     footer = done
       ? html`<${Button} kind="primary" size="l" block onClick=${next}>Continuer<//>`
       : html`<${PendingButton} onShow=${() => showMissing(answers)}>Encore ${plural(remaining(answers), "réponse")} pour continuer<//>`;

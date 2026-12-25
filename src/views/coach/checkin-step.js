@@ -1,15 +1,16 @@
 // @ts-check
-/* Un bilan à l'écran, sur une seule page : ce que l'élève en dit, sa semaine en une phrase, ce qui attend une décision, et la
-   réponse, déjà prête. Les chiffres (recalculés tant qu'il n'est pas validé : les mêmes que la fiche) s'ouvrent dessous.
+/* Un bilan à l'écran, sur une seule page : ce que l'élève en dit, ce qui attend une décision, la réponse, déjà prête ; puis sa semaine
+   en une phrase, et ses chiffres (recalculés tant qu'il n'est pas validé : les mêmes que la fiche).
    Ce qui touche à la santé passe avant tout et reste toujours visible. Rien ne part à l'IA sans geste, sauf si le coach a
    choisi « Bilans préparés » (Moi) : alors résumé et brouillon arrivent seuls à l'ouverture.
-   Le pied ne porte qu'un bouton : « Envoyer à Julie », ou « Valider sans répondre » (⌘/Ctrl + Entrée sur ordinateur). */
+   Le pied ne porte qu'un bouton : « Envoyer à Julie », ou « Valider sans répondre » (⌘/Ctrl + Entrée sur ordinateur). Tant que la réponse
+   n'a pas été à l'écran jusqu'au bout, il dit « Lire avant d'envoyer » et l'amène : rien ne part sans avoir été vu (RC1-06). */
 import { html, useState, useMemo, useEffect, useRef } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtLong, fmtDM, dayName, dayShort, weekday, diffDays, mondayOf, addDays } from "../../lib/dates.js";
 import { num, kg as fmtKg, signed, cap, pluralWord } from "../../lib/format.js";
-import { approveDecision, refuseDecision, draftFor, zoneAu, checkinCareNow, careNotice, checkinTold, toldNotice, toldQuiet, checkinDecisions, daysOf, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle, coachWhy, shownName, third, rulesOf, liftedBefore, painWord, stillAhead, unsaidSaid, cmTxt, cmDiff, dateIn, hidesWeight } from "../../engine/index.js";
+import { approveDecision, bilanAsks, refuseDecision, draftFor, zoneAu, checkinCareNow, careNotice, checkinTold, toldNotice, toldQuiet, checkinDecisions, daysOf, freshCheckin, dueOf, todayOf, proposalExpired, decisionTitle, coachWhy, shownName, third, rulesOf, liftedBefore, painWord, stillAhead, unsaidSaid, cmTxt, cmDiff, dateIn, hidesWeight } from "../../engine/index.js";
 import { measureOf } from "../../domain/measures.js";
 import { Avatar, AiBadge, Status, Notice, Button, IconButton, Skeleton } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
@@ -21,6 +22,8 @@ import { fullName, longName } from "./queue-data.js";
 import { answerWord, cut, firstWords, shareableMetrics, prTxt, approvedToast, lightOf, checkinNotes, deNom, queNom, endDot, keepUnits, openQuestion, bilanLateDays } from "./queue-logic.js";
 import { useCopilot, summaryOr, bilanCard, bilanRequests, readyCopilot, copilotOn, autoBilans, COACH_DANGER_NOTE } from "./queue-ai.js";
 import { useReply, CardContext } from "./queue-reply.js";
+import { useReadFirst } from "./read-first.js";
+import { useKnow } from "./know.js";
 import { useAskedDay } from "./reply-move.js";
 import { bilanKey } from "./queue-drafts.js";
 import { canRecord } from "./client-voice.js";
@@ -265,7 +268,9 @@ export function CheckinStep({ w, chk: stored, client, now, flag, wide, focus, de
   // modèle du moteur les dit lui-même dans sa 3e phrase (`E.decisionSentence`).
   const decKey = decisions.filter(d => d.status === "approuvee" || d.status === "appliquee").map(d => d.id).sort().join(",");
   const card = useMemo(() => bilanCard(chk), [chk.id]);
-  const draft = useMemo(() => draftFor(w, { type: "bilan", clientId: client.id, ref: { checkinId: chk.id } }, now), [chk.id, decKey]);
+  // Une question posée dans ses réponses : montrée au coach, et la réponse prête y répond quand l'app la connaît (RC1-06).
+  const wonders = useMemo(() => bilanAsks(answers), [answers]), know = useKnow(wonders.length > 0);
+  const draft = useMemo(() => draftFor(w, { type: "bilan", clientId: client.id, ref: { checkinId: chk.id } }, now, know || undefined), [chk.id, decKey, !!know]);
   const summaryIn = useMemo(() => bilanRequests(w, chk, client, now).summary, [chk.id, chk.metrics]);
   const headRef = useRef(/** @type {HTMLHeadingElement|null} */ (null));
   // Question restée ouverte (CR-03) : montrée ici, avec « Répondre aussi à sa question ». La réponse au bilan ne la
@@ -284,18 +289,26 @@ export function CheckinStep({ w, chk: stored, client, now, flag, wide, focus, de
     const answer = q && t ? { cardId: q.id, clientId: client.id, text: t, ai: qr.ai } : undefined;
     return onValidate(reply, !!p.ai && !!reply && reply.kind === "texte", answer);
   };
+  const typedNow = useRef(""), read = useReadFirst(typedNow);
   const r = useReply({
-    w, clientId: client.id, now, intent: "bilan", draft, card, aiAllowed: !own, sendLabel: `Envoyer à ${first}`, low: true,
+    w, clientId: client.id, now, intent: "bilan", draft, card, aiAllowed: !own, sendLabel: `Envoyer à ${first}`, low: read.end,
     onSend: validate, placeholder: `Ta réponse à ${first}…`, rows: 4, voice: true,
     label: `Ta réponse à ${first}`, submit: () => validateNow(), hideDangerNote: blocked || quoted, auto, follow: true, ctxKey: decKey, draftKey: bilanKey(chk.id), news: own,
   });
+  typedNow.current = r.text;
   // Réponse à la question (même modèle que la carte « Question », brouillon de l'élève repris s'il y en a un).
   const qr = useReply({
     w, clientId: client.id, now, intent: "repondre", draft: qDay.draft, card: q, aiAllowed: true, low: true,
     onSend: () => false, placeholder: "Ta réponse à sa question…", rows: 3, voice: false, label: `Ta réponse à la question ${deNom(first)}`,
     submit: () => validateNow(), follow: true, ctxKey: q ? `${q.id} ${qDay.key}` : "",
   });
-  const validateNow = () => { if (r.busy || r.recording || (answering && qr.busy) || (holding && holding())) return; validate({ text: r.text, ai: r.ai }); };
+  // Rien ne part sans avoir été à l'écran jusqu'au bout : sinon, on l'amène (RC1-06).
+  const unread = !!r.text.trim() && !r.recording && !read.seen;
+  const validateNow = () => {
+    if (r.busy || r.recording || (answering && qr.busy) || (holding && holding())) return;
+    if (r.text.trim() && !read.ready()) { if (unread) { haptic("tap"); read.show(); } return; }
+    validate({ text: r.text, ai: r.ai });
+  };
   // Ouverts par le coach : les chiffres viennent à l'écran. Ouverts d'office (grand écran, bilan suivant) : rien ne défile.
   const [asked, setAsked] = useState(false), box = useReveal(detail && asked, { atMount: false });
   const latest = useRef(validateNow);
@@ -349,6 +362,8 @@ export function CheckinStep({ w, chk: stored, client, now, flag, wide, focus, de
   const win = answers && typeof answers.win === "string" && answers.win.trim() ? answers.win.trim() : "";
   const hard = answers && typeof answers.hard === "string" && answers.hard.trim() ? answers.hard.trim() : "";
   const sends = !!r.text.trim() || (answering && !!qr.text.trim());
+  // Sa semaine en deux mots, à côté de la date : le reste est plus bas.
+  const done = isNum(m.done) ? m.done : 0, count = isNum(m.planned) && m.planned >= done && m.planned > 0 ? `${pluralWord(done, `${done} séance`, `${done} séances`)} sur ${m.planned}` : done ? `${pluralWord(done, "1 séance", `${done} séances`)}` : "";
   const busy = r.busy || (answering && qr.busy);
   // Sa question, en tête de l'étape (CR-03) : « Inès t'a aussi écrit », ses messages, et la réponse si le coach le veut.
   const question = q && html`<section class="card pad ca-ck-q" aria-labelledby=${`ck-q-${chk.id}`}>
@@ -361,12 +376,15 @@ export function CheckinStep({ w, chk: stored, client, now, flag, wide, focus, de
         <p class="small muted">Sinon, elle reste dans « Aujourd'hui ».</p>`}
   </section>`;
 
-  const said = (win || hard || scores.length > 0) && html`<section class="ca-ck-sec" aria-labelledby=${`ck-a-${chk.id}`}>
-    <h3 class="ca-sec2-h" id=${`ck-a-${chk.id}`}>Ce ${queNom(first)} en dit</h3>
+  const answered = !!(win || hard || scores.length);
+  const said = (answered || zones.length > 0) && html`<section class="ca-ck-sec" aria-labelledby=${`ck-a-${chk.id}`}>
+    <h3 class="ca-sec2-h" id=${`ck-a-${chk.id}`}>${answered ? `Ce ${queNom(first)} en dit` : "Ce qui a fait mal"}</h3>
     <div class="card pad ca-ck-said">
       ${win && html`<figure><${Icon} name="smile" class="ok" /><div><figcaption class="small muted">Sa victoire</figcaption><blockquote class="pre wrap-any">${win}</blockquote></div></figure>`}
       ${hard && html`<figure><${Icon} name="meh" /><div><figcaption class="small muted">Ce qui a été dur</figcaption><blockquote class="pre wrap-any">${hard}</blockquote></div></figure>`}
       ${scores.length > 0 && html`<p class="ca-ck-scores">${scores.map((/** @type {any} */ x, i) => html`${i ? ", " : ""}<span class=${x.tone === "warn" ? "strong" : undefined}>${i ? x.label.toLowerCase() : x.label} ${x.word}</span>`)}.</p>`}
+      ${wonders.length > 0 && html`<p class="ca-ck-ask"><${Icon} name="message-circle" /><span class="wrap-any">${`${first} te pose ${wonders.length > 1 ? `${wonders.length} questions` : "une question"}.`}</span></p>`}
+      ${zones.length > 0 && html`<div class="ca-ck-pains">${zones.map(z => html`<${PainLine} key=${z.p.zone} ...${z} />`)}</div>`}
     </div>
   </section>`;
 
@@ -381,8 +399,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, wide, focus, de
     <h3 class="ca-sec2-h" id=${`ck-k-${chk.id}`}>Sa semaine</h3>
     <div class="card ca-ck-week">
       <${SummaryBlock} chk=${chk} input=${summaryIn} first=${first} blocked=${blocked || own} auto=${auto} full=${detail}>
-        ${!said && html`<p class="small muted">${answers ? `${first} n'a rien ajouté au bilan.` : `${first} n'a pas répondu au bilan : l'app résume ses saisies.`}</p>`}
-        ${zones.map(z => html`<${PainLine} key=${z.p.zone} ...${z} />`)}
+        ${!answered && html`<p class="small muted">${answers ? `${first} n'a rien ajouté au bilan.` : `${first} n'a pas répondu au bilan : l'app résume ses saisies.`}</p>`}
         ${notes.map((n, i) => html`<${Notice} key=${i} tone="warn" icon="triangle-alert" title="À vérifier">${n}<//>`)}
         ${chk.care && html`<${Notice} tone="info" icon="heart" title="Pas de baisse de calories">${chk.care}<//>`}
       <//>
@@ -410,7 +427,7 @@ export function CheckinStep({ w, chk: stored, client, now, flag, wide, focus, de
           <${Avatar} person=${client} size="l" />
           <div class="grow">
             <h2 class=${`h2 wrap-any ca-ck-name${longName(fullName(client)) ? " long" : ""}`} tabindex="-1" ref=${headRef}><button type="button" title="Ouvrir sa fiche" onClick=${onOpenClient}>${fullName(client)}<${Icon} name="chevron-right" class="ca-go" /></button></h2>
-            <p class="ca-ck-sub">Semaine du ${weekTxt}</p>
+            <p class="ca-ck-sub">Semaine du ${weekTxt}${count && html` · <span>${count}</span>`}</p>
             ${flag && !(care && flag.tone === "danger") && html`<p class=${`ca-ck-flag t-${flag.tone}`}><${Icon} name=${flag.icon} /><span class="wrap-any">${flag.tone === "danger" && html`<span class="sr-only">Sécurité : </span>`}${flag.label}</span></p>`}
           </div>
         </header>
@@ -422,17 +439,17 @@ export function CheckinStep({ w, chk: stored, client, now, flag, wide, focus, de
           ${`${late ? "" : `Ce bilan porte sur la semaine du ${weekTxt}.`}${ago}${open ? " Vérifie ses propositions avant d'approuver : elles datent de ce bilan." : ""}`.trim()}
         <//>`}
         ${question}
-        <div class="ca-ck-grid">
+        ${wide ? html`<div class="ca-ck-grid">
           <div class="ca-ck-col">${said}${week}</div>
           <div class="ca-ck-col">${props}${reply}</div>
-        </div>
+        </div>` : html`<div class="ca-ck-col">${said}${props}${reply}${week}</div>`}
       </div>
     </div>
     <div class="ca-ck-foot" data-toast-clear>
       ${r.recording ? r.body : html`<div class="ca-ck-btns">
           ${canRecord() && html`<${IconButton} icon="mic" kind="soft" label=${`Répondre à ${first} par une note vocale`} onClick=${r.startVoice} />`}
-          <${Button} kind="primary" size="l" class="ca-ck-go" icon=${busy ? "loader-circle" : sends ? "send" : "check"} disabled=${busy} title=${wide ? `${MOD_KEY} + Entrée` : undefined} onClick=${validateNow}>
-            ${busy ? "Ton copilote écrit…" : sends ? `Envoyer à ${first}` : "Valider sans répondre"}
+          <${Button} kind="primary" size="l" class="ca-ck-go" icon=${busy ? "loader-circle" : unread ? "chevron-down" : sends ? "send" : "check"} disabled=${busy} title=${wide ? `${MOD_KEY} + Entrée` : undefined} onClick=${validateNow}>
+            ${busy ? "Ton copilote écrit…" : unread ? "Lire avant d'envoyer" : sends ? `Envoyer à ${first}` : "Valider sans répondre"}
           <//>
         </div>`}
     </div>

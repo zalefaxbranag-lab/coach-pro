@@ -29,7 +29,8 @@ import { freshCheckin, sessionsSaid, decisionTitle, deloadWeek } from "./checkin
 import { bilansReviewMinutes } from "./autopilot.js";
 import { recordsOfDay, recordsWord, recordsSentence, recordsList } from "./records.js";
 import { alertTitle, alertWhat, alertWhy, clearanceWait, stillTitle, betterTitle, unnamed, fromCare } from "./alerts.js";
-import { HEALTH_SHORT, flaggedAnswers, needsClearance, talkPending } from "../domain/health.js";
+import { zoneLabel } from "../domain/zones.js";
+import { HEALTH_SHORT, JOINT_ID, flaggedAnswers, jointWhere, needsClearance, talkPending } from "../domain/health.js";
 import { careSessions } from "./care-plan.js";
 import { toldMother, careOf, NO_SCALE } from "./care.js";
 import { hidesWeight } from "./weight.js";
@@ -65,6 +66,7 @@ import { lacksTime, shortReplies } from "./short-ask.js";
 import { dayReplies, knownReplies } from "./day-replies.js";
 import { notAMove } from "./day-topics.js";
 import { hardTopic, hardSays, endsThere } from "./hard-replies.js";
+import { splitAsks } from "./bilan-asks.js";
 import { painReplies, hurtSays, HARD_PAIN, HARD_SPARED } from "./pain-replies.js";
 import { bilanOpen, bilanPains, leftLine, painAsk, weekFact, weekOver, SAME_PLAN, FRESH_START, PAIN_NEXT, sameHurt } from "./week-said.js";
 
@@ -303,8 +305,10 @@ function cardsFor(world, c, now, msgsBy) {
   const asked = healthOf(world, c, now);
   if (asked) {
     // Chaque réponse telle qu'elle a été donnée (« oui », ou « je ne sais pas ») ; feu vert attendu : séances douces.
-    const said = flaggedAnswers(c.health);
-    const names = (/** @type {string[]} */ ids) => `${joinFr(ids.slice(0, 3).map(id => HEALTH_SHORT[id]))}${ids.length > 3 ? ` et ${plural(ids.length - 3, "autre")}` : ""}`;
+    const said = flaggedAnswers(c.health), words = said.yes.map(id => (c.health.words || {})[id]).filter(Boolean);
+    // « Laquelle ? » (RC1-16) : les zones choisies sous « Où ? », sinon que l'élève ne l'a pas dit.
+    const where = jointWhere(c.health), joint = where === "zones" ? joinFr(arr(c.health.zones).map(z => zoneLabel(z.zone).toLowerCase())) : where === "nsp" ? "sans savoir où" : "sans dire où";
+    const names = (/** @type {string[]} */ ids) => `${joinFr(ids.slice(0, 3).map(id => HEALTH_SHORT[id] + (id === JOINT_ID && (where === "zones" || ids === said.yes) ? ` (${joint})` : "")))}${ids.length > 3 ? ` et ${plural(ids.length - 3, "autre")}` : ""}`;
     const list = [said.yes.length || !said.unsure.length ? `Oui à : ${said.yes.length ? names(said.yes) : "une question"}` : "", said.unsure.length ? `Ne sait pas pour : ${names(said.unsure)}` : ""].filter(Boolean).join(". ");
     const t = c.invite && isNum(c.invite.joinedAt) && dayKeyOf(c.invite.joinedAt, tz) === c.health.date ? c.invite.joinedAt : at(c.health.date || today, 9, 0, tz);
     // Feu vert attendu : la règle unique du moteur (questionnaire et signe grave signalé, NE-01).
@@ -312,10 +316,12 @@ function cardsFor(world, c, now, msgsBy) {
       ? "En attendant le feu vert d'un médecin, ses séances restent douces (marche et mobilité, sans charge) ; note-le dans sa fiche quand il arrive."
       : careSessions(c) ? `${careSessions(c)}.${talkPending(c.health).length ? " Quand c'est fait, note-le dans sa fiche." : ""}`
       : `Ses séances ne sont pas bloquées : son app lui a donné un conseil pour ${said.unsure.length ? "chaque réponse" : "chaque « oui »"}.`;
-    const done = gestureWords(world, asked.follow, now, "relance");
-    out.push(card(c, "securite", asked.id, `${first} a répondu « ${said.word} » au questionnaire santé`,
-      `${done ? `${endDot(done)} ` : ""}${list}. ${wait} Confirme que tu en as tenu compte.`,
-      cap(t), [{ id: "vu", label: coachWord, primary: true }, { id: "repondre", label: "Répondre" }, { id: "ouvrir", label: "Voir les réponses" }],
+    // Le coach a déjà écrit, et rien de neuf depuis : la carte demande la suite, elle ne répète pas l'alerte (RC1-16).
+    const done = gestureWords(world, asked.follow, now, "relance"), last = asked.follow.gestures[asked.follow.gestures.length - 1];
+    const back = !!last && asked.shown && !asked.follow.news, talked = back && arr(world.messages).some(m => m && m.clientId === c.id && m.from === "eleve" && m.at > last.at);
+    out.push(card(c, "securite", asked.id, talked ? `${first} : vous avez pu parler de sa santé ?` : back ? `${first} ne t'a pas encore répondu sur sa santé` : `${first} a répondu « ${said.word} » au questionnaire santé`,
+      `${words.length ? `${first} précise : « ${words.join(" ; ")} ». ` : ""}${done ? `${endDot(done)} ` : ""}${list}. ${wait} Confirme que tu en as tenu compte.`,
+      cap(t), [{ id: "repondre", label: "Écrire", ...(talked ? {} : { primary: true }) }, { id: "vu", label: coachWord, ...(talked ? { primary: true } : {}) }, { id: "ouvrir", label: "Voir les réponses" }],
       { kind: "sante", date: c.health.date }, asked.follow));
   }
   // Feu vert d'un médecin attendu : la carte d'origine est vue, ses séances restent douces, le coach ne l'oublie pas (C08).
@@ -764,6 +770,18 @@ const HEALED = /\bplus (?:du tout )?(?:mal\b(?! (?:que|qu'|quand|au reveil|le so
 const plain = s => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 /** Citation sans ponctuation finale (point, deux-points, virgule…). @param {string} s */
 const quote = s => `« ${s.trim().replace(/[.!…:;,\s]+$/, "")} »`;
+/** Une question citée garde son point d'interrogation. @param {string} s */
+const quoteAsk = s => `« ${s.trim().replace(/[\s?!.…]+$/, "")} ? »`;
+/**
+ * Ses questions, chacune avec sa réponse quand on la connaît (deux au plus) ; pour les autres, le coach la doit : « je te réponds vite ».
+ * @param {string[]} asked @param {(ask: string) => string} says
+ */
+function answerAsks(asked, says) {
+  const got = asked.map(q => ({ q, a: says(q) })), known = got.filter(x => x.a).slice(0, 2), left = got.filter(x => !known.includes(x)).map(x => quoteAsk(x.q));
+  const out = known.map((x, i) => (/ : /.test(x.a) ? `${i ? "Et tu" : "Tu"} me demandes ${quoteAsk(x.q)}. ${capFirst(x.a)}` : `${i ? "Et pour" : "Pour ta question,"} ${quoteAsk(x.q)} : ${x.a.charAt(0).toLowerCase()}${x.a.slice(1)}`));
+  if (left.length) out.push(`${known.length ? "Et pour" : left.length > 1 ? "Pour tes questions," : "Pour ta question,"} ${joinFr(left)}, je regarde et je te réponds vite.`);
+  return out.join(" ");
+}
 /** Ses mots, puis la réponse ; jamais deux « : » dans la même phrase. @param {string} said @param {string} reply sans majuscule ni point final */
 const replyTo = (said, reply) => endDot(/ : /.test(reply) ? `Tu m'as écrit ${quote(said)}. ${capFirst(reply)}` : `Tu m'as écrit ${quote(said)} : ${reply}`);
 
@@ -827,23 +845,31 @@ function sparedIn(world, c, week, zone) {
  * citée, la décision. Deux semaines de suite, jamais la même tournure. La semaine, son compte et ses douleurs : week-said.js. Pas de mot sur le poids si l'objectif n'est
  * pas le poids, si le corps n'est pas partagé ou si l'élève cache son poids ; même arrondi que l'écran (jamais « remonte » face à « stable »).
  * Un signe grave ou une douleur forte dans la semaine passe avant : des nouvelles d'abord, jamais « rien à redire, continue »
- * (RE-07, RE-13). @param {World} world @param {Client} c @param {Checkin} chk @param {number} now
+ * (RE-07, RE-13). Une question posée dans ses réponses a la sienne, à la fin (RC1-06). @param {World} world @param {Client} c
+ * @param {Checkin} chk @param {number} now @param {import("./day-replies.js").Knows} [know]
  */
-function bilanDraft(world, c, chk, now) {
+function bilanDraft(world, c, chk, now, know) {
   const first = c.firstName || "";
   const m = chk.metrics || /** @type {any} */ ({});
-  const an = chk.answers || null;
+  const today = todayOf(c, now), care = checkinCareNow(world, chk, now), told = care ? null : checkinTold(chk, c, today);
+  // Des nouvelles à prendre, une grossesse à accueillir : ses mots restent entiers. Sinon, ses questions à part.
+  const given = chk.answers || null, whole = !!care || (!!told && told.kind === "naissance"), askedWin = splitAsks(whole ? "" : given && given.win), askedHard = splitAsks(whole ? "" : given && given.hard);
+  // « Est-ce que je dois te payer maintenant ? » n'est pas une victoire. Seule dans « ce qui a été dur », une question dont le sujet est lu
+  // (« c'est normal, les courbatures ? ») garde la réponse de ce sujet.
+  const alone = askedHard.asks.length > 0 && !askedHard.rest && !!hardTopic(String(given && given.hard)) && hardTopic(String(given && given.hard)) !== "rien";
+  const asked = [...askedWin.asks, ...(alone ? [] : askedHard.asks)];
+  const an = given && asked.length ? { ...given, win: askedWin.asks.length ? askedWin.rest : given.win, hard: alone ? given.hard : askedHard.asks.length ? askedHard.rest : given.hard } : given;
   const wk = Math.round(dn(chk.week) / 7) + (hash(c.id) % 7);
   /** @template T @param {T[]} list @returns {T} */
   const pickW = list => list[((wk % list.length) + list.length) % list.length];
   // Bilan lu avant la fin de sa semaine : ce qui reste à faire n'est pas manqué (V5C-07). Finie, elle s'appelle par sa date (V5C-08).
-  const today = todayOf(c, now), ahead = m.ahead || 0, lost = (m.planned || 0) - ahead - (m.done || 0) > 0, name = weekOver(chk.week, today) ? deloadWeek(chk.week) : "";
+  const ahead = m.ahead || 0, gone = (m.planned || 0) - ahead - (m.done || 0), lost = gone > 0, name = weekOver(chk.week, today) ? deloadWeek(chk.week) : "";
   const good = m.done > 0 && !lost;
   // 1. Le fait marquant, chiffré
-  const facts = [], care = checkinCareNow(world, chk, now);
+  const facts = [];
   // Une grossesse annoncée, « j'en peux plus », « je mange presque plus rien » : ni fête, ni record, ni séances manquées comptées, ni un mot
   // sur la balance quand il s'agit de manger ou de son corps ; et rien ne « continue pareil ».
-  const told = care ? null : checkinTold(chk, c, today), heavy = told && told.kind === "lourd" ? told.heavy : null, food = !!told && (!heavy || aboutFood(heavy));
+  const heavy = told && told.kind === "lourd" ? told.heavy : null, food = !!told && (!heavy || aboutFood(heavy));
   const week = told && lost ? "" : weekFact(m);
   if (week) facts.push(week);
   // De quoi parle la difficulté citée. « J'ai plus mes règles » d'une élève enceinte : rien de tout fait.
@@ -877,12 +903,14 @@ function bilanDraft(world, c, chk, now) {
   // Ce qui pèse vraiment passe devant : ni « bien reçu : 3 séances sur 3 », ni bravo avant. Ce qu'il a réussi se dit après, et sans féliciter
   // quand il s'agit de manger ou de son corps (tenir ses séances le ventre vide n'est pas une victoire).
   const leads = !!heavy && (food || readFirst(heavy));
-  const open = pickW(bilanOpen(!an ? (facts.length ? "chiffres" : "rien") : leads ? "toi" : good && !scared && !hurts && !heavy && !injured && topic !== "silence" ? "belle" : "merci", first, name));
+  const open = pickW(bilanOpen(!an ? (facts.length ? "chiffres" : "rien") : leads ? "toi" : good && !scared && !hurts && !heavy && !injured && topic !== "silence" && topic !== "gene" ? "belle" : "merci", first, name));
   const win = an && an.win && !NO_WIN.test(plain(an.win).trim()) && !(told && an.win === told.text) && !(food && KILOS.test(plain(an.win))) ? an.win : "";
   const qw = win ? quote(win) : "";
-  const winTxt = win ? pickW([`, avec en prime ${qw}`, `, et bravo pour ${qw}`, `, et ${qw} : ça fait plaisir`]) : "";
+  const winTxt = win ? pickW([`, avec en prime ${qw}`, `, et bravo pour ${qw}`, `, et ${qw}, ça fait plaisir`]) : "";
+  // Aucune séance faite : « 0 séance sur 2, et bravo pour… » se contredirait. Sa victoire a sa propre phrase (RC1-06).
+  const apart = !!win && !!week && !(m.done > 0);
   // Avec la victoire citée à la suite (« , et bravo pour… »), les chiffres se suivent sans « et » : une seule liaison.
-  const s1 = leads ? `${open}.` : facts.length ? `${open} : ${winTxt ? facts.join(", ") : joinFr(facts)}${winTxt}.` : `${open}${winTxt}.`;
+  const s1 = leads ? `${open}.` : apart ? `${open} : ${joinFr(facts)}. ${pickW([`Et bravo pour ${qw}.`, `Et ${qw}, ça fait plaisir.`])}` : facts.length ? `${open} : ${winTxt ? facts.join(", ") : joinFr(facts)}${winTxt}.` : `${open}${winTxt}.`;
   // Ajustements validés par le coach (dits en 3e phrase) : la 2e phrase ne doit pas annoncer qu'on ne change rien.
   const adjusts = decisionParts(world, chk);
   const adj = adjusts.length > 1 ? "on ajuste deux choses" : "on ajuste une seule chose";
@@ -946,7 +974,8 @@ function bilanDraft(world, c, chk, now) {
   // Programme pas commencé : rien de « manqué », la première séance attend (comme la fiche et la carte de la file).
   else if (!good && m.waiting && !(m.missed || []).length) s2 = pickW(["Ta première séance t'attend : dis-moi si un autre jour te va mieux.", "On démarre à ton rythme : dis-moi ce qui t'aiderait à lancer ta première séance."]);
   else if (!good && !lost) s2 = ahead ? "" : pickW(["Rien n'était prévu, tu n'as rien manqué.", "Pas de séance prévue : rien à rattraper."]); // rien de fait, rien de manqué
-  else if (!good) s2 = pickW(["La séance manquée, on l'oublie : c'est la régularité sur le mois qui compte.", "Une séance de moins, ce n'est pas grave : on reprend au prochain créneau."]);
+  else if (!good) s2 = pickW(gone > 1 ? ["Les séances manquées, on les oublie : c'est la régularité sur le mois qui compte.", `${gone} séances de moins, ce n'est pas grave : on reprend au prochain créneau.`]
+    : ["La séance manquée, on l'oublie : c'est la régularité sur le mois qui compte.", "Une séance de moins, ce n'est pas grave : on reprend au prochain créneau."]);
   else if (adjusts.length) s2 = pickW([`Tu es exactement sur le bon rythme : ${adj}.`, `C'est la régularité qui paie, et ${adj}.`]);
   else s2 = pickW([waits ? "Garde ce rythme." : "Rien à corriger de mon côté.", "Tu es exactement sur le bon rythme.", "C'est la régularité qui paie, continue."]);
   // Ce qui reste d'ici dimanche, sauf à quelqu'un qui a mal ou qui a peur.
@@ -954,8 +983,10 @@ function bilanDraft(world, c, chk, now) {
   // 3. La décision : ce que le coach a validé (approuvé ou appliqué), les deux s'il y en a deux ; sinon le cap.
   const s3 = sentenceOf(adjusts) || (waits && pickW(["Je te dis vite si on change quelque chose.", "Pour la suite, je regarde et je te dis vite.", "Si on ajuste quelque chose, je te le dis vite."])) || (heavy || scared || (hard && (topic === "gene" || afraid || endsThere(topic))) ? "" : pickW(hurts ? PAIN_NEXT : m.done > 0 || !lost ? SAME_PLAN : FRESH_START));
   // Espaces normalisées (citations de l'élève, espace fine des milliers) ; sans rien à changer, pas de remplacement.
+  // Ses questions, avec la réponse qu'on connaît ; sinon le coach la doit, et son écran la lui montre.
+  const s4 = asked.length ? answerAsks(asked, ask1 => (dayReplies(world, c, [ask1], now, { first, know, after: true }) || knownReplies(world, c, [ask1], now, { first, know, after: true }) || [])[0] || "") : "";
   const after = !leads ? "" : win ? (food ? `J'ai aussi lu ${qw} : on y revient juste après.` : pickW([`Et ${qw}, ça compte.`, `J'ai aussi lu ${qw}, et ça compte.`])) : !food && good && week && !/ Et pour «/.test(s2) ? `Et ${week}, ça compte.` : "";
-  const out = [s1, s2, after, s3].filter(Boolean).join(" ");
+  const out = [s1, s2, after, s3, s4].filter(Boolean).join(" ");
   return (/[^\S ]| {2}/.test(out) ? out.replace(/\s+/g, " ") : out).trim();
 }
 
@@ -1268,7 +1299,7 @@ function draftText(world, cardLike, now, know) {
     case "bilan": {
       const chk = arr(world.checkins).find(x => x && x.id === ref.checkinId);
       if (!chk) return `Merci pour ton bilan, ${first} !`;
-      return bilanDraft(world, c, freshCheckin(world, chk, now), now);
+      return bilanDraft(world, c, freshCheckin(world, chk, now), now, know);
     }
     default:
       return `Salut ${first} !`;

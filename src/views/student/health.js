@@ -30,6 +30,7 @@ export function HealthView({ base }) {
   const [quizOpen, setQuizOpen] = useState(false);
   const [draft, setDraft] = useState(/** @type {import("../../domain/health.js").HealthForm} */ ({}));
   const [draftZones, setDraftZones] = useState(/** @type {string[]} */ ([]));
+  const [draftWords, setDraftWords] = useState(/** @type {Record<string, string>} */ ({}));
   const [addOpen, setAddOpen] = useState(false);
   const [zone, setZone] = useState(/** @type {string|null} */ (null));
   const [note, setNote] = useState("");
@@ -55,6 +56,7 @@ export function HealthView({ base }) {
     const f = formOf(h);
     setDraft(filled ? f : Object.fromEntries(HEALTH_IDS.filter(id => isAnswered(f[id])).map(id => [id, f[id]])));
     setDraftZones([...zones.map(z => z.zone).filter(id => CARE_ZONES.some(c => c.id === id)), ...(h.whereUnsure === true ? [WHERE_UNSURE] : [])]);
+    setDraftWords({ ...(h.words || {}) });
     setQuizOpen(true);
   };
   const saveQuiz = () => {
@@ -68,7 +70,7 @@ export function HealthView({ base }) {
     // « Je ne sais pas où » (sans zone cochée) : séance prudente jusqu'à ce qu'une zone soit choisie (NC-02).
     const whereUnsure = sync ? draftZones.includes(WHERE_UNSURE) && !draftZones.some(isCareZone) : undefined;
     const token = store.update("Questionnaire santé", x => {
-      let n = E.answerHealth(x, { clientId: me.id, answers, unsure, whereUnsure }, t);
+      let n = E.answerHealth(x, { clientId: me.id, answers, unsure, whereUnsure, words: draftWords }, t);
       if (sync) {
         for (const z of draftZones) if (isCareZone(z) && !had.includes(z)) n = E.addZone(n, { clientId: me.id, zone: z }, t);
         for (const z of had) if (CARE_ZONES.some(c => c.id === z) && !draftZones.includes(z)) n = E.removeZone(n, { clientId: me.id, zone: z }, t);
@@ -181,7 +183,7 @@ export function HealthView({ base }) {
         <${Button} kind="primary" disabled=${!allAnswered(draft)} onClick=${saveQuiz}>Enregistrer<//>`}>
       <p class="sub small sc-sheet-lead">Vérifie chaque réponse. Si tu hésites, «${NB}Je ne sais pas${NB}» compte comme un oui, par prudence.</p>
       <${HealthQuestions} form=${draft} onChange=${setDraft} coach=${coach ? name : null} idPrefix="sante-hq" okText=${HEALTH_OK}
-        zones=${draftZones} onZones=${setDraftZones} />
+        zones=${draftZones} onZones=${setDraftZones} me=${me} words=${draftWords} onWords=${setDraftWords} />
     <//>
 
     <${Sheet} open=${addOpen} onClose=${() => setAddOpen(false)} title="Ajouter une zone à ménager"

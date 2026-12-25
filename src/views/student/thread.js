@@ -51,7 +51,7 @@ export function ThreadView({ base, mode = "demo", over = false }) {
 function ToAssistant({ to }) {
   const nav = useNav();
   useEffect(() => { nav.go(to, { replace: true }); }, [to]);
-  return html`<div class="scroll"><div class="page top-safe"><${Empty} icon="sparkles" title="Ton assistant" text="Ouverture…" /></div></div>`;
+  return html`<div class="scroll"><div class="page top-safe"><${Empty} icon="sparkles" title="Assistant" text="Ouverture…" /></div></div>`;
 }
 
 /**

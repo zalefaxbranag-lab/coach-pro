@@ -106,13 +106,14 @@ export function alertCovers(world, c) {
 
 /**
  * Questionnaire santé avec un « oui » (ou « je ne sais pas ») que le coach n'a pas encore dit avoir vu avec l'élève. Lui
- * écrire ne suffit pas à le régler : la carte revient, jusqu'à « Vu avec Nina » (`health.coachAck`).
+ * écrire ne suffit pas à le régler : la carte revient, jusqu'à « Vu avec Nina » (`health.coachAck`) ; tout de suite si l'élève a
+ * ajouté un « oui » ou une précision depuis (`newsAt`).
  * @param {World} world @param {Client} c @param {number} now @returns {{ id:string, follow:Follow, shown:boolean }|null}
  */
 export function healthOf(world, c, now) {
   if (!c.health || !c.health.flagged || c.health.coachAck) return null;
   const id = `c-sec-health-${c.id}-${c.health.date}`;
-  const follow = followOf(world, id, { legacy: "repondre" });
+  const follow = followOf(world, id, { legacy: "repondre", worse: seen => (/** @type {any} */ (c.health).newsAt || 0) > seen.at });
   return { id, follow, shown: isShown(world, id, follow, now) };
 }
 
