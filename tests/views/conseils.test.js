@@ -17,6 +17,7 @@ const NEW = { id: "c1", invite: { code: "A", sentAt: 1 } }, HERE = { id: "c1", i
 test("coach : rien avant son premier élève, puis l'icône, puis le code de secours quand quelqu'un est là", () => {
   const p = { ns: "pro", code: true, quiet: never };
   assert.equal(tipOf({ ...p, way: "iphone", w: pro([]) }), "", "le premier geste d'abord : ajouter un élève");
+  assert.equal(tipOf({ ...p, way: "iphone", w: pro([{ id: "c1", invite: { code: "A" } }]) }), "", "son lien n'est pas encore parti : une chose à la fois");
   assert.equal(tipOf({ ...p, way: "iphone", w: pro([NEW]) }), "icone");
   assert.equal(tipOf({ ...p, way: "deja", w: pro([NEW]) }), "", "personne n'est arrivé : rien à protéger encore");
   assert.equal(tipOf({ ...p, way: "deja", w: pro([HERE]) }), "code");

@@ -15,7 +15,7 @@ import { ready } from "../../ui/lazy.js";
 import { Button, Field, IconButton, Input, Notice, TopBar } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { PASS_MIN, mailFix, trouble, troubleOf } from "./account-words.js";
-import { rememberSpace } from "./kept.js";
+import { demoProfile, rememberSpace } from "./kept.js";
 
 /** @typedef {import("./account-words.js").Trouble} Trouble */
 
@@ -69,7 +69,8 @@ const here = async ns => { try { const a = await accounts.read(ns); return !!a &
 /** « Crée ton espace » : trois champs, et l'app est à lui. */
 export function CreateScreen() {
   const nav = useNav();
-  const [first, setFirst] = useState(""), [mail, setMail] = useState(""), [pass, setPass] = useState("");
+  // Le prénom donné à la démo (« ta démo à ton nom ») n'est pas redemandé.
+  const [first, setFirst] = useState(() => { const d = demoProfile(); return d ? d.firstName : ""; }), [mail, setMail] = useState(""), [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
   const [t, setT] = useState(/** @type {Trouble|null} */ (null));
   const err = (/** @type {string} */ f) => (t && t.field === f && !t.go ? t.text : undefined);

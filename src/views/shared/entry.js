@@ -149,7 +149,7 @@ export function Entry() {
       <div class="stack" style="--gap:12px">
         ${known && known.pro && html`<${Door} icon="clipboard-list" primary title="Ouvrir mon espace" text=${hints.pro && hints.pro.name ? `L'espace ${deNom(hints.pro.name)}` : "Mon espace coach"} onClick=${() => nav.go("/pro")} />`}
         ${known && known.suivi && html`<${Door} icon="smartphone" tone="ok" primary title="Ouvrir mon suivi" text=${hints.suivi && hints.suivi.coach ? `Avec ${hints.suivi.coach}` : "Avec mon coach"} onClick=${() => nav.go("/suivi")} />`}
-        ${link && html`<${Door} icon="smartphone" tone="ok" primary title="Reprendre mon app" text=${[link.student, link.coach ? `avec ${link.coach}` : ""].filter(Boolean).join(", ") || "Ton suivi, là où tu l'as laissé"} onClick=${() => nav.go("/eleve")} />`}
+        ${link && !real && html`<${Door} icon="smartphone" tone="ok" primary title="Reprendre mon app" text=${[link.student, link.coach ? `avec ${link.coach}` : ""].filter(Boolean).join(", ") || "Ton suivi, là où tu l'as laissé"} onClick=${() => nav.go("/eleve")} />`}
         ${!(known && known.pro) && html`<${Door} icon="clipboard-list" primary=${!real && !link} title="Je suis coach" text="Crée ton espace en une minute" onClick=${() => nav.go("/creer")} />`}
         ${!(known && known.suivi) && html`<${Door} icon="smartphone" tone="ok" primary=${!real && !link} title="J'ai un coach" text="Ouvre le lien qu'on t'a envoyé" onClick=${() => setPaste("lien")} />`}
       </div>
@@ -166,7 +166,7 @@ export function Entry() {
         <span class="muted small">Version ${VERSION}</span>
       </div></footer>
     </main>
-    <${DemoSheet} open=${demos} onClose=${() => setDemos(false)} profile=${known && demo ? profile : null} asLink=${!!link}
+    <${DemoSheet} open=${demos} onClose=${() => setDemos(false)} profile=${known && demo ? profile : null} link=${link} asDoor=${!real}
       onCoach=${() => { setDemos(false); if (!known || (demo && profile)) nav.go("/coach"); else setPerso(true); }} onRename=${() => { setDemos(false); setPerso(true); }} />
     <${PersonalizeSheet} open=${perso} onClose=${() => setPerso(false)} onDone=${() => { setPerso(false); nav.go("/coach"); }} />
     <${LinkSheet} open=${paste === "lien"} onClose=${() => setPaste("")} onOther=${(/** @type {string} */ text) => { setOld(text); setPaste("suivi"); }} onFile=${() => setPaste("fichier")} />
@@ -175,15 +175,15 @@ export function Entry() {
 }
 
 /**
- * La démo : tout voir sans rien créer. @param {{ open: boolean, onClose: () => void, profile: import("./kept.js").DemoProfile|null, asLink: boolean, onCoach: () => void, onRename: () => void }} p
+ * La démo : tout voir sans rien créer. @param {{ open: boolean, onClose: () => void, profile: import("./kept.js").DemoProfile|null, link: Found["link"], asDoor: boolean, onCoach: () => void, onRename: () => void }} p
  */
-function DemoSheet({ open, onClose, profile, asLink, onCoach, onRename }) {
+function DemoSheet({ open, onClose, profile, link, asDoor, onCoach, onRename }) {
   const nav = useNav(), wide = useWindowWidth() >= 1100, name = profile ? profile.firstName : "Léa";
   return html`<${Sheet} open=${open} onClose=${onClose} title="La démo">
     <p class="sub sc-sheet-lead">Des élèves fictifs. Touche à tout : rien ne part de cet appareil, sauf ce que tu demandes à l'IA.</p>
     <div class="stack" style="--gap:10px">
       <${Door} icon="clipboard-list" title="Côté coach" text=${profile ? `L'espace ${deNom(name)}, 18 élèves` : "18 élèves, à ton nom"} onClick=${onCoach} />
-      ${!asLink && html`<${Door} icon="smartphone" tone="ok" title="Côté élève" text=${`L'app de Julie, élève ${deNom(name)}`} onClick=${() => nav.go("/eleve")} />`}
+      ${!(link && asDoor) && html`<${Door} icon="smartphone" tone="ok" title="Côté élève" text=${`L'app ${deNom((link && link.student) || "Julie")}, élève ${deNom((link && link.coach) || name)}`} onClick=${() => nav.go("/eleve")} />`}
       ${FLAGS.presentation && wide && html`<${Door} icon="monitor" tone="neutral" title="Les deux côte à côte" text="En direct, sur cet écran" onClick=${() => nav.go("/presentation")} />`}
       ${profile && html`<${Button} kind="ghost" block icon="pencil" onClick=${() => { haptic("tap"); onRename(); }}>Changer le nom ou la couleur<//>`}
     </div>

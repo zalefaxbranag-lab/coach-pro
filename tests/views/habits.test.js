@@ -69,7 +69,7 @@ test("qui les choisit : l'élève sans coach et l'élève invité ; jamais à la
 });
 
 test("ce que l'élève lit : le partage des repas montre aussi ses habitudes, et c'est écrit", () => {
-  assert.equal(scopeOf("nutrition").title, "Nutrition");
+  assert.equal(scopeOf("nutrition").title, "Repas");
   assert.equal(scopeOf("nutrition", true).title, "Repas et habitudes");
   for (const m of ["aucune", "habitudes", "calories", "macros"]) {
     assert.match(mealsWhat(m, true), /habitudes que tu coches/);

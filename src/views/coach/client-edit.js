@@ -160,7 +160,7 @@ export function ficheEffects(w, c, patch, now, waiting) {
     else if (body && !b) {
       // Rien à calculer encore : ce qui manque, ou pourquoi l'app ne vise rien (mineur, grossesse…).
       const mode = E.nutritionModeOf(next), left = after ? bodyMissing(after.missing) : "";
-      out.push({ icon: "utensils", text: mode !== "calories" && mode !== "macros" ? "Gardé sur sa fiche : ça servira si tu passes son suivi en calories, dans « Nutrition »."
+      out.push({ icon: "utensils", text: mode !== "calories" && mode !== "macros" ? "Gardé sur sa fiche : ça servira si tu passes son suivi en calories, dans « Repas »."
         : after && after.coachNote ? after.coachNote : left ? `Pour calculer sa cible, il manque encore ${left}${after && after.missing.includes("poids") ? " et une pesée récente" : ""}.` : "Pour calculer sa cible, il manque encore une pesée récente." });
     }
     const kept = new Set(n.decisions.map(d => d.id)), gone = w.decisions.find(d => d.clientId === c.id && !kept.has(d.id));

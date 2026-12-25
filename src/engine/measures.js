@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * Les mensurations d'un élève (`day.measures`), par tour et par jour : ce qui a été noté, la première et la dernière fois, et l'écart,
- * dit sans le juger. Elles suivent le partage du poids (« Corps ») : son coach ne lit que ce que l'élève partage (`coachDays`).
+ * dit sans le juger. Elles suivent le partage du poids (« Poids ») : son coach ne lit que ce que l'élève partage (`coachDays`).
  * Ce module lit et met en mots ; il n'écrit rien (`logMeasures`, hier.js).
  */
 import { MEASURES, measureOf } from "../domain/measures.js";

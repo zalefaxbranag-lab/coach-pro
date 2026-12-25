@@ -16,6 +16,8 @@ import { InstallSheet, useInstallWay } from "./install.js";
 /** @typedef {import("../../lib/types.js").World} World */
 
 const came = (/** @type {import("../../lib/types.js").Client|null|undefined} */ c) => !!c && (!c.invite || typeof c.invite.joinedAt === "number");
+/** Son lien est parti (ou il a déjà servi) : les trois premiers pas sont faits. */
+const reached = (/** @type {import("../../lib/types.js").Client} */ c) => came(c) || !!(c && c.invite && c.invite.sentAt);
 
 /**
  * Le conseil du moment, « » s'il n'y en a pas (pur). `push` : les notifications sont possibles ici et n'ont jamais été demandées ;
@@ -23,9 +25,9 @@ const came = (/** @type {import("../../lib/types.js").Client|null|undefined} */ 
  * @param {{ ns: 'pro'|'suivi', way: import("./install.js").InstallWay, w: World, push: boolean, code: boolean, quiet: (kind: string) => boolean }} p @returns {''|'icone'|'notif'|'code'}
  */
 export function tipOf({ ns, way, w, push, code, quiet }) {
-  // Le premier geste d'abord : ajouter un élève, répondre aux questions de départ. Suivi terminé : plus rien à conseiller.
+  // Le premier geste d'abord : ajouter un élève et lui envoyer son lien, répondre aux questions de départ. Suivi terminé : plus rien à conseiller.
   const me = w.clients.find(c => c.id === w.me.clientId);
-  if (ns === "pro" ? !w.clients.length : !came(me) || me?.status === "termine") return "";
+  if (ns === "pro" ? !w.clients.some(reached) : !came(me) || me?.status === "termine") return "";
   if (way !== "deja" && way !== "ordi" && !quiet("icone")) return "icone";
   if (push && !quiet("notif")) return "notif";
   return ns === "pro" && code && !quiet("code") && w.clients.some(c => c && !!c.invite && came(c)) ? "code" : "";
