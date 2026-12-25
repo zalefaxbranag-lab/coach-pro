@@ -68,23 +68,24 @@ export function ProgramHead({ p, act, selected, nameRef, say }) {
   </div>`;
 }
 
-/** Les notes d'un programme : ce que lira l'élève, et celles que le coach garde pour lui. @param {{ p: Program, full?: boolean }} props */
-export function ProgramNotes({ p, full = false }) {
+/** Les notes d'un programme : ce que lira l'élève, et celles que le coach garde pour lui (`own` : pas déjà montrées ailleurs). @param {{ p: Program, full?: boolean, own?: boolean }} props */
+export function ProgramNotes({ p, full = false, own = true }) {
   const { word } = useWord();
   const notes = (p.notes || "").trim(), mine = (p.coachNotes || "").trim();
   return html`
     ${notes && html`<${NotesBox} id=${`cb-notes-${p.id}`} label=${`Ce que lira ${leMot(word)}`} icon="message-circle" text=${notes} full=${full} />`}
-    ${mine && html`<${NotesBox} id=${`cb-mine-${p.id}`} label=${`Notes pour toi, ${leMot(word)} ne les voit pas`} icon="lock" text=${mine} full=${full} private=${true} />`}`;
+    ${mine && own && html`<${NotesBox} id=${`cb-mine-${p.id}`} label=${`Notes pour toi, ${leMot(word)} ne les voit pas`} icon="lock" text=${mine} full=${full} private=${true} />`}`;
 }
 
 /**
  * Notes de l'en-tête : un intitulé (pour qui elles sont), deux lignes et « Lire tout » quand elles sont longues.
- * @param {{ id: string, label: string, icon: string, text: string, full: boolean, private?: boolean }} props
+ * `beside` : un texte à recopier, qui reste à côté pendant la saisie (RC1-39).
+ * @param {{ id: string, label: string, icon: string, text: string, full: boolean, private?: boolean, beside?: boolean }} props
  */
-export function NotesBox({ id, label, icon, text, full, private: own }) {
+export function NotesBox({ id, label, icon, text, full, private: own, beside = false }) {
   const [more, setMore] = useState(full);
   const long = text.length > 140 || text.split("\n").length > 2;
-  return html`<div class=${`cb-phead-notes-box${own ? " is-private" : ""}`}>
+  return html`<div class=${`cb-phead-notes-box${own ? " is-private" : ""}${beside ? " is-beside" : ""}`}>
     <span class="xs cb-phead-lbl"><${Icon} name=${icon} size=${13} />${label}</span>
     <p class=${`small sub cb-phead-notes wrap-any${long && !more ? " clamp2" : ""}`} id=${id}>${text}</p>
     ${long && html`<button type="button" class="link small cb-more" aria-expanded=${String(more)} aria-controls=${id}

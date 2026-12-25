@@ -28,7 +28,7 @@ import { awayTail, willRead } from "./away.js";
 import { getTemplate } from "../../domain/templates.js";
 import { isBlankProgram } from "../../domain/program.js";
 import { duplicateProgram, programToSave, rebaseDraft, sameContent } from "./editor-model.js";
-import { getDraft, putDraft, dropDraft, restoreOf, startOf, useDrafts, draftsAtRisk, flushDrafts } from "./editor-drafts.js";
+import { getDraft, putDraft, dropDraft, draftKept, restoreOf, startOf, useDrafts, draftsAtRisk, flushDrafts } from "./editor-drafts.js";
 import { useWidth } from "./editor-fields.js";
 import { Plan, ProgramHead, ProgramNotes, NotesBox, IssuesBox } from "./editor-plan.js";
 import { NodePanel } from "./editor-panels.js";
@@ -108,7 +108,7 @@ function LibraryView({ base, t }) {
     haptic("success");
     // Annuler retire la copie et ramène au modèle (l'écran de la copie n'existe plus).
     const back = `${base}/programme/${encodeURIComponent(t.id)}`;
-    toast(`Copie ajoutée à ${quote("Mes programmes")} : adapte-la à ta façon.`, { tone: "ok", undo: () => { if (store.revert(token)) nav.go(back, { replace: true }); } });
+    toast(`Copie ajoutée à tes programmes : adapte-la à ta façon.`, { tone: "ok", undo: () => { if (store.revert(token)) nav.go(back, { replace: true }); } });
     nav.go(`${base}/programme/${encodeURIComponent(copy.id)}`, { replace: true });
   };
   const assign = () => nav.go(`${base}/assigner/${encodeURIComponent(t.id)}`);
@@ -226,7 +226,7 @@ function EditView({ base, saved }) {
     },
   }), []);
   // Programme tout juste créé par « + », encore vide : pas de « points à vérifier » avant la 1re modification (CP-23).
-  const blank = !saved.clientId && !draft && isBlankProgram(saved);
+  const blank = !saved.clientId && !draft && isBlankProgram({ ...saved, coachNotes: "" });
   // À l'arrivée, les séances sont repliées : on lit le programme d'un coup d'œil. Dépliées d'office : la prochaine séance de
   // l'élève (celle qu'on vient ajuster), la séance d'un programme qui n'en a qu'une, et tout programme encore vide.
   const openAt = useMemo(() => {
@@ -273,11 +273,15 @@ function EditView({ base, saved }) {
     addEventListener("beforeunload", h);
     return () => removeEventListener("beforeunload", h);
   }, [dirty]);
-  // Sortie de l'éditeur (Retour, onglet, geste retour) : un programme resté vide depuis « + » est retiré, rien ne
-  // traîne dans « Mes programmes » (CP-23). Un brouillon gardé ou un élève qui le suit le gardent.
+  // Sortie de l'éditeur (Retour, onglet, geste retour) : le même sort partout. Un travail pas enregistré reste en brouillon, et c'est
+  // dit (RC1-25) ; un programme resté vide depuis « + » est retiré, rien ne traîne dans « Mes programmes » (CP-23). Un élève qui le suit le garde.
   useEffect(() => () => {
-    const p = savedRef.current;
-    if (local.get() || getDraft(p.id) || !isBlankProgram(p)) return;
+    const p = savedRef.current, rec = getDraft(p.id);
+    if (rec) toast(draftKept(), { icon: "pencil", action: { label: "Effacer", onClick: () => {
+      dropDraft(p.id);
+      toast("Brouillon effacé.", { undo: () => putDraft(p.id, rec.draft, rec.version, rec.base) });
+    } } });
+    if (local.get() || rec || !isBlankProgram(p)) return;
     const now = store.get();
     // Déjà retiré (« Supprimer »), ou assigné (une copie d'élève part de lui) : on n'y touche pas.
     if (!now || !now.programs.some(x => x.id === p.id) || now.programs.some(x => x.templateId === p.id)) return;
@@ -418,16 +422,7 @@ function EditView({ base, saved }) {
     dropDraft(id);
     if (rec) toast("Modifications jetées.", { undo: () => { putDraft(id, rec.draft, rec.version); setStale(rec); } });
   };
-  const leave = async () => {
-    if (dirty) {
-      const ok = await confirm({ title: "Quitter sans enregistrer ?", text: "Tes modifications seront perdues.",
-        confirmLabel: "Quitter sans enregistrer", cancelLabel: "Rester", danger: true });
-      if (!ok) return;
-      local.set(null);
-      dropDraft(id);
-    }
-    nav.back(client ? `${base}/eleve/${encodeURIComponent(client.id)}` : `${base}/programmes`);
-  };
+  const leave = () => nav.back(client ? `${base}/eleve/${encodeURIComponent(client.id)}` : `${base}/programmes`);
   const goAssign = () => nav.go(`${base}/assigner/${encodeURIComponent(id)}`);
   const assign = async () => {
     if (!dirty) { goAssign(); return; }
@@ -474,7 +469,7 @@ function EditView({ base, saved }) {
     setMenu(false);
     const ok = await confirm({
       title: "Supprimer ce programme ?",
-      text: removeCopiesText(follow, word) || `Il disparaît de ${quote("Mes programmes")}.`,
+      text: removeCopiesText(follow, word) || "Il disparaît de tes programmes.",
       confirmLabel: "Supprimer", danger: true,
     });
     if (!ok) return;
@@ -523,13 +518,16 @@ function EditView({ base, saved }) {
       : dot(`${tpl ? `Copie de ${quote(tpl.name)}. ` : ""}Tes changements ne touchent ${queNom(who)}`)}</p>`
     : followed && html`<p class="cb-who small sub"><${AvatarStack} people=${follow.following} later=${follow.upcoming} /><span>${followed}</span></p>`;
 
+  // « Saisir à la main » après une lecture ratée : le texte collé reste sous les yeux (RC1-39).
+  const beside = nav.params.texte === "1" ? (current.coachNotes || "").trim() : "";
   const selIsProgram = !ws.sel || ws.sel.kind === "program";
   const left = html`
     ${banners}
     <${ProgramHead} p=${current} act=${ws.act} selected=${wide && selIsProgram} nameRef=${nameRef} say=${say} />
+    ${beside && html`<${NotesBox} id="cb-beside" label=${`Ton texte, ${leMot(word || "élève")} ne le voit pas`} icon="clipboard-list" text=${beside} full=${true} private=${true} beside=${true} />`}
     <${IssuesBox} issues=${ws.issues} act=${ws.act} />
     <${Plan} ...${ws.planProps} />
-    <${ProgramNotes} p=${current} />`;
+    <${ProgramNotes} p=${current} own=${!beside} />`;
 
   const right = html`<${IconButton} icon="ellipsis" label="Plus d'actions" onClick=${() => setMenu(true)} />`;
   const title = !client ? "Programme" : `${isNext ? "Prochain cycle" : isOld ? "Ancien programme" : "Programme"} ${deNom(who)}`;
@@ -572,7 +570,7 @@ function EditView({ base, saved }) {
       <${List} plain=${true}>
         ${isTemplate && dirty && html`<${Row} icon="users" title=${`Donner à mes ${words}`} onClick=${() => { setMenu(false); assign(); }} />`}
         ${client && html`<${Row} icon="user" title=${`Voir la fiche ${deNom(who)}`} onClick=${() => { setMenu(false); nav.go(`${base}/eleve/${encodeURIComponent(client.id)}`); }} />`}
-        ${isTemplate && html`<${Row} icon="copy" title="Dupliquer ce programme" sub=${dirty ? "Enregistre d'abord tes modifications." : `La copie rejoint ${quote("Mes programmes")}.`}
+        ${isTemplate && html`<${Row} icon="copy" title="Dupliquer ce programme" sub=${dirty ? "Enregistre d'abord tes modifications." : "La copie rejoint tes programmes."}
           onClick=${dirty ? undefined : duplicate} />`}
         ${isTemplate && html`<${Row} icon="trash-2" tone="danger" title="Supprimer ce programme"
           sub=${removeRowSub(follow, word)} onClick=${remove} />`}

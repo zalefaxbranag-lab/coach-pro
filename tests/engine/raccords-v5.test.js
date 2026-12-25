@@ -299,8 +299,8 @@ test("deux Julie : la propagation, « Assigner » et Activité les distinguent, 
   const c = (/** @type {string} */ id, /** @type {string} */ lastName) => /** @type {any} */ ({ id, firstName: "Julie", lastName, status: "actif", level: "essentiel", health: { answers: {}, flagged: false, zones: [{ zone: "genou" }] }, consent: {} });
   const w = /** @type {any} */ ({ v: 1, createdAt: 0, clients: [c("a", "Moreau"), c("b", "Martin")], programs: [], days: {}, cards: {}, decisions: [] });
   assert.equal(someNames(w.clients, w), "Julie Mo. et Julie Ma.");
-  const z = assignChecks(w, /** @type {any} */ ({ id: "t", level: "essentiel", sessions: [] }), w.clients).find(x => x.id === "zones");
-  assert.equal(z?.title, "Zones à ménager : Julie Mo. (genou) et Julie Ma. (genou)");
+  const z = assignChecks(w, /** @type {any} */ ({ id: "t", level: "expert", sessions: [] }), w.clients).find(x => x.id === "niveau");
+  assert.equal(z?.title, "Julie Mo. et Julie Ma. : en reprise ou en suivi Essentiel");
   const inv = w.clients.map((/** @type {any} */ x) => ({ client: x, formula: "mensuel", price: 100 })), name = (/** @type {any} */ x) => E.shownName(w, x);
   assert.match(invitesText(inv, name), /comptées à l'arrivée de Julie Mo\. et Julie Ma\.$/);
   assert.match(invitesText(inv), /comptées à chaque arrivée$/, "sans nom de famille : jamais « Julie et Julie »");

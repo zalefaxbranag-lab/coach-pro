@@ -520,7 +520,7 @@ const SEND = /^(Envoyer à .+|Valider sans répondre)$/;
 /** Ouvre les chiffres d'un bilan (et son résumé entier), s'ils sont repliés. @param {any} t */
 const figures = async t => { await t.see(/Sa semaine/, { timeout: 10000 }); const b = t.page.getByRole("button", { name: "Voir les chiffres", exact: true }).first(); if (await b.count()) { await b.click(); await t.page.waitForTimeout(300); } };
 /** Fiche élève : la page rangée derrière une ligne → son onglet, et le début de la ligne. @type {Record<string, [string, RegExp]>} */
-const FICHE = { Semaine: ["Suivi", /^Sa semaine/], "Progrès": ["Suivi", /^Ses progrès/], "Séances passées": ["Suivi", /^Séances passées/], "Règles": ["Programme", /^Règles pour/],
+const FICHE = { Semaine: ["Suivi", /^Sa semaine/], Changements: ["Suivi", /^\d+ changements?/], "Progrès": ["Suivi", /^Ses progrès/], "Séances passées": ["Suivi", /^Séances passées/], "Règles": ["Programme", /^Règles pour/],
   "Santé": ["Infos", /^Santé/], Repas: ["Infos", /^Repas/], Habitudes: ["Infos", /^Habitudes/], Paiements: ["Infos", /^Formule et paiements/], Notes: ["Infos", /^Notes privées/] };
 
 J("C01", "coach", "Première ouverture : entrer dans la démo à son nom et sa couleur", { key: true }, async t => {
@@ -1035,7 +1035,7 @@ J("C14", "coach", "Fiche élève : suivi, programme, progrès, infos (santé, pa
     await t.openClient("Julie");
     await t.see(/Sa semaine/);
     await t.see(/Prévu aujourd'hui/);
-    await t.see(/Ce qui a changé/);
+    await t.see(/\d+ changements?/);
     await t.ficheTab("Progrès");
     await t.see(/4 dernières semaines/);
     await t.see(/sur \d+ prévues/);
@@ -1200,7 +1200,7 @@ J("C16", "coach", "Éditeur : dupliquer un modèle, modifier une séance, ajoute
     await t.page.getByRole("button", { name: nb(/^Full body débutant, modèle/) }).first().click();
     await t.see(/3 séances de 40 min par semaine, pendant 8 semaines\./);
     await t.tap(/^L'adapter$/);
-    await t.toast(/Copie ajoutée à « Mes programmes »/);
+    await t.toast(/Copie ajoutée à tes programmes/);
     await t.page.waitForFunction(() => /#\/coach\/programme\/prg_/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'éditeur de la copie ne s'ouvre pas"); });
     pid = await t.page.evaluate(() => decodeURIComponent(location.hash.split("/programme/")[1].split("?")[0]));
     await programNamed(t, /\(ma version\)$/);
@@ -1269,7 +1269,7 @@ J("C16", "coach", "Éditeur : dupliquer un modèle, modifier une séance, ajoute
     ok(r && r.names.join("|") === "Séance A jambes|Séance B|Séance C", `séances enregistrées : ${r && r.names.join(", ")}`);
     ok(r.circuit, "bloc Circuit perdu au rechargement");
     await t.go("#/coach/programmes");
-    await t.see(/Mes programmes/);
+    await t.see(/Mes (autres )?programmes/);
     await t.see(/Full body débutant \(ma version\)/);
   });
 });
@@ -1337,7 +1337,7 @@ async function saveImported(t, res) {
     ok(name.trim().length > 2, "aucun nom proposé pour le programme importé");
     await t.tap(/^Enregistrer$/, s);
     await t.see(/^Enregistré$/m);
-    await t.see(new RegExp(`${res.program.sessions.length} séances, dans « Mes programmes »`));
+    await t.see(new RegExp(`${res.program.sessions.length} séances, dans tes programmes`));
     ok(await t.btn(/^Donner à mes élèves$/).isVisible(), "« Donner à mes élèves » n'est pas proposé juste après l'import");
     await t.tap(/^Voir le programme$/);
     await t.page.waitForFunction(() => /#\/coach\/programme\//.test(location.hash), null, { timeout: 8000 });
@@ -1351,7 +1351,7 @@ async function saveImported(t, res) {
     const want = itemsOfProgram(res.program).map(i => normName(i.name)).sort().join("|");
     ok(r.items.map(normName).sort().join("|") === want, "les exercices enregistrés diffèrent de ceux relus");
     await t.go("#/coach/programmes");
-    await t.see(/Mes programmes/);
+    await t.see(/Mes (autres )?programmes/);
     await t.see(name.slice(0, 30));
   });
   return pid;
@@ -13937,7 +13937,9 @@ J("C142", "coach", "Programmes : un compte neuf voit trois grands chemins ; de z
   const EMPTY = () => t.world(() => { window.__elanJ.store.update("vide", (/** @type {any} */ w) => ({ ...w, clients: [], programs: [], days: {}, messages: [], checkins: [], decisions: [], cards: {}, me: { clientId: null } })); });
   await t.step("mes programmes tout de suite : un nom, une phrase ; aucun bouton plein de trop", async () => {
     await t.tap(/^Programmes$/);
-    await t.see(/Haut \/ Bas 4 jours[\s\S]{0,80}4 séances/);
+    await t.see(/Donnés à mes élèves[\s\S]{0,900}Haut \/ Bas 4 jours[\s\S]{0,80}4 séances/);
+    await t.see(/Full body débutant/, { msg: "un modèle prêt que Julie suit manque aux programmes en cours" });
+    await t.notSee(/Par quoi commencer/, "la question du premier jour, alors que des élèves suivent déjà un programme");
     if (!t.wide) await t.see(/4 séances par semaine, 3 élèves/);
     ok(await t.page.locator(".cb-programs .btn:is(.primary, .inverse)").count() === 0, "un bouton plein sur la liste");
     await t.shot("liste");
@@ -13960,7 +13962,7 @@ J("C142", "coach", "Programmes : un compte neuf voit trois grands chemins ; de z
     await t.see(/Par quoi commencer \?/);
     const ways = await t.page.locator(".cb-way").allInnerTexts();
     ok(ways.length === 3 && /^Importer le mien/.test(ways[0]), `les chemins : ${ways.join(" | ")}`);
-    await t.notSee(/Mes programmes|Aucun/, "une section vide annoncée");
+    await t.notSee(/Mes (autres )?programmes|Donnés à|Aucun/, "une section vide annoncée");
     await t.shot("vide");
   });
   await t.step("« Partir de zéro » ouvre l'éditeur sur un programme à nommer", async () => {
@@ -14345,20 +14347,29 @@ J("C133", "coach", "Fiche élève : un nom, une phrase, « Écrire » ; chaque l
   });
 });
 
-J("C134", "coach", "Fiche › Suivi, « Ce qui a changé » : une ligne par changement, le pourquoi et la règle en un toucher, « Annuler ce changement » le défait pour de bon", { key: true }, async t => {
+J("C134", "coach", "Fiche › Suivi : remplacements et changements derrière une seule ligne « N changements » ; sur sa page, le pourquoi et la règle en un toucher, « Annuler ce changement » le défait pour de bon", { key: true }, async t => {
   await t.page.clock.install({ time: MONDAY_0930 });
   await t.enterCoach();
   await t.openClient("Julie");
-  const list = () => t.page.locator(".ca-sec2").filter({ hasText: "Ce qui a changé" }).first();
+  const list = () => t.page.locator("#ca-sec-changements ul.list").first();
   const kept = () => t.saved("demo", (/** @type {any} */ w) => w.decisions.filter((/** @type {any} */ d) => d.clientId === "julie" && d.status === "annulee").length);
   const before = await kept();
-  await t.step("trois changements au plus, sans règle ni jargon à première vue", async () => {
-    await list().waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("« Ce qui a changé » n'est pas dans Suivi"); });
-    ok((await list().locator("li").count()) <= 3, "plus de trois changements d'un coup");
+  await t.step("Suivi : une seule ligne, et aucun remplacement étalé ; sa page dit chaque changement, sans règle ni jargon à première vue", async () => {
+    const line = t.page.locator("#ca-sec-aujourdhui li").filter({ hasText: /\d+ changements?/ });
+    await line.first().waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("pas de ligne « N changements » dans Suivi"); });
+    ok((await line.count()) === 1, "les changements prennent plus d'une ligne");
+    await t.notSee(/Exercice remplacé|Ce qui a changé/, "les remplacements s'étalent encore dans Suivi");
+    const n = Number(((await textOf(line.first())).match(/(\d+) changement/) || [])[1]);
+    await t.shot("une-ligne");
+    await t.ficheTab("Changements");
+    await list().waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("la page des changements est vide"); });
+    ok((await list().locator("li").count()) === n, `${n} annoncés, ${await list().locator("li").count()} sur la page`);
     await t.notSee(/double progression|ta règle/i, "la règle s'affiche avant qu'on la demande");
   });
   await t.step("toucher la première : pourquoi, et comment revenir en arrière", async () => {
-    await list().locator("li button").first().click();
+    // Un remplacement qui protège une zone ne s'annule pas d'un toucher : on ouvre jusqu'au premier qui se défait.
+    const rows = list().locator("li > button.row"), many = await rows.count();
+    for (let i = 0; i < many && !(await t.page.getByRole("button", { name: /^Annuler ce changement/ }).count()); i++) { await rows.nth(i).click(); await t.page.waitForTimeout(250); }
     await t.see(/Annuler ce changement/);
     await t.shot("pourquoi");
     await t.tap(/^Annuler ce changement/);

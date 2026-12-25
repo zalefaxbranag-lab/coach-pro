@@ -184,7 +184,7 @@ export function ImportView({ base }) {
     }
     const res = /** @type {any} */ (r.result);
     if (res && res.danger) {
-      failed({ code: "danger", message: "Ce document évoque un signe grave pour la santé : ton copilote ne le met pas en forme. Saisis ce programme toi-même." }, null, null);
+      failed({ code: "danger", message: "Ce document évoque un signe grave pour la santé : ton copilote ne le met pas en forme. Saisis ce programme toi-même." }, null, input);
       return;
     }
     if (!res || !res.program) { failed({ code: "upstream", message: "L'IA n'a pas répondu correctement. Réessaie dans un instant." }, input, input); return; }
@@ -365,7 +365,7 @@ export function ImportView({ base }) {
         ${banner}
         <div class="cb-done-ico" aria-hidden="true"><${Icon} name="circle-check" /></div>
         <h2 class="h2 wrap-any text-center">${d.name}</h2>
-        <p class="sub text-center">${plural(d.sessions, "séance")}, dans ${quote("Mes programmes")}.${d.kept ? ` ${plural(d.kept, "ligne")} de ton document ${d.kept > 1 ? "y restent" : "y reste"} en texte.` : ""}</p>
+        <p class="sub text-center">${plural(d.sessions, "séance")}, dans tes programmes.${d.kept ? ` ${plural(d.kept, "ligne")} de ton document ${d.kept > 1 ? "y restent" : "y reste"} en texte.` : ""}</p>
         <div class="stack cb-done-acts" style="--gap:10px">
           <${Button} kind="primary" size="l" block icon="users" onClick=${() => { KEEP = null; nav.go(`${base}/assigner/${encodeURIComponent(d.programId)}`); }}>Donner à mes ${words}<//>
           <${Button} kind="secondary" block onClick=${() => { KEEP = null; nav.go(`${base}/programme/${encodeURIComponent(d.programId)}`); }}>Voir le programme<//>
@@ -379,20 +379,28 @@ export function ImportView({ base }) {
     onRetry=${() => { if (st.retry) run(st.retry, st.retry.name || "Document"); }}
     onClear=${() => go({ step: "source", text: st.text, mode: st.mode })}
     onText2=${(/** @type {string} */ text, /** @type {any} */ mode) => { KEEP = { step: "source", text, mode }; }}
-    onManual=${() => {
+    onManual=${(/** @type {string} */ text) => {
       const now = Date.now();
-      const p = newProgram({ name: "Nouveau programme", updatedAt: now });
+      // Le texte collé suit (RC1-39) : dans les notes que le coach garde pour lui, et sous ses yeux dans l'éditeur (`texte=1`). Il reste aussi
+      // ici, pour relancer la lecture plus tard.
+      const p = newProgram({ name: "Nouveau programme", ...(text ? { coachNotes: noteOf(text) } : {}), updatedAt: now });
       const token = store.update("Programme créé", x => E.updateProgram(x, { program: p }, now));
-      if (token) { KEEP = null; nav.go(`${base}/programme/${encodeURIComponent(p.id)}?nouveau=1`); }
+      if (!token) return;
+      KEEP = text ? { step: "source", text, mode: "texte" } : null;
+      nav.go(`${base}/programme/${encodeURIComponent(p.id)}?nouveau=1${text ? "&texte=1" : ""}`);
     }} />`;
 }
+/** Place des notes d'un programme (`repairProgram`). */
+const MAX_NOTES = 4000, CUT = "\n… Trop long pour tenir ici : la suite est dans ton document.";
+/** Le texte collé, tel quel ; trop long pour tenir : le début, et c'est dit. @param {string} text */
+export const noteOf = text => (text.length <= MAX_NOTES ? text : text.slice(0, MAX_NOTES - CUT.length).trimEnd() + CUT);
 
 /**
  * Étape 1 : choisir la source.
  * `saved` : relecture rangée (rechargement, app fermée) : « Reprendre » ou « Abandonner » (CP-08).
  * @param {{ base: string, st: { error?: ImportError|null, retry?: ImportInput|null, text?: string, mode?: 'pdf'|'image'|'texte'|null },
  *   banner?: any, onFile: (f: File|null|undefined, kind: 'pdf'|'image') => void, onText: (t: string) => void, onSample: () => void,
- *   onRetry: () => void, onClear: () => void, onManual: () => void, onText2: (t: string, mode: any) => void,
+ *   onRetry: () => void, onClear: () => void, onManual: (text: string) => void, onText2: (t: string, mode: any) => void,
  *   saved?: KeptReview|null, onResume?: () => void, onDropSaved?: () => void }} props
  */
 function Source({ base, st, banner, onFile, onText, onSample, onRetry, onClear, onManual, onText2, saved, onResume, onDropSaved }) {
@@ -468,7 +476,7 @@ function Source({ base, st, banner, onFile, onText, onSample, onRetry, onClear, 
           action=${html`<div class="hstack wrap" style="--gap:8px">
             ${retryable && html`<${Button} kind="secondary" size="s" icon="rotate-ccw" onClick=${onRetry}>Réessayer<//>`}
             ${fallbackOk && html`<${Button} kind="secondary" size="s" icon="sparkles" onClick=${onSample}>Essayer avec l'exemple<//>`}
-            ${["refused", "danger", "not_configured", "offline"].includes(err.code) ? html`<${Button} kind="secondary" size="s" icon="pencil" onClick=${onManual}>Saisir à la main<//>` : null}
+            ${["refused", "danger", "not_configured", "offline"].includes(err.code) ? html`<${Button} kind="secondary" size="s" icon="pencil" onClick=${() => onManual(mode === "texte" ? text.trim() : "")}>Saisir à la main<//>` : null}
             ${(err.code === "too_large" || err.code === "file_type" || err.code === "file_read") && mode !== "texte" ? html`<${Button} kind="secondary" size="s" icon="file-up" onClick=${() => choose(mode === "image" ? "image" : "pdf")}>Choisir un autre fichier<//>` : null}
             ${err.code === "office" ? html`<${Button} kind="secondary" size="s" icon="clipboard-list" onClick=${() => choose("texte")}>Coller le texte<//>` : null}
           </div>`}>

@@ -66,10 +66,12 @@ Les adresses (`#/coach/activite`, `?tab=fil`…) ne changent pas : les liens gar
 **Fiche élève** — « Où en est cette personne, et qu'est-ce que je fais ? »
 - En-tête court : visage, nom, une phrase d'état avec son icône. Un bouton « Écrire », un « ⋯ » (appeler, modifier la
   fiche, séance faite ensemble, pause, terminer…). Objectif, niveau, format, ancienneté : dans « Infos ».
-- Onglets : Suivi · Programme · Messages · Infos. « Suivi » montre la semaine et ce qui a changé, pas dix cartes.
+- Onglets : Suivi · Programme · Messages · Infos. « Suivi » montre la semaine, une douleur et la séance
+  du jour ; ce qui a changé tient sur une ligne (« 7 changements ») qui ouvre sa page.
 
 **Programmes** — « Qu'est-ce que je donne à mes élèves ? »
-- « Mes programmes » tout de suite : nom, une phrase (« 3 séances par semaine, 3 élèves »), chevron.
+- « Donnés à mes élèves » d'abord, les miens comme les modèles prêts, puis le reste des miens : nom, une phrase
+  (« 3 séances par semaine, 3 élèves »), chevron.
 - « + » ouvre trois choix : importer le mien (PDF, photo, texte), partir d'un modèle, partir de zéro.
 - Les modèles : une ligne « Modèles prêts à l'emploi » qui ouvre leur page (la recherche et les filtres sont là).
 - Aucun programme : ces trois choix, en grand, avec « Importer le mien » en premier.

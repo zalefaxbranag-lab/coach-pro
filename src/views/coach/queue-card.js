@@ -7,11 +7,11 @@ import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtTime, fmtDM, dayKey, phoneTz } from "../../lib/dates.js";
-import { clientOf, resolveCard, draftFor, todayFor, guardFor, programFor, coachTzOf, cardDone, tomorrow4h, absenceCharge, sessionCharge, leftLog, daysOf } from "../../engine/index.js";
+import { clientOf, resolveCard, draftFor, todayFor, guardFor, programFor, coachTzOf, cardDone, tomorrow4h, absenceCharge, sessionCharge, leftLog, daysOf, zoneLe } from "../../engine/index.js";
 import { alternativesFor } from "../../domain/exercises.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { codeOfTz, homePhone, phoneOf, showPhone, telHref } from "../../lib/phone.js";
-import { Avatar, Badge, Notice, Empty } from "../../ui/components.js";
+import { Avatar, Badge, Button, Notice, Empty } from "../../ui/components.js";
 import { More } from "../../ui/more.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
@@ -179,22 +179,28 @@ export function CardMore({ w, card, first, g, onAction, onLater }) {
 }
 
 /**
- * Feuille « Changer l'exercice » (douleur pendant une séance) : alternatives qui ménagent la zone.
+ * Feuille « Changer l'exercice » (douleur pendant une séance) : trois alternatives qui ménagent la zone, pour l'exercice concerné d'abord ;
+ * les autres exercices à un toucher (RC1-42).
  * @param {{ w: World, card: Card, now: number, onClose: () => void, onPick: (p: {itemId: string, toExerciseId: string}) => void }} props
  */
-function SwapSheet({ w, card, now, onClose, onPick }) {
+export function SwapSheet({ w, card, now, onClose, onPick }) {
   const first = firstNameOf(w, card.clientId);
   const zone = card.ref && card.ref.zone;
   const plan = todayFor(w, card.clientId, now);
   const items = plan ? plan.items.filter(it => it.exerciseId && it.done < it.sets.length) : [];
   const hit = zone ? items.filter(it => Array.isArray(it.zones) && it.zones.includes(zone)) : [];
-  const list = (hit.length ? hit : items).slice(0, 4), { ban } = guardFor(clientOf(w, card.clientId), plan); // grossesse, séance douce (ELV-06)
+  // Plus rien ne sollicite la zone (l'app a déjà remplacé) : ces remplaçants d'abord, l'échauffement après le reste.
+  const late = (/** @type {typeof items[number]} */ it) => (it.sub ? 0 : 2) + (it.blockType === "mobilite" ? 1 : 0);
+  const all = (hit.length ? hit : [...items].sort((a, b) => late(a) - late(b))).slice(0, 4), { ban } = guardFor(clientOf(w, card.clientId), plan); // grossesse, séance douce (ELV-06)
+  /** @param {typeof items[number]} it */
+  const altsOf = it => alternativesFor(it.exerciseId, zone ? [zone] : [], ban ? 400 : 4).filter(e => !ban || !ban(e)).slice(0, 4);
+  const [more, setMore] = useState(false), rest = all.length - 1, list = more ? all : all.slice(0, 1);
   return html`<${Sheet} open=${true} onClose=${onClose} title=${`Changer l'exercice ${deNom(first)}`}>
     <div class="stack ca-scope" style="--gap:14px">
-      ${zone && html`<p class="small sub" style="margin:0">Alternatives qui ménagent ${zoneLabel(zone).toLowerCase()}. ${first} voit le changement tout de suite dans sa séance.</p>`}
+      ${zone && html`<p class="small sub" style="margin:0">Alternatives qui ménagent ${zoneLe(zone)}. ${first} voit le changement tout de suite dans sa séance.</p>`}
       ${!list.length && html`<${Empty} icon="dumbbell" title="Plus d'exercice à changer" text="La séance est presque finie : écris-lui plutôt un mot." />`}
       ${list.map(it => {
-        const alts = alternativesFor(it.exerciseId, zone ? [zone] : [], ban ? 400 : 4).filter(e => !ban || !ban(e)).slice(0, 4);
+        const alts = altsOf(it).slice(0, more ? 4 : 3);
         return html`<section key=${it.itemId} class="stack" style="--gap:8px">
           <div class="between"><span class="strong wrap-any">${it.sub ? it.sub.toName : it.name}</span><span class="xs muted">${it.done} ${it.done > 1 ? "séries faites" : "série faite"} sur ${it.sets.length}</span></div>
           ${alts.length ? html`<div class="list">
@@ -207,6 +213,7 @@ function SwapSheet({ w, card, now, onClose, onPick }) {
           </div>` : html`<${Notice}>Aucune alternative connue pour cet exercice.<//>`}
         </section>`;
       })}
+      ${!more && (rest > 0 || (rest === 0 && altsOf(all[0]).length > 3)) && html`<${Button} kind="ghost" block onClick=${() => { haptic("tap"); setMore(true); }}>${rest > 0 ? `Voir ${rest > 1 ? `${rest} autres exercices` : "un autre exercice"}` : "Voir plus"}<//>`}
     </div>
   <//>`;
 }

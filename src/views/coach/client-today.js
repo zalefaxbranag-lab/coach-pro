@@ -53,15 +53,16 @@ const FEEL = { facile: { word: "facile", icon: "smile" }, correct: { word: "corr
 
 /**
  * Séance en cours, en direct : progression et séries qui arrivent (la plus récente en haut).
- * @param {{ w: World, client: Client, now: number, limit?: number }} props
+ * `swaps` : dire aussi ses exercices remplacés (sur la fiche, « N changements » les dit déjà).
+ * @param {{ w: World, client: Client, now: number, limit?: number, swaps?: boolean }} props
  */
-export function LiveSession({ w, client, now, limit = 6 }) {
+export function LiveSession({ w, client, now, limit = 6, swaps = true }) {
   const live = sessionInProgress(w, client.id, now);
   const plan = useMemo(() => (live ? todayFor(w, client.id, now) : null), [w, client.id, live && live.setsDone]);
   if (!live) return null;
   const items = new Map((plan ? plan.items : []).map(it => [it.itemId, it]));
   const sets = [...(live.log.sets || [])].sort((a, b) => b.at - a.at).slice(0, limit);
-  const subs = (plan ? plan.substitutions : []).slice(-2);
+  const subs = (plan && swaps ? plan.substitutions : []).slice(-2);
   const lw = liveWords(live); // séries de travail, comme l'en-tête de l'élève (NE-06)
   return html`<div class="ca-live" aria-live="polite">
     <div class="between">
@@ -156,7 +157,7 @@ export function waitingLine(f, pv, level = "Essentiel") {
 }
 
 /**
- * Aujourd'hui, en lignes : la séance, puis seulement ce qui est noté. `waiting` : invitation pas encore ouverte, rien n'est prévu avant
+ * Aujourd'hui, en lignes : la séance, puis seulement ce qui est noté (ses exercices remplacés : « N changements », client-suivi.js). `waiting` : invitation pas encore ouverte, rien n'est prévu avant
  * son arrivée ; on dit ce qui l'attendra (sa première séance, en version découverte pour un élève Essentiel). `onOpen(date, logId)` :
  * ouvrir une séance ; `onPage(page)` : ouvrir la page d'une ligne (santé, progrès, repas, habitudes).
  * @param {{ w: World, client: Client, now: number, waiting?: boolean, onOpen?: (date: string, logId: string) => void, onPage?: (page: string) => void }} props
@@ -225,11 +226,9 @@ function TodayBody({ w, client, now, onOpen, onPage }) {
   const missing = studentAway(w, client) ? [consent.forme !== false && !form.said ? "forme" : "", bodyOn && !weight ? "poids" : "", foodOn && !hasMeals ? "repas" : "", habitsOn && !noted.length ? "habitudes" : ""].filter(x => x && !hid.has(x)) : [];
   // Mesures prises aujourd'hui, par l'élève ou par le coach ; les autres jours sont dans « Ses progrès ».
   const tape = bodyOn && day && day.measures ? MEASURES.flatMap(m => { const v = (day.measures || {})[m.id]; return v ? [`${m.name.toLowerCase()} ${cmTxt(v.cm)}`] : []; }) : [];
-  const swaps = plan && !live ? plan.substitutions : [];
   const rows = [
     hurts.map(l => html`<${Line} key=${l.key} icon=${l.icon} tone=${l.tone || "warn"} title=${l.text} onClick=${to("sante")} />`),
     session,
-    swaps.map(s => html`<${Line} key=${s.itemId} icon="repeat" title="Exercice remplacé" sub=${asSeenBy(coachSwap(w, client, date, s), client.firstName)} />`),
     feels.length > 0 && html`<${Line} icon="battery-medium" title="Forme du jour" sub=${cap(feels.map((l, i) => (i ? l.text[0].toLowerCase() + l.text.slice(1) : l.text)).join(", "))} />`,
     weight && html`<${Line} icon="scale" title=${fmtKg(weight.kg)} sub=${`${Number.isFinite(avg7) ? keepUnits(`Moyenne sur 7 jours : ${fmtKg(Math.round(/** @type {number} */ (avg7) * 10) / 10)}`) : `Pesée de ${fmtTime(weight.at, tzOf(client))}`}${weight.by === "coach" ? ", notée par toi" : ""}`} onClick=${to("tendances")} />`,
     tape.length > 0 && html`<${Line} icon="ruler" title="Mensurations" sub=${cap(tape.join(", "))} onClick=${to("tendances")} />`,
@@ -238,7 +237,7 @@ function TodayBody({ w, client, now, onOpen, onPage }) {
   ].flat().filter(Boolean);
 
   return html`<div class="stack" style="--gap:12px">
-    ${live && html`<div class="card pad"><${LiveSession} w=${w} client=${client} now=${now} /></div>`}
+    ${live && html`<div class="card pad"><${LiveSession} w=${w} client=${client} now=${now} swaps=${false} /></div>`}
     ${rows.length > 0 && html`<ul class="list ca-today">${rows}</ul>`}
     ${missing.length > 0 && html`<p class="small muted ca-empty-line"><${Icon} name="smartphone" />${phoneLine(missing)}</p>`}
   </div>`;

@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
 import { demoCoach } from "../../src/demo/simulate.js";
 import { tsAt } from "../../src/lib/dates.js";
-import { shownNameOf, assignChecks, needsConfirm, someNames, assignFrom, returnable, returnText } from "../../src/views/coach/assign.js";
+import { shownNameOf, assignChecks, zonesLine, needsConfirm, someNames, assignFrom, returnable, returnText } from "../../src/views/coach/assign.js";
 import { fileKind, officeMessage } from "../../src/views/coach/import-file.js";
 import { validKept } from "../../src/views/coach/import-keep.js";
 
@@ -58,20 +58,22 @@ test("assignFrom(…, name) : le nom vu par les élèves passe à la copie ; le 
   assert.deepEqual(same, assignFrom(w, t, ["hugo"], "prg_y", NOW + 1000), "même nom : assignation ordinaire");
 });
 
-test("assignChecks : santé, zones à ménager, reprise face à un programme exigeant, programme déjà suivi ; un élève une fois", () => {
+test("assignChecks : santé, reprise face à un programme exigeant, programme déjà suivi ; un élève une fois ; une zone à ménager n'est pas un point à cocher", () => {
   const w = world();
   const force = /** @type {any} */ (E.templateOf(w, "tpl-force-5x5"));
   const checks = assignChecks(w, force, pick(w, ["martine", "nina", "karim", "hugo", "paul"]));
   assert.deepEqual(checks.map(c => [c.id, c.ids]), [
-    ["sante", ["nina"]], ["zones", ["paul"]], ["niveau", ["martine"]], ["deja", ["karim"]],
+    ["sante", ["nina"]], ["niveau", ["martine", "paul"]], ["deja", ["karim"]],
   ]);
   assert.equal(checks[0].title, "Nina : questionnaire santé « oui »");
-  assert.equal(checks[1].title, "Zones à ménager : Paul (genou)");
-  assert.equal(checks[2].title, "Martine : en reprise ou en suivi Essentiel");
-  assert.equal(checks[3].title, "Karim suit déjà ce programme");
+  assert.deepEqual(pick(w, ["paul", "karim"]).map(c => zonesLine(c, force)), ["Genou à ménager : l'app adapte ses exercices.", ""], "dite sur sa rangée (RC1-26)");
+  const odd = { ...force, sessions: force.sessions.map((/** @type {any} */ s) => ({ ...s, blocks: s.blocks.map((/** @type {any} */ b) => ({ ...b, items: (b.items || []).map((/** @type {any} */ i, /** @type {number} */ k) => (k ? i : { ...i, exerciseId: undefined, name: "Kabuki press" })) })) })) };
+  assert.equal(zonesLine(pick(w, ["paul"])[0], odd), "Genou à ménager : l'app adapte les exercices qu'elle connaît.", "un exercice écrit à la main : pas de promesse");
+  assert.equal(checks[1].title, "Martine et Paul : en reprise ou en suivi Essentiel");
+  assert.equal(checks[2].title, "Karim suit déjà ce programme");
   // Mots sans genre (« ses réponses », pas « lui »), au pluriel quand il y a plusieurs élèves
   assert.equal(checks[0].sub, "Tu n'as pas encore confirmé avoir vu ses réponses (dans « Aujourd'hui »).");
-  assert.match(checks[3].sub, /remplace la sienne : ses réglages/);
+  assert.match(checks[2].sub, /remplace la sienne : ses réglages/);
   const both = E.assignProgram(w, { templateId: "tpl-force-5x5", clientIds: ["hugo"] }, NOW);
   const again = assignChecks(both, force, pick(both, ["karim", "hugo"])).find(c => c.id === "deja");
   assert.equal(again && again.title, "Karim et Hugo suivent déjà ce programme");

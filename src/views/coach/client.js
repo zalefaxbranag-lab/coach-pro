@@ -23,7 +23,7 @@ import { CallButton } from "../shared/call.js";
 import { useClock, stateOf, useWide, fullName, longName } from "./queue-data.js";
 import { withoutLabel, FICHE_TABS, ficheTab, deNom, queNom, openQuestion } from "./queue-logic.js";
 import { WeekSection, LogSessionSheet, lastUnnoted } from "./client-today.js";
-import { SuiviTab } from "./client-suivi.js";
+import { Changes, SuiviTab } from "./client-suivi.js";
 import { InfosTab } from "./client-infos.js";
 import { TrendsSection } from "./client-trends.js";
 import { ProgramSection } from "./client-program.js";
@@ -57,7 +57,7 @@ export function pauseNotice(client, first, today, away = false) {
 
 /** Les pages rangées derrière une ligne d'un onglet, par leur adresse (`?tab=sante`) : leur titre, avec le nom. @type {Record<string, (who: string) => string>} */
 const PAGES = {
-  semaine: who => `Semaine ${deNom(who)}`, tendances: who => `Progrès ${deNom(who)}`, passees: who => `Séances ${deNom(who)}`,
+  semaine: who => `Semaine ${deNom(who)}`, tendances: who => `Progrès ${deNom(who)}`, passees: who => `Séances ${deNom(who)}`, changements: () => "Changements",
   regles: who => `Règles pour ${who}`, sante: who => `Santé ${deNom(who)}`, nutrition: who => `Repas ${deNom(who)}`, habitudes: who => `Habitudes ${deNom(who)}`,
   activite: who => `Paiements ${deNom(who)}`, notes: who => `Notes sur ${who}`,
 };
@@ -264,6 +264,7 @@ function Fiche({ w, client, now, base }) {
     dossier: () => html`<${InfosTab} w=${w} client=${client} now=${now} who=${who} waiting=${waiting} away=${away} notShared=${notShared} onEdit=${openEdit} onPage=${openPage} />`,
     semaine: () => html`<${WeekSection} w=${w} client=${client} now=${now} onOpen=${openSession} />`,
     passees: () => html`<${PastSessions} w=${w} client=${client} now=${now} onOpen=${openSession} />`,
+    changements: () => html`<${Changes} w=${w} client=${client} now=${now} />`,
     tendances: () => html`<${TrendsSection} w=${w} client=${client} now=${now} />`,
     regles: () => html`<${ClientRulesCard} w=${w} client=${client} />`,
     sante: () => html`<${HealthSection} w=${w} client=${client} now=${now} />`,
