@@ -1,8 +1,8 @@
 // @ts-check
 /* « Aujourd'hui » : qui a besoin de moi ? Une phrase, puis une liste où le plus important est ouvert : deux lignes de détail,
-   un geste. Les autres sujets sont des lignes ; en toucher une l'ouvre et referme la précédente, et la suivante s'ouvre toute
-   seule quand un sujet est réglé. Au-delà de sept, « Voir les autres » dit ce qu'il contient. En bas, une seule ligne : ce qui
-   est déjà fait (vu aujourd'hui, à suivre, temps gagné), à l'adresse /gere.
+   un geste. Les autres sujets sont des lignes, ceux d'une même personne sous un seul nom (queue-lines.js) ; en toucher une l'ouvre
+   et referme la précédente, et la suivante s'ouvre toute seule quand un sujet est réglé. Au-delà de sept, « Voir les autres » dit
+   ce qu'il contient. En bas, une seule ligne : ce qui est déjà fait (vu aujourd'hui, en attente, temps gagné), à l'adresse /gere.
    Grand écran : la même liste à gauche (flèches haut et bas), le sujet choisi à droite, où l'on répond sans changer d'écran.
    Compte neuf : trois pas (queue-start.js). */
 import { html, useState, useEffect, useLayoutEffect, useMemo, useRef } from "../../lib/html.js";
@@ -16,23 +16,18 @@ import { autopilot, sessionInProgress, coachTzOf, archiveCheckins, greeting } fr
 import { PageHead, Button } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
-import { useClock, boardOf, splitBoardOf, firstNameOf, pendingOf, minuteOf, useWide, useHold } from "./queue-data.js";
+import { useClock, boardOf, splitBoardOf, firstNameOf, minuteOf, useWide, useHold } from "./queue-data.js";
+import { linesOf, roomOf, useSplit, setSplit } from "./queue-lines.js";
 import { activeNowOf } from "./activity-data.js";
-import { toSendOf } from "./invite-data.js";
 import { loadKnow } from "./know.js";
-import { effortOf, effortLabel, roundMin, wordPlural, splitQueue, bilansMinutes, savedLine, savedOf, doneLine, isOldBilan, cardSubjects, sessionsIn, leadOf, careLine } from "./queue-logic.js";
+import { effortLabel, roundMin, wordPlural, bilansMinutes, savedLine, savedOf, doneLine, cardSubjects, sessionsIn, crowdIn } from "./queue-logic.js";
 import { QueueItem, useCardActions } from "./queue-card.js";
 import { QueuePreview, QueueContext } from "./queue-detail.js";
-import { StartSteps, startOf, startLine } from "./queue-start.js";
+import { StartSteps, startLine } from "./queue-start.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
 /** @typedef {import("../../lib/types.js").Checkin} Checkin */
-/** Une ligne de la liste : un sujet du moteur, ou un travail groupé (bilans de la semaine, vieux bilans, invitations à envoyer).
- * @typedef {{ id: string, card: Card|null }} Item */
-
-/** Lignes montrées avant « Voir les autres » : le sujet ouvert et six autres. */
-const SHOWN = 7;
 /** Le sujet ouvert, gardé quelques minutes : en revenant d'une fiche, on retrouve sa place. `known` : les alertes déjà montrées. */
 const kept = { id: "", until: 0, known: /** @type {Set<string>} */ (new Set()) };
 
@@ -44,29 +39,14 @@ export function QueueView({ base }) {
   const k = minuteOf(now);
   const rootRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   const wide = useWide(rootRef);
-  // Séances en présentiel pas notées : une carte pour toutes, ou une par une quand le coach l'a demandé.
-  const [apart, setApart] = useState(false);
+  // Séances en présentiel pas notées : une carte pour toutes, ou une par une quand le coach l'a demandé, le temps de cet écran.
+  const apart = useSplit();
+  useEffect(() => () => setSplit(false), []);
   const { cards, seen: handled, follow } = (apart ? splitBoardOf : boardOf)(w, now);
-  const pending = pendingOf(w, now);
-  // Bilans de plus de 7 jours : à part dès qu'il y en a deux (retour de vacances), pour ne pas tout ouvrir un par un.
-  const old = pending.filter(c => isOldBilan(w, c, now));
-  const late = old.length >= 2;
-  const recent = late ? pending.filter(c => !old.includes(c)) : pending;
-  const { top, rest } = splitQueue(cards, pending.length > 0);
-  // Une réponse à lire d'abord (« je mange presque plus rien ») : les bilans passent juste après la sécurité, avant les questions.
-  const toRead = recent.map(p => ({ p, why: leadOf(w, p, now) })).filter(x => x.why);
-  const care = careLine(toRead.map(x => firstNameOf(w, x.p.clientId)), toRead.every(x => x.why === "sante"));
-  const unsent = toSendOf(w), start = startOf(w);
-  /** @param {string} id @param {boolean} on @returns {Item[]} */
-  const own = (id, on) => (on ? [{ id, card: null }] : []);
-  const of = (/** @type {Card[]} */ list) => list.map(card => ({ id: card.id, card }));
-  const bilans = own("~bilans", recent.length > 0);
-  const items = /** @type {Item[]} */ ([...of(top.filter(c => c.type === "securite")), ...(care ? bilans : []), ...of(top.filter(c => c.type !== "securite")),
-    ...own("~envoi", unsent.length > 0), ...(care ? [] : bilans), ...own("~anciens", late), ...of(rest)]);
-  // Au-delà de sept lignes, le reste se replie et se nomme (N-01) ; la sécurité et les questions, jamais. Une seule ligne ne se replie pas.
+  const { items, start, recent, old, late, unsent, care, hurt } = useMemo(() => linesOf(w, now, cards), [w, k, cards]);
+  // Au-delà de sept lignes, le reste se replie et se nomme (N-01).
   const [unfolded, setUnfolded] = useState(false);
-  const room = Math.max(SHOWN, top.length + 1), folded = !unfolded && items.length > room + 1 ? items.slice(room) : [];
-  const list = folded.length ? items.slice(0, room) : items;
+  const room = unfolded ? items.length : roomOf(items), folded = items.slice(room), list = folded.length ? items.slice(0, room) : items;
 
   // Le sujet ouvert : celui qu'on a touché, sinon le premier ; quand il est réglé, son voisin prend sa place. En revenant sur l'écran, une
   // alerte arrivée entre-temps (douleur à la poitrine…) passe devant la place gardée : c'est elle qui s'ouvre.
@@ -85,7 +65,7 @@ export function QueueView({ base }) {
   const seen = useRef(/** @type {Set<string>|null} */ (null));
   const actions = useCardActions({ w, now, base,
     // « Une par une » : la carte groupée laisse la place à ses séances, déjà annoncées par elle : pas « Nouveau ».
-    onSplit: card => { for (const x of sessionsIn(card)) if (seen.current) seen.current.add(x.id); setApart(true); } });
+    onSplit: card => { for (const x of sessionsIn(card)) if (seen.current) seen.current.add(x.id); setSplit(true); } });
   const fresh = useFresh(cards, seen);
   // Double toucher (NC-04) : quand un sujet part (« Vu », « Approuver »…, dès le début de sa sortie), arrive ou s'ouvre, ce qui
   // prend sa place sous le doigt ignore les touchers un court instant : le deuxième n'agit jamais sur ce qu'on n'a pas lu.
@@ -116,14 +96,13 @@ export function QueueView({ base }) {
   };
 
   const tz = coachTzOf(w), word = (w.coach && w.coach.word) || "élève";
-  const effort = effortOf(cards, pending.length);
   const auto = useMemo(() => autopilot(w, tsAt(mondayOf(dayKey(now, tz)), 4, 0, tz), now), [w, k]);
   const done = doneLine(handled.length, follow.length, savedLine(roundMin(savedOf(auto)), auto.count));
   // Élèves arrivés seulement : une invitation pas encore ouverte ne « suit » rien (le même compte que Paiements et Moi).
   const active = (w.clients || []).filter(c => c && activeNowOf(w, c)).length;
-  const first = !!start && !cards.length && !pending.length, side = wide && !first && !!shown;
+  const side = wide && !start && !!shown;
   /** Les travaux groupés : quoi, et où ils mènent. @param {string} id */
-  const group = id => (id === "~bilans" ? { icon: "clipboard-list", name: `${plural(recent.length, "bilan")} à valider`, say: care || `Environ ${bilansMinutes(recent.length)} min en tout`, alert: !!care,
+  const group = id => (id === "~bilans" ? { icon: "clipboard-list", name: `${plural(recent.length, "bilan")} à valider`, say: care || hurt || `Environ ${bilansMinutes(recent.length)} min en tout`, alert: !!care, told: !!hurt,
       act: "Commencer les bilans", go: () => go(`/bilans${late ? "?recents=1" : ""}`) }
     : id === "~envoi" ? { icon: "send", name: `${plural(unsent.length, "lien")} à envoyer`, say: `${joinFr(unsent.slice(0, 2).map(c => firstNameOf(w, c.id)))}${unsent.length > 2 ? `, et ${unsent.length - 2} de plus` : ""}`, alert: false,
       act: unsent.length > 1 ? "Envoyer les liens" : "Envoyer son lien", go: () => go(unsent.length > 1 ? "/inviter?envoyer=1" : `/inviter?eleve=${encodeURIComponent(unsent[0].id)}`) }
@@ -133,10 +112,10 @@ export function QueueView({ base }) {
     <div class="scroll ca-q-list">
       <div class="page">
         <${PageHead} title=${`${greeting(now, tz)} ${(w.coach && w.coach.firstName) || ""}`.trim()} />
-        <p class="ca-effort tnum">${first && start ? startLine(w, start) : effortLabel(effort.subjects, effort.seconds)}</p>
-        ${first && start ? html`<${StartSteps} w=${w} now=${now} base=${base} start=${start} />`
+        <p class="ca-effort tnum">${start ? startLine(w, start) : effortLabel(items.length)}</p>
+        ${start ? html`<${StartSteps} w=${w} now=${now} base=${base} start=${start} />`
           : list.length ? html`<ul class="ca-cards" aria-label="Ce qui t'attend" onKeyDown=${onKey}>
-            ${list.map(x => html`<li key=${x.id}>${x.card ? html`<${QueueItem} w=${w} card=${x.card} now=${now} open=${x === shown} live=${live.has(x.card.clientId)} compact=${wide}
+            ${list.map(x => html`<li key=${x.id} class=${x.next ? "next" : undefined}>${x.card ? html`<${QueueItem} w=${w} card=${x.card} now=${now} open=${x === shown} next=${!!x.next} live=${live.has(x.card.clientId)} compact=${wide}
                 fresh=${fresh.has(x.id)} enter=${fresh.has(x.id)} leaving=${actions.leaving.has(x.id)} onPick=${pick} onAction=${actions.run} onLater=${actions.snooze}
                 onFiche=${(/** @type {Card} */ c) => go(`/eleve/${encodeURIComponent(c.clientId)}`)} />`
               : html`<${GroupItem} id=${x.id} g=${group(x.id)} open=${x === shown} compact=${wide} onPick=${(/** @type {Event} */ e) => { haptic("tick"); show(x.id, e); }}
@@ -159,7 +138,7 @@ export function QueueView({ base }) {
     </div>
     ${side && html`<div class="ca-q-side" key=${shownId}>
       ${shown.card ? html`<div class="scroll"><${QueueContext} w=${w} card=${shown.card} now=${now} base=${base} onAction=${actions.run} onLater=${actions.snooze} /></div>
-        ${!sessionsIn(shown.card).length && html`<div class="scroll ca-q-prev"><${QueuePreview} w=${w} card=${shown.card} now=${now} base=${base} /></div>`}`
+        ${!crowdIn(shown.card) && html`<div class="scroll ca-q-prev"><${QueuePreview} w=${w} card=${shown.card} now=${now} base=${base} /></div>`}`
       : html`<div class="scroll"><div class="ca-ctxcol"><${GroupItem} id=${shown.id} g=${group(shown.id)} open=${true} onPick=${() => {}}
           extra=${shown.id === "~anciens" ? html`<${OldBilans} list=${old} onOpen=${() => go("/bilans?anciens=1")} />` : null} /></div></div>`}
     </div>`}
@@ -207,7 +186,7 @@ function useStay(openId) {
   };
 }
 
-/** @typedef {{ icon: string, name: string, say: string, alert: boolean, act: string, go: () => void }} Group */
+/** `told` : les mots d'un élève, sur deux lignes. @typedef {{ icon: string, name: string, say: string, alert: boolean, told?: boolean, act: string, go: () => void }} Group */
 /**
  * Un travail groupé (bilans de la semaine, invitations à envoyer, vieux bilans). Fermé, une ligne : elle mène droit au travail ;
  * les vieux bilans, eux, s'ouvrent (`extra` : ranger ou lire). En tête de liste, ouvert, avec son bouton.
@@ -216,7 +195,7 @@ function useStay(openId) {
 function GroupItem({ id, g, open = false, compact = false, extra = null, onPick }) {
   const shown = open && !compact;
   const body = html`<span class="ca-face"><span class=${`ca-tileface${g.alert ? " alert" : ""}`} aria-hidden="true"><${Icon} name=${g.icon} /></span></span>
-    <span class="ca-item-txt"><span class="ca-item-name"><span class="wrap-any tnum">${g.name}</span></span><span class=${`ca-item-say wrap-any${shown || g.alert ? "" : " clamp1"}${g.alert ? " alert" : ""}`}>${g.say}</span></span>`;
+    <span class="ca-item-txt"><span class="ca-item-name"><span class="wrap-any tnum">${g.name}</span></span><span class=${`ca-item-say wrap-any${shown || g.alert ? "" : g.told ? " clamp2" : " clamp1"}${g.alert ? " alert" : ""}`}>${g.say}</span></span>`;
   return html`<div class=${`ca-qwrap${shown ? " is-open" : ""}`} data-card=${id}><div class="ca-qclip"><article class=${`ca-item${shown ? " card open" : ""}${compact && open ? " selected" : ""}`}>
     <div class="ca-item-head"><h2>${shown ? html`<div class="ca-hit">${body}</div>`
       : html`<button type="button" class="ca-hit" aria-expanded=${extra ? "false" : undefined} aria-current=${compact && open ? "true" : undefined} aria-label=${`${g.name}. ${g.say}.${g.act ? ` ${g.act}` : ""}`}
@@ -261,13 +240,14 @@ const FOLD_WORDS = /** @type {Record<string, [string, string]>} */ ({
   decision: ["proposition à trancher", "propositions à trancher"],
   bravo: ["bravo à envoyer", "bravos à envoyer"],
   bilan: ["bilan à valider", "bilans à valider"],
+  malade: ["élève malade", "élèves malades"],
   question: ["question", "questions"],
   securite: ["alerte", "alertes"],
 });
 
 /**
  * Ce qui est replié (N-01), nommé : l'argent dû d'abord, avec son montant, puis la reprise prévue, puis le reste dans l'ordre
- * de la file. « 9 paiements en retard · 1 400 € », « 6 élèves silencieux ».
+ * de la file. « 9 paiements en retard · 1 400 € », « 6 élèves à relancer ».
  * @param {Card[]} cards @param {string} word mot du coach pour ses élèves @returns {{ key: string, text: string, money: boolean }[]}
  */
 export function foldLines(cards, word) {
@@ -286,7 +266,7 @@ export function foldLines(cards, word) {
   return keys.map(kind => {
     const g = /** @type {{ n: number, amount: number }} */ (by.get(kind));
     const many = g.n > 1;
-    const text = kind === "decrochage" ? `${g.n} ${many ? wordPlural(word) : word} silencieux`
+    const text = kind === "decrochage" ? `${g.n} ${many ? wordPlural(word) : word} à relancer`
       : FOLD_WORDS[kind] ? `${g.n} ${FOLD_WORDS[kind][many ? 1 : 0]}` : `${g.n} ${many ? "autres sujets" : "autre sujet"}`;
     return { key: kind, text: kind === "paiement" && g.amount > 0 ? `${text} · ${eur(g.amount)}` : text, money: kind === "paiement" };
   });

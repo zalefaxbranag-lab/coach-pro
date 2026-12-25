@@ -104,16 +104,42 @@ export function alertCovers(world, c) {
   return out;
 }
 
+/** Le feu vert d'un médecin que l'élève dit avoir, quand plus aucun ne manque : son heure ; null sinon (noté par le coach : il le sait). @param {World} world @param {Client} c */
+function toldCleared(world, c) {
+  const go = c.health && c.health.cleared;
+  return go && go.by === "eleve" && isNum(go.at) && !clearanceWait(c, daysOf(world, c.id)) ? go.at : null;
+}
+
 /**
  * Questionnaire santé avec un « oui » (ou « je ne sais pas ») que le coach n'a pas encore dit avoir vu avec l'élève. Lui
- * écrire ne suffit pas à le régler : la carte revient, jusqu'à « Vu avec Nina » (`health.coachAck`).
- * @param {World} world @param {Client} c @param {number} now @returns {{ id:string, follow:Follow, shown:boolean }|null}
+ * écrire ne suffit pas à le régler : la carte revient, jusqu'à « Vu avec Nina » (`health.coachAck`). `cleared` : l'élève dit
+ * avoir le feu vert d'un médecin depuis (EL1-07) : la même carte le dit, et revient si le coach avait déjà écrit.
+ * @param {World} world @param {Client} c @param {number} now @returns {{ id:string, follow:Follow, shown:boolean, cleared:number|null }|null}
  */
 export function healthOf(world, c, now) {
   if (!c.health || !c.health.flagged || c.health.coachAck) return null;
-  const id = `c-sec-health-${c.id}-${c.health.date}`;
-  const follow = followOf(world, id, { legacy: "repondre" });
-  return { id, follow, shown: isShown(world, id, follow, now) };
+  const id = `c-sec-health-${c.id}-${c.health.date}`, cleared = toldCleared(world, c);
+  const follow = followOf(world, id, { legacy: "repondre", worse: seen => cleared !== null && cleared > seen.at });
+  return { id, follow, shown: isShown(world, id, follow, now), cleared };
+}
+
+/** Les mêmes mots sur la carte, dans la liste et sur la fiche. @param {string} first */
+export const clearedTitle = first => `${first} dit avoir le feu vert d'un médecin`;
+/** « Je suis malade » (EL1-18), de même. @param {string} first */
+export const sickTitle = first => `${first} est malade : repos aujourd'hui`;
+
+/** Un feu vert dit il y a plus longtemps n'est plus une nouvelle (les vacances du coach). */
+const CLEARED_NEWS = 14 * 86400000;
+/**
+ * Feu vert d'un médecin dit par l'élève (EL1-07), une fois le questionnaire vu, ou après un signe grave : ses séances redeviennent
+ * normales, son coach l'apprend, une fois. null : rien à dire, ou la carte du questionnaire le dit déjà.
+ * @param {World} world @param {Client} c @param {number} now @returns {{ id:string, at:number, shown:boolean }|null}
+ */
+export function clearedOf(world, c, now) {
+  const t = toldCleared(world, c), ack = c.health && c.health.coachAck;
+  if (t === null || t > now || now - t > CLEARED_NEWS || (isNum(ack) && ack >= t) || healthOf(world, c, now)) return null;
+  const id = `c-sec-ok-${c.id}-${t}`;
+  return { id, at: t, shown: doneAt(world, id) === null };
 }
 
 /** Première réponse du coach après cet instant, ou null. @param {World} world @param {string} clientId @param {number} from @param {number} now */

@@ -51,7 +51,7 @@ function gainOf(t, today) {
 function sessionsOf(days) {
   const keys = Object.keys(days || {}).sort();
   let n = 0, first = "", last = "";
-  for (const k of keys) for (const l of days[k].sessions || []) if (l && E.countsForAgenda(l)) { n++; first = first || k; last = k; }
+  for (const k of keys) for (const l of E.visitsOf(days[k])) if (E.countsForAgenda(l)) { n++; first = first || k; last = k; }
   return { n, first, last };
 }
 

@@ -112,7 +112,7 @@ test("C07 : ce qui interrompt une douleur : sept jours sans la noter, ou trois �
   assert.equal(E.todayFor(form(w, "nadia", "2027-01-22", null), "nadia", T("2027-01-22"))?.consult, undefined);
 });
 
-test("C07 : une carte vue revient quand il y a du nouveau : nettement plus forte, autre zone, forte ; pas pour un point de plus", () => {
+test("C07 : une carte vue revient quand il y a du nouveau : redite au seuil un autre jour (RC1-18), nettement plus forte, autre zone, forte ; pas quand elle baisse", () => {
   let w = join(blank(), "ana", "Ana", "2026-11-02");
   const D = "2026-12-07";
   w = form(w, "ana", D, { zone: "genou", score: 5 });
@@ -121,15 +121,15 @@ test("C07 : une carte vue revient quand il y a du nouveau : nettement plus forte
   w = E.resolveCard(w, first.id, "vu", T(D));
   assert.equal(E.clientState(w, "ana", T(D, 10)).label, "À surveiller", "vue : plus « Sécurité », jamais « Tout roule »");
   const next = (/** @type {any} */ pain, d = 1) => of(form(w, "ana", addDays(D, d), pain), T(addDays(D, d)), "ana", "securite").map(c => c.title);
-  assert.deepEqual(next({ zone: "genou", score: 5 }), [], "la même, le lendemain");
-  assert.deepEqual(next({ zone: "genou", score: 6 }), [], "un point de plus");
+  assert.deepEqual(next({ zone: "genou", score: 5 }), ["Ana a mal au genou (5/10)"], "la même, redite le lendemain, au-dessus du seuil");
+  assert.deepEqual(next({ zone: "genou", score: 3 }), [], "sous le seuil : elle baisse");
   assert.deepEqual(next({ zone: "genou", score: 7 }), ["Ana a mal au genou (7/10)"], "deux points de plus");
   assert.deepEqual(next({ zone: "epaule", score: 5 }), ["Ana a mal à l'épaule (5/10)"], "une autre zone");
   assert.deepEqual(next({ zone: "genou", score: 4, note: "ça a craqué, je ne peux plus appuyer" }), ["Ana : douleur forte au genou (4/10)"]);
-  // Toujours là une semaine après : un rappel, qui dit ce qui a été fait.
+  // Légère, mais toujours là une semaine après : un rappel, qui dit ce qui a été fait.
   let x = w;
-  for (let i = 1; i <= 7; i++) { x = form(x, "ana", addDays(D, i), { zone: "genou", score: 5 }); assert.equal(of(x, T(addDays(D, i)), "ana", "securite").length, i === 7 ? 1 : 0, `jour ${i}`); }
-  assert.match(of(x, T(addDays(D, 7)), "ana", "securite")[0].why, /^Vu avec Ana le 7 déc\., toujours là\. Douleur signalée/);
+  for (let i = 1; i <= 7; i++) { x = form(x, "ana", addDays(D, i), { zone: "genou", score: 3 }); assert.equal(of(x, T(addDays(D, i)), "ana", "securite").length, i === 7 ? 1 : 0, `jour ${i}`); }
+  assert.match(of(x, T(addDays(D, 7)), "ana", "securite")[0].why, /^Vu avec Ana le 7 déc\., toujours là\. Signalée depuis le 7 déc\./);
   // Plus notée depuis trois jours : pas de rappel.
   assert.deepEqual(of(form(w, "ana", addDays(D, 7), null), T(addDays(D, 7)), "ana", "securite"), []);
 });
@@ -646,7 +646,7 @@ test("vacances du coach : au retour, noter une séance ne fait pas disparaître 
   // Une seule élève, trois séances : une carte à son nom.
   let s = join(blank(), "so", "Sophie", "2026-11-16", { format: "presentiel" });
   for (const k of span("2026-11-16", "2026-12-11")) s = coached(s, "so", k);
-  assert.equal(unnoted(s, T("2026-12-19"))[0].title, "3 séances avec Sophie pas notées");
+  assert.equal(unnoted(s, T("2026-12-19"))[0].title, "Sophie : 3 séances pas notées");
   assert.equal(unnoted(s, T("2026-12-17")).length, 2, "deux séances : deux cartes");
   // Un coach qui ne note jamais ses séances : une semaine, pas cinq.
   const never = join(blank(), "so", "Sophie", "2026-11-16", { format: "presentiel" });

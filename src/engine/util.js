@@ -513,6 +513,39 @@ export function hasCounted(day) {
   for (let i = 0; i < list.length; i++) { const l = list[i]; if (l && typeof l === "object" && countsForAgenda(l)) return true; }
   return false;
 }
+/** Par liste de journaux (immuable) : l'autre journal de la même séance. @type {WeakMap<object, Map<string, SessionLog>>} */
+const pairCache = new WeakMap();
+/** @param {Day|undefined} day */
+function pairsOf(day) {
+  const list = day && Array.isArray(day.sessions) && day.sessions.length > 1 ? day.sessions : null;
+  if (!list) return null;
+  let m = pairCache.get(list);
+  if (!m) {
+    const pairs = m = new Map(), logs = logsOf(day).filter(countsForAgenda);
+    for (const c of logs) {
+      const e = c.by === "coach" && c.sessionId ? logs.find(l => l.by !== "coach" && l.sessionId === c.sessionId && !pairs.has(l.id)) : null;
+      if (e) { pairs.set(c.id, e); pairs.set(e.id, c); }
+    }
+    pairCache.set(list, m);
+  }
+  return m.size ? m : null;
+}
+/**
+ * La même séance, le même jour, notée des deux côtés (RC1-14) : par le coach (« Séance faite avec moi »), et par l'élève dans son app sans
+ * réseau. Son autre journal ; null : elle n'en a qu'un. @param {Day|undefined} day @param {SessionLog} log @returns {SessionLog|null}
+ */
+export const twinOf = (day, log) => { const m = pairsOf(day); return (m && m.get(log.id)) || null; };
+/** Ce qu'un journal raconte : ses séries ; pas encore terminé, moins que l'autre. @param {SessionLog} l */
+const tells = l => (l.status === "en_cours" ? -1 : setsOf(l).length);
+/**
+ * Les séances du jour, chacune une fois : à lire pour compter ou lister (semaine, historique, forfait). Notée des deux côtés, on lit le
+ * journal le plus complet, celui de l'élève à égalité. Les deux restent écrits, chacun par son auteur : pour changer une journée, `logsOf`.
+ * @param {Day|undefined} day @returns {SessionLog[]}
+ */
+export function visitsOf(day) {
+  const logs = logsOf(day), m = pairsOf(day);
+  return m ? logs.filter(l => { const o = m.get(l.id), more = o ? tells(l) - tells(o) : 1; return more > 0 || (more === 0 && l.by !== "coach"); }) : logs;
+}
 /** @type {WeakMap<object, {d:number, key:string, day:Day}[]>} */
 const logDaysCache = new WeakMap();
 const KEY_RE = /^\d{4}-\d{2}-\d{2}$/;

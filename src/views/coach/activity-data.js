@@ -18,7 +18,7 @@
 import { dayKey, addDays, diffDays, isKey, fmtDM, fmtShort, fmtDayRel, tsAt } from "../../lib/dates.js";
 import { eur, plural, joinFr, oneDot } from "../../lib/format.js";
 import { deNom } from "../../lib/elision.js";
-import { beforeSession, coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS, forfaitUsage, forfaitEndFor, awaitingInvite, inviteToSend, daysOf, countsForAgenda, suspendedDues, nextAskedDue, paidWhileOff, paidAhead, duePaid, dueLeft, dueCovered, dueOnArrival, pausesOf, offIn, endDot, breaksOf, cents, paymentsOf, dueItems, strandedOf, payFor, moneyAsks, deMoisOf, withRests, monthsAhead, monthsText } from "../../engine/index.js";
+import { beforeSession, coachTzOf, todayOf, forfaitSoon, FORFAIT_SOON_LEFT as SOON_LEFT, FORFAIT_SOON_DAYS as SOON_DAYS, forfaitUsage, forfaitEndFor, awaitingInvite, inviteToSend, daysOf, countsForAgenda, visitsOf, twinOf, suspendedDues, nextAskedDue, paidWhileOff, paidAhead, duePaid, dueLeft, dueCovered, dueOnArrival, pausesOf, offIn, endDot, breaksOf, cents, paymentsOf, dueItems, strandedOf, payFor, moneyAsks, deMoisOf, withRests, monthsAhead, monthsText } from "../../engine/index.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -378,7 +378,7 @@ export function sessionsDone(w, from, to, clientId, withCoach = false) {
       if (k < from || k > to) continue;
       const d = days[k];
       // Le même compte que la fiche et le bilan (VE-13) : arrêtée avec des séries notées, elle a été faite ; pas celle en cours.
-      for (const l of d && Array.isArray(d.sessions) ? d.sessions : []) if (l && countsForAgenda(l) && !(l.status === "en_cours" && k === to) && (!withCoach || l.by === "coach")) n++;
+      for (const l of visitsOf(d)) if (countsForAgenda(l) && !(l.status === "en_cours" && k === to) && (!withCoach || l.by === "coach" || twinOf(d, l))) n++;
     }
   }
   return n;

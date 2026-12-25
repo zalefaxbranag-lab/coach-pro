@@ -32,7 +32,7 @@ import { queue, draftFor, proposalExpired } from "./queue.js";
 import { agenda, progressOf, scheduleOf, moveAt } from "./agenda.js";
 import {
   normRules, rulesOf, cleanClientRules, isNum, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, wdn, isKey,
-  cleanId, findSessionAny, sessionOf, sessionOfLog, sessionItems, logsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS, endDot,
+  cleanId, findSessionAny, sessionOf, sessionOfLog, sessionItems, logsOf, visitsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS, endDot,
   programStart, awaitingInvite, hasCounted, inPersonOn, programWith, dayWord,
 } from "./util.js";
 import { laSeance, effortWordLow, deNom } from "./words.js";
@@ -487,7 +487,7 @@ export function canStartSession(w, clientId, now, sessionId) {
   if (activeAlertsOf(day).some(x => physicalAlert(x.kind))) return { ok: false, why: "Séance arrêtée après ton signalement : pas d'autre séance aujourd'hui." };
   // N'importe laquelle des douleurs du jour, si elle est forte (VE-04) : noter autre chose ne lève pas l'arrêt.
   if (painListOf(day && day.readiness).some(p => isSeverePain(p.score, p.note))) return { ok: false, why: "Douleur forte aujourd'hui : pas de séance. Repose-toi ; si ça ne passe pas, fais-toi examiner." };
-  const done = logsOf(day).filter(countsForAgenda).length;
+  const done = visitsOf(day).filter(countsForAgenda).length;
   if (done) {
     const nth = done === 1 ? "Deuxième" : done === 2 ? "Troisième" : `${done + 1}e`;
     const coach = coachName(w);

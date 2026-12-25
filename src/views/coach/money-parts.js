@@ -6,7 +6,7 @@ import { html, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { eur, plural } from "../../lib/format.js";
-import { billSession, clientOf, offerSession, receivedFor, receivedOn, sessionCharge, uncountedSessions, forfaitUsage, leftCounts, metLeft, todayOf } from "../../engine/index.js";
+import { billSession, billedLog, clientOf, offerSession, receivedFor, receivedOn, sessionCharge, uncountedSessions, forfaitUsage, leftCounts, metLeft, todayOf } from "../../engine/index.js";
 import { Button, List, Notice, ToggleRow } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
@@ -164,10 +164,10 @@ export function Uncounted({ w, client, today, onLog }) {
 /**
  * Où en est l'argent d'une séance déjà notée (« Son paiement de 45 € est en attente. »), et le geste qui la compte si rien
  * ne l'a fait (arrêtée en route ou laissée ouverte par l'élève, faite un autre jour que ceux prévus avec le coach). Abonnement : rien.
- * @param {{ client: Client, date: string, log: SessionLog, now: number, done: boolean, finish: (say: () => void) => void }} props
+ * @param {{ w: World, client: Client, date: string, log: SessionLog, now: number, done: boolean, finish: (say: () => void) => void }} props
  */
-export function SessionMoney({ client, date, log, now, done, finish }) {
-  const toast = useToast();
+export function SessionMoney({ w, client, date, log: read, now, done, finish }) {
+  const toast = useToast(), log = billedLog(w, client, date, read); // notée des deux côtés : celui qui porte l'argent (RC1-14)
   const m = log.status === "en_cours" && !leftCounts(log, date, todayOf(client, now)) ? null : sessionMoneyText(client, log, date);
   return m && html`<div class="ca-smoney"><p class="xs muted"><${Icon} name="wallet" class="ca-inline" />${m.text}</p>
     ${m.act && html`<button type="button" class="btn secondary ca-tap" disabled=${done} onClick=${() => finish(countIt(toast, client, { date, log }))}>${m.act}</button>`}</div>`;

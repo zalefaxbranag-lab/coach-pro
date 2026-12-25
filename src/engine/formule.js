@@ -15,7 +15,7 @@ import { setClient } from "../lib/store.js";
 import { chargeAbsence, countSession, sessionCharge, waiveSession } from "./charges.js";
 import { forfaitCounted, forfaitUnit, forfaitUsage } from "./forfait.js";
 import { beforeSession, cents, familyOf, lastDue, missingIn, nextDueAfter, paidIn, payFor, paymentsOf, withoutPayments, withRests } from "./payments.js";
-import { clientOf, countsForAgenda, dayKeyOf, daysOf, gap, isKey, isNum, logDays, logsOf, todayOf, tzOf } from "./util.js";
+import { clientOf, countsForAgenda, dayKeyOf, daysOf, gap, isKey, isNum, logDays, logsOf, visitsOf, twinOf, todayOf, tzOf } from "./util.js";
 import { arr } from "./ops.js";
 
 /** @typedef {import("../lib/types.js").World} World */
@@ -157,7 +157,7 @@ function freeVisits(w, c, from, since = from) {
   const out = [];
   for (const e of logDays(daysOf(w, c.id))) {
     if (e.key < from && e.key < since) break;
-    for (const l of logsOf(e.day)) if (l.status !== "en_cours" && countsForAgenda(l) && !no.has(l.id) && (e.key >= from || late(l))) out.push({ date: e.key, logId: l.id, force: l.by === "coach" });
+    for (const l of visitsOf(e.day)) if (l.status !== "en_cours" && countsForAgenda(l) && !no.has(l.id) && !no.has((twinOf(e.day, l) || l).id) && (e.key >= from || late(l))) out.push({ date: e.key, logId: l.id, force: l.by === "coach" });
   }
   return out.reverse();
 }

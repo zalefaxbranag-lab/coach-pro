@@ -453,7 +453,7 @@ test("C04 : avec le coach, un rendez-vous compte une fois : notée par le coach 
   const p = E.logSessionForClient(tom(UNIT, { format: "presentiel" }), { clientId: "tom", date: DAY, id: "logC" }, T(DAY, 12));
   const twice = train(p, DAY, { h: 20 });
   assert.deepEqual(pays(twice), ["2026-12-21 50 en_attente Séance du 21 déc."]);
-  assert.deepEqual(E.uncountedSessions(twice, cl(twice), DAY).map(x => x.log.id), [`log_tom_${DAY}`], "la fiche la montre, le coach décide");
+  assert.deepEqual(E.uncountedSessions(twice, cl(twice), DAY), [], "la même séance, le même jour : rien à trancher (RC1-14)");
   // À distance aussi quand le coach a noté la sienne ; deux séances de l'élève, elles, comptent toutes les deux.
   const far = E.logSessionForClient(tom({ formula: "forfait", price: 450, sessionsTotal: 10, sessionsUsed: 0 }), { clientId: "tom", date: DAY, id: "logC" }, T(DAY, 12));
   assert.deepEqual([count(far), count(train(far, DAY, { h: 20 }))], ["1/10", "1/10"]);

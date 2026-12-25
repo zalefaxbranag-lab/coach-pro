@@ -220,7 +220,7 @@ test("séance en cours, légère, avec une gêne gardée pour elle : le seuil ba
 test("une carte déjà vue ne revient pas, et une nouvelle ne disparaît pas, parce que le seuil change", () => {
   const id = "julie", mal = (/** @type {World} */ w, /** @type {number} */ score, /** @type {string} */ k) => E.saveReadiness(E.syncWorld(w, T(k, 8)), { clientId: id, sleep: 2, energy: 2, pains: [{ zone: "genou", score }] }, T(k, 8));
   const seen = (/** @type {World} */ w, /** @type {number} */ now) => { const card = cards(w, now, id)[0]; assert.ok(card); return E.cardDone(w, { cardId: card.id, how: "vu" }, now); };
-  const now = T(TUE, 9), five = mal(seen(mal(W, 5, MON), T(MON, 9)), 5, TUE);
+  const now = T(TUE, 9), five = seen(mal(mal(W, 5, MON), 5, TUE), now); // redite mardi, vue mardi (RC1-18)
   assert.deepEqual(cards(five, now, id), [], "même douleur, même note : déjà vue");
   assert.deepEqual(cards(own(five, 7, now), now, id), [], "relevé : elle ne revient pas");
   assert.deepEqual(cards(own(five, 2, now), now, id), [], "baissé non plus");

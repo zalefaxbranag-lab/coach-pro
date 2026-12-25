@@ -39,10 +39,12 @@ export const third = (v, low, mid, high) => (v >= 2.5 ? high : v >= 1.8 ? mid : 
 /**
  * La forme de la semaine en mots, les mêmes dans le résumé du bilan, le dossier du copilote et le repli sans IA : « forme du jour
  * correcte en moyenne ». Dite surtout à moitié (« j'ai mal dormi », dicté chaque matin) : ce qui l'est, puis ce qui ne l'est pas,
- * « nuits plutôt mauvaises (5 notées), énergie pas dite » (RC-04). "" : rien de dit.
- * @param {{ readinessAvg?:number, formHalf?:import("../lib/types.js").FormHalf }} m
+ * « nuits plutôt mauvaises (5 notées), énergie pas dite » (RC-04). "" : rien de dit, ou une forme notée un seul jour (RC1-20 : un jour
+ * n'est pas une moyenne ; « plutôt bonne en moyenne » contredisait le bilan de l'élève).
+ * @param {{ readinessAvg?:number, readinessDays?:number, formHalf?:import("../lib/types.js").FormHalf }} m
  */
 export function formWords(m) {
+  if (isNum(m.readinessAvg) && m.readinessDays === 1) return "";
   if (isNum(m.readinessAvg)) return `forme du jour ${third(m.readinessAvg, "plutôt basse", "correcte", "plutôt bonne")} en moyenne`;
   const h = m.formHalf;
   if (!h) return "";

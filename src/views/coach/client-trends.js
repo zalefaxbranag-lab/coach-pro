@@ -66,11 +66,12 @@ function periodOf(w, client, now) {
   return { adh, per4, m4, prs };
 }
 
-/** « 11 séances sur 12 en 4 semaines, 5 records » : la ligne « Ses progrès » de la fiche. Rien de fait encore : "". @param {World} w @param {Client} client @param {number} now */
+/** « 11 séances sur 12 en 4 semaines, 5 records » : la ligne « Ses progrès » de la fiche, sans celles qui sont encore à venir (RC1-20 : « 2 sur
+ * 4 » un mardi se lisait comme deux séances manquées). Rien de fait encore : "". @param {World} w @param {Client} client @param {number} now */
 export function trendsSay(w, client, now) {
   const { per4, m4, prs } = periodOf(w, client, now), when = per4.to === todayOf(client, now) ? "depuis son arrivée" : "en 4 semaines";
   if (!m4.done) return exercisesOf(daysOf(w, client.id), names).length ? "Ses charges, son poids, sa régularité" : "";
-  return `${plural(m4.done, "séance")}${m4.planned && !sessionsUnseen(w, client) ? ` sur ${m4.planned}` : ""} ${when}${prs ? `, ${plural(prs, "record")}` : ""}`;
+  return `${plural(m4.done, "séance")}${m4.planned && !sessionsUnseen(w, client) ? ` sur ${Math.max(m4.done, m4.planned - m4.ahead)}` : ""} ${when}${prs ? `, ${plural(prs, "record")}` : ""}`;
 }
 
 /**

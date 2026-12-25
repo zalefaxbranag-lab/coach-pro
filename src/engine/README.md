@@ -472,8 +472,8 @@ partagé.
   demandé (mêmes objets d'un appel à l'autre, à ne pas modifier) : le monde rendu en reçoit des copies (`copyProgram`).
   Textes au tutoiement, sans le prénom du coach.
 - État de départ : **9 cartes au plus, une par fonction montrée**, Sécurité d'abord : Sécurité (Nina, questionnaire
-  santé), Question (Inès), « 5 bilans à valider » (Antoine, Thomas, Karim, Inès, Émilie ; le 6e, celui d'Hugo, est
-  déjà validé et répondu), Décrochage (Thomas), Décision (Antoine, −150 kcal), Bravo (Karim, 2 records), absence en
+  santé), Question (Inès), « 4 bilans à valider » (Antoine, Karim, Inès, Émilie ; celui d'Hugo est déjà validé et
+  répondu ; Thomas n'a pas répondu au sien : préparé, il n'attend rien du coach, RC1-40), Décrochage (Thomas), Décision (Antoine, −150 kcal), Bravo (Karim, 2 records), absence en
   présentiel (Sophie, vendredi), fin de programme (Émilie, dans 6 jours), paiement en retard (Thomas, 150 €, 12 jours) ;
   aucun élève n'a deux cartes du même type ; 11 à 13 élèves « Tout roule ». Julie a une séance prévue aujourd'hui, pas
   encore commencée, sans douleur.

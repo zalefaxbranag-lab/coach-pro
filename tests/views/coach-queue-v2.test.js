@@ -1,14 +1,15 @@
 // @ts-check
-// Lot coach-queue, revue persona coach v2 (logique des vues, sans navigateur) : une seule unité de sujets — en-tête de
-// la file = pastille « À traiter » = somme des lignes de la liste des élèves (CR-06) ; valider les bilans un par un
-// fait baisser le compte d'un à chaque fois, jamais remonter (CR-08) ; répondre à la question dans le même envoi que
+// Lot coach-queue, revue persona coach v2 (logique des vues, sans navigateur) : une seule unité, la ligne : la phrase
+// d'« Aujourd'hui » = la pastille de son onglet = les lignes de sa liste (CR-06, RC1-17) ; valider les bilans un par un
+// ne fait jamais remonter le compte (CR-08) ; répondre à la question dans le même envoi que
 // le bilan la ferme, sinon elle reste (CR-03).
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { tsAt } from "../../src/lib/dates.js";
 import { simulate } from "../../src/demo/simulate.js";
 import * as E from "../../src/engine/index.js";
-import { effortOf, cardSubjects, bilansMinutes, CARD_META, validateBilan, openQuestion } from "../../src/views/coach/queue-logic.js";
+import { cardSubjects, bilansMinutes, validateBilan, openQuestion } from "../../src/views/coach/queue-logic.js";
+import { linesOf } from "../../src/views/coach/queue-lines.js";
 import { queueBadge } from "../../src/views/coach/badges.js";
 
 /** @typedef {import("../../src/lib/types.js").Card} Card */
@@ -22,22 +23,10 @@ const REPLY = /** @type {const} */ ({ kind: "texte", text: "Belle semaine, on co
 /** @param {any} card @returns {Card} */
 const mk = card => ({ id: "c1", clientId: "x", title: "T", why: "W", actions: [], ...card });
 
-/**
- * Lignes de la liste des élèves, comptées comme `clients.js` : les cartes de la file de chaque élève (la carte des
- * bilans regroupés compte pour chacun de ses élèves), un sujet par bilan.
- * @param {World} w @param {number} now
- */
-function lines(w, now) {
-  const cards = E.queue(w, now);
-  return (w.clients || []).map(c => cards
-    .filter(x => x.clientId === c.id || (x.ref && Array.isArray(x.ref.clientIds) && x.ref.clientIds.includes(c.id)))
-    .reduce((n, x) => n + cardSubjects(x, c.id), 0));
-}
-/** @param {World} w @param {number} now */
-const header = (w, now) => effortOf(E.queue(w, now), E.pendingCheckins(w, now).length).subjects;
-const sum = (/** @type {number[]} */ l) => l.reduce((a, b) => a + b, 0);
+/** Les lignes d'« Aujourd'hui ». @param {World} w @param {number} now */
+const lines = (w, now) => linesOf(w, now, E.queue(w, now)).items;
 
-test("CR-06 : chaque bilan est un sujet (carte regroupée, par élève, bandeau)", () => {
+test("CR-06 : une carte repliée dit combien de bilans elle contient, en tout ou pour une personne", () => {
   const group = mk({ type: "bilan", clientId: "a", ref: { checkinIds: ["k1", "k2", "k3"], clientIds: ["a", "b", "c"] } });
   assert.equal(cardSubjects(group), 3);
   assert.equal(cardSubjects(group, "b"), 1);
@@ -45,42 +34,35 @@ test("CR-06 : chaque bilan est un sujet (carte regroupée, par élève, bandeau)
   assert.equal(cardSubjects(mk({ type: "bilan", clientId: "a", ref: { checkinId: "k1" } }), "a"), 1);
   assert.equal(cardSubjects(mk({ type: "question" }), "x"), 1);
   assert.equal(cardSubjects(null), 0);
-  // Bandeau des bilans en tête (pending) ou carte regroupée : le même compte, jamais un de plus ou de moins.
-  const q = mk({ type: "question" });
-  assert.equal(effortOf([q, group], 3).subjects, 4);
-  assert.equal(effortOf([q, group], 0).subjects, 4);
-  assert.equal(effortOf([q], 3).subjects, 4);
-  assert.equal(effortOf([q, group], 3).seconds, CARD_META.question.sec + 3 * CARD_META.bilan.sec);
   // Un seul barème : celui du moteur (1,5 min par bilan, « ≈ 8 min » pour 5).
-  assert.equal(CARD_META.bilan.sec, E.BILAN_REVIEW_MINUTES * 60);
   assert.equal(bilansMinutes(5), E.bilansReviewMinutes(5));
 });
 
-test("CR-06 : démo — en-tête de la file = pastille « À traiter » = somme des lignes élèves", () => {
+test("CR-06, RC1-17 : démo : la pastille compte les lignes ; les bilans en font une, chaque autre sujet la sienne", () => {
   for (const iso of ["2026-12-21T09:30:00+01:00", "2026-12-20T18:00:00+01:00", "2026-12-23T12:00:00+01:00", "2027-01-04T09:00:00+01:00"]) {
     const now = Date.parse(iso);
     const w = simulate({ now });
-    const head = header(w, now);
-    assert.equal(queueBadge(w, now), head, `${iso} : pastille`);
-    assert.equal(sum(lines(w, now)), head, `${iso} : lignes élèves`);
+    const all = lines(w, now), cards = E.queue(w, now).filter(c => c.type !== "bilan");
+    assert.equal(queueBadge(w, now), all.length, `${iso} : pastille`);
+    assert.deepEqual(all.filter(x => x.card).map(x => x.id).sort(), cards.map(c => c.id).sort(), `${iso} : aucun sujet perdu`);
+    assert.equal(all.length, cards.length + (E.pendingCheckins(w, now).length ? 1 : 0), iso);
   }
-  // Lundi 21 : 13 sujets (8 cartes hors bilans + 5 bilans), sur 7 élèves à voir.
-  assert.equal(header(W, NOW), 13);
-  assert.equal(lines(W, NOW).filter(n => n > 0).length, 7);
+  // Lundi 21 : 9 lignes (8 cartes hors bilans, et les bilans).
+  assert.equal(lines(W, NOW).length, 9);
 });
 
-test("CR-08 : valider les bilans un par un fait baisser le compte d'un à chaque fois (jamais 9 → 10)", () => {
+test("CR-08 : valider les bilans un par un ne fait jamais remonter le compte (jamais 9 → 10) ; au dernier, leur ligne s'en va", () => {
   const pending = E.pendingCheckins(W, NOW);
   let w = W, t = NOW;
-  const seq = [header(w, t)];
+  const seq = [lines(w, t).length];
   for (const chk of pending) {
     t += 60000;
     w = E.validateCheckin(w, { checkinId: chk.id, reply: REPLY }, t);
-    seq.push(header(w, t));
+    seq.push(lines(w, t).length);
     assert.equal(queueBadge(w, t), seq[seq.length - 1]);
-    assert.equal(sum(lines(w, t)), seq[seq.length - 1]);
   }
-  for (let i = 1; i < seq.length; i++) assert.equal(seq[i], seq[i - 1] - 1, seq.join(" → "));
+  for (let i = 1; i < seq.length; i++) assert.ok(seq[i] <= seq[i - 1], seq.join(" → "));
+  assert.equal(seq[seq.length - 1], seq[0] - 1, seq.join(" → "));
 });
 
 test("CR-03 : valider le bilan en répondant aussi à la question la ferme, dans le même envoi", () => {
@@ -103,8 +85,8 @@ test("CR-03 : valider le bilan en répondant aussi à la question la ferme, dans
   assert.equal(E.unansweredOf(both, "ines", t).length, 0);
   assert.equal(openQuestion(both, "ines", t), null);
   assert.ok(!E.queue(both, t).some(c => c.clientId === "ines" && c.type === "question"), "carte « Inès t'a écrit » fermée");
-  // Le compte baisse de 2 : le bilan et la question.
-  assert.equal(header(both, t), header(W, NOW) - 2);
+  // Une ligne de moins : la question (les autres bilans gardent la leur).
+  assert.equal(lines(both, t).length, lines(W, NOW).length - 1);
   // Carte changée entre-temps (identifiant périmé) : la réponse part quand même et vaut réponse.
   const stale = validateBilan(W, { checkinId: chk.id, reply: REPLY, answer: { cardId: "c-q-perime", clientId: "ines", text } }, t);
   assert.equal(E.unansweredOf(stale, "ines", t).length, 0);

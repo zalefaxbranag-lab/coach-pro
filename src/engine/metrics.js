@@ -5,7 +5,7 @@
  * de données reste `undefined`. Vue du coach : ce que l'élève ne partage pas est retiré.
  */
 import { scheduleOf, moveAt, pastRhythms, pairMadeUp } from "./agenda.js";
-import { isNum, roundTo, mean, dn, kn, wdn, mondayDn, isKey, logsOf, setsOf, countsForAgenda, programStart, awaitingInvite, hasCounted, sessionOf, inPersonOn, rdvOf } from "./util.js";
+import { isNum, roundTo, mean, dn, kn, wdn, mondayDn, isKey, logsOf, setsOf, countsForAgenda, programStart, awaitingInvite, hasCounted, visitsOf, twinOf, sessionOf, inPersonOn, rdvOf } from "./util.js";
 import { painListOf } from "./readiness.js";
 import { isRecordSet } from "./progression.js";
 import { activeMinutes, setCounts } from "./session.js";
@@ -260,7 +260,7 @@ function firstDays(days, ps) {
   return { ever, program };
 }
 /** Séances comptées un jour (0 sans journée). @param {Day|undefined} day */
-const countedOn = day => logsOf(day).filter(countsForAgenda).length;
+const countedOn = day => visitsOf(day).filter(countsForAgenda).length;
 
 /**
  * Programmes d'avant d'un élève (K7), valides et rangés par date de début.
@@ -306,14 +306,14 @@ export function metrics(client, days, from, to, opts = {}) {
     if (dayHasEntry(all[key])) loggedDays++;
     lastAt = Math.max(lastAt, lastEntryAt(all[key]));
     for (const e of freeOf(day)) freeSets += e.sets.length;
-    for (const l of logsOf(day)) {
+    for (const l of visitsOf(day)) {
       if (!countsForAgenda(l)) continue;
       // Une séance encore en cours aujourd'hui ne compte pas encore (`sessionsCounted`) ; ses séries, si.
       if (l.status !== "en_cours" || key !== opts.today) {
         done++;
         if (l.status !== "faite") abandoned++;
         else if (isNum(l.rpe) && l.rpe >= 1 && l.rpe <= 10) rpes.push(l.rpe);
-        if (l.by === "coach") byCoach++;
+        if (l.by === "coach" || twinOf(day, l)) byCoach++;
         if (l.short === true) short++;
       }
       if (l.deload === true) deload = true;
@@ -354,7 +354,7 @@ export function metrics(client, days, from, to, opts = {}) {
   let tonnagePrev = 0;
   const back = Math.max(7, b - a + 1);
   for (let d = a - back; d <= b - back; d++) {
-    for (const l of logsOf(D[kn(d)])) {
+    for (const l of visitsOf(D[kn(d)])) {
       if (!countsForAgenda(l)) continue;
       if (l.deload === true) prevDeload = true;
       for (const s of setsOf(l)) if (isNum(s.kg) && s.kg > 0 && isNum(s.reps) && s.reps > 0) tonnagePrev += s.kg * s.reps;
@@ -484,7 +484,7 @@ export function sessionsCounted(days, from, to, today) {
   const b = Math.min(dn(to), dn(today));
   for (let d = dn(from); d <= b; d++) {
     const key = kn(d);
-    for (const l of logsOf((days || {})[key])) {
+    for (const l of visitsOf((days || {})[key])) {
       if (l.status === "en_cours" && key === today) continue;
       if (countsForAgenda(l)) n++;
     }
@@ -556,7 +556,7 @@ export function exercisesOf(days, names) {
     m.set(exId, e);
   };
   for (const key of Object.keys(days || {})) {
-    for (const l of logsOf(days[key])) {
+    for (const l of visitsOf(days[key])) {
       if (!countsForAgenda(l)) continue;
       for (const s of setsOf(l)) if (typeof s.exerciseId === "string") add(s.exerciseId, l.id, key);
     }
@@ -620,7 +620,7 @@ export function freeList(days, limit = 50) {
 export function sessionList(days, limit = 50, program = null) {
   const out = [];
   for (const key of Object.keys(days || {}).sort().reverse()) {
-    for (const l of logsOf(days[key])) {
+    for (const l of visitsOf(days[key])) {
       if (!countsForAgenda(l) && l.status !== "en_cours") continue;
       const sets = setsOf(l);
       let tonnage = 0;

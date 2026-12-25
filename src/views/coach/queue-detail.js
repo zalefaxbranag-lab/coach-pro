@@ -17,7 +17,7 @@ import { ThreadList } from "./client-thread.js";
 import { useReply, sendForCard, CardContext, undoSend, aiForCard, sentToast } from "./queue-reply.js";
 import { useAskedDay } from "./reply-move.js";
 import { stateOf, firstNameOf } from "./queue-data.js";
-import { cardMeta, gesturesOf, isWriting, intentOf, withoutLabel, asSeenBy, detailWithout, progressText, withProgress, sameText, keepUnits, sessionsIn } from "./queue-logic.js";
+import { cardMeta, gesturesOf, isWriting, intentOf, withoutLabel, asSeenBy, detailWithout, progressText, withProgress, sameText, keepUnits, sessionsIn, crowdIn } from "./queue-logic.js";
 import { decisionsOfCard, sayOf, CardFace, CardWhen, CardWhy, CardButtons, CardMore } from "./queue-card.js";
 import { CallButton } from "../shared/call.js";
 import { phoneOf } from "../../lib/phone.js";
@@ -35,7 +35,7 @@ export function QueuePreview({ w, card, now }) {
   const c = clientOf(w, card.clientId);
   const ag = useMemo(() => (c ? agendaFor(w, c.id, now) : null), [w, card.clientId, Math.floor(now / 60000)]);
   const plan = useMemo(() => (c ? todayFor(w, c.id, now) : null), [w, card.clientId, Math.floor(now / 60000)]);
-  if (!c || sessionsIn(card).length) return null;
+  if (!c || crowdIn(card)) return null;
   const st = stateOf(w, c.id, now), live = st.label === "En séance";
   // Avancement du programme (« Semaine 1 sur 6 ») à la place du compteur du moteur, comme dans la fiche.
   const detail = keepUnits(withProgress(detailWithout(st.detail, st.sentence), progressText(programProgress(w, c.id, now), todayOf(c, now))));
@@ -122,7 +122,7 @@ export function QueueContext({ w, card, now, base, onAction, onLater = () => {} 
         <h2 class="ca-dname wrap-any">${name}</h2>
         ${!(card.type === "question" && card.ref && card.ref.excerpt) && html`<p class="ca-dsay wrap-any">${say}</p>`}
       </div>
-      ${!held.length && html`<${Button} kind="secondary" iconRight="chevron-right" onClick=${() => { haptic("tap"); nav.go(`${base}/eleve/${encodeURIComponent(card.clientId)}`); }}>Voir sa fiche<//>`}
+      ${!crowdIn(card) && html`<${Button} kind="secondary" iconRight="chevron-right" onClick=${() => { haptic("tap"); nav.go(`${base}/eleve/${encodeURIComponent(card.clientId)}`); }}>Voir sa fiche<//>`}
       <${CardMore} w=${w} card=${card} first=${first} g=${g} onAction=${onAction} onLater=${onLater} />
     </div>
     ${!hasDetail && html`<div class="stack" style="--gap:8px"><${CardWhy} w=${w} card=${card} now=${now} full=${true} /></div>`}

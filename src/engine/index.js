@@ -8,7 +8,7 @@ import { clientOf, daysOf, programFor, rulesOf, todayOf, isNum, awaitingInvite }
 import { nextStartOf } from "./pause.js";
 import { arr } from "./ops.js";
 
-export { ENGINE_VERSION, DEFAULT_RULES, DEFAULT_TZ, normRules, rulesOf, clientOf, daysOf, programFor, programOfLog, todayOf, tzOf, coachTzOf, dayWord, secTxt, roundSec, replyHoursOf, awaitingInvite, inviteToSend, countsForAgenda, inPersonOn, endDot, helpWho } from "./util.js";
+export { ENGINE_VERSION, DEFAULT_RULES, DEFAULT_TZ, normRules, rulesOf, clientOf, daysOf, programFor, programOfLog, todayOf, tzOf, coachTzOf, dayWord, secTxt, roundSec, replyHoursOf, awaitingInvite, inviteToSend, countsForAgenda, visitsOf, twinOf, inPersonOn, endDot, helpWho } from "./util.js";
 export { agenda, scheduleOf, AGENDA_KINDS, weekdayName, progressOf, moveAt, aJour, deJour } from "./agenda.js";
 export { todayPlan, todayFor, shortVersion, hasShort, coreSaid, sessionInProgress, alternativeFor, replacementItem, zonesOf, activeMs, activeMinutes, activityEnd, lastActivity, PAUSE_MS, TAIL_MS, equipmentOf, unfinishedSessions } from "./session.js";
 // Ce qui compte dans une séance (NE-06, NE-07) : une seule règle, l'échauffement et la mobilité à part.
@@ -52,7 +52,7 @@ export { mealsAgain, mealCopy } from "./meals-again.js";
 export { flatWords, momentSaid, sameMealAs } from "../domain/meal-same.js";
 export { alertsOf, activeAlertsOf, withdrawable, pressedByMistake, nameable, unnamed, alertWhat, physicalAlertsOf, clearanceWait, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";
 export { weeklyCheckin, currentCheckin, dueOf, checkinId, checkinOpen, autoSummary, recordsLine, deloadTitle, deloadWeek, decisionTitle } from "./checkin.js";
-export { queue, board, allClear, draftFor, decisionSentence, bilanFirst, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS, proposalExpired } from "./queue.js";
+export { queue, board, allClear, draftFor, decisionSentence, bilanFirst, bilanHurt, MAX_CARDS, forfaitSoon, FORFAIT_SOON_LEFT, FORFAIT_SOON_DAYS, proposalExpired } from "./queue.js";
 export { REMIND_DAYS } from "./follow.js";
 export { shownName } from "./names.js";
 export { silenceOf } from "./silence.js";
@@ -109,7 +109,7 @@ export { payFor, dueCovered, duePaid, paidAhead, dueLeft, dueOnArrival, dueDayOf
 export { monthsAhead, monthsText, missingMonths } from "./months.js";
 export { coachWord, notedBy, timeKnown } from "./noted-by.js";
 export { formulaSince } from "./arrival.js";
-export { dueItems, payPlan, absenceCharge, sessionCharge, countsAlone, uncountedSessions, countSession, releaseSession, releaseAbsence } from "./charges.js";
+export { dueItems, payPlan, absenceCharge, sessionCharge, billedLog, countsAlone, uncountedSessions, countSession, releaseSession, releaseAbsence } from "./charges.js";
 export { forfaitBought, forfaitUnit, renewPlan } from "./forfait.js";
 // Corriger ou supprimer un paiement : ce que devient la dette, dit avant de valider (RC-01, RC-02) ; à la séance, l'argent déjà
 // reçu (RC-10) ; ce que le coach doit encore à l'élève (RC-09).
@@ -185,11 +185,12 @@ export function programProgress(world, clientId, now) {
   return pp && nx && np ? { ...pp, next: { programId: np.id, name: np.name, startsOn: nextStartOf(c, today) || "" } } : pp;
 }
 
-/** Bilans à valider, du plus ancien au plus récent. @param {World} world @param {number} [now] @returns {Checkin[]} */
+/** Bilans à valider, du plus ancien au plus récent : ceux que l'élève a envoyés (RC1-40). Préparé par l'app et resté sans réponse, un bilan
+ * n'attend rien du coach : le silence a sa carte, ses propositions aussi. @param {World} world @param {number} [now] @returns {Checkin[]} */
 export function pendingCheckins(world, now) {
   const active = new Set(arr(world && world.clients).filter(c => c && (!c.status || c.status === "actif")).map(c => c.id));
   return arr(world && world.checkins)
-    .filter(c => c && c.status === "a_valider" && active.has(c.clientId))
+    .filter(c => c && c.status === "a_valider" && !!c.answers && active.has(c.clientId))
     .sort((a, b) => (a.week < b.week ? -1 : a.week > b.week ? 1 : a.clientId < b.clientId ? -1 : 1));
 }
 

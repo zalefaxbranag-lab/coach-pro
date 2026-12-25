@@ -543,7 +543,8 @@ J("C01", "coach", "Première ouverture : entrer dans la démo à son nom et sa c
     await t.page.waitForFunction(() => location.hash.startsWith("#/coach"), null, { timeout: 15000 });
     await t.see(/Bon(?:jour|soir) Samuel/);
     await t.see(/Démo · données fictives/);
-    await t.see(/\d+ choses? à voir, environ \d+ min\./);
+    await t.see(/\d+ choses? à voir\./);
+    await t.notSee(/choses? à voir, environ/, "la phrase du haut annonce encore des minutes");
     const n = await t.world(w => ({ coach: `${w.coach.firstName} ${w.coach.lastName}`, color: w.coach.brand?.color, clients: w.clients.length }));
     ok(n.coach === "Samuel Roux", `coach du monde : ${n.coach}`);
     ok(/^#2f6bff$/i.test(n.color || ""), `couleur du coach : ${n.color}`);
@@ -6399,7 +6400,7 @@ J("C38", "coach", "Un mois de pause pour Julie : la feuille dit que son programm
     await t.tap(/^Plus d'actions$/);
     await t.tap(/^Mettre en pause le suivi/, t.sheet());
     const s = await t.sheetOpen(/Mettre en pause le suivi/);
-    await t.chip("Dans 1 mois", s);
+    await t.chip("Reprise dans 1 mois", s);
     await t.see(/Son programme attend : semaine 6 sur 10 à la reprise, fin le jeu\. 18 févr\. au lieu du mar\. 19 janv\./, { msg: "la feuille ne dit pas que le programme attend Julie" });
     await t.see(/À la reprise, la première semaine est allégée : une série de moins, charges −20 %\./, { msg: "la feuille ne dit pas que le retour sera allégé" });
     await t.notSee(/ne rallonge pas son programme/, "la feuille dit encore que la pause mange le programme");
@@ -7880,7 +7881,7 @@ J("C54", "coach", "Séances arrêtées avant la fin, mais faites : bilan, fiche 
 
 /* ============== La vraie vie, côté coach : la file se tait, revient au bon moment, et ne demande qu'un geste ============== */
 
-/** « Déjà fait » › « À suivre » : ses lignes (« titre · suite ») ; on y reste. @param {any} t @returns {Promise<string[]>} */
+/** « Déjà fait » › « En attente » : ses lignes (« titre · suite ») ; on y reste. @param {any} t @returns {Promise<string[]>} */
 async function follows(t) {
   await t.tap(/^Déjà fait/);
   await t.see(/Par l'app, toute seule/);
@@ -7912,9 +7913,9 @@ J("C55", "coach", "Malaise de Julie un vendredi soir : lundi, il est en tête de
     await t.cardMore(/Julie a signalé un malaise vendredi/, /^Vu avec Julie$/);
     await t.toast(/^Noté : vu avec Julie\./);
   });
-  await t.step("« À suivre » : le feu vert du médecin, et quand la carte revient", async () => {
+  await t.step("« En attente » : le feu vert du médecin, et quand la carte revient", async () => {
     const rows = await follows(t);
-    ok(rows.some(x => /^Julie attend toujours le feu vert d'un médecin · Vu avec Julie aujourd'hui, revient dans 7 jours si rien ne change$/.test(x)), `« À suivre » : ${rows.join(" | ")}`);
+    ok(rows.some(x => /^Julie attend toujours le feu vert d'un médecin · Vu avec Julie aujourd'hui, revient dans 7 jours si rien ne change$/.test(x)), `« En attente » : ${rows.join(" | ")}`);
   });
   await t.step("le lendemain, Julie ouvre son app : « Comment ça va depuis ? », « Pas encore bien », repos aujourd'hui", async () => {
     await later(t, "2026-12-29T08:05:00+01:00");
@@ -7934,14 +7935,14 @@ J("C55", "coach", "Malaise de Julie un vendredi soir : lundi, il est en tête de
   });
 });
 
-J("C56", "coach", "Thomas relancé lundi (silence et paiement) : jeudi, la file se tait et « À suivre » dit quand ça revient ; le lundi d'après, les deux cartes reviennent et rappellent la relance (C07)", { key: true, se: true }, async t => {
+J("C56", "coach", "Thomas relancé lundi (silence et paiement) : jeudi, la file se tait et « En attente » dit quand ça revient ; le lundi d'après, les deux cartes reviennent et rappellent la relance (C07)", { key: true, se: true }, async t => {
   await liveWorld(t, "2026-12-24T09:30:00+01:00", "#/coach", ({ E, T, demo, live }) => {
     let w = demo();
     const at = T("2026-12-21", 9, 40);
     for (const c of E.queue(w, at).filter((/** @type {any} */ c) => c.clientId === "thomas")) w = E.resolveCard(w, c.id, "relancer", at, { reply: { text: c.type === "decrochage" ? "Salut Thomas, tout va bien ?" : "Petit rappel pour décembre." } });
     return live(w, "2026-12-23");
   });
-  await t.step("jeudi : rien sur Thomas dans la file, deux lignes dans « À suivre »", async () => {
+  await t.step("jeudi : rien sur Thomas dans la file, deux lignes dans « En attente »", async () => {
     await unfold(t);
     ok(!(await cardsOf(t, /Thomas/)).length, "Thomas est encore dans la file, trois jours après la relance");
     const rows = (await follows(t)).filter(x => /^Thomas/.test(x));
@@ -7962,7 +7963,7 @@ J("C56", "coach", "Thomas relancé lundi (silence et paiement) : jeudi, la file 
   });
 });
 
-J("C57", "coach", "Genou de Julie à 3/10 chaque matin depuis deux semaines : la carte dit la vraie durée et « déjà vu, toujours là » ; vue encore, elle laisse deux semaines de répit et reste dans « À suivre » (C08)", { key: true }, async t => {
+J("C57", "coach", "Genou de Julie à 3/10 chaque matin depuis deux semaines : la carte dit la vraie durée et « déjà vu, toujours là » ; vue encore, elle laisse deux semaines de répit et reste dans « En attente » (C08)", { key: true }, async t => {
   await liveWorld(t, "2027-01-04T09:30:00+01:00", "#/coach", ({ E, T, demo, live }) => {
     const hurt = (/** @type {any} */ w, /** @type {string} */ k) => E.reportPain(w, { clientId: "julie", zone: "genou", score: 3 }, T(k, 8));
     return live(hurt(demo(), "2026-12-21"), "2027-01-04", (/** @type {any} */ w, /** @type {string} */ k) => {
@@ -7982,14 +7983,14 @@ J("C57", "coach", "Genou de Julie à 3/10 chaque matin depuis deux semaines : la
     await t.cardMore(/Julie : douleur au genou depuis 15 jours/, /^Vu avec Julie$/);
     await t.toast(/^Noté : vu avec Julie\./);
   });
-  await t.step("le lendemain, elle n'est plus dans la file : « À suivre » dit quand elle revient", async () => {
+  await t.step("le lendemain, elle n'est plus dans la file : « En attente » dit quand elle revient", async () => {
     await t.page.waitForTimeout(400);
     ok(!(await cardsOf(t, /douleur au genou depuis/)).length, "la carte est restée dans la file");
     await later(t, "2027-01-05T09:30:00+01:00");
     await unfold(t);
     ok(!(await cardsOf(t, /douleur au genou depuis/)).length, "la carte revient dès le lendemain");
     const rows = await follows(t);
-    ok(rows.some(x => /^Julie : douleur au genou depuis 16 jours · Vu avec Julie hier, revient dans 13 jours si rien ne change$/.test(x)), `« À suivre » : ${rows.join(" | ")}`);
+    ok(rows.some(x => /^Julie : douleur au genou depuis 16 jours · Vu avec Julie hier, revient dans 13 jours si rien ne change$/.test(x)), `« En attente » : ${rows.join(" | ")}`);
   });
 });
 
@@ -8015,7 +8016,7 @@ J("C58", "coach", "Chloé, en rythme libre, fait ses deux séances quand ça l'a
   });
 });
 
-J("C59", "coach", "Gérard doit quatre séances : une seule carte, un seul message, qui dit le total ; ensuite, tout part dans « À suivre » (C05, C08)", { key: true, se: true }, async t => {
+J("C59", "coach", "Gérard doit quatre séances : une seule carte, un seul message, qui dit le total ; ensuite, tout part dans « En attente » (C05, C08)", { key: true, se: true }, async t => {
   await liveWorld(t, "2027-01-08T09:30:00+01:00", "#/coach", ({ E, T, demo, live }) => {
     const note = (/** @type {any} */ w, /** @type {string} */ k) => (["2026-12-21", "2026-12-23", "2026-12-28", "2026-12-30"].includes(k) ? E.logSessionForClient(w, { clientId: "gerard", date: k }, T(k, 12)) : w);
     return live(note(demo(), "2026-12-21"), "2027-01-07", note);
@@ -8650,12 +8651,12 @@ J("C73", "coach", "Retour de vacances le 11 janvier : un mot à tous ses élève
     await t.tap(/^Envoyer/, s);
     await t.toast(/Message envoyé à \d+ élèves/);
   });
-  await t.step("retour à la file : ils sont dans « À suivre », pas à relancer", async () => {
+  await t.step("retour à la file : ils sont dans « En attente », pas à relancer", async () => {
     await t.go("#/coach");
     const after = await quiet();
     ok(after < before / 2, `avant ${before}, après ${after}`);
     const f = await follows(t);
-    ok(f.length >= 5, `« À suivre » : ${f.length}`);
+    ok(f.length >= 5, `« En attente » : ${f.length}`);
     await t.shot("un-mot-a-tous");
   });
 });
@@ -9777,7 +9778,7 @@ J("C97", "coach", "Julie, en pause, reprend le jour même de son échéance : se
     await t.tap(/^Plus d'actions|^Autres actions|^Plus$/);
     await t.tap(/^Mettre en pause/);
     const s = await t.sheetOpen(/pause/i);
-    await t.tap(/^Dans 2 semaines/, s);
+    await t.tap(/^Reprise dans 2 semaines/, s);
     await t.see(/l'échéance du lun\. 28 déc\. \(150 €\) ne sera pas demandée/);
     await t.tap(/^Mettre en pause$/, s);
     await t.sheetClosed();
@@ -14402,7 +14403,7 @@ J("C136", "coach", "Un bilan tient sur une page : ce que l'élève en dit, sa se
   const name = () => textOf(t.page.locator(".ca-ck-name").first());
   await t.step("un seul bouton plein, pas de barre du bas, le nom et la réponse à l'écran", async () => {
     await t.page.locator(BILANS).first().click();
-    await t.see(/Bilan 1 sur 5/);
+    await t.see(/Bilan 1 sur 4/);
     const g = await glance(t);
     ok(g.full.length === 1 && /^Envoyer à /.test(g.full[0]) && g.h1 === 1 && g.side <= 0, JSON.stringify(g));
     ok(!(await t.page.locator(".tabbar").locator("visible=true").count()), "la barre du bas reste pendant la série");
@@ -14429,14 +14430,14 @@ J("C136", "coach", "Un bilan tient sur une page : ce que l'élève en dit, sa se
   });
   await t.step("le reste de la série, puis le bilan passé revient", async () => {
     for (let i = 0; i < 6 && (await t.page.locator(".ca-ck-go").count()); i++) { await t.page.waitForTimeout(900); await t.tap(SEND); }
-    await t.see(/4 bilans validés/);
+    await t.see(/3 bilans validés/);
     await t.see(/1 bilan passé, toujours à valider/);
     await t.shot("recap");
     await t.tap(/^Reprendre$/);
-    await t.see(/Bilan 5 sur 5|Bilan \d sur 5/);
+    await t.see(/Bilan \d sur 4/);
     await t.page.waitForTimeout(900);
     await t.tap(SEND);
-    await t.see(/5 bilans validés/);
+    await t.see(/4 bilans validés/);
     await t.tap(/^Retour à Aujourd'hui$/);
     await t.see(/Bon(?:jour|soir)/);
     await t.notSee(/bilans? à valider/, "il reste des bilans après la série");

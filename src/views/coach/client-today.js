@@ -27,7 +27,7 @@ import { fmtSec } from "../../domain/program.js";
 import { TAP_GUARD_MS, SHORT_SAID } from "./client-status.js";
 import { useHold } from "./queue-data.js";
 import { asSeenBy, keepUnits, deNom, endDot, LEVEL_LABEL } from "./queue-logic.js";
-import { daysOf, pausesOf, programFor, unnotedOpen } from "../../engine/index.js"; // séances d'avant une pause ou la fin (RC-08)
+import { daysOf, pausesOf, programFor, twinOf, unnotedOpen, visitsOf } from "../../engine/index.js"; // séances d'avant une pause ou la fin (RC-08)
 import { SessionMoney } from "./money-parts.js";
 import { farAway, phoneLine } from "./away.js";
 import { MoveSheet } from "../shared/move-sheet.js";
@@ -92,15 +92,15 @@ export function LiveSession({ w, client, now, limit = 6 }) {
 
 /**
  * Séance faite aujourd'hui, en une phrase (durée, séries, effort), ses records et les mots de l'élève. La toucher l'ouvre : lire les
- * séries ; notée par le coach : corriger, retirer.
- * @param {{ w: World, log: SessionLog, client: Client, onOpen?: () => void }} props
+ * séries ; notée par le coach : corriger, retirer. `both` : notée par l'élève et par le coach, dite une fois (RC1-14).
+ * @param {{ w: World, log: SessionLog, client: Client, onOpen?: () => void, both?: boolean }} props
  */
-function DoneRecap({ w, log, client, onOpen }) {
+function DoneRecap({ w, log, client, onOpen, both = false }) {
   const sets = log.sets || [];
   const mine = log.by === "coach", open = log.status === "en_cours"; // notée par le coach : ni heure ni durée, l'app ne les connaît pas (V5C-06)
   const min = log.endedAt && log.startedAt && !mine ? activeMinutes(log) : null; // temps actif : une séance oubliée ouverte ne dure pas des heures
   const prs = recordsOfSets(sets); // un par exercice, chacun cité : même source que la carte « Bravo » et le fil (NC-09)
-  const say = [mine ? "avec toi, notée par toi" : log.late ? "notée après coup" : "", min ? fmtDuration(min) : "", sets.length ? setsWords(logSetCounts(w, client.id, log), warmWord(log)) : "",
+  const say = [mine ? "avec toi, notée par toi" : both ? "avec toi" : log.late ? "notée après coup" : "", min ? fmtDuration(min) : "", sets.length ? setsWords(logSetCounts(w, client.id, log), warmWord(log)) : "",
     Number.isFinite(log.rpe) ? `effort ${effortWord(/** @type {number} */ (log.rpe))} (${log.rpe}/10)` : "", log.short ? SHORT_SAID : "", log.reprise ? `reprise après ${breakWords(log.reprise.days)}` : ""].filter(Boolean).join(", ");
   const name = `${log.name || "Séance"} ${open ? "pas terminée" : log.status === "abandonnee" ? "arrêtée en route" : "faite"}`;
   const body = html`<span class=${`tile ${open ? "neutral" : "ok"}`} aria-hidden="true"><${Icon} name=${open ? "circle-pause" : prs.length ? "trophy" : "check"} /></span>
@@ -186,7 +186,7 @@ function TodayBody({ w, client, now, onOpen, onPage }) {
   const consent = client.consent || /** @type {any} */ ({});
   const first = client.firstName || "Ton élève";
   // Ouverte ce matin et jamais terminée : elle n'est plus « en séance », et elle n'est pas « prévue » non plus (V5C-05).
-  const logs = day && Array.isArray(day.sessions) ? day.sessions.filter(l => l && (l.status !== "en_cours" || (!live && (l.sets || []).length > 0))) : [];
+  const logs = visitsOf(day || undefined).filter(l => l.status !== "en_cours" || (!live && (l.sets || []).length > 0));
   const done = logs.filter(l => (l.sets || []).length || l.status === "faite");
   const series = useMemo(() => (consent.corps !== false && date ? weightSeries(days, date, date) : []), [w, client.id, date]);
   const avg7 = series.length ? series[series.length - 1].avg7 : undefined;
@@ -198,7 +198,7 @@ function TodayBody({ w, client, now, onOpen, onPage }) {
   /** @type {any} */
   let session = null;
   if (live) session = null; // en direct, au-dessus
-  else if (done.length) session = done.map(l => html`<${DoneRecap} key=${l.id} w=${w} log=${l} client=${client} onOpen=${onOpen && (() => onOpen(date, l.id))} />`);
+  else if (done.length) session = done.map(l => html`<${DoneRecap} key=${l.id} w=${w} log=${l} both=${!!twinOf(day || undefined, l)} client=${client} onOpen=${onOpen && (() => onOpen(date, l.id))} />`);
   else if (plan && plan.kind === "seance") {
     const mode = modeSaid(w, client, plan); // la vraie raison, sans ce que l'élève ne partage pas
     // Ce que voit l'élève, d'après l'agenda (NC-05) : « Première séance prévue demain (Séance C), possible dès
@@ -468,7 +468,7 @@ export function LogSessionSheet({ w: live, clientId, date, now, onClose, onDone,
           ${busy ? "La séance en cours se note toute seule, dans son app."
             : `${mine ? "Tu l'as notée" : `${first} l'a faite dans son app`}${!mine && noted.endedAt && day === today ? ` (fin à ${fmtTime(noted.endedAt, tz)})` : ""}. Une seule séance par jour : ouvre-la pour la ${mine ? "corriger ou la retirer" : "revoir"}, ou choisis un autre jour${own ? " : tes réglages y sont gardés" : ""}.`}
         <//>
-        <${SessionMoney} client=${client} date=${day} log=${noted} now=${now} done=${closing} finish=${finish} />
+        <${SessionMoney} w=${w} client=${client} date=${day} log=${noted} now=${now} done=${closing} finish=${finish} />
       </div>
     <//>`;
   }

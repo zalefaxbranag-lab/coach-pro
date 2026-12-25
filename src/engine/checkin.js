@@ -101,7 +101,7 @@ export function toCheckinMetrics(m) {
   if (isNum(m.weightPrevAvg)) out.weightPrevAvg = m.weightPrevAvg;
   if (isNum(m.weightSlope)) out.weightSlope = m.weightSlope;
   if (m.measures) out.measures = m.measures;
-  if (isNum(m.readinessAvg)) out.readinessAvg = m.readinessAvg;
+  if (isNum(m.readinessAvg) && m.readinessDays !== 1) out.readinessAvg = m.readinessAvg; // un seul jour noté : pas une moyenne (RC1-20)
   if (m.formHalf) out.formHalf = m.formHalf;
   if (m.mealsDays) out.mealsDays = m.mealsDays;
   if (isNum(m.kcalAvg)) out.kcalAvg = m.kcalAvg;

@@ -35,7 +35,8 @@ const solo = more => {
 test("Aujourd'hui : une phrase, un seul sujet ouvert, un seul bouton plein ; chaque sujet garde son titre entier", async () => {
   const r = await show(QueueView, demo), cards = E.queue(store.get(), Date.now());
   assert.ok(cards.length > 5);
-  assert.match(sp(r.text()), /\d+ choses à voir, environ \d+ min\./);
+  assert.match(sp(r.text()), /\d+ choses à voir\./);
+  assert.doesNotMatch(sp(r.text()), /choses à voir, environ/);
   assert.equal(full(r).length, 1, full(r).join(" | "));
   const hits = r.nodes(n => n.props.class === "ca-hit"), first = cards[0];
   assert.ok(String(hits[0].props["aria-label"]).startsWith(first.title.replace(/[.!?…]$/, "")), hits[0].props["aria-label"]);
@@ -109,12 +110,12 @@ test("Élèves : une ligne, un visage, un nom, une phrase ; « Tous » ou « À 
 });
 
 test("Déjà fait : ce qui est vu se remet, ce qui est à suivre se lit, et l'app dit ce qu'elle a fait seule", async () => {
-  // Relance envoyée hier : le sujet dure encore, il se lit dans « À suivre ».
+  // Relance envoyée hier : le sujet dure encore, il se lit dans « En attente ».
   const hier = NOW - DAY, before = simulate({ now: hier }), card = E.queue(before, hier).find(c => c.type === "decrochage");
   assert.ok(card);
   const sent = E.resolveCard(before, card.id, "relancer", hier, { reply: { text: "Salut, tout va bien ?" } });
   const later = await show(AutopilotView, sent);
-  assert.match(sp(later.text()), /À suivre.*Relance envoyée hier/);
+  assert.match(sp(later.text()), /En attente.*Relance envoyée hier/);
   // Relance envoyée aujourd'hui : « Vu aujourd'hui », et de quoi la remettre.
   const card2 = E.queue(demo, NOW).find(c => c.type === "decrochage");
   assert.ok(card2);
@@ -137,7 +138,7 @@ test("une carte en une phrase : sans le nom écrit au-dessus, sans jargon, sans 
   assert.deepEqual(firstWords("Une phrase courte."), { short: "Une phrase courte.", more: false });
   const long = firstWords(`Première phrase. ${"Une autre phrase assez longue pour déborder. ".repeat(4)}`);
   assert.ok(long.more && /\.$/.test(long.short) && long.short.length <= 110, long.short);
-  assert.equal(doneLine(4, 2, ""), "4 choses vues aujourd'hui, 2 à suivre");
+  assert.equal(doneLine(4, 2, ""), "4 choses vues aujourd'hui, 2 en attente");
   assert.equal(doneLine(1, 0, "environ 4 h gagnées cette semaine"), "1 chose vue aujourd'hui");
   assert.equal(doneLine(0, 0, "environ 4 h gagnées cette semaine"), "Environ 4 h gagnées cette semaine");
   assert.equal(doneLine(0, 0, ""), "");

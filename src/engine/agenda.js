@@ -13,7 +13,7 @@
  * de la règle pour le jour concerné.
  */
 import { dayName } from "../lib/dates.js";
-import { dn, kn, shift, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart, logsOf, awaitingInvite, hasCounted, inPersonOn, rdvOf, ficheAt, endDot } from "./util.js";
+import { dn, kn, shift, wdn, mondayDn, todayOf, normRules, dayWord, sessionOf, activeLog, countsForAgenda, isKey, clamp, isNum, programStart, logsOf, awaitingInvite, hasCounted, visitsOf, inPersonOn, rdvOf, ficheAt, endDot } from "./util.js";
 import { laSeance, SeanceNom } from "./words.js";
 import { activeAlertsOf, alertTodayWhy } from "./alerts.js";
 import { painOf, isSeverePain, severePainWhy } from "./readiness.js";
@@ -99,6 +99,7 @@ function counted(day) {
   /** @type {SessionLog[]|null} */
   let out = null;
   for (let i = 0; i < list.length; i++) { const l = list[i]; if (l && typeof l === "object" && countsForAgenda(l)) (out || (out = [])).push(l); }
+  if (out && out.length > 1) { const once = visitsOf(day); return out.filter(l => once.includes(l)); } // notée des deux côtés : une seule (RC1-14)
   return out || NONE;
 }
 

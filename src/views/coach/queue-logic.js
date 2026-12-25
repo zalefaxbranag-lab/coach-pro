@@ -5,7 +5,7 @@
 import { fmtDuration, fmtDM, fmtShort, addDays, dayKey, diffDays, tsAt, fmtTime } from "../../lib/dates.js";
 import { num, joinFr, kg as fmtKg } from "../../lib/format.js";
 import { deNom, queNom } from "../../lib/elision.js";
-import { replyHours, replyDeadline, sameDayReply as sameDay, clientOf, dueOf, todayOf, queue, unansweredOf, BILAN_REVIEW_MINUTES, bilansReviewMinutes, validateCheckin, resolveCard, sendMessage, decisionTitle, speaksToStudent, bilanFirst } from "../../engine/index.js";
+import { replyHours, replyDeadline, sameDayReply as sameDay, clientOf, dueOf, todayOf, queue, unansweredOf, bilansReviewMinutes, validateCheckin, resolveCard, sendMessage, decisionTitle, speaksToStudent, bilanFirst } from "../../engine/index.js";
 import { GOALS } from "../../domain/program.js";
 
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -18,32 +18,33 @@ import { GOALS } from "../../domain/program.js";
 export const wordPlural = word => `${word || "élève"}s`;
 
 /**
- * Type de carte → libellé, icône, ton, temps estimé (secondes).
- * @type {Record<Card["type"], {label:string, icon:string, tone:'danger'|'warn'|'ok'|'info'|'accent'|'neutral', sec:number}>}
+ * Type de carte → libellé, icône, ton.
+ * @type {Record<Card["type"], {label:string, icon:string, tone:'danger'|'warn'|'ok'|'info'|'accent'|'neutral'}>}
  */
 export const CARD_META = {
-  securite: { label: "Sécurité", icon: "shield-alert", tone: "danger", sec: 120 },
-  question: { label: "Question", icon: "message-circle", tone: "info", sec: 60 },
-  // Un bilan : le barème du moteur (`E.BILAN_REVIEW_MINUTES`), le même que le bandeau et la carte des bilans (CR-08).
-  bilan: { label: "Bilan", icon: "clipboard-list", tone: "accent", sec: Math.round(BILAN_REVIEW_MINUTES * 60) },
-  decrochage: { label: "Décrochage", icon: "clock", tone: "warn", sec: 60 },
-  decision: { label: "Décision", icon: "sliders-horizontal", tone: "accent", sec: 30 },
-  bravo: { label: "Bravo", icon: "trophy", tone: "ok", sec: 15 },
-  activite: { label: "Suivi", icon: "calendar-check", tone: "neutral", sec: 30 },
+  securite: { label: "Sécurité", icon: "shield-alert", tone: "danger" },
+  question: { label: "Question", icon: "message-circle", tone: "info" },
+  bilan: { label: "Bilan", icon: "clipboard-list", tone: "accent" },
+  decrochage: { label: "Décrochage", icon: "clock", tone: "warn" },
+  decision: { label: "Décision", icon: "sliders-horizontal", tone: "accent" },
+  bravo: { label: "Bravo", icon: "trophy", tone: "ok" },
+  activite: { label: "Suivi", icon: "calendar-check", tone: "neutral" },
 };
 
 /** Métadonnées d'un type (repli prudent pour un type inconnu). @param {string} type */
-export const metaOf = type => /** @type {any} */ (CARD_META)[type] || { label: "À voir", icon: "circle-dot", tone: "neutral", sec: 30 };
+export const metaOf = type => /** @type {any} */ (CARD_META)[type] || { label: "À voir", icon: "circle-dot", tone: "neutral" };
 /** Paiement en retard : sa propre étiquette (€, orange). */
-export const PAYMENT_META = { label: "Paiement", icon: "euro", tone: "warn", sec: 30 };
+export const PAYMENT_META = { label: "Paiement", icon: "euro", tone: "warn" };
 /** Reprise prévue d'un suivi en pause. */
-export const RESUME_META = { label: "Reprise", icon: "circle-play", tone: "info", sec: 15 };
+export const RESUME_META = { label: "Reprise", icon: "circle-play", tone: "info" };
+/** « Je suis malade » (EL1-18). */
+const SICK_META = { label: "Malade", icon: "moon", tone: "info" };
 /** Séance en présentiel que personne n'a notée (une, ou plusieurs dans une carte). */
-export const UNNOTED_META = { label: "À noter", icon: "calendar-x", tone: "neutral", sec: 30 };
+export const UNNOTED_META = { label: "À noter", icon: "calendar-x", tone: "neutral" };
 /** Métadonnées d'une carte : celles de son type, sauf un paiement en retard (« Paiement »), une reprise prévue (« Reprise ») et une séance pas notée (« À noter »). @param {Card|null|undefined} card */
 export const cardMeta = card => {
   const kind = card && card.type === "activite" && card.ref ? /** @type {any} */ (card.ref).kind : "";
-  return kind === "paiement" ? PAYMENT_META : kind === "reprise" ? RESUME_META : kind === "absence" || kind === "absences" ? UNNOTED_META : metaOf(card ? card.type : "");
+  return kind === "paiement" ? PAYMENT_META : kind === "reprise" ? RESUME_META : kind === "malade" ? SICK_META : kind === "absence" || kind === "absences" ? UNNOTED_META : metaOf(card ? card.type : "");
 };
 
 /** Nombre de bilans d'une carte bilan (regroupée ou non). @param {Card} card */
@@ -52,10 +53,12 @@ export const bilansIn = card => (card && card.ref && Array.isArray(card.ref.chec
 /** Séances d'une carte « séances en présentiel pas notées » ; [] pour toute autre carte. @param {Card|null|undefined} card @returns {{ id: string, clientId: string, date: string }[]} */
 export const sessionsIn = card => (card && card.ref && card.ref.kind === "absences" && Array.isArray(card.ref.items) ? card.ref.items : []);
 
+/** Une carte à plusieurs personnes (les séances pas notées de deux élèves) : son sujet tient lieu de nom. @param {Card|null|undefined} card */
+export const crowdIn = card => sessionsIn(card).length > 0 && !(card && card.ref && Array.isArray(card.ref.clientIds) && card.ref.clientIds.length === 1);
+
 /**
- * Sujets d'une carte (CR-06) : chaque bilan est un sujet, partout (titre et badge d'« Aujourd'hui », lignes de
- * la liste des élèves). La carte « 5 bilans à valider » compte donc 5 ; pour un élève (`clientId`), ses bilans à lui.
- * Pareil pour les séances en présentiel pas notées : le compte ne change pas quand on les déplie. Toute autre carte : 1.
+ * Sujets d'une carte repliée derrière « Voir les autres » : la carte « 4 bilans à valider » en compte 4 ; pour un élève (`clientId`), ses
+ * bilans à lui. Pareil pour les séances en présentiel pas notées. Toute autre carte : 1.
  * @param {Card|null|undefined} card @param {string} [clientId]
  */
 export function cardSubjects(card, clientId) {
@@ -68,42 +71,8 @@ export function cardSubjects(card, clientId) {
   return ids ? ids.filter((/** @type {unknown} */ x) => x === clientId).length : card.clientId === clientId ? 1 : 0;
 }
 
-/** Temps estimé d'une carte, en secondes. @param {Card} card */
-export function cardSeconds(card) {
-  const m = cardMeta(card);
-  return card && card.type === "bilan" ? m.sec * bilansIn(card) : m.sec;
-}
-
-/**
- * Sujets et temps de la file : chaque bilan est un sujet (CR-06), qu'il soit dans une carte regroupée ou dans le
- * ligne des bilans (`pending` : bilans à valider). Le badge « Aujourd'hui » et les lignes de la liste des élèves
- * comptent pareil (`cardSubjects`) : valider un bilan fait toujours baisser le compte d'un, jamais remonter (CR-08).
- * @param {Card[]} cards @param {number} pending
- * @returns {{subjects:number, seconds:number}}
- */
-export function effortOf(cards, pending) {
-  const list = Array.isArray(cards) ? cards.filter(Boolean) : [];
-  const n = Number.isFinite(pending) && pending > 0 ? pending : 0;
-  const others = list.filter(c => c.type !== "bilan");
-  const inCards = list.reduce((s, c) => s + (c.type === "bilan" ? cardSubjects(c) : 0), 0);
-  const bilans = Math.max(n, inCards);
-  const seconds = others.reduce((s, c) => s + cardSeconds(c), 0) + bilans * CARD_META.bilan.sec;
-  return { subjects: others.reduce((s, c) => s + cardSubjects(c), 0) + bilans, seconds };
-}
-
-/** « environ 12 min » (arrondi à la minute supérieure, 1 min au moins). @param {number} sec */
-export function aboutMinutes(sec) {
-  const m = Math.max(1, Math.ceil((Number.isFinite(sec) ? sec : 0) / 60));
-  if (m < 60) return `environ ${m} min`;
-  const h = Math.floor(m / 60), r = m % 60;
-  return `environ ${h} h${r ? ` ${String(r).padStart(2, "0")}` : ""}`;
-}
-
-/** La phrase sous « Bonjour Léa » : « 13 choses à voir, environ 14 min. » ou « Tout est à jour. ». @param {number} subjects @param {number} seconds */
-export function effortLabel(subjects, seconds) {
-  if (!Number.isFinite(subjects) || subjects <= 0) return "Tout est à jour.";
-  return `${subjects} ${subjects > 1 ? "choses" : "chose"} à voir, ${aboutMinutes(seconds)}.`;
-}
+/** La phrase sous « Bonjour Léa » : « 7 choses à voir. », une par ligne de la liste, ou « Tout est à jour. ». @param {number} n `linesOf` (queue-lines.js) */
+export const effortLabel = n => (!Number.isFinite(n) || n <= 0 ? "Tout est à jour." : `${n} ${n > 1 ? "choses" : "chose"} à voir.`);
 
 /**
  * Ordre de la file : la sécurité et les questions d'abord, puis la ligne des bilans, puis le reste (ordre du moteur
@@ -130,12 +99,12 @@ export function savedLine(minutes, count) {
 }
 
 /**
- * La ligne discrète « Déjà fait », en bas d'« Aujourd'hui » : « 4 choses vues aujourd'hui, 2 à suivre », sinon le temps
+ * La ligne discrète « Déjà fait », en bas d'« Aujourd'hui » : « 4 choses vues aujourd'hui, 2 en attente », sinon le temps
  * gagné ; "" quand il n'y a rien à dire. Deux nombres au plus.
- * @param {number} seen vues ou reportées aujourd'hui @param {number} follow à suivre @param {string} saved `savedLine`
+ * @param {number} seen vues ou reportées aujourd'hui @param {number} follow en attente (`board().follow`) @param {string} saved `savedLine`
  */
 export function doneLine(seen, follow, saved) {
-  const a = seen > 0 ? `${seen} ${seen > 1 ? "choses vues" : "chose vue"} aujourd'hui` : "", b = follow > 0 ? `${follow} à suivre` : "";
+  const a = seen > 0 ? `${seen} ${seen > 1 ? "choses vues" : "chose vue"} aujourd'hui` : "", b = follow > 0 ? `${follow} en attente` : "";
   const said = [a, b].filter(Boolean).join(", ");
   return said || (saved ? saved[0].toUpperCase() + saved.slice(1) : "");
 }
@@ -169,7 +138,7 @@ export function gesturesOf(card, phone = false) {
  * @param {Card} card @param {{ id: string, label: string }} a @param {string} first
  */
 export function gestureLabel(card, a, first) {
-  if (a.id === "repondre") return `${card.type === "question" ? "Répondre" : "Écrire"} à ${first}`;
+  if (a.id === "repondre") return card.ref && card.ref.kind === "malade" ? a.label : `${card.type === "question" ? "Répondre" : "Écrire"} à ${first}`;
   if (a.id === "relancer") return card.type === "activite" ? "Relancer" : `Relancer ${first}`;
   if (a.id === "feliciter") return `Féliciter ${first}`;
   if (a.id === "vu" && a.label === "Vu") return "C'est vu";

@@ -33,7 +33,7 @@ import { SaidToday, sessionSaid } from "./health-said.js";
 import { ListenCard, darkText } from "./listen.js";
 import { mustCare, stopFor } from "../../ai/health-read.js";
 import { WhichSign } from "./which-sign.js";
-import { coachReceives, coachUnreached, awareLine, alertLine, painDayText } from "./coach-reach.js";
+import { coachReceives, coachUnreached, awareLine, alertLine, painDayText, sickLine } from "./coach-reach.js";
 import { TellCoach } from "./reach-sheet.js";
 import { painsToTell } from "./severe-steps.js";
 import { NB } from "./settings-words.js";
@@ -431,6 +431,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove, onStart }) {
     };
     return html`<${SoftHero} icon="heart" title="Repos : prends soin de toi" foot=${html`<${Button} kind="secondary" size="l" block icon="smile" onClick=${better}>Je vais mieux<//>`}>
       <p class="sub sa-p">${plan.why}</p>
+      ${hasCoach && w.coach && sickLine(w, w.coach.firstName) && html`<p class="sub sa-p">${sickLine(w, w.coach.firstName)}</p>`}
       ${plan.readiness && plan.readiness.afterAlert === "non" && html`<p class="small sa-p">${NOT_WELL}</p>`}
     <//>`;
   }
@@ -447,7 +448,7 @@ function Hero({ base, mode, me, w, plan, now, hasCoach, onMove, onStart }) {
     // Un mot de fin qui parle d'un signe (sa carte est au-dessus) : ni « Bien joué », ni record (ELV-03).
     const said = sessionSaid(w, me.id, log), care = !!said && mustCare(said.read);
     // Première séance faite : la base est posée (jamais « 0 record », EQ-20).
-    const firstDone = ok && !care && Object.values(E.daysOf(w, me.id) || {}).reduce((n, d) => n + (d && Array.isArray(d.sessions) ? d.sessions.filter(l => l && E.countsForAgenda(l)).length : 0), 0) === 1;
+    const firstDone = ok && !care && Object.values(E.daysOf(w, me.id) || {}).reduce((n, d) => n + E.visitsOf(d).filter(l => E.countsForAgenda(l)).length, 0) === 1;
     const after = ok ? (next ? `Prochaine séance ${fmtDayRel(next.date, plan.date)} : ${nextName(next)}.` : care ? "Repose-toi aujourd'hui." : "Bien joué. Récupère bien.") : plan.why;
     // Jamais de chiffre vide sur la carte du jour (EQ-13, EQ-20) : ni « 0 série », ni « 0 record ».
     const recap = recapOf(mins, plan.setsDone, care ? 0 : prs); // séries de travail, sans l'échauffement (NE-06)

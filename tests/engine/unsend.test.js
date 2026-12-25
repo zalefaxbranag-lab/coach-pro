@@ -55,7 +55,7 @@ test("une relance retirée : la carte revient, et l'app ne dit plus « relance e
 });
 
 test("la réponse à un bilan, retirée : le bilan est de nouveau à valider, sans rien perdre de ce que l'élève a écrit", () => {
-  const chk = /** @type {any} */ (START.checkins.find(k => k.status === "a_valider" && k.clientId === "thomas"));
+  const chk = /** @type {any} */ (START.checkins.find(k => k.status === "a_valider" && k.clientId === "karim"));
   for (const reply of [{ kind: "texte", text: "Bravo pour ta semaine !" }, { kind: "vocal", blobId: "b-1", sec: 12 }]) {
     const w1 = E.validateCheckin(START, { checkinId: chk.id, reply }, NOW + MIN), m = last(w1, chk.clientId, "coach");
     assert.equal(/** @type {any} */ (w1.checkins.find(k => k.id === chk.id)).status, "valide");
@@ -63,7 +63,7 @@ test("la réponse à un bilan, retirée : le bilan est de nouveau à valider, sa
     assert.equal(was.status, "a_valider");
     assert.ok(!("reply" in was) && !("validatedAt" in was));
     assert.deepEqual(was.answers, chk.answers);
-    // « 5 bilans à valider » : la carte change avec chaque bilan validé, et redevient la même.
+    // « 4 bilans à valider » : la carte change avec chaque bilan validé, et redevient la même.
     const group = (/** @type {World} */ w) => E.queue(w, NOW + 3 * MIN).find(c => c.type === "bilan")?.id;
     assert.notEqual(group(w1), group(START));
     assert.equal(group(w2), group(START), "la carte des bilans est revenue comme avant");

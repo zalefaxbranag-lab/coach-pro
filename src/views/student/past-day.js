@@ -79,7 +79,9 @@ export function usePastFlow({ w, me, now, base, mode }) {
   const openLate = (date, logId, sessionId) => { haptic("tap"); setLog(null); setLate({ date, ...(logId ? { logId } : {}), ...(sessionId ? { sessionId } : {}) }); };
   /** @param {string} id */
   const openLog = id => setLog(id);
-  const entry = me && log ? E.sessionList(E.daysOf(w, me.id), 60, E.programFor(w, me.id)).find(h => h.log.id === log) || null : null;
+  const own = me && log ? E.daysOf(w, me.id) : null, list = own ? E.sessionList(own, 60, E.programFor(w, me.id)) : [];
+  // Notée aussi par le coach (RC1-14) : une seule des deux se lit, le lien de l'autre l'ouvre.
+  const entry = list.find(h => h.log.id === log) || (own && list.find(h => (E.twinOf(own[h.date], h.log) || { id: null }).id === log)) || null;
   // Séance retirée, ou devenue introuvable : sa feuille n'a plus rien à montrer.
   useEffect(() => { if (log && !entry) setLog(null); }, [log, !!entry]);
   const sheets = !me ? null

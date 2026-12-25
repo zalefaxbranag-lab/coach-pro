@@ -20,7 +20,7 @@ import { itemHistory, nextTarget, historyHold, afterStrong, careHold, PRUDENT_HO
 import { doseFor, shortItem, shortBlock, TIMED, calmBlock, builtMinutes } from "./dose.js";
 import { repriseOf, repriseWhy } from "./reprise.js";
 import { nutritionFor, nutritionModeOf } from "./nutrition.js";
-import { normRules, isNum, round05, sessionOf, logsOf, setsOf, openLog, clientOf, daysOf, programFor, rulesOf, todayOf, ageAt, rulesKey, carriedLog, inPersonOn, LIVE_MS, dn, kn, mondayDn, sessionOfLog, tzOf } from "./util.js";
+import { normRules, isNum, round05, sessionOf, logsOf, visitsOf, setsOf, openLog, clientOf, daysOf, programFor, rulesOf, todayOf, ageAt, rulesKey, carriedLog, inPersonOn, LIVE_MS, dn, kn, mondayDn, sessionOfLog, tzOf } from "./util.js";
 import { plural } from "../lib/format.js";
 import { doneOf, deEx } from "./words.js";
 import { timeKnown } from "./noted-by.js";
@@ -577,7 +577,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   // La séance et sa forme du jour vont ensemble : celle d'hier si la séance a commencé hier.
   const logDay = !openLog(day) && carried ? D[carried.date] : day;
   // Nouvelle séance (`fresh`) : elle part de zéro, même si c'est la même séance qu'une déjà faite aujourd'hui.
-  let doneLog = open || opts.fresh ? null : logsOf(day).find(l => l.status === "faite" || (l.status === "abandonnee" && setsOf(l).length > 0)) || null;
+  let doneLog = open || opts.fresh ? null : visitsOf(day).find(l => l.status === "faite" || (l.status === "abandonnee" && setsOf(l).length > 0)) || null;
   // Deuxième séance de la journée (K10) : une autre séance choisie ne reprend rien de celle déjà faite.
   if (doneLog && opts.sessionId && opts.sessionId !== doneLog.sessionId) doneLog = null;
   const log = open || doneLog;
