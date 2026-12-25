@@ -156,11 +156,11 @@ test("la phrase d'un élève dans la liste : courte, sans son nom ni son étique
   assert.equal(say("Sans programme", "Julie attend son programme."), "Attend son programme");
 });
 
-test("les gestes d'une alerte : « Vu avec », « Appeler » à côté, le reste dans « ⋯ » ; jamais rien de perdu", () => {
+test("les gestes d'une réponse santé : « Écrire », « Appeler » à côté (sans numéro : « Vu avec », RC1-16), le reste dans « ⋯ » ; jamais rien de perdu", () => {
   const at = Date.parse("2026-12-21T09:30:00+01:00"), alarm = E.queue(simulate({ now: at }), at).find(c => c.type === "securite");
   assert.ok(alarm);
   const g = gesturesOf(alarm, true);
-  assert.equal(g.second, "appeler");
-  assert.equal(/** @type {any} */ (gesturesOf(alarm, false).second).id, "repondre", "sans numéro : écrire");
-  assert.ok(g.rest.some(a => a.label === "Voir les réponses"));
+  assert.deepEqual([/** @type {any} */ (g.main).id, g.second], ["repondre", "appeler"]);
+  assert.equal(/** @type {any} */ (gesturesOf(alarm, false).second).id, "vu", "sans numéro : dire que c'est vu");
+  assert.deepEqual(g.rest.map(a => a.id), ["vu", "ouvrir"]);
 });

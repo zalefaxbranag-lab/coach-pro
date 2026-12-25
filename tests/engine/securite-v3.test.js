@@ -140,8 +140,11 @@ test("NE-01 la file du coach lit la même règle : « oui » au questionnaire pu
   const { w } = redButton(base);
   const during = health(w);
   assert.ok(during && /En attendant le feu vert d'un médecin, ses séances restent douces/.test(during.why), during && during.why);
+  // Dit par l'élève : c'est la nouvelle de la carte (EL1-07) ; noté par le coach, il le sait déjà.
   const after = health(E.clearHealth(w, { clientId: "alex", by: "eleve" }, T(MON, 18)));
-  assert.ok(after && /ne sont pas bloquées/.test(after.why), after && after.why);
+  assert.ok(after && /Ses séances redeviennent normales/.test(after.why) && !/restent douces/.test(after.why), after && after.why);
+  const noted = health(E.clearHealth(w, { clientId: "alex", by: "coach" }, T(MON, 18)));
+  assert.ok(noted && /ne sont pas bloquées/.test(noted.why), noted && noted.why);
 });
 
 /* ================= NE-02 : bouton d'urgence touché par erreur ================= */

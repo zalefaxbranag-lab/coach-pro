@@ -41,7 +41,7 @@ export function InfosTab({ w, client, now, who, waiting, away, notShared, onEdit
   const tel = phoneOf(client), k = minuteOf(now), habits = habitsOf(client), mode = nutritionModeOf(client);
   const health = useMemo(() => healthSay(w, client, now, away), [w, client.id, k, away]), money = useMemo(() => moneySay(w, client, now), [w, client.id, k]);
   const since = client.since && !waiting ? monthYear(client.since) : "";
-  const suivi = [`Niveau ${LEVEL_LABEL[client.level] || "Essentiel"}`, (FORMAT_LABEL[client.format || ""] || "").toLowerCase(), since ? `depuis ${since}` : "", ...extraTags(client).map(t => (/^\p{Lu}\p{Ll}/u.test(t) ? t[0].toLowerCase() + t.slice(1) : t))].filter(Boolean).join(", ");
+  const suivi = [LEVEL_LABEL[client.level] || "Essentiel", (FORMAT_LABEL[client.format || ""] || "").toLowerCase(), since ? `depuis ${since}` : "", ...extraTags(client).map(t => (/^\p{Lu}\p{Ll}/u.test(t) ? t[0].toLowerCase() + t.slice(1) : t))].filter(Boolean).join(", ");
   const note = [...(client.notes || [])].filter(n => n && typeof n.text === "string").sort((a, b) => b.at - a.at)[0];
   const food = NUTRITION_CHOICES.find(c => c.value === mode) || NUTRITION_CHOICES[0];
   return html`<div class="ca-tabbody">

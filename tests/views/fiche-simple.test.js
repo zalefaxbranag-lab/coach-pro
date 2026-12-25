@@ -78,7 +78,7 @@ test("Infos : son numéro s'appelle, le reste s'ouvre ; sans numéro, la ligne p
   const s = show(InfosTab, W, "julie");
   assert.match(s.text, /Téléphone 06 39 98 12 00/);
   assert.equal(s.v.nodes(n => n.type === "a" && String(n.props.href).startsWith("tel:")).length, 1);
-  assert.match(s.text, /Son suivi Niveau (Essentiel|Complet|Expert), .*depuis /);
+  assert.match(s.text, /Son suivi (Essentiel|Complet|Expert), .*depuis /);
   for (const [re, page] of /** @type {[RegExp, string][]} */ ([[/^Santé/, "sante"], [/^Repas/, "nutrition"], [/^Habitudes/, "habitudes"], [/^Formule et paiements/, "activite"], [/^Notes privées/, "notes"], [/^Objectif/, "fiche"]])) {
     const b = s.v.nodes(n => n.type === "button" && re.test(flat(n.text)));
     assert.equal(b.length, 1, page);

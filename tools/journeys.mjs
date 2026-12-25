@@ -520,13 +520,14 @@ const SEND = /^(Envoyer à .+|Valider sans répondre)$/;
 /** Une réponse pas encore vue jusqu'au bout ne part pas : ce bouton l'amène à l'écran (RC1-06). */
 const READ = /^Lire avant d'envoyer$/;
 /** Envoie la réponse à l'écran, après l'avoir lue si l'app le demande. @param {any} t */
-async function readAndSend(t) {
+async function readAndSend(t) { await readFirst(t); await t.tap(SEND); }
+/** Amène la réponse à l'écran, si l'app le demande avant de l'envoyer. @param {any} t */
+async function readFirst(t) {
   if (await t.page.getByRole("button", { name: READ }).count()) {
     await t.tap(READ);
     await t.page.getByRole("button", { name: SEND }).last().waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("« Lire avant d'envoyer » n'amène pas la réponse à l'écran"); });
     await t.page.waitForTimeout(650); // le mot du bouton vient de changer sous le doigt : ce toucher-là n'envoie rien
   }
-  await t.tap(SEND);
 }
 /** Ouvre les chiffres d'un bilan (et son résumé entier), s'ils sont repliés. @param {any} t */
 const figures = async t => { await t.see(/Sa semaine/, { timeout: 10000 }); const b = t.page.getByRole("button", { name: "Voir les chiffres", exact: true }).first(); if (await b.count()) { await b.click(); await t.page.waitForTimeout(300); } };
@@ -6164,6 +6165,7 @@ J("C35", "coach", "Bilans au pouce : le message « Bilan validé » ne couvre ni
   let second = "";
   await t.step("double toucher sur « Envoyer à … » à 150 ms : un seul bilan validé ; le suivant s'affiche et son élève ne reçoit rien", async () => {
     const first = await who();
+    await readFirst(t);
     const b = await P.locator(".ca-ck-foot").getByRole("button", { name: SEND }).first().boundingBox();
     ok(!!b, "« Envoyer à … » sans place à l'écran");
     const x = /** @type {any} */ (b).x + /** @type {any} */ (b).width / 2, y = /** @type {any} */ (b).y + /** @type {any} */ (b).height / 2;
@@ -7554,8 +7556,9 @@ J("S07", "solo", "Solo, nouveau téléphone, photos comprises : sauvegarder, tou
  * Un monde vécu jour après jour, dans la page, avec les commandes de l'app, puis ouvert à `at`. `build` tourne dans la page ;
  * il reçoit `E` (moteur), `T(jour, h, m)`, `add(jour, n)`, `coached(o)` (Nadia suivie par Léa), `solo(o)` (Nadia seule),
  * `session(w, instant, set?)` (une séance faite en entier, `set(exercice, série, valeurs)` change ce qui est noté, null : pas faite),
- * `demo()` (la démo du lundi 21 décembre, 9 h 30) et `live(w, dernier jour, chaque?)` (les jours d'après, un par un, app ouverte
- * chaque matin ; `chaque(monde, jour)` ajoute ce qui s'y passe).
+ * `demo()` (la démo du lundi 21 décembre, 9 h 30), `live(w, dernier jour, chaque?)` (les jours d'après, un par un, app ouverte
+ * chaque matin ; `chaque(monde, jour)` ajoute ce qui s'y passe) et `sent(w, élève, instant, semaine)` (son bilan envoyé, sans rien de
+ * spécial : seul un bilan envoyé est à valider, RC1-40).
  * @param {any} t @param {string} at @param {string} hash @param {(o: any) => any} build
  */
 async function liveWorld(t, at, hash, build) {
@@ -7592,7 +7595,8 @@ async function liveWorld(t, at, hash, build) {
       for (let k = "2026-12-22"; k <= last; k = D.addDays(k, 1)) { w = E.syncWorld(w, T(k, 7)); if (each) w = each(w, k) || w; }
       return w;
     };
-    const w = (${build.toString()})({ E, T, add: D.addDays, coached, solo, session, demo, live, NON });
+    const sent = (w, clientId, at, week) => E.submitCheckin(w, { clientId, week, answers: { energy: 3, hunger: 3, stress: 3, sleep: 3 } }, at);
+    const w = (${build.toString()})({ E, T, add: D.addDays, coached, solo, session, demo, live, sent, NON });
     const r = await I.idbWriteWorld(w.ns, { ...E.syncWorld(w, Date.now()), createdAt: Date.now() });
     if (!r.ok) throw new Error("monde refusé");
   })()`);
@@ -7720,7 +7724,7 @@ J("C53", "coach", "Démo rouverte le lendemain : pas touchée, elle est refaite 
 });
 
 J("E67", "élève", "« Je suis enceinte de deux mois » écrit à Léa pendant qu'une baisse de calories attend : la proposition tombe, plus aucun objectif de calories ni date de règles, et Léa lit pourquoi (VE-07)", { key: true, se: true }, async t => {
-  await liveWorld(t, "2027-01-18T09:00:00+01:00", "#/coach", ({ E, T, add, coached, session }) => {
+  await liveWorld(t, "2027-01-18T09:00:00+01:00", "#/coach", ({ E, T, add, coached, session, sent }) => {
     let w = coached({ start: "2026-12-21", goal: "perte_de_poids", templateId: "tpl-perte-poids-circuit", nutrition: "calories", consent: { corps: true, nutrition: true } });
     w = E.setCycleSettings(w, { clientId: "nadia", enabled: true, regular: true, share: "phase" }, T("2026-12-21", 9, 1));
     for (const s of ["2026-10-26", "2026-11-23", "2026-12-21"]) for (let i = 0; i < 4; i++) w = E.logCycle(w, { clientId: "nadia", date: add(s, i), flow: "moyen" }, T("2026-12-25", 8));
@@ -7730,7 +7734,7 @@ J("E67", "élève", "« Je suis enceinte de deux mois » écrit à Léa pendant 
       if (E.todayFor(w, "nadia", T(day, 18)).kind === "seance") w = session(w, T(day, 18), (/** @type {any} */ it, /** @type {number} */ i, /** @type {any} */ v) => (it.target.kind === "calibrage" ? { ...v, kg: 6 } : v));
       w = E.syncWorld(w, T(day, 21));
     }
-    return w;
+    return sent(E.syncWorld(w, T("2027-01-18", 6)), "nadia", T("2027-01-18", 8), "2027-01-11");
   });
   const low = () => t.saved("demo", (/** @type {any} */ w) => w.decisions.filter((/** @type {any} */ d) => d.kind === "calories" && d.status === "proposee").length);
   await t.step("chez Léa, « −150 kcal par jour ? » attend son accord", async () => {
@@ -7875,7 +7879,7 @@ J("E69", "élève", "Saisies d'une débutante : « pizza 900 kcal », « 10 pizz
 });
 
 J("C54", "coach", "Séances arrêtées avant la fin, mais faites : bilan, fiche et app de l'élève disent « 3 séances sur 3 », et que Nadia les a arrêtées (VE-13)", { key: true }, async t => {
-  await liveWorld(t, "2026-12-28T09:00:00+01:00", "#/coach/bilans", ({ E, T, add, coached }) => {
+  await liveWorld(t, "2026-12-28T09:00:00+01:00", "#/coach/bilans", ({ E, T, add, coached, sent }) => {
     let w = coached({ start: "2026-12-21", consent: { corps: true } });
     for (let d = 0; d < 7; d++) {
       const day = add("2026-12-21", d), at = T(day, 18);
@@ -7886,7 +7890,7 @@ J("C54", "coach", "Séances arrêtées avant la fin, mais faites : bilan, fiche 
       for (let i = 0; i < 2; i++) w = E.logSet(w, { clientId: "nadia", itemId: it.itemId, reps: it.sets[0].reps || 8, kg: it.sets[0].kg }, at + (i + 1) * 60000);
       w = E.abandonSession(w, { clientId: "nadia", logId: `s_${day}` }, at + 900000);
     }
-    return w;
+    return sent(w, "nadia", T("2026-12-28", 8), "2026-12-21");
   });
   await t.step("le bilan de Léa : trois sur trois, arrêtées avant la fin", async () => {
     await figures(t);
@@ -11603,9 +11607,9 @@ J("C119", "coach", "Dimanche, le coach note la séance de Mehdi d'hier : dans l'
 });
 
 J("C120", "coach", "Vendredi, Julie a fait 2 séances sur 3 : la fiche, le bilan et le message disent le même total et « une encore prévue » ; lundi, le bilan validé dit toujours 2 sur 3, comme la fiche (V5C-07)", { key: true, se: true }, async t => {
-  await liveWorld(t, "2026-12-25T10:00:00+01:00", "#/coach/eleve/julie", ({ T, demo, live, session }) => {
+  await liveWorld(t, "2026-12-25T10:00:00+01:00", "#/coach/eleve/julie", ({ T, demo, live, session, sent }) => {
     const as = (/** @type {any} */ w, /** @type {number} */ at) => ({ ...session({ ...w, me: { clientId: "julie" } }, at), me: w.me });
-    return live(as(demo(), T("2026-12-21", 18)), "2026-12-25", (/** @type {any} */ w, /** @type {string} */ k) => (k === "2026-12-23" ? as(w, T(k, 18)) : w));
+    return live(as(demo(), T("2026-12-21", 18)), "2026-12-25", (/** @type {any} */ w, /** @type {string} */ k) => (k === "2026-12-23" ? as(w, T(k, 18)) : k === "2026-12-25" ? sent(w, "julie", T(k, 9), "2026-12-21") : w));
   });
   await t.step("la fiche : 2 sur 3, et il en reste une", async () => {
     await t.see(/2 séances sur 3/);
@@ -11641,11 +11645,11 @@ J("C120", "coach", "Vendredi, Julie a fait 2 séances sur 3 : la fiche, le bilan
 });
 
 J("C121", "coach", "Lundi, le bilan de Thomas de la semaine du 14 décembre, validé en retard : sa réponse et l'accueil de Thomas disent de quelle semaine il s'agit, jamais « cette semaine » (V5C-08)", { key: true, se: true }, async t => {
-  await liveWorld(t, "2026-12-28T08:15:00+01:00", "#/coach/bilans?id=chk_thomas_2026-12-14", ({ T, demo, live, session }) => live(demo(), "2026-12-28", (/** @type {any} */ w, /** @type {string} */ k) => (["2026-12-23", "2026-12-25", "2026-12-27"].includes(k) ? { ...session({ ...w, me: { clientId: "thomas" } }, T(k, 18)), me: w.me } : w)));
+  await liveWorld(t, "2026-12-28T08:15:00+01:00", "#/coach/bilans?id=chk_thomas_2026-12-14", ({ T, demo, live, session, sent }) => live(sent(demo(), "thomas", T("2026-12-21", 10), "2026-12-14"), "2026-12-28", (/** @type {any} */ w, /** @type {string} */ k) => (["2026-12-23", "2026-12-25", "2026-12-27"].includes(k) ? { ...session({ ...w, me: { clientId: "thomas" } }, T(k, 18)), me: w.me } : w)));
   await t.step("la réponse prête nomme la semaine", async () => {
     await t.see(/Thomas/);
     const said = await bilanReply(t);
-    ok(/^Thomas, je n'ai que tes chiffres pour la semaine du 14 décembre : 1 séance sur 3/.test(said) && !/cette semaine|semaine prochaine/.test(said), `réponse prête : ${said}`);
+    ok(/^Merci pour ton bilan de la semaine du 14 décembre, Thomas : 1 séance sur 3/.test(said) && !/cette semaine|semaine prochaine/.test(said), `réponse prête : ${said}`);
     await t.shot("bilan");
     await readAndSend(t);
     await t.toast(/Thomas/);
@@ -11658,16 +11662,16 @@ J("C121", "coach", "Lundi, le bilan de Thomas de la semaine du 14 décembre, val
     await t.tap(/^Léa a répondu à ton bilan/);
     await t.see(/la semaine du 14 décembre/);
     await t.see(/À propos de : bilan du 14 déc\./);
-    const word = (await t.text()).split("\n").filter((/** @type {string} */ x) => /je n'ai que tes chiffres/.test(x)).join(" ");
+    const word = (await t.text()).split("\n").filter((/** @type {string} */ x) => /Merci pour ton bilan/.test(x)).join(" ");
     ok(word && !/cette semaine/.test(word), `le mot : ${word}`);
     await t.shot("fil");
   });
 });
 
 J("C122", "coach", "Genou à 7/10 ce matin, bilan ouvert à 10 h : la réponse prête demande « comment ça va maintenant ? » et ne dit ni « gêne », ni « rien ne change » ; en dessous du seuil réglé pour Inès, c'est une gêne, partout (V5C-09)", { key: true, se: true }, async t => {
-  await liveWorld(t, "2026-12-25T10:00:00+01:00", "#/coach/bilans?id=chk_julie_2026-12-21", ({ E, T, demo, live }) => live(E.updateClient(demo(), { clientId: "ines", patch: { rules: { painThreshold: 6 } } }, T("2026-12-21", 10)), "2026-12-25", (/** @type {any} */ w, /** @type {string} */ k) => {
+  await liveWorld(t, "2026-12-25T10:00:00+01:00", "#/coach/bilans?id=chk_julie_2026-12-21", ({ E, T, demo, live, sent }) => live(E.updateClient(demo(), { clientId: "ines", patch: { rules: { painThreshold: 6 } } }, T("2026-12-21", 10)), "2026-12-25", (/** @type {any} */ w, /** @type {string} */ k) => {
     if (k !== "2026-12-25") return w;
-    for (const [id, zone, score] of [["julie", "genou", 7], ["ines", "epaule", 5]]) w = E.saveReadiness(w, { clientId: id, sleep: 2, energy: 2, pain: { zone, score } }, T(k, 8));
+    for (const [id, zone, score] of [["julie", "genou", 7], ["ines", "epaule", 5]]) w = sent(E.saveReadiness(w, { clientId: id, sleep: 2, energy: 2, pain: { zone, score } }, T(k, 8)), id, T(k, 9), "2026-12-21");
     return w;
   }));
   await t.step("Julie : le résumé et la réponse parlent de la même douleur", async () => {
@@ -11690,7 +11694,7 @@ J("C122", "coach", "Genou à 7/10 ce matin, bilan ouvert à 10 h : la réponse p
 });
 
 J("C123", "coach", "Julie, suivie depuis des mois, saute une semaine puis reprend : son bilan dit « rien de soulevé la semaine d'avant », pas « première semaine notée » (V5C-10)", { key: true, se: true }, async t => {
-  await liveWorld(t, "2027-01-04T09:00:00+01:00", "#/coach/bilans?id=chk_julie_2026-12-28", ({ T, demo, live, session }) => live(demo(), "2027-01-04", (/** @type {any} */ w, /** @type {string} */ k) => (k === "2026-12-30" ? { ...session({ ...w, me: { clientId: "julie" } }, T(k, 18)), me: w.me } : w)));
+  await liveWorld(t, "2027-01-04T09:00:00+01:00", "#/coach/bilans?id=chk_julie_2026-12-28", ({ T, demo, live, session, sent }) => live(demo(), "2027-01-04", (/** @type {any} */ w, /** @type {string} */ k) => (k === "2026-12-30" ? { ...session({ ...w, me: { clientId: "julie" } }, T(k, 18)), me: w.me } : k === "2027-01-03" ? sent(w, "julie", T(k, 18), "2026-12-28") : w)));
   await t.step("« Total soulevé » : ce qui s'est passé la semaine d'avant", async () => {
     await figures(t);
     await t.see(/Total soulevé/i);
@@ -14431,7 +14435,7 @@ J("C136", "coach", "Un bilan tient sur une page : ce que l'élève en dit, sa se
     await t.page.locator(BILANS).first().click();
     await t.see(/Bilan 1 sur 4/);
     const g = await glance(t);
-    ok(g.full.length === 1 && /^Envoyer à /.test(g.full[0]) && g.h1 === 1 && g.side <= 0, JSON.stringify(g));
+    ok(g.full.length === 1 && /^(Envoyer à |Lire avant d'envoyer$)/.test(g.full[0]) && g.h1 === 1 && g.side <= 0, JSON.stringify(g));
     ok(!(await t.page.locator(".tabbar").locator("visible=true").count()), "la barre du bas reste pendant la série");
     await t.shot("un-bilan");
   });
