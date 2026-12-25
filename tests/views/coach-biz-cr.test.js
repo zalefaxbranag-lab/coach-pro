@@ -84,7 +84,7 @@ test("CR-09 première séance découverte : dite au coach avec les chiffres que 
   const main = plan.items.filter(it => it.blockType !== "mobilite");
   assert.deepEqual(discoveryOf(n, "cli_nadia", NOW), { minutes: plan.minutes, exercises: main.length, sets: Math.max(...main.map(it => it.sets.length)), date: "2026-12-21" });
   assert.equal(discoveryText(/** @type {any} */ (d), "Nadia"),
-    "La première séance de Nadia sera une version découverte : 20 min, l'échauffement puis 3 exercices de deux séries. La séance entière viendra la fois suivante.");
+    "La première séance de Nadia sera une version courte : 20 min, l'échauffement puis 3 exercices de deux séries. La séance entière viendra la fois suivante.");
   assert.match(discoveryText(/** @type {any} */ (d), "Inès"), /^La première séance d'Inès /);
   // Pas de version découverte : présentiel, ou niveau Complet.
   assert.equal(discoveryForForm(w, { ...initialForm(w), firstName: "Paul", format: "presentiel" }, NOW), null);

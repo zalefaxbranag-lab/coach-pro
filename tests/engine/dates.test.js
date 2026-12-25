@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
 import { demoCoach } from "../../src/demo/simulate.js";
 import { tsAt, addDays } from "../../src/lib/dates.js";
+import { momentTxt } from "../../src/engine/words.js";
 
 /** @typedef {import("../../src/lib/types.js").World} World */
 
@@ -34,6 +35,17 @@ test("bascule de 4 h : 3 h 59 appartient encore à la veille", () => {
   assert.equal(dayOf("2026-06-15T02:00:00Z", "Europe/Paris"), "2026-06-15");
   // Minuit passé, avant 4 h : toujours la veille.
   assert.equal(dayOf("2026-06-14T23:30:00Z", "Europe/Paris"), "2026-06-14");
+});
+
+test("« Lien ouvert cette nuit, 1 h 30 » : jamais « ce soir, 1 h 30 » ; le matin commence à 4 h", () => {
+  const tz = "Europe/Paris", at = (/** @type {string} */ d, /** @type {number} */ h, m = 0) => tsAt(d, h, m, tz), said = (/** @type {number} */ ts, /** @type {number} */ now) => momentTxt(ts, now, tz).replace(/[\u00a0\u202f]/g, " ");
+  assert.equal(said(at("2026-12-25", 1, 30), at("2026-12-25", 1, 31)), "cette nuit, 1 h 30");
+  assert.equal(said(at("2026-12-25", 1, 30), at("2026-12-25", 9)), "cette nuit, 1 h 30", "lu le lendemain matin");
+  assert.equal(said(at("2026-12-25", 3, 59), at("2026-12-25", 9)), "cette nuit, 3 h 59");
+  assert.equal(said(at("2026-12-25", 4, 5), at("2026-12-25", 9)), "ce matin, 4 h 05");
+  assert.equal(said(at("2026-12-24", 23, 40), at("2026-12-24", 23, 50)), "ce soir, 23 h 40");
+  assert.equal(said(at("2026-12-24", 23, 40), at("2026-12-25", 9)), "hier soir, 23 h 40");
+  assert.equal(said(at("2026-12-24", 14, 5), at("2026-12-24", 20)), "cet après-midi, 14 h 05");
 });
 
 test("changement d'heure à Paris : mars et octobre", () => {

@@ -10,7 +10,7 @@ import { shownName, programFor } from "../../engine/index.js";
 import { Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { invitePending } from "./activity-data.js";
-import { toSendOf } from "./invite-data.js";
+import { sentWords, toSendOf } from "./invite-data.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -39,13 +39,13 @@ export function StartSteps({ w, now, base, start }) {
   const to = (/** @type {string} */ path) => () => { haptic("tap"); nav.go(`${base}${path}`); };
   const pick = (/** @type {Client} */ c) => `/programmes?pour=${encodeURIComponent(c.id)}`;
   const send = (/** @type {Client[]} */ list) => (list.length > 1 ? "/inviter?envoyer=1" : `/inviter?eleve=${encodeURIComponent(list[0].id)}`);
-  const sentAt = people.reduce((t, c) => Math.max(t, (c.invite && Number(c.invite.sentAt)) || 0), 0);
+  const last = people.map(c => c.invite).filter(i => i && Number(i.sentAt) > 0).sort((a, b) => Number(b?.sentAt) - Number(a?.sentAt))[0];
   const steps = [
     { label: `Ajoute ton premier ${word}`, done: people.length > 0, said: many ? `${people.length} ${mots(word)} dans ta liste` : people.length ? `${who(w, people)} est dans ta liste` : "",
       hint: "Un prénom suffit pour commencer.", icon: "user-plus", act: `Ajouter un ${word}`, go: "/inviter" },
     { label: many ? "Donne-leur un programme" : "Donne-lui un programme", done: people.length > 0 && !bare.length, said: many ? "Chaque programme est choisi" : (programFor(w, people[0]?.id || "") || { name: "" }).name,
       hint: people.length ? (bare.length > 1 ? `${bare.length} n'en ont pas encore.` : `${who(w, bare)} n'en a pas encore.`) : "Un modèle prêt, ou le tien.", icon: "clipboard-list", act: "Choisir un programme", go: bare.length ? pick(bare[0]) : "/programmes" },
-    { label: many ? "Envoie-leur leur lien" : "Envoie-lui son lien", done: people.length > 0 && !unsent.length, said: sentAt ? `Envoyé ${fmtAgo(sentAt, now)}` : "Envoyé",
+    { label: many ? "Envoie-leur leur lien" : "Envoie-lui son lien", done: people.length > 0 && !unsent.length, said: last ? `${sentWords(last)} ${fmtAgo(Number(last.sentAt), now)}` : "Envoyé",
       hint: "Par WhatsApp, par SMS, ou à scanner.", icon: "send", act: unsent.length > 1 ? "Envoyer les liens" : "Envoyer son lien", go: unsent.length ? send(unsent) : "/inviter" },
   ];
   const at = steps.findIndex(s => !s.done);

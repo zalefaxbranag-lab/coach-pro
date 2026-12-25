@@ -264,7 +264,8 @@ export function hintSaid(said, o) {
     case "joie": return { icon: "heart", title: "Bien joué.", text: coach ? `Ça ne se note pas, mais ça fera plaisir à ${coach}.` : "Garde ce rythme.", tell: true };
     case "peur": return { icon: "heart", title: "Avoir peur, ça arrive à tout le monde.", tell: true,
       text: coach ? `Va à ton rythme${NB}: une séance s'arrête quand tu veux. Dis à ${coach} ce qui te fait peur, ça se règle ensemble.` : "Va à ton rythme : une séance s'arrête quand tu veux." };
-    case "question": return { icon: "circle-help", title: `Une question${NB}?`, text: `Ici, tu racontes ta journée. L'assistant te répond tout de suite${coach ? `, ${coach} aussi peut répondre` : ""}.`,
+    case "question": if (coach && E.rulesOf(w).assistant === "saisies") return { icon: "circle-help", title: `Une question${NB}?`, text: `Ici, tu racontes ta journée. Ta question, pose-la à ${coach}.`, tell: true, ring: `Demander à ${coach}` };
+      return { icon: "circle-help", title: `Une question${NB}?`, text: `Ici, tu racontes ta journée. L'assistant te répond tout de suite${coach ? `, ${coach} aussi peut répondre` : ""}.`,
       go: { to: `${base}/assistant?q=${encodeURIComponent(cap(said.text))}`, label: "Demander à l'assistant", icon: "sparkles" }, tell: true, ring: `Demander à ${coach}` };
     case "combien": return countCard(said, { w, me, coach, today, now, actions, base });
     case "aide": return { icon: "info", title: "Dis juste ce que tu as fait, mangé ou dormi.", text: "Par exemple : « séance faite », « bien dormi », « midi : riz, poulet, yaourt »." };

@@ -31,7 +31,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
 import { shrinkPhoto } from "./thread-voice.js";
 import { NB } from "./settings-words.js";
-import { onceSent } from "./coach-reach.js";
+import { helperOf, onceSent } from "./coach-reach.js";
 import { useSync } from "../../sync/state.js";
 import { HealthSaid, HeavySaid, GENE_WATCH, GENE_WATCH_ANY } from "./health-said.js";
 import { saidElsewhere } from "./talk-words.js";
@@ -375,7 +375,7 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
         <button type="button" class="sb-refchip-x" onClick=${() => setRef(null)} aria-label="Retirer la séance rattachée"><${Icon} name="x" /></button>
       </div>`}
       ${practical && html`<button type="button" class="sb-suggest sb-suggest-ai" onClick=${() => onAsk && onAsk(cleanText(text, 4000))}>
-        <${Icon} name="sparkles" /><span class="clamp1">Demander à l'assistant ${E.deNom(coachName)}${NB}?</span>
+        <${Icon} name="sparkles" /><span class="clamp1">Demander à l'assistant ${helperOf(store.get(), coachName)}${NB}?</span>
       </button>`}
       ${(trimmed || recording) && !practical && linkAsk()}
       ${recording ? html`<div class="sb-recbar" role="group" aria-label="Note vocale">

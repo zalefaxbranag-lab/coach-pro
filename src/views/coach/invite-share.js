@@ -74,7 +74,7 @@ export function InviteShare({ base, id }) {
   };
   const share = async () => {
     haptic("tap");
-    try { await navigator.share({ text }); sentBy("copie"); } catch (e) { if (/** @type {any} */ (e)?.name !== "AbortError") void copy(); }
+    try { await navigator.share({ text }); sentBy("partage"); } catch (e) { if (/** @type {any} */ (e)?.name !== "AbortError") void copy(); }
   };
   const viewAs = () => {
     haptic("tap");

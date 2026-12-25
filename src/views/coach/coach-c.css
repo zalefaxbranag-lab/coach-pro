@@ -201,7 +201,12 @@
 .cc-inv-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
 .cc-inv-tag { font-size: 12.5px; font-weight: 650; padding: 4px 10px; border-radius: 999px; background: var(--accent-veil, color-mix(in srgb, var(--accent-ink) 16%, transparent)); color: var(--accent-ink); } /* voile opposé à l'encre (theme.js) : ≥ 4,5:1 */
 .cc-inv-preview-note { margin: 0; line-height: 1.45; }
-.cc-inv-hello { display: flex; flex-direction: column; gap: 6px; }
+.cc-hello { display: flex; flex-direction: column; gap: 6px; padding: 0 4px; }
+.cc-hello-top .label { margin: 0; font-size: 13.5px; font-weight: 620; color: var(--text-2); }
+.cc-hello-top .ca-link { margin: -10px 0; }
+.cc-hello > .hint { font-size: 13px; color: var(--text-3); }
+.cc-hello > .list + .ca-link { align-self: flex-start; }
+.cc-hello-none { margin: 0; }
 .cc-inv-bubble { margin: 0; max-width: 92%; padding: 10px 13px; border-radius: 16px 16px 16px 5px; background: var(--surface); border: 1px solid var(--line); line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
 /* « Plus d'options » : le formulaire court d'abord, le reste replié avec un résumé des valeurs choisies. */
 .cc-more { padding: 0; overflow: hidden; }
@@ -210,6 +215,9 @@
 .cc-more-sum { overflow-wrap: anywhere; }
 .cc-more-body { padding: 4px 16px 18px; border-top: 1px solid var(--line); padding-top: 16px; }
 @media (hover: hover) { .cc-more-head:hover { background: var(--surface-2); } }
+/* Le plus rare : un second volet, au bout du premier. */
+.cc-rare { margin: 0 -16px -18px; border-top: 1px solid var(--line); }
+.cc-rare-body { padding: 4px 16px 18px; }
 @container ccinv (min-width: 560px) { .cc-options-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @container ccinv (min-width: 860px) {
   .cc-inv-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }
@@ -343,6 +351,10 @@
 .cc-many-head { gap: 4px 12px; flex-wrap: wrap; padding: 0 4px; }
 .cc-many-head p { margin: 0; }
 .cc-many-doubt, .cc-many-issue { color: var(--warn); font-weight: 620; }
+/* Prénom et nom chacun dans sa colonne : une inversion saute aux yeux. */
+.cc-many-cols, .cc-many-name { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+.cc-many-cols { padding: 0 42px 0 45px; margin-bottom: -4px; } /* au-dessus des colonnes : bord, case et crayon compris */
+.cc-many-swap { align-self: flex-start; margin: -10px 0; }
 .cc-many-row { display: flex; align-items: center; gap: 4px; padding: 4px 10px 4px 8px; }
 .cc-many-row > .check { flex: none; }
 .cc-many-row.off .cc-many-who .strong { color: var(--text-2); font-weight: 560; }

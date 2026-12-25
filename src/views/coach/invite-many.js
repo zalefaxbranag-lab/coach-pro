@@ -20,7 +20,8 @@ import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { homeOf } from "../shared/outside-links.js";
 import { PhoneField } from "../shared/phone-field.js";
-import { LEVEL_INFO, initialForAll, formOf, createInvites, goalLabel, usualPrice, priceOf, priceText, priceLine } from "./invite-data.js";
+import { LEVEL_INFO, NAME_SLOT, initialForAll, formOf, createInvites, goalLabel, usualPrice, usualWelcome, priceOf, priceText, priceLine } from "./invite-data.js";
+import { FirstMessage } from "./invite-hello.js";
 import { readList, replaceLines, splitName, splitPeople } from "./invite-list.js";
 import { loadDraft, saveDraft, clearDraft } from "./queue-drafts.js";
 import { nb } from "./activity-data.js";
@@ -67,7 +68,7 @@ export function InviteMany({ base }) {
   const toast = useToast();
   const word = w.coach?.word || "élève", words = mots(word);
   const [text, setText] = useState(() => (loadDraft(store.get(), LIST_KEY) || { text: "" }).text);
-  const [flip, setFlip] = useState(false);
+  const [flip, setFlip] = useState(/** @type {boolean|null} */ (null)), [keep, setKeep] = useState(false);
   const [fixes, setFixes] = useState(/** @type {Record<string, Fix>} */ ({}));
   /** Cochées ou décochées à la main ; sinon : cochée si rien ne cloche. */
   const [picked, setPicked] = useState(/** @type {Record<string, boolean>} */ ({}));
@@ -106,11 +107,13 @@ export function InviteMany({ base }) {
     write(""); setFixes({}); setPicked({});
     toast("Liste effacée.", { undo: () => write(was) });
   };
+  const usual = usualWelcome(w.coach, NAME_SLOT, all.program !== ""), hello = all.welcome === null ? usual : all.welcome;
   const create = () => {
     if (priceOf(w, priceRaw) === null) { setMore(true); toast("Indique un prix pour tous, par exemple 120 ou 59,90.", { tone: "danger" }); return; }
     if (!chosen.length) return;
     const world = store.get(), forms = chosen.map(p => formOf(world, p, all)), now = Date.now(), n = forms.length, was = text;
-    const token = store.update(n > 1 ? `Ajout de ${n} ${words}` : "Ajout", x => createInvites(x, forms, now));
+    const own = keep ? all.welcome : null;
+    const token = store.update(n > 1 ? `Ajout de ${n} ${words}` : "Ajout", x => { const y = createInvites(x, forms, now); return own === null || y === x ? y : E.setCoach(y, { hello: own }, now); });
     if (!token) { toast("Rien n'a pu être ajouté. Réessaie.", { tone: "danger" }); return; }
     // Une liste plus longue que ce que l'app lit d'un coup : la suite attend ici.
     if (read.rest) saveDraft(token, LIST_KEY, read.rest); else clearDraft(token, LIST_KEY);
@@ -122,7 +125,7 @@ export function InviteMany({ base }) {
   const level = LEVEL_INFO.find(l => l.value === all.level), tpl = templates.find(t => t.id === all.program);
   const summary = [level ? `Suivi ${level.label}` : "", (FORMATS.find(f => f.value === all.format) || FORMATS[0]).label, all.price > 0 ? priceLine(all) : "prix à noter plus tard", goalLabel(all.goal),
     tpl ? tpl.name : all.program ? "programme selon l'objectif" : "programme choisi plus tard"].filter(Boolean).join(" · ");
-  const n = chosen.length, some = read.people.length > 0;
+  const n = chosen.length, some = read.people.length > 0, named = read.people.some(p => p.lastName && !unclear(p));
   return html`<div class="scroll cc-inv-scroll">
     <${TopBar} title="Coller ta liste" fallback=${`${base}/inviter`} />
     <div class="page wide cc-inv cc-many">
@@ -157,13 +160,16 @@ export function InviteMany({ base }) {
         <div class="stack cc-many-read" style="--gap:10px" ref=${out}>
           ${some ? html`<div class="between cc-many-head">
               <p class="strong" role="status">${plural(n, "personne prête", "personnes prêtes")}${doubts > 0 && html`<span class="cc-many-doubt"> · ${doubts} à vérifier</span>`}</p>
-              ${read.people.some(p => p.lastName) && html`<button type="button" class="ca-link" aria-pressed=${String(flip)} onClick=${() => { haptic("tick"); setFlip(!flip); }}>${flip ? "Remettre prénom et nom" : "Inverser prénom et nom"}</button>`}
+              ${read.people.some(p => p.lastName && !p.sure) && html`<button type="button" class="ca-link" onClick=${() => { haptic("tick"); setFlip(!read.flip); }}>Inverser prénom et nom</button>`}
             </div>
+            ${named && html`<div class="cc-many-cols small muted" aria-hidden="true"><span>Prénom</span><span>Nom</span></div>`}
             <ul class="list cc-list cc-many-list" aria-label="Personnes reconnues">
               ${read.people.map(p => html`<${PersonRow} key=${p.key} p=${p} f=${formOf(w, p, all)} word=${word} checked=${!!p.firstName && isPicked(p)}
                 onCheck=${(/** @type {boolean} */ v) => { if (v && (!p.firstName || unclear(p))) setOpen(p.key); else setPicked(s => ({ ...s, [p.key]: v })); }}
                 onOpen=${() => { haptic("tap"); setOpen(p.key); }} />`)}
             </ul>
+            <${FirstMessage} text=${hello} changed=${all.welcome !== null && all.welcome.trim() !== usual} onText=${(/** @type {string|null} */ v) => setAll(a => ({ ...a, welcome: v }))}
+              keep=${keep} onKeep=${setKeep} when=${`Chacun le lit en arrivant. ${NAME_SLOT} se remplit tout seul.`} />
             ${read.more > 0 && html`<${Notice} icon="info">${nb(`L'app lit ${read.people.length} personnes à la fois. Les ${read.more} suivantes resteront ici, prêtes pour le prochain tour.`)}<//>`}`
           : html`<div class=${`card pad-l cc-many-none${text.trim() ? "" : " still"}`}><${Empty} icon="users" title=${text.trim() ? "Personne de reconnu" : "Ta liste s'affichera ici"}
               text=${text.trim() ? "Écris une personne par ligne, en commençant par son prénom." : "Tu vérifies tout avant de créer quoi que ce soit."} /></div>`}
@@ -192,7 +198,7 @@ function PersonRow({ p, f, word, checked, onCheck, onOpen }) {
     <${Check} checked=${checked} onChange=${onCheck} label=${`Ajouter ${name}`} />
     <button type="button" class="cc-many-who" onClick=${onOpen} aria-label=${`Corriger ${name}${issue ? `. ${issue}` : ""}`}>
       <span class="grow stack" style="--gap:2px">
-        <span class="strong wrap-any">${name}</span>
+        ${!raw && p.firstName && p.lastName ? html`<span class="cc-many-name"><span class="strong wrap-any">${p.firstName}</span><span class="wrap-any">${p.lastName}</span></span>` : html`<span class="strong wrap-any">${name}</span>`}
         ${said && html`<span class="small sub wrap-any">${nb(said)}</span>`}
         ${issue && html`<span class=${`small wrap-any ${p.issue && !sure ? "cc-many-issue" : "muted"}`}>${issue}</span>`}
         ${!raw && p.left && html`<span class="small muted wrap-any">${nb(`En note : ${p.left}`)}</span>`}
@@ -245,6 +251,7 @@ function FixSheet({ p, f, word, onClose, onFix, onLines }) {
         <${Field} label="Prénom" error=${strict && !clean(first, 40) ? "Écris son prénom." : null}><${Input} value=${first} onInput=${setFirst} maxLength=${40} enterKeyHint="done" /><//>
         <${Field} label="Nom (facultatif)"><${Input} value=${last} onInput=${setLast} maxLength=${60} enterKeyHint="done" /><//>
       </div>
+      ${last.trim() && html`<button type="button" class="ca-link cc-many-swap" onClick=${() => { haptic("tick"); setFirst(last); setLast(first); }}>Inverser prénom et nom</button>`}
       <${PhoneField} value=${phone} onInput=${setPhone} strict=${strict} hint="Pour envoyer le lien directement dans la bonne conversation." />
       <${Field} label="Objectif"><${Select} label="Objectif" value=${goal} onChange=${setGoal} options=${[{ value: "", label: "Comme pour tous" }, ...GOALS.map(g => ({ value: g.id, label: g.label }))]} /><//>
       <div class="field"><span class="label">Formule</span><${Segmented} label="Formule" value=${formula} onChange=${setFormula} options=${FORMULAS} /></div>

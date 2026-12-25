@@ -4,6 +4,7 @@
 import { html, useEffect } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { useWorld } from "../../lib/store.js";
+import { useLeaveToasts } from "../../ui/screen.js";
 import { initials, cap } from "../../lib/format.js";
 import { ErrorBoundary, SideNav, TabBar, Empty } from "../../ui/components.js";
 import { lazy } from "../../ui/lazy.js";
@@ -30,6 +31,8 @@ export function CoachShell({ base }) {
   const w = useWorld();
   const nav = useNav();
   const badges = useCoachBadges();
+  // Un message ne suit pas le coach d'un écran à l'autre (RC1-24), comme chez l'élève.
+  useLeaveToasts(nav.path);
   const rest = nav.path.startsWith(base) ? nav.path.slice(base.length) : "";
   const segs = rest.split("/").filter(Boolean);
   const [a = "", b = ""] = segs;

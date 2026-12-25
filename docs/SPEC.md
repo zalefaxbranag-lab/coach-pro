@@ -191,7 +191,7 @@ sortie. `ENGINE_VERSION = 'e1'`. Exécutable dans Node (tests), le navigateur et
 - `agenda(client, program, days, rules, now)` → `{ today: {kind:'seance'|'repos'|'faite', session?, why}, week:[{date,
   kind, sessionId?, status:'faite'|'manquee'|'prevue'|'repos'|'aujourdhui'}], next:{date, sessionId}, lag:number }`.
   Fixe ou souple ; séance manquée selon `rules.missed` ; niveau Essentiel : jamais plus d'une séance de retard, après
-  2 ratées propose une « séance express » de 20 min ; une seule séance par jour.
+  2 ratées propose une « séance courte » de 20 min ; une seule séance par jour.
 - `todayPlan(client, program, days, rules, now)` → séance du jour avec prescriptions chiffrées (charges cibles par la
   progression), mode `normale|prudente|legere` + raison (forme + douleur), substitutions (zone douloureuse → alternative
   du coach, sinon retrait), et cibles nutrition du jour si niveau ≥ complet.
@@ -235,7 +235,7 @@ Cartes triées : 1 Sécurité, 2 Question/message sans réponse, 3 Bilan à vali
 1 à 3 actions en un geste (répondre texte/vocal avec brouillon IA, remplacer l'exercice, marquer « vu », approuver/
 refuser, relancer avec message proposé, féliciter, marquer payé). « Plus tard » → demain. En-tête : « Bonjour Léa ·
 4 sujets » + carte « Ce que l'app a géré pour toi cette semaine ». En bas, repliés : « Déjà vus aujourd'hui » (chaque
-carte se remet dans la file), « À suivre » (sujets déjà vus ou relancés dont la cause dure, avec le jour où leur carte
+carte se remet dans la file), « En attente » (sujets déjà vus ou relancés dont la cause dure, avec le jour où leur carte
 revient) et « Tout roule (12) » (jamais un élève à relancer, un paiement en retard ni une alerte de santé). File vide :
 « Tout est traité. 17 élèves suivent leur plan. »
 

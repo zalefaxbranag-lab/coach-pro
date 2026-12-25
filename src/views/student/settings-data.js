@@ -167,7 +167,7 @@ export function myDataHtml(w, clientId, now, tz, load = null) {
   const profile = [
     ["Prénom", esc(`${first}${c.lastName ? ` ${c.lastName}` : ""}`)],
     goal ? ["Objectif", esc(goal)] : null,
-    ["Niveau", `${esc(LEVEL_NAME[/** @type {'essentiel'} */ (level)] || level)}<br><span class="muted">${esc(LEVEL_TEXT[/** @type {'essentiel'} */ (level)] || "")}</span>`],
+    ["Type de suivi", `${esc(LEVEL_NAME[/** @type {'essentiel'} */ (level)] || level)}<br><span class="muted">${esc(LEVEL_TEXT[/** @type {'essentiel'} */ (level)] || "")}</span>`],
     coach ? ["Coach", esc(`${coach.firstName} ${coach.lastName || ""}`.trim())] : null,
     c.since && isKey(c.since) ? [coach ? "Suivi depuis le" : "Sur l'app depuis le", dayText(c.since)] : null,
     ["Repas", esc(NUTRITION_WORDS[nutritionModeOf(c)] || "")],

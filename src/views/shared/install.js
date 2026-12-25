@@ -1,5 +1,5 @@
 // @ts-check
-/* « Garde Élan sous la main » (ED-15) : mettre l'app sur l'écran d'accueil, pour la retrouver demain sans chercher le message du coach.
+/* « Mets Élan sur ton écran d'accueil » (ED-15, EL1-22 : partout la même phrase) : la retrouver demain sans chercher le message du coach.
    Android (Chrome, Edge, Samsung…) : le bouton « Installer » du navigateur, capté dès le chargement (`beforeinstallprompt`) ; ailleurs :
    le menu du navigateur. Rien à proposer quand l'app est déjà ouverte depuis l'écran d'accueil.
    iPhone et iPad : l'icône ouvre une app à part, qui ne voit rien de ce qui est rangé dans Safari (choix d'Apple).
@@ -13,11 +13,12 @@ import { copyText } from "../../lib/clipboard.js";
 import { iconFollows, inAppBrowser } from "../../lib/device.js";
 import { isLinked, passLink } from "../../lib/link.js";
 import { iconPass } from "../../sync/state.js";
-import { Button, Notice } from "../../ui/components.js";
+import { Button, Collapsible, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { APP_NAME } from "../../config.js";
+import { deNom, mots } from "../../lib/elision.js";
 import { CopySuivi } from "./transfer-ui.js";
 import { hush } from "./hush.js";
 
@@ -72,6 +73,9 @@ export function useInstallWay() {
   return way;
 }
 
+/** La même phrase partout : la bande de l'accueil, Moi › Aide, cette feuille. */
+export const INSTALL_TITLE = `Mets ${APP_NAME} sur ton écran d'accueil`;
+
 /** Les trois gestes, sur iPhone et iPad (Safari). */
 const IPHONE_STEPS = [
   { icon: "upload", text: `Touche Partager${NB}: le carré avec une flèche vers le haut, en bas de Safari (en haut sur iPad). Tu ne le vois pas${NB}? Touche d'abord «${NB}•••${NB}».` },
@@ -83,11 +87,13 @@ const ANDROID_STEPS = [
   { icon: "plus", text: `Touche «${NB}Ajouter à l'écran d'accueil${NB}» ou «${NB}Installer l'application${NB}».` },
   { icon: "check", text: `Confirme. L'icône ${APP_NAME} rejoint tes autres apps.` },
 ];
+/** Ce que l'icône apporte : la raison avant les gestes. @param {string} ns @param {string|null} coach prénom du coach (élève suivi) @param {string} [word] mot du coach pour ses élèves */
+export const installWhy = (ns, coach, word = "élève") => (coach ? `Pour recevoir les messages ${deNom(coach)}.` : ns === "pro" ? `Pour recevoir les messages de tes ${mots(word)}.` : "Pour le retrouver demain.");
 /** @param {{ n: number, icon?: string, children?: any }} p */
 const Step = ({ n, icon, children }) => html`<li><span class="install-n" aria-hidden="true">${n}</span>${children}${icon && html`<${Icon} name=${icon} class="install-ico" />`}</li>`;
 
 /**
- * Feuille « Garde Élan sous la main ». `coach` : prénom du coach (élève suivi), pour rappeler que son lien ramène
+ * Feuille « Mets Élan sur ton écran d'accueil ». `coach` : prénom du coach (élève suivi), pour rappeler que son lien ramène
  * toujours ici ; null en solo et chez le coach.
  * @param {{ open: boolean, onClose: () => void, coach: string|null }} p
  */
@@ -113,8 +119,8 @@ export function InstallSheet({ open, onClose, coach }) {
     } catch { toast("L'installation n'a pas pu se faire. Essaie depuis le menu du navigateur.", { tone: "danger" }); }
     setBusy(false);
   };
-  const title = `Garde ${APP_NAME} sous la main`;
-  if (real && way === "iphone") return html`<${Sheet} open=${open} onClose=${onClose} title=${title}>${open && html`<${RealIphone} ns=${ns} />`}<//>`;
+  const title = INSTALL_TITLE;
+  if (real && way === "iphone") return html`<${Sheet} open=${open} onClose=${onClose} title=${title}>${open && html`<${RealIphone} ns=${ns} coach=${coach} />`}<//>`;
   const iphone = way === "iphone";
   const steps = iphone ? IPHONE_STEPS : way === "android" ? ANDROID_STEPS : null;
   // iPhone sans compte : 1 copier le suivi, 2 à 4 les gestes de Safari, 5 le coller dans l'app de l'icône.
@@ -126,7 +132,7 @@ export function InstallSheet({ open, onClose, coach }) {
         ? `Sur un ordinateur, ajoute cette page à tes favoris pour la retrouver. Sur ton téléphone, ${ns === "pro" ? `ouvre ${APP_NAME}, touche «${NB}J'ai déjà un compte${NB}»` : "ouvre le même lien"} et ajoute ${APP_NAME} à ton écran d'accueil.`
         : iphone
           ? `Sur iPhone, l'icône ouvre une app à part${NB}: ton suivi n'y passe pas tout seul. Copie-le d'abord, ajoute l'icône, puis colle-le dedans. Deux minutes, une seule fois.`
-          : `Mets ${APP_NAME} sur ton écran d'accueil${NB}: tu le retrouves en un geste, comme une app.`}</p>
+          : `${installWhy(ns, coach)} Tu l'ouvres d'un geste, comme une app.`}</p>
     ${way === "bouton" && html`<${Button} kind="primary" size="l" block icon="smartphone" loading=${busy} onClick=${install}>Installer ${APP_NAME}<//>`}
     ${steps && html`<ol class="install-steps">
       ${iphone && html`<${Step} key="copier" n=${1}>
@@ -147,9 +153,9 @@ export function InstallSheet({ open, onClose, coach }) {
 /**
  * Sur un iPhone, avec un vrai compte : trois gestes, et tout est déjà dans l'icône. Le lien de connexion sert de secours (icône ouverte
  * vide), ou de premier geste quand le navigateur ne passe rien à l'icône. Il est préparé à l'ouverture : la copie, elle, doit partir du doigt.
- * @param {{ ns: 'pro'|'suivi' }} p
+ * @param {{ ns: 'pro'|'suivi', coach: string|null }} p
  */
-function RealIphone({ ns }) {
+function RealIphone({ ns, coach }) {
   const toast = useToast();
   const [link, setLink] = useState(/** @type {string|null} */ (null));
   const [shown, setShown] = useState(false);
@@ -167,11 +173,13 @@ function RealIphone({ ns }) {
       <div class="stack" style="--gap:8px">${give}</div>`;
   }
   return html`
-    <p class="sub install-lead">${auto ? `Trois gestes, une seule fois. ${ns === "pro" ? "Ton espace" : "Ton suivi"} sera déjà dans l'icône, et c'est elle qui te prévient des messages.` : "Une seule fois. Copie ton lien, ajoute l'icône, puis colle-le dedans."}</p>
+    <p class="sub install-lead">${`${installWhy(ns, coach)} ${auto ? `Trois gestes, une seule fois${NB}: ${ns === "pro" ? "ton espace" : "ton suivi"} sera déjà dedans.` : "Une seule fois : copie ton lien, ajoute l'icône, puis colle-le dedans."}`}</p>
     <ol class="install-steps">
       ${!auto && html`<${Step} key="lien" n=${1}><span class="grow stack" style="--gap:10px"><span>Copie ton lien.</span>${give}</span><//>`}
       ${IPHONE_STEPS.map((s, i) => html`<${Step} key=${i} n=${i + (auto ? 1 : 2)} icon=${s.icon}><span class="grow">${s.text}</span><//>`)}
       ${!auto && html`<${Step} key="coller" n=${IPHONE_STEPS.length + 2} icon="arrow-right"><span class="grow">${`Ouvre ${APP_NAME} depuis l'icône, puis colle ton lien.`}</span><//>`}
     </ol>
-    ${auto && html`<div class="mt12"><${Notice} tone="neutral" icon="circle-help" title="L'icône s'ouvre vide ?" action=${give}>Colles-y ce lien. Il ne sert qu'une fois.<//></div>`}`;
+    ${/* Rare : l'icône s'ouvre sur l'accueil d'Élan. Replié : personne n'a à le comprendre avant. */ auto && html`<div class="mt12"><${Collapsible} title=${`L'icône s'ouvre sans ${ns === "pro" ? "ton espace" : "ton suivi"}${NB}?`}>
+      ${ns === "pro" ? html`<p class="sub" style="margin:0">Dans l'icône, touche «${NB}J'ai déjà un compte${NB}», puis connecte-toi.</p>`
+        : html`<div class="stack" style="--gap:10px"><p class="sub" style="margin:0">Copie ce lien. Dans l'icône, touche «${NB}J'ai un coach${NB}», puis colle-le.</p>${give}</div>`}<//></div>`}`;
 }

@@ -10,7 +10,7 @@ import { haptic } from "../../lib/haptics.js";
 import { Collapsible, IconButton, Segmented, Stepper, Chip, Chips } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { useReveal } from "../../ui/reveal.js";
-import { leMot, duMot } from "../../lib/elision.js";
+import { leMot, duMot, auMot } from "../../lib/elision.js";
 import { nb } from "./activity-data.js";
 import { readBy } from "./client-rules.js";
 
@@ -52,10 +52,11 @@ export function ruleTexts(r, word) {
     short: r.short
       ? `Peu de temps ? ${cap(the)} peut faire sa séance du jour en 20 min au plus : l'échauffement, puis les trois premiers exercices en deux séries, ou le circuit au chrono qui l'ouvre. Elle compte, et tu la vois « en version courte ». Une charge ne monte que si toutes les séries prévues sont faites.`
       : `Pas de version courte : ${the} fait la séance entière, ou l'arrête en route. Seule la reprise après une pause reste plus courte, en Essentiel.`,
-    pain: `À partir de ${r.painThreshold}/10, la séance passe en mode prudent et l'exercice qui sollicite la zone est remplacé par ton alternative (sinon retiré). Tu reçois une carte Sécurité. Un seuil changé ne vaut que pour la suite.`,
+    pain: `À partir de ${r.painThreshold}/10, la séance passe en mode prudent : l'exercice qui sollicite la zone est remplacé par celui que tu as prévu, sinon par un plus doux que l'app choisit ; si rien ne convient, il est retiré. Tu reçois une carte Sécurité. Un seuil changé ne vaut que pour la suite.`,
     assistant: r.assistant === "saisies"
       ? `L'assistant aide ${the} à noter séance, forme et repas ; les questions te sont posées à toi, par message.`
-      : `L'assistant répond aussi aux questions pratiques sur ton plan (exercice, horaire, matériel) ; le reste, ${the} peut te l'envoyer d'un geste.`,
+      : r.assistant === "aide" ? `L'assistant de l'app répond aux questions simples (un mot, un geste, un bouton) avec des réponses déjà écrites, sans IA ; le reste, ${the} peut te l'envoyer d'un geste.`
+      : `L'assistant porte ton prénom et répond aussi, avec l'IA, aux questions pratiques sur ton plan (exercice, horaire, matériel) ; le reste, ${the} peut te l'envoyer d'un geste.`,
   };
   for (const k of /** @type {(keyof typeof t)[]} */ (Object.keys(t))) t[k] = nb(t[k] || "");
   return t;
@@ -78,7 +79,8 @@ export function ruleShort(r, word) {
       : r.deload.mode === "signaux" ? "Proposée quand la fatigue s'accumule." : "Jamais proposée : tu la prévois toi-même.",
     reprise: r.reprise === "meme" ? "Les charges reprennent comme avant la coupure." : "Une première semaine plus légère, puis ça remonte.",
     short: r.short ? "Peu de temps ? Une séance de 20 minutes au plus." : "La séance se fait en entier.",
-    assistant: r.assistant === "saisies" ? "Il aide à noter ; les questions te reviennent." : `Il aide ${leMot(word)} à noter, et répond aux questions pratiques.`,
+    assistant: r.assistant === "saisies" ? "Il aide à noter ; les questions te reviennent." : r.assistant === "aide" ? "Des réponses déjà écrites aux questions simples. Le reste te revient."
+      : `Il répond ${auMot(word)}, avec l'IA, aux questions pratiques.`,
   };
   for (const k of /** @type {(keyof typeof t)[]} */ (Object.keys(t))) t[k] = nb(t[k] || "");
   return t;
@@ -187,8 +189,8 @@ export function RulesCard({ world }) {
         <//>
         <${Rule} title=${`Assistant ${duMot(word)}`} short=${s.assistant} text=${t.assistant}>
           <${Segmented} label=${`Assistant ${duMot(word)}`} value=${r.assistant}
-            options=${[{ value: "saisies", label: "Noter seulement" }, { value: "saisies_questions", label: "Noter et répondre" }]}
-            onChange=${(/** @type {CoachRules['assistant']} */ v) => change({ assistant: v }, v === "saisies" ? "L'assistant aide seulement à noter." : "L'assistant répond aussi aux questions pratiques.")} />
+            options=${[{ value: "saisies", label: "Noter" }, { value: "aide", label: "Réponses écrites" }, { value: "saisies_questions", label: "Avec l'IA" }]}
+            onChange=${(/** @type {CoachRules['assistant']} */ v) => change({ assistant: v }, v === "saisies" ? "L'assistant aide seulement à noter." : v === "aide" ? "L'assistant répond aux questions simples." : "L'assistant répond aussi avec l'IA.")} />
         <//>
       </div>
     <//>`;
@@ -204,10 +206,13 @@ function ReplyRule({ world, word }) {
   const toast = useToast();
   const coach = world.coach;
   const current = coach && typeof coach.replyDelay === "string" ? clean(coach.replyDelay, 60) : "";
-  const custom = customHours(current);
+  const custom = REPLY_PRESETS.includes(current) ? null : customHours(current); // « sous 24 h » est dans la liste, pas « Autre » (RC1-30)
   const [other, setOther] = useState(custom !== null);
   const [hours, setHours] = useState(custom ?? 72);
-  useEffect(() => { if (custom !== null) { setOther(true); setHours(custom); } }, [current]);
+  useEffect(() => { // en réglant « Autre », on passe par 48 h : le réglage reste là ; un « Annuler » remet ce qui est vraiment annoncé
+    const h = customHours(current);
+    if (h === null) setOther(false); else { setHours(h); if (custom !== null) setOther(true); }
+  }, [current]);
   /** @param {string} v */
   const save = v => {
     if (v === current) return;

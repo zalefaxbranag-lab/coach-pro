@@ -67,7 +67,7 @@ export function NotifyCard({ ns, coach }) {
   return html`<section class="stack" style="--gap:10px"><${SectionHead} title="Notifications" />
     ${n.way === "refus" ? html`<${Notice} tone="warn" icon="bell">${unblock()}<//>`
       : n.way === "non" ? html`<${Notice} tone="neutral" icon="bell">${`Mets ton iPhone à jour (iOS 16.4 ou plus) pour les recevoir.`}<//>`
-      : n.way === "icone" ? html`<${List}><${Row} icon="bell" title="Notifications" sub="Sur iPhone, c'est l'icône de l'écran d'accueil qui les reçoit." onClick=${() => setIcon(true)} /><//>`
+      : n.way === "icone" ? html`<${List}><${Row} icon="bell" title="Notifications" sub=${`Mets d'abord ${APP_NAME} sur ton écran d'accueil.`} onClick=${() => setIcon(true)} /><//>`
       : html`<${List}>
         <${ToggleRow} icon="bell" title="Sur cet appareil" sub=${on ? undefined : why} checked=${on} disabled=${!!n.busy} onChange=${(/** @type {boolean} */ v) => (v ? n.on() : n.off())} />
         ${on && kindsOf(ns, coach).map(k => html`<${ToggleRow} key=${k.kind} icon=${k.icon} tone="neutral" title=${k.title} sub=${k.sub} checked=${!off.includes(k.kind)} disabled=${!!n.busy}

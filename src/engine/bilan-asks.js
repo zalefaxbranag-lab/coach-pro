@@ -16,7 +16,7 @@ const TAG = /(?:^|,)\s*(?:hein|non|ok|d'accord|pas vrai|n'est-ce pas|tu vois|tu 
 /** « et je peux boire du vin ? » : la phrase commence à « je ». */
 const LINK = /^(?:et|mais|puis|sinon)[\s,]+/i;
 /** @param {string} s */
-const asks = s => (/\?["»\s)]*$/.test(s) || OPENS.test(s)) && !TAG.test(s) && s.split(/\s+/).length > 2 && !healthRead(s) && !heavyRead(s);
+const asks = s => (/\?["»\s)]*$/.test(s) || OPENS.test(s)) && !TAG.test(s) && s.split(/\s+/).filter(x => /[\p{L}\p{N}]/u.test(x)).length > 2 && !healthRead(s) && !heavyRead(s);
 
 /**
  * Les questions d'un côté, le reste de l'autre, dans l'ordre. @param {unknown} text @returns {{ asks: string[], rest: string }}

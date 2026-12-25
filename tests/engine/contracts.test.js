@@ -242,6 +242,16 @@ test("K4 videoUrl : https seulement, 300 caractères au plus ; gardé à l'assig
 
 /* ================= K5 ================= */
 
+test("setCoach : le premier message du coach, gardé pour les suivants ; vide veut dire aucun, null celui de l'app", () => {
+  const w = joined();
+  const a = E.setCoach(w, { hello: "  Bienvenue [prénom] ! " }, T(MON, 9));
+  assert.equal(a.coach.hello, "Bienvenue [prénom] !");
+  assert.equal(E.setCoach(a, { hello: "Bienvenue [prénom] !" }, T(MON, 9)), a, "rien ne change : même monde");
+  assert.equal(E.setCoach(a, { hello: "x".repeat(400) }, T(MON, 9)).coach.hello.length, 280);
+  assert.equal(E.setCoach(a, { hello: "" }, T(MON, 9)).coach.hello, "", "aucun message : un choix, gardé");
+  assert.equal("hello" in E.setCoach(a, { hello: null }, T(MON, 9)).coach, false);
+});
+
 test("K5 setCoach : replyDelay et revenueBefore ; rappel du délai sur la carte Question", () => {
   let w = joined();
   const a = E.setCoach(w, { replyDelay: "  sous 24 h en semaine " }, T(MON, 9));

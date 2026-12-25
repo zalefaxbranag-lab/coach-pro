@@ -1606,7 +1606,7 @@ export function sampleImport(now = Date.now()) {
  * @typedef {{ coachFirstName?:string, firstName?:string, level?:string, goal?:string, planToday?:string, recent?:string[],
  *   plan?:{ kind?:string, name?:string, items?:AnswerPlanItem[] }|null, program?:AnswerPlanItem[], missed?:'decaler'|'sauter'|'rattraper_weekend',
  *   schedule?:'fixe'|'souple', equipment?:string[], avoid?:string[], ban?:string[], coachUnreached?:boolean, coachLater?:boolean, sex?:string, age?:number, today?:string,
- *   born?:'attend'|'vu' } & import("./faq.js").FaqCtx} AnswerCtx
+ *   born?:'attend'|'vu', noAI?:boolean } & import("./faq.js").FaqCtx} AnswerCtx
  *   program : les exercices de tout son programme (la séance du jour ne les a pas tous) : « le squat » est d'abord le sien ;
  *   avoid : zones à épargner aujourd'hui (douleurs, zones à ménager) : aucun remplacement proposé n'en sollicite une ;
  *   ban : exercices que ses séances écartent en ce moment (grossesse, séance douce, ELV-06) : jamais proposés ;
@@ -1989,7 +1989,7 @@ export function localAnswer(text, ctx = {}) {
   } catch { /* réponse générale ci-dessous */ }
   if (!coach) return { reply: "Je n'ai pas de réponse toute prête à cette question sans l'IA. Réessaie un peu plus tard.", toCoach: false, label, generic: true };
   if (c.coachUnreached === true) return { reply: `Je n'ai pas de réponse toute prête à cette question sans l'IA. Pose-la directement à ${coach} (SMS ou appel)${NB}: rien ne part de ce téléphone (démo).`, toCoach: false, label, generic: true };
-  return { reply: `Je n'ai pas de réponse toute prête à cette question sans l'IA. Transmets-la à ${coach} : tu auras sa réponse dans tes messages.`, toCoach: true, label, generic: true };
+  return { reply: `Je n'ai pas de réponse toute prête à cette question${c.noAI === true ? "" : " sans l'IA"}. Transmets-la à ${coach} : tu auras sa réponse dans tes messages.`, toCoach: true, label, generic: true };
 }
 
 /**
@@ -2208,7 +2208,7 @@ function topicAnswer(n, c, coach) {
     const ban = Array.isArray(c.ban) ? c.ban : [], avoid = Array.isArray(c.avoid) ? c.avoid : [], care = ban.length + avoid.length > 0;
     const how = `Pendant la séance, touche « Remplacer » sur l'exercice, choisis la raison (machine prise, pas le matériel, gêne), puis l'exercice. Si c'est une gêne, les exercices qui sollicitent la même zone sont écartés.`;
     if (!target || !target.ex) {
-      return { reply: `${yes}${how} Les exercices ${coach ? `prévus par ${coach}` : "prévus dans ton programme"} sont proposés en premier.`, toCoach: false, care, quick, by };
+      return { reply: `${yes}${how} Ceux de ton programme sont proposés en premier.`, toCoach: false, care, quick, by };
     }
     const ex = target.ex;
     const fits = (/** @type {string} */ id) => !equipment || isFeasible(id, equipment);

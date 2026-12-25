@@ -46,7 +46,7 @@ export const RULE_LABELS = {
   sauter: "Séance manquée : passer à la suivante (ta règle).",
   rattraper_weekend: "Séance manquée : rattraper le week-end (ta règle).",
   seance_retiree: "Niveau Essentiel : jamais plus d'une séance de retard.",
-  seance_express: "Niveau Essentiel : séance express après deux séances manquées.",
+  seance_express: "Niveau Essentiel : séance courte après deux séances manquées.",
   double: "Progression : double progression (ta règle).",
   lineaire: "Progression : linéaire (ta règle).",
   ressenti: "Progression : au ressenti (ta règle).",

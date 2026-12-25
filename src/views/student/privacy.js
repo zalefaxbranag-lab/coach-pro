@@ -69,7 +69,7 @@ export function PrivacyView({ base }) {
 
   return html`<div class="scroll">
     <${TopBar} title=${`Ce ${E.queNom(name)} voit`} fallback=${`${base}/moi`} />
-    <div class="page">
+    <div class="page wrap-rows">
       <p class="sc-page-lead">Tu choisis, et tu peux changer d'avis.</p>
       ${unreached && html`<div class="sc-reach"><${Notice} tone="warn" icon="smartphone">Démo${NB}: ${name} ne reçoit rien de ce téléphone. Ces réglages disent seulement ce que tu acceptes de partager.<//></div>`}
 

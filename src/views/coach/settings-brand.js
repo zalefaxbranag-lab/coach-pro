@@ -2,7 +2,6 @@
 /* Moi › Mon profil et ma marque : qui je suis (feuille « Mon profil »), ma couleur avec, dessous, ce que voient mes élèves,
    et le mot que j'emploie pour eux. Tout s'applique au toucher et s'annule. */
 import { html, useState } from "../../lib/html.js";
-import { useNav } from "../../lib/nav.js";
 import { store } from "../../lib/store.js";
 import { ACCENTS } from "../../config.js";
 import { cap, initials, num } from "../../lib/format.js";
@@ -13,6 +12,7 @@ import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { applyAccent, isHex } from "../../ui/theme.js";
 import { ProfileSheet, updateCoach } from "./settings-profile.js";
+import { HelloSheet } from "./invite-hello.js";
 import { nb, activeNowOf } from "./activity-data.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -21,10 +21,9 @@ import { nb, activeNowOf } from "./activity-data.js";
 
 const WORDS = /** @type {{ value: Word, label: string }[]} */ ([{ value: "élève", label: "Élève" }, { value: "client", label: "Client" }, { value: "athlète", label: "Athlète" }]);
 
-/** @param {{ base: string, w: World, coach: Coach }} props */
-export function BrandPage({ base, w, coach }) {
-  const nav = useNav();
-  const [profile, setProfile] = useState(false);
+/** @param {{ w: World, coach: Coach }} props */
+export function BrandPage({ w, coach }) {
+  const [profile, setProfile] = useState(false), [hello, setHello] = useState(false);
   const word = coach.word || "élève", phone = ownPhone(coach);
   const active = w.clients.filter(c => activeNowOf(w, c)).length; // comme Paiements : une invitation pas encore ouverte ne compte pas
   return html`
@@ -46,9 +45,10 @@ export function BrandPage({ base, w, coach }) {
     <section class="section" aria-labelledby="cc-mots">
       <${SectionHead} id="cc-mots" title="Mes mots" />
       <${WordCard} coach=${coach} />
-      <${List}><${Row} icon="message-circle" tone="neutral" title="Mot de bienvenue" sub="Tu l'écris en invitant quelqu'un." onClick=${() => nav.go(`${base}/inviter`)} /><//>
+      <${List}><${Row} icon="message-circle" tone="neutral" title="Premier message" sub=${typeof coach.hello !== "string" ? "Celui de l'app" : coach.hello.trim() ? "Le tien" : "Aucun"} onClick=${() => { haptic("tap"); setHello(true); }} /><//>
     </section>
-    <${ProfileSheet} open=${profile} onClose=${() => setProfile(false)} coach=${coach} />`;
+    <${ProfileSheet} open=${profile} onClose=${() => setProfile(false)} coach=${coach} />
+    <${HelloSheet} open=${hello} onClose=${() => setHello(false)} coach=${coach} />`;
 }
 
 /** Couleur (6 préréglages + personnalisée), aperçu en direct. @param {{ coach: Coach }} p */

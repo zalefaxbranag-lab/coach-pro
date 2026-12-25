@@ -3269,9 +3269,10 @@ export const setCoachRules = cmd((w, a, now) => {
 });
 
 /**
- * Profil du coach : `{ firstName?, lastName?, color?, word?, phone?, proCard?, replyDelay?, revenueBefore? }`.
+ * Profil du coach : `{ firstName?, lastName?, color?, word?, phone?, proCard?, replyDelay?, hello?, revenueBefore? }`.
  * - `phone` : son numéro, que ses élèves voient (l'appeler, lui écrire) ; `null` ou "" l'efface.
  * - `replyDelay` : délai de réponse annoncé aux élèves, 1 à 60 caractères (« sous 24 h en semaine ») ; `null` ou "" l'efface.
+ * - `hello` : son premier message à chaque nouvel élève, 280 caractères (« [prénom] » se remplit) ; « » : aucun ; `null` : celui de l'app.
  * - `revenueBefore` : € déjà encaissés dans l'année avant Élan, par année (`{ "2026": 21000 }`, 0 à 1 000 000) ; une
  *   année à `null` est effacée, les autres années sont gardées.
  * Une valeur invalide : même monde.
@@ -3290,6 +3291,7 @@ export const setCoach = cmd((w, a) => {
     if (a.replyDelay === null || a.replyDelay === "") o.replyDelay = undefined;
     else { if (typeof a.replyDelay !== "string") return w; const v = clean(a.replyDelay, 200); if (!v || v.length > 60) return w; o.replyDelay = v; }
   }
+  if (a.hello !== undefined) o.hello = typeof a.hello === "string" ? a.hello.trim().slice(0, 280) : undefined;
   if (a.revenueBefore !== undefined) {
     if (!a.revenueBefore || typeof a.revenueBefore !== "object" || Array.isArray(a.revenueBefore)) return w;
     /** @type {Record<string, number>} */
@@ -3310,7 +3312,7 @@ export const setCoach = cmd((w, a) => {
   if (keys.every(k => JSON.stringify(cur[k]) === JSON.stringify(o[k]))) return w;
   const n = storeSetCoach(w, o);
   // Effacé : le champ disparaît, il ne reste pas « undefined ».
-  const gone = ["replyDelay", "phone"].filter(k => k in o && o[k] === undefined);
+  const gone = ["replyDelay", "phone", "hello"].filter(k => k in o && o[k] === undefined);
   if (!gone.length || !n.coach) return n;
   const coach = /** @type {any} */ ({ ...n.coach });
   for (const k of gone) delete coach[k];

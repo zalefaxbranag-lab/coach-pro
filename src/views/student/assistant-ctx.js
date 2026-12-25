@@ -114,7 +114,7 @@ export function questionCtx(w, clientId, now) {
  * @typedef {{ name: string, exerciseId?: string, restSec?: number, alternatives?: string[] }} LocalPlanItem
  * @typedef {QuestionCtx & { plan: { kind: string, name: string, items: LocalPlanItem[] }|null, program?: LocalPlanItem[],
  *   missed: 'decaler'|'sauter'|'rattraper_weekend', schedule?: 'fixe'|'souple', equipment?: string[], avoid?: string[], ban?: string[],
- *   coachUnreached?: boolean, coachLater?: boolean, sex?: string, age?: number, today?: string, born?: 'attend'|'vu' } & import("../../ai/faq.js").FaqCtx} LocalCtx
+ *   coachUnreached?: boolean, coachLater?: boolean, noAI?: boolean, sex?: string, age?: number, today?: string, born?: 'attend'|'vu' } & import("../../ai/faq.js").FaqCtx} LocalCtx
  */
 
 /** Ce que la réponse automatique lit d'un exercice prévu. @param {any[]} list @returns {LocalPlanItem[]} */
@@ -195,6 +195,7 @@ export function localCtx(w, clientId, now) {
     ...base,
     plan: plan ? { kind: String(plan.kind || ""), name: String(plan.name || ""), items } : null,
     missed: E.rulesOf(w, clientId).missed, // en solo aussi : la règle par défaut s'applique
+    ...(w.coach && E.rulesOf(w).assistant === "aide" ? { noAI: true } : {}), // ce coach s'en tient aux réponses écrites
   };
   // « Je peux remplacer le squat ? » un jour sans squat : le sien, avec les alternatives du coach, pas celui de la bibliothèque.
   if (program) ctx.program = localItems(program.sessions.flatMap(s => s.blocks.flatMap(b => b.items)).slice(0, 120));

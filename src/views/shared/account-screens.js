@@ -45,8 +45,31 @@ export function MailField({ value, onInput, error }) {
 /** Le champ à corriger prend le curseur, dans le geste même : un iPhone n'ouvre pas son clavier après coup. @param {string} [field] */
 const toField = field => {
   const css = { first: "input[autocomplete=given-name]", mail: "input[type=email]", pass: ".li-pass input", code: ".li-code" }[field || ""];
-  if (css) /** @type {HTMLElement|null} */ (document.querySelector(`.li-form ${css}`))?.focus();
+  const form = document.querySelector(".sheet form") || document.querySelector(".li-form");
+  if (css && form) /** @type {HTMLElement|null} */ (form.querySelector(css))?.focus();
 };
+
+/**
+ * Les champs à corriger, tous d'un coup (RC1-43) ; chacun se tait dès qu'il est juste. `check` : ce qui ne va pas, dans l'ordre de l'écran.
+ * @param {() => Record<string, string|false>} check @param {Trouble|null} t ce que le compte a répondu
+ */
+export function useWrong(check, t) {
+  const [on, setOn] = useState(false), now = on ? check() : {};
+  return {
+    /** L'erreur de ce champ. @param {string} f */
+    err: f => now[f] || (t && t.field === f && !t.go ? t.text : undefined),
+    /** Tout est juste ? Sinon, le premier champ à corriger prend le curseur. */
+    ok: () => {
+      const bad = check(), first = Object.keys(bad).find(k => bad[k]);
+      setOn(!!first);
+      if (first) { haptic("warn"); toField(first); }
+      return !first;
+    },
+  };
+}
+const NO_MAIL = "Vérifie ton e-mail.";
+/** Une adresse et un mot de passe neuf. @param {string} mail @param {string} pass @returns {Record<string, string|false>} */
+export const wrongNew = (mail, pass) => ({ mail: !okMail(mail) && NO_MAIL, pass: pass.length < PASS_MIN && `Il faut ${PASS_MIN} caractères au moins.` });
 
 /** @param {{ t: Trouble|null }} p */
 function Says({ t }) {
@@ -82,15 +105,12 @@ export function CreateScreen() {
   const [first, setFirst] = useState(() => { const d = demoProfile(); return d ? d.firstName : ""; }), [mail, setMail] = useState(""), [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
   const [t, setT] = useState(/** @type {Trouble|null} */ (null));
-  const err = (/** @type {string} */ f) => (t && t.field === f && !t.go ? t.text : undefined);
+  const { err, ok } = useWrong(() => ({ first: !clean(first, 40) && "Écris ton prénom.", ...wrongNew(mail, pass) }), t);
   useEffect(() => { applyAccent(DEFAULT_ACCENT); void here("pro").then(yes => { if (yes) void enter(nav, "pro"); }); void ready("coach"); }, []);
   const go = async () => {
     if (busy) return;
-    /** @type {Trouble|null} */
-    const bad = !clean(first, 40) ? { field: "first", text: "Écris ton prénom." } : !okMail(mail) ? { field: "mail", text: "Vérifie ton e-mail." }
-      : pass.length < PASS_MIN ? { field: "pass", text: `Il faut ${PASS_MIN} caractères au moins.` } : null;
-    setT(bad);
-    if (bad) { haptic("warn"); toField(bad.field); return; }
+    setT(null);
+    if (!ok()) return;
     setBusy(true);
     try {
       const r = await accounts.create({ mail, password: pass });
@@ -117,14 +137,12 @@ export function LoginScreen() {
   const [mail, setMail] = useState(""), [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false), [lost, setLost] = useState(false);
   const [t, setT] = useState(/** @type {Trouble|null} */ (null));
-  const err = (/** @type {string} */ f) => (t && t.field === f && !t.go ? t.text : undefined);
+  const { err, ok } = useWrong(() => ({ mail: !okMail(mail) && NO_MAIL, pass: !pass && "Écris ton mot de passe." }), t);
   useEffect(() => { applyAccent(DEFAULT_ACCENT); }, []);
   const go = async () => {
     if (busy) return;
-    /** @type {Trouble|null} */
-    const bad = !okMail(mail) ? { field: "mail", text: "Vérifie ton e-mail." } : !pass ? { field: "pass", text: "Écris ton mot de passe." } : null;
-    setT(bad);
-    if (bad) { haptic("warn"); toField(bad.field); return; }
+    setT(null);
+    if (!ok()) return;
     setBusy(true);
     try {
       const r = await accounts.login({ mail, password: pass });
@@ -160,7 +178,7 @@ export function RecoverScreen() {
   const [busy, setBusy] = useState(false);
   const [back, setBack] = useState(/** @type {any} */ (null));
   const [t, setT] = useState(/** @type {Trouble|null} */ (null));
-  const err = (/** @type {string} */ f) => (t && t.field === f && !t.go ? t.text : undefined);
+  const { err, ok } = useWrong(() => (back ? wrongNew(mail, pass) : {}), t);
   const open = async () => {
     if (busy) return;
     setBusy(true); setT(null);
@@ -172,10 +190,8 @@ export function RecoverScreen() {
   };
   const keep = async () => {
     if (busy) return;
-    /** @type {Trouble|null} */
-    const bad = !okMail(mail) ? { field: "mail", text: "Vérifie ton e-mail." } : pass.length < PASS_MIN ? { field: "pass", text: `Il faut ${PASS_MIN} caractères au moins.` } : null;
-    setT(bad);
-    if (bad) { haptic("warn"); toField(bad.field); return; }
+    setT(null);
+    if (!ok()) return;
     setBusy(true);
     try {
       const r = await accounts.setPassword(back.ns, { mail, password: pass });

@@ -12,13 +12,12 @@ import { deNom } from "../../lib/elision.js";
 import * as E from "../../engine/index.js";
 import { accounts, allSent, destroyAccount, newCode, setPassword, signOut } from "../../sync/live.js";
 import { useSync } from "../../sync/state.js";
-import { okMail } from "../../sync/crypt.js";
 import { Button, Card, Field, Input, List, Notice, Row, SectionHead, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { QrCode } from "../../ui/qr.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
-import { MailField, PasswordField } from "./account-screens.js";
+import { MailField, PasswordField, useWrong, wrongNew } from "./account-screens.js";
 import { PASS_MIN, trouble, troubleOf } from "./account-words.js";
 import { noteReal } from "./kept.js";
 import { NotifyCard } from "./notify.js";
@@ -59,6 +58,9 @@ export function AccountPage({ ns }) {
     try { const r = await accounts.dropDevice(ns, d.id); if (r.error) throw new Error(r.error); haptic("success"); toast("Appareil déconnecté.", { tone: "ok" }); await load(); } catch (e) { toast(troubleOf(e).text, { tone: "danger" }); }
     setBusy("");
   };
+  // Venu du conseil « Garde un code de secours » : la feuille s'ouvre toute seule, une fois le compte lu.
+  const wants = useRef(!!nav.params.code);
+  useEffect(() => { if (me && wants.current) { wants.current = false; if (!me.recovery) setOpen("code"); } }, [me]);
   const leave = async () => {
     const ok = await confirm({
       title: "Te déconnecter ici ?",
@@ -76,7 +78,7 @@ export function AccountPage({ ns }) {
   };
 
   return html`<div class="scroll"><${TopBar} title="Mon compte" fallback=${`/${ns}/moi`} />
-    <div class="page li-acct">
+    <div class="page wrap-rows li-acct">
       ${me && !me.password && html`<${Card} pad><div class="stack" style="--gap:12px">
         <div class="stack" style="--gap:4px"><h2 class="h3">Protège ton suivi</h2>
           <p class="sub" style="margin:0">Téléphone perdu ou changé${NB}? Avec un e-mail et un mot de passe, tout revient.</p></div>
@@ -120,14 +122,12 @@ const Says = ({ t }) => (t && !t.field ? html`<${Notice} tone="warn" icon="trian
 function PasswordForm({ ns, mail: was, has, onDone }) {
   const [mail, setMail] = useState(was), [pass, setPass] = useState(""), [busy, setBusy] = useState(false);
   const [t, setT] = useState(/** @type {Trouble|null} */ (null));
-  const err = (/** @type {string} */ f) => (t && t.field === f ? t.text : undefined);
+  const { err, ok } = useWrong(() => wrongNew(mail, pass), t);
   const go = async (/** @type {Event} */ e) => {
     e.preventDefault();
     if (busy) return;
-    /** @type {Trouble|null} */
-    const bad = !okMail(mail) ? { field: "mail", text: "Vérifie ton e-mail." } : pass.length < PASS_MIN ? { field: "pass", text: `Il faut ${PASS_MIN} caractères au moins.` } : null;
-    setT(bad);
-    if (bad) { haptic("warn"); return; }
+    setT(null);
+    if (!ok()) return;
     setBusy(true);
     try {
       const r = await setPassword(ns, { mail, password: pass });

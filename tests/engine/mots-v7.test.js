@@ -12,6 +12,7 @@ import { healthRead, mustCare } from "../../src/ai/health-read.js";
 import { demoCoach } from "../../src/demo/simulate.js";
 import { addDays, tsAt } from "../../src/lib/dates.js";
 import * as C from "../ai/health-corpus.js";
+import { fearNews } from "../../src/engine/said.js";
 
 /** @typedef {import("../../src/lib/types.js").World} World */
 
@@ -249,7 +250,7 @@ test("ELV-02 : une peur s'écoute, un proche qui va mal ou un deuil aussi ; une 
   /** @param {string} t */
   const reply = t => { const w = write(world(), t, T(TUE, 9)); return sp(E.draftFor(w, cards(w, now, "question")[0], now)); };
   assert.match(reply("j'ai peur de faire un malaise pendant la séance"), /déjà arrivé/);
-  assert.match(reply("j'ai peur de mal faire les squats"), /(?:fait|qui t'inquiète) le plus/);
+  assert.match(reply("j'ai peur de mal faire les squats"), /« Comment faire \? » te montre chaque geste|dis-moi quel exercice t'inquiète/);
   assert.doesNotMatch(reply("j'ai peur de mal faire les squats"), /gêne|rien qui fait mal|Bonne question/);
   assert.match(reply("ma mère a fait un malaise hier, je suis à l'hôpital"), /de votre côté|Je pense à vous/);
   assert.match(reply("mon père est décédé"), /de tout cœur avec toi|Toutes mes pensées/);
@@ -257,6 +258,24 @@ test("ELV-02 : une peur s'écoute, un proche qui va mal ou un deuil aussi ; une 
   assert.match(reply("je peux décaler la séance de demain à jeudi ?"), /jeudi/);
   assert.match(reply("gros stress au boulot, je peux changer de jour ?"), /quel jour t'arrange/i);
   assert.match(reply("j'ai mal au genou depuis hier"), /fait mal|gêne/);
+});
+
+test("RC1-37 : ce qui fait peur est dans le message : on y répond, on ne le redemande pas", () => {
+  const again = /Qu'est-ce qui te fait le plus peur|ce qui t'inquiète le plus/;
+  for (const [text, re] of /** @type {[string, RegExp][]} */ ([
+    ["j'ai peur de me faire mal au dos", /déjà eu mal au dos \?|tu passes l'exercice/], ["J’AI PEUR DE ME FAIRE MAL AU GENOU", /aux genoux \?|tu passes l'exercice/], ["j'ai trop peur de me blesser", /déjà fait mal \?|tu passes l'exercice/],
+    ["j'ai peur de mal faire", /Comment faire|quel exercice t'inquiète/], ["j'ai peur de faire n'importe quoi avec les machines", /Comment faire|quel exercice t'inquiète/],
+    ["j'ai peur du regard des autres à la salle", /heure plus calme|coin calme/], ["j'ai peur qu'on se moque de moi", /heure plus calme|coin calme/],
+    ["j'ai peur de ne pas y arriver", /premier coup|à moitié compte/], ["j'ai peur de te décevoir", /premier coup|à moitié compte/],
+  ])) for (const said of fearNews("Nadia", text)) {
+    assert.match(said, re, text);
+    assert.doesNotMatch(said, again, text);
+    assert.ok(said.includes("Nadia") && said.length < 260 && !/[!?]\s*[a-zà-ÿ]/.test(said.replace(/« [^»]* »/g, "")), said);
+  }
+  // Rien de précis : on demande, comme avant.
+  for (const text of ["j'ai peur", "", "ça m'angoisse"]) for (const said of fearNews("Nadia", text)) assert.match(said, again, text);
+  // Son coach est à côté : le bouton de sa séance n'est pas la réponse.
+  assert.match(fearNews("Nadia", "j'ai peur de mal faire", false)[0], /On fait chaque geste ensemble/);
 });
 
 test("ELV-02 : après un message qui parle d'un signe, la relance prend des nouvelles (jamais « ta séance t'attend »)", () => {

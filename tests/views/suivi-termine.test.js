@@ -31,8 +31,8 @@ function ended(later = false) {
   const over = E.setClientStatus(say(w, BYE, NOW - 60 * MIN), { clientId: cid, status: "termine" }, NOW - 60 * MIN);
   return later ? say(over, AFTER, NOW - 30 * MIN) : over;
 }
-/** Un message du coach d'il y a trois jours, jamais ouvert. @param {World} w @returns {World} */
-const missed = w => say(w, "Pense à bien dormir cette semaine.", NOW - 3 * 86400000);
+/** Un message du coach écrit une demi-heure avant le mot de la fin, jamais ouvert (après tous ceux de la démo, quelle que soit l'heure). @param {World} w @returns {World} */
+const missed = w => say(w, "Pense à bien dormir cette semaine.", NOW - 90 * MIN);
 /** L'app de l'élève à cette adresse. @param {World} w @param {string} start @param {'suivi'|'solo'} [mode] */
 async function app(w, start, mode = "suivi") {
   state("ok");

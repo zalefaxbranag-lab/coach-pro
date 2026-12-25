@@ -1,5 +1,5 @@
 // @ts-check
-/* Profil du coach : prénom, nom, téléphone et carte professionnelle (facultatifs ; la carte n'est pas vérifiée en démo). Le
+/* Profil du coach : prénom, nom, téléphone et carte professionnelle (facultatifs ; la carte n'est pas vérifiée). Le
    nom, la couleur et le numéro sont aussi gardés pour la démo (régénérée chaque jour à ce nom). */
 import { html, useSeeded } from "../../lib/html.js";
 import { mots } from "../../lib/elision.js";
@@ -21,7 +21,7 @@ import { nb } from "./activity-data.js";
 /**
  * Change le profil du coach (commande du moteur) et garde le nom, la couleur et le numéro pour les prochaines démos.
  * Renvoie le jeton d'annulation (annuler restaure aussi le profil de démo), ou null si rien n'a changé.
- * @param {string} label @param {{ firstName?: string, lastName?: string, color?: string, word?: 'élève'|'client'|'athlète', proCard?: string, phone?: string|null }} patch
+ * @param {string} label @param {{ firstName?: string, lastName?: string, color?: string, word?: 'élève'|'client'|'athlète', proCard?: string, phone?: string|null, hello?: string|null }} patch
  * @returns {null|(() => boolean)}
  */
 export function updateCoach(label, patch) {

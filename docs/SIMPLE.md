@@ -50,7 +50,7 @@ Les adresses (`#/coach/activite`, `?tab=fil`…) ne changent pas : les liens gar
 ### Coach
 
 **Aujourd'hui** — « Qui a besoin de moi ? »
-- Titre « Bonjour Léa », puis UNE phrase : « 13 choses à voir, environ 14 min. » ou « Tout est à jour. »
+- Titre « Bonjour Léa », puis UNE phrase : « 13 choses à voir. » ou « Tout est à jour. » (le même nombre que la pastille).
 - La plus importante est ouverte : visage, une phrase (« Nina a répondu oui au questionnaire santé »), deux lignes de
   détail au plus, UN bouton plein, un « ⋯ » pour le reste (appeler, voir les réponses, plus tard, pas besoin de réponse).
 - Les autres sont des lignes : visage, nom, une phrase, chevron. Toucher une ligne l'ouvre (et referme la précédente).

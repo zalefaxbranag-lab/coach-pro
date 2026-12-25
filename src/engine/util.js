@@ -51,7 +51,8 @@ export const mean = a => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : u
 const MISSED = ["decaler", "sauter", "rattraper_weekend"];
 const PROG = ["double", "lineaire", "ressenti"];
 const DELOAD = ["toutes", "signaux", "jamais"];
-const ASSIST = ["saisies", "saisies_questions"];
+/** Noter seulement ; répondre aux questions simples avec les réponses écrites de l'app ; avec l'IA en plus, au nom du coach. */
+const ASSIST = ["saisies", "aide", "saisies_questions"];
 const REPRISE = ["douceur", "meme"];
 /**
  * Règles validées et complétées (une valeur abîmée reprend sa valeur par défaut).

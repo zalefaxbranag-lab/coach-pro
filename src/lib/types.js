@@ -3,20 +3,21 @@
 /** @typedef {'essentiel'|'complet'|'expert'} Level */
 /** @typedef {'remise_en_forme'|'perte_de_poids'|'prise_de_muscle'|'force'|'course'|'sante_bien_etre'|'performance'} GoalType */
 /** @typedef {{ id:string, firstName:string, lastName:string, brand:{color:string}, word:'élève'|'client'|'athlète',
- *   rules:CoachRules, phone?:string, proCard?:string, replyDelay?:string, revenueBefore?:Record<string, number>, timezone?:string }} Coach
+ *   rules:CoachRules, phone?:string, proCard?:string, replyDelay?:string, hello?:string, revenueBefore?:Record<string, number>, timezone?:string }} Coach
  * phone : son numéro, que ses élèves voient (lib/phone.js) ; timezone : fuseau de son téléphone (vrai compte) ;
  * replyDelay : délai de réponse annoncé (« sous 24 h en semaine », 60 caractères au plus) ;
+ * hello : son premier message à chaque nouvel élève, « [prénom] » se remplit tout seul (« » : aucun ; absent : celui de l'app) ;
  * revenueBefore : € encaissés dans l'année avant Élan, par année (« 2026 » → 21000). */
 /** @typedef {{ missed:'decaler'|'sauter'|'rattraper_weekend', progression:'double'|'lineaire'|'ressenti',
  *   deload:{mode:'toutes'|'signaux'|'jamais', every:number}, painThreshold:number,
- *   assistant:'saisies'|'saisies_questions', autoProgression:boolean, reprise:'douceur'|'meme', short:boolean }} CoachRules
+ *   assistant:'saisies'|'aide'|'saisies_questions', autoProgression:boolean, reprise:'douceur'|'meme', short:boolean }} CoachRules
  * reprise : après deux semaines ou plus sans séance, séances allégées puis remontée (« douceur »), ou la charge d'avant,
  *   sans hausse (« meme ») : engine/reprise.js. */
 /** @typedef {{ painThreshold?:number, autoProgression?:boolean, missed?:CoachRules['missed'], short?:boolean }} ClientRules
  * Règles propres d'un élève, fixées par le coach dans sa fiche (CP-31) : elles passent devant celles du coach. */
 /** @typedef {'aucune'|'habitudes'|'calories'|'macros'} NutritionMode */
 /** @typedef {{ id:string, firstName:string, lastName:string, phone?:string, hue:number, birthYear?:number, sex:'F'|'M'|'X',
- *   heightCm?:number, format?:'distance'|'presentiel'|'hybride', invite?:{code:string, sentAt:number, joinedAt?:number, welcome?:string, away?:boolean, toSend?:boolean, by?:'whatsapp'|'sms'|'copie'|'main'},
+ *   heightCm?:number, format?:'distance'|'presentiel'|'hybride', invite?:{code:string, sentAt:number, joinedAt?:number, welcome?:string, away?:boolean, toSend?:boolean, by?:'whatsapp'|'sms'|'copie'|'partage'|'main'},
  *   level:Level, goal:{type:GoalType, label:string, targetKg?:number}, since:string, timezone:string,
  *   status:'actif'|'en_pause'|'termine', programId:string, consent:Consent, health:Health,
  *   nutrition?:NutritionMode, targets?:{kcal:number, protein:number}, habits?:string[], billing:Billing, notes:Note[],

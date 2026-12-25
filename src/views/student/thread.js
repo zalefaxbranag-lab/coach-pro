@@ -22,7 +22,7 @@ import { useToast } from "../../ui/screen.js";
 import { threadOf, buildRows, reactionsByTarget, firstUnread, frSpace, groupLabel } from "./thread-model.js";
 import { RowView, useAbout } from "./thread-list.js";
 import { Composer } from "./thread-composer.js";
-import { coachUnreached, notReceivedLine, sentLabel, reachText, stillHere } from "./coach-reach.js";
+import { coachUnreached, helperOf, notReceivedLine, sentLabel, reachText, stillHere } from "./coach-reach.js";
 import { useSync } from "../../sync/state.js";
 import { NB } from "./settings-words.js";
 import { ReachSheet } from "./reach-sheet.js";
@@ -251,9 +251,9 @@ function Thread({ base, me, coach, prefill, over }) {
         </div>
         <${CallIcon} person=${coach} name=${coachName} />
       </div>
-      <button type="button" class="sb-assist" onClick=${() => nav.go(`${base}/assistant`)}>
-        <${Icon} name="sparkles" /><span class="grow clamp1"><b>L'assistant ${E.deNom(coachName)}</b> répond tout de suite</span><${Icon} name="chevron-right" class="sb-chev" />
-      </button>
+      ${E.rulesOf(w).assistant !== "saisies" && html`<button type="button" class="sb-assist" onClick=${() => nav.go(`${base}/assistant`)}>
+        <${Icon} name="sparkles" /><span class="grow clamp1"><b>L'assistant ${helperOf(w, coachName)}</b> répond tout de suite</span><${Icon} name="chevron-right" class="sb-chev" />
+      </button>`}
     </header>`}
 
     <div class="sb-msgs-wrap">

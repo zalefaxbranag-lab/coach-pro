@@ -42,7 +42,7 @@ const LABELS = {
   seance_sautee: ["séance réorganisée", "séances réorganisées"],
   rattrapage_propose: ["rattrapage proposé", "rattrapages proposés"],
   seance_retiree: ["séance retirée", "séances retirées"],
-  seance_express: ["séance express proposée", "séances express proposées"],
+  seance_express: ["séance courte proposée", "séances courtes proposées"],
   exercice_remplace: ["exercice remplacé", "exercices remplacés"],
   exercice_retire: ["exercice retiré", "exercices retirés"],
   hausse_charge: ["charge ajustée", "charges ajustées"],

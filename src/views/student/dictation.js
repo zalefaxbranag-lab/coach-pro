@@ -49,7 +49,7 @@ import { ofPast, pastWord } from "./past-words.js";
 import { frSpace } from "./thread-model.js";
 import { PainScale } from "./session-ui.js";
 import { painWord } from "./session-plan.js";
-import { coachUnreached, awareLine, painDayText } from "./coach-reach.js";
+import { coachUnreached, helperOf, awareLine, painDayText } from "./coach-reach.js";
 import { TellCoach } from "./reach-sheet.js";
 import { askWho } from "./danger-ask.js";
 import { HealthSaid, useFieldSaid, saidDone } from "./health-said.js";
@@ -131,7 +131,7 @@ export function DictationView({ base, mode = "demo" }) {
   const coachName = coach ? coach.firstName : "";
   /** Téléphone d'un élève invité (EQ-15) : rien ne part d'ici, ni message ni alerte. */
   const unreached = !!coach && coachUnreached(w);
-  const who = coach ? `L'assistant ${E.deNom(coachName)}` : "Ton assistant";
+  const who = coach ? `L'assistant ${helperOf(w, coachName)}` : "Ton assistant";
   const showNums = showMealNumbers(me);
   // Brouillon : l'aperçu laissé en route (même élève, même visite), sinon le texte gardé sur le téléphone.
   const kept = useMemo(() => (me ? keptOf(me.id) : null), []);

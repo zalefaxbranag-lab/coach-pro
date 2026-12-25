@@ -3,7 +3,7 @@
 // d'enregistrement de l'éditeur, dock de séance), jamais sous une barre d'une autre vue ou d'une feuille.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toastClearance, toastTop, leavingToasts } from "../../src/ui/screen.js";
+import { toastClearance, toastLift, toastTop, leavingToasts } from "../../src/ui/screen.js";
 
 /** @param {number} top @param {number} bottom @param {number} [width] */
 const rect = (top, bottom, width = 393) => ({ top, bottom, height: bottom - top, width, left: 0, right: width });
@@ -46,6 +46,33 @@ test("séance en cours : le toast se pose 8 px sous l'en-tête marqué, jamais s
   assert.equal(toastTop(withHeads([{ top: 0, bottom: 104, width: 0 }])), 0, "en-tête caché");
   assert.equal(toastTop(withHeads([{ top: 500, bottom: 560 }])), 0, "pas un en-tête : dans la moitié basse");
   assert.equal(toastTop(/** @type {any} */ ({ parentElement: null })), 0);
+});
+
+/* ---------- Un message reste en bas de l'écran (RC1-24), sans jamais couvrir un bouton principal (NC-03) ---------- */
+/** Place d'un message de 52 px (« Annuler » à droite), au-dessus des onglets. @param {{ top: number, bottom: number, primary?: boolean }[]} under ce qu'il y a dessous */
+function liftOver(under) {
+  /** @type {any} */
+  const screen = { getBoundingClientRect: () => rect(0, 852) };
+  const els = under.map(u => ({ getBoundingClientRect: () => rect(u.top, u.bottom), closest: (/** @type {string} */ sel) => (sel === ".screen" ? screen : null), matches: () => !!u.primary, parentElement: screen }));
+  screen.querySelectorAll = () => els;
+  const bubble = { getBoundingClientRect: () => ({ ...rect(728, 780), left: 24, right: 369, width: 345 }) }, undo = { getBoundingClientRect: () => ({ ...rect(732, 776), left: 280, right: 365, width: 85 }) };
+  const box = /** @type {any} */ ({ parentElement: screen, children: [bubble], contains: () => false, querySelectorAll: () => [undo], getBoundingClientRect: () => rect(728, 780) });
+  const g = /** @type {any} */ (globalThis), old = g.getComputedStyle;
+  g.getComputedStyle = () => ({ overflowX: "visible", overflowY: "visible" });
+  try { return toastLift(box, 72); } finally { if (old) g.getComputedStyle = old; else delete g.getComputedStyle; }
+}
+
+test("un message reste en bas de l'écran : une liste de lignes ne le fait pas remonter au milieu", () => {
+  const rows = Array.from({ length: 9 }, (_, i) => ({ top: 440 + i * 40, bottom: 480 + i * 40 })), above = [{ top: 200, bottom: 380 }];
+  assert.equal(liftOver([]), 72);
+  assert.equal(liftOver([...above, ...rows]), 72, "le trou entre deux listes (380 à 440) n'est plus sa place");
+  assert.equal(liftOver([{ top: 740, bottom: 780 }]), 72 + 44, "une ligne seule : il se pose juste au-dessus");
+});
+
+test("un bouton principal n'est jamais couvert, même s'il faut monter", () => {
+  assert.equal(liftOver([{ top: 700, bottom: 750, primary: true }]), 160, "852 − (700 − 6), au pas de 4");
+  const high = liftOver([{ top: 450, bottom: 780, primary: true }]);
+  assert.ok(852 - high <= 450 - 6, `le bas du message est à ${852 - high}`);
 });
 
 /* ---------- Barres collées en bas trouvées sans être déclarées (règle générale) ---------- */

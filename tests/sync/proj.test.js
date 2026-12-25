@@ -40,8 +40,10 @@ test("coach : ses notes, l'argent, ses étiquettes et ses modèles ne partent ja
     for (const k of ['"billing"', '"coachNotes"', '"tags"', '"revenueBefore"', '"templateId"', '"payments"']) assert.ok(!t.includes(k), `${k} dans ${e.id}`);
     if (e.id === "client") assert.ok(!t.includes('"notes"') && !t.includes('"phone"'));
   }
-  const w = { ...demo, coach: { ...demo.coach, revenueBefore: { month: 1 } } };
-  assert.ok(!JSON.stringify(sharedOf(w, "x", "coach", w.coach, "coach")).includes("revenueBefore"));
+  // Ses chiffres d'avant et son message type restent chez lui : l'élève reçoit le sien, pas le modèle.
+  const w = { ...demo, coach: { ...demo.coach, revenueBefore: { month: 1 }, hello: "Bienvenue [prénom] !" } };
+  const seen = JSON.stringify(sharedOf(w, "x", "coach", w.coach, "coach"));
+  assert.ok(!seen.includes("revenueBefore") && !seen.includes("[prénom]") && !seen.includes('"hello"'));
 });
 
 test("élève : ce qu'il coupe ne part pas, et il le retrouve sur son autre appareil", () => {

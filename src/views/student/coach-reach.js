@@ -6,12 +6,17 @@
    - La démo ouverte par un lien sur un autre téléphone (monde `inv-…`) : rien n'arrive.
    - En solo, pas de coach : aucune de ces phrases. */
 import { coachOnDevice, linked } from "../../engine/reach.js";
+import { rulesOf } from "../../engine/util.js";
 import { syncState, unsent } from "../../sync/state.js";
 import { phoneOf } from "../../lib/phone.js";
 import { cap, joinFr } from "../../lib/format.js";
+import { deNom } from "../../lib/elision.js";
 import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
+
+/** « L'assistant de Samuel » quand ce coach l'a voulu ; sinon « de l'app » : rien ne parle en son nom sans son accord. @param {World} w @param {string} name */
+export const helperOf = (w, name) => (rulesOf(w).assistant === "aide" ? "de l'app" : deNom(name));
 
 /** Le coach reçoit-il ce que l'élève note ici ? @param {World|null|undefined} w */
 export const coachReceives = w => coachOnDevice(w);

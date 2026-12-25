@@ -41,8 +41,8 @@ test("rythme libre : « Suggérée », jamais « Prévue » ; jours fixes : « P
 test("version courte : dite sous le nom, sans durée écrite en dur dans le statut", () => {
   const disc = /** @type {any} */ ({ date: "2026-12-23", kind: "seance", status: "prevue", name: "Séance A", express: true, discovery: true });
   assert.equal(dayStatus(disc, "fixe").word, "Prévue");
-  assert.equal(shortWords(disc), "version découverte (1re séance)");
-  assert.equal(shortWords({ ...disc, discovery: false }), "version express (reprise en douceur)");
+  assert.equal(shortWords(disc), "version courte (1re séance)");
+  assert.equal(shortWords({ ...disc, discovery: false }), "version courte (reprise en douceur)");
   assert.equal(shortWords({ ...disc, discovery: false, express: false }), "");
 });
 
@@ -160,7 +160,7 @@ test("première séance d'un invité Essentiel : version découverte, calculée 
   assert.equal(E.firstSessionPreview(WORLD, "julie", NOW), null);
 
   const line = waitingLine("Nadia", pv, "Essentiel");
-  assert.match(line, /^Dès que Nadia ouvre son lien, sa première séance l'attend en version découverte, plus courte, car Nadia est au niveau Essentiel : /);
+  assert.match(line, /^Dès que Nadia ouvre son lien, sa première séance l'attend en version courte, car Nadia est au niveau Essentiel : /);
   assert.ok(line.includes(`${pv.name} en ${pv.minutes} min au lieu de ${pv.fullMinutes} min`), line);
   assert.ok(line.includes(`puis ${pv.exercises} exercices`), line);
   assert.doesNotMatch(line, BAD);

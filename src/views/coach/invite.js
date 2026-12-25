@@ -1,7 +1,8 @@
 // @ts-check
-/* Ajouter un élève : son prénom, son programme, et son lien est prêt. Le reste (mobile à part) attend sous « Plus d'options », avec
-   des valeurs qui conviennent à presque tout le monde. Puis l'écran du lien à envoyer (invite-share.js), à l'adresse
-   …/inviter?eleve=<id>, pour qu'on puisse y revenir. Rien n'est dû avant l'arrivée de l'élève : la première échéance tombe ce jour-là. */
+/* Ajouter un élève : son prénom, son programme, le premier message qu'il lira, et son lien est prêt. Le reste attend sous « Plus
+   d'options » (nom, prix, format), et le plus rare encore dessous (objectif, lieu, repas, habitudes) : des valeurs qui conviennent à
+   presque tout le monde. Puis l'écran du lien à envoyer (invite-share.js), à l'adresse …/inviter?eleve=<id>, pour qu'on puisse y
+   revenir. Rien n'est dû avant l'arrivée de l'élève : la première échéance tombe ce jour-là. */
 import { html, useState, useMemo, useEffect } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
@@ -13,16 +14,16 @@ import { phoneOk } from "../../lib/phone.js";
 import { APP_NAME } from "../../config.js";
 import { haptic } from "../../lib/haptics.js";
 import { GOALS, programSummary } from "../../domain/program.js";
-import { TopBar, Card, Button, Field, Input, Segmented, Select, Stepper, Chip, TextArea } from "../../ui/components.js";
+import { TopBar, Card, Button, Field, Input, Segmented, Select, Stepper, Chip } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useReveal } from "../../ui/reveal.js";
 import { hasMouse, readyToType } from "../../ui/enter.js";
 import { useToast } from "../../ui/screen.js";
 import {
   LEVEL_INFO, NUTRITION_INFO, PLACE_INFO, formAgain, suggestTemplate, placeNote, defaultNutrition, newClientId, createInvite,
-  goalLabel, usualPrice, welcomeText, parsePrice, priceOf, priceText, priceLine, startName, discoveryForForm, discoveryText,
+  goalLabel, usualPrice, usualWelcome, slotName, parsePrice, priceOf, priceText, priceLine, startName, discoveryForForm, discoveryText,
 } from "./invite-data.js";
-import { WELCOME_MAX, defaultWelcome } from "../shared/invite-link.js";
+import { FirstMessage } from "./invite-hello.js";
 import { InviteShare } from "./invite-share.js";
 import { InviteMany } from "./invite-many.js";
 import { InviteSend } from "./invite-send.js";
@@ -37,6 +38,8 @@ import { HabitsSheet } from "../shared/habits-edit.js";
 
 const GOAL_ICON = { remise_en_forme: "activity", perte_de_poids: "scale", prise_de_muscle: "dumbbell", force: "trophy", course: "footprints", sante_bien_etre: "heart", performance: "target" };
 const FORMAT_LABEL = { distance: "À distance", presentiel: "Présentiel", hybride: "Hybride" };
+/** Le premier message promet un programme : à relire si aucun n'est choisi. */
+const PROMISE = /programme[^.!?]*(?:est (?:déjà )?prêt|t['’]attend)/i;
 
 /** @param {{ base: string, mode?: 'demo'|'solo' }} props */
 export function InviteView({ base }) {
@@ -54,6 +57,8 @@ function InviteForm({ base, like }) {
   const [tplTouched, setTplTouched] = useState(false);
   const [foodTouched, setFoodTouched] = useState(false);
   const [more, setMore] = useState(false), moreBox = useReveal(more);
+  const [rare, setRare] = useState(false), rareBox = useReveal(rare);
+  const [keep, setKeep] = useState(false);
   // Prix tel que tapé (« 59,90 ») : jamais arrondi à l'euro ; le formulaire garde le montant lu, au centime. Vide : pas encore fixé.
   const [priceRaw, setPriceRaw] = useState(() => priceText(f.price));
   const [mouse] = useState(hasMouse);
@@ -71,16 +76,15 @@ function InviteForm({ base, like }) {
   });
   const tpl = templates.find(t => t.id === f.templateId) || null;
   const first = clean(f.firstName, 40);
-  const welcome = welcomeText(f);
-  /** Texte affiché dans le champ, tel que tapé (jamais rogné pendant la saisie). */
-  const welcomeRaw = f.welcome === null ? defaultWelcome(first, !!f.templateId) : f.welcome;
+  // Le premier message : celui qui est proposé suit le prénom et le programme ; retouché, il est tel que tapé.
+  const usual = usualWelcome(w.coach, first, !!f.templateId), hello = f.welcome === null ? usual : f.welcome;
   // Sans prix : permis dans l'espace d'un vrai coach, rien n'est inventé ; il se note plus tard, sur la fiche.
   const free = isLinked(w.ns) && !priceRaw.trim(), priceOk = priceOf(w, priceRaw) !== null;
   const [tried, setTried] = useState(false), [habitsOpen, setHabitsOpen] = useState(false);
   /** @param {string} v */
   const onPrice = v => { setPriceRaw(v); const n = parsePrice(v); set({ price: n === null ? 0 : n }); };
   // Première séance en version découverte (Essentiel, à distance) : les chiffres du moteur, ceux que l'élève verra.
-  const disco = useMemo(() => (more ? discoveryForForm(store.get(), f, Date.now()) : null), [more, f.level, f.format, f.templateId, f.place, f.goal]);
+  const disco = useMemo(() => (more && rare ? discoveryForForm(store.get(), f, Date.now()) : null), [more, rare, f.level, f.format, f.templateId, f.place, f.goal]);
   const who = first || `ton ${word}`, noName = tried && !first;
 
   const create = () => {
@@ -89,7 +93,8 @@ function InviteForm({ base, like }) {
     if (!priceOk) { setMore(true); toast("Indique un prix, par exemple 120 ou 59,90.", { tone: "danger" }); return; }
     if (!phoneOk(f.phone)) { toast("Vérifie son numéro de téléphone, ou efface-le.", { tone: "danger" }); return; }
     const now = Date.now(), id = newClientId(first, now), form = { ...f };
-    const token = store.update(`Ajout ${E.deNom(first)}`, x => createInvite(x, form, id, now));
+    const own = keep && f.welcome !== null ? slotName(f.welcome, first) : null;
+    const token = store.update(`Ajout ${E.deNom(first)}`, x => { const n = createInvite(x, form, id, now); return own === null || n === x ? n : E.setCoach(n, { hello: own }, now); });
     if (!token) { toast(`${first} n'a pas pu être ajouté. Réessaie.`, { tone: "danger" }); return; }
     const created = token.clients.find(c => c.id === id) || token.clients[token.clients.length - 1];
     haptic("success");
@@ -99,7 +104,8 @@ function InviteForm({ base, like }) {
   const priceLabel = f.formula === "mensuel" ? "Prix par mois" : f.formula === "forfait" ? "Prix du forfait" : "Prix par séance";
   const nutrition = NUTRITION_INFO.find(n => n.value === f.nutrition), place = PLACE_INFO.find(p => p.value === f.place);
   const habits = f.habits || [];
-  const summary = [goalLabel(f.goal), place ? place.label : "", f.price > 0 ? priceLine(f) : "", nutrition && nutrition.value !== "aucune" ? `Repas : ${nutrition.label.toLowerCase()}` : "", habits.length ? plural(habits.length, "habitude") : ""].filter(Boolean).join(" · ");
+  const rareSum = [goalLabel(f.goal), place ? place.label : "", (LEVEL_INFO.find(l => l.value === f.level) || LEVEL_INFO[0]).label, nutrition && nutrition.value !== "aucune" ? `repas : ${nutrition.label.toLowerCase()}` : "", habits.length ? plural(habits.length, "habitude") : ""].filter(Boolean).join(" · ");
+  const summary = [clean(f.lastName, 60) || "Nom", f.price > 0 ? priceLine(f) : "prix", FORMAT_LABEL[f.format].toLowerCase(), "objectif…"].join(" · ");
   return html`<div class="scroll cc-inv-scroll">
     <${TopBar} title=${`Ajouter un ${word}`} fallback=${`${base}/eleves`} />
     <div class="page wide cc-inv">
@@ -120,6 +126,9 @@ function InviteForm({ base, like }) {
             </div>
           <//>
 
+          <${FirstMessage} text=${hello} changed=${f.welcome !== null && f.welcome.trim() !== usual} onText=${(/** @type {string|null} */ v) => set({ welcome: v })}
+            keep=${keep} onKeep=${setKeep} when=${!f.templateId && PROMISE.test(hello) ? "Il parle d'un programme prêt, et tu n'en as pas choisi." : `${cap(who)} le lit en arrivant.`} />
+
           <div class=${`card cc-more${more ? " is-open" : ""}`} ref=${moreBox}>
             <button type="button" class="cc-more-head" aria-expanded=${String(more)} aria-controls="cc-inv-more" onClick=${() => { haptic("tick"); setMore(!more); }}>
               <span class="grow stack" style="--gap:2px">
@@ -132,18 +141,6 @@ function InviteForm({ base, like }) {
               <${Field} label="Nom">
                 <${Input} value=${f.lastName} onInput=${v => set({ lastName: v })} maxLength=${60} placeholder="Bernard" autoComplete="off" enterKeyHint="done" />
               <//>
-              <div class="field">
-                <span class="label" id="cc-inv-goal">Objectif</span>
-                <div class="cc-wrap-chips" role="group" aria-labelledby="cc-inv-goal">
-                  ${GOALS.map(g => html`<${Chip} key=${g.id} pressed=${f.goal === g.id} icon=${GOAL_ICON[g.id]} onClick=${() => set({ goal: g.id })}>${g.label}<//>`)}
-                </div>
-              </div>
-              <div class="field">
-                <span class="label" id="cc-inv-place">${first ? `Où s'entraîne ${first}${"\u00a0"}?` : `Où s'entraîne ton ${word}${"\u00a0"}?`}</span>
-                <div class="cc-wrap-chips" role="group" aria-labelledby="cc-inv-place">
-                  ${PLACE_INFO.map(o => html`<${Chip} key=${o.value} pressed=${f.place === o.value} icon=${o.icon} onClick=${() => set({ place: o.value })}>${o.label}<//>`)}
-                </div>
-              </div>
               <div class="stack" style="--gap:14px">
                 <div class="field">
                   <span class="label" id="cc-inv-formula">Formule</span>
@@ -170,48 +167,63 @@ function InviteForm({ base, like }) {
                 <${Segmented} label="Format" value=${f.format} onChange=${(/** @type {InviteForm['format']} */ v) => set({ format: v })}
                   options=${[{ value: "distance", label: "À distance" }, { value: "presentiel", label: "Présentiel" }, { value: "hybride", label: "Hybride" }]} />
               </div>
-              <div class="field">
-                <span class="label" id="cc-inv-level">Son app</span>
-                <span class="small muted" id="cc-inv-level-help">Ce qu'elle montre et demande. Ce n'est pas un niveau sportif.</span>
-                <div class="cc-options" role="group" aria-labelledby="cc-inv-level" aria-describedby="cc-inv-level-help">
-                  ${LEVEL_INFO.map(o => html`<button type="button" key=${o.value} class="cc-option" aria-pressed=${String(f.level === o.value)}
-                      onClick=${() => { haptic("tick"); set({ level: o.value }); }}>
-                    <span class="cc-radio" aria-hidden="true"></span>
-                    <span class="grow stack" style="--gap:2px"><span class="strong">${o.label}</span><span class="small muted">${nb(o.sub)}</span></span>
-                  </button>`)}
-                </div>
-                ${disco && html`<p class="small cc-disco"><${Icon} name="sparkles" size=${16} /><span>${nb(discoveryText(disco, who))}</span></p>`}
-              </div>
-              <div class="field">
-                <span class="label" id="cc-inv-food">Suivi des repas</span>
-                <div class="cc-options cc-options-2" role="group" aria-labelledby="cc-inv-food">
-                  ${NUTRITION_INFO.map(o => html`<button type="button" key=${o.value} class="cc-option" aria-pressed=${String(f.nutrition === o.value)}
-                      onClick=${() => { haptic("tick"); setFoodTouched(true); set({ nutrition: o.value }); }}>
-                    <span class="cc-radio" aria-hidden="true"></span>
-                    <span class="grow stack" style="--gap:2px"><span class="strong">${o.label}</span><span class="small muted">${nb(o.sub)}</span></span>
-                  </button>`)}
-                </div>
-              </div>
-              <div class="field">
-                <span class="label" id="cc-inv-habits">Habitudes à cocher</span>
-                ${habits.length ? html`<ul class="cc-inv-habits" aria-labelledby="cc-inv-habits">${habits.map(h => html`<li key=${h}><${Icon} name="circle-check" size=${16} /><span class="wrap-any">${h}</span></li>`)}</ul>`
-                  : html`<span class="small muted">${nb("Boire, marcher, dormir : des gestes simples, à cocher chaque jour.")}</span>`}
-                <div><${Button} kind="secondary" icon=${habits.length ? "pencil" : "plus"} onClick=${() => { haptic("tap"); setHabitsOpen(true); }}>${habits.length ? "Changer ses habitudes" : "Choisir ses habitudes"}<//></div>
-              </div>
-              <div class="field">
-                <div class="between">
-                  <span class="label" id="cc-inv-welcome">Mot de bienvenue</span>
-                  <span class="xs muted tnum">${welcomeRaw.length} / ${WELCOME_MAX}</span>
-                </div>
-                <${TextArea} value=${welcomeRaw} onInput=${v => set({ welcome: v })} rows=${5} maxLength=${WELCOME_MAX} label="Mot de bienvenue" />
-                <span class="hint">${nb("Ton premier message, à son arrivée. Efface-le pour ne rien envoyer.")}</span>
+              <div class="cc-rare">
+                <button type="button" class="cc-more-head cc-rare-head" aria-expanded=${String(rare)} aria-controls="cc-inv-rare" onClick=${() => { haptic("tick"); setRare(!rare); }}>
+                  <span class="grow stack" style="--gap:2px">
+                    <span class="strong">Objectif, lieu, repas, habitudes</span>
+                    <span class="small muted cc-more-sum">${rareSum}</span>
+                  </span>
+                  <${Icon} name=${rare ? "chevron-up" : "chevron-down"} class="chev" />
+                </button>
+                ${rare && html`<div class="stack cc-rare-body" id="cc-inv-rare" style="--gap:20px" ref=${rareBox}>
+                  <div class="field">
+                    <span class="label" id="cc-inv-goal">Objectif</span>
+                    <div class="cc-wrap-chips" role="group" aria-labelledby="cc-inv-goal">
+                      ${GOALS.map(g => html`<${Chip} key=${g.id} pressed=${f.goal === g.id} icon=${GOAL_ICON[g.id]} onClick=${() => set({ goal: g.id })}>${g.label}<//>`)}
+                    </div>
+                  </div>
+                  <div class="field">
+                    <span class="label" id="cc-inv-place">${first ? `Où s'entraîne ${first}${"\u00a0"}?` : `Où s'entraîne ton ${word}${"\u00a0"}?`}</span>
+                    <div class="cc-wrap-chips" role="group" aria-labelledby="cc-inv-place">
+                      ${PLACE_INFO.map(o => html`<${Chip} key=${o.value} pressed=${f.place === o.value} icon=${o.icon} onClick=${() => set({ place: o.value })}>${o.label}<//>`)}
+                    </div>
+                  </div>
+                  <div class="field">
+                    <span class="label" id="cc-inv-level">Son app</span>
+                    <span class="small muted" id="cc-inv-level-help">Ce qu'elle montre et demande. Ce n'est pas un niveau sportif.</span>
+                    <div class="cc-options" role="group" aria-labelledby="cc-inv-level" aria-describedby="cc-inv-level-help">
+                      ${LEVEL_INFO.map(o => html`<button type="button" key=${o.value} class="cc-option" aria-pressed=${String(f.level === o.value)}
+                          onClick=${() => { haptic("tick"); set({ level: o.value }); }}>
+                        <span class="cc-radio" aria-hidden="true"></span>
+                        <span class="grow stack" style="--gap:2px"><span class="strong">${o.label}</span><span class="small muted">${nb(o.sub)}</span></span>
+                      </button>`)}
+                    </div>
+                    ${disco && html`<p class="small cc-disco"><${Icon} name="sparkles" size=${16} /><span>${nb(discoveryText(disco, who))}</span></p>`}
+                  </div>
+                  <div class="field">
+                    <span class="label" id="cc-inv-food">Suivi des repas</span>
+                    <div class="cc-options cc-options-2" role="group" aria-labelledby="cc-inv-food">
+                      ${NUTRITION_INFO.map(o => html`<button type="button" key=${o.value} class="cc-option" aria-pressed=${String(f.nutrition === o.value)}
+                          onClick=${() => { haptic("tick"); setFoodTouched(true); set({ nutrition: o.value }); }}>
+                        <span class="cc-radio" aria-hidden="true"></span>
+                        <span class="grow stack" style="--gap:2px"><span class="strong">${o.label}</span><span class="small muted">${nb(o.sub)}</span></span>
+                      </button>`)}
+                    </div>
+                  </div>
+                  <div class="field">
+                    <span class="label" id="cc-inv-habits">Habitudes à cocher</span>
+                    ${habits.length ? html`<ul class="cc-inv-habits" aria-labelledby="cc-inv-habits">${habits.map(h => html`<li key=${h}><${Icon} name="circle-check" size=${16} /><span class="wrap-any">${h}</span></li>`)}</ul>`
+                      : html`<span class="small muted">${nb("Boire, marcher, dormir : des gestes simples, à cocher chaque jour.")}</span>`}
+                    <div><${Button} kind="secondary" icon=${habits.length ? "pencil" : "plus"} onClick=${() => { haptic("tap"); setHabitsOpen(true); }}>${habits.length ? "Changer ses habitudes" : "Choisir ses habitudes"}<//></div>
+                  </div>
+                </div>`}
               </div>
             </div>`}
           </div>
           <button type="button" class="li-link li-many" onClick=${() => { haptic("tap"); nav.go(`${base}/inviter?liste=1`); }}>Plusieurs ${mots(word)} à ajouter ? Colle ta liste</button>
         </div>
         <aside class="cc-inv-aside" aria-label="Aperçu de l'invitation">
-          <${InvitePreview} coach=${w.coach} first=${first} f=${f} tplName=${startName(tpl, f.place)} welcome=${welcome} word=${word} />
+          <${InvitePreview} coach=${w.coach} first=${first} f=${f} tplName=${startName(tpl, f.place)} word=${word} />
         </aside>
       </div>
       <div class="cc-inv-cta">
@@ -225,9 +237,9 @@ function InviteForm({ base, like }) {
 
 /**
  * Aperçu de ce que l'élève va recevoir, aux couleurs du coach (écran large, mis à jour pendant la saisie).
- * @param {{ coach: Coach|null, first: string, f: InviteForm, tplName: string, welcome: string, word: string }} p
+ * @param {{ coach: Coach|null, first: string, f: InviteForm, tplName: string, word: string }} p
  */
-function InvitePreview({ coach, first, f, tplName, welcome, word }) {
+function InvitePreview({ coach, first, f, tplName, word }) {
   const coachName = coach ? `${coach.firstName} ${coach.lastName}`.trim() : "Ton coach";
   return html`<div class="cc-inv-preview">
     <div class="xs muted cc-inv-preview-k"><${Icon} name="eye" size=${14} />Ce ${E.queNom(first || `ton ${word}`)} va recevoir</div>
@@ -244,9 +256,5 @@ function InvitePreview({ coach, first, f, tplName, welcome, word }) {
       </div>
       <span class="btn inverse block mt16">Rejoindre ${coach ? coach.firstName : ""}</span>
     </div>
-    ${welcome && html`<div class="cc-inv-hello" aria-label="Premier message">
-      <span class="xs muted">Son premier message${coach ? `, ${E.deNom(coach.firstName)}` : ""}</span>
-      <p class="cc-inv-bubble small">${welcome}</p>
-    </div>`}
   </div>`;
 }

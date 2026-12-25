@@ -1163,7 +1163,7 @@ function draftText(world, cardLike, now, know) {
       // La honte seule : « j'ai mis 85 au lieu de 58, c'est la honte » attend d'abord sa vraie réponse.
       const ashamed = afraid && !AFRAID.test(t), plainly = ashamed ? everyday() : null;
       if (plainly) return pick(plainly);
-      if (afraid && !/decal|deplac|repouss|report|horaire/.test(t)) return ashamed ? `${pick(shameNews(first))}${/\?/.test(words.join(" ")) ? " Et pour ta question, je regarde et je te réponds vite." : ""}` : pick(fearNews(first));
+      if (afraid && !/decal|deplac|repouss|report|horaire/.test(t)) return ashamed ? `${pick(shameNews(first))}${/\?/.test(words.join(" ")) ? " Et pour ta question, je regarde et je te réponds vite." : ""}` : pick(fearNews(first, words.join(" "), c.format !== "presentiel"));
       // Le temps qui manque : la version courte, si son app la propose à cet instant (short-ask.js).
       const short = lacksTime(words) ? shortReplies(world, c.id, first, words, now, late ? sorry : "") : null;
       if (short) return pick(short);

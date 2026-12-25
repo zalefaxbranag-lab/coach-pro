@@ -137,7 +137,7 @@ export function Entry() {
   if (leaving || (resume && found === null)) return html`<${Boot} />`;
 
   const hints = realHints(), link = known ? known.link : null, solo = !!known && known.solo, demo = !!known && known.demo;
-  // L'icône d'un iPhone, encore vide : le suivi copié dans Safari (sans compte) se colle ici, comme l'a dit « Garde Élan sous la main ».
+  // L'icône d'un iPhone, encore vide : le suivi copié dans Safari (sans compte) se colle ici, comme l'a dit « Mets Élan sur ton écran d'accueil ».
   const bare = HOME_APP && !!known && !real && !link && !solo;
   return html`<div class="scroll">
     <main class="entry" aria-busy=${settling ? "true" : "false"} style=${settling ? "visibility:hidden" : ""}>
@@ -145,6 +145,7 @@ export function Entry() {
       <h1 class="h1">Un coach, ses élèves, une seule app.</h1>
       ${found === "error" && html`<${Notice} tone="warn" icon="triangle-alert" title="Le stockage de l'appareil n'a pas répondu"
         action=${html`<${Button} kind="secondary" size="s" icon="rotate-ccw" onClick=${() => setCheck(c => c + 1)}>Réessayer<//>`}>Impossible de savoir ce qui y est déjà enregistré. Rien n'a été effacé.<//>`}
+      ${/* L'icône vient d'être ajoutée et rien n'est venu de Safari : dire où est l'espace, et quoi toucher (EL1-22). */ bare && pass !== "perdu" && html`<${Notice} tone="info" icon="info" title="Déjà un espace dans Safari ?">Élève${"\u00a0"}: touche «${"\u00a0"}J'ai un coach${"\u00a0"}» et colle ton lien. Coach${"\u00a0"}: connecte-toi.<//>`}
       ${pass === "perdu" && html`<${Notice} tone="info" icon="info" title="Ton espace n'est pas venu tout seul">Colle ton lien, ou connecte-toi : tout t'attend.<//>`}
       <div class="stack" style="--gap:12px">
         ${known && known.pro && html`<${Door} icon="clipboard-list" primary title="Ouvrir mon espace" text=${hints.pro && hints.pro.name ? `L'espace ${deNom(hints.pro.name)}` : "Mon espace coach"} onClick=${() => nav.go("/pro")} />`}

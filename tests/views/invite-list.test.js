@@ -125,6 +125,23 @@ test("les noms : capitales, particules, civilités, puces, cases et emojis ; ce 
   assert.deepEqual(read("Bernard Nadia 120\nDupont Marc 90\nLEROY Zoé\nPetit;Léa", { flip: true }), ["Nadia | Bernard · 120", "Marc | Dupont · 90", "Zoé | Leroy", "Léa | Petit"], "« Inverser prénom et nom »");
 });
 
+test("prénom ou nom : un prénom connu passe avant l'ordre de la ligne et les capitales ; une ligne sans repère suit les autres (RC1-15)", () => {
+  each({
+    "KARIM benali 06 11 22 33 44": "Karim | Benali · 0611223344", "Mme Dupont Sophie 90€": "Sophie | Dupont · 90", "NADIA Bernard": "Nadia | Bernard", "BERNARD NADIA": "Nadia | Bernard", "DIALLO aissatou": "Aissatou | Diallo",
+    "El Amrani Nadia": "Nadia | El Amrani", "Ben Salah Karim": "Karim | Ben Salah", "Marie Claire Dupont": "Marie Claire | Dupont", "Dupont Marie-Claire": "Marie-Claire | Dupont", "JB Martin": "JB | Martin", "Zoubida K.": "Zoubida | K.",
+    "Dupont;Sophie;90": "Sophie | Dupont · 90", "Victor Hugo": "Victor | Hugo", "Thomas Petit": "Thomas | Petit",
+  });
+  // Le constat du coach : « 1x semaine » n'est pas un nom, « 60 la seance » est un prix.
+  assert.deepEqual(read("paul-henri de la tour 1x semaine 60 la seance\nSophie 2 séances semaine 80€\nLéa 90 le mois"),
+    ["Paul-Henri | de la Tour · 60 seance · (1x semaine)", "Sophie | · 80 · (2 séances semaine)", "Léa | · 90 mensuel"]);
+  // « Martin Thomas » seul : l'ordre de la ligne. Sous deux lignes écrites nom d'abord : pareil qu'elles. L'app le dit (`flip`), le coach peut l'inverser.
+  assert.deepEqual([readList("Lopez Dubois").flip, ...read("Lopez Dubois")], [false, "Lopez | Dubois"]);
+  const names = readList("Dupont Marie\nBernard Nadia\nLopez Dubois");
+  assert.deepEqual([names.flip, names.people.map(p => p.sure), names.people.map(p => p.firstName)], [true, [true, true, false], ["Marie", "Nadia", "Dubois"]]);
+  assert.deepEqual(readList("Dupont Marie\nBernard Nadia\nLopez Dubois", { flip: false }).people.map(p => p.firstName), ["Marie", "Nadia", "Lopez"], "inversé à la main : seules les lignes sans repère changent");
+  assert.deepEqual(readList("Dupont Marie\nNadia Bernard\nLopez Dubois").people.map(p => p.firstName), ["Marie", "Nadia", "Lopez"], "une liste écrite dans les deux sens : l'ordre de la ligne");
+});
+
 test("une phrase à côté du nom n'est jamais un nom : elle part en note, tout entière", () => {
   each({
     // Le constat du coach : « Samira A Déjà ».
@@ -206,5 +223,5 @@ test(`au-delà de ${LIST_MAX} personnes : la suite est rendue, avec ses titres d
   assert.deepEqual([people.length, more], [LIST_MAX, 2]);
   assert.equal(rest, ["Prénom;Tarif", ...rows.slice(LIST_MAX)].join("\n"));
   assert.deepEqual(read(rest), [`${people[0].firstName[0]}ic | · 120`, `Pjc | · 121`]);
-  assert.deepEqual(readList(""), { people: [], more: 0, rest: "" });
+  assert.deepEqual(readList(""), { people: [], more: 0, rest: "", flip: false });
 });

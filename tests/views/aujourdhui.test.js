@@ -12,7 +12,7 @@ import { QueueView } from "../../src/views/coach/queue.js";
 import { CardWhy } from "../../src/views/coach/queue-card.js";
 import { ClientsView } from "../../src/views/coach/clients.js";
 import { AutopilotView } from "../../src/views/coach/autopilot.js";
-import { startOf } from "../../src/views/coach/queue-start.js";
+import { StartSteps, startOf } from "../../src/views/coach/queue-start.js";
 import { askOf, doneLine, firstWords, gesturesOf, nameless, rowSay, toldIn } from "../../src/views/coach/queue-logic.js";
 import { rendu } from "../rendu.js";
 
@@ -89,6 +89,12 @@ test("Aujourd'hui, compte tout neuf : trois pas qui se cochent, un seul bouton, 
   assert.deepEqual([d.full, d.done], [[], 3]);
   assert.match(d.text, /Julie n'a pas encore ouvert son lien\./);
   assert.equal(startOf(demo), null, "dès qu'une personne est arrivée, c'est le quotidien");
+  // Le troisième pas dit par où le lien est parti : « Copié » n'est pas « Envoyé » (RC1-38).
+  for (const [by, said] of [["copie", "Copié il y a"], ["partage", "Envoyé il y a"], ["whatsapp", "Envoyé par WhatsApp il y a"], [undefined, "Envoyé il y a"]]) {
+    const w = /** @type {World} */ ({ ...solo({ programId: p.id, invite: /** @type {any} */ ({ code: "ABCD", sentAt: NOW - 3 * 60000, by }) }), programs: [p] }), start = startOf(w);
+    if (!start) return assert.fail("plus de compte neuf");
+    assert.ok(sp(rendu(() => html`<${MemoryNav} start="/pro"><${StartSteps} w=${w} now=${NOW} base="/pro" start=${start} /><//>`).text()).includes(`${said} 3 min`), String(by));
+  }
 });
 
 test("Élèves : une ligne, un visage, un nom, une phrase ; « Tous » ou « À voir » ; le reste dans « ⋯ »", async () => {

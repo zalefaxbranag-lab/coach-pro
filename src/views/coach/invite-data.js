@@ -179,11 +179,19 @@ export const NUTRITION_INFO = /** @type {{ value: NutritionMode, label: string, 
   { value: "macros", label: "Macros", sub: "Calories et protéines restantes dans la journée." },
 ]);
 
+/** Ce qui se remplit tout seul dans un message écrit pour tout le monde. */
+export const NAME_SLOT = "[prénom]", LINK_SLOT = "[lien]";
+/** « [prénom] » devient le prénom ; sans prénom, il s'en va avec son espace. @param {string} text @param {string} first */
+export const fillName = (text, first) => text.replace(/( ?)\[pr[ée]nom\]/gi, (_, gap) => (first ? `${gap}${first}` : ""));
+/** L'inverse : le prénom de cette personne redevient « [prénom] », pour garder le message. @param {string} text @param {string} first */
+export const slotName = (text, first) => (first ? text.replace(new RegExp(`(?<![\\p{L}\\p{N}])${first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}])`, "giu"), NAME_SLOT) : text);
 /**
- * Mot de bienvenue du formulaire : celui par défaut tant que le coach n'y a pas touché (sans programme de départ, il
- * dit que le programme arrive). @param {InviteForm} f
+ * Le premier message proposé : celui que le coach a gardé pour tous (`coach.hello`, « » : aucun), sinon celui de l'app (sans
+ * programme de départ, il dit que le programme arrive). @param {import("../../lib/types.js").Coach|null|undefined} coach @param {string} first @param {boolean} hasProgram
  */
-export const welcomeText = f => (f.welcome === null ? defaultWelcome(clean(f.firstName, 40), !!f.templateId) : cleanWelcome(f.welcome));
+export const usualWelcome = (coach, first, hasProgram) => (coach && typeof coach.hello === "string" ? cleanWelcome(fillName(coach.hello, first)) : defaultWelcome(first, hasProgram));
+/** Le premier message de cette personne : le sien s'il a été écrit pour elle, sinon celui qui est proposé. @param {InviteForm} f @param {import("../../lib/types.js").Coach|null} [coach] */
+export const welcomeText = (f, coach = null) => { const first = clean(f.firstName, 40); return f.welcome === null ? usualWelcome(coach, first, !!f.templateId) : cleanWelcome(fillName(f.welcome, first)); };
 
 /** Identifiant lisible et unique. @param {string} first @param {number} now */
 export function newClientId(first, now) {
@@ -211,7 +219,7 @@ export function createInvite(w, f, id, now) {
   const c = added.clients.find(x => x.id === id) || added.clients[added.clients.length - 1];
   // Maison : programme de départ adapté au matériel, matériel rangé dans son profil (comme sur le téléphone de l'élève).
   const placed = f.place && f.place !== "salle" ? withEquipment(added, c.id, equipmentOf(f.place)) : added;
-  const n = setInvite(withWelcome(placed, c.id, welcomeText(f)), c.id, { toSend: true });
+  const n = setInvite(withWelcome(placed, c.id, welcomeText(f, w.coach)), c.id, { toSend: true });
   const today = dayKey(now, c.timezone || E.coachTzOf(n));
   const price = Number.isFinite(f.price) ? Math.min(100000, Math.max(0, Math.round(f.price * 100) / 100)) : 0;
   /** @type {any} */
@@ -224,7 +232,8 @@ export function createInvite(w, f, id, now) {
 /**
  * Ce qui vaut pour toute une liste, là où une ligne ne dit rien. `program` : « auto » (suggéré selon l'objectif de chacun),
  * « » (choisi plus tard) ou un modèle.
- * @typedef {{ level: Level, format: Format, formula: Formula, price: number, sessions: number, goal: GoalType, program: string }} ForAll
+ * `welcome` : le premier message, avec « [prénom] » ; null : celui qui est proposé.
+ * @typedef {{ level: Level, format: Format, formula: Formula, price: number, sessions: number, goal: GoalType, program: string, welcome: string|null }} ForAll
  */
 /** Dans l'espace d'un vrai coach, un prix peut attendre : vide, il vaut 0 et rien n'est compté. @param {World} w @param {string} raw @returns {number|null} null : illisible */
 export const priceOf = (w, raw) => (isLinked(w.ns) && !raw.trim() ? 0 : parsePrice(raw));
@@ -237,7 +246,7 @@ export function priceLine(f) {
 /** @param {World} w @returns {ForAll} */
 export function initialForAll(w) {
   const { level, format, formula, price, sessions, goal } = initialForm(w);
-  return { level, format, formula, price, sessions, goal, program: "auto" };
+  return { level, format, formula, price, sessions, goal, program: "auto", welcome: null };
 }
 /**
  * L'invitation d'une personne lue dans la liste collée : ce que dit sa ligne, sinon ce qui vaut pour tous. Une formule sans
@@ -249,7 +258,7 @@ export function formOf(w, p, all) {
   return {
     firstName: p.firstName, lastName: p.lastName, phone: p.phone, goal, level: all.level, format: p.format || all.format, formula,
     price: p.price ?? (formula === all.formula ? all.price : usualPrice(w, formula)), sessions: p.sessions || all.sessions,
-    templateId: all.program === "auto" ? suggestTemplate(w, all.level, goal) : all.program, nutrition: defaultNutrition(all.level), welcome: null, place: "salle",
+    templateId: all.program === "auto" ? suggestTemplate(w, all.level, goal) : all.program, nutrition: defaultNutrition(all.level), welcome: all.welcome ?? null, place: "salle",
     ...(p.left ? { note: `De ta liste : ${p.left}` } : {}),
   };
 }
@@ -272,7 +281,7 @@ export function linkOf(w, c) {
     code: c.invite?.code, welcome: storedWelcome(c),
   });
 }
-/** @typedef {'whatsapp'|'sms'|'copie'|'main'} SentBy */
+/** « partage » : la feuille de partage du téléphone. @typedef {'whatsapp'|'sms'|'copie'|'partage'|'main'} SentBy */
 /**
  * L'invitation est partie : par WhatsApp, par SMS, copiée pour l'envoyer ailleurs, ou donnée en main propre (le code scanné).
  * Datée de ce moment. `by` null : finalement non, elle reste à envoyer.
@@ -303,7 +312,7 @@ export function dropInvite(w, id, now) {
   return n;
 }
 /** Par où elle est partie, en mots. @param {NonNullable<Client["invite"]>} invite */
-export const sentWords = invite => ({ whatsapp: "Envoyé par WhatsApp", sms: "Envoyé par SMS", copie: "Copié", main: "Donné en main propre" })[/** @type {SentBy} */ (invite.by)] || "Envoyé";
+export const sentWords = invite => ({ whatsapp: "Envoyé par WhatsApp", sms: "Envoyé par SMS", copie: "Copié", partage: "Envoyé", main: "Donné en main propre" })[/** @type {SentBy} */ (invite.by)] || "Envoyé";
 
 /**
  * Message d'invitation prérempli (modifiable). Une seule promesse de durée, la même que l'accueil de l'élève
@@ -321,15 +330,13 @@ export const withLink = (text, link) => {
   return !t ? link : t.includes(link) ? t : `${t}\n${link}`;
 };
 
-/** Ce qui se remplit tout seul dans un message écrit pour tout le monde. */
-export const NAME_SLOT = "[prénom]", LINK_SLOT = "[lien]";
 /**
  * Le message de tout le monde, pour une personne : son prénom et son lien. Le « Salut [prénom] ! » de l'app suit la civilité (« Bonjour
  * Mme Leroy ! ») ; une autre façon de saluer, écrite par le coach, reste la sienne.
  * @param {string} text @param {string} first @param {string} link
  */
 export const fillMessage = (text, first, link) => {
-  const named = text.replace(/( ?)\[pr[ée]nom\]/gi, (_, gap) => (first ? `${gap}${first}` : ""));
+  const named = fillName(text, first);
   return withLink((text.startsWith(`Salut ${NAME_SLOT} !`) ? polite(named) : named).split(LINK_SLOT).join(link), link);
 };
 
@@ -412,7 +419,7 @@ export function discoveryForForm(w, f, now) {
  */
 export function discoveryText(d, who) {
   const sets = d.sets === 2 ? "deux séries" : plural(d.sets, "série");
-  return `La première séance ${deNom(who)} sera une version découverte : ${d.minutes} min, l'échauffement puis ${plural(d.exercises, "exercice")} de ${sets}. La séance entière viendra la fois suivante.`;
+  return `La première séance ${deNom(who)} sera une version courte : ${d.minutes} min, l'échauffement puis ${plural(d.exercises, "exercice")} de ${sets}. La séance entière viendra la fois suivante.`;
 }
 
 /** Son app est sur un autre téléphone (`studentAway`, engine/reach.js). @param {World} w @param {string} id @returns {World} */

@@ -1523,26 +1523,29 @@ J("C21", "coach", "Importer : erreurs simulées (réseau coupé, 429, délai 504
   });
 });
 
-J("C22", "coach", "Inviter par lien : formulaire, mot de bienvenue, QR, copier le lien, WhatsApp/SMS, arrivée simulée", { key: true }, async t => {
+J("C22", "coach", "Inviter par lien : formulaire, premier message vu et changé avant de partir, QR, copier le lien, WhatsApp/SMS, arrivée simulée", { key: true }, async t => {
   await t.enterCoach();
   const hello = "Bienvenue Zoé ! On commence en douceur lundi, je suis là si besoin.";
   let link = "", cid = "";
-  await t.step("Élèves → Ajouter un élève : prénom, objectif, programme suggéré, mot de bienvenue", async () => {
+  await t.step("Élèves → Ajouter un élève : prénom, objectif, programme suggéré ; son premier message se lit tel qu'il partira, et se change sur place", async () => {
     await t.tap(/^Élèves$/);
     await t.tap(/^Ajouter un élève$/);
     await t.see(/Ajouter un élève/);
     await t.fill(/^Prénom/, "Zoé");
-    await t.tap(/^Plus d'options/);
+    await t.see(/Ton premier message/);
+    await t.see(/Bienvenue Zoé ! Ton programme est prêt\./, { msg: "le premier message ne se voit pas avant de partir" });
+    await inviteMore(t);
     await t.chip("Force");
     const sel = t.page.getByRole("combobox", { name: "Programme" }).first();
     const v = await plain(sel.inputValue());
     ok(v && v !== "", "aucun programme de départ suggéré pour l'objectif « Force »");
-    const area = t.page.getByRole("textbox", { name: "Mot de bienvenue" }).first();
-    await area.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de champ « Mot de bienvenue » dans « Plus d'options »"); });
-    ok((await plain(area.inputValue())).trim().length > 10, "aucun mot de bienvenue proposé par défaut");
+    const area = await writeHello(t);
+    ok((await plain(area.inputValue())).trim().length > 10, "aucun premier message proposé par défaut");
+    await area.fill("");
+    await t.see(/Vide : aucun message ne partira\./);
     await area.fill(hello);
-    await t.see(new RegExp(`${hello.length} / 280`), { msg: "le compteur du mot de bienvenue ne suit pas" });
-    if (t.wide) await t.see(hello.slice(0, 30), { msg: "l'aperçu ne reprend pas le mot de bienvenue" });
+    await t.see(new RegExp(`${hello.length} / 280`), { msg: "le compteur du premier message ne suit pas" });
+    await t.see(/Garder pour les prochains/);
     await t.tap(/^Créer son lien$/);
   });
   await t.step("écran du lien : un bouton pour l'envoyer, un code à scanner, et la démo dit qu'elle ne relie pas les téléphones", async () => {
@@ -1919,7 +1922,7 @@ J("C28", "coach", "Mentions et confidentialité : depuis l'accueil et depuis Moi
   });
 });
 
-J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défaut, programme suggéré selon l'objectif, « Choisir plus tard » → mot de bienvenue sans programme ; l'élève lit les mêmes mots", {}, async t => {
+J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défaut, programme suggéré selon l'objectif, « Choisir plus tard » → premier message sans programme promis ; l'élève lit les mêmes mots", {}, async t => {
   await t.enterCoach();
   let link = "";
   await t.step("Ajouter : trois champs, un programme déjà choisi ; tout le reste attend sous « Plus d'options »", async () => {
@@ -1929,8 +1932,8 @@ J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défa
     await t.fill(/^Prénom/, "Nadia");
     const asked = await t.page.locator(".cc-inv-form input:visible, .cc-inv-form select:visible, .cc-inv-form textarea:visible").count();
     ok(asked === 3, `${asked} champs d'entrée au lieu de 3`);
-    await t.notSee(/Repas :/, "un suivi des repas est choisi d'office");
-    await t.tap(/^Plus d'options/);
+    await t.notSee(/[Rr]epas :/, "un suivi des repas est choisi d'office");
+    await inviteMore(t);
   });
   const sel = t.page.getByRole("combobox", { name: "Programme" }).first();
   await t.step("objectif « Perte de poids », puis « Force » : le programme suggéré suit l'objectif (CB-13, CP-13)", async () => {
@@ -1950,12 +1953,11 @@ J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défa
     const none = t.page.locator(".cc-option").filter({ hasText: /^Aucun/ }).first();
     ok((await none.getAttribute("aria-pressed")) === "true", "le suivi des repas « Aucun » n'est pas coché");
   });
-  await t.step("« Choisir plus tard » : le mot de bienvenue ne promet plus un programme prêt (CP-14)", async () => {
+  await t.step("« Choisir plus tard » : le premier message ne promet plus un programme prêt (CP-14)", async () => {
     await sel.selectOption({ label: "Choisir plus tard" });
-    const area = t.page.getByRole("textbox", { name: "Mot de bienvenue" }).first();
-    await t.page.waitForFunction(() => /Je prépare ton programme/.test(document.querySelector("textarea")?.value || ""), null, { timeout: 4000 })
-      .catch(() => { throw new Check("le mot de bienvenue promet encore un programme prêt"); });
-    ok(!/programme est prêt/.test(await plain(area.inputValue())), "le mot de bienvenue dit « Ton programme est prêt » sans programme");
+    const hello = t.page.locator(".cc-hello");
+    await hello.getByText(/Je prépare ton programme/).waitFor({ state: "visible", timeout: 4000 }).catch(() => { throw new Check("le premier message promet encore un programme prêt"); });
+    ok(!/programme est prêt/.test(await textOf(hello)), "le premier message dit « Ton programme est prêt » sans programme");
     await t.tap(/^Créer son lien$/);
     await t.page.waitForFunction(() => /inviter\?eleve=/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'écran de partage ne s'ouvre pas"); });
     await t.tap(/^Copier le lien$/);
@@ -1978,10 +1980,10 @@ J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défa
     const first = await s.world(w => { const id = w.me.clientId; const m = w.messages.filter(x => x.clientId === id).sort((a, b) => a.at - b.at)[0]; return m ? { from: m.from, text: m.text } : null; });
     ok(first && first.from === "coach" && /Je prépare ton programme/.test(first.text) && !/programme est prêt/.test(first.text), `premier message : ${JSON.stringify(first)}`);
   });
-  await s.step("Moi › Mon suivi : « Niveau Essentiel, choisi par Léa », décrit avec les mots que Léa a lus (EQ-30)", async () => {
+  await s.step("Moi › Mon suivi : « Suivi Essentiel, choisi par Léa », décrit avec les mots que Léa a lus (EQ-30)", async () => {
     await s.tap(/^Moi$/);
     await openMoi(s, "suivi");
-    await s.see(/Niveau Essentiel, choisi par Léa/);
+    await s.see(/Suivi Essentiel, choisi par Léa/);
     await s.see(/ta séance guidée, ton ressenti en mots/);
     await s.notSee(/calories à compter|plan de repas/, "Moi parle de repas que le niveau ne montre pas");
   });
@@ -1989,15 +1991,28 @@ J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défa
 
 /* ============================== Parcours : élève ============================== */
 
+/** « Ajouter un élève » : ouvre « Plus d'options » puis son second volet (objectif, lieu, son app, repas, habitudes). */
+async function inviteMore(t) {
+  await t.tap(/^Plus d'options/);
+  await t.page.waitForTimeout(650);
+  await t.tap(/^Objectif, lieu, repas, habitudes/);
+  await t.see(/Où s'entraîne/);
+}
+/** « Modifier » le premier message : renvoie sa zone de texte. */
+async function writeHello(t) {
+  await t.tap(/^Modifier ton premier message$/);
+  const area = t.page.getByRole("textbox", { name: "Ton premier message" }).first();
+  await area.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("le premier message ne se modifie pas"); });
+  return area;
+}
 /** Invitation créée par le coach (Élèves → Ajouter un élève), lien copié. Le coach est dans son espace. */
 async function makeInvite(t, first, { goal = "Remise en forme", place = "", welcome = "", program = "" } = {}) {
   await t.tap(/^Élèves$/);
   await t.tap(/^Ajouter un élève$/);
   await t.see(/Ajouter un élève/);
   await t.fill(/^Prénom/, first);
-  // L'objectif, le lieu et le mot de bienvenue attendent sous « Plus d'options » ; sans rien y changer, on ne l'ouvre pas.
-  const more = goal !== "Remise en forme" || !!place || !!welcome;
-  if (more) await t.tap(/^Plus d'options/);
+  // L'objectif et le lieu attendent sous « Plus d'options », second volet ; sans rien y changer, on ne l'ouvre pas.
+  if (goal !== "Remise en forme" || place) await inviteMore(t);
   if (goal !== "Remise en forme") await t.chip(goal);
   if (place) await t.chip(place);
   if (program) {
@@ -2007,11 +2022,7 @@ async function makeInvite(t, first, { goal = "Remise en forme", place = "", welc
     ok(idx >= 0, `programme « ${program} » absent de « Programme »`);
     await sel.selectOption({ index: idx });
   }
-  if (welcome) {
-    const area = t.page.getByRole("textbox", { name: "Mot de bienvenue" }).first();
-    await area.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("pas de champ « Mot de bienvenue »"); });
-    await area.fill(welcome);
-  }
+  if (welcome) await (await writeHello(t)).fill(welcome);
   await t.tap(/^Créer son lien$/);
   await t.page.waitForFunction(() => /inviter\?eleve=/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'écran de partage ne s'ouvre pas"); });
   const cid = await t.page.evaluate(() => decodeURIComponent(location.hash.split("eleve=")[1].split("&")[0]));
@@ -4095,13 +4106,13 @@ J("E24", "élève", "Novice qui tape deux fois et revient en arrière : aucune �
     await s.page.locator(".sc-scope.tap .sc-scope-t").filter({ hasText: /^Photos$/ }).first().click();
     ok((await sw("photos").getAttribute("aria-checked")) === "false", "la rangée « Photos » ne se décoche pas");
   });
-  await s.step("« J'ai lu, continuer » : « Bienvenue, Nadia ! », sans chrono ; « Garde Élan sous la main » explique l'écran d'accueil", async () => {
+  await s.step("« J'ai lu, continuer » : « Bienvenue, Nadia ! », sans chrono ; « Mets Élan sur ton écran d'accueil » explique les gestes", async () => {
     await s.tap(/^J'ai lu, continuer$/);
     await s.see(/Bienvenue, Nadia\s*!/);
     await s.see(/Léa a tout préparé/);
     await s.notSee(/(?:Prête?|Tout est prêt) en \d/, "chrono montré à l'élève");
-    await s.tap(/^Garde Élan sous la main$/);
-    const sh = await s.sheetOpen(/Garde Élan sous la main/);
+    await s.tap(/^Mets Élan sur ton écran d'accueil$/);
+    const sh = await s.sheetOpen(/Mets Élan sur ton écran d'accueil/);
     ok(/Sur l'écran d'accueil/.test(await textOf(sh)) && /Ajouter/.test(await textOf(sh)), `étapes d'installation : ${(await textOf(sh)).slice(0, 200)}`);
     await s.shot("garde-elan");
     await s.page.keyboard.press("Escape");
@@ -4172,15 +4183,15 @@ J("E25", "élève", "iPhone : inscrite dans Safari, Nadia copie son suivi ; l'ap
   });
   const s = await t.spawn("Safari : ");
   t.current = s;
-  await s.step("Safari : inscription par le lien, puis Moi › Aide › « Garder Élan sous la main » › « Copier mon suivi »", async () => {
+  await s.step("Safari : inscription par le lien, puis Moi › Aide › « Mettre Élan sur ton écran d'accueil » › « Copier mon suivi »", async () => {
     await s.page.goto(inv.link);
     await s.settle();
     await joinFlow(s, { coach: "Samuel", first: "Nadia" });
     await s.see(/Bon(?:jour|soir) Nadia/);
     await s.tap(/^Moi$/);
     await openMoi(s, "aide");
-    await s.tap(/Garder? Élan sous la main/);
-    const sh = await s.sheetOpen(/Garde Élan sous la main/);
+    await s.tap(/^Mettre Élan sur ton écran d'accueil/);
+    const sh = await s.sheetOpen(/Mets Élan sur ton écran d'accueil/);
     await s.see(/l'icône ouvre une app à part/);
     await s.see(/Coller mon suivi/, { msg: "la feuille ne dit pas de coller le suivi dans l'app de l'icône" });
     await s.tap(/^Copier mon suivi$/, sh, { timeout: 15000 });
@@ -4243,12 +4254,12 @@ J("E26", "élève", "iPhone : Nadia copie son suivi AVANT « C'est parti » ; da
   });
   const s = await t.spawn("Safari : ");
   t.current = s;
-  await s.step("Safari : sur « Bienvenue, Nadia ! », « Garde Élan sous la main » › « Copier mon suivi »", async () => {
+  await s.step("Safari : sur « Bienvenue, Nadia ! », « Mets Élan sur ton écran d'accueil » › « Copier mon suivi »", async () => {
     await s.page.goto(inv.link);
     await s.settle();
     await joinFlow(s, { coach: "Léa", first: "Nadia", yesAt: 3, zones: ["Genou"], before: async x => {
-      await x.tap(/Garde Élan sous la main/);
-      const sh = await x.sheetOpen(/Garde Élan sous la main/);
+      await x.tap(/^Mets Élan sur ton écran d'accueil/);
+      const sh = await x.sheetOpen(/Mets Élan sur ton écran d'accueil/);
       await x.tap(/^Copier mon suivi$/, sh, { timeout: 15000 });
       await x.see(/Suivi copié/);
       code = await x.page.evaluate(() => navigator.clipboard.readText());
@@ -5111,7 +5122,7 @@ J("E53", "élève", "Nadia, novice invitée en Essentiel : sa première séance 
     await t.toCoach();
     await t.openClient("Nadia");
     await t.ficheTab("Suivi");
-    await t.see(/version découverte \(1re séance\)/);
+    await t.see(/version courte \(1re séance\)/);
     await t.shot("2-fiche-decouverte");
     await t.ficheTab("Règles");
     await t.see(/Règles pour Nadia/);
@@ -5713,8 +5724,8 @@ J("C33", "coach", "Invitation comptée à l'arrivée, aperçu sans effet, forfai
     await t.tap(/^Élèves$/);
     await t.tap(/^Ajouter un élève$/);
     await t.fill(/^Prénom/, "Nadia");
-    await t.tap(/^Plus d'options/);
-    await t.see(/La première séance de Nadia sera une version découverte : 20 min, l'échauffement puis 3 exercices de deux séries\./);
+    await inviteMore(t);
+    await t.see(/La première séance de Nadia sera une version courte : 20 min, l'échauffement puis 3 exercices de deux séries\./);
     await t.see(/Première échéance le jour où Nadia commence, puis chaque mois\. Rien n'est dû avant\./);
     await t.tap(/^Créer son lien$/);
     await t.page.waitForFunction(() => /inviter\?eleve=/.test(location.hash), null, { timeout: 8000 }).catch(() => { throw new Check("l'écran de partage ne s'ouvre pas"); });
@@ -6068,7 +6079,7 @@ J("C34", "coach", "Semaine d'un élève lisible et juste, même sur iPhone SE : 
     const { cid } = await makeInvite(t, "Nadia");
     await t.go(`#/coach/eleve/${encodeURIComponent(cid)}`);
     await t.see(/Rien de prévu avant son arrivée/);
-    await t.see(/sa première séance l'attend en version découverte, plus courte, car Nadia est au niveau Essentiel : Séance \w+ en 20 min au lieu de \d+ min \(un échauffement, puis 3 exercices\)\./);
+    await t.see(/sa première séance l'attend en version courte, car Nadia est au niveau Essentiel : Séance \w+ en 20 min au lieu de \d+ min \(un échauffement, puis 3 exercices\)\./);
     await t.shot("nadia-fiche");
     await t.tap(/^Élèves$/);
     await t.see(/17 élèves suivis\s*·\s*1 en pause\s*·\s*1 invitation en attente/i);
@@ -11434,7 +11445,7 @@ J("C116", "coach", "Une liste collée avec « a déjà payé », « Mme Leroy »
     await t.fill(/^Ta liste/, "Samira 06 88 88 88 88 a déjà payé 80€/mois\nMme Leroy 06 11 11 11 11 60€/mois\nJ 06 22 22 22 22 60€/mois\nJulie M. 06 33 33 33 33 60€/mois");
     await t.see(/4 personnes prêtes/);
     const l = (await textOf(t.page.locator(".cc-many-list"))).replace(/\s*\n\s*/g, " · ");
-    ok(/^Samira · 06 88 88 88 88 · 80 €\/mois · En note : a déjà payé · Mme Leroy · .* · J · .* · Julie M\. · /.test(l), `liste : ${l}`);
+    ok(/^Samira · 06 88 88 88 88 · 80 €\/mois · En note : a déjà payé · Mme Leroy · .* · J · .* · Julie · M\. · /.test(l), `liste : ${l}`);
     await t.shot("liste");
     await t.tap(/^Créer leurs 4 liens$/);
     await t.see(/4 liens à envoyer/);
@@ -12641,7 +12652,7 @@ J("E122", "élève", "Habitudes dans l'invitation : Léa les choisit pour Emma, 
     await t.tap(/^Élèves$/);
     await t.tap(/^Ajouter un élève$/);
     await t.fill(/^Prénom/, "Emma");
-    await t.tap(/^Plus d'options/);
+    await inviteMore(t);
     await t.chip("Remise en forme");
     await t.tap(/^Choisir ses habitudes$/);
     await t.page.waitForTimeout(650);
@@ -14636,7 +14647,7 @@ J("E138", "élève", "Moi : six lignes ; chaque page s'ouvre, dit ce qu'elle con
     await t.shot("moi");
   });
   await t.step("Mon suivi, Mes données, Affichage, Aide : chaque page et son retour", async () => {
-    await visit("suivi", [/Mon objectif/, /Niveau Complet, choisi par Léa/, /Arrêter mon suivi avec Léa/]);
+    await visit("suivi", [/Mon objectif/, /Suivi Complet, choisi par Léa/, /Arrêter mon suivi avec Léa/]);
     await visit("donnees", [/Exporter mes données/, /Exporter vers une autre app/, /Effacer mes données/]);
     await visit("affichage", [/Thème/, /Taille du texte/, /Cacher mon poids/]);
     await visit("aide", [/Poser une question/, /Les mots du sport/, /Confidentialité/]);
@@ -15231,7 +15242,7 @@ J("L08", "coach", "Le bilan de la semaine, d'un téléphone à l'autre : Nadia l
     const area = t.page.getByRole("textbox", { name: /[Rr]éponse|[Mm]essage/ }).locator("visible=true").first();
     await area.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de réponse à écrire"); });
     await area.fill("Très bonne première semaine. On garde le même rythme.");
-    await t.tap(/^Envoyer à Nadia/);
+    await readAndSend(t);
     await allGone(t);
   });
   await s.step("Nadia lit sa réponse", async () => {
@@ -15244,8 +15255,9 @@ J("L08", "coach", "Le bilan de la semaine, d'un téléphone à l'autre : Nadia l
 
 J("L09", "élève", "iPhone : Nadia arrive dans Safari, ajoute l'icône ; l'app de l'icône, vide, retrouve son suivi toute seule, au même endroit", { only: "iphone", needsSync: true }, async t => {
   const { s, cid } = await pair(t);
-  await s.step("Safari : « Garde Élan sur ton écran d'accueil » dit les gestes, et prépare le passage", async () => {
-    await s.tap(/Garde Élan sur ton écran d'accueil/);
+  await s.step("Safari : « Mets Élan sur ton écran d'accueil » dit pourquoi et les gestes, et prépare le passage", async () => {
+    await s.tap(/^Mets Élan sur ton écran d'accueil/);
+    await s.see(/Pour recevoir les messages de Samuel\./);
     await s.see(/Sur l'écran d'accueil/);
     await s.shot("1-gestes");
     const end = Date.now() + 10000;

@@ -1,8 +1,9 @@
 // @ts-check
 /* Moi › Mes tarifs : ce que paie chaque personne suivie, par formule. Une ligne ouvre « Formule et tarif » (la même feuille
-   que dans sa fiche). Dessous, le prix d'Élan : une hypothèse, pour en parler (masquable dans la démo). */
+   que dans sa fiche). Dessous, dans la démo seulement, le prix d'Élan : une hypothèse, pour en parler (masquable). */
 import { html, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
+import { isLinked } from "../../lib/link.js";
 import { useNow } from "../../lib/store.js";
 import { APP_NAME } from "../../config.js";
 import { eur, plural } from "../../lib/format.js";
@@ -47,7 +48,7 @@ export function PricesPage({ base, w, coach }) {
           right=${html`<span class="cc-price tnum">${price}</span>`} onClick=${() => setEdit(c.id)} />`;
       })}<//>
     </section>`)}
-    ${showPrices() && html`<section class="section" aria-labelledby="cc-prix-elan">
+    ${showPrices() && !isLinked(w.ns) && html`<section class="section" aria-labelledby="cc-prix-elan">
       <${SectionHead} id="cc-prix-elan" title="Et pour toi" />
       <${List}><${Row} icon="euro" tone="neutral" title=${`Le prix d'${APP_NAME}`} sub="Une hypothèse : ton avis compte." onClick=${() => setPlans(true)} /><//>
     </section>`}

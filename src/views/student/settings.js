@@ -16,7 +16,7 @@ import { appToast, useConfirm, useToast } from "../../ui/screen.js";
 import { applyAccent, setThemePref, themePref, setTextSizePref, textSizePref } from "../../ui/theme.js";
 import { haptic } from "../../lib/haptics.js";
 import { coachOnDevice, ownFollowUp, realHints, saveSoloAccent, saveSoloFrom, soloAccent, soloSpace, wipeSolo } from "../shared/spaces.js";
-import { coachLater, coachUnreached } from "./coach-reach.js";
+import { coachLater, coachUnreached, helperOf } from "./coach-reach.js";
 import { accountMail, unsent, useSync } from "../../sync/state.js";
 import { APP_NAME, VERSION, ACCENTS, DEFAULT_ACCENT } from "../../config.js";
 import { fmtLong } from "../../lib/dates.js";
@@ -28,7 +28,7 @@ import { useRestore } from "../shared/backup-ui.js";
 import { SavedSheet } from "../shared/transfer-ui.js";
 import { lastBackup, mediaText, noteBackup } from "../shared/backup-file.js";
 import { WipeSheet, backupLine, ownCounts, useDataFiles } from "./settings-files.js";
-import { InstallSheet, useInstallWay } from "./install-help.js";
+import { InstallSheet, installWhy, useInstallWay } from "./install-help.js";
 import { useShowPart } from "./show-part.js";
 import { WordsSheet } from "./session-sheets.js";
 import { SoloProfileSheet } from "./solo-profile.js";
@@ -281,7 +281,7 @@ export function StudentSettings({ base, mode, part = "" }) {
     <section class="section">
       <div class="list">
         ${goalLabel && html`<${Row} icon="target" title="Mon objectif" sub=${goalLabel} />`}
-        <${Row} icon="layers" title=${`Niveau ${LEVEL_NAME[me.level] || "Essentiel"}, choisi par ${name}`}><span class="subline">${LEVEL_TEXT[me.level] || LEVEL_TEXT.essentiel}</span><//>
+        <${Row} icon="layers" title=${`Suivi ${LEVEL_NAME[me.level] || "Essentiel"}, choisi par ${name}`}><span class="subline">${LEVEL_TEXT[me.level] || LEVEL_TEXT.essentiel}</span><//>
         ${habitsRow}
       </div>
     </section>
@@ -362,9 +362,10 @@ export function StudentSettings({ base, mode, part = "" }) {
   const aide = () => html`<div class="page wrap-rows">
     <section class="section">
       <${List}>
-        <${Row} icon="sparkles" title="Poser une question" sub=${coach ? `À l'assistant ${E.deNom(name)}` : "À ton assistant"} onClick=${() => nav.go(`${base}/assistant`)} />
+        ${coach && E.rulesOf(w).assistant === "saisies" ? html`<${Row} icon="message-circle" title="Poser une question" sub=${`À ${name}`} onClick=${() => nav.go(`${base}/fil`)} />`
+          : html`<${Row} icon="sparkles" title="Poser une question" sub=${coach ? `À l'assistant ${helperOf(w, name)}` : "À ton assistant"} onClick=${() => nav.go(`${base}/assistant`)} />`}
         <${Row} icon="circle-help" title="Les mots du sport" sub="Série, répétition, repos, gainage…" onClick=${() => setWordsOpen(true)} />
-        ${!presenting && installWay !== "deja" && html`<${Row} icon="smartphone" title=${`Garder ${APP_NAME} sous la main`} sub="Mets l'app sur ton écran d'accueil." onClick=${() => setInstallOpen(true)} />`}
+        ${!presenting && installWay !== "deja" && html`<${Row} icon="smartphone" title=${`Mettre ${APP_NAME} sur ton écran d'accueil`} sub=${installWhy(w.ns || "", solo || !coach ? null : name)} onClick=${() => setInstallOpen(true)} />`}
         <${Row} icon="file-text" tone="neutral" title="Confidentialité" sub="Qui voit quoi, où vont tes données." onClick=${openLegal} />
       <//>
       <p class="sc-version">${APP_NAME} · version ${VERSION}${mode === "demo" ? " · démo, personnes fictives" : ""}</p>

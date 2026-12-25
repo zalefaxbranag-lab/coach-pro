@@ -53,8 +53,9 @@ const dark = () => { live = null; setDoors(null); setBlobSource(null); };
 /** Le monde d'un compte, avant que quoi que ce soit n'arrive. `owner` : ce monde est à ce compte, jamais à un autre. @param {Acct} a @returns {World} */
 export const firstWorld = a => ({ ...emptyWorld(a.ns), owner: a.space, me: { clientId: (a.follow && a.follow.c) || null } });
 
-/** Le profil d'un coach qui commence : son prénom, le reste par défaut (tout se change dans Moi). @param {string} first @returns {import("../lib/types.js").Coach} */
-export const newCoach = first => ({ id: "coach", firstName: clean(first, 40), lastName: "", brand: { color: DEFAULT_ACCENT }, word: "élève", rules: { ...DEFAULT_RULES }, timezone: phoneTz() });
+/** Le profil d'un coach qui commence : son prénom, le reste par défaut (tout se change dans Moi). L'assistant de ses élèves s'en tient aux
+ * réponses écrites de l'app : l'IA ne répond en son nom que s'il le demande (link-tips.js le lui propose une fois). @param {string} first @returns {import("../lib/types.js").Coach} */
+export const newCoach = first => ({ id: "coach", firstName: clean(first, 40), lastName: "", brand: { color: DEFAULT_ACCENT }, word: "élève", rules: { ...DEFAULT_RULES, assistant: "aide" }, timezone: phoneTz() });
 /** Range l'espace neuf d'un coach, prêt à s'ouvrir. @param {Acct} a @param {string} first */
 export const startPro = (a, first) => store.init({ ...firstWorld(a), coach: newCoach(first) });
 

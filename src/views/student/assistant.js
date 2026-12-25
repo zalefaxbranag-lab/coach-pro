@@ -8,6 +8,7 @@
  * la crainte d'un signe ou un signe chez quelqu'un d'autre : la conduite fixe, la même que dans le fil et la dictée, sans IA
  * (`care`, ELV-02). Quelqu'un lui fait du mal (`harm`) : les numéros d'aide, rien vers l'IA ni vers le coach, et « Effacer cet
  * échange ». Repli honnête si l'IA ne répond pas (« réponse automatique »). Solo : pas de transmission.
+ * Tant que le coach n'a pas voulu de l'IA (règle « aide ») : les réponses écrites de l'app, rien d'autre ; le reste se transmet.
  * Sous le titre, avant la première question : qui ne voit rien ici, et que certaines questions partent à une IA (EL1-10).
  */
 import { html, useState, useEffect, useMemo, useRef, useLayoutEffect } from "../../lib/html.js";
@@ -70,7 +71,8 @@ export function AssistantView({ base, mode = "demo" }) {
   const title = "Assistant";
   const turns = useMemo(() => (me && w.assistant && Array.isArray(w.assistant[me.id]) ? w.assistant[me.id] : []), [w.assistant, me]);
   const questionsOff = !!coach && E.rulesOf(w).assistant === "saisies";
-  const online = aiAvailable();
+  /** Ce coach s'en tient aux réponses écrites de l'app : pas une panne, un choix. */
+  const written = !!coach && E.rulesOf(w).assistant === "aide", online = !written && aiAvailable();
   const installed = useInstallWay() === "deja";
   /** Question venue du fil (`?q=`) : posée tout de suite, une seule fois. */
   const fromThread = cleanText((nav.params && nav.params.q) || "", MAX_Q);
@@ -192,7 +194,7 @@ export function AssistantView({ base, mode = "demo" }) {
       // `toCoach` veut dire « proposer de transmettre » : rien ne part sans le geste de l'élève (« Transmettre à … »).
       const said = f && typeof f.reply === "string" && f.reply.trim() ? f.reply : "Je ne peux pas te répondre pour le moment.";
       // Un mot que cette réponse n'explique pas : le téléphone le dit, au lieu de répondre à côté avec assurance.
-      const a = [why, f && f.unsure && !f.care && (why ? UNSURE_DOWN : UNSURE), said].filter(Boolean).join("\n");
+      const a = [why, f && f.unsure && !f.care && (why || written ? UNSURE_DOWN : UNSURE), said].filter(Boolean).join("\n");
       answer({ a, label: (f && f.label) || "réponse automatique", ai: false, toCoach: !!coach && !!f && f.toCoach === true, more: online && !!ctx && !(f && f.care && !f.unsure) ? true : undefined }, "Réponse automatique");
     };
     if (!online || !ctx || (f && (f.care || (f.quick && !toAI)))) { fallback(); return; }
@@ -309,13 +311,13 @@ export function AssistantView({ base, mode = "demo" }) {
         <div class="sb-ai-intro">
           <span class="sb-ai-mark" aria-hidden="true"><${Icon} name="sparkles" /></span>
           <div class="grow">
-            <p class="sb-ai-lead">Demande tout, même le plus simple.</p>
+            <p class="sb-ai-lead">${written ? `Un mot, un geste, un bouton${NB}? Demande.` : "Demande tout, même le plus simple."}</p>
             <p class="sb-ai-private"><${Icon} name="lock" /><span>${coach ? `${coachName} ne voit rien ici.` : "C'est privé."}</span></p>
             ${online && !questionsOff && html`<p class="sb-ai-private"><${Icon} name="send" /><span>Certaines questions partent à une IA (États-Unis).</span></p>`}
           </div>
         </div>
 
-        ${!online && !questionsOff && html`<div class="mt12"><${Notice} tone="info" icon="cloud-off" title="L'assistant revient bientôt."
+        ${!online && !questionsOff && !written && html`<div class="mt12"><${Notice} tone="info" icon="cloud-off" title="L'assistant revient bientôt."
           action=${coach ? html`<${Button} kind="secondary" icon="message-circle" onClick=${() => writeCoach("")}>Écrire à ${coachName}<//>` : null}>
           En attendant, une réponse automatique te guide.
         <//></div>`}
@@ -371,6 +373,7 @@ export function AssistantView({ base, mode = "demo" }) {
       <div class="wrap-rows"><${List}>
         <${Row} icon="lock" title="Ici, c'est privé" sub=${coach ? `${coachName} ne voit rien, sauf ce que tu lui transmets.` : "Personne d'autre ne lit ces échanges."} />
         <${Row} icon="smartphone" title="Questions courantes" sub="La réponse est déjà sur ton téléphone." />
+        ${written && html`<${Row} icon="message-circle" title="Les autres questions" sub=${`Tu les transmets à ${coachName} d'un geste.`} />`}
         ${online && html`<${Row} icon="send" title="Les autres questions" sub=${`Elles partent à l'IA d'Anthropic (États-Unis), avec ton prénom, ${coach ? `celui ${E.deNom(coachName)}, ` : ""}ton objectif et tes séances de la semaine. Elle peut les garder jusqu'à 30 jours, sans s'en servir pour apprendre.`} />`}
       <//></div>
     <//>

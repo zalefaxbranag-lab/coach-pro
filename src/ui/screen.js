@@ -122,7 +122,8 @@ export function toastClearance(box) {
    seconde après le toast : ce toucher ne doit jamais tomber sur « Annuler ». Au-dessus des barres du bas, on remonte
    le toast tant qu'il gêne, et on prend la première place qui convient, de la plus sûre à la moins sûre : la bulle ne
    couvre aucune commande ; sinon ses boutons ne couvrent aucune commande et la bulle aucun bouton principal ; sinon la
-   bulle ne couvre aucun bouton principal ; sinon ses boutons n'en couvrent aucun ; sinon la place de départ. Le contenu
+   bulle ne couvre aucun bouton principal ; sinon ses boutons n'en couvrent aucun ; sinon la place de départ. Il reste en
+   bas de l'écran (NEAR, RC1-24) : plus haut, au milieu d'une liste, seulement pour ne pas couvrir un bouton principal. Le contenu
    qui défile sous lui le fait se replacer, et ses boutons ne prennent les taps qu'une fois posés depuis TOAST_HOLD_MS
    (un double toucher ne tombe jamais sur un « Annuler » qui vient d'arriver). */
 /** Boutons principaux : un toast ne les recouvre jamais. Une vue peut en marquer d'autres avec `data-toast-avoid`. */
@@ -133,8 +134,8 @@ const CONTROLS = "button, a[href], input:not([type=hidden]), select, textarea, l
 export const TOAST_HOLD_MS = 500;
 /** Marge autour d'un bouton principal (px) ; zone de toucher des boutons du toast (::after, 4 px) ; arrivée (12 px). */
 const GAP = 6, HIT = 4, SLIDE = 12;
-/** Pas de la recherche d'une place (px) et marge en haut de l'écran. */
-const STEP = 4, TOP_GAP = 8;
+/** Pas de la recherche d'une place (px), marge en haut de l'écran, et hauteur où un message reste « en bas de l'écran ». */
+const STEP = 4, TOP_GAP = 8, NEAR = 120;
 
 /**
  * Partie visible d'un élément dans l'écran (coupée par les conteneurs qui défilent), ou null.
@@ -211,9 +212,11 @@ export function toastLift(box, from) {
     if (tier === 3) return !covers(primary, top, bottom, GAP);
     return !presses(primary, v);
   };
-  const max = sr.bottom - sr.top - h - TOP_GAP;
-  for (const tier of /** @type {(1|2|3|4)[]} */ ([1, 2, 3, 4])) for (let v = from; v <= max; v += STEP) if (fits(v, tier)) return v;
-  return from;
+  const max = sr.bottom - sr.top - h - TOP_GAP, near = Math.min(max, from + NEAR);
+  /** @param {(1|2|3|4)[]} tiers @param {number} top */
+  const place = (tiers, top) => { for (const tier of tiers) for (let v = from; v <= top; v += STEP) if (fits(v, tier)) return v; return -1; };
+  const low = place([1, 2, 3], near), v = low >= 0 ? low : place([3, 4], max);
+  return v >= 0 ? v : from;
 }
 
 /** Facteur de zoom de l'écran (taille du texte de l'élève) : les px d'écran mesurés deviennent des px CSS. @param {Element|null} screen */

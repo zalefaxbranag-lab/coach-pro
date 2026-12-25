@@ -134,7 +134,7 @@ export const NotShared = ({ text }) => html`<${Notice} icon="lock">${text}<//>`;
  * La durée n'est pas répétée ici : « Aujourd'hui » la donne, calculée par le moteur.
  * @param {{ discovery?: boolean, short?: boolean, express?: boolean }} x
  */
-export const shortWords = x => (x.discovery ? "version découverte (1re séance)" : x.short ? SHORT_SAID : x.express ? "version express (reprise en douceur)" : "");
+export const shortWords = x => (x.discovery ? "version courte (1re séance)" : x.short ? SHORT_SAID : x.express ? "version courte (reprise en douceur)" : "");
 
 /**
  * Ce qui attend un invité à son arrivée, d'après le moteur (`firstSessionPreview` : même calcul que l'agenda). Version
@@ -150,7 +150,7 @@ export function waitingLine(f, pv, level = "Essentiel") {
   const dur = pv.minutes ? fmtDuration(pv.minutes) : "";
   if (pv.discovery) {
     const instead = dur && pv.fullMinutes && pv.minutes && pv.fullMinutes > pv.minutes ? ` au lieu de ${fmtDuration(pv.fullMinutes)}` : "";
-    return `${des}, sa première séance l'attend en version découverte, plus courte, car ${f} est au niveau ${level} : ${pv.name}${dur ? ` en ${dur}${instead}` : ""} (un échauffement, puis ${plural(pv.exercises, "exercice")}). La séance entière viendra la fois suivante.`;
+    return `${des}, sa première séance l'attend en version courte, car ${f} est au niveau ${level} : ${pv.name}${dur ? ` en ${dur}${instead}` : ""} (un échauffement, puis ${plural(pv.exercises, "exercice")}). La séance entière viendra la fois suivante.`;
   }
   return `${des}, sa première séance l'attend : ${pv.name}${dur ? `, ${dur}` : ""}.`;
 }

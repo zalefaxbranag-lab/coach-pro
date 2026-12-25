@@ -11,7 +11,7 @@ import { Screen } from "../../src/ui/screen.js";
 import { ICONS } from "../../src/ui/icon-data.js";
 import { CoachSettings, LINES } from "../../src/views/coach/settings.js";
 import { ruleShort, ruleTexts, replyShort, REPLY_PRESETS } from "../../src/views/coach/settings-rules.js";
-import { pricesOf } from "../../src/views/coach/settings-prices.js";
+import { PricesPage, pricesOf } from "../../src/views/coach/settings-prices.js";
 import { rendu } from "../rendu.js";
 
 /** @typedef {import("../../src/lib/types.js").World} World */
@@ -40,7 +40,7 @@ test("Moi : une ligne par page, un titre, une phrase courte, une icône qui exis
 });
 
 test("Moi : chaque page s'ouvre avec son titre et « Retour » ; une adresse inconnue montre la liste", async () => {
-  const seen = { profil: /Modifier mon profil.*Ma couleur.*Tu dis plutôt.*Mot de bienvenue/, facon: /Séance manquée.*Montée des charges.*Seuil de douleur.*Délai de réponse.*Plus de réglages/,
+  const seen = { profil: /Modifier mon profil.*Ma couleur.*Tu dis plutôt.*Premier message.*Celui de l'app/, facon: /Séance manquée.*Montée des charges.*Seuil de douleur.*Délai de réponse.*Plus de réglages/,
     copilote: /Bilans préparés.*Ce qui part à l'IA/, tarifs: /Par mois.*Au forfait.*À la séance.*Le prix d'Élan/, donnees: /Sauvegarder.*Le dossier d'un élève.*Ce que contient la sauvegarde/,
     affichage: /Thème.*Auto.*Clair.*Sombre/, aide: /Je veux….*Ajouter un élève.*Noter un paiement reçu/ };
   for (const [id, re] of Object.entries(seen)) {
@@ -50,6 +50,21 @@ test("Moi : chaque page s'ouvre avec son titre et « Retour » ; une adresse inc
     assert.equal(v.nodes(n => n.type === "h1" || n.props["aria-level"] === "1").length, 1, `${id} : un seul titre principal`);
   }
   assert.match((await moi("nimporte")).text(), /Mon copilote/);
+});
+
+test("Délai de réponse : « sous 24 h » se choisit sans allumer « Autre » (RC1-30)", async () => {
+  const on = (/** @type {any} */ v) => v.nodes((/** @type {any} */ n) => n.type === "button" && n.props["aria-pressed"] === "true" && /^(?:dans la journée|sous \d+ h.*|Autre|Rien d'annoncé)$/.test(n.text.trim())).map((/** @type {any} */ n) => n.text.trim());
+  const with_ = (/** @type {string|undefined} */ d) => /** @type {World} */ ({ ...WORLD, coach: { .../** @type {any} */ (WORLD.coach), replyDelay: d } });
+  for (const p of REPLY_PRESETS) assert.deepEqual(on(await moi("facon", with_(p))), [p]);
+  assert.deepEqual(on(await moi("facon", with_("sous 72 h"))), ["Autre"]);
+  assert.deepEqual(on(await moi("facon", with_(undefined))), ["Rien d'annoncé"]);
+});
+
+test("Mes tarifs : dans un vrai espace, rien sur le prix d'Élan ni sur une démo (RC1-34)", async () => {
+  await store.init(/** @type {any} */ ({ ...WORLD, ns: "test" })).catch(() => {});
+  const page = (/** @type {string} */ ns) => rendu(() => html`<${Screen}><${MemoryNav} start="/pro/moi/tarifs"><${PricesPage} base="/pro" w=${{ ...WORLD, ns }} coach=${WORLD.coach} /><//><//>`).text();
+  assert.match(page("demo"), /Le prix d'Élan/);
+  assert.doesNotMatch(page("pro"), /Le prix d'Élan|hypothèse|démo/i);
 });
 
 test("Façon de coacher : douze mots au plus sous chaque réglage, le détail exact derrière « ? », les neuf règles présentes", async () => {

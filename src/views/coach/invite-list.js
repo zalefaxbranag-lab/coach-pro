@@ -4,6 +4,7 @@
    ce qui n'est pas compris se voit et part en note privée (« En note : mardi 18 h »), une personne déjà suivie ou écrite deux
    fois est décochée. Fonctions pures. */
 import { cleanPhone, phoneIn, phoneOf, showPhone, worldPhone } from "../../lib/phone.js";
+import { firstNameness, goesWith } from "./first-names.js";
 import { COUNTED, goesOn, idle, says } from "./invite-words.js";
 
 /** @typedef {import("../../lib/types.js").GoalType} GoalType */
@@ -18,10 +19,11 @@ import { COUNTED, goesOn, idle, says } from "./invite-words.js";
 /**
  * Une personne lue. `from`–`to` : ses lignes dans le texte ; `text` : la première, telle que collée. `price` null : pas
  * écrit. `left` : ce que la ligne disait d'autre (mis dans les notes privées du coach). `twin` : qui est en cause (l'élève déjà suivi, la personne plus
- * haut), ou l'élève qui a le même prénom et un autre numéro (deux personnes : un nom les distinguera).
+ * haut), ou l'élève qui a le même prénom et un autre numéro (deux personnes : un nom les distinguera). `sure` : quelque chose dit
+ * lequel est le prénom ; sinon, seul l'ordre de la ligne.
  * @typedef {{ key: string, from: number, to: number, text: string, firstName: string, lastName: string, phone: string, price: number|null,
  *   formula: Formula|null, sessions: number|null, goal: GoalType|null, format: Format|null, left: string,
- *   issue: Issue|null, twin: string }} Person
+ *   issue: Issue|null, twin: string, sure: boolean }} Person
  */
 /** Ce que dit le titre d'un paquet de lignes. @typedef {Pick<Person, 'price'|'formula'|'sessions'|'goal'|'format'>} Section */
 /** Colonnes d'un tableau collé avec ses titres : le rang de chacune, -1 si elle n'y est pas.
@@ -95,7 +97,7 @@ const MONEY = [
   new RegExp(`(?<![\\d.,])${AMOUNT}\\s*(?:€|euros?(?!\\p{L})|eur(?!\\p{L}))${UNIT}`, "iu"),
   new RegExp(`€\\s*${AMOUNT}${UNIT}`, "iu"),
   new RegExp(`(?<![\\d.,])(2[5-9]|[3-9]\\d|\\d{3,5})()e(?!\\p{L})${UNIT}`, "iu"), // « 120e », pas « Paris 15e »
-  /(?<![\d.,])(\d{2,5})(?:[.,](\d{1,2}))?\s*(?:\/|par)\s*(m(?:ois)?|s[ée]ances?|cours|h(?:eure)?)(?!\p{L})/iu,
+  /(?<![\d.,])(\d{2,5})(?:[.,](\d{1,2}))?\s*(?:\/|par|(?:à )?la|le|chaque)\s*(m(?:ois)?|s[ée]ances?|cours|h(?:eure)?)(?!\p{L})/iu,
 ];
 /** Une autre monnaie que l'euro : l'app ne sait pas la facturer. */
 const FOREIGN = /(?<![\d.,])(?:\d+(?:[ .,]\d+)*\s*(?:chf|francs?|frs?|\$|£|dhs?|mad|dt|tnd|cad|usd|gbp|f ?cfa|xof|xpf)(?![\p{L}\d])|(?:\$|£|chf)\s*\d+(?:[.,]\d+)?)(?:\s*(?:\/|par)\s*\p{L}+)?/giu;
@@ -120,23 +122,43 @@ const niceLast = words => words.map((w, i) => {
 }).join(" ");
 
 /**
- * Prénom et nom d'une cellule : « Nadia Bernard », « BERNARD Nadia » (le nom en capitales), « Dos Santos Maria » (la
- * particule vient d'abord), « Mme Bernard » d'un seul tenant. `flip` : dans cette liste, le nom est écrit avant le prénom.
+ * Où est le prénom ? Un prénom connu le dit (« Dupont Sophie »), puis un nom en capitales (« BERNARD Nadia ») sauf s'il a tout d'un
+ * prénom (« KARIM benali »), puis une particule en tête (« Dos Santos Maria »). Sinon l'ordre de la ligne : `sure` faux, et `flip` décide.
+ * @param {string[]} words @param {boolean} flip @returns {{ first: string[], last: string[], sure: boolean, np?: boolean }} `np` : le nom était écrit d'abord
+ */
+function orderOf(words, flip) {
+  const n = words.length;
+  if (n < 2) return { first: words, last: [], sure: true };
+  // « SAMIRA B. » : une initiale n'est pas un prénom, l'ordre reste celui de la ligne.
+  const up = words.filter(caps), rest = words.filter(w => !caps(w)), top = (/** @type {string[]} */ l) => Math.max(...l.map(firstNameness));
+  if (up.length && rest.some(w => /\p{L}.*\p{L}/u.test(w))) {
+    const small = rest.every(w => w === w.toLocaleLowerCase("fr")), shout = small ? top(up) > top(rest) : top(up) === 2 && top(rest) < 2;
+    return { first: shout ? up : rest, last: shout ? rest : up, sure: true, np: shout === rest.includes(words[0]) };
+  }
+  const lead = n > 2 && goesWith(words[0], words[1]) ? 2 : 1, tail = n > 2 && goesWith(words[n - 2], words[n - 1]) ? 2 : 1;
+  const a = firstNameness(words[0]), b = firstNameness(words[n - 1]);
+  if (a > b || /^\p{L}\.?$/u.test(words[n - 1])) return { first: words.slice(0, lead), last: words.slice(lead), sure: true, np: false };
+  if (!a && b) return { first: words.slice(-tail), last: words.slice(0, -tail), sure: true, np: true };
+  if (n > 2 && PARTICLE.test(words[0])) return { first: words.slice(2), last: words.slice(0, 2), sure: true, np: true };
+  return flip ? { first: words.slice(-tail), last: words.slice(0, -tail), sure: false } : { first: words.slice(0, lead), last: words.slice(lead), sure: false };
+}
+/**
+ * Prénom et nom d'une cellule, remis en forme ; « Mme Bernard » reste d'un seul tenant. `flip` : dans cette liste, le nom est écrit
+ * avant le prénom, là où rien d'autre ne le dit.
  * @param {string} cell @param {boolean} [flip] @returns {{ firstName: string, lastName: string }}
  */
-export function splitName(cell, flip = false) {
+export const splitName = (cell, flip = false) => { const { firstName, lastName } = nameIn(cell, flip); return { firstName, lastName }; };
+/** @param {string} cell @param {boolean} flip @returns {{ firstName: string, lastName: string, sure: boolean, np?: boolean }} */
+function nameIn(cell, flip) {
   let words = cell.split(/\s+/).map(w => w.replace(/^[^\p{L}\d]+|[^\p{L}\d.]+$/gu, "")).filter(Boolean);
   if (/^(?:mm?e|mlle|mr?|monsieur|madame)\.?$/i.test(words[0] || "")) {
-    if (words.length === 2) return { firstName: `${nice(words[0])} ${nice(words[1])}`, lastName: "" };
+    if (words.length === 2) return { firstName: `${nice(words[0])} ${nice(words[1])}`, lastName: "", sure: true };
     if (words.length > 2) words = words.slice(1);
   }
-  if (!words.length || !/\p{L}/u.test(words.join(""))) return { firstName: "", lastName: "" };
-  // « SAMIRA B. » : une initiale n'est pas un prénom, l'ordre reste celui de la ligne.
-  const up = words.filter(caps), rest = words.filter(w => !caps(w)), mixed = up.length > 0 && rest.some(w => /\p{L}.*\p{L}/u.test(w));
-  const cut = words.length >= 3 && PARTICLE.test(words[0]) ? 2 : flip && words.length > 1 ? words.length - 1 : 0;
-  const [first, last] = mixed ? [rest, up] : cut ? [words.slice(cut), words.slice(0, cut)] : [words.slice(0, 1), words.slice(1)];
-  // Deux capitales seules (« JB ») : un surnom, laissé tel quel.
-  return { firstName: first.map(w => (/^\p{Lu}{2}$/u.test(w) && !last.length ? w : nice(w))).join(" "), lastName: niceLast(last) };
+  if (!words.length || !/\p{L}/u.test(words.join(""))) return { firstName: "", lastName: "", sure: true };
+  const { first, last, sure, np } = orderOf(words, flip);
+  // Deux capitales (« JB ») : un surnom, laissé tel quel.
+  return { firstName: first.map(w => (/^\p{Lu}{2}$/u.test(w) && (!last.length || firstNameness(w)) ? w : nice(w))).join(" "), lastName: niceLast(last), sure, np };
 }
 
 /** Une ligne de titres de colonnes ? @param {string[]} cells @returns {Columns|null} */
@@ -232,7 +254,7 @@ function readLine(raw, { code, head, flip }) {
   // « 3/10 séances », « forfait 10 » : le total du forfait ; les séances déjà faites ne sont pas gardées, et ça se voit.
   s = s.replace(/(?<!\d)\d{1,3}\s*\/\s*(\d{1,3})(?!\d)(?:\s*s[ée]ances?)?/iu, (x, n) => { left.push(x.trim()); if (/s[ée]a/i.test(x) && Number(n)) sessions = Number(n); return " "; });
   if (!sessions) s = s.replace(/(?<!\p{L})(?:forfait|pack)\s*(?:de\s*)?(\d{1,3})(?!\d)(?:\s*(?:s[ée]ances?|cours)(?!\p{L}))?/iu, (x, n) => { if (!Number(n)) return x; sessions = Number(n); return " "; });
-  if (!sessions) s = s.replace(/(\d{1,3})\s*(?:s[ée]ances?|cours)(?!\p{L})(\s*(?:\/|par)\s*(?:sem(?:aine)?|mois|jour)(?!\p{L})|\s+(?:d[ée]j[àa] )?(?:faites?|effectu[ée]es?|restantes?|pay[ée]e?s?|prises?)(?!\p{L}))?/iu, (x, n, other) => {
+  if (!sessions) s = s.replace(/(\d{1,3})\s*(?:s[ée]ances?|cours)(?!\p{L})(\s*(?:\/|par|la)?\s*(?:sem(?:aines?)?|mois|jours?)(?!\p{L})|\s+(?:d[ée]j[àa] )?(?:faites?|effectu[ée]es?|restantes?|pay[ée]e?s?|prises?)(?!\p{L}))?/iu, (x, n, other) => {
     if (other || formula === "seance" || !Number(n)) left.push(x.trim()); else sessions = Number(n);
     return " ";
   });
@@ -247,14 +269,14 @@ function readLine(raw, { code, head, flip }) {
   s = s.replace(/[()]/g, " ");
   drop(SLOTS);
   drop(new RegExp(`(?<![\\d\\p{L}])${HOUR}\\s*[-–à]\\s*${HOUR}(?!\\p{L})`, "giu"));
-  drop(/(?<![\d\p{L}])\d+(?:[.,]\d+)?\s*(?:ans?|kg|kilos?|cm|m\d{0,2}|km|min(?:utes?)?|h\d{0,2}|:\d{2}|x|fois|jours?|j|sem(?:aines?)?|pers(?:onnes?)?|%)(?!\p{L})(?:\s*(?:\/|par)\s*(?:sem(?:aine)?|mois|jour)(?!\p{L}))?/giu);
+  drop(/(?<![\d\p{L}])\d+(?:[.,]\d+)?\s*(?:ans?|kg|kilos?|cm|m\d{0,2}|km|min(?:utes?)?|h\d{0,2}|:\d{2}|x|fois|jours?|j|sem(?:aines?)?|pers(?:onnes?)?|%)(?!\p{L})(?:\s*(?:\/|par|la)?\s*(?:sem(?:aines?)?|mois|jours?)(?!\p{L}))?/giu);
   drop(/(?<!\p{L})(?:avant |tous )?(?:le|les)\s+\d{1,2}(?:er)?(?:\s+(?:du|de chaque|chaque)\s+mois)?(?!\s*[\d/€])/giu);
 
   const bare = s.replace(BULLET, ""), title = fold(bare);
   if (/^(?:sous )?tota(?:l|ux)(?: |$)/.test(title)) return null;
   const blank = !/\p{L}/u.test(bare) || TITLE.test(title);
   if (!phone && price === null && !formula && !goal && !format) {
-    if (web && (blank || title.split(" ").every(x => STOP.test(x) || LABEL_ALONE.test(x)))) return { firstName: "", lastName: "", phone, price, formula, sessions, goal, format, left: [whole.trim()], issue: null };
+    if (web && (blank || title.split(" ").every(x => STOP.test(x) || LABEL_ALONE.test(x)))) return { firstName: "", lastName: "", sure: true, np: undefined, alt: null, phone, price, formula, sessions, goal, format, left: [whole.trim()], issue: null };
     if (blank || /:\s*$/.test(bare)) return null;
   }
 
@@ -294,21 +316,29 @@ function readLine(raw, { code, head, flip }) {
   }
   // « Nadia et Marc », « Nadia, Marc et Paul » au milieu d'une liste : une ligne par personne, sinon à qui le prix ?
   const two = several || (!note && !head && (/\s(?:et|&|\+)\s/i.test(` ${name} `) || /^\p{Lu}[\p{L}\s-]*\s(?:et|&)\s\p{Lu}/u.test(cells[at + 1] || "")));
-  let who = note || two ? { firstName: name, lastName: "" } : splitName(name, flip && !head);
+  // Le tableau a une colonne pour chacun : rien à deviner. Une seule colonne « Client » : comme une ligne écrite à la main.
+  const free = !head || head.last < 0, plainName = !note && !two && !!name;
+  /** @type {{ firstName: string, lastName: string, sure: boolean, np?: boolean }} */
+  let who = plainName ? nameIn(name, flip && free) : { firstName: name, lastName: "", sure: true };
+  let alt = who.sure ? null : nameIn(name, !(flip && free));
   // « Nadia;Bernard » : la cellule d'à côté est son nom.
   const alone = !/\s/.test(name.trim()) && !note && !two;
   if (last < 0 && !head && alone && letters(at + 1) && (/^\p{Lu}/u.test(cells[at + 1]) || !/^\p{Lu}/u.test(name)) && /^\p{L}[\p{L}'’. -]*$/u.test(cells[at + 1]) && cells[at + 1].split(/\s+/).length <= 3 && !cells[at + 1].split(/\s+/).some((x, i, l) => STOP.test(x) || says(l, i, STOP, true) || /^(?:et|&)$/i.test(x))) last = at + 1;
   if (last >= 0 && letters(last)) {
     const other = cells[last].split(/\s+/), here = name.split(/\s+/);
-    // Sans titres : « BERNARD;Nadia », ou une liste écrite nom d'abord.
-    const turned = !head && ((caps(name) && !caps(cells[last])) || (flip && !(caps(cells[last]) && !caps(name))));
-    who = turned ? { firstName: other.map(nice).join(" "), lastName: niceLast(here) } : { firstName: here.map(nice).join(" "), lastName: niceLast(other) };
+    // Sans titres : un prénom connu, un nom en capitales (« BERNARD;Nadia »), sinon l'ordre de la liste.
+    const a = firstNameness(here[0]), b = firstNameness(other[0]), up = caps(name) !== caps(cells[last]);
+    const known = !!head || up || a > b || (!a && b > 0), turned = head ? false : up ? (caps(name) ? !(a === 2 && b < 2) : b === 2 && a < 2) : known ? b > a : flip;
+    const straight = { firstName: here.map(nice).join(" "), lastName: niceLast(other) }, swapped = { firstName: other.map(nice).join(" "), lastName: niceLast(here) };
+    who = { ...(turned ? swapped : straight), sure: known, np: turned };
+    alt = known ? null : { ...(turned ? straight : swapped), sure: false };
   }
   cells.forEach((c, i) => { if (i !== at && i !== last && !idle(c) && !LABEL_ALONE.test(fold(c)) && /[\p{L}\d]/u.test(c)) left.push(c); });
   // Dans l'ordre de la ligne : la note se relit comme elle a été écrite.
   const place = (/** @type {string} */ x) => (whole.includes(x) ? whole.indexOf(x) : whole.length);
   left.sort((a, b) => place(a) - place(b));
-  return { firstName: who.firstName.slice(0, 40).trim(), lastName: who.lastName.slice(0, 60).trim(), phone, price, formula, sessions, goal, format, left,
+  const cut = (/** @type {{ firstName: string, lastName: string }} */ x) => ({ firstName: x.firstName.slice(0, 40).trim(), lastName: x.lastName.slice(0, 60).trim() });
+  return { ...cut(who), sure: who.sure, np: head || !who.lastName ? undefined : who.np, alt: alt && cut(alt), phone, price, formula, sessions, goal, format, left,
     issue: /** @type {Issue|null} */ (note ? "note" : two ? "deux" : null) };
 }
 
@@ -318,11 +348,12 @@ function readLine(raw, { code, head, flip }) {
  * Les personnes d'un texte collé, dans l'ordre. `more` : combien au-delà de `LIST_MAX`, pas lues ; `rest` : leurs lignes,
  * à coller après.
  * @param {string} text
- * @param {{ clients?: Client[], code?: string, flip?: boolean, fixes?: Record<string, Fix> }} [o] élèves déjà là ; pays où
- *   les numéros se composent ; `flip` : dans cette liste, le nom est écrit avant le prénom ; `fixes` : corrections, par `key`
- * @returns {{ people: Person[], more: number, rest: string }}
+ * @param {{ clients?: Client[], code?: string, flip?: boolean|null, fixes?: Record<string, Fix> }} [o] élèves déjà là ; pays où
+ *   les numéros se composent ; `flip` : dans cette liste, le nom est écrit avant le prénom (null : l'app le voit aux lignes sûres) ;
+ *   `fixes` : corrections, par `key`
+ * @returns {{ people: Person[], more: number, rest: string, flip: boolean }} `flip` : l'ordre retenu pour les lignes qui ne disent rien
  */
-export function readList(text, { clients = [], code = "33", flip = false, fixes = {} } = {}) {
+export function readList(text, { clients = [], code = "33", flip = null, fixes = {} } = {}) {
   const lines = String(text ?? "").split(/\r\n|\r|\n/);
   const parts = lines.map((raw, line) => ({ raw: raw.replace(CHAT, ""), line })).filter(p => p.raw.trim());
   // Des lignes vides entre des paquets de lignes (et pas entre toutes) : elles séparent.
@@ -331,7 +362,7 @@ export function readList(text, { clients = [], code = "33", flip = false, fixes 
     const show = `${c.firstName || ""} ${c.lastName || ""}`.trim(), phone = phoneOf(c);
     return { full: plain(show), first: plain(c.firstName || ""), last: !!c.lastName, show, tel: phone ? worldPhone(phone, code) : "" };
   });
-  /** @type {(Person & { gap: boolean, under: Section|null })[]} */
+  /** @type {(Person & { gap: boolean, under: Section|null, np?: boolean, alt: { firstName: string, lastName: string }|null })[]} */
   const people = [];
   /** « Forfait 10 séances 450 € » au-dessus d'un paquet de noms : vaut pour ceux qui suivent. @type {Section|null} */
   let under = null;
@@ -340,7 +371,7 @@ export function readList(text, { clients = [], code = "33", flip = false, fixes 
   const keys = new Map();
   /** @type {Columns|null} */
   let head = null;
-  let titles = "", over = "", more = 0, rest = "", turned = flip;
+  let titles = "", over = "", more = 0, rest = "", turned = !!flip, auto = flip === null;
   /** @param {ReturnType<typeof readLine>} r @param {string} raw @param {number} line @param {boolean} gap */
   const add = (r, raw, line, gap) => {
     if (!r) return;
@@ -353,7 +384,7 @@ export function readList(text, { clients = [], code = "33", flip = false, fixes 
   for (const [i, { raw, line }] of parts.entries()) {
     const cols = headOf(cellsOf(raw)), words = fold(raw);
     if (cols) { head = cols; titles = `${raw}\n`; continue; }
-    if (HEAD_WORDS.test(words)) { turned = flip !== /^(?:et |n )?noms? /.test(words); titles = `${raw}\n`; continue; }
+    if (HEAD_WORDS.test(words)) { turned = !!flip !== /^(?:et |n )?noms? /.test(words); auto = false; titles = `${raw}\n`; continue; }
     if (LABEL_ALONE.test(words)) continue;
     const names = head ? null : namesOf(raw, parts.length === 1);
     if (names) { for (const x of names) add(readLine(x, { code, head: null, flip: turned }), x, line, true); continue; }
@@ -365,7 +396,7 @@ export function readList(text, { clients = [], code = "33", flip = false, fixes 
     const last = people[people.length - 1];
     // « Samira », puis « a déjà payé 80 € » à la ligne, sans majuscule : la suite de la sienne. Un deuxième prix : tel quel, en note.
     const suite = !head && last && !last.gap && !last.issue && /^\P{L}*\p{Lu}/u.test(last.text) && goesOn(raw) ? readLine(`X ${raw.trim()}`, { code, head: null, flip: false }) : null;
-    if (suite && last) r = { ...suite, firstName: "", lastName: "", issue: null, ...(suite.price !== null && last.price !== null ? { price: null, formula: null, sessions: null, left: [raw] } : {}) };
+    if (suite && last) r = { ...suite, firstName: "", lastName: "", alt: null, np: undefined, issue: null, ...(suite.price !== null && last.price !== null ? { price: null, formula: null, sessions: null, left: [raw] } : {}) };
     // Un titre de paquet : pas de nom, mais une formule, un prix, un objectif ou un format ; en tête, suivi de « : », ou après une ligne vide.
     // Quelqu'un y est nommé (« A payé : Samira 80 € ») : une note à relire, jamais un prix pour tous ceux d'après.
     if (!r.phone && (!r.firstName || (r.issue === "note" && !/\s\p{Lu}\p{Ll}/u.test(r.firstName))) && (r.price !== null || r.formula || r.goal || r.format)
@@ -388,7 +419,10 @@ export function readList(text, { clients = [], code = "33", flip = false, fixes 
   // Déjà suivie, ou écrite plus haut : le numéro d'abord (deux « Marc Petit » peuvent exister), puis le nom entier.
   /** @type {{ name: string, tel: string, show: string }[]} */
   const above = [];
-  return { more, rest, people: people.map(({ gap, under: top, ...own }) => {
+  // « Dupont Marie, Bernard Nadia, Martin Thomas » : les deux premières lignes disent l'ordre de la troisième.
+  const count = (/** @type {boolean} */ v) => people.filter(p => p.np === v).length, swap = auto && count(true) > 2 * count(false);
+  return { more, rest, flip: turned || swap, people: people.map(({ gap, under: top, np, alt, ...said }) => {
+    const own = swap && alt ? { ...said, ...alt } : said;
     // Ce que dit sa ligne passe avant le titre de son paquet.
     const paid = own.price !== null || own.formula, read = !top ? own : { ...own, goal: own.goal || top.goal, format: own.format || top.format,
       ...(paid ? {} : { price: top.price, formula: top.formula, sessions: top.sessions }) };

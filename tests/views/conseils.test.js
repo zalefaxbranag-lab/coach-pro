@@ -5,35 +5,49 @@ import { tipOf } from "../../src/views/shared/link-tips.js";
 import { hush, hushed } from "../../src/views/shared/hush.js";
 import { resumeTo } from "../../src/views/shared/entry.js";
 import { noteReal, realHints } from "../../src/views/shared/kept.js";
+import { DEFAULT_RULES } from "../../src/engine/index.js";
 
 const kept = new Map();
 globalThis.localStorage = { getItem: k => (kept.has(k) ? kept.get(k) : null), setItem: (k, v) => { kept.set(k, String(v)); }, removeItem: k => { kept.delete(k); } };
 beforeEach(() => kept.clear());
 
 const never = () => false;
-const pro = clients => ({ ns: "pro", clients, me: { clientId: null } }), suivi = invite => ({ ns: "suivi", clients: [{ id: "c1", invite }], me: { clientId: "c1" } });
+const pro = (clients, assistant = "saisies_questions") => ({ ns: "pro", clients, me: { clientId: null }, coach: { firstName: "Karim", rules: { ...DEFAULT_RULES, assistant } } }), suivi = invite => ({ ns: "suivi", clients: [{ id: "c1", invite }], me: { clientId: "c1" } });
 const NEW = { id: "c1", invite: { code: "A", sentAt: 1 } }, HERE = { id: "c1", invite: { code: "A", sentAt: 1, joinedAt: 2 } };
 
-test("coach : rien avant son premier élève, puis l'icône, puis le code de secours quand quelqu'un est là", () => {
+test("coach : rien avant son premier élève, puis l'icône ; dès que quelqu'un est là, le code de secours d'abord", () => {
   const p = { ns: "pro", code: true, quiet: never };
   assert.equal(tipOf({ ...p, way: "iphone", w: pro([]) }), "", "le premier geste d'abord : ajouter un élève");
   assert.equal(tipOf({ ...p, way: "iphone", w: pro([{ id: "c1", invite: { code: "A" } }]) }), "", "son lien n'est pas encore parti : une chose à la fois");
   assert.equal(tipOf({ ...p, way: "iphone", w: pro([NEW]) }), "icone");
   assert.equal(tipOf({ ...p, way: "deja", w: pro([NEW]) }), "", "personne n'est arrivé : rien à protéger encore");
   assert.equal(tipOf({ ...p, way: "deja", w: pro([HERE]) }), "code");
+  assert.equal(tipOf({ ...p, way: "iphone", push: true, w: pro([HERE]) }), "code", "perdre ce compte, c'est perdre tous ses élèves : avant l'icône et les notifications");
+  assert.equal(tipOf({ ...p, way: "iphone", push: true, w: pro([HERE]), code: false }), "icone");
   assert.equal(tipOf({ ...p, way: "ordi", w: pro([HERE]) }), "code", "sur un ordinateur, pas d'icône à ajouter");
   assert.equal(tipOf({ ...p, way: "deja", w: pro([HERE]), code: false }), "", "il a déjà son code");
 });
 
-test("les notifications : après l'icône, avant le code, et seulement si on peut les demander ici", () => {
+test("les notifications : après l'icône et le code, et seulement si on peut les demander ici", () => {
   const p = { ns: "pro", code: true, push: true, quiet: never }, me = suivi({ code: "A", sentAt: 1, joinedAt: 2 });
   assert.equal(tipOf({ ...p, way: "deja", w: pro([]) }), "", "personne à attendre encore");
   assert.equal(tipOf({ ...p, way: "android", w: pro([NEW]) }), "icone");
   assert.equal(tipOf({ ...p, way: "deja", w: pro([NEW]) }), "notif", "l'élève invité peut arriver d'une minute à l'autre");
-  assert.equal(tipOf({ ...p, way: "ordi", w: pro([HERE]) }), "notif");
-  assert.equal(tipOf({ ...p, way: "deja", w: pro([HERE]), quiet: k => k === "notif" }), "code");
+  assert.equal(tipOf({ ...p, way: "ordi", w: pro([HERE]) }), "code");
+  assert.equal(tipOf({ ...p, way: "ordi", w: pro([HERE]), code: false }), "notif");
+  assert.equal(tipOf({ ...p, way: "deja", w: pro([HERE]), quiet: k => k === "code" }), "notif");
   assert.equal(tipOf({ ...p, ns: "suivi", way: "deja", w: me }), "notif");
   assert.equal(tipOf({ ...p, ns: "suivi", way: "deja", w: me, push: false }), "");
+});
+
+test("l'assistant de ses élèves avec l'IA : en dernier, une fois quelqu'un arrivé, et seulement au coach qui n'a rien choisi", () => {
+  const p = { ns: "pro", code: false, push: false, way: "deja", quiet: never };
+  assert.equal(tipOf({ ...p, w: pro([HERE], "aide") }), "ia");
+  assert.equal(tipOf({ ...p, w: pro([NEW], "aide") }), "", "personne n'est arrivé : personne à aider");
+  assert.equal(tipOf({ ...p, code: true, w: pro([HERE], "aide") }), "code");
+  assert.equal(tipOf({ ...p, push: true, w: pro([HERE], "aide") }), "notif");
+  assert.equal(tipOf({ ...p, w: pro([HERE], "aide"), quiet: k => k === "ia" }), "", "déjà répondu, ou « Plus tard »");
+  for (const chosen of ["saisies", "saisies_questions"]) assert.equal(tipOf({ ...p, w: pro([HERE], chosen) }), "", "il a choisi dans Ma façon de coacher");
 });
 
 test("élève : l'icône, une fois les questions de départ passées ; jamais le code de secours", () => {

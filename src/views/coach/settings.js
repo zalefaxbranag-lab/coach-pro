@@ -16,7 +16,7 @@ import { BrandPage } from "./settings-brand.js";
 import { RulesPage } from "./settings-rules.js";
 import { PricesPage } from "./settings-prices.js";
 import { DataPage } from "./settings-data.js";
-import { InstallSheet, useInstallWay } from "../shared/install.js";
+import { InstallSheet, installWhy, useInstallWay } from "../shared/install.js";
 import { showPrices, setShowPrices } from "./settings-pricing.js";
 import { nb } from "./activity-data.js";
 import { autoBilans, setAutoBilans } from "./queue-ai.js";
@@ -134,7 +134,7 @@ function HelpPage({ base, coach }) {
   return html`
     <section class="section" aria-labelledby="cc-aide"><div class="section-head"><h2 class="h3" id="cc-aide">Je veux…</h2></div>
       <${List}>${asks.map(([icon, title, sub, to]) => html`<${Row} key=${to} icon=${icon} title=${title} sub=${nb(sub)} onClick=${() => nav.go(`${base}${to}`)} />`)}
-        ${nav.root === "/" && way !== "deja" && html`<${Row} icon="smartphone" title=${`Ouvrir ${APP_NAME} d'un geste`} sub="L'icône sur ton écran d'accueil." onClick=${() => setIcon(true)} />`}<//>
+        ${nav.root === "/" && way !== "deja" && html`<${Row} icon="smartphone" title=${`Mettre ${APP_NAME} sur mon écran d'accueil`} sub=${nb(installWhy("pro", null, word))} onClick=${() => setIcon(true)} />`}<//>
     </section>
     <${InstallSheet} open=${icon} onClose=${() => setIcon(false)} coach=${null} />
     ${nav.root === "/" && html`<${List}><${Row} icon="file-text" tone="neutral" title="Mentions et confidentialité" sub="Tes données, l'IA, les crédits." onClick=${() => nav.go("/mentions")} /><//>`}`;

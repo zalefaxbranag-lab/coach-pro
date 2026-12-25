@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
 import { tsAt } from "../../src/lib/dates.js";
 import { usualPrice, usualSessions, suggestTemplate, initialForm, createInvite, newClientId, inviteMessage, withLink, isCode, LEVEL_INFO,
-  NUTRITION_INFO, welcomeText, knownFirst, nutritionOf, simulateArrival, suggestionHint, placeNote, defaultNutrition, parsePrice, priceText,
+  NUTRITION_INFO, welcomeText, usualWelcome, slotName, knownFirst, nutritionOf, simulateArrival, suggestionHint, placeNote, defaultNutrition, parsePrice, priceText,
   startName, PLACE_INFO, startFollow } from "../../src/views/coach/invite-data.js";
 import { inviteLink, decodeInvite, defaultWelcome, welcomeOf, storedWelcome, withWelcome, inviteWorld, WELCOME_MAX,
   inviteTarget, inviteId, keepPath, landInvite, replaceTexts, postWelcome, NO_TEMPLATE } from "../../src/views/shared/invite-link.js";
@@ -313,6 +313,21 @@ test("lien : format 1 (déjà envoyé) toujours lu, liens abîmés refusés", ()
   assert.equal(decodeInvite({ v: "2", c: "Léa", p: "x".repeat(1300) }), null, "valeur démesurée refusée");
 });
 
+test("premier message gardé par le coach : proposé à chaque nouvel élève, à son prénom ; écrit pour une personne, il ne part qu'à elle", () => {
+  const w = world(), mine = { ...w.coach, hello: "Salut [prénom] ! On se lance." }, f = { ...initialForm(w), firstName: "Nora" };
+  assert.equal(usualWelcome(mine, "Nora", true), "Salut Nora ! On se lance.");
+  assert.equal(usualWelcome(mine, "", true), "Salut ! On se lance.", "prénom pas encore tapé : pas de « [prénom] » ni d'espace en trop");
+  assert.equal(usualWelcome({ ...w.coach, hello: "" }, "Nora", true), "", "le coach n'en veut pas : aucun");
+  assert.equal(usualWelcome(w.coach, "Nora", true), defaultWelcome("Nora"));
+  assert.equal(welcomeText(f, mine), "Salut Nora ! On se lance.");
+  assert.equal(welcomeText({ ...f, welcome: "Pour toi, Nora" }, mine), "Pour toi, Nora");
+  // Garder pour les prochains : le prénom de cette personne redevient « [prénom] », jamais un morceau de mot.
+  assert.equal(slotName("Bienvenue Léa ! Léa, tu vas adorer. Léandre aussi.", "Léa"), "Bienvenue [prénom] ! [prénom], tu vas adorer. Léandre aussi.");
+  assert.equal(slotName("On y va", ""), "On y va");
+  const created = createInvite({ ...w, coach: mine }, f, "cli_nora", NOW);
+  assert.equal(welcomeOf(created.clients.find((/** @type {any} */ x) => x.id === "cli_nora")), "Salut Nora ! On se lance.", "l'élève reçoit son message, prénom posé");
+});
+
 test("mot de bienvenue : rangé sur l'invitation, relu pour l'arrivée", () => {
   const w = world();
   const n = E.addClient(w, { firstName: "Lucas", id: "cli_lucas" }, NOW);
@@ -543,7 +558,7 @@ test("règles : une phrase par réglage, jamais de vocabulaire médical", () => 
   /** @type {any[]} */
   const variants = [];
   for (const missed of ["decaler", "sauter", "rattraper_weekend"]) for (const progression of ["double", "lineaire", "ressenti"])
-    for (const mode of ["toutes", "signaux", "jamais"]) for (const assistant of ["saisies", "saisies_questions"]) for (const autoProgression of [true, false])
+    for (const mode of ["toutes", "signaux", "jamais"]) for (const assistant of ["saisies", "aide", "saisies_questions"]) for (const autoProgression of [true, false])
       variants.push({ ...E.DEFAULT_RULES, missed, progression, deload: { mode, every: 6 }, assistant, autoProgression, painThreshold: 5 });
   for (const r of variants) {
     const t = ruleTexts(r, "client");

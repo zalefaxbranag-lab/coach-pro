@@ -1,6 +1,6 @@
 // @ts-check
 /* Les deux gestes du passage Safari → app de l'écran d'accueil (iPhone, voir transfer.js) : « Copier mon suivi », dans
-   la feuille « Garde Élan sous la main » ouverte dans Safari, et « Coller mon suivi », sur l'accueil de l'app de
+   la feuille « Mets Élan sur ton écran d'accueil » ouverte dans Safari, et « Coller mon suivi », sur l'accueil de l'app de
    l'écran d'accueil quand elle est encore vide. Avec des photos ou des notes vocales, trop lourdes pour la copie : un
    fichier qui contient tout, à enregistrer dans Safari et à ouvrir dans l'app de l'icône (VE-08). */
 import { html, useEffect, useRef, useState } from "../../lib/html.js";

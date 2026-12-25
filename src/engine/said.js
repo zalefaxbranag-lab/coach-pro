@@ -5,7 +5,7 @@
  * souffle, de malaise ou de tête qui tourne : des nouvelles d'abord. Jamais « Bonne question » ni « Super semaine », pas de bravo
  * à côté, et le copilote n'écrit pas (`ref.care`) : textes fixes, que le coach relit. Pur : tout vient des arguments.
  */
-import { healthRead, noteRead, isAlarm, mustCare, worstOf, childHelp } from "../ai/health-read.js";
+import { healthRead, noteRead, isAlarm, mustCare, worstOf, childHelp, plainText } from "../ai/health-read.js";
 import { bellyReplies } from "./pain-replies.js";
 import { accidentAsk, accidentNews } from "./accident-replies.js";
 import { activeAlertsOf } from "./alerts.js";
@@ -93,11 +93,39 @@ export const darkNews = first => [
   `${first}, j'ai bien lu ce que tu m'as écrit, et ça compte pour moi. Dis-moi quand je peux t'appeler. Si c'est trop dur en attendant, appelle le 3114 : il répond jour et nuit, gratuitement.`,
 ];
 
-/** Une peur, sans aucun signe : écouter d'abord. @param {string} first */
-export const fearNews = first => [
-  `Je comprends, ${first}, et tu as bien fait de me le dire. On avance à ton rythme, et on adapte ce qu'il faut. Qu'est-ce qui te fait le plus peur ?`,
-  `Merci de me le dire, ${first}. Je suis là pour ça : dis-moi ce qui t'inquiète le plus, on le regarde ensemble avant ta prochaine séance.`,
+/** Où l'élève craint d'avoir mal. @type {readonly [RegExp, string][]} */
+const FEAR_AT = [[/\b(?:dos|lombaires?|colonne)\b/, "au dos"], [/\bgenoux?\b/, "aux genoux"], [/\bepaules?\b/, "aux épaules"], [/\bchevilles?\b/, "aux chevilles"], [/\bpoignets?\b/, "aux poignets"],
+  [/\bhanches?\b/, "aux hanches"], [/\b(?:nuque|cou|cervicales?)\b/, "à la nuque"], [/\bcoudes?\b/, "aux coudes"]];
+/** Ce qui fait peur, quand le message le dit : on y répond, on ne le redemande pas (RC1-37). `alone` : la séance se fait sans le coach à côté. @type {readonly [RegExp, (first: string, at: string, alone: boolean) => string[]][]} */
+const FEAR_OF = [
+  [/\b(?:(?:me|m'|se) ?(?:re)?f(?:aire|asse|ais) (?:encore |trop |tres )?(?:du )?mal|(?:re)?bless\w*|(?:re)?bloqu\w*|(?:re)?coinc\w*|dechir\w*|froiss\w*|claqu\w*|hernie|lumbago|sciatique|avoir (?:encore )?mal)\b/, (first, at) => [
+    `Je comprends, ${first}, et tu as bien fait de me le dire. On commence léger, avec des gestes simples, et tu t'arrêtes dès que quelque chose te gêne. ${at ? `Tu as déjà eu mal ${at} ?` : "Tu t'es déjà fait mal ?"}`,
+    `Merci de me le dire, ${first}. On garde des charges légères tant que le geste n'est pas propre, et au moindre doute tu passes l'exercice. C'est un exercice en particulier qui t'inquiète ?`,
+  ]],
+  [/\b(?:mal (?:les? |la )?(?:faire|executer|m'y prendre)|me (?:tromper|rater|louper|planter)|n'importe quoi|pas (?:bien )?(?:faire|savoir|comprendre)|mauvaise? (?:gestes?|position|posture))\b/, (first, _at, alone) => [
+    alone ? `C'est normal au début, ${first}. Dans ta séance, « Comment faire ? » te montre chaque geste. Et au moindre doute, écris-moi : je te réponds.`
+      : `C'est normal au début, ${first}. On fait chaque geste ensemble, et je te corrige au fur et à mesure. Au moindre doute, dis-le-moi.`,
+    `Merci de me le dire, ${first}. Personne ne fait tout juste la première fois, et ce n'est pas grave. Commence léger, prends ton temps, et dis-moi quel exercice t'inquiète.`,
+  ]],
+  [/\b(?:regard\w*|jug\w*|moqu\w*|ridicul\w*|les (?:autres|gens)|d[eu] monde)\b/, first => [
+    `Je comprends, ${first}, et ça arrive à beaucoup de monde. Dans une salle, chacun pense surtout à sa séance. Tu veux qu'on choisisse une heure plus calme, ou un coin tranquille pour commencer ?`,
+    `Merci de me le dire, ${first}. On peut commencer par des exercices simples, dans un coin calme, le temps que tu prennes tes marques. Qu'est-ce qui t'arrangerait ?`,
+  ]],
+  [/\b(?:pas (?:y )?(?:arriver|reussir|tenir|etre (?:capable|a la hauteur))|pas (?:capable|a la hauteur)|echouer|abandonner|lacher|decevoir)\b/, first => [
+    `Tu n'as rien à réussir du premier coup, ${first}. On part de ce que tu sais faire, et on monte petit à petit. Fais ta prochaine séance à ton rythme, et raconte-moi.`,
+    `Merci de me le dire, ${first}. Une séance faite à moitié compte déjà. Si c'est trop, on réduit : le but, c'est que tu reviennes.`,
+  ]],
 ];
+
+/** Une peur, sans aucun signe : répondre à ce qui fait peur si l'élève l'a dit, sinon l'écouter d'abord. @param {string} first @param {string} [text] ses mots @param {boolean} [alone] sans son coach à côté */
+export function fearNews(first, text = "", alone = true) {
+  const n = plainText(text.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/’/g, "'")), known = n ? FEAR_OF.find(([re]) => re.test(n)) : null;
+  if (known) return known[1](first, (FEAR_AT.find(([re]) => re.test(n)) || [null, ""])[1], alone);
+  return [
+    `Je comprends, ${first}, et tu as bien fait de me le dire. On avance à ton rythme, et on adapte ce qu'il faut. Qu'est-ce qui te fait le plus peur ?`,
+    `Merci de me le dire, ${first}. Je suis là pour ça : dis-moi ce qui t'inquiète le plus, on le regarde ensemble avant ta prochaine séance.`,
+  ];
+}
 
 /** La honte (« j'ai honte de ma lenteur ») : pas « qu'est-ce qui te fait peur ? ». @param {string} first */
 export const shameNews = first => [
@@ -144,7 +172,7 @@ const illSee = r => (r.mother ? "Si tu ne gardes ni l'eau ni les repas, avec de 
  * montrée à l'élève), quand s'appeler. Jamais une phrase d'exercice ni d'organisation.
  * @param {HealthRead} r @param {string} first @returns {string[]}
  */
-export function newsReplies(r, first, who = {}) {
+export function newsReplies(r, first, who = {}, text = "") {
   if (r.kind === "danger" && r.danger === "idees_noires") return darkNews(first);
   if (r.kind === "violence") return harmNews(r, first, who);
   if (r.kind === "larmes") {
@@ -196,7 +224,7 @@ export function newsReplies(r, first, who = {}) {
     `Je comprends, ${first}, et tu as bien fait de me le dire. Est-ce que ça t'est déjà arrivé ? Si un jour ça t'arrive : arrête l'effort, assieds-toi, et appelle le 15 si ça ne passe pas en quelques minutes. On en parle avant ta prochaine séance.`,
     `Merci de m'en parler, ${first}. On avance à ton rythme. Si ça t'est déjà arrivé, vois un médecin avant de reprendre. Et si ça t'arrive pendant l'effort : arrête-toi, assieds-toi, et appelle le 15 si ça ne passe pas en quelques minutes.`,
   ];
-  return fearNews(first);
+  return fearNews(first, text);
 }
 
 /** Les mots de l'élève, cités (140 caractères au plus, coupés à un mot). @param {string} text */
@@ -210,7 +238,7 @@ export function quoted(text) {
 export function bilanNews(said, first, odd, who = {}) {
   const r = said.read, q = quoted(said.text);
   if (saidDark(said)) return `${first}, avant tout : comment tu vas ? Ce que tu m'as écrit compte pour moi. Dis-moi quand je peux t'appeler. Et à tout moment, le 3114 répond, jour et nuit, gratuitement.`;
-  if (r.kind !== "danger" && r.kind !== "alerte") return newsReplies(r, first, who)[odd ? 1 : 0];
+  if (r.kind !== "danger" && r.kind !== "alerte") return newsReplies(r, first, who, said.text)[odd ? 1 : 0];
   if (r.kind === "alerte" && r.ill) return `${odd ? `Avant ta semaine, ${first}, je prends de tes nouvelles.` : `${first}, d'abord toi.`} Tu m'as écrit ${q} : ${odd ? "est-ce que ça va mieux ?" : "comment ça va aujourd'hui ?"} Reprends quand tu manges et bois normalement, et en douceur la première fois. ${illSee(r)} Et dis-moi où tu en es.`;
   if (r.mother) return `${odd ? `Avant ta semaine, ${first}, je prends de tes nouvelles.` : `${first}, d'abord toi.`} Tu m'as écrit ${q} : ${odd ? "est-ce que ça va mieux ?" : "comment tu te sens aujourd'hui ?"} Si tu n'as pas encore appelé ta maternité, fais-le ${r.kind === "danger" ? "maintenant" : "aujourd'hui"}, même si c'est passé ; pas de réponse, ou ça empire : le 15. Quand est-ce que je peux t'appeler ?`;
   if (r.kind === "alerte" && r.belly) return `${odd ? `Avant ta semaine, ${first}, je prends de tes nouvelles.` : `${first}, d'abord toi.`} Tu m'as écrit ${q} : ${odd ? "est-ce que ça va mieux ?" : "comment ça va aujourd'hui ?"} Si ton ventre est encore dur ou te fait mal, vois un médecin aujourd'hui, avant toute séance. Très mal d'un coup, ou tu ne tiens pas debout : appelle le 15. Quand est-ce que je peux t'appeler ?`;
