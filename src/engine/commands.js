@@ -101,7 +101,7 @@ const cmd = fn => (w, a, now) => {
 };
 /**
  * Séance en cours pendant que le programme de l'élève change (modifié, remplacé, cycle suivant démarré, décision validée) :
- * elle garde son contenu jusqu'au bout (`log.session`, la séance d'avant). « Effet à ta prochaine séance » est donc vrai :
+ * elle garde son contenu jusqu'au bout (`log.session`, la séance d'avant). « La séance que tu as commencée ne change pas » est donc vrai :
  * jamais un exercice qui disparaît sous les doigts, ni une série refusée.
  * @param {World} w  monde d'avant @param {World} n  monde d'après @param {number} now @returns {World}
  */

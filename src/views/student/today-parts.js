@@ -139,6 +139,8 @@ export function ChangesSheet({ me, w, now, list, onLate, onClose }) {
   const [all, setAll] = useState(false);
   const today = E.todayOf(me, now);
   const long = list.length > 5, shown = all || !long ? list : list.slice(0, 4); // jamais « Tout voir » pour une seule ligne cachée
+  // Programme changé pendant sa séance : elle garde ce qu'elle avait au départ (`log.session`, commands.js). Dit une fois, là où on se le demande.
+  const live = list.some(r => r.lines) ? E.sessionInProgress(w, me.id, now) : null, kept = live && live.log.session ? shown.find(r => r.lines) : null;
   // Le jour d'une séance dite « pas faite », tant qu'on peut encore la noter à ce jour-là.
   const back = onLate ? E.backDays(w, me.id, now) : [];
   /** @param {import("../../lib/types.js").Decision} d @returns {string|null} */
@@ -163,6 +165,7 @@ export function ChangesSheet({ me, w, now, list, onLate, onClose }) {
           <span class="title wrap-any">${v.title}</span>
           ${v.text && html`<span class="subline wrap-any">${onlyWhy(v.title, v.text)}</span>`}
           ${r.lines && r.lines.length > 0 && html`<ul class="sa-told">${r.lines.map(l => html`<li key=${l} class="wrap-any">${l}</li>`)}</ul>`}
+          ${r === kept && html`<span class="subline">La séance que tu as commencée ne change pas.</span>`}
           <span class="xs muted">${v.past ? "" : fmtAgo(r.decision.at, now)}${r.decision.status === "annulee" ? `${v.past ? "" : " · "}annulée` : ""}</span>
           ${late && html`<span class="sa-receipt-undo sh-did"><${Button} kind="secondary" size="s" icon="check" label=${didIt(late, today)} onClick=${() => { onClose(); /** @type {(d: string) => void} */ (onLate)(late); }}>Je l'ai faite<//></span>`}
           ${r.canUndo && html`<span class="sa-receipt-undo"><${Button} kind="ghost" size="s" icon="undo-2" onClick=${() => undo(r.decision)}>${undoWords(r.decision).label}<//></span>`}

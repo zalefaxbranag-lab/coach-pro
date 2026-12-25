@@ -5047,7 +5047,7 @@ J("E52", "élève", "Zone à ménager « Genou » ajoutée dans Moi › Ma sant�
     await t.chip("Genou");
     await t.tap(/^Ajouter$/);
     await t.toast(/Zone à ménager ajoutée/);
-    await t.see(/Les exercices qui sollicitent ces zones sont remplacés/);
+    await t.see(/L'app remplace les exercices qui sollicitent ces zones\./);
   });
   await t.step("séance du jour : « Remplacé par l'app pour ménager ton genou : … → … », plus aucun exercice qui sollicite le genou", async () => {
     await t.go("#/eleve");
@@ -5908,7 +5908,7 @@ J("E59", "élève", "Novice qui ne sait pas pour son genou : séance découverte
     if (await more.count()) await more.first().click();
     const txt = await flatOf(sec);
     ok(/Pompes mains surélevées → Pompes contre le mur/.test(txt), `« Ce qui a changé » : ${txt.slice(0, 300)}`);
-    ok(/Squat goblet → Pont fessier Genou à ménager/.test(txt), `les changements pour le genou ne sont pas dits : ${txt.slice(0, 300)}`);
+    ok(/Squat goblet → Pont fessier Remplacé par l'app pour ménager ton genou\./.test(txt), `les changements pour le genou ne sont pas dits : ${txt.slice(0, 300)}`);
     const btns = await sec.getByRole("button").evaluateAll(bs => bs.filter(b => b.checkVisibility()).map(b => (/** @type {HTMLElement} */ (b).innerText || "").replace(/[\u00a0\u202f]/g, " ").trim()));
     const undo = btns.filter(x => x && !/^(Tout voir \(\d+\)|Moins)$/.test(x));
     ok(undo.length === 1 && undo[0] === "Remettre « Pompes mains surélevées »", `boutons de « Ce qui a changé » : ${undo.join(" | ") || "(aucun)"}`);
@@ -6541,11 +6541,19 @@ J("C40", "coach", "Le coach retire un exercice pendant que Julie fait sa séance
     await t.toast(new RegExp(`${reEsc(left)} retiré\\.`));
     await t.tap(/^Enregistrer$/);
     await t.toast(/^Enregistré\./);
-    const msg = await t.world(w => w.messages.filter(m => m.clientId === "julie").map(m => m.text).pop());
-    ok(new RegExp(reEsc(left)).test(msg) && /Effet à ta prochaine séance\.$/.test(msg), `message du fil : « ${msg} »`);
+    const msg = await t.world(w => w.messages.filter(m => m.clientId === "julie").map(m => [m.text, ...((m.change && m.change.lines) || [])].join(" / ")).pop());
+    ok(new RegExp(`^Léa a ajusté ton programme\\. / En moins : ${reEsc(left)} \\(séance [A-Z]\\)$`).test(msg), `message du fil : « ${msg} »`);
+  });
+  await t.step("chez Julie : « Ton programme a changé » dit l'exercice en moins, et que sa séance commencée ne change pas", async () => {
+    await t.pickStudent("Julie");
+    await t.tap(/^Ton programme a changé/);
+    const sec = await t.sheetOpen(/^Ce qui a changé$/), txt = await flatOf(sec);
+    ok(new RegExp(`En moins : ${reEsc(left)} .*La séance que tu as commencée ne change pas\\.`).test(txt), `« Ce qui a changé » : ${txt.slice(0, 300)}`);
+    await t.shot("feuille-en-seance");
+    await t.tap(/^Fermer$/, sec);
+    await t.sheetClosed();
   });
   await t.step("Julie reprend : l'exercice est toujours dans sa séance, qu'elle finit", async () => {
-    await t.pickStudent("Julie");
     await t.tap(/^Reprendre/);
     await P.locator(".sa-head").first().waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("la séance ne reprend pas"); });
     await t.notSee(/Plus rien à faire dans cette séance/, "la séance s'est vidée sous ses doigts");

@@ -54,6 +54,19 @@ test("un programme donné se dit en premier, puis ce qui est ajusté ; l'ancien 
   assert.doesNotMatch(text, /[×]|repos \d/);
 });
 
+test("en pleine séance, la feuille dit que la séance commencée ne change pas ; jamais avant de la commencer, ni une fois finie", () => {
+  const w0 = E.startSession(WORLD, { clientId: "julie" }, NOW), sid = (w0.days.julie["2026-12-21"].sessions || [])[0].sessionId, KEPT = /La séance que tu as commencée ne change pas\./;
+  const less = (/** @type {World} */ w) => { const p = structuredClone(/** @type {any} */ (E.programFor(w, "julie"))); p.sessions.find((/** @type {any} */ s) => s.id === sid).blocks.at(-1).items.pop(); return E.updateProgram(w, { program: p }, NOW + MIN); };
+  const here = less(w0), text = plain(sheet(here, NOW + 2 * MIN).text());
+  assert.match(text, /En moins : /);
+  assert.match(text, KEPT);
+  assert.equal(E.todayFor(here, "julie", NOW + 2 * MIN)?.items.length, E.todayFor(w0, "julie", NOW + MIN)?.items.length, "et c'est vrai : rien n'a disparu");
+  assert.doesNotMatch(plain(sheet(less(WORLD), NOW + 2 * MIN).text()), KEPT, "pas de séance commencée");
+  const set = E.logSet(here, { clientId: "julie", itemId: E.todayFor(here, "julie", NOW + 5 * MIN)?.items[0].itemId || "", reps: 8 }, NOW + 5 * MIN), done = E.finishSession(set, { clientId: "julie", rpe: 6 }, NOW + 40 * MIN);
+  assert.equal(done.days.julie["2026-12-21"].sessions?.[0].status, "faite");
+  assert.doesNotMatch(plain(sheet(done, NOW + 41 * MIN).text()), KEPT, "séance finie");
+});
+
 test("le tout premier programme n'est pas « un changement »", () => {
   const w = E.assignProgram(E.addClient(WORLD, { firstName: "Sam", id: "sam" }, NOW), { templateId: "tpl-haut-bas", clientIds: ["sam"] }, NOW + MIN);
   assert.deepEqual(changesOf(w, /** @type {any} */ (E.clientOf(w, "sam")), NOW + 2 * MIN), []);
