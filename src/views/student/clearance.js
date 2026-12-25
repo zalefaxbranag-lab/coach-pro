@@ -17,7 +17,7 @@ import { CLEARANCE_IDS, HEALTH_SHORT, clearanceIds, talkPending, talkLine } from
 import { Button, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
-import { coachReceives, notReceivedLine } from "./coach-reach.js";
+import { coachHears, notReceivedLine } from "./coach-reach.js";
 import { noSessionYet } from "./session-plan.js";
 import { backShort, backWords, nowWords, saidElsewhere, talkConfirm } from "./talk-words.js";
 
@@ -90,16 +90,16 @@ export function useDeclareClearance({ me, coach }) {
   const confirm = useConfirm();
   const toast = useToast();
   return async () => {
-    // « {coach} est au courant » seulement s'il reçoit vraiment ce qui est noté ici (EQ-15) ; sinon, le dire.
+    // « {coach} est au courant » seulement s'il reçoit vraiment ce qui est noté ici (EQ-15), et maintenant (EL1-03) ; sinon, le dire.
     const w = store.get();
-    const told = !!coach && coachReceives(w);
+    const hears = !!coach && coachHears(w);
     const demo = coach ? notReceivedLine(w, coach) : "";
     // Le jour d'un signe grave, la journée reste au repos : séances normales à partir de demain.
     const later = E.stoppedToday(w, me, Date.now());
     const when = later ? " dès demain" : "";
     const ok = await confirm({
       title: `Un médecin t'a donné son feu vert${NB}?`,
-      text: `${backWords(me, coach, when)}.${told ? ` ${coach} est au courant.` : ""} Si tu n'as pas encore vu de médecin, garde les séances douces.${demo ? ` ${demo}` : ""}`,
+      text: `${backWords(me, coach, when)}.${hears ? ` ${coach} est au courant.` : ""} Si tu n'as pas encore vu de médecin, garde les séances douces.${demo ? ` ${demo}` : ""}`,
       confirmLabel: "Oui, j'ai le feu vert", cancelLabel: "Pas encore",
     });
     if (!ok) return;

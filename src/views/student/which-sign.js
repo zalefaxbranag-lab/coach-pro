@@ -11,7 +11,7 @@ import { haptic } from "../../lib/haptics.js";
 import * as E from "../../engine/index.js";
 import { Chip } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
-import { coachReceives } from "./coach-reach.js";
+import { coachHears, coachReceives } from "./coach-reach.js";
 import { stopEcho } from "./echo.js";
 import { NB } from "./settings-words.js";
 
@@ -41,7 +41,7 @@ export function WhichSign({ me, alert, coach }) {
     haptic("tick");
     setAgain(false);
     const token = store.update("Signe précisé", x => E.nameAlert(x, { clientId: me.id, id: alert.id, kind: s.kind }, Date.now()));
-    if (token) toast(told ? `C'est noté${NB}: ${coach} le lit.` : "C'est noté.", { icon: "check", undo: () => store.revert(token) });
+    if (token) toast(told && coachHears(store.get()) ? `C'est noté${NB}: ${coach} le lit.` : "C'est noté.", { icon: "check", undo: () => store.revert(token) });
   };
   return html`<section class="card pad sh-which" aria-labelledby="sh-which-t" onClickCapture=${stopEcho}>
     <h2 class="h3" id="sh-which-t">C'était quoi${NB}?</h2>

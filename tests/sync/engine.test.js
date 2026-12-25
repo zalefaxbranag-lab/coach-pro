@@ -21,8 +21,8 @@ afterEach(() => { for (const e of lit.splice(0)) e.stop(); });
 
 /** Un appareil : son store, sa base de liaison, son moteur. */
 function device(srv, acct, world, o = {}) {
-  const store = fakeStore(world), db = o.db || fakeDb(), logs = [], blobs = new Map(o.blobs || []), seen = { out: 0, gone: [] };
-  const engine = createEngine({ acct, store, db, api: srv.api, log: (w, e) => logs.push(`${w} ${e && e.message}`), onOut: () => { seen.out++; }, after: afterArrival(acct.role),
+  const store = fakeStore(world), db = o.db || fakeDb(), logs = [], blobs = new Map(o.blobs || []), seen = { out: 0, gone: [], cut: 0 };
+  const engine = createEngine({ acct, store, db, api: srv.api, log: (w, e) => logs.push(`${w} ${e && e.message}`), onOut: () => { seen.out++; }, onCut: () => { seen.cut++; }, after: afterArrival(acct.role),
     onGone: c => { seen.gone.push(c); store.update("Liaison", afterGone(acct.role, c)); },
     blobs: { get: async id => blobs.get(id), set: async (id, b) => { blobs.set(id, b); }, drop: async id => { blobs.delete(id); } } });
   lit.push(engine);
@@ -459,6 +459,48 @@ test("élève arrivé, puis nouveau téléphone ou lien parti chez quelqu'un d'a
   back.do(say("e1", "eleve", "me revoilà"));
   await until(() => coach.w().messages.some(m => m.id === "e1"), "de retour");
   back.stop(); two.stop(); end();
+});
+
+test("quelqu'un entre avec le lien de l'élève : elle l'apprend, même app fermée entre-temps ; « c'était moi » vaut pour tous ses appareils ; « non » le coupe", async () => {
+  const srv = fakeServer(), { coach, eleve, end } = await duo(srv), guest = d => d.engine.state.guest;
+  await later(200);
+  assert.deepEqual([guest(eleve), guest(coach)], [null, null], "seule dans son suivi : rien à dire");
+  // Un autre appareil du même compte (l'icône de l'écran d'accueil).
+  const icon = { ...eleve.acct, token: token() };
+  await srv.api.call("more_device", { t: eleve.acct.token, token: icon.token });
+  const own = device(srv, icon, { ...emptyWorld("suivi"), me: { clientId: cid } });
+  await own.engine.start();
+  await until(() => own.w().clients.length && own.engine.state.ready, "l'icône a tout");
+  assert.equal(guest(eleve), null, "le même compte n'est pas un inconnu");
+  const two = await join(srv, coach);
+  await until(() => guest(eleve) && guest(own), "les deux appareils l'apprennent");
+  assert.deepEqual([guest(eleve).on, guest(two), guest(coach)], ["Mac", null, null], "celui qui entre n'apprend rien d'elle");
+  // Fermée puis rouverte : la question est toujours là.
+  eleve.stop(); await eleve.engine.idle();
+  const again = device(srv, eleve.acct, eleve.store.disk, { db: eleve.db });
+  await again.engine.start();
+  assert.equal(guest(again).on, "Mac");
+  await again.engine.known();
+  assert.equal(guest(again), null);
+  await until(() => guest(own) === null, "répondu sur un appareil, répondu partout");
+  // Un second inconnu : la question revient, et « non » les met tous dehors.
+  const three = await join(srv, coach);
+  await until(() => guest(again) && guest(own), "nouvelle arrivée, nouvelle question");
+  srv.down = true;
+  await assert.rejects(again.engine.cutOthers(), { name: "Offline" });
+  assert.ok(guest(again), "sans réseau, rien n'est dit coupé");
+  srv.down = false;
+  assert.deepEqual(await again.engine.cutOthers(), {});
+  await until(() => two.seen.cut === 1 && three.seen.cut === 1, "dehors, et ils le savent : leur appareil oublie tout");
+  assert.deepEqual([two.engine.stopped, two.seen.gone, own.seen.cut, again.seen.cut, coach.seen.cut], [true, [], 0, 0, 0]);
+  await until(() => !guest(own), "plus rien à demander");
+  assert.equal(guest(again), null);
+  again.do(say("e1", "eleve", "c'est réglé"));
+  await until(() => coach.w().messages.some(m => m.id === "e1") && own.w().messages.some(m => m.id === "e1"), "elle, toujours reliée");
+  assert.equal(srv.links.size, 0, "le lien est fermé");
+  assert.deepEqual(await coach.engine.cutOthers(), { error: "space" });
+  for (const d of [own, again, two, three]) d.stop();
+  end();
 });
 
 test("sans réseau, l'écran le dit d'un bloc (jamais « envoi » à chaque essai) et sait ce qui n'est pas parti", async () => {

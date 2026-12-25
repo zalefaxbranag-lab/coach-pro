@@ -183,8 +183,8 @@ function Relink({ client, first, onDone }) {
   };
   return html`<${Collapsible} title="Refaire son lien">
     <div class="stack" style="--gap:10px">
-      <p class="small sub" style="margin:0">${nb(first ? `${first} change de téléphone, ou quelqu'un d'autre a ouvert le lien ?` : "Un nouveau téléphone, ou quelqu'un d'autre a ouvert le lien ?")}</p>
-      <${Button} kind="secondary" block icon="smartphone" disabled=${busy} onClick=${() => make(false)}>Nouveau téléphone<//>
+      <p class="small sub" style="margin:0">${nb("Nouveau téléphone, mot de passe oublié, ou lien ouvert par quelqu'un d'autre ?")}</p>
+      <${Button} kind="secondary" block icon="smartphone" disabled=${busy} onClick=${() => make(false)}>Juste un lien neuf<//>
       <${Button} kind="secondary" block icon="lock" disabled=${busy} onClick=${() => make(true)}>Couper l'accès, puis un lien neuf<//>
     </div>
   <//>`;

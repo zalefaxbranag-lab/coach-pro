@@ -22,7 +22,8 @@ import { useToast } from "../../ui/screen.js";
 import { threadOf, buildRows, reactionsByTarget, firstUnread, frSpace, groupLabel } from "./thread-model.js";
 import { RowView, useAbout } from "./thread-list.js";
 import { Composer } from "./thread-composer.js";
-import { coachUnreached, notReceivedLine, sentLabel, reachText } from "./coach-reach.js";
+import { coachUnreached, notReceivedLine, sentLabel, reachText, stillHere } from "./coach-reach.js";
+import { useSync } from "../../sync/state.js";
 import { NB } from "./settings-words.js";
 import { ReachSheet } from "./reach-sheet.js";
 import { EraseSheet } from "./thread-erase.js";
@@ -60,6 +61,7 @@ function Thread({ base, me, coach, prefill, over }) {
   const nav = useNav();
   const toast = useToast();
   const now = useNow(30000);
+  useSync(); // « En attente du réseau », « L'alerte partira… » : la vérité à l'instant
   const tz = E.tzOf(me);
   const todayCal = calendarKey(now, tz);
   const today = E.todayOf(me, now);
@@ -264,7 +266,7 @@ function Thread({ base, me, coach, prefill, over }) {
           ${list.length === 0 && html`<${Empty} icon="message-circle" title=${over ? "Aucun message" : `Écris à ${coachName}`}
             text=${over ? "Vous ne vous êtes rien écrit ici." : "Une question, une victoire, une gêne : c'est ici."} />`}
           <div class="sb-rows" role="log" aria-label=${`Conversation avec ${coachName}`} aria-live="polite" aria-relevant="additions">
-            ${rows.map(r => html`<${RowView} key=${r.key} r=${r} tz=${tz} coachName=${coachName} group=${group}
+            ${rows.map(r => html`<${RowView} key=${r.key} r=${r} waits=${r.t === "event" && stillHere(w, r.m.at)} tz=${tz} coachName=${coachName} group=${group}
               reactions=${r.t === "msg" ? reactions.get(r.m.id) : undefined} picking=${r.t === "msg" && picker === r.m.id}
               lastMine=${lastMine} lastMsg=${lastCoach} about=${about} undoId=${undo ? undo.id : null} onUndo=${cancelSend} sentTxt=${sentTxt}
               onForward=${unreached && !over ? (/** @type {Message} */ m) => { haptic("tap"); setReach(reachText(coachName, me.firstName, m.text || "")); } : null}

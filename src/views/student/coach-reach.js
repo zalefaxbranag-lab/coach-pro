@@ -19,8 +19,12 @@ export const coachReceives = w => coachOnDevice(w);
 /** Téléphone d'un élève qui a un coach, mais d'où rien ne lui parvient (démo ouverte par un lien). @param {World|null|undefined} w */
 export const coachUnreached = w => !!(w && w.coach) && !coachOnDevice(w);
 
-/** Un vrai suivi, mais pas de réseau en ce moment : ce qui est noté partira tout seul, plus tard. @param {World|null|undefined} w */
-export const coachLater = w => linked(w) && syncState().phase === "off";
+/** Un vrai suivi, mais pas de réseau en ce moment : ce qui est noté partira tout seul, plus tard. Le téléphone qui se sait coupé (mode
+ * avion) le dit avant la liaison, qui met quelques secondes à s'en apercevoir. @param {World|null|undefined} w */
+export const coachLater = w => linked(w) && (syncState().phase === "off" || (typeof navigator !== "undefined" && navigator.onLine === false));
+
+/** Là, maintenant, ce qui est noté ici arrive chez le coach : sans ça, jamais « au courant », « prévient {coach} », « il a ton message ». @param {World|null|undefined} w */
+export const coachHears = w => coachReceives(w) && !coachLater(w);
 
 /** Un vrai suivi, et ceci (écrit à `at`, après le dernier contact) attend encore le réseau ? @param {World|null|undefined} w @param {number} at */
 export const stillHere = (w, at) => coachLater(w) && at > syncState().at;
@@ -46,6 +50,12 @@ export function awareLine(w, name) {
   if (coachReceives(w)) return `${name} est au courant.`;
   return notReceivedLine(w, name);
 }
+
+/**
+ * Sous un message de l'élève, là où l'app dirait « {coach} a ton message et te répond … » : sans réseau, il attend sur ce téléphone.
+ * @param {World|null|undefined} w @param {string} name @param {string} said ce qui se dit une fois le message parti
+ */
+export const onceSent = (w, name, said) => (coachLater(w) ? awareLine(w, name) : said);
 
 /** Après une alerte (douleur forte, malaise) : partie pour de vrai, ou à transmettre soi-même. @param {World|null|undefined} w @param {string} name */
 export function alertLine(w, name) {

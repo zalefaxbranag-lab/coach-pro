@@ -6,9 +6,9 @@
  */
 import { cap, eur, joinFr } from "../lib/format.js";
 import { fmtDM } from "../lib/dates.js";
-import { isKey } from "./util.js";
+import { isKey, shift } from "./util.js";
 import { cents, dueCovered, duePaid, dueLeft, dueDayOf, nextDueAfter, paidAhead, payFor, paymentsOf, moisOf, deMoisOf } from "./payments.js";
-import { dueSuspended, nextAskedDue, paidWhileOff } from "./pause.js";
+import { dueSuspended, monthlyDues, nextAskedDue, paidWhileOff } from "./pause.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
 /**
@@ -34,6 +34,22 @@ export function monthsAhead(c) {
     else if (later.length) out.push({ key: k, left: /** @type {number} */ (later.shift()), paid: true });
   }
   return out;
+}
+
+/** Mois sans paiement retrouvés au plus (les plus récents). */
+const MAX_MISSING = 12;
+/** Ce que le coach a offert, au moment de mettre le prix (`billing.offered` : le jour de l'échéance, ou le début du forfait). @param {any} b @returns {string[]} */
+export const offeredOf = b => (b && Array.isArray(b.offered) ? b.offered : []).filter(isKey);
+/**
+ * Les mois d'abonnement déjà commencés et restés sans paiement, du plus ancien au plus récent (RC1-01) : sans prix, l'échéance avançait
+ * sans rien demander. Ni un mois suspendu par une pause, ni un mois offert. Avant l'arrivée, ou suivi terminé : aucun. Le prix peut
+ * encore être vide. @param {Client|null|undefined} c @param {string} today @returns {string[]}
+ */
+export function missingMonths(c, today) {
+  const b = c && c.billing;
+  if (!c || !b || b.formula !== "mensuel" || !isKey(b.nextDue) || c.status === "termine") return [];
+  const eve = shift(/** @type {string} */ (b.nextDue), -1), gone = offeredOf(b), priced = cents(b.price) > 0 ? c : { ...c, billing: { ...b, price: 1 } };
+  return monthlyDues(priced, shift(today, -366), eve < today ? eve : today).filter(k => !dueSuspended(c, k) && !gone.includes(k)).slice(-MAX_MISSING);
 }
 
 /** Mois payés nommés un par un ; au-delà, leur nombre. */

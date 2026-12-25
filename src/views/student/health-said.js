@@ -168,7 +168,7 @@ export function HealthSaid({ me, text, read, link, past = false, more = "", once
       ${ask && ask.me && html`<${Button} kind="secondary" onClick=${itsMe}>${ask.me.yes}<//><${Button} kind="ghost" onClick=${close}>${ask.me.no}<//>`}
       ${(onClose || kept) && r.kind !== "proche" && html`<${Button} kind="ghost" onClick=${close}>Compris<//>`}
     </div></div>`}>
-    ${c.harm ? "" : c.text}${ask && ask.me && ask.me.note ? ` ${ask.me.note}` : ""}${told ? ` ${coach ? alertLine(w, coach) : SOLO_ALERT}` : ""}${c.harm ? html`<${HelpLines} text=${c.text} more=${[`L'app ne prévient personne à ta place.${more ? ` ${more}` : ""}`, inThread ? `Quelqu'un regarde ton téléphone${NB}? Touche ton message pour l'effacer d'ici.` : kept ? `Quelqu'un regarde ton téléphone${NB}? «${NB}Compris${NB}» enlève cette carte pour de bon.` : ""]} acts=${numbers} />` : more ? ` ${more}` : ""}
+    ${c.harm ? "" : c.text}${ask && ask.me && ask.me.note ? ` ${ask.me.note}` : ""}${told ? ` ${coach ? alertLine(w, coach) : SOLO_ALERT}` : ""}${c.harm ? html`<${HelpLines} text=${c.text} more=${[`L'app ne prévient personne à ta place.${more ? ` ${more}` : ""}`, inThread ? `Quelqu'un regarde ton téléphone${NB}? Touche ton message pour l'effacer d'ici.` : kept ? `Quelqu'un regarde ton téléphone${NB}? «${NB}Compris${NB}» enlève cette carte pour de bon.` : ""]} acts=${numbers} />` : more && !(told && away) ? ` ${more}` : ""}
   <//>`;
 }
 

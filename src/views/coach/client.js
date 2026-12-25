@@ -189,8 +189,8 @@ function Fiche({ w, client, now, base }) {
     store.update(`Messages ${deNom(first)} lus`, x => markSeen(x, { clientId: id, by: "coach" }, t), { undoable: false });
   }, [unseen, tab, page, wide]);
 
-  /** @param {string} t */
-  const select = t => { setTab(t); setPicked(x => x + 1); haptic("tick"); };
+  /** Sur ordinateur, les onglets restent là quand une page est ouverte : en toucher un la quitte. @param {string} t */
+  const select = t => { setTab(t); setPicked(x => x + 1); haptic("tick"); if (page) { mine.current = true; nav.go(`${nav.path}?tab=${t}`, { replace: true }); } };
   const tabsRef = useRef(/** @type {HTMLDivElement|null} */ (null)), colsRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   // Le fil va de lui-même au dernier message.
   useLayoutEffect(() => { if (picked && tab !== "fil") showFromTabs(tabsRef.current, colsRef.current); }, [picked]);

@@ -5,9 +5,9 @@
  * copiées dans IndexedDB (magasin « kv », clé `draft:<espace>:<id du programme>`) après une courte pause, et tout de
  * suite quand l'app passe en arrière-plan. Le monde n'est jamais touché : seul « Enregistrer » écrit le programme.
  *
- * Un brouillon retient la version du programme sur laquelle il est parti (`version`) et le monde où il est né
+ * Un brouillon retient le programme tel qu'il était au départ (`base`, `version`) et le monde où il est né
  * (`world`, son `createdAt`) : une démo recréée ne reprend jamais le brouillon d'une autre, et un programme enregistré
- * depuis (mise à jour du modèle, autre appareil) n'est jamais remplacé sans le demander (`restoreOf`).
+ * depuis (autre appareil, mise à jour du modèle) n'est jamais effacé : les deux se rejoignent (`E.joinDraft`, RC1-02).
  * Stockage refusé (navigation privée) : le brouillon reste en mémoire seulement, et l'éditeur garde l'alerte du
  * navigateur avant de quitter la page (`draftsAtRisk`).
  */
@@ -17,7 +17,7 @@ import { logError, store } from "../../lib/store.js";
 import { sameContent } from "./editor-model.js";
 
 /** @typedef {import("../../lib/types.js").Program} Program */
-/** Brouillon rangé. @typedef {{ draft: Program, version: number, at: number, world?: number }} DraftRec */
+/** Brouillon rangé ; `base` manque à ceux d'une version plus ancienne de l'app. @typedef {{ draft: Program, version: number, at: number, world?: number, base?: Program }} DraftRec */
 
 const PREFIX = "draft:";
 /** Pause (ms) avant d'écrire un brouillon modifié (une frappe au clavier n'écrit pas à chaque lettre). */
@@ -59,18 +59,21 @@ export function validDraft(r, id) {
     && Array.isArray(r.draft.sessions) && typeof r.version === "number";
 }
 
+/** Le programme d'où part ce brouillon, s'il l'a gardé. @param {DraftRec} rec @returns {Program|null} */
+export const startOf = rec => (rec.base && typeof rec.base === "object" && Array.isArray(rec.base.sessions) ? rec.base : null);
+
 /**
  * Que faire d'un brouillon à l'ouverture du programme `saved` ?
  *  - `none` : rien à reprendre (pas de brouillon, ou identique à la version enregistrée) ;
- *  - `same` : parti de la version enregistrée : on le reprend tel quel ;
- *  - `stale` : le programme a été enregistré depuis (mise à jour du modèle, autre appareil) : on demande, car le
- *    reprendre remplacerait cette version.
+ *  - `same` : on le reprend ; parti d'une version plus ancienne, ce qui a changé depuis s'y ajoute (`base`) ;
+ *  - `stale` : le programme a été enregistré depuis, et ce brouillon (gardé par une version plus ancienne de l'app) ne sait pas
+ *    d'où il part : on demande, car le reprendre remplacerait cette version.
  * @param {DraftRec|null|undefined} rec @param {Program} saved
  * @returns {{ kind: 'none'|'same'|'stale', rec: DraftRec|null }}
  */
 export function restoreOf(rec, saved) {
   if (!rec || !validDraft(rec, saved.id) || sameContent(rec.draft, saved)) return { kind: "none", rec: null };
-  return { kind: rec.version === (saved.version || 1) ? "same" : "stale", rec };
+  return { kind: startOf(rec) || rec.version === (saved.version || 1) ? "same" : "stale", rec };
 }
 
 /** Lit une fois les brouillons rangés de l'espace ouvert ; retire ceux d'un autre monde ou d'un programme disparu. */
@@ -107,14 +110,14 @@ export const getDraft = id => mem.get(memKey(store.ns, id)) || null;
 
 /**
  * Garde le brouillon d'un programme (mémoire tout de suite, IndexedDB après la pause).
- * @param {string} id @param {Program} draft @param {number} version version enregistrée d'où il part
+ * @param {string} id @param {Program} draft @param {number} version version enregistrée d'où il part @param {Program} [base] cette version, entière
  */
-export function putDraft(id, draft, version) {
+export function putDraft(id, draft, version, base) {
   const ns = store.ns;
   const k = memKey(ns, id);
   const had = mem.has(k);
   const stamp = worldStamp();
-  mem.set(k, { draft, version, at: Date.now(), ...(stamp !== undefined ? { world: stamp } : {}) });
+  mem.set(k, { draft, version, at: Date.now(), ...(stamp !== undefined ? { world: stamp } : {}), ...(base ? { base } : {}) });
   clearTimeout(timers.get(k));
   timers.set(k, setTimeout(() => write(ns, id), DRAFT_WAIT));
   listen();

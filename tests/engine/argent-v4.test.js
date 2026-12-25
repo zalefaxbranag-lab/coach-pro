@@ -262,7 +262,8 @@ test("C02 : « Forfait dépassé, ajoute un paiement » : payer les séances en 
   assert.deepEqual([it.key, it.label, it.cents, sp(dueSub(it, DAY, { unit: 45 }))], ["au_dela", "3 séances au-delà du forfait", 13500, "45 € la séance, au prix du forfait"]);
   const n = E.takePayment(w, { clientId: "tom", key: "au_dela", amount: 135 }, t);
   assert.deepEqual([count(n), pays(n)], ["13/13", [`${DAY} 135 paye 3 séances au-delà du forfait`]]);
-  assert.equal(E.dueItems(cl(n), DAY).length, 0);
+  // Plus rien n'est dû ; le forfait lui-même, que rien n'a jamais demandé ici, est seulement proposé (RC1-01).
+  assert.deepEqual(E.dueItems(cl(n), DAY).map(x => [x.label, x.ahead, x.missed]), [["Forfait 10 séances", true, true]]);
   const r = E.renewForfait(n, { clientId: "tom", payment: "en_attente" }, T("2026-12-22"));
   assert.deepEqual([count(r), pays(r).at(-1)], ["0/10", "2026-12-22 450 en_attente Forfait 10 séances"], "renouvelé : 10 séances, comme acheté");
   // Payées en partie : le reste est demandé, le forfait est complété une seule fois.

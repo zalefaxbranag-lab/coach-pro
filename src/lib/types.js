@@ -102,9 +102,10 @@
  *   renouvellement ; absencesBefore : ceux des forfaits d'avant (deux derniers mois), pour qu'une absence ne se décompte
  *   jamais deux fois. counted : séances (journaux) décomptées du forfait en cours, notées par le coach ou terminées par
  *   l'élève ; countedBefore : celles des forfaits d'avant (les 40 dernières), pour rendre une séance retirée ; waived :
- *   celles que le coach a choisi de ne pas compter (offertes). Voir engine/charges.js ; absents des mondes d'avant.
+ *   celles que le coach a choisi de ne pas compter (offertes) ; offered : les mois (jour d'échéance) et forfaits (premier jour)
+ *   offerts quand le prix est arrivé après eux. Voir engine/charges.js ; absents des mondes d'avant.
  * @typedef {{ formula:'mensuel'|'forfait'|'seance', price:number, sessionsTotal?:number, sessionsUsed?:number,
- *   carried?:number, absences?:string[], absencesBefore?:string[], counted?:string[], countedBefore?:string[], waived?:string[], start:string, nextDue?:string,
+ *   carried?:number, absences?:string[], absencesBefore?:string[], counted?:string[], countedBefore?:string[], waived?:string[], offered?:string[], start:string, nextDue?:string,
  *   dueDay?:number, dueBefore?:{ day:number, to:string, next:string }[], pack?:PackLeft,
  *   was?:{ mensuel?:FormulaWas, forfait?:FormulaWas, seance?:FormulaWas }, payments:Payment[] }} Billing */
 /** Une formule quittée (`Billing.was`). @typedef {{ price:number, start:string, nextDue?:string, last?:string }} FormulaWas */

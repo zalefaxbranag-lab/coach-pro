@@ -70,6 +70,7 @@ function light(a) {
   const e = createEngine({
     acct: a, store, db, api: { call, putFile, getFile }, log: logError,
     tell: s => { if (live && live.engine === e) { setState(s); if (s.ready) tellMine(); } },
+    onCut: () => { void shutOut(ns); },
     onOut: () => { void accounts.out(ns).catch(err => logError("liaison-fermée", err)); ring(); },
     onGone: cid => {
       setLost(cid);
@@ -90,6 +91,8 @@ function light(a) {
     pass: () => iconPass(ns, true),
     mail: () => (live && live.acct.mail) || "",
     codeless: () => codeless(ns),
+    known: () => e.known(),
+    cutOthers: () => e.cutOthers(),
     push: {
       way: pushWay,
       get prefs() { return live && live.engine === e ? live.push : NO_PUSH; },
@@ -172,6 +175,17 @@ export async function allSent(ms = 8000) {
 async function clear(ns) {
   if (live && live.acct.ns === ns) { live.engine.stop(); dark(); }
   await store.wipe(ns);
+}
+/** @type {Set<(ns: LinkedNs) => void>} */
+const cutSubs = new Set();
+/** Prévient l'écran juste avant que tout s'efface : cet appareil était entré avec le lien de quelqu'un, qui l'a coupé. @param {(ns: LinkedNs) => void} fn */
+export const onShutOut = fn => { cutSubs.add(fn); return () => { cutSubs.delete(fn); }; };
+/** Coupé par l'élève : ni son suivi ni ce compte ne restent ici. Le monde d'abord : interrompu, la prochaine ouverture recommence. @param {LinkedNs} ns */
+async function shutOut(ns) {
+  for (const f of cutSubs) f(ns);
+  await new Promise(r => setTimeout(r, 0)); // l'écran s'en va avant ce qu'il montrait
+  await clear(ns).catch(e => logError("accès-coupé", e));
+  await accounts.destroy(ns).catch(e => { logError("accès-coupé", e); return accounts.forget(ns); });
 }
 /**
  * Un geste qui ferme cet espace ici : l'écoute s'arrête d'abord, le serveur répond, l'écran s'en va (`away`), puis tout s'efface. Le

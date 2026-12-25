@@ -22,6 +22,13 @@ export function mailFix(mail) {
   return right ? `${m.slice(0, i)}@${right[0]}` : "";
 }
 
+/** « sur un iPhone », « sur une tablette Android » : l'appareil tel que le compte le nomme (sync/account.js). @param {string} [on] */
+export function onDevice(on = "") {
+  const d = on.replace(/, icône$/, "");
+  if (!d || d === "Appareil") return "sur un autre appareil";
+  return /^Tablette/.test(d) ? `sur une t${d.slice(1)}` : /^Téléphone/.test(d) ? `sur un t${d.slice(1)}` : `sur un ${d}`;
+}
+
 /** Ce que l'écran dit d'un refus du serveur. @param {string} error @param {any} [more] @returns {Trouble} */
 export function trouble(error, more = {}) {
   if (error === "login_taken") return { field: "mail", text: "Cet e-mail a déjà un espace.", go: { label: "Me connecter", to: "/connexion" } };
@@ -30,6 +37,7 @@ export function trouble(error, more = {}) {
   if (error === "busy") return { text: more.ns === "suivi" ? "Un autre suivi est ouvert sur cet appareil. Déconnecte-le d'abord : Moi, puis Mon compte." : "Un autre espace coach est ouvert sur cet appareil. Déconnecte-le d'abord : Moi, puis Mon compte.", go: { label: "L'ouvrir", to: `/${more.ns === "suivi" ? "suivi" : "pro"}` } };
   if (error === "code") return { field: "code", text: "Ce code n'est pas le bon. Vérifie chaque lettre." };
   if (error === "pass") return { text: "Ce lien a déjà servi, ou il est trop vieux. Refais-en un depuis ton autre appareil : Moi, puis Mon compte." };
+  if (error === "guarded") return { text: "Ce suivi est protégé par un mot de passe.", go: { label: "Me connecter", to: "/connexion" } };
   if (error === "rate" || error === "full") return { text: "Il y a trop de monde d'un coup. Réessaie dans quelques minutes." };
   return { text: "Ça n'a pas marché. Réessaie dans un instant." };
 }
