@@ -43,12 +43,12 @@ import { wroteUnwell } from "./said.js";
 /**
  * `quiet` : plus rien de noté depuis `days` jours (`from`) ; sinon l'élève donne des nouvelles, mais ne s'entraîne plus.
  * `missed` : séances prévues et pas faites (jours, dans l'ordre) ; `waiting` : celles d'entre elles que la fiche dit
- * « Avant la 1re séance » (son programme n'a pas encore commencé) ; `noSession` : jours sans séance. `last` : dernière
- * saisie ou dernier message. `care` : un signe grave ou une douleur forte depuis sa dernière séance, signalés ou écrits (« la
+ * « Avant la 1re séance » (son programme n'a pas encore commencé) ; `noSession` : jours sans séance ; `since` : depuis quand, en mots (« le
+ * 1er janv. », « la reprise »). `last` : sa dernière nouvelle (`lastActivityAt`). `care` : un signe grave ou une douleur forte depuis sa dernière séance, signalés ou écrits (« la
  * tête qui tourne », said.js), ou des séances que l'app garde douces ou adaptées (avis d'un médecin attendu, grossesse que le coach
  * connaît, E5-05) : on prend des nouvelles, on ne relance pas. `resumed` : compté depuis la reprise ; `moved` : depuis « le passage à distance », sinon "".
  * @typedef {{ id:string, quiet:boolean, days:number, from:string, resumed:boolean, moved:string, last:number|null, lastDay:string|null,
- *   missed:string[], waiting:string[], noSession:number, free:number, care:boolean, at:number, follow:Follow }} Silence
+ *   missed:string[], waiting:string[], noSession:number, since:string, free:number, care:boolean, at:number, follow:Follow }} Silence
  */
 
 /** Jours sans rien noter à partir desquels on parle de silence (jours fixes). */
@@ -57,38 +57,47 @@ const QUIET_DAYS = 3;
 const FREE_LONG = 10;
 /** Rythme libre : semaines relues pour connaître les habitudes, et écart au-delà duquel ce n'est plus une habitude. */
 const HABIT_DAYS = 42, HABIT_GAP = 10;
-/** Au-delà, compter les séances ne dit plus rien au coach : on dit depuis quand il n'y en a plus (le nombre reste dans le pourquoi). */
-const COUNT_MAX = 9;
 
 /** @param {string} a @param {string|null|undefined} b */
 const later = (a, b) => (b && b > a ? b : a);
 
 
-/** Dernier instant noté dans une journée : saisie de l'élève, ou séance que le coach a notée pour lui ; 0 si rien. @param {Day|undefined} day */
-function activityOf(day) {
+/**
+ * Dernière nouvelle de l'élève dans une journée, 0 si rien : une saisie, une réponse (« Tu vas mieux ? », « Comment ça va depuis ? »,
+ * l'examen), une photo, une séance déplacée, ou la séance que le coach a notée pour lui. « Je suis malade », une habitude, le cycle n'ont
+ * pas d'heure : la journée compte, à midi. @param {Day|undefined} day @param {string} key @param {string} tz
+ */
+function activityOf(day, key, tz) {
   if (!day) return 0;
-  let t = lastEntryAt(day);
-  for (const l of logsOf(day)) if (l.by === "coach" && countsForAgenda(l)) t = Math.max(t, l.endedAt || l.startedAt || 0);
-  return t;
+  const r = day.readiness, out = day.moveOut;
+  const t = Math.max(0, ...[lastEntryAt(day), r && r.afterSickAt, r && r.afterAlertAt, out && out.by === "eleve" && out.at, ...arr(r && r.exams).map(x => x && x.at), ...arr(day.photos).map(x => x && x.at),
+    ...logsOf(day).map(l => l.by === "coach" && countsForAgenda(l) && (l.endedAt || l.startedAt))].filter(isNum));
+  return t || (day.sick || day.cycle || (day.habits && Object.keys(day.habits).length) ? at(key, 12, 0, tz) : 0);
 }
 /** Jours regardés un par un avant de lire tout le journal (un élève actif a noté quelque chose cette semaine). */
 const RECENT = 14;
 
 /**
- * Dernière activité d'un élève : ses saisies, ses messages, et les séances que le coach a notées pour lui (elles restent
- * les siennes si l'élève passe ensuite à distance). Tout le journal est lu : jamais « aucune saisie » après seize séances.
+ * Dernière nouvelle d'un élève, tout ce que son coach reçoit de lui (RC1-04) : ses saisies, ses messages, ses bilans, ses réponses au
+ * questionnaire santé, le feu vert qu'il déclare, et les séances que le coach a notées pour lui (elles restent les siennes s'il passe
+ * ensuite à distance). Tout le journal est lu : jamais « aucune saisie » après seize séances.
  * @param {World} world @param {Client} c @param {number} now @returns {number|null}
  */
 export function lastActivityAt(world, c, now) {
-  const days = daysOf(world, c.id), today = todayOf(c, now), t = dn(today);
+  const days = daysOf(world, c.id), today = todayOf(c, now), t = dn(today), tz = tzOf(c), h = c.health;
   let last = 0;
-  for (let d = t; d > t - RECENT && !last; d--) last = activityOf(days[kn(d)]);
+  for (let d = t; d > t - RECENT && !last; d--) last = activityOf(days[kn(d)], kn(d), tz);
   if (!last) {
     let k0 = "";
-    for (const k in days) if (k > k0 && k <= today && isKey(k)) { const x = activityOf(days[k]); if (x) { k0 = k; last = x; } }
+    for (const k in days) if (k > k0 && k <= today && isKey(k)) { const x = activityOf(days[k], k, tz); if (x) { k0 = k; last = x; } }
   }
-  for (const m of arr(world.messages)) if (m && m.clientId === c.id && m.from === "eleve" && m.at <= now && m.at > last) last = m.at;
-  return last > 0 && last <= now ? last : last > now ? now : null;
+  last = Math.min(last, now);
+  const up = (/** @type {unknown} */ x) => { if (isNum(x) && x <= now && x > last) last = x; };
+  for (const m of arr(world.messages)) if (m && m.clientId === c.id && m.from === "eleve") up(m.at);
+  for (const k of arr(world.checkins)) if (k && k.clientId === c.id && k.answers) up(k.submittedAt);
+  if (h && isKey(h.date) && h.date <= today) up(Math.min(now, at(h.date, 12, 0, tz)));
+  for (const go of [h && h.cleared, h && h.cleared && h.cleared.before]) if (go && go.by === "eleve") up(go.at);
+  return last > 0 ? last : null;
 }
 
 /** Dernier jour avec une séance qui compte, aujourd'hui compris. @param {Record<string, Day>} days @param {string} today */
@@ -218,6 +227,7 @@ export function silenceOf(world, c, now) {
   const legacy = lastDay && lastDay !== anchor && world.cards ? gesturesOf(world.cards[`c-dec-${c.id}-${lastDay}`], "relancer") : [];
   return {
     id, quiet, days: silent, from, resumed, moved, last, lastDay, missed: list, waiting, noSession: gap(anchor, today), free,
+    since: anchor === trained ? dayWord(trained, today) : anchor === back ? "la reprise" : anchor === alone ? aloneWords(c) : "son arrivée",
     care: activeAlerts(days).some(x => x.date >= anchor) || severeDays(days).some(d => d >= anchor) || !!clearanceWait(c, days) || !!careSessions(c) || wroteUnwell(world, c, anchor, now),
     at: quiet ? last || at(from, 20, 0, tz) : at(list.length ? list[list.length - 1] : anchor, 20, 0, tz),
     follow: followOf(world, id, { legacy: "relancer", others: [...legacy, ...reachedOut(world, c, anchor, now)], contacts: safetyContacts(world, c, anchor) }),
@@ -229,13 +239,13 @@ const notStarted = s => s.missed.length > 0 && s.waiting.length === s.missed.len
 
 /**
  * Le décrochage en une phrase, la même sur la carte, dans la liste et sur la fiche (sans point final) : « Tom n'a rien noté
- * depuis 11 jours », « Julie n'a pas fait ses 3 dernières séances ». @param {Silence} s @param {string} first
+ * depuis 11 jours » quand plus rien n'arrive ; sinon ce qui manque vraiment, « Julie : pas de séance depuis le 1er janv. » (le nombre de
+ * séances est dans le pourquoi). @param {Silence} s @param {string} first
  */
 export function silenceTitle(s, first) {
   if (s.quiet) return s.resumed || s.moved ? `${first} n'a rien noté depuis ${s.moved || "la reprise"}, il y a ${s.days} jours` : `${first} n'a rien noté depuis ${s.days} jours`;
   if (notStarted(s)) return `${first} n'a pas encore commencé son programme`;
-  if (s.free || s.missed.length > COUNT_MAX) return `${first} : pas de séance depuis ${s.noSession} jours`;
-  return `${first} n'a pas fait ses ${s.missed.length} dernières séances`;
+  return `${first} : pas de séance depuis ${s.since}`;
 }
 
 /** Ce que le coach a déjà fait pour ce silence, en mots (« Relance envoyée mardi », « Vu avec Nadia lundi ») ; "" si rien.
