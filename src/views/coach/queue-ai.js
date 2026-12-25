@@ -17,7 +17,7 @@ import { FLAGS, LS_PREFIX } from "../../config.js";
 import { measureParts, clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, freshCheckin, alertCovers, shownName, checkinCareNow, checkinTold, toldQuiet, formWords, moveAsk, moveFact, writtenOn, rulesOf, weekGoal, weekDone, stillAhead, unsaidSaid, weekOver, painsWord, bilanPains, deloadWeek, sessionsSaid, hidesWeight, written } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { mondayOf, addDays, fmtLong } from "../../lib/dates.js";
-import { kg as fmtKg, num, signed, joinFr } from "../../lib/format.js";
+import { kg as fmtKg, num, plural, signed, joinFr } from "../../lib/format.js";
 import { polite } from "../../lib/greet.js";
 import { trimFacts, cut, answerWord, shareableMetrics, prTxt, decisionFact, lightWeeks, lightOf, summaryMetrics, checkinNotes } from "./queue-logic.js";
 
@@ -186,7 +186,7 @@ export function copilotFacts(w, clientId, now, card) {
   // Le compte de la fiche, semaine entière, et ce qui reste (V5C-07).
   const goal = weekGoal(w, clientId, now);
   if (goal.of > 0 || goal.unsaid) facts.push(`cette semaine : ${goal.possible ? goal.text : [goal.of > 0 ? weekDone({ done: goal.done, planned: goal.of, ahead: goal.ahead }) : "", unsaidSaid(goal.unsaid || 0)].filter(Boolean).join(", ")}`);
-  for (const p of m.prs.slice(-2)) facts.push(`record ${p.name.toLowerCase()} : ${[p.kg ? fmtKg(p.kg) : "", p.reps ? `${p.reps} répétitions` : ""].filter(Boolean).join(", ")}`);
+  for (const p of m.prs.slice(-2)) facts.push(`record ${p.name.toLowerCase()} : ${[p.kg ? fmtKg(p.kg) : "", p.reps ? plural(p.reps, "répétition") : ""].filter(Boolean).join(", ")}`);
   if (consent.forme !== false) {
     if (Number.isFinite(m.readinessAvg)) facts.push(`forme moyenne de la semaine : ${num(/** @type {number} */ (m.readinessAvg), 1)} sur 3`);
     else if (m.formHalf) facts.push(`cette semaine : ${formWords(m)}`);

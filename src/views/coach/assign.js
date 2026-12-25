@@ -761,7 +761,7 @@ function Summary({ t, first, n, preview, prog, again, word, cycle, progress, sta
     <ul class="cb-as-facts">
       ${cycle && progress && html`<li><${Icon} name="calendar-clock" size=${16} />
         <span>${progress.over
-          ? `Son programme actuel est terminé depuis ${dayLabel(progress.endsOn)} (${progress.weeks} semaines).`
+          ? `Son programme actuel est terminé depuis ${dayLabel(progress.endsOn)} (${plural(progress.weeks, "semaine")}).`
           : dot(`Son programme actuel en est à la semaine ${progress.week} sur ${progress.weeks} et ${progress.open ? "attend la reprise du suivi" : `se termine ${dayLabel(progress.endsOn)}`}`)}</span></li>`}
       ${!(prog && waits) && html`<li><${Icon} name="repeat" size=${16} />
         <span>${prog

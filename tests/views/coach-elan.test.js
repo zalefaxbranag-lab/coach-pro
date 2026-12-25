@@ -87,6 +87,15 @@ test("la toute première séance d'un seul élève : rien d'inventé, aucune tui
   assert.equal(v.nodes(n => /\bgm-trio\b/.test(String(n.props.class || ""))).length, 0);
 });
 
+test("aucune séance prévue cette semaine : c'est dit, jamais « toutes faites »", async () => {
+  const c = /** @type {any} */ (demo.clients.find(x => x.id === "julie")), at = NOW - 21 * 86400000, day = E.todayOf(c, at);
+  const log = { id: "log-vieux", sessionId: "", name: "Séance libre", status: "faite", startedAt: at - 1200000, endedAt: at, rpe: 6, note: "", sets: [{ itemId: "i1", set: 1, exerciseId: "squat", reps: 8, at }] };
+  const w = /** @type {World} */ ({ ...demo, clients: [{ ...c, programId: null, nextProgram: null }], days: { julie: { [day]: { date: day, sessions: [log] } } }, messages: [], checkins: [], decisions: [], cards: {} });
+  const said = (await show(CoachElan, w, "/coach/elan")).said();
+  assert.match(said, /Cette semaine Aucune séance prévue cette semaine/);
+  assert.doesNotMatch(said, /Toutes les séances prévues sont faites|undefined|NaN/);
+});
+
 test("une alerte dans la file : jamais un bravo à côté", async () => {
   await store.init({ ...demo, ns: "test" }).catch(() => {});
   const w = store.get(), now = Date.now(), alarms = new Set(E.queue(w, now).filter(c => c.type === "securite").map(c => c.clientId));

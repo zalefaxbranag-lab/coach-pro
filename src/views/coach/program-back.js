@@ -29,7 +29,7 @@ export function backLabel(x) {
 export function backSaid(w, client, x, now = Date.now()) {
   const first = nameOf(client), r = x.replaces, nx = x.next;
   return [
-    x.over ? `Ses ${x.weeks} semaines étaient faites : il revient tel quel, avec ses réglages.`
+    x.over ? `${x.weeks > 1 ? `Ses ${x.weeks} semaines étaient faites` : "Sa semaine était faite"} : il revient tel quel, avec ses réglages.`
       : `Il reprend ${x.week ? `à la semaine ${x.week} sur ${x.weeks}` : "là où il en était"}, avec ses réglages.`,
     r && (r.kept ? `${quote(r.name)} s'arrête là, son historique reste intact.` : x.asked ? `${quote(r.name)} s'en va.` : `${quote(r.name)} s'en va : aucune séance n'a été ${withCoachSince(client, x.leftOn) ? "notée" : "commencée"} avec.`),
     nx && dot(`Ensuite : ${quote(nx.name)}, ${nx.startsOn ? `dès le ${dayLabel(nx.startsOn)}` : "après la reprise du suivi"}`),

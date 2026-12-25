@@ -78,7 +78,7 @@ export function rowSub(r, today) {
   }
   const follow = followText(r.client, today);
   const tail = follow ? ` · ${follow[0].toLowerCase()}${follow.slice(1)}` : "";
-  if (r.formula === "forfait") return keep(`Forfait · ${price}${r.forfait ? ` · ${r.forfait.used}/${r.forfait.total} séances` : ""}${tail}`);
+  if (r.formula === "forfait") return keep(`Forfait · ${price}${r.forfait ? ` · ${r.forfait.used}/${plural(r.forfait.total, "séance")}` : ""}${tail}`);
   if (r.formula === "seance") return keep(`À la séance · ${price}${tail}`);
   if (r.formula !== "mensuel") return keep(`Formule non renseignée${tail}`);
   const awaited = !r.late.length && !follow ? awaitedWords(r, today) || soonWords(r, today) : "";

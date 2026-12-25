@@ -824,7 +824,7 @@ function examplesFor(w, clientId, now) {
   if (it) {
     const reps = (it.target && Number.isFinite(it.target.reps) ? it.target.reps : it.sets[0].reps) || 8;
     const kg = it.target && Number.isFinite(it.target.kg) && it.target.kg > 0 ? it.target.kg : null;
-    out.push(`${it.name} ${it.sets.length} séries de ${reps}${kg ? ` à ${num(kg, 2)} kg` : ""}, bien dormi`);
+    out.push(`${it.name} ${plural(it.sets.length, "série")} de ${reps}${kg ? ` à ${num(kg, 2)} kg` : ""}, bien dormi`);
   } else out.push("Bien dormi, pleine forme");
   out.push(c.level === "essentiel" ? "Midi : riz poulet" : "Midi : riz poulet et salade");
   const habits = Array.isArray(c.habits) ? c.habits : [];

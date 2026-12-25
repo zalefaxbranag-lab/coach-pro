@@ -151,8 +151,8 @@ export function RemindSheet({ target, onClose }) {
   const ctx = target.kind === "paiement"
     ? target.many ? `${target.many.n} paiements en retard, ${eur(target.many.amount)} au total.` : `Paiement de ${eur(target.payment.amount)} du ${dm(target.payment.date)}, en retard de ${plural(target.daysLate, "jour")}.`
     : target.forfait.left <= 0
-      ? `Forfait de ${target.forfait.total} séances terminé.`
-      : `Forfait de ${target.forfait.total} séances : ${plural(target.forfait.left, "séance restante", "séances restantes")}.`;
+      ? `Forfait de ${plural(target.forfait.total, "séance")} terminé.`
+      : `Forfait de ${plural(target.forfait.total, "séance")} : ${plural(target.forfait.left, "séance restante", "séances restantes")}.`;
   const clean = cleanText(text, 1000), care = E.careFirst(w, c, Date.now()); // l'alerte peut arriver pendant que la feuille est ouverte
   const over = c.status === "termine"; // plus de suivi : ses mots ne se lisent dans l'app que sur la page de fin, si elle est rouverte
   const send = () => {

@@ -3,7 +3,7 @@
    recherche, libellés, regroupements. Testée par node (tests/views/coach-d1.test.js, tests/views/aujourdhui.test.js). */
 
 import { fmtDuration, fmtDM, fmtShort, addDays, dayKey, diffDays, tsAt, fmtTime } from "../../lib/dates.js";
-import { num, joinFr, kg as fmtKg } from "../../lib/format.js";
+import { num, plural, joinFr, kg as fmtKg } from "../../lib/format.js";
 import { deNom, queNom } from "../../lib/elision.js";
 import { replyHours, replyDeadline, sameDayReply as sameDay, clientOf, dueOf, todayOf, queue, unansweredOf, bilansReviewMinutes, validateCheckin, resolveCard, sendMessage, decisionTitle, speaksToStudent, bilanFirst } from "../../engine/index.js";
 import { GOALS } from "../../domain/program.js";
@@ -864,7 +864,7 @@ export function decisionFact(d) {
   if (d.kind === "volume" && Array.isArray(data.items) && data.items.length) {
     const items = data.items.slice(0, 3).map((/** @type {any} */ i) => {
       const name = flatTitle(String((i && i.name) || "")) || "exercice";
-      return i && isN(i.from) && isN(i.to) ? `${name} ${i.from} → ${i.to} séries` : name;
+      return i && isN(i.from) && isN(i.to) ? `${name} ${i.from} → ${plural(i.to, "série")}` : name;
     });
     return `${head}une série de plus : ${joinFr(items)}`;
   }

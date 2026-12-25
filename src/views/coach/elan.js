@@ -133,9 +133,9 @@ export function CoachElan({ base }) {
   const max = Math.max(1, ...t.weeks.map(x => x.done));
   return html`<div class="scroll ca-scope">${top}<div class="page wrap-rows ca-elan">
     <${Card} hero class="gm-top">
-      <${Ring} share=${of ? t.sessions / of : 0} size=${132} width=${11} label=${`${plural(t.sessions, "séance")} sur ${of}`}><b class="gm-top-n"><${CountUp} to=${t.sessions} /></b><small>${t.sessions > 1 ? "séances" : "séance"}</small><//>
-      <h2 class="gm-top-t">${t.sessions ? "Cette semaine" : "La semaine commence"}</h2>
-      <p class="tnum">${left ? `Encore ${plural(left, "séance prévue", "séances prévues")} d'ici dimanche` : "Toutes les séances prévues sont faites"}</p>
+      <${Ring} share=${of ? t.sessions / of : 0} size=${132} width=${11} label=${of ? `${plural(t.sessions, "séance")} sur ${of}` : "Aucune séance prévue"}><b class="gm-top-n"><${CountUp} to=${t.sessions} /></b><small>${t.sessions > 1 ? "séances" : "séance"}</small><//>
+      <h2 class="gm-top-t">${t.sessions || !of ? "Cette semaine" : "La semaine commence"}</h2>
+      <p class="tnum">${left ? `Encore ${plural(left, "séance prévue", "séances prévues")} d'ici dimanche` : of ? "Toutes les séances prévues sont faites" : "Aucune séance prévue cette semaine"}</p>
     <//>
     ${trio.length > 1 && html`<div class=${`gm-trio${trio.length < 3 ? " pair" : ""}`}>
       ${trio.map(x => html`<div class=${`card gm-stat ${x.tone}`} key=${x.icon}><${Icon} name=${x.icon} size=${22} /><b><${CountUp} to=${x.v} /></b><span>${x.k}</span></div>`)}
