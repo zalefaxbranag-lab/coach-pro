@@ -9,6 +9,8 @@ import { fakeDb, offline } from "./faux.js";
 function server() {
   const accounts = [], devices = new Map(), links = new Map(), passes = new Map(), S = { calls: [], lose: 0, down: false };
   const of = t => { const d = devices.get(t); return d && accounts.find(a => a.id === d.account); };
+  /** L'élève a mis un mot de passe : le lien seul n'ouvre plus rien, sauf refait exprès par le coach (`again`). */
+  const shut = l => !(l.again && !l.opened) && [...l.in].some(id => accounts.find(a => a.id === id)?.login);
   const device = (a, tk, label) => { if (!devices.has(tk)) devices.set(tk, { id: uuid(), account: a.id, label }); return devices.get(tk).id; };
   const ops = {
     new_account: a => {
@@ -24,8 +26,8 @@ function server() {
     recover: a => { const x = accounts.find(y => y.rec === a.rec); return x ? { account: x.id, kind: x.kind, device: device(x, a.token, a.label), space: x.space, wrap: x.rec_wrap } : { error: "login" }; },
     set_password: a => { const x = of(a.t); if (!x) return { error: "device" }; if (accounts.some(y => y !== x && y.login === a.login)) return { error: "login_taken" }; Object.assign(x, { login: a.login, kdf: a.kdf, auth: a.auth, wrap: a.wrap }); return { ok: true }; },
     set_recovery: a => { const x = of(a.t); if (!x) return { error: "device" }; Object.assign(x, { rec: a.rec, rec_wrap: a.rec_wrap }); return { ok: true }; },
-    peek_link: a => { const l = links.get(a.door); return l ? { space: l.space, sealed: l.sealed, opened: l.opened } : { error: "link" }; },
-    open_link: a => { const l = links.get(a.door), x = of(a.t); if (!x) return { error: "device" }; if (!l) return { error: "link" }; if (!l.in.has(x.id)) { l.in.add(x.id); l.opened++; } return { space: l.space, sealed: l.sealed, role: "eleve", opened: l.opened }; },
+    peek_link: a => { const l = links.get(a.door); if (!l) return { error: "link" }; return shut(l) ? { space: l.space, guarded: true, opened: l.opened } : { space: l.space, sealed: l.sealed, opened: l.opened, ...(l.opened ? { last: { at: 5, on: "iPhone" } } : {}) }; },
+    open_link: a => { const l = links.get(a.door), x = of(a.t); if (!x) return { error: "device" }; if (!l) return { error: "link" }; if (!l.in.has(x.id) && shut(l)) return { error: "guarded" }; if (!l.in.has(x.id)) { l.in.add(x.id); l.opened++; } return { space: l.space, sealed: l.sealed, role: "eleve", opened: l.opened }; },
     new_pass: a => { const x = of(a.t); if (!x) return { error: "device" }; passes.set(a.pass, { account: x.id, sealed: a.sealed, used: "" }); return { ok: true }; },
     open_pass: a => { const p = passes.get(a.pass); if (!p || (p.used && p.used !== a.token)) return { error: "pass" }; p.used = a.token; const x = accounts.find(y => y.id === p.account); return { account: x.id, kind: x.kind, device: device(x, a.token, a.label), space: x.space, sealed: p.sealed }; },
     drop_device: a => { const x = of(a.t); if (!x) return { error: "device" }; if (!a.device) devices.delete(a.t); else for (const [t, d] of devices) if (d.id === a.device && d.account === x.id) devices.delete(t); return { ok: true }; },
@@ -163,4 +165,30 @@ test("se déconnecter oublie le compte ici ; l'effacer l'efface partout", async 
   assert.deepEqual(await a.destroy("pro"), {});
   assert.equal(srv.accounts.length, 0);
   assert.equal(await a.read("pro"), null);
+});
+
+test("mot de passe choisi : le lien seul n'ouvre plus le suivi à personne d'autre, et ne dit plus de qui il parle", async () => {
+  const srv = server(), { secret, s } = await invite(srv), nadia = phone(srv), a = (await nadia.join(secret)).acct;
+  const seen = await phone(srv).peek(secret);
+  assert.deepEqual([seen.opened, seen.last, seen.space, seen.box.n], [1, { at: 5, on: "iPhone" }, s, "Nadia"], "sans mot de passe : ouvert une fois, et où");
+  await nadia.setPassword("suivi", { mail: "nadia@exemple.fr", password: "motdepasse solide" });
+  const x = phone(srv), shut = await x.peek(secret);
+  assert.deepEqual([shut.guarded, shut.space, shut.box, shut.last], [true, s, undefined, undefined]);
+  assert.equal((await x.join(secret)).error, "guarded");
+  assert.equal(await x.opened(secret), null);
+  // Elle, chez elle, n'est pas gênée ; ailleurs, son mot de passe la ramène au même compte.
+  assert.equal((await nadia.join(secret)).again, true);
+  assert.equal((await x.login({ mail: "nadia@exemple.fr", password: "motdepasse solide" })).acct.account, a.account);
+  // Le coach refait son lien : sur son téléphone déjà relié, il passe tout seul ; ce téléphone suit quelqu'un d'autre : rien ne se mélange.
+  const next = linkSecret(), k = await secretKeys(next, "lien"), first = [...srv.links.keys()][0], was = srv.links.get(first);
+  srv.links.set(k.door, { ...was, opened: 1, sealed: await sealBox(k.key, "lien", { s, k: b64u(random(32)), c: "cli_Nadia", n: "Nadia", by: { firstName: "Léa" } }) });
+  assert.equal((await nadia.peek(next)).guarded, true);
+  assert.deepEqual([(await nadia.join(next)).again, (await nadia.opened(next)).account], [true, a.account]);
+  const paul = phone(srv), his = await invite(srv, "Paul");
+  await paul.join(his.secret);
+  assert.equal((await paul.join(next)).error, "guarded");
+  assert.equal((await paul.opened(his.secret)).follow.c, "cli_Paul", "son suivi à lui n'a pas bougé");
+  // Refait pour un téléphone neuf, mot de passe oublié : il ouvre.
+  srv.links.set(k.door, { ...srv.links.get(k.door), opened: 0, again: true });
+  assert.equal((await phone(srv).join(next)).acct.follow.s, s);
 });

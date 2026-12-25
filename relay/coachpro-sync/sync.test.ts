@@ -194,28 +194,88 @@ if (PG) {
     const door2 = rnd(16);
     eq((await call(h, { op: "new_link", t: coach.token, id, door: door2, sealed: "neuf" })).ok, true);
     eq((await call(h, { op: "peek_link", door })).error, "link", "l'ancien lien est fermé");
-    eq((await call(h, { op: "pull", t: eleve.token, s: [{ id, q: 0 }] })).s, [], "l'élève reste relié");
+    eq((await call(h, { op: "pull", t: eleve.token, s: [{ id, q: 1 }] })).s, [], "l'élève reste relié");
     eq((await call(h, { op: "kick", t: eleve.token, id })).error, "space");
     const k = await call(h, { op: "kick", t: coach.token, id });
     eq([k.ok, k.n], [true, 1]);
     eq((await call(h, { op: "pull", t: eleve.token, s: [{ id, q: 0 }] })).s, [{ id, gone: true }]);
     eq((await call(h, { op: "peek_link", door: door2 })).error, "link");
     const me = await call(h, { op: "me", t: coach.token });
-    eq(me.spaces, [{ id, role: "coach", others: 0 }]);
+    eq(me.spaces, [{ id, role: "coach", guests: [], others: 0 }]);
+  });
+
+  Deno.test("quelqu'un entre par le lien : l'élève l'apprend, le voit, et peut le couper ; pas l'inverse", opt, async () => {
+    const { coach, eleve, id, door } = await pair(h);
+    const wait = call(h, { op: "wait", t: eleve.token, s: [{ id, q: 1 }], ms: 20000 });
+    const near = Date.now(), seen = await call(h, { op: "peek_link", door });
+    eq([seen.last.on, Math.abs(seen.last.at - near) < 60000], ["iPhone", true], "ce qu'un inconnu lit : un appareil et une heure, jamais un nom");
+    const x = await person(h, "eleve", { label: "Mac" });
+    eq((await call(h, { op: "open_link", t: x.token, door })).role, "eleve");
+    const [got] = (await wait).s;
+    eq([got.id, got.q, got.more, got.r, got.g.on, Math.abs(got.g.at - near) < 60000], [id, 2, false, [], "Mac", true], "réveillé par son arrivée");
+    eq((await call(h, { op: "pull", t: x.token, s: [{ id, q: 0 }] })).s[0].g, undefined, "entré après : il n'apprend rien de l'élève");
+    eq((await call(h, { op: "pull", t: coach.token, s: [{ id, q: 0 }] })).s[0].g, undefined);
+    eq((await call(h, { op: "me", t: eleve.token })).spaces.map((s: J) => [s.id, s.guests.map((g: J) => g.on)]), [[id, ["Mac"]]]);
+    eq((await call(h, { op: "me", t: x.token })).spaces[0].guests, []);
+    // Entré après elle, il ne peut pas la mettre dehors ; le coach et un inconnu n'ont pas ce bouton.
+    eq((await call(h, { op: "cut_others", t: x.token, id })).n, 0);
+    eq((await call(h, { op: "pull", t: eleve.token, s: [{ id, q: 0 }] })).s[0].gone, undefined, "elle est toujours là");
+    eq((await call(h, { op: "cut_others", t: coach.token, id })).error, "space");
+    eq((await call(h, { op: "cut_others", t: (await person(h, "eleve")).token, id })).error, "space");
+    eq((await call(h, { op: "cut_others", t: rnd(), id })).error, "device");
+    eq((await call(h, { op: "peek_link", door })).error, "link", "couper ferme aussi le lien");
+    eq((await call(h, { op: "cut_others", t: eleve.token, id })).n, 1);
+    eq((await call(h, { op: "pull", t: x.token, s: [{ id, q: 0 }] })).s, [{ id, cut: true, gone: true }], "coupé par l'élève : son appareil saura qu'il doit oublier ce qu'il a lu");
+    eq((await call(h, { op: "pull", t: eleve.token, s: [{ id, q: 0 }] })).s[0].g, undefined, "plus personne à signaler");
+    eq((await call(h, { op: "pull", t: coach.token, s: [{ id, q: 0 }] })).s[0].gone, undefined, "le coach reste relié");
+  });
+
+  Deno.test("un mot de passe ferme le lien : il faut se connecter ; un lien refait par le coach ouvre encore, le temps de s'installer", opt, async () => {
+    const { coach, eleve, id, door } = await pair(h);
+    const kdf = { v: 1, iter: 600000, salt: rnd(16) }, protect = (t: string) => call(h, { op: "set_password", t, login: hex(), kdf, auth: rnd(), wrap: "coffre" });
+    // Le code de secours seul ne ferme rien ; le mot de passe, si.
+    eq((await call(h, { op: "set_recovery", t: eleve.token, rec: rnd(), rec_wrap: "coffre" })).ok, true);
+    eq((await call(h, { op: "peek_link", door })).sealed, "scelle");
+    eq((await protect(eleve.token)).ok, true);
+    const shut = await call(h, { op: "peek_link", door });
+    eq([shut.space, shut.guarded, shut.opened, shut.sealed, shut.last], [id, true, 1, undefined, undefined], "plus rien de ce que le coach avait scellé");
+    const x = await person(h, "eleve");
+    eq((await call(h, { op: "open_link", t: x.token, door })).error, "guarded");
+    eq((await call(h, { op: "pull", t: x.token, s: [{ id, q: 0 }] })).s, [{ id, gone: true }], "il n'est pas entré");
+    eq((await call(h, { op: "open_link", t: eleve.token, door })).role, "eleve", "l'élève, elle, y est déjà");
+    // Le coach redépose le même lien (son nom a changé) : toujours fermé.
+    eq((await call(h, { op: "new_link", t: coach.token, id, door, sealed: "neuf", again: true })).ok, true);
+    eq((await call(h, { op: "peek_link", door })).guarded, true);
+    // Il le refait exprès : trois appareils, en une heure.
+    const door2 = rnd(16);
+    eq((await call(h, { op: "new_link", t: coach.token, id, door: door2, sealed: "refait", again: true })).ok, true);
+    eq((await call(h, { op: "peek_link", door: door2 })).sealed, "refait");
+    for (const n of [1, 2, 3]) eq((await call(h, { op: "open_link", t: (await person(h, "eleve")).token, door: door2 })).role, "eleve", `ouverture ${n}`);
+    eq((await call(h, { op: "open_link", t: x.token, door: door2 })).error, "guarded", "la quatrième, non");
+    const door3 = rnd(16);
+    await call(h, { op: "new_link", t: coach.token, id, door: door3, sealed: "refait", again: true });
+    eq((await call(h, { op: "open_link", t: (await person(h, "eleve")).token, door: door3 })).role, "eleve");
+    await svc.sql`update coachpro_sync.links set opened_at = now() - interval '61 minutes' where space = ${id}`;
+    eq((await call(h, { op: "peek_link", door: door3 })).guarded, true, "une heure plus tard, non plus");
+    // Couper l'accès : plus d'élève, plus de mot de passe à demander, le lien neuf ouvre.
+    eq((await call(h, { op: "kick", t: coach.token, id })).ok, true);
+    const door4 = rnd(16);
+    await call(h, { op: "new_link", t: coach.token, id, door: door4, sealed: "neuf" });
+    eq((await call(h, { op: "open_link", t: x.token, door: door4 })).role, "eleve");
   });
 
   Deno.test("enregistrements : versions, conflits, ordre, effacement", opt, async () => {
     const { coach, eleve, id } = await pair(h);
     const a = rnd(), b = rnd();
     const p = await call(h, { op: "push", t: coach.token, s: id, r: [{ i: a, v: 0, b: "A1" }, { i: b, v: 0, b: "B1" }] });
-    eq([p.q, p.r], [2, [{ i: a, v: 1 }, { i: b, v: 1 }]]);
+    eq([p.q, p.r], [3, [{ i: a, v: 1 }, { i: b, v: 1 }]], "l'arrivée de l'élève a pris le premier numéro");
     const g = await call(h, { op: "pull", t: eleve.token, s: [{ id, q: 0 }] });
-    eq(g.s, [{ q: 2, r: [{ b: "A1", d: false, i: a, v: 1 }, { b: "B1", d: false, i: b, v: 1 }], id, more: false }]);
+    eq(g.s, [{ q: 3, r: [{ b: "A1", d: false, i: a, v: 1 }, { b: "B1", d: false, i: b, v: 1 }], id, more: false }]);
     eq((await call(h, { op: "push", t: eleve.token, s: id, r: [{ i: a, v: 1, b: "A2" }] })).r, [{ i: a, v: 2 }]);
     const c = await call(h, { op: "push", t: coach.token, s: id, r: [{ i: a, v: 1, b: "A2 du coach" }, { i: b, v: 1, d: true }] });
     eq(c.r[0], { b: "A2", c: true, d: false, i: a, v: 2 }, "version dépassée : celle du serveur revient");
     eq(c.r[1], { i: b, v: 2 }, "le reste de l'envoi passe");
-    const g2 = await call(h, { op: "pull", t: eleve.token, s: [{ id, q: 2 }] });
+    const g2 = await call(h, { op: "pull", t: eleve.token, s: [{ id, q: 3 }] });
     eq(g2.s[0].r.map((x: J) => [x.i, x.v, x.d]), [[a, 2, false], [b, 2, true]]);
     eq((await call(h, { op: "pull", t: eleve.token, s: [{ id, q: g2.s[0].q }] })).s, []);
     const stranger = await person(h, "eleve");
@@ -263,7 +323,7 @@ if (PG) {
   Deno.test("attente : réveillée par l'autre téléphone, rend la main sinon", opt, async () => {
     const { coach, eleve, id } = await pair(h);
     const t0 = Date.now();
-    const w = call(h, { op: "wait", t: coach.token, s: [{ id, q: 0 }, { id: coach.space, q: 0 }], ms: 20000 });
+    const w = call(h, { op: "wait", t: coach.token, s: [{ id, q: 1 }, { id: coach.space, q: 0 }], ms: 20000 });
     await new Promise((r) => setTimeout(r, 250));
     await call(h, { op: "push", t: eleve.token, s: id, r: [{ i: rnd(), v: 0, b: "coucou" }] });
     const got = await w;
@@ -325,7 +385,7 @@ if (PG) {
     eq((await svc.sql`select count(*)::int as n from coachpro_sync.records where space = ${one.id}`)[0].n, 0);
     const two = await pair(h);
     eq((await call(h, { op: "delete_account", t: two.coach.token })).ok, true);
-    eq((await call(h, { op: "pull", t: two.eleve.token, s: [{ id: two.id, q: 0 }] })).s, [], "l'espace vit encore pour l'élève");
+    eq((await call(h, { op: "pull", t: two.eleve.token, s: [{ id: two.id, q: 1 }] })).s, [], "l'espace vit encore pour l'élève");
     eq((await call(h, { op: "delete_account", t: two.eleve.token })).ok, true);
     eq((await svc.sql`select count(*)::int as n from coachpro_sync.spaces where id = ${two.id}`)[0].n, 0);
   });

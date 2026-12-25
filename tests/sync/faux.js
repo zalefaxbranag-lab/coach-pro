@@ -4,28 +4,32 @@ export function fakeServer() {
   const S = { spaces, devices, links, files, down: false, dropAfter: 0, calls: /** @type {string[]} */ ([]), latency: 0, page: 60 };
   const member = (t, id) => { const d = devices.get(t), s = spaces.get(id); return d && s && s.members.has(d.account) ? s : null; };
   const ring = () => { for (const f of [...wakers]) f(); };
+  /** Élève : le dernier entré par un lien après ce compte. */
+  const guests = (s, account) => { const i = s.came.findIndex(c => c.account === account); return i < 0 ? [] : s.came.slice(i + 1).filter(c => s.members.has(c.account)); };
   const pull = (t, list) => {
     const out = [];
     let room = S.page;
     for (const { id, q } of list) {
       const s = member(t, id);
-      if (!s) { out.push({ id, gone: true }); continue; }
+      if (!s) { out.push({ id, gone: true, ...(spaces.get(id)?.cut.has(devices.get(t).account) ? { cut: true } : {}) }); continue; }
       if (s.seq <= q) continue;
       if (room <= 0) { out.push({ id, q, more: true, r: [] }); continue; }
       const rows = [...s.recs].filter(([, r]) => r.seq > q).sort((a, b) => a[1].seq - b[1].seq), cut = rows.slice(0, room), more = rows.length > cut.length;
       room -= cut.length;
-      out.push({ id, q: more ? cut[cut.length - 1][1].seq : s.seq, more, r: cut.map(([i, r]) => ({ i, v: r.v, d: r.d, b: r.b })) });
+      const g = guests(s, devices.get(t).account).at(-1);
+      out.push({ id, q: more ? cut[cut.length - 1][1].seq : s.seq, more, r: cut.map(([i, r]) => ({ i, v: r.v, d: r.d, b: r.b })), ...(g ? { g: { at: g.at, on: g.on } } : {}) });
     }
     return { s: out };
   };
   const ops = {
-    new_account: a => { if (!devices.has(a.token)) { const account = `acc${devices.size}`; devices.set(a.token, { account, device: `dev${devices.size}` }); spaces.set(a.space, { seq: 0, recs: new Map(), members: new Map([[account, "moi"]]) }); } const d = devices.get(a.token); return { account: d.account, device: d.device, space: a.space }; },
+    new_account: a => { if (!devices.has(a.token)) { const account = `acc${devices.size}`; devices.set(a.token, { account, device: `dev${devices.size}` }); spaces.set(a.space, { seq: 0, recs: new Map(), came: [], cut: new Set(), members: new Map([[account, "moi"]]) }); } const d = devices.get(a.token); return { account: d.account, device: d.device, space: a.space }; },
     more_device: a => { const d = devices.get(a.t); devices.set(a.token, { account: d.account, device: `dev${devices.size}` }); return { ok: true }; },
-    new_space: a => { const d = devices.get(a.t); if (!spaces.has(a.id)) spaces.set(a.id, { seq: 0, recs: new Map(), members: new Map([[d.account, "coach"]]) }); return { ok: true }; },
+    new_space: a => { const d = devices.get(a.t); if (!spaces.has(a.id)) spaces.set(a.id, { seq: 0, recs: new Map(), came: [], cut: new Set(), members: new Map([[d.account, "coach"]]) }); return { ok: true }; },
     new_link: a => { for (const [d, l] of [...links]) if (l.space === a.id && d !== a.door) links.delete(d); links.set(a.door, { space: a.id, sealed: a.sealed }); return { ok: true }; },
     drop_link: a => { for (const [d, l] of [...links]) if (l.space === a.id) links.delete(d); return { ok: true }; },
     leave_space: a => { const d = devices.get(a.t), s = spaces.get(a.id); if (s) { s.members.delete(d.account); if (!s.members.size) { spaces.delete(a.id); for (const [k, l] of [...links]) if (l.space === a.id) links.delete(k); } } return { ok: true }; },
-    open_link: a => { const l = links.get(a.door), d = devices.get(a.t); if (!l) return { error: "link" }; spaces.get(l.space).members.set(d.account, "eleve"); return { space: l.space, sealed: l.sealed, role: "eleve", opened: 0 }; },
+    open_link: a => { const l = links.get(a.door), d = devices.get(a.t); if (!l) return { error: "link" }; const s = spaces.get(l.space); if (!s.members.has(d.account)) { s.members.set(d.account, "eleve"); s.came.push({ account: d.account, at: 1000 + s.came.length, on: "Mac" }); s.seq += 1; ring(); } return { space: l.space, sealed: l.sealed, role: "eleve", opened: 0 }; },
+    cut_others: a => { const s = member(a.t, a.id); if (!s) return { error: "space" }; for (const [k, l] of [...links]) if (l.space === a.id) links.delete(k); for (const g of guests(s, devices.get(a.t).account)) { s.members.delete(g.account); s.cut.add(g.account); } s.seq += 1; ring(); return { ok: true }; },
     push: a => {
       const s = member(a.t, a.s); if (!s) return { error: "space" };
       const r = a.r.map(x => {
