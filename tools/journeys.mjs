@@ -10203,7 +10203,9 @@ J("C110", "coach", "Nina, grossesse, vue par Léa : la carte, la fiche et l'édi
   await t.step("file « À traiter » : la réponse de Nina, et ce que font ses séances en attendant", async () => {
     const c = t.card(/Nina/);
     await c.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de carte pour la réponse de Nina"); });
-    ok(/grossesse/i.test(await textOf(c)), `carte : ${(await textOf(c)).slice(0, 300)}`);
+    if (t.wide) await t.openCard(/Nina/);
+    const says = await t.cardSays(c);
+    ok(/grossesse/i.test(says), `carte : ${says.slice(0, 300)}`);
     await t.shot("file");
   });
   await t.step("fiche › Dossier : « Avis d'un professionnel de santé attendu », séances douces d'ici là", async () => {
@@ -10841,7 +10843,9 @@ J("E100", "élève", "Fin de séance : « J'ai eu la tête qui tourne à la fin 
     await t.toCoach();
     await unfold(t);
     const cards = await cardsOf(t, /Julie/);
-    ok(/Julie a signalé un malaise/.test(cards[0] || "") && /Son app lui a dit quoi faire, et quand appeler le 15/.test(cards[0] || ""), `première carte de Julie : ${(cards[0] || "aucune").slice(0, 300)}`);
+    if (t.wide) await t.openCard(/Julie a signalé un malaise/);
+    const says = t.wide ? await t.cardSays(t.card(/Julie a signalé un malaise/)) : cards[0] || "";
+    ok(/Julie a signalé un malaise/.test(cards[0] || "") && /Son app lui a dit quoi faire, et quand appeler le 15/.test(says), `première carte de Julie : ${(says || "aucune").slice(0, 300)}`);
     ok(!cards.some((/** @type {string} */ c) => /Julie a battu|Bravo|record/i.test(c)), `un bravo à côté : ${cards.map((/** @type {string} */ c) => c.slice(0, 90)).join(" || ")}`);
     takesNews(await readyReply(t, /Julie a signalé un malaise/, /^Écrire$/));
   });
@@ -10901,7 +10905,8 @@ J("E102", "élève", "Bouton rouge « Urgence : malaise, douleur dans la poitrin
     await t.go("#/eleve/fil");
     await t.see(/Signe grave signalé \(malaise, poitrine ou souffle\) pendant la séance/);
     await t.toCoach();
-    const c = await textOf(t.card(/Julie a signalé/));
+    if (t.wide) await t.openCard(/Julie a signalé/);
+    const c = await t.cardSays(t.card(/Julie a signalé/));
     ok(/un signe grave \(malaise, poitrine ou souffle\)/.test(c) && /On ne sait pas lequel des trois : demande-lui/.test(c), `carte de Léa : ${c.slice(0, 300)}`);
     ok(/lequel des trois/.test(await readyReply(t, /Julie a signalé/, /^Écrire$/)), "la réponse de Léa ne demande pas lequel");
   });
