@@ -161,9 +161,14 @@
 .cb-phead-lbl { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); font-weight: 650; }
 .cb-phead-lbl svg { width: 13px; height: 13px; flex: none; }
 .cb-phead-notes-box.is-private { align-self: stretch; margin-top: 2px; padding: 8px 10px; border-radius: 10px; border: 1px dashed var(--line-2); background: var(--surface-2); }
-/* Le texte à recopier reste sous la barre du haut pendant qu'on compose (RC1-39). */
+/* Le texte à recopier reste sous la barre du haut pendant qu'on compose (RC1-39), sans jamais cacher la séance ouverte ; petit écran : en haut de page. */
+.cb-ed { --cb-beside: min(20vh, 180px); }
+.cb-ed.is-wide { --cb-beside: min(30vh, 280px); }
 .cb-phead-notes-box.is-beside { position: sticky; top: calc(var(--top-h) + var(--safe-t) + 6px); z-index: 5; box-shadow: var(--shadow-1); }
-.cb-phead-notes-box.is-beside .cb-phead-notes { width: 100%; max-height: min(30vh, 240px); overflow-y: auto; overscroll-behavior: contain; -webkit-user-select: text; user-select: text; color: var(--text); }
+.cb-ed-left-in > .cb-phead-notes-box.is-beside { top: 8px; }
+.cb-ed .is-beside ~ .cb-plan :is(.cb-ses, .cb-blk, .cb-item) { scroll-margin-top: calc(var(--top-h) + var(--safe-t) + var(--cb-beside) + 84px); }
+@media (max-height: 600px) { .cb-phead-notes-box.is-beside { position: static; } .cb-ed .is-beside ~ .cb-plan :is(.cb-ses, .cb-blk, .cb-item) { scroll-margin-top: calc(var(--top-h) + var(--safe-t) + 12px); } }
+.cb-phead-notes-box.is-beside .cb-phead-notes { width: 100%; max-height: var(--cb-beside); overflow-y: auto; overscroll-behavior: contain; -webkit-user-select: text; user-select: text; color: var(--text); }
 .cb-more { position: relative; padding: 2px 0; font-weight: 620; }
 .cb-more::after { content: ""; position: absolute; inset: -12px -10px; }
 /* Semaine en rythme fixe : « Lun : Séance A · Mar : Séance C · … » ; chaque morceau reste d'un seul tenant. */
