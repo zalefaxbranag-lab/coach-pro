@@ -6907,7 +6907,14 @@ async function writeFor(t, re, act) {
   await c.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check(`pas de carte « ${re} » dans la file`); });
   const shut = !/\bopen\b/.test((await c.locator(".ca-item").getAttribute("class")) || ""), ask = /^c-q-/.test((await c.getAttribute("data-card")) || "");
   const where = await onCard(t, re);
-  if (t.wide) return where;
+  if (t.wide) {
+    // Un paiement ne se relance pas en ligne : son bouton ouvre la même feuille que sur téléphone.
+    const go = where.getByRole("button", { name: act }).locator("visible=true").first();
+    if ((await where.getByRole("textbox").locator("visible=true").count()) || !(await go.count())) return where;
+    await go.click();
+    await s.getByRole("textbox").first().waitFor({ state: "visible", timeout: 6000 });
+    return s;
+  }
   if (!(shut && ask)) { // toucher la ligne d'une question ouvre déjà la feuille de réponse
     const to = new RegExp(act.source.replace(/\$$/, "(?: à .+)?$"), act.flags); // le bouton dit à qui : « Répondre à Inès »
     const main = where.getByRole("button", { name: to }).locator("visible=true").first();
@@ -7968,7 +7975,8 @@ J("C57", "coach", "Genou de Julie à 3/10 chaque matin depuis deux semaines : la
     await unfold(t);
     const c = t.card(/Julie : douleur au genou depuis 15 jours/);
     await c.waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("pas de carte pour une douleur de 15 jours"); });
-    ok(/Vu avec Julie le 28 déc\., toujours là\./.test(await textOf(c)), `carte : ${await textOf(c)}`);
+    const said = await t.cardSays(c);
+    ok(/Vu avec Julie le 28 déc\., toujours là\./.test(said), `carte : ${said}`);
     await c.scrollIntoViewIfNeeded();
     await t.shot("genou-15-jours");
     await t.cardMore(/Julie : douleur au genou depuis 15 jours/, /^Vu avec Julie$/);
@@ -8023,9 +8031,9 @@ J("C59", "coach", "Gérard doit quatre séances : une seule carte, un seul messa
   await t.step("« Relancer » : un seul message, avec le total", async () => {
     const s = await writeFor(t, /Gérard : 220 € en retard/, /^Relancer$/);
     const said = await textOf(s);
-    ok(t.wide ? /220 € au total/.test(said) : /4 paiements en retard, 220 € au total\./.test(said), `la relance : ${said.slice(0, 300)}`);
+    ok(/4 paiements en retard, 220 € au total\./.test(said), `la relance : ${said.slice(0, 300)}`);
     await t.tap(/^Envoyer/, s);
-    if (!t.wide) await t.sheetClosed();
+    await t.sheetClosed();
     await t.toast(/Gérard/);
     const m = await sent();
     ok(m.length === 1 && /220/.test(m[0]), `messages partis : ${JSON.stringify(m)}`);
