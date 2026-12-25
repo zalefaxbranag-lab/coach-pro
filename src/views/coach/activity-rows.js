@@ -6,6 +6,7 @@ import { useNav } from "../../lib/nav.js";
 import * as E from "../../engine/index.js";
 import { eur, plural, cap } from "../../lib/format.js";
 import { fmtDM, fmtDayRel } from "../../lib/dates.js";
+import { haptic } from "../../lib/haptics.js";
 import { Avatar, Chip, Chips, List, Row, SectionHead, Status } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { followWords, arrivalOf, awaitedWords, soonWords, nextAfterOwed, asksWords, paidIn, nb } from "./activity-data.js";
@@ -103,7 +104,7 @@ export function payBadge(r, today) {
   if (r.forfait && r.forfait.over > 0) return { tone: /** @type {const} */ ("warn"), icon: "triangle-alert", label: "Forfait dépassé" };
   if (r.prepaid) return { tone: /** @type {const} */ ("warn"), icon: "wallet", label: "Payé d'avance" };
   if (r.asks && asksWords(r.asks)) return { tone: /** @type {const} */ ("warn"), icon: "circle-help", label: keep(asksWords(r.asks)) };
-  if (r.status === "paye") return { tone: /** @type {const} */ ("ok"), icon: undefined, label: "À jour" };
+  if (r.status === "paye") return { tone: /** @type {const} */ ("ok"), icon: undefined, label: r.price == null ? "Payé" : "À jour" }; // sans prix, rien ne dit « à jour » (RC1-29)
   if (r.waiting) return { tone: /** @type {const} */ ("info"), icon: "send", label: r.toSend ? "Invitation à envoyer" : "Invitation envoyée" };
   return null;
 }
@@ -121,15 +122,20 @@ export function rowWords(r, today) {
   return { flag: b, text: r.late.length ? keep(`depuis le ${dm(r.late[0].payment.date)}`) : text };
 }
 
+/** Lien pas encore ouvert, et aucun argent en jeu : ni payé, ni attendu. @param {ClientRow} r */
+const awaits = r => r.waiting && !r.late.length && !r.owed && !E.paymentsOf(r.client).length;
+
 /** @param {{ a: Activity, base: string, word: string }} props */
 export function ByStudent({ a, base, word }) {
   const nav = useNav();
   const [filter, setFilter] = useState(/** @type {'tous'|'retard'|'forfaits'} */ ("tous"));
-  // Ses paiements sont dans l'onglet Dossier de sa fiche : la rangée y mène tout droit.
+  // La rangée mène à ses paiements, tout droit (RC1-28).
   /** @param {Client} c */
-  const open = c => nav.go(`${base}/eleve/${encodeURIComponent(c.id)}?tab=dossier`);
+  const open = c => nav.go(`${base}/eleve/${encodeURIComponent(c.id)}?tab=activite`);
   const late = a.rows.filter(r => r.late.length), ending = a.rows.filter(r => r.forfaitSoon);
-  const rows = filter === "retard" && late.length ? late : filter === "forfaits" && ending.length ? ending : a.rows, all = rows === a.rows;
+  // Lien pas encore ouvert, rien de payé : à part, derrière une ligne. Ils ne doivent rien.
+  const [guests, setGuests] = useState(false), here = a.rows.filter(r => !awaits(r)), away = a.rows.length - here.length;
+  const rows = filter === "retard" && late.length ? late : filter === "forfaits" && ending.length ? ending : guests || !here.length ? a.rows : here, all = rows === a.rows || rows === here;
   return html`
     ${(late.length > 0 || ending.length > 0) && html`<${Chips} label=${`Filtrer les ${word}s`}>
       <${Chip} pressed=${all} onClick=${() => setFilter("tous")}>Tous<//>
@@ -139,6 +145,7 @@ export function ByStudent({ a, base, word }) {
     <section class="cc-by" aria-labelledby="cc-par">
       <${SectionHead} id="cc-par" title=${`Payé en ${a.year}`} action=${all && a.ytd > 0 && html`<span class="cc-price tnum">${money(a.ytd)}</span>`} />
       <${StudentRows} rows=${rows} year=${a.year} today=${a.today} word=${word} onOpen=${open} />
+      ${rows === here && away > 0 && html`<button type="button" class="btn ghost ca-tap" onClick=${() => { haptic("tick"); setGuests(true); }}>Voir ${away > 1 ? `les ${away} qui n'ont` : "la personne qui n'a"} pas encore ouvert ${away > 1 ? "leur" : "son"} lien</button>`}
     </section>`;
 }
 

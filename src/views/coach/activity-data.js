@@ -142,9 +142,10 @@ export function followWords(c, today) {
 
 /**
  * Séances dont l'argent attend une réponse du coach (`moneyAsks`), à la place d'« À jour » (V5C-01, V5C-05) : « 1 séance à noter », « 2 séances
- * pas comptées », « 3 séances à voir » (les deux à la fois) ; "" : aucune. @param {{ noted: number, counted: number }} a
+ * pas comptées », « 4 séances à noter, 1 pas comptée » (les mêmes nombres que les cartes d'Aujourd'hui, RC1-13) ; "" : aucune.
+ * @param {{ noted: number, counted: number }} a
  */
-export const asksWords = ({ noted, counted }) => (noted && counted ? `${plural(noted + counted, "séance")} à voir` : noted ? `${plural(noted, "séance")} à noter` : counted ? plural(counted, "séance pas comptée", "séances pas comptées") : "");
+export const asksWords = ({ noted, counted }) => (noted && counted ? `${plural(noted, "séance")} à noter, ${counted} pas ${counted > 1 ? "comptées" : "comptée"}` : noted ? `${plural(noted, "séance")} à noter` : counted ? plural(counted, "séance pas comptée", "séances pas comptées") : "");
 
 /** « lun. 28 déc. » sans coupure au milieu. @param {string} key */
 const dayTxt = key => fmtShort(key).replace(/ /g, "\u00a0");
@@ -461,6 +462,8 @@ export function activityOf(w, now) {
   const paidByMonth = new Map();
   /** @type {LateItem[]} */
   const late = [];
+  /** L'échéance est arrivée, pas encore en retard : à recevoir, dès son jour (RC1-12). @type {LateItem[]} */
+  const toGet = [];
   /** @type {ForfaitItem[]} */
   const forfaits = [];
   /** @type {ClientRow[]} */
@@ -500,7 +503,7 @@ export function activityOf(w, now) {
         myLate.push(item);
         late.push(item);
         lateTotal += amount;
-      }
+      } else if (p.date <= ctoday && !off(p) && !beforeSession(p)) toGet.push({ client: c, payment: p, daysLate: diffDays(p.date, ctoday) });
     }
     // Échéance connue dans le mois sans paiement enregistré (mois suivant, élève tout juste arrivé) : attendue. Suivi en
     // pause : seulement si elle est demandée (mensuel, à partir de la reprise prévue) ; sinon elle est dite à part.
@@ -543,7 +546,7 @@ export function activityOf(w, now) {
       });
     }
   }
-  late.sort((x, y) => y.daysLate - x.daysLate || byName(x.client, y.client));
+  for (const l of [late, toGet]) l.sort((x, y) => y.daysLate - x.daysLate || byName(x.client, y.client));
   forfaits.sort((x, y) => x.forfait.left - y.forfait.left || byName(x.client, y.client));
   rows.sort((x, y) => byName(x.client, y.client));
 
@@ -575,7 +578,7 @@ export function activityOf(w, now) {
     paidMonth, paidPrev, expected, lateTotal, overTotal,
     active: activeNow.length, activePrev, paused: pausedNow.length, held,
     sessions: sessionsDone(w, from, today), sessionsPrev: sessionsDone(w, prevFrom, prevTo), sessionsWithMe: sessionsDone(w, from, today, undefined, true),
-    months, ytd, before, covered, total, thresholds, late, forfaits, rows, invites,
+    months, ytd, before, covered, total, thresholds, late, toGet, forfaits, rows, invites,
     // « Si tout ce qui est attendu est payé » : l'attendu du mois entier, retards compris (la phrase le dit).
     projection: projectionOf(paidByMonth, firstYm, ym, today, total, thresholds, expected),
   };

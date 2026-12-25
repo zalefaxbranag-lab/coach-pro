@@ -1,6 +1,6 @@
 // @ts-check
 /* Paiements (onglet coach) : « Qui me doit quoi ? ». Un grand chiffre (encaissé ce mois-ci) et la phrase qui dit le reste ;
-   « À relancer », une personne à la fois ; « À prévoir », les forfaits qui finissent et les séances pas comptées ; puis des
+   « À relancer » (en retard) et « À recevoir » (l'échéance est arrivée), une ligne par personne ; « À prévoir », les forfaits qui finissent et les séances pas comptées ; puis des
    lignes qui ouvrent leur page : `${base}/activite/<page>` (par élève, chiffres du mois, seuils), et l'export. */
 import { html, useEffect, useState, useMemo } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
@@ -55,8 +55,8 @@ export function owingOf(late) {
  */
 export function headline(a) {
   const late = a.lateTotal > 0 ? `${money(a.lateTotal)} en retard` : "";
-  if (a.paidMonth > 0) return { label: "Encaissé ce mois-ci", amount: money(a.paidMonth), say: a.expected > 0 ? `Encore ${money(a.expected)} attendus` : "Plus rien d'attendu ce mois-ci.", late };
-  return a.expected > 0 ? { label: "Attendu ce mois-ci", amount: money(a.expected), say: "Rien d'encaissé pour l'instant", late } : null;
+  if (a.paidMonth > 0) return { label: "Encaissé ce mois-ci", amount: money(a.paidMonth), say: a.expected > 0 ? `Encore ${money(a.expected)} attendus` : "Plus rien d'attendu ce mois-ci.", join: ", dont ", late };
+  return a.expected > 0 ? { label: "Attendu ce mois-ci", amount: money(a.expected), say: "Rien d'encaissé pour l'instant", join: ", et ", late } : null;
 }
 
 /** @param {{ base: string, page?: string, mode?: 'demo'|'solo' }} props `page` : « eleves », « mois », « seuils » ; vide : l'écran. */
@@ -75,7 +75,10 @@ export function ActivityView({ base, page = "" }) {
   return html`<${Payments} w=${w} a=${a} now=${now} base=${base} word=${word} />`;
 }
 
-/** L'écran : le chiffre, à relancer, à prévoir, les lignes. @param {{ w: World, a: Activity, now: number, base: string, word: string }} p */
+/** Personnes « à recevoir » montrées d'abord ; les autres derrière « Voir les N autres ». */
+const FIRST = 6;
+
+/** L'écran : le chiffre, à relancer, à recevoir, à prévoir, les lignes. @param {{ w: World, a: Activity, now: number, base: string, word: string }} p */
 function Payments({ w, a, now, base, word }) {
   const nav = useNav();
   const [remind, setRemind] = useState(/** @type {RemindTarget|null} */ (null));
@@ -85,9 +88,11 @@ function Payments({ w, a, now, base, word }) {
   /** Paiement à noter : `payment`, celui-là ; sinon la feuille demande « C'est pour quoi ? ». */
   const [paying, setPaying] = useState(/** @type {{ id: string, payment?: string }|null} */ (null));
   const sent = useMemo(() => (a.late.length ? remindersSent(w, now) : {}), [w, now, a.late.length]);
-  const owing = useMemo(() => owingOf(a.late), [a]);
+  const owing = useMemo(() => owingOf(a.late), [a]), getting = useMemo(() => owingOf(a.toGet), [a]);
+  const [allDue, setAllDue] = useState(false);
   const go = (/** @type {string} */ to) => () => nav.go(`${base}${to}`);
-  const fiche = (/** @type {Client} */ c) => nav.go(`${base}/eleve/${encodeURIComponent(c.id)}`);
+  /** Ses paiements, tout droit : c'est là que tout se règle, ses séances pas comptées aussi (RC1-13). @param {Client} c */
+  const fiche = c => nav.go(`${base}/eleve/${encodeURIComponent(c.id)}?tab=activite`);
   // Un signe grave attend le coach : pas de rappel d'argent à cette personne, comme dans la file ; le lien mène à sa carte (RC-07).
   const care = (/** @type {Client} */ c) => E.careFirst(w, c, now), toCare = () => nav.go(base);
   // Séances que l'argent attend (pas notées, pas comptées) : tant qu'il y en a, rien n'est « à jour » (V5C-01, V5C-05).
@@ -120,17 +125,22 @@ function Payments({ w, a, now, base, word }) {
           ${head ? html`
             <div class="stack" style="--gap:6px"><span class="small sub">${head.label}</span><span class="cc-huge">${head.amount}</span></div>
             ${a.paidMonth > 0 && a.expected > 0 && html`<${MonthBar} a=${a} />`}
-            <p class="sub cc-say">${nb(head.say)}${head.late ? html`, dont <b class="cc-flag danger">${head.late}</b>.` : head.say.endsWith(".") ? "" : "."}</p>`
+            <p class="sub cc-say">${nb(head.say)}${head.late ? html`${head.join}<b class="cc-flag danger">${head.late}</b>.` : head.say.endsWith(".") ? "" : "."}</p>`
           : html`<p class="sub cc-say">${priced ? "Rien d'attendu ce mois-ci." : `Fixe le tarif de chaque ${word} : l'app compte le reste.`}</p>`}
           ${head || priced ? html`<${Button} kind="primary" icon="plus" block onClick=${note}>Noter un paiement reçu<//>`
             : html`<${Button} kind="primary" icon="euro" block onClick=${go("/moi/tarifs")}>Fixer mes tarifs<//>`}
         <//>
-        ${owing.length > 0 ? html`<section class="section" aria-labelledby="cc-relancer">
+        ${owing.length > 0 && html`<section class="section" aria-labelledby="cc-relancer">
             <${SectionHead} id="cc-relancer" title="À relancer" />
             <div class="card cc-owes">${owing.map(o => html`<${OwingItem} key=${o.client.id} o=${o} care=${care(o.client)} onCare=${toCare} sentAt=${Math.max(0, ...o.items.map(i => sent[i.payment.id] || 0))} now=${now}
               onOpen=${fiche} onPaid=${() => paid(o)} onRemind=${() => reminder(o)} />`)}</div>
-          </section>`
-          : head && !asked.length && html`<p class="cc-calm"><${Icon} name="circle-check" size=${20} />Tout le monde est à jour.</p>`}
+          </section>`}
+        ${getting.length > 0 && html`<section class="section" aria-labelledby="cc-recevoir">
+            <${SectionHead} id="cc-recevoir" title="À recevoir" />
+            <div class="card cc-owes">${(allDue || getting.length <= FIRST + 1 ? getting : getting.slice(0, FIRST)).map(o => html`<${DueItem} key=${o.client.id} o=${o} today=${a.today} onOpen=${fiche} onPaid=${() => paid(o)} />`)}</div>
+            ${!allDue && getting.length > FIRST + 1 && html`<button type="button" class="btn ghost ca-tap" onClick=${() => { haptic("tick"); setAllDue(true); }}>Voir les ${getting.length - FIRST} autres</button>`}
+          </section>`}
+        ${head && !owing.length && !getting.length && !asked.length && !a.overTotal && html`<p class="cc-calm"><${Icon} name="circle-check" size=${20} />Tout le monde est à jour.</p>`}
       </div>
       <div class="cc-act-col">
         ${soon && html`<section class="section" aria-labelledby="cc-prevoir">
@@ -139,7 +149,7 @@ function Payments({ w, a, now, base, word }) {
             ${a.forfaits.map(item => html`<${PackItem} key=${item.client.id} item=${item} care=${care(item.client)} onCare=${toCare}
               onRenew=${() => { haptic("tap"); setRenew(item.client.id); }} onRemind=${() => setRemind({ kind: "forfait", client: item.client, forfait: item.forfait })} />`)}
             ${asked.length > 0 && html`<${Row} icon="circle-help" tone="neutral" title=${cap(asksWords(sumAsks(asked)))}
-              sub=${nb(`${joinFr(asked.map(r => E.shownName(w, r.client)))} : pas encore ${asked.length > 1 || (sumAsks(asked).noted + sumAsks(asked).counted) > 1 ? "comptées" : "comptée"}.`)}
+              sub=${nb(joinFr(asked.map(r => E.shownName(w, r.client))))}
               onClick=${() => { if (asked.length > 1) nav.go(base); else fiche(asked[0].client); }} />`}
           </div>
         </section>`}
@@ -197,7 +207,7 @@ function CareFirst({ text, onCare }) {
 function OwingItem({ o, care, onCare, sentAt, now, onOpen, onPaid, onRemind }) {
   const c = o.client, name = `${c.firstName} ${c.lastName}`.trim(), n = o.items.length, late = `En retard de ${plural(o.days, "jour")}`;
   return html`<div class="cc-owe">
-    <button type="button" class="cc-who" onClick=${() => onOpen(c)} aria-label=${`Fiche ${E.deNom(name)}`}>
+    <button type="button" class="cc-who" onClick=${() => onOpen(c)} aria-label=${`Paiements ${E.deNom(name)}`}>
       <${Avatar} person=${c} />
       <span class="grow stack" style="--gap:2px">
         <span class="strong wrap-any">${name}</span>
@@ -210,6 +220,23 @@ function OwingItem({ o, care, onCare, sentAt, now, onOpen, onPaid, onRemind }) {
       <${Button} kind="ok-soft" icon="check" onClick=${onPaid}>Marquer payé<//>
       ${!care && html`<${Button} kind="secondary" icon="send" onClick=${onRemind}>Relancer<//>`}
     </div>
+  </div>`;
+}
+
+/**
+ * Une personne dont l'échéance est arrivée : depuis quand, combien, et « Payé ». Rien à relancer encore.
+ * @param {{ o: Owing, today: string, onOpen: (c: Client) => void, onPaid: () => void }} p
+ */
+function DueItem({ o, today, onOpen, onPaid }) {
+  const c = o.client, name = `${c.firstName} ${c.lastName}`.trim(), n = o.items.length, since = E.dayWord(o.items[0].payment.date, today);
+  return html`<div class="cc-due">
+    <button type="button" class="cc-who" onClick=${() => onOpen(c)} aria-label=${`Paiements ${E.deNom(name)}`}>
+      <${Avatar} person=${c} />
+      <span class="grow stack" style="--gap:2px"><span class="strong wrap-any">${name}</span>
+        <span class="small sub">${o.items[0].daysLate ? `Depuis ${since}` : "Aujourd'hui"}${n > 1 ? ` · ${n} paiements` : ""}</span></span>
+      <span class="cc-amount tnum">${eur(o.sum / 100)}</span>
+    </button>
+    <${Button} kind="ok-soft" icon="check" label=${`Payé par ${name}`} onClick=${onPaid}>Payé<//>
   </div>`;
 }
 
