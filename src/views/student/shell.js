@@ -43,14 +43,14 @@ export function StudentShell({ base, mode }) {
       <${ErrorBoundary} key=${`join-${me.id}`} where="eleve:accueil"><${JoinFlow} base=${base} clientId=${me.id} /><//>
     </div></div>`;
   }
-  // Suivi terminé (K2) : plus d'app de suivi, l'historique continue dans l'espace solo.
-  if (mode !== "solo" && me.status === "termine") {
-    return html`<div class="shell"><div class="shell-main">
-      <${ErrorBoundary} key=${`fin-${me.id}`} where="eleve:fin"><${EndedView} /><//>
-    </div></div>`;
-  }
   const rest = nav.path.startsWith(base) ? nav.path.slice(base.length) : "";
   const [a = "", b = ""] = rest.split("/").filter(Boolean);
+  // Suivi terminé (K2) : plus d'app de suivi, l'historique continue dans l'espace solo. Le fil, lui, se relit (une notification y mène).
+  if (mode !== "solo" && me.status === "termine") {
+    return html`<div class="shell"><div class="shell-main">
+      <${ErrorBoundary} key=${`fin-${me.id}-${a}`} where="eleve:fin">${a === "fil" ? html`<${ThreadView} base=${base} mode=${mode} over />` : html`<${EndedView} base=${base} />`}<//>
+    </div></div>`;
+  }
   const p = { base, mode };
   /** @type {any} */
   let view = null;

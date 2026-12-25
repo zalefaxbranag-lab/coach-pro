@@ -13,12 +13,13 @@ import { Icon } from "../../ui/icons.js";
 import { Say } from "../../ui/say.js";
 import { Boot } from "../../ui/boot-view.js";
 import { Screen, useConfirm, useToast } from "../../ui/screen.js";
-import { closeLinked, forgetHere, iconPass, newCoach, openLinked } from "../../sync/live.js";
+import { closeLinked, forgetHere, iconPass, newCoach, onShutOut, openLinked } from "../../sync/live.js";
 import { useSync } from "../../sync/state.js";
 import { AccentSync, spaceFailure } from "./spaces.js";
 import { noteReal, realHints, shown } from "./kept.js";
 import { WorldSync } from "./world-sync.js";
 import { AccountPage } from "./account-page.js";
+import { Stranger } from "./guests.js";
 import { LinkTip } from "./link-tips.js";
 
 /** @typedef {import("../../sync/live.js").LinkedNs} LinkedNs */
@@ -32,7 +33,7 @@ export const ownerOf = (w, ns) => (ns === "pro" ? w.coach : w.clients.find(c => 
  * @param {{ ns: LinkedNs, children?: any }} props
  */
 export function LinkedSpace({ ns, children }) {
-  const [state, setState] = useState(/** @type {'attente'|'ouvert'|'rien'|'coupé'|'panne'} */ ("attente"));
+  const [state, setState] = useState(/** @type {'attente'|'ouvert'|'rien'|'coupé'|'dehors'|'panne'} */ ("attente"));
   const [failure, setFailure] = useState(/** @type {unknown} */ (null));
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -41,6 +42,7 @@ export function LinkedSpace({ ns, children }) {
     openLinked(ns).then(s => { if (alive) setState(s); }, e => { if (alive) { logError(`espace:${ns}`, e); setFailure(e); setState("panne"); } });
     return () => { alive = false; closeLinked(ns); };
   }, [ns, attempt]);
+  useEffect(() => onShutOut(n => { if (n === ns) { noteReal(ns, null); setState("dehors"); } }), [ns]);
   useEffect(() => {
     const again = (/** @type {string} */ n) => { if (n === ns) setAttempt(a => a + 1); };
     shown.add(again);
@@ -48,6 +50,7 @@ export function LinkedSpace({ ns, children }) {
   }, [ns]);
   if (state === "rien") return html`<${NoAccount} ns=${ns} />`;
   if (state === "coupé") return html`<${CutOff} ns=${ns} />`;
+  if (state === "dehors") return html`<${ShutOut} />`;
   if (state === "panne") {
     const f = spaceFailure(failure);
     return html`<${Screen} noTabs><${Say} icon="triangle-alert" title=${f.title} text=${f.text} role="alert">
@@ -108,6 +111,15 @@ function NoAccount({ ns }) {
     <//>`}<//>`;
 }
 
+/** Entré avec le lien de quelqu'un, qui n'a pas reconnu cet appareil : plus rien n'est là. */
+function ShutOut() {
+  const nav = useNav();
+  return html`<${Screen} noTabs><${Say} icon="lock" title="Cet accès a été coupé" text="La personne à qui est ce suivi n'a pas reconnu cet appareil. Rien n'en reste ici."
+    foot=${html`<p class="li-small">C'était toi ? Ton mot de passe, ou un nouveau lien de ton coach, t'y ramène.</p>`}>
+    <${Button} size="l" block onClick=${() => nav.go("/", { replace: true })}>Retour à l'accueil<//>
+  <//><//>`;
+}
+
 /** Déconnecté depuis un autre appareil (téléphone perdu, vendu…) : rien ne se lit plus ici, et rien ne s'efface sans la personne. @param {{ ns: LinkedNs }} props */
 function CutOff({ ns }) {
   return html`<${Screen} noTabs><${CutOffIn} ns=${ns} /><//>`;
@@ -128,8 +140,8 @@ function CutOffIn({ ns }) {
 }
 
 /**
- * En haut de l'écran, une seule chose à la fois, seulement quand ça compte : ce suivi a été fermé de l'autre côté, plus de place, du
- * travail attend le réseau ; sinon, un conseil (link-tips.js).
+ * En haut de l'écran, une seule chose à la fois, seulement quand ça compte : ce suivi a été fermé de l'autre côté, quelqu'un d'autre
+ * vient d'y entrer, plus de place, du travail attend le réseau ; sinon, un conseil (link-tips.js).
  * @param {{ ns: LinkedNs }} props
  */
 export function LinkTop({ ns }) {
@@ -143,6 +155,7 @@ export function LinkTop({ ns }) {
     return html`<div class="link-top warn" role="status"><${Icon} name="log-out" /><span class="grow">${`Ce lien est fermé. Demande le nouveau${w.coach ? ` à ${w.coach.firstName}` : ""}.`}</span>
       <button type="button" onClick=${() => nav.go("/?lien=1")}>Le coller</button></div>`;
   }
+  if (ns === "suivi" && s.guest) return html`<${Stranger} key=${s.guest.at} guest=${s.guest} />`;
   if (s.phase === "full") return html`<div class="link-top warn" role="status"><${Icon} name="triangle-alert" /><span class="grow">Plus de place en ligne : tes derniers changements restent sur cet appareil.</span></div>`;
   if (late) return html`<div class="link-top" role="status"><${Icon} name="wifi-off" /><span class="grow">Pas de réseau. Tout est gardé ici, ça partira tout seul.</span></div>`;
   return s.ready ? html`<${LinkTip} ns=${ns} />` : null;

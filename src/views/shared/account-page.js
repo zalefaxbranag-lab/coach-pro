@@ -22,6 +22,7 @@ import { MailField, PasswordField } from "./account-screens.js";
 import { PASS_MIN, trouble, troubleOf } from "./account-words.js";
 import { noteReal } from "./kept.js";
 import { NotifyCard } from "./notify.js";
+import { useCutGuests } from "./guests.js";
 
 /** @typedef {import("../../sync/live.js").LinkedNs} LinkedNs */
 /** @typedef {import("./account-words.js").Trouble} Trouble */
@@ -48,6 +49,8 @@ export function AccountPage({ ns }) {
   useEffect(() => { if (sync.phase !== "off" && t && !me) void load(); }, [sync.phase]);
   const coach = ns === "suivi" && w.coach ? w.coach.firstName : "", safe = !!me && (me.password || me.recovery);
   const away = () => { noteReal(ns, null); nav.go("/", { replace: true }); };
+  // Entrés avec le lien du coach après cet élève : ses autres navigateurs, ou quelqu'un d'autre.
+  const guests = ns === "suivi" && me ? (me.spaces || []).flatMap((/** @type {any} */ s) => s.guests || []) : [], guest = useCutGuests(() => void load());
 
   /** @param {{ id: string, label: string }} d */
   const drop = async d => {
@@ -82,16 +85,19 @@ export function AccountPage({ ns }) {
       ${t && html`<${Notice} tone="warn" icon=${sync.phase === "off" ? "wifi-off" : "triangle-alert"} action=${html`<${Button} kind="secondary" size="s" onClick=${load}>Réessayer<//>`}>${t.text}<//>`}
       ${!me && !t && html`<p class="sub text-center" role="status">Un instant…</p>`}
       ${me && html`
-        <${List}>
+        ${(me.password || me.recovery) && html`<${List}>
           ${me.password && html`<${Row} icon="user" title=${mail || "E-mail et mot de passe"} sub="Changer d'e-mail ou de mot de passe" onClick=${() => setOpen("mdp")} />`}
           <${Row} icon="lock" title="Code de secours" sub=${me.recovery ? "Tu en as un. Perdu ? Refais-le." : "Il te ramène ici si tu oublies ton mot de passe."} onClick=${() => setOpen("code")} />
-        <//>
+        <//>`}
         <${NotifyCard} ns=${ns} coach=${coach} />
         <section class="stack" style="--gap:10px"><${SectionHead} title="Mes appareils" />
           <${List}>
             ${me.devices.map((/** @type {any} */ d) => html`<${Row} key=${d.id} icon=${/Mac|PC|Chromebook/.test(d.label) ? "laptop" : "smartphone"} tone="neutral" title=${d.label || "Appareil"}
               sub=${d.id === me.device ? "Cet appareil" : `Vu ${fmtAgo(Math.min(now, Date.parse(d.seen) || now), now)}`}
               right=${d.id !== me.device ? html`<${Button} size="s" kind="ghost" loading=${busy === d.id} label=${`Déconnecter ${d.label}`} onClick=${() => drop(d)}>Déconnecter<//>` : null} />`)}
+            ${guests.length > 0 && html`<${Row} icon="shield-alert" tone="warn" title=${guests.length > 1 ? `${guests.length} autres appareils` : guests[0].on || "Autre appareil"}
+              sub=${guests.length > 1 ? `Entrés avec ton lien, le dernier ${fmtAgo(guests[0].at, now)}` : `Entré avec ton lien, ${fmtAgo(guests[0].at, now)}`}
+              right=${html`<${Button} size="s" kind="ghost" loading=${guest.busy} onClick=${guest.cut}>Couper<//>`} />`}
             <${Row} icon="plus" title="Ajouter un appareil" sub="Téléphone, tablette ou ordinateur" onClick=${() => setOpen("lien")} />
           <//></section>
         <div class="stack" style="--gap:4px">

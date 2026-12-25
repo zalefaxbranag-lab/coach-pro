@@ -399,11 +399,13 @@ export function createHandler(deps: Deps): (req: Request) => Promise<Response> {
       case "leave_space":
         return await clean(await deps.rpc("leave_space", { t, id: str(a.id, UUID) }));
       case "new_link":
-        return await deps.rpc("new_link", { t, id: str(a.id, UUID), door: await hash(a.door), sealed: text(a.sealed, 60_000) });
+        return await deps.rpc("new_link", { t, id: str(a.id, UUID), door: await hash(a.door), sealed: text(a.sealed, 60_000), again: a.again === true });
       case "drop_link":
         return await deps.rpc("drop_link", { t, id: str(a.id, UUID) });
       case "kick":
         return await deps.rpc("kick", { t, id: str(a.id, UUID) });
+      case "cut_others":
+        return await deps.rpc("cut_others", { t, id: str(a.id, UUID) });
       case "open_link":
         if (!perDoor(ip, at)) return { error: "rate" };
         return await deps.rpc("open_link", { t, door: await hash(a.door) });

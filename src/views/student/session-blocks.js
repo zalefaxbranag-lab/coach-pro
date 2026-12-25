@@ -280,13 +280,19 @@ export function StepIntervals(p) {
   const head = html`<div class="eyebrow">Intervalles</div>`;
   const work = dist ? fmtDist(/** @type {number} */ (first.m)) : fmtSec(/** @type {number} */ (cfg.workSec));
   const desc = `${cfg.rounds} × ${work}${cfg.restSec ? `, récupération ${fmtSec(cfg.restSec)}` : ""}`;
-  const act = finished || (st.phase === "effort" && !dist) || st.phase === "recup" ? { label: "", go: () => {} }
+  const paused = !!st.pausedAt, pause = () => saveBlock(p, { iv: ivTogglePause(st, Date.now()) });
+  // Un gros bouton à chaque instant (EL1-01), même quand le chrono mène : « Pause » pendant l'effort, l'effort d'après pendant la récupération.
+  const act = finished ? { label: "", go: () => {} }
     : st.phase === "idle" ? { label: item.done ? `Effort ${item.done + 1} : go` : "Go", icon: "play", go: () => { haptic("warn"); saveBlock(p, { iv: ivGo(st, Date.now()) }); } }
-      : st.phase === "effort" ? { label: `Fait : ${work}`, go: () => {
-        const r = ivFinishEffort(st, cfg, Date.now());
-        if (r.log && doneNow(item.itemId) < r.log.round) logOne(item, { ...plannedValues(item, r.log.round - 1), sec: r.log.sec }, r.log.at);
-        saveBlock(p, { iv: r.state });
-      } } : { label: "Continuer", icon: "arrow-right", go: () => { close(); goNext(); } };
+      : st.phase === "done" ? { label: "Continuer", icon: "arrow-right", go: () => { close(); goNext(); } }
+        : paused ? { label: "Reprendre", icon: "play", go: pause }
+          : st.phase === "recup" ? { label: `Effort ${st.round + 1} : go`, icon: "play", go: () => { haptic("warn"); saveBlock(p, { iv: ivGo(st, Date.now()) }); } }
+            : !dist ? { label: "Pause", icon: "pause", go: pause }
+              : { label: `Fait : ${work}`, go: () => {
+                const r = ivFinishEffort(st, cfg, Date.now());
+                if (r.log && doneNow(item.itemId) < r.log.round) logOne(item, { ...plannedValues(item, r.log.round - 1), sec: r.log.sec }, r.log.at);
+                saveBlock(p, { iv: r.state });
+              } };
   useDock(p.setDo, act.label, act.go, act);
   if (finished) {
     const all = item.done >= cfg.rounds;
@@ -309,15 +315,15 @@ export function StepIntervals(p) {
     </div>`;
   }
   const c = ivClock(st, cfg, now);
-  const paused = !!st.pausedAt;
-  const pauseBtn = html`<${Button} kind="secondary" size="l" icon=${paused ? "play" : "pause"} onClick=${() => saveBlock(p, { iv: ivTogglePause(st, Date.now()) })}>${paused ? "Reprendre" : "Pause"}<//>`;
+  // « Pause » : ici quand le dock montre un autre geste (« Fait », l'effort d'après).
+  const pauseBtn = html`<${Button} kind="secondary" size="l" icon="pause" onClick=${pause}>Pause<//>`;
   if (st.phase === "effort") {
     return html`<div class="sa-step">${head}
       <div class="sa-clockwrap">
         <${BigClock} tone="effort" value=${c.left !== null ? clock(c.left) : clock(c.elapsed)} ratio=${c.left !== null && c.total ? c.left / c.total : 1}
           label=${`Effort ${st.round} sur ${cfg.rounds}`} sub=${paused ? "En pause" : `${item.name} · ${work}`} />
       </div>
-      <div class="sa-twobtn mt12">${pauseBtn}<${Button} kind="ghost" size="l" icon="flag" onClick=${() => { saveBlock(p, { iv: { phase: "done", round: st.round, t: Date.now() } }); close(); }}>Arrêter<//></div>
+      <div class=${cx("mt12", dist && !paused && "sa-twobtn")}>${dist && !paused && pauseBtn}<${Button} kind="ghost" size="l" block icon="flag" onClick=${() => { saveBlock(p, { iv: { phase: "done", round: st.round, t: Date.now() } }); close(); }}>Arrêter<//></div>
     </div>`;
   }
   if (st.phase === "recup") {
@@ -326,7 +332,7 @@ export function StepIntervals(p) {
         <${BigClock} tone="rest" value=${clock(c.left || 0)} ratio=${c.total ? (c.left || 0) / c.total : 0} label="Récupération"
           sub=${paused ? "En pause" : `Effort ${st.round + 1} sur ${cfg.rounds} ensuite`} />
       </div>
-      <div class="sa-twobtn mt12">${pauseBtn}<${Button} kind="secondary" size="l" icon="play" onClick=${() => saveBlock(p, { iv: ivGo(st, Date.now()) })}>Passer<//></div>
+      ${!paused && html`<div class="mt12"><${Button} kind="secondary" size="l" block icon="pause" onClick=${pause}>Pause<//></div>`}
     </div>`;
   }
   return html`<div class="sa-step">${head}<h2 class="h1 sa-ex-name">Intervalles faits</h2>
@@ -359,7 +365,7 @@ export function StepMobility(p) {
   const items = step.items;
   const st = blockState(p);
   const timer = st && st.timer && typeof st.timer.start === "number" ? st.timer : null;
-  const finished = run.closed.includes(step.key) || items.every(it => it.done >= it.sets.length);
+  const all = items.every(it => it.done >= it.sets.length), finished = all || run.closed.includes(step.key);
   // Minuteur d'un exercice tenu : à la fin, la série est notée toute seule.
   useEffect(() => {
     if (!timer) return;
@@ -379,7 +385,7 @@ export function StepMobility(p) {
     if (!sets.length || logMany(sets, warm ? "Échauffement noté" : "Mobilité notée")) goNext();
   });
   return html`<div class="sa-step">
-    <h2 class="h1 sa-ex-name">${finished ? `${name} ${warm ? "fait" : "faite"}` : name}</h2>
+    <h2 class="h1 sa-ex-name">${finished ? `${name} ${all ? (warm ? "fait" : "faite") : (warm ? "passé" : "passée")}` : name}</h2>
     ${!finished && html`<p class="sub">${step.block.minutes ? `${step.block.minutes} min, sans` : "Sans"} forcer, en respirant.</p>`}
     <div class="sa-mob mt16" role="list">
       ${items.map(it => {

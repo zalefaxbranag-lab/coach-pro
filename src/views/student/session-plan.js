@@ -637,27 +637,37 @@ export function isStepDone(step, closed) {
 }
 
 /**
- * Index de la première étape à faire. Une consigne ou un AMRAP suivis d'une étape déjà commencée comptent comme faits.
- * -1 : tout est fait.
- * @param {Step[]} steps @param {Set<string>} [closed]
+ * Reste-t-il quelque chose à faire à cette étape ? Une consigne ou un AMRAP ne se réclament plus dès qu'une étape d'après est
+ * commencée ; l'échauffement (ou la mobilité du début), dès qu'un exercice d'après l'est : on ne s'échauffe pas à la fin.
+ * @param {Step[]} steps @param {number} i @param {Set<string>} [closed]
  */
-export function firstOpenStep(steps, closed) {
-  const started = steps.map(s => stepCounts(s).logged > 0);
-  for (let i = 0; i < steps.length; i++) {
-    if (isStepDone(steps[i], closed)) continue;
-    if ((steps[i].kind === "texte" || steps[i].kind === "amrap") && started.slice(i + 1).some(Boolean)) continue;
-    return i;
-  }
-  return -1;
+export function isStepOpen(steps, i, closed) {
+  const s = steps[i];
+  if (!s || isStepDone(s, closed)) return false;
+  const past = (/** @type {(x: Step) => boolean} */ is) => steps.slice(i + 1).some(x => is(x) && stepCounts(x).logged > 0);
+  if (s.kind === "texte" || s.kind === "amrap") return !past(() => true);
+  return s.kind !== "mobilite" || !past(x => x.kind !== "mobilite");
+}
+
+/** Index de la première étape à faire. -1 : tout est fait. @param {Step[]} steps @param {Set<string>} [closed] */
+export const firstOpenStep = (steps, closed) => steps.findIndex((_, i) => isStepOpen(steps, i, closed));
+
+/**
+ * La suite, vue de l'étape `cur` : la prochaine étape à faire après elle ; à défaut, la première restée ouverte avant (exercice
+ * passé, série supprimée), et `back` est vrai. `left` : combien il en reste, sans compter `cur`. `index` -1 : plus rien ailleurs.
+ * Avant, seule la suite était cherchée : un exercice passé, puis le dernier fini, et la séance n'avait plus aucun bouton (EL1-01).
+ * @param {Step[]} steps @param {number} cur @param {Set<string>} [closed]
+ * @returns {{ index: number, back: boolean, left: number }}
+ */
+export function nextStep(steps, cur, closed) {
+  const open = steps.map((_, i) => i).filter(i => i !== cur && isStepOpen(steps, i, closed)), after = open.find(i => i > cur);
+  return { index: after ?? open[0] ?? -1, back: after === undefined && open.length > 0, left: open.length };
 }
 
 /** État d'une étape pour la liste « Plan de la séance ». @param {Step[]} steps @param {number} i @param {Set<string>} [closed] @returns {'fait'|'en_cours'|'a_faire'} */
 export function stepState(steps, i, closed) {
-  const s = steps[i];
-  if (isStepDone(s, closed)) return "fait";
-  const open = firstOpenStep(steps, closed);
-  if (open === -1 || i < open) return "fait";
-  return stepCounts(s).logged > 0 ? "en_cours" : "a_faire";
+  if (!isStepOpen(steps, i, closed)) return "fait";
+  return stepCounts(steps[i]).logged > 0 ? "en_cours" : "a_faire";
 }
 
 /**

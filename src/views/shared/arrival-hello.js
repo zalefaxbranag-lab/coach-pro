@@ -11,16 +11,18 @@ import { Button } from "../../ui/components.js";
 import { Missing } from "../../ui/lazy.js";
 
 /**
- * « Nadia, Léa t'invite sur Élan ». @param {{ coach: string, first?: string, busy?: boolean, onStart?: () => void, note?: any, onLegal?: () => void }} p
+ * « Nadia, Léa t'invite sur Élan ». `back` : le lien a déjà servi, on y revient.
+ * @param {{ coach: string, first?: string, busy?: boolean, back?: boolean, onStart?: () => void, note?: any, onLegal?: () => void }} p
  */
-export function Welcome({ coach, first = "", busy, onStart, note, onLegal }) {
+export function Welcome({ coach, first = "", busy, back, onStart, note, onLegal }) {
   const who = coach || "Ton coach";
   return html`<${Say} mark=${initials(coach || "é", "")} title=${`${first ? `${first}, ${coach || "ton coach"}` : who} t'invite sur ${APP_NAME}`}
     text=${`Ton programme, tes séances et tes échanges avec ${coach || "ton coach"}, au même endroit.`}
-    foot=${html`<p class="li-small">2 minutes. Ni e-mail, ni mot de passe.</p>
+    foot=${html`<p class="li-small">2 minutes, sans e-mail ni mot de passe pour commencer.</p>
+      <p class="li-small">Ce lien est à toi : ne le transfère à personne.</p>
       ${onLegal && html`<button type="button" class="li-link" onClick=${onLegal}>Ce que devient ce que tu notes</button>`}`}>
     ${note}
-    <${Button} size="l" block iconRight="arrow-right" loading=${!!busy} disabled=${!onStart && !busy} onClick=${onStart}>Commencer<//>
+    <${Button} size="l" block iconRight="arrow-right" loading=${!!busy} disabled=${!onStart && !busy} onClick=${onStart}>${back ? "Continuer" : "Commencer"}<//>
   <//>`;
 }
 

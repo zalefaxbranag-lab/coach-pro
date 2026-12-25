@@ -43,7 +43,7 @@ export function createAccounts({ db, call, label = deviceLabel, now = Date.now }
   /** @param {'pro'|'suivi'} ns @param {Record<string, any>} [more] @returns {Acct} */
   const fresh = (ns, more = {}) => ({ ns, role: ns === "pro" ? "coach" : "eleve", state: "pending", token: token(), space: uuid(), master: b64u(random(32)), since: now(), ...more });
   /** Tout ce que cet appareil sait d'un compte, sauf le monde (lib/store.js). @param {'pro'|'suivi'} ns @param {Record<string, any>} [then] rangé dans la même écriture */
-  const forget = (ns, then = {}) => db.dropRecs(`${ns}|`, { ...Object.fromEntries(["acct", "cur", "side", "sid", "files", "links", "leave", "push"].map(k => [`${k}:${ns}`, undefined])), ...then });
+  const forget = (ns, then = {}) => db.dropRecs(`${ns}|`, { ...Object.fromEntries(["acct", "cur", "side", "sid", "files", "links", "leave", "push", "guest"].map(k => [`${k}:${ns}`, undefined])), ...then });
 
   /** Compte rejoint depuis cet appareil. @param {any} r réponse du serveur @param {string} tk @param {any} box clé maîtresse et e-mail @returns {Promise<Out>} */
   async function arrive(r, tk, box) {
@@ -108,11 +108,17 @@ export function createAccounts({ db, call, label = deviceLabel, now = Date.now }
       return r.error ? { error: r.error } : arrive(r, tk, await openBox(key, "secours", r.wrap));
     },
 
-    /** Ce qu'un lien annonce (de qui, pour qui), sans rien ouvrir. @param {string} secret @returns {Promise<{ box?: LinkBox, opened?: number, error?: string }>} */
+    /**
+     * Ce qu'un lien annonce (de qui, pour qui), sans rien ouvrir. `last` : le dernier appareil entré par lui. `guarded` : l'élève a mis un
+     * mot de passe, le lien seul n'ouvre plus rien (et ne dit plus rien).
+     * @param {string} secret @returns {Promise<{ box?: LinkBox, space?: string, opened?: number, last?: { at: number, on: string }, guarded?: boolean, error?: string }>}
+     */
     async peek(secret) {
       const { door, key } = await secretKeys(secret, "lien"), r = await call("peek_link", { door });
       if (r.error) return { error: r.error };
-      try { return { box: await openBox(key, "lien", r.sealed), opened: r.opened || 0 }; } catch { return { error: "link" }; }
+      const said = { space: r.space, opened: r.opened || 0 };
+      if (r.guarded) return { ...said, guarded: true };
+      try { return { ...said, box: await openBox(key, "lien", r.sealed), ...(r.last ? { last: r.last } : {}) }; } catch { return { error: "link" }; }
     },
     /** Ce lien a-t-il déjà été ouvert ici, par cette personne ? @param {string} secret @returns {Promise<Acct|null>} */
     async opened(secret) {
@@ -127,7 +133,8 @@ export function createAccounts({ db, call, label = deviceLabel, now = Date.now }
     },
     /**
      * L'élève entre par le lien de son coach : son compte naît, relié à l'espace que ce lien ouvre. Déjà relié au même suivi (le coach a
-     * refait son lien, ou repris un suivi effacé) : le compte reste, le lien rouvre l'accès. `other` : ce téléphone suit déjà quelqu'un d'autre.
+     * refait son lien, ou repris un suivi effacé) : le compte reste, le lien rouvre l'accès. `other` : ce téléphone suit déjà quelqu'un
+     * d'autre. `guarded` : suivi protégé par un mot de passe, il faut se connecter.
      * @param {string} secret @returns {Promise<Out>}
      */
     async join(secret) {
@@ -136,11 +143,17 @@ export function createAccounts({ db, call, label = deviceLabel, now = Date.now }
       if (a && a.state === "ok") {
         if (a.link === link) return { acct: a, again: true };
         const p = await this.peek(secret);
-        if (p.error || !p.box) return { error: p.error || "link" };
-        const { box } = p, side = (await db.kvGet("side:suivi")) || {}, own = side[a.space] || {}, k = `x-space:${box.c}`, had = own[k];
-        if (!had && !(a.follow && a.follow.c === box.c)) return { error: "other", acct: a, box };
+        if (p.error) return { error: p.error };
+        // Protégé, le lien ne dit plus de qui il parle : il ne rouvre que le suivi que ce téléphone a déjà.
+        if (p.guarded && !(a.follow && a.follow.s === p.space)) return { error: "guarded" };
+        const side = (await db.kvGet("side:suivi")) || {}, own = side[a.space] || {};
+        if (p.box && !own[`x-space:${p.box.c}`] && !(a.follow && a.follow.c === p.box.c)) return { error: "other", acct: a, box: p.box };
         const l = await call("open_link", { t: a.token, door });
         if (l.error) return { error: l.error };
+        /** @type {LinkBox} */
+        let box;
+        try { box = p.box || await openBox(key, "lien", l.sealed); } catch { return { error: "link" }; }
+        const k = `x-space:${box.c}`, had = own[k];
         const next = { ...a, link, follow: { s: box.s, c: box.c } }, kvs = { "acct:suivi": next, "side:suivi": { ...side, [a.space]: { ...own, [k]: { id: box.s, key: box.k, made: true } } } };
         // Un espace neuf : ce que ce téléphone a gardé y repart en entier.
         if (had && had.id !== box.s) await db.dropRecs(`suivi|${had.id}|`, kvs); else await db.saveRecs([], kvs);

@@ -9,6 +9,7 @@ import { copyText } from "../../lib/clipboard.js";
 import { inAppBrowser, isIos } from "../../lib/device.js";
 import { coachLink, realInvite } from "../../lib/link.js";
 import { deNom } from "../../lib/elision.js";
+import { fmtAgo } from "../../lib/dates.js";
 import { DEFAULT_ACCENT } from "../../config.js";
 import { isOffline } from "../../sync/api.js";
 import { accounts, allSent, openLinked, closeLinked, signOut } from "../../sync/live.js";
@@ -19,7 +20,7 @@ import { Say } from "../../ui/say.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { noteReal, realHints, rememberSpace } from "./kept.js";
 import { Welcome } from "./arrival-hello.js";
-import { trouble, troubleOf } from "./account-words.js";
+import { onDevice, trouble, troubleOf } from "./account-words.js";
 
 /** @typedef {import("../../sync/account.js").LinkBox} LinkBox */
 
@@ -27,8 +28,8 @@ export function Arrival() {
   const nav = useNav(), confirm = useConfirm(), toast = useToast();
   const [inv] = useState(() => realInvite(nav.params) || { secret: "", coach: "" });
   const [box, setBox] = useState(/** @type {LinkBox|null} */ (null));
-  const [opened, setOpened] = useState(0);
-  const [dead, setDead] = useState(false);
+  const [opened, setOpened] = useState(0), [last, setLast] = useState(/** @type {{ at: number, on: string }|null} */ (null));
+  const [dead, setDead] = useState(false), [guarded, setGuarded] = useState(false);
   const [mine, setMine] = useState("");
   const [other, setOther] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -52,11 +53,11 @@ export function Arrival() {
       try {
         const p = await accounts.peek(inv.secret);
         if (!alive) return;
-        setDead(!p.box);
-        if (!p.box) return;
-        setBox(p.box); setOpened(p.opened || 0);
-        applyAccent((p.box.by && p.box.by.brand && p.box.by.brand.color) || DEFAULT_ACCENT);
-        const cid = await accounts.mine(p.box.s);
+        setDead(!!p.error); setGuarded(!!p.guarded);
+        if (p.error) return;
+        setBox(p.box || null); setOpened(p.opened || 0); setLast(p.last || null);
+        applyAccent((p.box && p.box.by && p.box.by.brand && p.box.by.brand.color) || DEFAULT_ACCENT);
+        const cid = await accounts.mine(p.space || "");
         if (alive) setMine(cid);
       } catch (e) { if (!isOffline(e)) logError("arrivée-lien", e); } // sans réseau, la page reste : « Commencer » le dira
     })();
@@ -70,6 +71,7 @@ export function Arrival() {
       const r = await accounts.join(inv.secret);
       if (r.error === "other") { setOther(true); setBusy(false); return; }
       if (r.error === "link") { setDead(true); setBusy(false); return; }
+      if (r.error === "guarded") { setGuarded(true); setBusy(false); return; }
       if (r.error) { setT(trouble(r.error, r).text); setBusy(false); haptic("warn"); return; }
       haptic("success");
       await enter(!!r.again, (r.box && r.box.n) || first);
@@ -91,6 +93,7 @@ export function Arrival() {
   if (dead) {
     return html`<${Say} icon="triangle-alert" title="Ce lien ne marche pas" text=${`Si ${coach || "ton coach"} vient de le créer, attends une minute et réessaie. Sinon, demande-lui un nouveau lien.`}>
       <${Button} size="l" block icon="rotate-ccw" onClick=${() => { haptic("tap"); setDead(false); setTries(n => n + 1); }}>Réessayer<//>
+      <${Button} kind="secondary" size="l" block onClick=${() => nav.go("/connexion", { replace: true })}>J'ai un mot de passe<//>
       <${Button} kind="ghost" size="l" block onClick=${() => nav.go("/", { replace: true })}>Retour à l'accueil<//>
     <//>`;
   }
@@ -104,14 +107,22 @@ export function Arrival() {
   if (mine) {
     return html`<${Say} icon="send" title=${first ? `C'est le lien ${deNom(first)}` : "C'est le lien de ton élève"} text=${`Envoie-le${first ? ` à ${first}` : ""} : c'est sur son téléphone qu'il s'ouvre.`}>
       <${Button} size="l" block onClick=${() => nav.go(`/pro/inviter?eleve=${encodeURIComponent(mine)}`, { replace: true })}>Revenir à mon espace<//>
-      <${Button} kind="ghost" size="l" block onClick=${() => setMine("")}>L'ouvrir ici, pour essayer<//>
+      ${!guarded && html`<${Button} kind="ghost" size="l" block onClick=${() => setMine("")}>L'ouvrir ici, pour essayer<//>`}
+    <//>`;
+  }
+  // Un mot de passe existe : ce lien, tombé dans d'autres mains, n'ouvre plus rien.
+  if (guarded) {
+    return html`<${Say} icon="lock" title="Ton suivi est protégé" text="Un mot de passe a été choisi : connecte-toi, tout est là."
+      foot=${html`<p class="li-small">${`Mot de passe oublié ? Demande un nouveau lien à ${coach || "ton coach"}.`}</p>`}>
+      <${Button} size="l" block onClick=${() => nav.go("/connexion", { replace: true })}>Me connecter<//>
+      <${Button} kind="ghost" size="l" block onClick=${() => nav.go("/", { replace: true })}>Retour à l'accueil<//>
     <//>`;
   }
   const copy = async () => { toast((await copyText(coachLink(inv.secret, inv.coach))) ? "Lien copié." : "Appuie longuement sur l'adresse pour la copier.", { tone: "ok" }); };
   const real = isIos() ? "Safari" : "ton navigateur";
-  return html`<${Welcome} coach=${coach} first=${first} busy=${busy} onStart=${start} onLegal=${() => nav.go("/mentions")}
+  return html`<${Welcome} coach=${coach} first=${first} busy=${busy} back=${opened > 0 && !app} onStart=${start} onLegal=${() => nav.go("/mentions")}
     note=${html`
       ${app && html`<${Notice} tone="warn" icon="triangle-alert" title=${`Ouvre ce lien dans ${real}`} action=${html`<${Button} kind="secondary" size="s" icon="copy" onClick=${copy}>Copier le lien<//>`}>${`Ici, dans ${app}, ce que tu notes ne serait pas gardé.`}<//>`}
-      ${opened > 0 && !app && html`<${Notice} tone="info" icon="smartphone">Déjà ouvert sur un autre appareil. C'était toi ? Continue : ton suivi t'attend.<//>`}
+      ${opened > 0 && !app && html`<${Notice} tone="info" icon="smartphone" title=${last ? `Déjà ouvert ${onDevice(last.on)}, ${fmtAgo(last.at, Date.now())}` : "Déjà ouvert sur un autre appareil"}>${`C'était toi ? Continue, ton suivi t'attend. Sinon, préviens ${coach || "ton coach"}.`}<//>`}
       ${t && html`<${Notice} tone="warn" icon="triangle-alert">${t}<//>`}`} />`;
 }

@@ -21,10 +21,10 @@ import { useFieldSaid } from "./health-said.js";
 
 /**
  * SMS et WhatsApp avec `text` déjà écrit, et « Appeler {coach} » s'il a donné son numéro. Texte vide : les deux premiers
- * sont grisés. `onSend` : au toucher, avant que l'autre app s'ouvre.
- * @param {{ coach: string, text: string, onSend?: () => void }} p
+ * sont grisés. `onSend` : au toucher, avant que l'autre app s'ouvre ; `soft` : l'écran a déjà son bouton plein (« Continuer la séance »).
+ * @param {{ coach: string, text: string, onSend?: () => void, soft?: boolean }} p
  */
-export function ReachButtons({ coach, text, onSend }) {
+export function ReachButtons({ coach, text, onSend, soft = false }) {
   const clean = String(text || "").trim(), w = store.get();
   const call = html`<${CallButton} person=${w.coach} name=${coach} class="sb-reach-call" number />`;
   if (!clean) {
@@ -36,7 +36,7 @@ export function ReachButtons({ coach, text, onSend }) {
   }
   const links = linksTo(w, w.coach, clean), sent = () => { haptic("tap"); if (onSend) onSend(); };
   return html`<div class="grid2 sb-reach-btns">
-    <a class="btn primary" href=${links.sms} onClick=${sent} aria-label=${`Envoyer à ${coach} par SMS`}><${Icon} name="message-square-text" />SMS</a>
+    <a class=${`btn ${soft ? "secondary" : "primary"}`} href=${links.sms} onClick=${sent} aria-label=${`Envoyer à ${coach} par SMS`}><${Icon} name="message-square-text" />SMS</a>
     <a class="btn secondary" href=${links.whatsapp} target="_blank" rel="noopener noreferrer" onClick=${sent}
       aria-label=${`Envoyer à ${coach} par WhatsApp`}><${Icon} name="message-circle" />WhatsApp</a>
     ${call}

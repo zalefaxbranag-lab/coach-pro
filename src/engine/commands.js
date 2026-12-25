@@ -20,7 +20,7 @@ import { cleanPhone } from "../lib/phone.js";
 import { hash } from "../lib/rng.js";
 import { guardOf } from "./swap.js";
 import { sharedPlan, painAlternative, zonesOf, LIGHT_RULE, CALM_RULE, isDeloadWeek, activityEnd, activeMinutes, TAIL_MS, careZonesOf, HEALTH_RULE, equipmentOf, warmItemIds, logSetCounts, setsWords, warmWord } from "./session.js";
-import { bestsBeforeSet, beatsRecord, mainItemsOf, addBestLog, settleLoads, studentChanges } from "./progression.js";
+import { bestsBeforeSet, beatsRecord, mainItemsOf, addBestLog, studentChanges } from "./progression.js";
 import { nutritionFor, nutritionModeOf, isNutritionMode, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
 import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
 import { zoneAu, zoneLe, zoneTon, painListOf, isSeverePain, limitOf, strongPending } from "./readiness.js";
@@ -56,6 +56,7 @@ import { takeBack, correctSession, settleAfter } from "./retrait.js";
 import { startedOn, fromFirst } from "./arrival.js";
 import { closeOthers, leftAt, leftLog, takenOver } from "./left-open.js";
 import { leaveProgram, nextAside, takeProgramBack, worthKeeping } from "./program-back.js";
+import { joinToSave, sameProgram } from "./program-join.js";
 import { keepRdv } from "./rdv.js"; // la séance d'aujourd'hui avec le coach, pas notée, ne part pas avec l'ancien planning (V5C-01)
 import { shownName } from "./names.js";
 import { AWAY_MAX, unnotedId } from "./presence.js";
@@ -2164,13 +2165,16 @@ export const propagateTemplate = cmd((w, a, now) => {
  * écartée (l'approuver annoncerait une charge qu'il ne fera pas). L'élève reçoit un message pour son programme en
  * cours ou son cycle prévu, seulement si quelque chose change pour lui, dit en valeurs de sa prochaine séance
  * (`studentChanges` : « Fentes arrière 14 kg → 4 kg par haltère »).
+ * `base` : la version que le coach avait sous les yeux en commençant. Enregistrée ailleurs entre-temps (son autre appareil), les
+ * deux se rejoignent (engine/program-join.js, RC1-02) ; `take` : ses réponses là où il avait changé la même chose des deux côtés.
  */
 export const updateProgram = cmd((w, a, now) => {
   if (!a.program || typeof a.program !== "object") return w;
   const shown = /** @type {Program} */ (a.program);
   const before = typeof shown.id === "string" ? arr(w.programs).find(x => x && x.id === shown.id) : undefined;
-  const p = repairProgram(settleLoads(shown, before, now));
+  const p = repairProgram(joinToSave(shown, a.base, before, a.take, now).program);
   const old = arr(w.programs).find(x => x && x.id === p.id);
+  if (a.base && old && sameProgram(p, old)) return w; // tout y est déjà, enregistré ailleurs
   if (old && old.clientId && p.clientId && old.clientId !== p.clientId) return w;
   const owner = old && old.clientId ? clientOf(w, old.clientId) : null;
   /** @type {Program} */
