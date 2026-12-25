@@ -28,11 +28,11 @@ import { awayTail, willRead } from "./away.js";
 import { getTemplate } from "../../domain/templates.js";
 import { isBlankProgram } from "../../domain/program.js";
 import { duplicateProgram, programToSave, rebaseDraft, sameContent } from "./editor-model.js";
-import { getDraft, putDraft, dropDraft, restoreOf, useDrafts, draftsAtRisk, flushDrafts } from "./editor-drafts.js";
+import { getDraft, putDraft, dropDraft, restoreOf, startOf, useDrafts, draftsAtRisk, flushDrafts } from "./editor-drafts.js";
 import { useWidth } from "./editor-fields.js";
 import { Plan, ProgramHead, ProgramNotes, NotesBox, IssuesBox } from "./editor-plan.js";
 import { NodePanel } from "./editor-panels.js";
-import { PropagateSheet } from "./editor-sheets.js";
+import { KeepSheet, PropagateSheet } from "./editor-sheets.js";
 import { keptText } from "./kept-days.js";
 import { useWorkspace, useLocal } from "./editor-workspace.js";
 import { goalLabel, levelFact, audienceLabel, programSentence, AvatarStack, quote, NextCycle, nextCycleOf, useNextCycle, dayLabel, deNom, queNom, dot,
@@ -164,7 +164,7 @@ function EditView({ base, saved }) {
   const wide = width >= WIDE;
 
   // Brouillon : null = rien de modifié (on montre la version enregistrée). Un brouillon gardé (rechargement, app fermée
-  // par iOS, retour arrière) est repris s'il part de la version enregistrée ; sinon on demande (CP-02).
+  // par iOS, retour arrière) est repris (CP-02).
   const savedRef = useRef(saved);
   savedRef.current = saved;
   // Copie d'un élève, programme en cours ou cycle prévu : on montre les charges et durées tenues de sa prochaine
@@ -182,10 +182,17 @@ function EditView({ base, saved }) {
   shownRef.current = shown;
   const drafts = useDrafts();
   const first = useMemo(() => restoreOf(getDraft(id), saved), []);
-  const kept = useMemo(() => (first.kind === "same" && first.rec ? shownOf(first.rec.draft) : null), []);
+  // Le programme d'où part le brouillon. Enregistré ailleurs entre-temps (autre appareil, mise à jour du modèle), il le rejoint :
+  // rien ne s'efface (RC1-02).
+  const baseRef = useRef(first.rec && startOf(first.rec) || saved);
+  /** Le brouillon, avec ce qui a changé ailleurs. La même chose des deux côtés : il ne bouge pas, `save` demandera. @param {Program} d */
+  const join = d => {
+    const s = savedRef.current, r = sameContent(s, baseRef.current) ? d : E.joinDraft(d, baseRef.current, s, Date.now());
+    if (r) baseRef.current = s;
+    return r || d;
+  };
+  const kept = useMemo(() => (first.kind === "same" && first.rec ? shownOf(join(first.rec.draft)) : null), []);
   const [draft, local] = useLocal(/** @type {Program|null} */ (kept));
-  // Version enregistrée d'où part le brouillon (jamais celle, plus récente, d'une mise à jour arrivée entre-temps).
-  const baseRef = useRef(first.kind === "same" && first.rec ? first.rec.version : (saved.version || 1));
   const [restored, setRestored] = useState(first.kind === "same");
   const [stale, setStale] = useState(/** @type {import("./editor-drafts.js").DraftRec|null} */ (first.kind === "stale" ? first.rec : null));
   const current = draft || shown;
@@ -206,14 +213,14 @@ function EditView({ base, saved }) {
   // prochaine séance, et ce qui est montré doit rester ce que l'élève fera.
   const draftApi = useMemo(() => ({
     get: () => local.get() || shownRef.current,
-    set: (/** @type {Program} */ p) => { if (!local.get()) baseRef.current = savedRef.current.version || 1; local.set(shownOf(p)); },
+    set: (/** @type {Program} */ p) => { if (!local.get()) baseRef.current = savedRef.current; local.set(shownOf(p)); },
     edit: (/** @type {(p: Program) => Program} */ fn) => {
       const had = local.get();
       const cur = had || shownRef.current;
       const next = fn(cur);
       if (!next || next === cur) return next;
       const out = shownOf(next);
-      if (!had) baseRef.current = savedRef.current.version || 1;
+      if (!had) baseRef.current = savedRef.current;
       local.set(out);
       return out;
     },
@@ -235,18 +242,21 @@ function EditView({ base, saved }) {
   useEffect(() => {
     if (!drafts.ready || local.get() || restored || stale) return;
     const r = restoreOf(getDraft(id), savedRef.current);
-    if (r.kind === "same" && r.rec) { baseRef.current = r.rec.version; local.set(shownOf(r.rec.draft)); setRestored(true); }
+    if (r.kind === "same" && r.rec) { baseRef.current = startOf(r.rec) || savedRef.current; local.set(shownOf(join(r.rec.draft))); setRestored(true); }
     else if (r.kind === "stale" && r.rec) setStale(r.rec);
   }, [drafts.ready]);
-  // Le monde change pendant la modification (séance faite, hausse validée) : ce que le coach n'a pas touché suit.
+  // Le monde change pendant la modification (séance faite, hausse validée, son autre appareil) : ce que le coach n'a pas touché suit.
   const firstWorld = useRef(true);
   useEffect(() => {
     if (firstWorld.current) { firstWorld.current = false; return; }
     const d = local.get();
-    if (d && liveCopy) local.set(shownOf(d));
+    if (!d) return;
+    const both = join(d);
+    local.set(shownOf(both));
+    if (both !== d) toast("Tu as aussi changé ce programme ailleurs : tout est gardé.");
   }, [w]);
   useEffect(() => {
-    if (dirty && draft) putDraft(id, draft, baseRef.current);
+    if (dirty && draft) putDraft(id, draft, baseRef.current.version || 1, baseRef.current);
     else if (draft) dropDraft(id); // revenu à la version enregistrée
   }, [draft, dirty]);
   // Le brouillon est rangé : recharger ne perd rien, plus d'alerte du navigateur. Elle reste si le rangement n'est pas
@@ -316,19 +326,25 @@ function EditView({ base, saved }) {
     [prop, w, take, id, isTemplate]);
   const [menu, setMenu] = useState(false);
   const [showChanges, setShowChanges] = useState(false);
+  // « Que gardes-tu ? » : la même chose changée ici et ailleurs, demandé avant d'écrire (RC1-02).
+  const [ask, setAsk] = useState(/** @type {{ then?: () => void }|null} */ (null));
+  const [keep, setKeep] = useState(/** @type {Take} */ ({}));
+  const asked = useMemo(() => (ask && draft ? E.joinToSave(programToSave(draft), baseRef.current, saved, [], Date.now()).conflicts : [])
+    .map(c => /** @type {import("./programs-bits.js").Conflict} */ ({ ...c, programId: id })), [ask, draft, saved]);
 
-  /** @param {{ then?: () => void }} [o] */
+  /** @param {{ then?: () => void, take?: string[] }} [o] `take` : ses réponses à « Que gardes-tu ? » */
   const save = (o = {}) => {
     const cur = local.get();
     if (!cur || sameContent(cur, shownRef.current)) { local.set(null); dropDraft(id); setRestored(false); o.then?.(); return; }
     const at = Date.now();
     // Le jour de début reste celui du monde (`updateProgram` le garde) : jamais celui, peut-être dépassé, du brouillon ;
     // les empreintes du modèle aussi (un brouillon repris peut dater d'avant une mise à jour).
-    const program = programToSave(rebaseDraft(cur, savedRef.current));
+    const program = programToSave(rebaseDraft(cur, savedRef.current)), from = baseRef.current;
+    if (!o.take && E.joinToSave(program, from, savedRef.current, [], at).conflicts.length) { setKeep({}); setAsk({ then: o.then }); return; }
     const nIssues = ws.issues.length;
     const before = store.get();
     const was = savedRef.current;
-    const token = store.update("Programme enregistré", x => E.updateProgram(x, { program }, at));
+    const token = store.update("Programme enregistré", x => E.updateProgram(x, { program, base: from, take: o.take }, at));
     local.set(null);
     dropDraft(id);
     setRestored(false);
@@ -385,10 +401,10 @@ function EditView({ base, saved }) {
     haptic("tick");
     if (d) toast("Modifications jetées.", { undo: () => { baseRef.current = base; local.set(shownOf(d)); setRestored(true); } });
   };
-  // Brouillon parti d'une version plus ancienne : le reprendre remplace la version enregistrée (au prochain « Enregistrer »).
+  // Brouillon d'une app plus ancienne, qui ne sait pas d'où il part : le reprendre remplace la version enregistrée (au prochain « Enregistrer »).
   const takeStale = () => {
     if (!stale) return;
-    baseRef.current = savedRef.current.version || 1;
+    baseRef.current = savedRef.current;
     local.set(shownOf(stale.draft));
     setStale(null);
     setRestored(true);
@@ -547,6 +563,9 @@ function EditView({ base, saved }) {
     ${ws.sheets}
     <${PropagateSheet} open=${!!prop} onClose=${closeProp} preview=${livePreview} word=${word} days=${prop ? prop.days : ""} onApply=${apply}
       take=${take} onTake=${(/** @type {any} */ c, /** @type {boolean} */ on) => setTake(t => withTake(t, c, on))} />
+    <${KeepSheet} open=${asked.length > 0} onClose=${() => setAsk(null)} conflicts=${asked} take=${keep}
+      onTake=${(/** @type {any} */ c, /** @type {boolean} */ on) => setKeep(t => withTake(t, c, on))}
+      onSave=${() => { const o = ask; setAsk(null); save({ then: o ? o.then : undefined, take: keep[id] || [] }); }} />
     <${Sheet} open=${menu} onClose=${() => setMenu(false)} title=${current.name || "Programme"}>
       <${List} plain=${true}>
         ${isTemplate && dirty && html`<${Row} icon="users" title=${`Donner à mes ${words}`} onClick=${() => { setMenu(false); assign(); }} />`}
