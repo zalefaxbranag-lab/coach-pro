@@ -591,19 +591,19 @@ J("C02", "coach", "« Aujourd'hui » : alerte santé (questionnaire « oui ») v
     await t.settle();
     await t.see(/Bon(?:jour|soir)/);
   });
-  await t.step("« Vu avec … » retire la carte, toast avec Annuler", async () => {
-    const c = await t.openCard(/questionnaire santé/);
-    const name = (await c.getByRole("button", { name: /^Vu avec/ }).first().innerText()).trim();
-    await t.tap(/^Vu avec/, c);
+  await t.step("« Écrire à … » est le bouton plein (RC1-16) ; « ⋯ » › « Vu avec … » retire la carte, toast avec Annuler", async () => {
+    const c = await t.openCard(/questionnaire santé/), full = (await c.locator(".btn.primary").allInnerTexts()).map(x => x.trim()).join(" | ");
+    ok(/^Écrire à \S+$/.test(full), `bouton plein de la carte santé : ${full || "(aucun)"}`);
+    await t.cardMore(/questionnaire santé/, /^Vu avec/);
     await t.toast(/./);
-    await t.noCard(/questionnaire santé/, `la carte reste après « ${name} »`);
+    await t.noCard(/questionnaire santé/, "la carte reste après « Vu avec … »");
   });
   await t.step("« Annuler » remet la carte", async () => {
     await t.undoToast();
     await t.see(/questionnaire santé/);
   });
   await t.step("refait, enregistré après rechargement", async () => {
-    await t.tap(/^Vu avec/, await t.openCard(/questionnaire santé/));
+    await t.cardMore(/questionnaire santé/, /^Vu avec/);
     await t.toast(/./);
     await t.reload();
     await t.see(/Bon(?:jour|soir)/);
@@ -1891,6 +1891,9 @@ J("C28", "coach", "Mentions et confidentialité : depuis l'accueil et depuis Moi
     await t.open("#/");
     await t.tap(/^Mentions et confidentialité$/);
     await t.page.waitForFunction(() => location.hash.startsWith("#/mentions"), null, { timeout: 8000 });
+    for (const l of [/Chiffré avant de partir/, /L'élève choisit/, /Tu peux tout effacer/]) await t.see(l); // trois lignes d'abord (EL1-14)
+    await t.notSee(/Hébergement/, "la longue page s'ouvre sans qu'on l'ait demandée");
+    await t.tap(/^Tout lire$/);
     for (const h of [/Ce qu'est Élan/, /Avec un compte/, /La démo, et l'app sans coach/, /Intelligence artificielle/, /Santé/, /Hébergement/, /Crédits/]) await t.see(h);
     await t.see(/Le serveur ne peut pas le lire/);
     await t.see(/Anthropic \(États-Unis\)/);
@@ -1906,6 +1909,8 @@ J("C28", "coach", "Mentions et confidentialité : depuis l'accueil et depuis Moi
     await t.tap(/^Moi$/);
     await t.tap(/^Aide et mentions/);
     await t.tap(/^Mentions et confidentialité/);
+    await t.see(/L'élève choisit/);
+    await t.tap(/^Tout lire$/);
     await t.see(/Avec un compte/);
     await t.tap(/^Retour$/);
     await t.see(/Je veux…/, { msg: "« Retour » ne ramène pas à l'aide" });
@@ -3137,7 +3142,8 @@ J("E10", "élève", "Assistant (IA simulée) : « la tête qui tourne » → con
     await t.pickStudent("Julie");
     await t.tap(/^Messages(?:\W|$)/);
     await t.tap(/^L'assistant de Samuel/);
-    await t.see(/Privé : Samuel ne voit pas ces échanges/);
+    await t.see(/Samuel ne voit rien ici\./);
+    await t.see(/Certaines questions partent à une IA \(États-Unis\)\./);
   });
   await t.step("question 1 : « J'ai la tête qui tourne après les squats » → arrêter, appeler le 15 si besoin", async () => {
     await t.fill(/^Question pour l'assistant/i, "J'ai la tête qui tourne après les squats, je continue ?");
@@ -14633,7 +14639,19 @@ J("E138", "élève", "Moi : six lignes ; chaque page s'ouvre, dit ce qu'elle con
     await visit("suivi", [/Mon objectif/, /Niveau Complet, choisi par Léa/, /Arrêter mon suivi avec Léa/]);
     await visit("donnees", [/Exporter mes données/, /Exporter vers une autre app/, /Effacer mes données/]);
     await visit("affichage", [/Thème/, /Taille du texte/, /Cacher mon poids/]);
-    await visit("aide", [/Poser une question/, /Les mots du sport/, /Mentions et confidentialité/]);
+    await visit("aide", [/Poser une question/, /Les mots du sport/, /Confidentialité/]);
+  });
+  await t.step("Aide › « Confidentialité » : trois lignes pour l'élève, avec le prénom de son coach ; « Tout lire » ouvre le reste", async () => {
+    await openMoi(t, "aide");
+    await t.tap(/^Confidentialité/);
+    for (const l of [/Léa voit\s+Tes séances et tes réponses santé/, /Poids, repas, photos\s+Seulement si tu l'allumes/, /Tu peux tout effacer/]) await t.see(l);
+    await t.notSee(/Hébergement/, "la longue page s'ouvre sans qu'on l'ait demandée");
+    await t.tap(/^Tout lire$/);
+    await t.see(/Hébergement/);
+    await t.tap(/^Retour/);
+    await t.see(/Les mots du sport/, { msg: "« Retour » ne ramène pas à l'aide" });
+    await t.tap(/^Retour/);
+    await t.see(/Mes données/, { msg: "« Retour » ne ramène pas à Moi" });
   });
   await t.step("Affichage › « Sombre » : tout de suite, et gardé après rechargement", async () => {
     await openMoi(t, "affichage");

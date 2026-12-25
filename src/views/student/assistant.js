@@ -7,7 +7,8 @@
  * Sécurité : `healthRead` avant tout appel (écran d'arrêt, aucun appel). Un mot d'alerte (tête qui tourne, souffle, cœur),
  * la crainte d'un signe ou un signe chez quelqu'un d'autre : la conduite fixe, la même que dans le fil et la dictée, sans IA
  * (`care`, ELV-02). Quelqu'un lui fait du mal (`harm`) : les numéros d'aide, rien vers l'IA ni vers le coach, et « Effacer cet
- * échange ». Repli honnête si l'IA ne répond pas (« réponse automatique »). Solo : « Ton assistant », pas de transmission.
+ * échange ». Repli honnête si l'IA ne répond pas (« réponse automatique »). Solo : pas de transmission.
+ * Sous le titre, avant la première question : qui ne voit rien ici, et que certaines questions partent à une IA (EL1-10).
  */
 import { html, useState, useEffect, useMemo, useRef, useLayoutEffect } from "../../lib/html.js";
 import * as E from "../../engine/index.js";
@@ -66,7 +67,7 @@ export function AssistantView({ base, mode = "demo" }) {
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
   const coach = mode === "solo" ? null : w.coach;
   const coachName = coach ? coach.firstName : "";
-  const title = coach ? `L'assistant ${E.deNom(coachName)}` : "Ton assistant";
+  const title = "Assistant";
   const turns = useMemo(() => (me && w.assistant && Array.isArray(w.assistant[me.id]) ? w.assistant[me.id] : []), [w.assistant, me]);
   const questionsOff = !!coach && E.rulesOf(w).assistant === "saisies";
   const online = aiAvailable();
@@ -308,8 +309,9 @@ export function AssistantView({ base, mode = "demo" }) {
         <div class="sb-ai-intro">
           <span class="sb-ai-mark" aria-hidden="true"><${Icon} name="sparkles" /></span>
           <div class="grow">
-            <p class="sb-ai-lead">Je suis une IA. Demande tout, même le plus simple.</p>
-            <p class="sb-ai-private"><${Icon} name="lock" /><span>${coach ? `Privé : ${coachName} ne voit pas ces échanges.` : "Privé : ces échanges restent sur ton téléphone."}</span></p>
+            <p class="sb-ai-lead">Demande tout, même le plus simple.</p>
+            <p class="sb-ai-private"><${Icon} name="lock" /><span>${coach ? `${coachName} ne voit rien ici.` : "C'est privé."}</span></p>
+            ${online && !questionsOff && html`<p class="sb-ai-private"><${Icon} name="send" /><span>Certaines questions partent à une IA (États-Unis).</span></p>`}
           </div>
         </div>
 
@@ -334,7 +336,7 @@ export function AssistantView({ base, mode = "demo" }) {
           ${!ideas && suggestions.length > 4 && html`<button type="button" class="sa-link sb-ideas" onClick=${() => { haptic("tick"); setIdeas(true); }}>Plus d'idées</button>`}
         </div>`}
 
-        <div class="sb-rows" role="log" aria-label=${`Échanges avec ${title[0].toLowerCase()}${title.slice(1)}`} aria-live="polite">
+        <div class="sb-rows" role="log" aria-label="Échanges avec l'assistant" aria-live="polite">
           ${turns.map((t, i) => html`<${Turn} key=${t.id} t=${t} tz=${tz} todayCal=${todayCal} coachName=${coachName}
             showDay=${i === 0 || calendarKey(turns[i - 1].at, tz) !== calendarKey(t.at, tz)}
             pending=${!!pending && pending.id === t.id} onCancel=${() => pending && pending.ac.abort()}
@@ -358,7 +360,7 @@ export function AssistantView({ base, mode = "demo" }) {
         <div class="sb-inputrow">
           <div class="sb-input" ref=${box}>
             <${TextArea} value=${text} onInput=${v => setText(v)} rows=${1} maxLength=${MAX_Q} placeholder="Pose ta question…"
-              label=${`Question pour ${title.charAt(0).toLowerCase()}${title.slice(1)}`} onSubmit=${() => ask(text)} />
+              label="Question pour l'assistant" onSubmit=${() => ask(text)} />
           </div>
           <${IconButton} icon="send" kind="accent" label="Envoyer la question" onClick=${() => ask(text)} disabled=${!text.trim() || !!pending} class="sb-cbtn sb-send" />
         </div>
@@ -366,11 +368,11 @@ export function AssistantView({ base, mode = "demo" }) {
       </div>
     </div>`}
     <${Sheet} open=${about} onClose=${() => setAbout(false)} title=${`Où vont mes questions${NB}?`}>
-      <${List}>
-        <${Row} icon="lock" title=${coach ? `Ici, c'est privé` : "Rien ne sort sans toi"} sub=${coach ? `${coachName} ne voit rien, sauf ce que tu lui transmets.` : "Ces échanges restent sur ton téléphone."} />
+      <div class="wrap-rows"><${List}>
+        <${Row} icon="lock" title="Ici, c'est privé" sub=${coach ? `${coachName} ne voit rien, sauf ce que tu lui transmets.` : "Personne d'autre ne lit ces échanges."} />
         <${Row} icon="smartphone" title="Questions courantes" sub="La réponse est déjà sur ton téléphone." />
-        ${online && html`<${Row} icon="sparkles" title="Les autres questions" sub="Elles vont à l'IA d'Anthropic (États-Unis). Elle peut les garder jusqu'à 30 jours, sans s'en servir pour apprendre." />`}
-      <//>
+        ${online && html`<${Row} icon="send" title="Les autres questions" sub=${`Elles partent à l'IA d'Anthropic (États-Unis), avec ton prénom, ${coach ? `celui ${E.deNom(coachName)}, ` : ""}ton objectif et tes séances de la semaine. Elle peut les garder jusqu'à 30 jours, sans s'en servir pour apprendre.`} />`}
+      <//></div>
     <//>
     ${coach && html`<${ReachSheet} open=${!!reach} coach=${coachName} text=${reach ? reach.text : ""} title=${reach ? reach.title : undefined} onClose=${() => setReach(null)} />`}
     ${shown && html`<${HowToSheet} onClose=${() => setHow("")} item=${/** @type {any} */ ({ name: mine ? mine.name : shown.name, exerciseId: shown.id })} video=${mine ? videoUrlOf(mine.videoUrl) : ""} coach=${coachName || null} />`}
