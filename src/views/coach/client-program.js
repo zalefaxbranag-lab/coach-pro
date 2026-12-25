@@ -6,6 +6,7 @@ import { store } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, dayKey, fmtDuration } from "../../lib/dates.js";
+import { plural } from "../../lib/format.js";
 import { programMuscles, muscleSaid, programFor, templateOf, propagateTemplate, propagationPreview, tzOf, todayOf, daysOf, rulesOf, programProgress, showLoads, sessionCounts, exercisesWords,
   repriseOf, repriseCut, breakSaid, resumePlanned, sessionsUnseen, doneInstead } from "../../engine/index.js";
 import { describeItem, describeBlock, programSummary, sessionMinutes } from "../../domain/program.js";
@@ -161,7 +162,7 @@ export function ProgramSection({ w, client, base, now, busy = false, onPage }) {
     <div class="card pad ca-prog">
       <div class="ca-prog-top"><div class="stack" style="--gap:3px">
         <h2 class="ca-prog-t wrap-any">${p.name}</h2>
-        <p class="small sub">${programSummary(p)}${p.weeks && !progTxt ? `, ${p.weeks} semaines` : ""}</p>
+        <p class="small sub">${programSummary(p)}${p.weeks && !progTxt ? `, ${plural(p.weeks, "semaine")}` : ""}</p>
         ${drafts.has(p.id) && html`<span class="cb-draft-badge"><${Badge} tone="warn" icon="pencil">Brouillon non enregistré<//></span>`}
       </div>${worked && worked.total > 0 && html`<${BodyMap} share=${worked.share} size=${76} label=${muscleSaid(worked)} />`}</div>
       ${progTxt && html`<div class=${`stack ca-prog-at${ending ? " end" : ""}`} style="--gap:8px">

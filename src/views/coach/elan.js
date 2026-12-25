@@ -126,14 +126,14 @@ export function CoachElan({ base }) {
   const won = t.marks.filter(m => m.won).sort((a, b) => ((a.won || "") < (b.won || "") ? 1 : a.won === b.won ? b.of - a.of : -1)), shown = allWon ? won : won.slice(0, 6);
   const shines = allShines || t.shines.length <= SHINES + 1 ? t.shines : t.shines.slice(0, SHINES), heavy = heavyAs(t.totals.kilos);
   const trio = [
-    { icon: "users", tone: "accent", v: t.moved, k: t.active > 1 ? `${words} sur ${t.active} en mouvement` : `${word} en mouvement` },
+    { icon: "users", tone: "accent", v: t.moved, k: t.active > 1 ? `${t.moved > 1 ? words : word} sur ${t.active} en mouvement` : `${word} en mouvement` },
     { icon: "trophy", tone: "gold", v: t.records, k: t.records > 1 ? "records battus" : "record battu" },
     { icon: "dumbbell", tone: "leaf", v: t.kilos >= 1000 ? Math.round(t.kilos / 1000) : t.kilos, k: t.kilos >= 1000 ? (t.kilos >= 2000 ? "tonnes soulevées" : "tonne soulevée") : "kg soulevés" },
   ].filter(x => x.v > 0);
   const max = Math.max(1, ...t.weeks.map(x => x.done));
   return html`<div class="scroll ca-scope">${top}<div class="page wrap-rows ca-elan">
     <${Card} hero class="gm-top">
-      <${Ring} share=${of ? t.sessions / of : 0} size=${132} width=${11} label=${`${t.sessions} séances sur ${of}`}><b class="gm-top-n"><${CountUp} to=${t.sessions} /></b><small>${t.sessions > 1 ? "séances" : "séance"}</small><//>
+      <${Ring} share=${of ? t.sessions / of : 0} size=${132} width=${11} label=${`${plural(t.sessions, "séance")} sur ${of}`}><b class="gm-top-n"><${CountUp} to=${t.sessions} /></b><small>${t.sessions > 1 ? "séances" : "séance"}</small><//>
       <h2 class="gm-top-t">${t.sessions ? "Cette semaine" : "La semaine commence"}</h2>
       <p class="tnum">${left ? `Encore ${plural(left, "séance prévue", "séances prévues")} d'ici dimanche` : "Toutes les séances prévues sont faites"}</p>
     <//>

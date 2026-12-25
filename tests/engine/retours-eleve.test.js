@@ -147,6 +147,12 @@ test("gainage : « vise 50 s » après 46 s, « vise 1 min » après 56 s, jamai
   assert.equal(E.nextTarget([], plank(42), null).why, "Tiens 42 s par série.");
 });
 
+test("une seule répétition se dit au singulier (séries lourdes d'un élève confirmé)", () => {
+  const it = (/** @type {number[]} */ reps) => /** @type {any} */ ({ id: "x", name: "Tractions", exerciseId: "tractions", sets: 5, reps });
+  assert.equal(E.nextTarget([], it([1, 3]), null).why, "Vise 1 répétition propre.");
+  assert.equal(E.nextTarget([], it([5, 8]), null).why, "Vise 5 répétitions propres.");
+});
+
 test("démo : chaque durée visée par la séance du jour est ronde (5 s près sous la minute, sinon 15 s)", () => {
   const now = Date.parse("2026-12-20T09:30:00Z");
   const w = simulate({ now });

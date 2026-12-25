@@ -5,6 +5,7 @@ import { html, useLayoutEffect, useRef } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { scrollInto } from "../../lib/scroll.js";
+import { plural } from "../../lib/format.js";
 import * as E from "../../engine/index.js";
 import { SIGNS, signsOf } from "../../domain/cycle-day.js";
 import { Button, Segmented } from "../../ui/components.js";
@@ -81,8 +82,8 @@ export function EffectBody({ fx }) {
       ${minutes.to > 0 && html`<${Step} from=${minutes.from} to=${minutes.to} unit="minutes" />`}
     </div>
     ${!light && (swaps.length > 0 || eased) && html`<ul class="sc-cy-fx-list">
-      ${swaps.slice(0, 3).map(s => html`<li key=${s.from}><${Icon} name="repeat" /><span>${s.to ? html`${s.from} <b>→ ${s.to}</b>${s.tail ? `, ${s.tail}` : ""}` : `${s.from} : retiré aujourd'hui`}</span></li>`)}
-      ${swaps.length > 3 && html`<li key="plus"><${Icon} name="repeat" /><span>Et ${swaps.length - 3} autres exercices plus doux</span></li>`}
+      ${swaps.slice(0, 3).map((s, i) => html`<li key=${`${i}-${s.from}`}><${Icon} name="repeat" /><span>${s.to ? html`${s.from} <b>→ ${s.to}</b>${s.tail ? `, ${s.tail}` : ""}` : `${s.from} : retiré aujourd'hui`}</span></li>`)}
+      ${swaps.length > 3 && html`<li key="plus"><${Icon} name="repeat" /><span>Et ${plural(swaps.length - 3, "autre exercice plus doux", "autres exercices plus doux")}</span></li>`}
       ${eased && html`<li key="charges"><${Icon} name="dumbbell" /><span>Les charges ne montent pas</span></li>`}
     </ul>`}`;
 }

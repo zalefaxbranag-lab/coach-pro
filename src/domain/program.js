@@ -5,6 +5,7 @@
  */
 import { uid } from "../lib/ids.js";
 import { hash } from "../lib/rng.js";
+import { plural } from "../lib/format.js";
 import { getExercise, exerciseByName, gearIn, bodyweightVariant, isFeasible, normText, isPerHand } from "./exercises.js";
 
 /** @typedef {import("../lib/types.js").Program} Program */
@@ -1676,7 +1677,7 @@ export function diffPrograms(a, b) {
   if (A.goal !== B.goal) out.push({ kind: "modif", label: `Objectif : ${goalOf(A.goal)} → ${goalOf(B.goal)}` });
   if (A.level !== B.level) out.push({ kind: "modif", label: `Niveau : ${levelOf(A.level)} → ${levelOf(B.level)}` });
   if (!same(A.schedule, B.schedule)) out.push({ kind: "modif", label: `Planning : ${schedText(A.schedule)} → ${schedText(B.schedule)}` });
-  if ((A.weeks ?? 0) !== (B.weeks ?? 0)) out.push({ kind: "modif", label: `Durée : ${A.weeks ? `${A.weeks} semaines` : "non précisée"} → ${B.weeks ? `${B.weeks} semaines` : "non précisée"}` });
+  if ((A.weeks ?? 0) !== (B.weeks ?? 0)) out.push({ kind: "modif", label: `Durée : ${A.weeks ? plural(A.weeks, "semaine") : "non précisée"} → ${B.weeks ? plural(B.weeks, "semaine") : "non précisée"}` });
   if ((A.notes || "") !== (B.notes || "")) out.push({ kind: "modif", label: "Notes du programme modifiées" });
 
   const keyS = (/** @type {Session} */ s) => s.id;

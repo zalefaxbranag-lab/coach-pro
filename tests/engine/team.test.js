@@ -72,6 +72,12 @@ test("qui compte : les élèves arrivés ; en pause, ses séances restent, sa se
   assert.equal(E.teamOf(more, T(D(1))).totals.clients, 2, "une invitation n'est pas un palier");
 });
 
+test("plusieurs paliers la même semaine : un bravo de chaque sorte à tour de rôle, jamais trois lignes pareilles à la suite", () => {
+  const ten = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [D(i - 9), done(D(i - 9))]));
+  const t = E.teamOf(team({ ana: ten, ben: ten, eli: { [D(0)]: pr(D(0), 80) }, zac: { [D(0)]: pr(D(0), 90) } }), T(D(3), 21));
+  assert.deepEqual(t.shines.map(s => [s.clientId, s.kind]), [["ana", "palier"], ["eli", "record"], ["ben", "palier"], ["zac", "record"]]);
+});
+
 test("un bravo par personne, le plus rare d'abord, un mot prêt ; déjà félicité : dit, et rangé à la fin", () => {
   const ten = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [D(i - 9), done(D(i - 9))]));
   const w = team({ ana: { [D(0)]: pr(D(0), 80) }, ben: ten, eli: { [D(0)]: done(D(0)), [D(1)]: done(D(1)), [D(2)]: done(D(2)), [D(3)]: done(D(3)) }, zac: { [D(0)]: done(D(0)) } });

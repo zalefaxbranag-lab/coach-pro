@@ -23,6 +23,7 @@ import { strongPains } from "./exam.js";
 import { careSince } from "./care.js";
 import { MINUTE_MAX } from "./dose.js";
 import { deNom } from "./words.js";
+import { plural, pluralWord } from "../lib/format.js";
 import { pausesOf } from "./pause.js";
 import { breakFor, breakWords, choiceKnown, climbKg, lastBreak, repriseCut } from "./reprise.js";
 import { byPercent, maxRef, missedReps, provenOf } from "./max.js";
@@ -30,6 +31,8 @@ import { BAR_KG, canLoad, firstLoad, minKg } from "./weights.js";
 
 /** Entier à la française (« 1 200 »). @param {number} n */
 const n0 = n => num(n, 0);
+/** « 8 répétitions », « 1 répétition propre » @param {number} n @param {string} [adj] */
+const repsTxt = (n, adj = "") => `${plural(n, "répétition")}${adj ? ` ${pluralWord(n, adj)}` : ""}`;
 
 /** Consigne d'un exercice de mobilité, selon son type (jamais de conseil de progression). */
 const MOBILITY_WHY = /** @type {Record<string, string>} */ ({
@@ -366,7 +369,7 @@ export function nextTarget(hist, item, rules, opts = {}) {
     }
     if (last && isNum(t.reps) && range) {
       const reps = Math.min(t.reps, Math.max(range[0], bestSets(last).reps));
-      return { ...t, reps, kind: "maintien", held: true, why: `${day} : ${n0(reps)} ${reps > 1 ? "répétitions" : "répétition"} par série, comme la dernière fois.` };
+      return { ...t, reps, kind: "maintien", held: true, why: `${day} : ${repsTxt(reps)} par série, comme la dernière fois.` };
     }
   }
   // Première fois après une douleur forte (`afterStrong`) : la même charge, et pas une répétition de plus.
@@ -448,7 +451,7 @@ function pctTarget(hist, item, ex, R, help, opts) {
   t.lastKg = lastKg;
   if (plan <= lastKg) return t;
   if (last && missedReps(last, found.lowOf)) {
-    return { ...t, kg: lastKg, why: `Séance dure la dernière fois : on garde ${kgTxt(lastKg)}${hand}${range ? `, vise ${n0(range[0])} répétitions propres` : ""}.` };
+    return { ...t, kg: lastKg, why: `Séance dure la dernière fois : on garde ${kgTxt(lastKg)}${hand}${range ? `, vise ${repsTxt(range[0], "propre")}` : ""}.` };
   }
   t.increase = true;
   if ((help.goal && last && help.goal(last.date) > lastKg) || found.recent.slice(-4).some(h => missedReps(h, found.lowOf))) {
@@ -508,15 +511,15 @@ function knownTarget(t, other, item, ex) {
       const able = (best.kg * (1 + Math.min(best.reps, 15) / 30)) / (1 + hi / 30);
       kg = Math.max(Math.min(best.kg, inc), round05(best.kg - Math.ceil((best.kg - able) / inc - 1e-9) * inc));
     }
-    const did = `Déjà fait avec ${kgTxt(best.kg)}${handOf(ex)}${best.reps > 0 ? ` pour ${n0(best.reps)} répétitions` : ""}`;
+    const did = `Déjà fait avec ${kgTxt(best.kg)}${handOf(ex)}${best.reps > 0 ? ` pour ${repsTxt(best.reps)}` : ""}`;
     const why = kg < best.kg ? `${did} : ${kgTxt(kg)} cette fois, pour en faire ${lo === hi ? n0(lo) : `${n0(lo)} à ${n0(hi)}`}.`
-      : `${did} : on repart de là, vise ${n0(lo)} répétitions.`;
+      : `${did} : on repart de là, vise ${repsTxt(lo)}.`;
     return { ...t, kg, reps: lo, lastKg: best.kg, kind: "maintien", increase: false, why, last: summary(last) };
   }
   // Sans charge : la dernière fois, dans la fourchette du jour.
   if (best.kg > 0 || best.reps <= lo) return null;
   const reps = Math.min(hi, best.reps);
-  return { ...t, reps, kind: "maintien", increase: false, why: `Déjà fait : ${n0(best.reps)} répétitions la dernière fois. Vise ${n0(reps)}.`, last: summary(last) };
+  return { ...t, reps, kind: "maintien", increase: false, why: `Déjà fait : ${repsTxt(best.reps)} la dernière fois. Vise ${n0(reps)}.`, last: summary(last) };
 }
 
 /**
@@ -550,7 +553,7 @@ function backTarget(t, item, ex, R, back) {
   const reps = last.sets.map(x => x.reps).filter(isNum), secs = last.sets.map(x => x.sec).filter(isNum);
   if (isNum(t.reps) && reps.length) {
     out.reps = Math.max(1, Math.round(Math.min(...reps) * (1 - cut)));
-    out.why = `${since} : vise ${n0(out.reps)} ${out.reps > 1 ? "répétitions" : "répétition"}, sans forcer.`;
+    out.why = `${since} : vise ${repsTxt(out.reps)}, sans forcer.`;
     return out;
   }
   if (isNum(t.sec) && secs.length) {
@@ -693,7 +696,7 @@ function rawTarget(hist, item, R, ex, coachName, block, level, set = {}, goalOf,
   if (!last) {
     if (loadable && isNum(it.kg) && it.kg > 0) return { ...base, kg: it.kg, reps: lo, kind: "premiere", increase: false, why: coachName ? `Charge prévue par ${coachName} : ${kgTxt(it.kg)}${handOf(ex)}.` : `Charge prévue : ${kgTxt(it.kg)}${handOf(ex)}.` };
     if (loadable) return { ...base, reps: lo, kind: "calibrage", increase: false, why: calibrageWhy(ex, level) };
-    return { ...base, reps: lo, kind: "premiere", increase: false, why: lo ? `Vise ${n0(lo)} répétitions propres.` : "Fais-le proprement, à ton rythme." };
+    return { ...base, reps: lo, kind: "premiere", increase: false, why: lo ? `Vise ${repsTxt(lo, "propre")}.` : "Fais-le proprement, à ton rythme." };
   }
   const kgs = last.sets.map(s => (isNum(s.kg) ? s.kg : 0));
   const lastKg = Math.max(0, ...kgs);
@@ -705,7 +708,7 @@ function rawTarget(hist, item, R, ex, coachName, block, level, set = {}, goalOf,
   const out = { ...base, last: summary(last) };
   if (!(lastKg > 0) || !loadable) {
     // Poids du corps : on progresse en répétitions.
-    if (!lo || !hi) return { ...out, reps: minReps || undefined, kind: "maintien", increase: false, why: minReps ? `Vise au moins ${n0(minReps)} répétitions.` : "Fais-le proprement, à ton rythme." };
+    if (!lo || !hi) return { ...out, reps: minReps || undefined, kind: "maintien", increase: false, why: minReps ? `Vise au moins ${repsTxt(minReps)}.` : "Fais-le proprement, à ton rythme." };
     const r = Math.min(hi, Math.max(lo, minReps + 1));
     // Exercice à charge fait sans poids, toutes les séries en haut de la fourchette : le premier poids, dès que c'est facile
     // ou à la deuxième séance (VE-15).
@@ -719,8 +722,8 @@ function rawTarget(hist, item, R, ex, coachName, block, level, set = {}, goalOf,
     }
     // « Ralentis la descente » : un conseil de force, pas de cardio (ni d'exercice inconnu).
     const force = !!ex && (ex.region === "haut" || ex.region === "bas" || ex.region === "tronc");
-    if (minReps >= hi && countOk) return { ...out, reps: hi, kind: "maintien", increase: false, why: `Toutes tes séries à ${n0(hi)} répétitions : bravo !${force ? CORSER : ""}` };
-    return { ...out, reps: r, kind: "reps", increase: false, why: `Vise ${n0(r)} répétitions à chaque série.` };
+    if (minReps >= hi && countOk) return { ...out, reps: hi, kind: "maintien", increase: false, why: `Toutes tes séries à ${repsTxt(hi)} : bravo !${force ? CORSER : ""}` };
+    return { ...out, reps: r, kind: "reps", increase: false, why: `Vise ${repsTxt(r)} à chaque série.` };
   }
   const low = lo || minReps || 1, high = hi || low;
   const failed = (/** @type {HistEntry|undefined} */ h) => {
@@ -740,9 +743,9 @@ function rawTarget(hist, item, R, ex, coachName, block, level, set = {}, goalOf,
   const least = (/** @type {boolean} */ twice) => {
     const r = Math.max(1, Math.min(low, minReps + 1));
     return { ...out, kg: lastKg, reps: r, lastKg, kind: /** @type {'maintien'} */ ("maintien"), increase: false, say: true,
-      why: `C'est déjà la plus petite charge${ex && ex.equipment.includes("barre") ? " (la barre seule)" : ""} : vise ${n0(r)} ${r > 1 ? "répétitions" : "répétition"}, une de plus à chaque fois.${twice ? " Trop dur ? « Remplacer » te propose un exercice plus simple." : ""}` };
+      why: `C'est déjà la plus petite charge${ex && ex.equipment.includes("barre") ? " (la barre seule)" : ""} : vise ${repsTxt(r)}, une de plus à chaque fois.${twice ? " Trop dur ? « Remplacer » te propose un exercice plus simple." : ""}` };
   };
-  const garde = () => ({ ...out, kg: lastKg, reps: low, lastKg, kind: /** @type {'maintien'} */ ("maintien"), increase: false, why: `Séance dure la dernière fois : on garde ${kgTxt(lastKg)}, vise ${n0(low)} répétitions propres.` });
+  const garde = () => ({ ...out, kg: lastKg, reps: low, lastKg, kind: /** @type {'maintien'} */ ("maintien"), increase: false, why: `Séance dure la dernière fois : on garde ${kgTxt(lastKg)}, vise ${repsTxt(low, "propre")}.` });
   // Remontée après une coupure (`climbKg`) : tant que la séance passe (bas de la fourchette tenu, sans série dure) et que
   // la charge d'avant n'est pas retrouvée ; ensuite, la progression normale.
   const goal = goalOf && countOk && minReps >= low && atKg.every(feelOk) ? goalOf(last.date) : 0;
@@ -763,17 +766,17 @@ function rawTarget(hist, item, R, ex, coachName, block, level, set = {}, goalOf,
     if (failed(last) && down === lastKg) return least(failed(prev));
     if (failed(last) && failed(prev)) return baisse();
     if (hard * 2 > atKg.length) return garde();
-    if (minReps >= high && countOk && atKg.every(feelOk)) return hausse(`Toutes tes séries à ${n0(high)} répétitions, sans forcer : +${kgTxt(inc)}.`);
+    if (minReps >= high && countOk && atKg.every(feelOk)) return hausse(`Toutes tes séries à ${repsTxt(high)}, sans forcer : +${kgTxt(inc)}.`);
     const r = Math.min(high, Math.max(low, minReps + 1));
-    return { ...out, kg: lastKg, reps: r, lastKg, kind: "reps", increase: false, why: `Même charge, vise ${n0(r)} répétitions à chaque série.` };
+    return { ...out, kg: lastKg, reps: r, lastKg, kind: "reps", increase: false, why: `Même charge, vise ${repsTxt(r)} à chaque série.` };
   }
   // double progression (par défaut)
-  if (countOk && minReps >= high && atKg.every(feelOk)) return hausse(`Toutes tes séries à ${n0(high)} répétitions la dernière fois : +${kgTxt(inc)}.`);
+  if (countOk && minReps >= high && atKg.every(feelOk)) return hausse(`Toutes tes séries à ${repsTxt(high)} la dernière fois : +${kgTxt(inc)}.`);
   if (failed(last) && down === lastKg) return least(failed(prev));
   if (failed(last) && failed(prev)) return baisse();
   if (failed(last)) return garde();
   const r = Math.min(high, Math.max(low, minReps + 1));
-  return { ...out, kg: lastKg, reps: r, lastKg, kind: "reps", increase: false, why: `Même charge, vise ${n0(r)} répétitions à chaque série.` };
+  return { ...out, kg: lastKg, reps: r, lastKg, kind: "reps", increase: false, why: `Même charge, vise ${repsTxt(r)} à chaque série.` };
 }
 
 /* ---------------- Prochaine séance d'un élève, exercice par exercice ---------------- */

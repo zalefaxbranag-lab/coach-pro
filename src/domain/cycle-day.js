@@ -107,7 +107,7 @@ const up = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
  * @param {Ease} ease @param {{ short?: boolean, spared?: string }} [o]  spared : ce qui fait mal ailleurs, ménagé aussi
  */
 export function cycleWhy(ease, o = {}) {
-  const head = ease.said ? `${up(ease.said)} aujourd'hui` : ease.heavy ? "Flux abondant et journée difficile" : "Journée difficile";
+  const head = ease.said ? `${up(ease.said)} aujourd'hui` : ease.heavy ? (ease.feel === 1 ? "Flux abondant et journée difficile" : "Flux abondant aujourd'hui") : "Journée difficile";
   if (ease.level === 2) return `${head} : séance douce (marche, mobilité), à ton rythme.${o.spared || ""}`;
   const list = [...(o.short ? [] : ["une série de moins"]), ...without(ease), "les charges ne montent pas"];
   if (ease.level === 1) return `${head} : ${joinFr(list)}.`;

@@ -11,7 +11,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, dayShort, weekday } from "../../lib/dates.js";
 import { phoneMatches, phoneOf } from "../../lib/phone.js";
-import { cap, eur, plural } from "../../lib/format.js";
+import { cap, eur, plural, joinFr } from "../../lib/format.js";
 import { lastActivityAt, agendaFor, doneOf, broadcast, todayOf, awaitingInvite, daysOf, weekGoal, absenceKnown, nextAskedDue, studentAway, sessionsUnseen } from "../../engine/index.js";
 import { farAway, groupWords } from "./away.js";
 import { PageHead, Avatar, SearchInput, Empty, Button, Segmented, TextArea, Check, Notice } from "../../ui/components.js";
@@ -137,7 +137,7 @@ function BroadcastSheet({ w, listed, word, words, onClose }) {
             </li>`)}
           </ul>
         </div>`}
-        ${who === "liste" && html`<p class="xs muted clamp2">${endDot(`${shownActive.slice(0, 6).map(c => firstNameOf(w, c.id)).join(", ")}${shownActive.length > 6 ? ` et ${shownActive.length - 6} autres` : ""}`)}</p>`}
+        ${who === "liste" && html`<p class="xs muted clamp2">${endDot(joinFr(shownActive.length > 7 ? [...shownActive.slice(0, 6).map(c => firstNameOf(w, c.id)), `${shownActive.length - 6} autres`] : shownActive.map(c => firstNameOf(w, c.id))))}</p>`}
       </div>
       <div class="stack" style="--gap:6px">
         ${restored && kept && html`<div class="between ca-draft-line" role="status"><span class="hstack xs"><${Icon} name="file-text" />Brouillon gardé · ${fmtAgo(kept.at, Date.now())}</span>

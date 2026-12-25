@@ -97,7 +97,7 @@ const touch = async (label, n) => {
 /** Ce que le dernier toucher a fait : autre écran, feuille ouverte, contenu ajouté mais hors de vue, ou rien. */
 const effect = () => page.evaluate(async () => {
   const w = /** @type {any} */ (window), root = document.querySelector("#app");
-  const nodes = [...w.__added].filter(e => e.isConnected && !e.closest(".sr-only, .toasts, svg, [aria-live]"));
+  const nodes = [...w.__added].filter(e => e.isConnected && !e.closest(".sr-only, .toasts, svg, [aria-live], [aria-hidden=true]")); // un décor (« +5 » qui s'envole) n'est pas une réponse
   for (const e of nodes) { e.__new = true; for (const c of e.querySelectorAll("*")) c.__new = true; }
   const went = location.hash !== w.__hash, toast = [...w.__added].some(e => e.isConnected && e.closest(".toasts"));
   const scrolled = w.__scrolls.some(([e, y]) => e.isConnected && Math.abs(e.scrollTop - y) > 4) || [...root.querySelectorAll("*")].some(e => e.scrollTop > 0 && !w.__scrolls.some(([x]) => x === e));

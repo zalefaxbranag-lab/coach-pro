@@ -84,8 +84,13 @@ function shineOf(world, c, now, monday, past = false) {
   return null;
 }
 
-/** L'ordre des bravos : ce qui est le plus rare d'abord. */
-const RANK = { palier: 0, record: 1, semaine: 2 };
+/** L'ordre des bravos : ce qui est le plus rare d'abord. @type {Shine["kind"][]} */
+const RANK = ["palier", "record", "semaine"];
+/** Un de chaque sorte à tour de rôle : trois « 25e séance » à la suite ne se lisent plus. @param {Shine[]} list @returns {Shine[]} */
+function mixed(list) {
+  const by = RANK.map(k => list.filter(s => s.kind === k));
+  return list.flatMap((_, i) => by.flatMap(l => l.slice(i, i + 1)));
+}
 
 /**
  * L'élan des élèves d'un coach. @param {World} world @param {number} now @returns {Team}
@@ -141,9 +146,10 @@ export function teamOf(world, now) {
   // Lundi et mardi, la semaine commence à peine : celle d'avant mérite encore un mot, sauf à qui l'a déjà reçu ou l'aura avec son bilan.
   const early = dn(today) - mon < 2, before = kn(mon - 7);
   const told = new Set([...cheers.filter(m => dayKey(m.at, tz) >= before && dayKey(m.at, tz) < monday), ...(world.checkins || []).filter(k => k && k.week === before)].map(x => x.clientId));
-  const shines = active.map(c => shineOf(world, c, now, monday) || (early && !told.has(c.id) ? shineOf(world, c, now, before, true) : null)).filter(s => !!s)
+  const said = active.map(c => shineOf(world, c, now, monday) || (early && !told.has(c.id) ? shineOf(world, c, now, before, true) : null)).filter(s => !!s)
     .map(s => ({ .../** @type {Omit<Shine, "sent">} */ (s), sent: cheered.has(/** @type {Omit<Shine, "sent">} */ (s).clientId) }))
-    .sort((a, b) => Number(a.sent) - Number(b.sent) || RANK[a.kind] - RANK[b.kind] || String((clientOf(world, a.clientId) || {}).firstName).localeCompare(String((clientOf(world, b.clientId) || {}).firstName), "fr"));
+    .sort((a, b) => String((clientOf(world, a.clientId) || {}).firstName).localeCompare(String((clientOf(world, b.clientId) || {}).firstName), "fr"));
+  const shines = [...mixed(said.filter(s => !s.sent)), ...mixed(said.filter(s => s.sent))];
   const from = Math.max(firstMon, mon - 7 * (WEEKS - 1));
   return {
     days: Array.from({ length: 7 }, (_, i) => { const date = kn(mon + i), d = by.get(date); return { date, done: d ? d.sessions : 0, today: date === today, ahead: date > today }; }),

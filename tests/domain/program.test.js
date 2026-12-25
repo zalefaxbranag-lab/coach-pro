@@ -198,6 +198,7 @@ test("diffPrograms : ajout, retrait, modification, en français lisible", () => 
   assert.ok(labels.includes("ajout|Ajout : Fentes marchées (Séance B)"), labels.join("\n"));
   assert.ok(labels.includes("retrait|Retrait : Montée sur banc (Séance C)"), labels.join("\n"));
   assert.ok(labels.includes("ajout|Ajout : Séance D"), labels.join("\n"));
+  assert.deepEqual(diffPrograms({ ...a, weeks: 1 }, { ...a, weeks: 4 }).map(x => x.label), ["Durée : 1 semaine → 4 semaines"]);
   assert.ok(labels.some(l => l.startsWith("modif|Planning : 3 séances · lun, mer, ven → 4 séances · lun, mar, jeu, ven")), labels.join("\n"));
   for (const x of d) assert.ok(["ajout", "retrait", "modif"].includes(x.kind));
   // remplacement d'exercice et séance retirée

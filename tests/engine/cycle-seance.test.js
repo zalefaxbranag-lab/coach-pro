@@ -48,6 +48,9 @@ test("la règle : ce qu'elle ressent décide, jamais le flux seul", () => {
   assert.equal(easeOf({ feel: 1, signs: ["crampes"] })?.level, 1);
   assert.equal(easeOf({ feel: 1, signs: ["crampes", "fatigue"] })?.level, 2);
   assert.equal(easeOf({ feel: 1, flow: "abondant", signs: ["crampes"] })?.level, 2);
+  assert.equal(easeOf({ feel: 2, flow: "abondant" })?.level, 1);
+  assert.match(cycleWhy(/** @type {any} */ (easeOf({ feel: 2, flow: "abondant" }))), /^Flux abondant aujourd'hui : /, "« Moyen » ne se dit pas « journée difficile »");
+  assert.match(cycleWhy(/** @type {any} */ (easeOf({ feel: 1, flow: "abondant" }))), /^Flux abondant et journée difficile : /);
   assert.equal(easeOf({ feel: 1, signs: ["seins", "moral"] })?.level, 1, "deux signes légers ne font pas une séance douce");
   assert.equal(easeOf({ flow: "moyen", signs: ["crampes"] }, 1)?.level, 1, "énergie basse déjà dite : elle compte");
   assert.deepEqual(signsOf({ signs: ["moral", "crampes", "x", "crampes"] }), ["crampes", "moral"]);

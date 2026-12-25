@@ -291,6 +291,7 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
   .ca-fside > .ca-side { display: flex; flex-direction: column; min-height: 0; }
   .ca-fside .ca-fil { min-height: 0; margin: 0 -14px -14px; padding: 0 14px 14px; overflow-y: auto; overscroll-behavior: contain; }
   .ca-fside .ca-fil > * { flex: none; }
+  .ca-fside .backdrop { border-radius: 22px; } /* une feuille ouverte depuis les messages reste dans leur colonne */
   .ca-fside .ca-composer .textarea { max-height: max(96px, calc(var(--ca-fh, 100vh) - 430px)); } /* un long texte défile dans son champ : « Envoyer » reste là */
   .ca-fname { font-size: 30px; }
   .ca-fname.long { font-size: 24px; }
