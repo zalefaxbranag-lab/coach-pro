@@ -33,10 +33,10 @@ import { agenda, progressOf, scheduleOf, moveAt } from "./agenda.js";
 import {
   normRules, rulesOf, cleanClientRules, isNum, clientOf, daysOf, programFor, todayOf, tzOf, coachTzOf, at, shift, gap, dn, wdn, isKey,
   cleanId, findSessionAny, sessionOf, sessionOfLog, sessionItems, logsOf, visitsOf, setsOf, openLog, countsForAgenda, validTz, dayKeyOf, logDays, num, LIVE_MS, endDot,
-  programStart, awaitingInvite, hasCounted, inPersonOn, programWith, dayWord,
+  programStart, awaitingInvite, hasCounted, inPersonOn, programWith, dayWord, written,
 } from "./util.js";
 import { laSeance, effortWordLow, deNom } from "./words.js";
-import { arr, newId, addMessage, decisionOf, patchDecision } from "./ops.js";
+import { arr, newId, addMessage, talkNow, decisionOf, patchDecision } from "./ops.js";
 import { ALERT_LABELS, BUTTON_SIGNS, alertsOf, activeAlertsOf, alertEventText, isAlertKind, physicalAlert, withdrawable, withdrawEventText, pressedByMistake, mistakeEventText, nameable, namedEventText, clearanceWait } from "./alerts.js";
 import { invitedPhone, linked, studentAway } from "./reach.js";
 import { isErased } from "./erased.js";
@@ -873,8 +873,9 @@ export const finishSession = cmd((w, a, now) => {
   const rpe = isNum(a.rpe) ? Math.round(a.rpe) : null;
   const effort = rpe === null ? "" : c.level === "essentiel" ? `, effort ressenti : ${effortWordLow(rpe)}` : `, effort ${rpe}/10`;
   const text = `Séance faite : ${open.log.name}, ${done}${effort}.${recs.length ? ` ${recordsSentence(recs).replace(/\.$/, " !")}` : ""}`;
-  n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref: { type: "seance", id: open.log.id, label: open.log.name } }, now);
-  if (note) n = addMessage(n, { clientId: c.id, from: "eleve", at: now, kind: "texte", text: note, ref: { type: "seance", id: open.log.id, label: open.log.name } }, now);
+  const said = talkNow(n, c.id, "eleve", now); // le même instant pour les deux : c'est ce qui les relie (`sessionWords`)
+  n = addMessage(n, { clientId: c.id, from: "app", at: said, kind: "evenement", text, ref: { type: "seance", id: open.log.id, label: open.log.name } }, said);
+  if (note) n = addMessage(n, { clientId: c.id, from: "eleve", at: said, kind: "texte", text: note, ref: { type: "seance", id: open.log.id, label: open.log.name } }, said);
   return heard(n, c, note, now);
 });
 
@@ -940,8 +941,9 @@ export const abandonSession = cmd((w, a, now) => {
   const sets = sc.work ? `${plural(sc.work, "série notée", "séries notées")}` : "aucune série notée";
   const did = sc.warm ? (sc.work ? `${sets} + ${word}` : `${word} ${word === "mobilité" ? "faite" : "fait"}, ${sets}`) : sets;
   const text = `Séance arrêtée en route : ${open.log.name}, ${did}.${why ? ` Raison : ${END_REASONS[why]}.` : ""}`;
-  n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text, ref }, now);
-  if (note) n = addMessage(n, { clientId: c.id, from: "eleve", at: now, kind: "texte", text: note, ref }, now);
+  const said = talkNow(n, c.id, "eleve", now);
+  n = addMessage(n, { clientId: c.id, from: "app", at: said, kind: "evenement", text, ref }, said);
+  if (note) n = addMessage(n, { clientId: c.id, from: "eleve", at: said, kind: "texte", text: note, ref }, said);
   return n;
 });
 
@@ -1252,9 +1254,10 @@ function cleanRef(ref) {
   return { type: ref.type, id: ref.id, label: clean(ref.label, 80) };
 }
 
-export const sendMessage = cmd((w, a, now) => {
+export const sendMessage = cmd((w, a, clock) => {
   const c = clientOf(w, a.clientId);
   if (!c || (a.from !== "coach" && a.from !== "eleve") || !["texte", "vocal", "photo"].includes(a.kind)) return w;
+  const now = a.opens === true ? clock : talkNow(w, c.id, a.from, clock); // `opens` : le mot d'accueil du coach, daté exprès d'avant tout le fil
   const text = cleanText(a.text, 4000);
   const ref = cleanRef(a.ref);
   if (ref === null) return w;
@@ -1303,10 +1306,11 @@ export function heardPain(n, c, said, now) {
  * une question en attente). `{ clientIds: string[] (1 à 200), text (1 à 2000 caractères) }`. Élèves inconnus, en pause
  * ou terminés : ignorés. Aucun destinataire actif, liste ou texte hors limites : même monde.
  */
-export const broadcast = cmd((w, a, now) => {
+export const broadcast = cmd((w, a, clock) => {
   if (!w.coach || !Array.isArray(a.clientIds) || !a.clientIds.length || a.clientIds.length > 200 || typeof a.text !== "string") return w;
   const text = cleanText(a.text, 4000);
   if (!text || text.length > 2000) return w;
+  const now = a.clientIds.reduce((/** @type {number} */ t, /** @type {string} */ id) => talkNow(w, id, "coach", t), clock); // la même heure partout : « Retirer partout » les retrouve ainsi
   let n = w;
   const seen = new Set();
   for (const id of a.clientIds) {
@@ -1354,9 +1358,9 @@ export const markSeen = cmd((w, a, now) => {
   const other = a.by === "coach" ? "eleve" : "coach";
   let hit = false;
   const messages = arr(w.messages).map(m => {
-    if (!m || m.clientId !== c.id || m.from !== other || m.seenAt || m.at > now || (typeof a.refId === "string" && !(m.ref && m.ref.id === a.refId))) return m;
+    if (!m || m.clientId !== c.id || m.from !== other || m.seenAt || !written(m.at, now) || (typeof a.refId === "string" && !(m.ref && m.ref.id === a.refId))) return m;
     hit = true;
-    return { ...m, seenAt: now };
+    return { ...m, seenAt: Math.max(now, m.at) }; // jamais « Vu · 9 h 30 » sous un message de 9 h 50
   });
   return hit ? { ...w, messages } : w;
 });
@@ -1432,9 +1436,10 @@ export const submitCheckin = cmd((w, a, now) => {
   return send(n, /** @type {Checkin} */ ({ ...chk, answers, metrics: wc.metrics, summary: wc.summary, ...(wc.notes.length ? { notes: wc.notes } : {}), submittedAt: sentAt }));
 });
 
-export const validateCheckin = cmd((w, a, now) => {
+export const validateCheckin = cmd((w, a, clock) => {
   const chk = arr(w.checkins).find(x => x && x.id === a.checkinId);
   if (!chk || chk.status !== "a_valider") return w;
+  const now = a.reply ? talkNow(w, chk.clientId, "coach", clock) : clock;
   /** @type {Checkin["reply"]|undefined} */
   let reply;
   if (a.reply !== undefined && a.reply !== null) {
@@ -3380,14 +3385,15 @@ export const tick = syncWorld;
 
 /**
  * Traite l'action d'une carte de la file. Monde inchangé si la carte n'est pas dans la file ou si l'action ne s'applique pas.
- * @param {World} world @param {string} cardId @param {string} actionId @param {number} now @param {any} [payload]
+ * @param {World} world @param {string} cardId @param {string} actionId @param {number} clock maintenant, sur ce téléphone @param {any} [payload]
  * @returns {World}
  */
-export function resolveCard(world, cardId, actionId, now, payload) {
-  if (!world || !isNum(now)) return world;
+export function resolveCard(world, cardId, actionId, clock, payload) {
+  if (!world || !isNum(clock)) return world;
   try {
-    const card = queue(world, now, { all: true }).find(c => c.id === cardId) || queue(world, now).find(c => c.id === cardId); // la 2e : paiements regroupés
+    const card = queue(world, clock, { all: true }).find(c => c.id === cardId) || queue(world, clock).find(c => c.id === cardId); // la 2e : paiements regroupés
     if (!card) return world;
+    const now = talkNow(world, card.clientId, "coach", clock); // la carte et le message à la même heure
     const p = payload && typeof payload === "object" ? payload : {};
     const ref = card.ref || {};
     // Carte de plusieurs paiements : elle n'a pas d'état à elle, le geste s'écrit sur chacun (« Marquer payé » : le plus
@@ -3395,7 +3401,7 @@ export function resolveCard(world, cardId, actionId, now, payload) {
     const owed = ref.kind === "paiement" && Array.isArray(ref.cardIds) ? /** @type {string[]} */ (ref.cardIds).slice(0, actionId === "paye" ? 1 : undefined) : null;
     const done = (/** @type {World} */ w) => (owed ? owed.reduce((x, id) => cardDone(x, { cardId: id, how: actionId }, now), w) : putCard(w, card.id, closedState(w.cards && w.cards[card.id], now, actionId, card.follow)));
     /**
-     * Message du coach (texte ou vocal) ; brouillon si demandé. `card` : relance ou félicitations proposées par la carte
+     * Message du coach (texte, note vocale ou photo) ; brouillon si demandé. `card` : relance ou félicitations proposées par la carte
      * (ne vaut pas réponse à une question de l'élève, comme une réponse de bilan).
      * @param {World} w @param {boolean} useDraft @param {'relance'|'felicitations'} [cardKind]
      */
@@ -3403,7 +3409,7 @@ export function resolveCard(world, cardId, actionId, now, payload) {
       const text = typeof p.text === "string" && p.text.trim() ? p.text : useDraft ? draftFor(world, card, now) : "";
       /** @type {any} */
       const args = { clientId: card.clientId, from: "coach", ai: p.ai === true };
-      if (typeof p.blobId === "string" && p.blobId) Object.assign(args, { kind: "vocal", blobId: p.blobId, sec: p.sec, text: p.text });
+      if (typeof p.blobId === "string" && p.blobId) Object.assign(args, p.photo ? { kind: "photo", blobId: p.blobId, text: p.text } : { kind: "vocal", blobId: p.blobId, sec: p.sec, text: p.text });
       else Object.assign(args, { kind: "texte", text });
       // L'étiquette se lit aussi côté élève : son prénom, jamais l'initiale que le coach voit (homonymes, names.js).
       if (card.type === "securite") args.ref = { type: "alerte", id: ref.alertId || card.id.slice(0, 80), label: card.title.replace(shownName(world, card.clientId), (clientOf(world, card.clientId) || { firstName: "" }).firstName).slice(0, 80) };

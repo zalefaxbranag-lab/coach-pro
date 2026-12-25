@@ -58,3 +58,48 @@ export function scrollInto(el, block = "nearest", smooth = true) {
   if (Math.abs(d) < 2) return;
   try { sc.scrollBy({ top: d, behavior: smooth && !reducedMotion() ? "smooth" : "auto" }); } catch { sc.scrollTop += d; }
 }
+
+/**
+ * Safari ne retient pas la place quand une page s'allonge (Chrome le fait, mais pas depuis le haut d'une page). `box`, la
+ * réponse sous un fil, se voyait jusqu'en bas : un message arrive, le texte grandit, elle garde sa place à l'écran, et
+ * « Envoyer » ne passe jamais sous la barre du bas. Remonté dans la lecture : rien ne bouge.
+ * @param {HTMLElement} box @returns {() => void} pour arrêter
+ */
+export function holdBottom(box) {
+  /** @type {HTMLElement|null} */ let sc = box.parentElement;
+  /** @type {HTMLElement} */ let page = box;
+  while (sc && !/^(auto|scroll)$/.test(getComputedStyle(sc).overflowY)) { page = sc; sc = sc.parentElement; }
+  if (!sc || typeof ResizeObserver === "undefined") return () => {};
+  const pane = sc, own = pane.style.overflowAnchor;
+  const left = () => room(box, pane).bottom - box.getBoundingClientRect().bottom;
+  let was = left(), tall = pane.scrollHeight;
+  const look = () => { was = left(); tall = pane.scrollHeight; };
+  // Le doigt fait défiler : c'est la nouvelle place. Mais une page qui raccourcit puis s'allonge d'un coup (message envoyé) fait
+  // aussi bouger l'écran : ce n'est pas un choix, l'observateur remet la réponse en place juste après.
+  const moved = () => { if (pane.scrollHeight === tall) look(); else setTimeout(() => { if (box.isConnected && pane.scrollHeight !== tall) look(); }, 60); };
+  const ro = new ResizeObserver(() => {
+    const d = was - left();
+    if (was > -12 && d > 1) pane.scrollTop += d;
+    look();
+  });
+  ro.observe(page);
+  pane.addEventListener("scroll", moved, { passive: true });
+  pane.style.overflowAnchor = "none"; // une seule règle, la même partout
+  return () => { ro.disconnect(); pane.removeEventListener("scroll", moved); pane.style.overflowAnchor = own; };
+}
+
+/**
+ * Une conversation qui défile dans sa colonne, ouverte sur son dernier message : une photo finit d'arriver, la réponse prend deux
+ * lignes de plus, il reste à l'écran. Remonté dans la lecture : rien ne bouge. @param {HTMLElement} list @returns {() => void} pour arrêter
+ */
+export function holdLast(list) {
+  if (typeof ResizeObserver === "undefined") return () => {};
+  let low = true, tall = list.scrollHeight, high = list.clientHeight;
+  // Une taille qui change fait aussi bouger la liste : ce n'est pas un choix, l'observateur passe juste après.
+  const moved = () => { if (list.scrollHeight === tall && list.clientHeight === high) low = tall - high - list.scrollTop < 24; };
+  const ro = new ResizeObserver(() => { if (low) list.scrollTop = list.scrollHeight; tall = list.scrollHeight; high = list.clientHeight; });
+  ro.observe(list);
+  for (const x of list.children) ro.observe(x);
+  list.addEventListener("scroll", moved, { passive: true });
+  return () => { ro.disconnect(); list.removeEventListener("scroll", moved); };
+}

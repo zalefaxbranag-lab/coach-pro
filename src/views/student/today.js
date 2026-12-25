@@ -97,7 +97,7 @@ export function TodayView({ base, mode }) {
   const recovery = followOk && !asking && !!E.recoveryToFollow(days, today);
   // Retour après deux jours ou plus sans rien : un mot d'accueil, pas de rattrapage (ED-18). Pas après un simple week-end.
   const welcome = calm && hasProgram && plan.kind !== "faite" && realReturn(w, me, plan.agenda, today, awayDays(w, me, today));
-  const fresh = coach ? w.messages.filter(m => m.clientId === me.id && m.from === "coach" && m.kind !== "reaction" && m.at <= now && !m.hiddenAt && !m.seenAt).sort((x, y) => y.at - x.at) : [];
+  const fresh = coach ? w.messages.filter(m => m.clientId === me.id && m.from === "coach" && m.kind !== "reaction" && E.written(m.at, now) && !m.hiddenAt && !m.seenAt).sort((x, y) => y.at - x.at) : [];
   const said = pendingDictationText(me.id).trim().replace(/\s+/g, " ");
   // Ce qui a changé dans son programme : dit une fois, puis dans Séances.
   const changes = changesOf(w, me, now, plan.agenda), seen = seenIds(w, me.id, "change");
@@ -291,7 +291,7 @@ function PainStopHero({ base, me, w, plan, coach }) {
 const NOT_WELL = "Parles-en à un médecin. Si ça empire (douleur dans la poitrine, malaise, du mal à respirer) : appelle le 15.";
 
 /** Ce que dit un message, en peu de mots. @param {Message} m */
-const msgWords = m => (m.kind === "vocal" ? `Note vocale${m.sec ? ` · ${m.sec} s` : ""}` : m.kind === "photo" ? "Photo" : brief(m.text || "Message"));
+const msgWords = m => (m.kind === "vocal" ? `Note vocale${m.sec ? ` · ${m.sec} s` : ""}` : m.kind === "photo" ? (m.text ? `Photo : ${brief(m.text)}` : "Photo") : brief(m.text || "Message"));
 
 /**
  * Message du coach pas encore lu : une ligne avec son visage, partie une fois lue. `quiet` : il répond à des mots qu'un autre ne doit

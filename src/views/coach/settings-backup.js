@@ -11,7 +11,7 @@ import { deNom } from "../../lib/elision.js";
 import { slug, frDate, paymentsOf, statusOf, paidDayOf, PAY_METHOD_LABEL } from "./activity-data.js";
 import { activeMinutes } from "../../engine/session.js";
 import { coachDays } from "../../engine/shared.js";
-import { countsForAgenda, rulesOf, twinOf, visitsOf } from "../../engine/util.js";
+import { countsForAgenda, rulesOf, twinOf, visitsOf, written } from "../../engine/util.js";
 import { painListOf } from "../../engine/readiness.js";
 import { painWord } from "../../engine/week-said.js";
 import { cmTxt } from "../../engine/measures.js";
@@ -174,14 +174,14 @@ export function clientDossier(w, clientId, now) {
     }
   }
 
-  const msgs = (w.messages || []).filter(m => m && m.clientId === c.id && (m.from === "coach" || m.from === "eleve") && m.kind !== "reaction" && Number.isFinite(m.at) && m.at <= now)
+  const msgs = (w.messages || []).filter(m => m && m.clientId === c.id && (m.from === "coach" || m.from === "eleve") && m.kind !== "reaction" && Number.isFinite(m.at) && written(m.at, now))
     .sort((a, b) => a.at - b.at);
   head(`Messages (${msgs.length})`);
   if (!msgs.length) out.push("Aucun message.");
   for (const m of msgs) {
     const who = m.from === "coach" ? (w.coach && w.coach.firstName) || "Coach" : c.firstName || "Élève";
     const body = m.kind === "vocal" ? `note vocale${Number.isFinite(m.sec) ? ` de ${fmtClock(/** @type {number} */ (m.sec))}` : ""}${m.text ? ` : ${cleanText(m.text, 2000).replace(/\n+/g, " ")}` : ""}`
-      : m.kind === "photo" ? "photo" : cleanText(m.text || "", 4000).replace(/\n+/g, " ");
+      : `${m.kind === "photo" ? `photo${m.text ? " : " : ""}` : ""}${cleanText(m.text || "", 4000).replace(/\n+/g, " ")}`;
     out.push(`${when(m.at)} · ${who} : ${body}`);
   }
 

@@ -10,7 +10,7 @@ import { bellyReplies } from "./pain-replies.js";
 import { accidentAsk, accidentNews } from "./accident-replies.js";
 import { activeAlertsOf } from "./alerts.js";
 import { painListOf } from "./readiness.js";
-import { daysOf, logsOf, dayKeyOf, tzOf } from "./util.js";
+import { daysOf, logsOf, dayKeyOf, tzOf, written } from "./util.js";
 import { toldMother } from "./care.js";
 import { arr } from "./ops.js";
 
@@ -62,7 +62,7 @@ export function noCheer(world, c, date) {
 export function wroteUnwell(world, c, from, now) {
   const tz = tzOf(c), mum = toldMother(c);
   return arr(world.messages).some(m => {
-    if (!m || m.clientId !== c.id || m.from !== "eleve" || !m.text || m.at > now || dayKeyOf(m.at, tz) < from) return false;
+    if (!m || m.clientId !== c.id || m.from !== "eleve" || !m.text || !written(m.at, now) || dayKeyOf(m.at, tz) < from) return false;
     const r = healthRead(m.text, mum);
     return mustCare(r) && !!r && r.kind !== "si";
   });

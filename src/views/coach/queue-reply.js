@@ -18,7 +18,9 @@ import { Button, IconButton, Badge, AiBadge, Notice, TextArea } from "../../ui/c
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
+import { linked } from "../../ui/linked.js";
 import { VoiceRecorder, VoicePlayer, canRecord } from "./client-voice.js";
+import { Photo } from "./thread-photo.js";
 import { healthRead } from "../../ai/health-read.js";
 import { useCopilot, brouillonCtx, dangerIn, templateOr, copilotOn, readyCopilot, COACH_DANGER_NOTE, alertAside, asideNote } from "./queue-ai.js";
 import { actionToast, intentOf, deNom, endDot } from "./queue-logic.js";
@@ -27,7 +29,7 @@ import { useAskedDay } from "./reply-move.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
-/** @typedef {{ text?: string, blobId?: string, sec?: number, ai?: boolean }} ReplyPayload */
+/** @typedef {{ text?: string, blobId?: string, sec?: number, ai?: boolean, photo?: boolean }} ReplyPayload `photo` : `blobId` est une photo, `text` sa légende */
 /** @typedef {'modele'|'ia'|'libre'|'brouillon'} Origin */
 
 /**
@@ -35,7 +37,7 @@ import { useAskedDay } from "./reply-move.js";
  * pour les placer dans une feuille ou en ligne.
  * @param {{ w: World, clientId: string, now: number, intent: 'repondre'|'relancer'|'feliciter'|'bilan', draft: string,
  *   card?: Card|null, aiAllowed?: boolean, sendLabel?: string, onSend: (p: ReplyPayload) => boolean,
- *   extraFacts?: string[], placeholder?: string, rows?: number, voice?: boolean, label?: string, submit?: () => void,
+ *   extraFacts?: string[], placeholder?: string, rows?: number, voice?: boolean, tool?: any, label?: string, submit?: () => void,
  *   hideDangerNote?: boolean, templateFacts?: string[], variant?: number, auto?: boolean, follow?: boolean, ctxKey?: string,
  *   draftKey?: string, news?: boolean, low?: any }} o
  * `submit` remplace l'envoi du raccourci ⌘/Ctrl+Entrée (bilans : « Valider et suivant »). `hideDangerNote` : l'écran
@@ -225,6 +227,7 @@ export function useReply(o) {
 
   const startVoice = () => { cop.cancel(); haptic("tap"); setRecording(true); };
   const footer = recording ? null : html`<div class="ca-reply-foot">
+    ${o.tool || null}
     ${o.voice !== false && canRecord() && html`<${IconButton} icon="mic" kind="soft" label="Répondre par une note vocale" onClick=${startVoice} />`}
     <${Button} kind="primary" icon="send" disabled=${!text.trim() || loading} onClick=${sendText}>${o.sendLabel || "Envoyer"}<//>
   </div>`;
@@ -314,8 +317,8 @@ export function CardContext({ w, card, now }) {
     const hidden = msgs.length - pinned.length - tail.length;
     /** @param {import("../../lib/types.js").Message} m @param {boolean} [pin] */
     const quote = (m, pin = false) => html`<div key=${m.id} class=${`ca-quote${pin ? " ca-pin" : ""}`}>
-      ${m.kind === "vocal" ? html`<${VoicePlayer} blobId=${m.blobId} sec=${m.sec} />` : m.kind === "photo" ? html`<span class="hstack small"><${Icon} name="image" />Photo envoyée</span>` : null}
-      ${m.text && html`<p class="pre wrap-any">${m.text}</p>`}
+      ${m.kind === "vocal" ? html`<${VoicePlayer} blobId=${m.blobId} sec=${m.sec} />` : m.kind === "photo" ? html`<${Photo} blobId=${m.blobId} alt="Photo envoyée" text=${m.text || ""} />` : null}
+      ${m.text && html`<p class="pre wrap-any">${linked(m.text)}</p>`}
       <span class="xs muted">${pin ? html`<${Icon} name="triangle-alert" class="ca-inline" />À lire d'abord · ` : ""}${dayKey(m.at, tz) === dayKey(now, tz) ? fmtAgo(m.at, now) : whenTxt(m.at, now, tz)}</span>
     </div>`;
     return html`<div class="ca-ctx stack" style="--gap:8px">

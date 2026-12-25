@@ -2,7 +2,7 @@
 /* Créer son espace (coach), s'y connecter depuis un autre appareil (coach ou élève), revenir avec un code de secours, ouvrir un lien de
    connexion. L'e-mail et le mot de passe ne quittent jamais l'appareil (src/sync/account.js) : personne ne peut les renvoyer, et l'écran
    le dit avant que ça compte. */
-import { html, useEffect, useRef, useState } from "../../lib/html.js";
+import { html, useEffect, useLayoutEffect, useRef, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { clean } from "../../lib/format.js";
 import { haptic } from "../../lib/haptics.js";
@@ -106,7 +106,8 @@ export function CreateScreen() {
   const [busy, setBusy] = useState(false);
   const [t, setT] = useState(/** @type {Trouble|null} */ (null));
   const { err, ok } = useWrong(() => ({ first: !clean(first, 40) && "Écris ton prénom.", ...wrongNew(mail, pass) }), t);
-  useEffect(() => { applyAccent(DEFAULT_ACCENT); void here("pro").then(yes => { if (yes) void enter(nav, "pro"); }); void ready("coach"); }, []);
+  useLayoutEffect(() => { applyAccent(DEFAULT_ACCENT); }, []);
+  useEffect(() => { void here("pro").then(yes => { if (yes) void enter(nav, "pro"); }); void ready("coach"); }, []);
   const go = async () => {
     if (busy) return;
     setT(null);
@@ -138,7 +139,7 @@ export function LoginScreen() {
   const [busy, setBusy] = useState(false), [lost, setLost] = useState(false);
   const [t, setT] = useState(/** @type {Trouble|null} */ (null));
   const { err, ok } = useWrong(() => ({ mail: !okMail(mail) && NO_MAIL, pass: !pass && "Écris ton mot de passe." }), t);
-  useEffect(() => { applyAccent(DEFAULT_ACCENT); }, []);
+  useLayoutEffect(() => { applyAccent(DEFAULT_ACCENT); }, []);
   const go = async () => {
     if (busy) return;
     setT(null);

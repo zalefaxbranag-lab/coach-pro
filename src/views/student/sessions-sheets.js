@@ -16,6 +16,7 @@ import { getExercise } from "../../domain/exercises.js";
 import { Button, Notice, Status } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
+import { linked } from "../../ui/linked.js";
 import { PreBlock, modeBadge } from "./session.js";
 import { setText, rpeWord, feelWord, isRecord, countRecords, sessionNotes } from "./session-plan.js";
 import { EditSetSheet } from "./session-sheets.js";
@@ -63,7 +64,7 @@ export function SessionPreviewSheet({ base, me, w, sessionId, now, onClose, asid
       ${plan && plan.mode !== "normale" && plan.blocks.length > 0 && html`<div class="stack" style="--gap:6px"><div>${modeBadge(plan.mode, plan.modeBy)}</div><p class="small sub sa-p">${plan.modeWhy}</p></div>`}
       ${!can.ok && !running && html`<${Notice} tone="info" icon="info">${can.why}<//>`}
       ${running && html`<${Notice} tone="info" icon="play">Une séance est en cours : termine-la d'abord.<//>`}
-      ${notes && html`<p class="small sub pre wrap-any sa-p">${notes}</p>`}
+      ${notes && html`<p class="small sub pre wrap-any sa-p">${linked(notes)}</p>`}
       ${plan && plan.blocks.length > 0
         ? html`<div class="stack" style="--gap:10px">${plan.blocks.map(b => html`<${PreBlock} key=${b.id} block=${b} level=${level} progItem=${progItem} cues=${true} />`)}</div>`
         : html`<p class="small muted">Rien à afficher pour cette séance.</p>`}

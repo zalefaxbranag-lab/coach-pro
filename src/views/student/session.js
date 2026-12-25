@@ -17,6 +17,7 @@ import { plainOf } from "../../domain/beginner.js";
 import { Button, Card, Badge, Notice, Empty, TopBar, Status, Collapsible } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { More } from "../../ui/more.js";
+import { linked } from "../../ui/linked.js";
 import { targetText, prescText, progFor, kitWords, focusOf, noSessionYet, sessionEyebrow, exerciseCount, lightWords, lightSpared, lowerFirst } from "./session-plan.js";
 import { useStart } from "./start.js";
 import { StrongAsk, askPending } from "./today-follow.js";
@@ -239,7 +240,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
         </div>
         ${notes && html`<${Card} class="mt16"><div class="stack" style="--gap:4px">
           <div class="small strong">${coach ? `Le mot ${E.deNom(coach.firstName)} sur ton programme` : "Notes du programme"}</div>
-          <p class="pre wrap-any sa-pre-notes">${notes}</p>
+          <p class="pre wrap-any sa-pre-notes">${linked(notes)}</p>
         </div><//>`}
         <section class="section" aria-label="Exercices">
           <div class="stack" style="--gap:12px">
@@ -272,7 +273,7 @@ function BeforeStart({ base, mode, me, w, id, today, now }) {
  */
 export function PreBlock({ block, level, progItem, cues, onHowTo }) {
   if (block.type === "texte") {
-    return html`<div class="sa-pre-text"><${Icon} name="info" size=${18} /><span class="pre wrap-any">${block.text}</span></div>`;
+    return html`<div class="sa-pre-text"><${Icon} name="info" size=${18} /><span class="pre wrap-any">${linked(block.text)}</span></div>`;
   }
   const words = level === "essentiel";
   // En-tête selon le niveau de l'élève : « Circuit · 3 tours », « Chaque minute · 10 min » (« EMOM 10 min » en Expert).
@@ -286,7 +287,7 @@ export function PreBlock({ block, level, progItem, cues, onHowTo }) {
           ${plain && html`<span class="xs sub">${plain}</span>`}
           <span class="subline tnum">${(block.type === "amrap" ? prescText(it, progItem(it.itemId)) : targetText(it, progItem(it.itemId), undefined, level)) || "Selon la consigne"}</span>
           ${it.target.say && block.type !== "mobilite" && it.target.why && it.target.kind !== "prevu" && html`<span class="xs muted">${it.target.why}</span>`}
-          ${cues && cueOf(it) && html`<span class="xs sub sa-cue-line"><${Icon} name="info" size=${13} />${cueOf(it)}</span>`}
+          ${cues && cueOf(it) && html`<span class="xs sub sa-cue-line"><${Icon} name="info" size=${13} /><span class="wrap-any">${linked(cueOf(it))}</span></span>`}
         </span>
         ${it.sub && html`<${Badge} tone="warn" icon="repeat">Remplacé<//>`}`;
       return open ? html`<button type="button" class="row tap sa-ex" key=${it.itemId} aria-label=${`Comment faire : ${it.name}`} aria-haspopup="dialog" onClick=${() => onHowTo(it)}>${body}<${Icon} name="chevron-right" class="chev" /></button>`

@@ -180,7 +180,7 @@ export function postWelcome(w, clientId, now) {
   const thread = (Array.isArray(w.messages) ? w.messages : []).filter(m => m && m.clientId === clientId);
   if (thread.some(m => m.from === "coach" && m.text === welcome)) return w;
   const oldest = thread.reduce((t, m) => (Number.isFinite(m.at) && m.at < t ? m.at : t), Infinity);
-  return E.sendMessage(w, { clientId, from: "coach", kind: "texte", text: welcome }, oldest <= now ? oldest - 1 : now);
+  return E.sendMessage(w, { clientId, from: "coach", kind: "texte", text: welcome, opens: true }, oldest <= now ? oldest - 1 : now);
 }
 
 /** @param {string} s */

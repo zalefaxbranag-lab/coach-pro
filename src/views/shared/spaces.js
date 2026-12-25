@@ -2,7 +2,7 @@
 /* Les deux espaces de données : la démo (coach et élèves fictifs, au nom choisi ; neuve chaque jour tant qu'on n'y a
    rien changé, gardée sinon, avec le choix d'en repartir) et le mode solo (données réelles de l'utilisateur, sur son
    appareil). Un seul monde est chargé à la fois dans le store. */
-import { html, useEffect, useRef, useState } from "../../lib/html.js";
+import { html, useEffect, useLayoutEffect, useRef, useState } from "../../lib/html.js";
 import { store, logError, useWorld, clearBlobs, getBlob, repair } from "../../lib/store.js";
 import { idbGet, idbSet, idbReadWorld } from "../../lib/idb.js";
 import { DEMO_SEED, DEFAULT_TZ, LS_PREFIX, VERSION } from "../../config.js";
@@ -403,10 +403,10 @@ export function Space({ ns, fallback = null, children }) {
   return html`<${AccentSync} /><${WorldSync} ns=${ns} />${children}`;
 }
 
-/** Applique la couleur du coach (ou celle choisie en solo) à toute l'interface. */
+/** Applique la couleur du coach (ou celle choisie en solo) à toute l'interface, avant que l'écran se montre : jamais une autre un instant. */
 export function AccentSync() {
   const w = useWorld();
   const color = w.coach?.brand?.color || (w.ns === "solo" ? soloAccent() : "");
-  useEffect(() => { applyAccent(color); }, [color]);
+  useLayoutEffect(() => { applyAccent(color); }, [color]);
   return null;
 }

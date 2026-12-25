@@ -14,7 +14,7 @@ import { violenceRead } from "../../ai/violence-read.js";
 import { heavyRead } from "../../ai/heavy-read.js";
 import { noCopilot } from "../../engine/heavy-replies.js";
 import { FLAGS, LS_PREFIX } from "../../config.js";
-import { measureParts, clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, freshCheckin, alertCovers, shownName, checkinCareNow, checkinTold, toldQuiet, formWords, moveAsk, moveFact, writtenOn, rulesOf, weekGoal, weekDone, stillAhead, unsaidSaid, weekOver, painsWord, bilanPains, deloadWeek, sessionsSaid, hidesWeight } from "../../engine/index.js";
+import { measureParts, clientOf, daysOf, programFor, todayOf, metrics, agendaFor, dayWord, checkinDecisions, freshCheckin, alertCovers, shownName, checkinCareNow, checkinTold, toldQuiet, formWords, moveAsk, moveFact, writtenOn, rulesOf, weekGoal, weekDone, stillAhead, unsaidSaid, weekOver, painsWord, bilanPains, deloadWeek, sessionsSaid, hidesWeight, written } from "../../engine/index.js";
 import { getExercise } from "../../domain/exercises.js";
 import { mondayOf, addDays, fmtLong } from "../../lib/dates.js";
 import { kg as fmtKg, num, signed, joinFr } from "../../lib/format.js";
@@ -123,7 +123,7 @@ const quietWords = text => { const kind = heavyRead(text); return !!kind && noCo
  */
 export function lastMessagesFor(w, clientId, now, skip) {
   const list = (Array.isArray(w.messages) ? w.messages : [])
-    .filter(m => m && m.clientId === clientId && (m.from === "coach" || m.from === "eleve") && m.at <= now && typeof m.text === "string" && m.text.trim() && m.kind !== "reaction"
+    .filter(m => m && m.clientId === clientId && (m.from === "coach" || m.from === "eleve") && written(m.at, now) && typeof m.text === "string" && m.text.trim() && m.kind !== "reaction"
       && !(skip && skip.has(m.id)))
     .sort((a, b) => a.at - b.at)
     .slice(-40)

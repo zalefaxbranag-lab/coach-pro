@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "445b00bbadf7";
+const BUILD = "dcb2ec425482";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",
@@ -174,9 +174,11 @@ const FILES = [
   "src/lib/idb.js",
   "src/lib/ids.js",
   "src/lib/link.js",
+  "src/lib/links.js",
   "src/lib/memo.js",
   "src/lib/nav.js",
   "src/lib/phone.js",
+  "src/lib/photo.js",
   "src/lib/pings.js",
   "src/lib/rng.js",
   "src/lib/scroll.js",
@@ -208,6 +210,7 @@ const FILES = [
   "src/ui/icon-data.js",
   "src/ui/icons.js",
   "src/ui/lazy.js",
+  "src/ui/linked.js",
   "src/ui/more.js",
   "src/ui/qr.js",
   "src/ui/reveal.js",
@@ -307,6 +310,7 @@ const FILES = [
   "src/views/coach/settings-rules.js",
   "src/views/coach/settings.js",
   "src/views/coach/shell.js",
+  "src/views/coach/thread-photo.js",
   "src/views/coach/thread-unsend.js",
   "src/views/shared/account-page.js",
   "src/views/shared/account-screens.js",
@@ -340,6 +344,7 @@ const FILES = [
   "src/views/shared/spaces.js",
   "src/views/shared/transfer-ui.js",
   "src/views/shared/transfer.js",
+  "src/views/shared/use-file.js",
   "src/views/shared/window.js",
   "src/views/shared/world-sync.js",
   "src/views/student/assistant-ctx.js",

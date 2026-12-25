@@ -11,6 +11,7 @@ import { calendarKey, diffDays, weekday, dayName, fmtDM } from "../../lib/dates.
 import { cap } from "../../lib/format.js";
 import { deNom } from "../../engine/words.js";
 import { shownMessages } from "../../engine/unsend.js";
+import { written } from "../../engine/util.js";
 
 /** @typedef {import("../../lib/types.js").Message} Message */
 /**
@@ -155,7 +156,7 @@ export function buildRows(list, o) {
  * @param {Message[]} list @param {number} now
  */
 export function firstUnread(list, now) {
-  const m = list.find(x => x.from === "coach" && x.kind !== "reaction" && !x.seenAt && x.at <= now);
+  const m = list.find(x => x.from === "coach" && x.kind !== "reaction" && !x.seenAt && written(x.at, now));
   return m ? m.id : null;
 }
 

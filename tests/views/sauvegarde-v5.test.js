@@ -45,6 +45,18 @@ async function withPhotos(n) {
 /** @param {string} id @param {'solo'|'demo'} [ns] */
 const bytesOf = async (id, ns = "solo") => { const b = await idbGet("blobs", `${ns}:${id}`); return b ? [...new Uint8Array(await b.arrayBuffer())] : null; };
 
+test("fenêtre privée de Safari : un fichier s'y range en octets, avec son type ; ceux d'avant, rangés tels quels, se lisent toujours", async () => {
+  await put("b_neuf", 700, "audio/mp4");
+  const raw = /** @type {any} */ (fake.data.get("blobs")).get("solo:b_neuf");
+  assert.ok(!(raw instanceof Blob), "Safari refuse un fichier tel quel dans une fenêtre privée");
+  assert.deepEqual([raw.file, raw.bytes.byteLength], ["audio/mp4", 700]);
+  const back = await idbGet("blobs", "solo:b_neuf");
+  assert.ok(back instanceof Blob && back.type === "audio/mp4" && back.size === 700, "relu comme il a été donné");
+  /** @type {any} */ (fake.data.get("blobs")).set("solo:b_avant", new Blob([bytes(3, 40)], { type: "image/png" }));
+  assert.equal((await idbGet("blobs", "solo:b_avant")).type, "image/png");
+  assert.equal(await idbGet("blobs", "solo:b_rien"), undefined);
+});
+
 test("quels fichiers : photos de progrès, photos et vocaux du fil, réponses aux bilans ; une fois chacun, ceux de l'élève seulement", () => {
   const w = /** @type {any} */ ({ ...emptyWorld("demo"),
     days: { julie: { "2026-12-01": { date: "2026-12-01", sessions: [], photos: [{ id: "p", blobId: "b1", at: 5, pose: "face" }, { id: "vide", at: 6, pose: "dos" }] }, "2026-12-02": { date: "2026-12-02", sessions: [], ancien: { blobId: "b9" } } },

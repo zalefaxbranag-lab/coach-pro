@@ -174,7 +174,7 @@ export function joinWorld(w0, a, now) {
   if (welcome && !already) {
     // Écrit par le coach avec l'invitation : il ouvre le fil, avant les annonces déjà posées (nouveau programme…).
     const oldest = thread.reduce((t, m) => (Number.isFinite(m.at) && m.at < t ? m.at : t), Infinity);
-    x = E.sendMessage(x, { clientId, from: "coach", kind: "texte", text: welcome }, oldest <= now ? oldest - 1 : now);
+    x = E.sendMessage(x, { clientId, from: "coach", kind: "texte", text: welcome, opens: true }, oldest <= now ? oldest - 1 : now);
   }
   const joined = E.acceptInvite(x, first ? { code: c.invite.code, firstName: first } : { code: c.invite.code }, now);
   const after = joined.clients.find(k => k.id === clientId);
@@ -473,7 +473,7 @@ export function SoloOnboarding({ base }) {
   const last = SOLO_STEPS.length - 1;
 
   // La couleur de l'accueil solo est la sienne (jamais celle du coach de la démo) ; aperçu en direct.
-  useEffect(() => { applyAccent(accent); }, [accent]);
+  useLayoutEffect(() => { applyAccent(accent); }, [accent]);
   useEffect(() => () => clearTimeout(timer.current), []);
 
   const proposals = useMemo(() => (goal && level && days && preset

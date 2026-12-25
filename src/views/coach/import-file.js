@@ -5,6 +5,7 @@
  */
 
 import { AI_LIMITS } from "../../ai/relay.js";
+import { decode } from "../../lib/photo.js";
 
 /** Tailles maximales acceptées par le relais (après décodage). */
 export const MAX_PDF = AI_LIMITS.pdfBytes;
@@ -34,30 +35,6 @@ export function toBase64(blob) {
 
 /** Taille réelle des données d'un base64. @param {string} b64 */
 export const base64Bytes = b64 => Math.floor((b64.length * 3) / 4) - (b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0);
-
-/**
- * Image décodée (orientation de l'appareil respectée quand c'est possible).
- * @param {Blob} file @returns {Promise<{ w: number, h: number, draw: (ctx: CanvasRenderingContext2D, W: number, H: number) => void, done: () => void }>}
- */
-async function decode(file) {
-  if (typeof createImageBitmap === "function") {
-    try {
-      const bmp = await createImageBitmap(file, /** @type {any} */ ({ imageOrientation: "from-image" }));
-      return { w: bmp.width, h: bmp.height, draw: (ctx, W, H) => ctx.drawImage(bmp, 0, 0, W, H), done: () => { try { bmp.close(); } catch { /* rien */ } } };
-    } catch { /* repli ci-dessous */ }
-  }
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    img.decoding = "async";
-    img.src = url;
-    await img.decode();
-    return { w: img.naturalWidth, h: img.naturalHeight, draw: (ctx, W, H) => ctx.drawImage(img, 0, 0, W, H), done: () => URL.revokeObjectURL(url) };
-  } catch (e) {
-    URL.revokeObjectURL(url);
-    throw e;
-  }
-}
 
 /**
  * Toute photo choisie (JPEG, PNG, HEIC d'iPhone…) → JPEG d'au plus `maxPx` sur le grand côté, qualité 0,85, fond blanc,

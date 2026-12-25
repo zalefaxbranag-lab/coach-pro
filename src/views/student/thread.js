@@ -19,6 +19,7 @@ import { Avatar, Empty, Button, Notice, TopBar } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
+import { linked } from "../../ui/linked.js";
 import { threadOf, buildRows, reactionsByTarget, firstUnread, frSpace, groupLabel } from "./thread-model.js";
 import { RowView, useAbout } from "./thread-list.js";
 import { Composer } from "./thread-composer.js";
@@ -99,8 +100,7 @@ function Thread({ base, me, coach, prefill, over }) {
   const restore = useRef(/** @type {number|null} */ (null));
 
   // Lus : à l'ouverture et quand un message du coach arrive pendant que l'écran est ouvert.
-  const seenBy = Math.max(now, Date.now());
-  const unseen = list.filter(m => m.from === "coach" && !m.seenAt && m.at <= seenBy).map(m => m.id).join(",");
+  const unseen = list.filter(m => m.from === "coach" && !m.seenAt && E.written(m.at, now)).map(m => m.id).join(",");
   useEffect(() => {
     if (!unseen) return;
     const t = Date.now();
@@ -300,7 +300,7 @@ function Thread({ base, me, coach, prefill, over }) {
       footer=${viewer && !over && html`<${Button} kind="ghost" icon="trash-2" onClick=${() => { const m = viewer.m; setViewer(null); setErase(m); }}>Effacer cette photo<//>`}>
       ${viewer && html`<div class="sb-viewer">
         <img src=${viewer.url} alt=${viewer.m.text ? viewer.m.text : "Photo"} />
-        ${viewer.m.text && html`<p class="pre sub">${frSpace(viewer.m.text)}</p>`}
+        ${viewer.m.text && html`<p class="pre sub">${linked(viewer.m.text, frSpace)}</p>`}
       </div>`}
     <//>
   </div>`;

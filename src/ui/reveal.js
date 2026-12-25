@@ -6,19 +6,31 @@ import { room, scrollInto, scrollerOf } from "../lib/scroll.js";
 
 /** Un double toucher : le second suit de 60 à 300 ms, au même endroit. */
 const TWICE_MS = 350, NEAR_PX = 32;
-/** Dernier toucher, à l'heure de l'appareil (`timeStamp` : juste même si le téléphone a pris du retard). @type {{ x: number, y: number, at: number }|null} */
+/** @typedef {{ x: number, y: number, at: number }} Tap `at` : à l'heure de l'appareil (`timeStamp`), juste même si le téléphone a pris du retard */
+/** Dernier toucher. @type {Tap|null} */
 let last = null;
 let listening = false;
+/**
+ * Reconnaît le second toucher du même geste que `first` (et le troisième d'un doigt nerveux). Un toucher ailleurs, ou plus tard, est
+ * un autre geste : après lui, plus rien n'est le second de celui-ci. @param {Tap} first @returns {(next: Tap) => boolean}
+ */
+export function echoOf(first) {
+  let from = /** @type {Tap|null} */ (first);
+  return next => {
+    if (from && (next.at - from.at > TWICE_MS || Math.hypot(next.x - from.x, next.y - from.y) > NEAR_PX)) from = null;
+    if (from) from = { ...from, at: next.at };
+    return !!from;
+  };
+}
 /**
  * Un double toucher vaut un toucher : le second ne referme pas ce qui vient de s'ouvrir, et ne touche pas ce qui a pris la place
  * si l'écran a bougé. Ailleurs, ou plus tard, un toucher répond aussitôt : c'est un autre geste.
  */
 export function skipSecondTap() {
-  let from = last;
-  if (!from) return;
+  if (!last) return;
+  const echo = echoOf(last);
   const stop = (/** @type {MouseEvent} */ e) => {
-    if (!from || !e.detail || e.timeStamp - from.at > TWICE_MS || Math.hypot(e.clientX - from.x, e.clientY - from.y) > NEAR_PX) return;
-    from = { ...from, at: e.timeStamp }; // un doigt nerveux touche trois fois
+    if (!e.detail || !echo({ x: e.clientX, y: e.clientY, at: e.timeStamp })) return;
     e.preventDefault();
     e.stopImmediatePropagation();
   };

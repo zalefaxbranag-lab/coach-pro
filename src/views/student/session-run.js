@@ -18,6 +18,7 @@ import { Icon } from "../../ui/icons.js";
 import { More } from "../../ui/more.js";
 import { useReveal } from "../../ui/reveal.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
+import { linked } from "../../ui/linked.js";
 import {
   buildSteps, firstOpenStep, nextStep, isStepDone, stepCounts, stepTitle, groupPosition, restAfter, restLeft, lastSet,
   targetText, prescText, isCareful, nextValues, setText, clock, lastText, isRecord, countRecords,
@@ -599,14 +600,14 @@ function StepView(p) {
 /** Consigne du coach. @param {StepProps} p */
 function StepText({ step, close, goNext, run, setDo }) {
   const text = step.block.text || "";
-  const m = text.match(/^([^:.\n]{3,28})\s*:\s*([\s\S]+)$/);
+  const m = text.match(/^(?!https?:)([^:.\n]{3,28})\s*:\s*([\s\S]+)$/i); // « Mobilité : … », pas « https://… »
   const title = step.block.id.startsWith("legere-") ? "Activité douce" : m ? m[1] : "Consigne";
   const body = m && !step.block.id.startsWith("legere-") ? m[2] : text;
   const done = run.closed.includes(step.key);
   useDock(setDo, done ? "" : "C'est fait", () => { haptic("ok"); close(); goNext(); });
   return html`<div class="sa-step">
     <h2 class="h1 sa-ex-name">${title}</h2>
-    <div class="card pad sa-textcard"><p class="pre wrap-any">${body}</p></div>
+    <div class="card pad sa-textcard"><p class="pre wrap-any">${linked(body)}</p></div>
     ${done && html`<${StepDone} text="C'est fait." />`}
   </div>`;
 }
@@ -659,7 +660,7 @@ export function ExerciseHead({ item, level, letter, onHowTo, video, coach, knee 
       ${video && html`<a class="sa-link" href=${video} target="_blank" rel="noopener noreferrer" aria-label=${`${videoLabel(coach)} (nouvel onglet)`}>
         <${Icon} name="circle-play" size=${17} />${videoLabel(coach)}<${Icon} name="external-link" size=${14} /></a>`}
     </div>`}
-    ${item.note && html`<p class="sa-note"><${Icon} name="message-square-text" size=${16} /><span class="wrap-any">${item.note}</span></p>`}
+    ${item.note && html`<p class="sa-note"><${Icon} name="message-square-text" size=${16} /><span class="wrap-any">${linked(item.note)}</span></p>`}
   </div>`;
 }
 

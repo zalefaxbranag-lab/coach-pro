@@ -9,6 +9,7 @@ import { store } from "../../lib/store.js";
 import { calendarKey, fmtTime } from "../../lib/dates.js";
 import { AiBadge } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
+import { linked } from "../../ui/linked.js";
 import { threadOf, buildRows, REACTIONS, frSpace, plainEvent, groupLabel } from "./thread-model.js";
 import { eventForStudent, alertForStudent } from "./thread-list-words.js";
 import { VoicePlayer, PhotoThumb } from "./thread-voice.js";
@@ -105,7 +106,7 @@ export function RowView({ r, waits = false, first = "", tz, coachName, group, re
         ${ref && html`<div class="sb-about"><${Icon} name=${refIcon(ref)} /><span>À propos de : ${about(ref)}</span></div>`}
         ${m.kind === "vocal" && html`<${VoicePlayer} blobId=${m.blobId} sec=${m.sec} mine=${mine} who=${who} />`}
         ${m.kind === "photo" && html`<${PhotoThumb} blobId=${m.blobId} alt=${mine ? "Ta photo" : `Photo ${E.deNom(coachName)}`} onOpen=${(/** @type {string} */ url) => onOpenPhoto(url, m)} />`}
-        ${m.text && html`<div class="sb-text pre">${frSpace(m.text)}</div>`}
+        ${m.text && html`<div class="sb-text pre">${linked(m.text, frSpace)}</div>`}
       </div>
       ${picking && !mine && html`<div class="sb-picker" role="group" aria-label="Réagir">
         ${REACTIONS.map(em => html`<button type="button" key=${em} onClick=${() => onReact(m, em)} aria-label=${`Réagir ${em}`}
@@ -155,7 +156,7 @@ export function lastWords(w, c, from) {
 /** Ces mots-là, comme dans le fil. Lus ici : le coach le voit. @param {{ w: World, me: Client, coach: Coach, now: number, from: number, onAll: () => void }} p `onAll` : ouvrir tout le fil */
 export function LastWords({ w, me, coach, now, from, onAll }) {
   const tz = E.tzOf(me), about = useAbout(w, me.id, E.todayOf(me, now)), { words, left } = lastWords(w, me, from);
-  const unseen = left ? "" : words.filter(m => !m.seenAt && m.at <= Math.max(now, Date.now())).map(m => m.id).join();
+  const unseen = left ? "" : words.filter(m => !m.seenAt && E.written(m.at, now)).map(m => m.id).join();
   useEffect(() => {
     if (unseen) store.update("Messages lus", x => E.markSeen(x, { clientId: me.id, by: "eleve" }, Date.now()), { undoable: false });
   }, [unseen, me.id]);

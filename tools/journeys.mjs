@@ -189,12 +189,19 @@ function paceTaps(page) {
   const L = Object.getPrototypeOf(page.locator("body"));
   if (L.__paced) return;
   L.__paced = true;
+  // Une feuille écoute le clavier une image après s'être montrée : personne n'appuie sur Échap avant, le robot non plus.
+  const K = Object.getPrototypeOf(page.keyboard), press = K.press;
+  K.press = async function (/** @type {string} */ key, /** @type {any} */ opts) {
+    if (key === "Escape") await new Promise(r => setTimeout(r, 120));
+    return press.call(this, key, opts);
+  };
   const click = L.click;
   L.click = async function (/** @type {any} */ opts = {}) {
-    const pg = this.page(), inSession = /\/seance\//.test(pg.url());
+    const pg = this.page();
     // Un toucher fait parfois bouger l'écran (ce qui s'ouvre vient sous les yeux, ui/reveal.js) : la place se lit une fois posé.
     if (pg.__lastTap && Date.now() - pg.__lastTap.at < 300) await pg.evaluate(() => new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(() => r(0))); setTimeout(() => r(0), 200); })).catch(() => {});
-    const box = await (inSession ? this.scrollIntoViewIfNeeded({ timeout: opts.timeout ?? 8000 }).then(() => this.boundingBox({ timeout: 2000 })) : this.boundingBox({ timeout: 1000 })).catch(() => null);
+    // À moitié sous la barre du bas, un bouton remonte avant d'être touché : sa place se lit après (E136 le touchait là où il venait de toucher).
+    const box = await this.scrollIntoViewIfNeeded({ timeout: opts.timeout ?? 8000 }).then(() => this.boundingBox({ timeout: 2000 })).catch(() => null);
     const at = box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null;
     const last = pg.__lastTap;
     const wait = last ? 650 - (Date.now() - last.at) : 0;
@@ -2524,7 +2531,7 @@ J("E04", "élève", "Séance complète : séries, minuteur de repos (±15 s, pas
     await startToday(t);
     // Un seul compteur (P2-5) : celui de l'en-tête, plus d'« Étape 1 sur 6 » en bas ni dans l'étape. Pendant la
     // mobilité du début, l'en-tête dit « mobilité » (NE-07).
-    await t.see(/exercice 1 sur \d+|\d:\d\d\s·\s(?:mobilité|échauffement)/);
+    await t.see(/exercice 1 sur \d+|\d:\d\d\s*·\s*(?:mobilité|échauffement)/);
     ok(!(await t.page.getByText(/Étape \d+ sur \d+/).count()), "« Étape … sur … » encore affiché");
   });
   await t.step("cibles d'au moins 44 px (zone touchable) : pastille « Démo », « Fermer » d'une feuille, feuille ouverte comprise", async () => {
@@ -7461,6 +7468,27 @@ const photoFile = async (t, color, name) => {
   const url = await t.page.evaluate((/** @type {string} */ c) => { const k = document.createElement("canvas"); k.width = 240; k.height = 320; const x = /** @type {any} */ (k.getContext("2d")); x.fillStyle = c; x.fillRect(0, 0, 240, 320); x.fillStyle = "#fff"; x.fillRect(80, 60, 80, 200); return k.toDataURL("image/jpeg", 0.8); }, color);
   return { name, mimeType: "image/jpeg", buffer: Buffer.from(url.split(",")[1], "base64") };
 };
+/**
+ * Une vraie photo de téléphone tenu debout : lourde, rangée couchée (2 400 × 1 800) avec la consigne de la tourner ; le blanc est en haut.
+ * @param {any} t @param {string} color @param {string} name
+ */
+const upright = async (t, color, name) => {
+  const url = await t.page.evaluate((/** @type {string} */ c) => { const k = document.createElement("canvas"); k.width = 2400; k.height = 1800; const x = /** @type {any} */ (k.getContext("2d")); x.fillStyle = c; x.fillRect(0, 0, 2400, 1800); x.fillStyle = "#fff"; x.fillRect(0, 0, 400, 1800); return k.toDataURL("image/jpeg", 0.8); }, color);
+  const b = Buffer.from(url.split(",")[1], "base64"), turn = Buffer.from("ffe100224578696600004d4d002a00000008000101120003000000010006000000000000", "hex");
+  return { name, mimeType: "image/jpeg", buffer: Buffer.concat([b.subarray(0, 2), turn, b.subarray(2)]) };
+};
+/** Un schéma au trait noir, sans fond (transparent), plus grand que ce que l'app envoie. @param {any} t @param {string} name */
+const sketch = async (t, name) => {
+  const url = await t.page.evaluate(() => { const k = document.createElement("canvas"); k.width = 1800; k.height = 1200; const x = /** @type {any} */ (k.getContext("2d")); x.lineWidth = 40; x.strokeRect(300, 300, 1200, 600); return k.toDataURL("image/png"); });
+  return { name, mimeType: "image/png", buffer: Buffer.from(url.split(",")[1], "base64") };
+};
+/** Ce que montre vraiment une image à l'écran : sa taille, sa couleur en haut au milieu et en bas au milieu. @param {any} img */
+const shown = img => img.evaluate((/** @type {HTMLImageElement} */ i) => {
+  const k = document.createElement("canvas"); k.width = 40; k.height = 40;
+  const x = /** @type {any} */ (k.getContext("2d")); x.drawImage(i, 0, 0, 40, 40);
+  const at = (/** @type {number} */ y) => { const [r, g, b] = x.getImageData(20, y, 1, 1).data; return r > 235 && g > 235 && b > 235 ? "blanc" : `${r},${g},${b}`; };
+  return { size: `${i.naturalWidth} × ${i.naturalHeight}`, top: at(1), foot: at(38) };
+});
 /** Progrès → « Ajouter une photo », puis attend `n` photos vraiment lisibles. @param {any} t @param {string} color @param {number} n */
 const addPhoto = async (t, color, n) => {
   const btn = t.page.getByRole("button", { name: /^Ajouter une photo$/ }).locator("visible=true").first();
@@ -11510,7 +11538,7 @@ J("C116", "coach", "Une liste collée avec « a déjà payé », « Mme Leroy »
     await t.go("#/coach/inviter?liste=1");
     await t.fill(/^Ta liste/, "Samira 06 88 88 88 88 a déjà payé 80€/mois\nMme Leroy 06 11 11 11 11 60€/mois\nJ 06 22 22 22 22 60€/mois\nJulie M. 06 33 33 33 33 60€/mois");
     await t.see(/4 personnes prêtes/);
-    const l = (await textOf(t.page.locator(".cc-many-list"))).replace(/\s*\n\s*/g, " · ");
+    const l = (await textOf(t.page.locator(".cc-many-list"))).trim().replace(/\s*\n\s*/g, " · ");
     ok(/^Samira · 06 88 88 88 88 · 80 €\/mois · En note : a déjà payé · Mme Leroy · .* · J · .* · Julie · M\. · /.test(l), `liste : ${l}`);
     await t.shot("liste");
     await t.tap(/^Créer leurs 4 liens$/);
@@ -13077,6 +13105,7 @@ J("C127", "coach", "Première ouverture, réseau coupé en route : l'écran le d
     const k = await t.sheetOpen(/^Retrouver mon suivi$/);
     ok(/Un instant, ça se télécharge/.test(await textOf(k)), "la feuille ne dit pas qu'elle arrive");
     await k.getByRole("button", { name: nb(/fichier/i) }).first().waitFor({ state: "visible", timeout: 9000 }).catch(() => { throw new Check("la feuille ne se remplit pas"); });
+    await t.page.waitForTimeout(300);
     await t.page.keyboard.press("Escape");
     await t.sheetClosed();
     await back();
@@ -14387,7 +14416,9 @@ J("S18", "solo", "Sans coach : « tour de taille 82, 98 de hanches et 64,5 kg »
 /** Ce qui se voit au premier regard. @param {any} t */
 const glance = t => t.page.evaluate(() => {
   const vis = (/** @type {Element} */ e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0 && b.bottom > 0 && b.top < innerHeight && b.right > 0 && b.left < innerWidth && getComputedStyle(e).visibility !== "hidden"; };
-  return { full: [...document.querySelectorAll("#app .btn.primary")].filter(vis).map(e => (/** @type {HTMLElement} */ (e)).innerText.trim()), h1: document.querySelectorAll("#app h1, #app [role=heading][aria-level='1']").length, side: document.documentElement.scrollWidth - innerWidth };
+  // `lit` : ceux qu'on peut toucher ; un bouton éteint est gris, il n'appelle pas (« Envoyer », à droite de la fiche sur ordinateur).
+  const all = [...document.querySelectorAll("#app .btn.primary")].filter(vis), said = (/** @type {Element} */ e) => (/** @type {HTMLElement} */ (e)).innerText.trim();
+  return { full: all.map(said), lit: all.filter(e => !(/** @type {HTMLButtonElement} */ (e)).disabled).map(said), h1: document.querySelectorAll("#app h1, #app [role=heading][aria-level='1']").length, side: document.documentElement.scrollWidth - innerWidth };
 });
 
 J("C132", "coach", "Compte neuf, zéro élève : « Aujourd'hui » dit les trois étapes et n'a qu'un bouton, « Ajouter un élève » ; Élèves aussi ; jamais une page vide ni un zéro ; une fois l'élève invité, l'étape suivante est « Envoyer son lien »", { key: true, se: true }, async t => {
@@ -14429,12 +14460,36 @@ J("C133", "coach", "Fiche élève : un nom, une phrase, « Écrire » ; chaque l
   await t.openClient("Julie");
   await t.step("en haut : une phrase d'état et un geste, le reste dans « ⋯ »", async () => {
     ok(/Tout roule/.test(await textOf(t.page.locator(".ca-fstate").first())), `phrase d'état : ${await textOf(t.page.locator(".ca-fstate").first())}`);
-    ok((await t.page.locator(".ca-fhead-acts .btn").allInnerTexts()).map((/** @type {string} */ x) => x.trim()).join() === "Écrire", "d'autres boutons qu'« Écrire » en haut de la fiche");
+    ok((await t.page.locator(".ca-fhead-acts .btn").allInnerTexts()).map((/** @type {string} */ x) => x.trim()).join() === (t.wide ? "" : "Écrire"), "d'autres boutons qu'« Écrire » en haut de la fiche"); // ordinateur : le champ est déjà là, à droite
     const tabs = (await t.page.getByRole("group", { name: "Sections de la fiche" }).getByRole("button").allInnerTexts()).map((/** @type {string} */ x) => x.trim());
     ok(tabs.join() === (t.wide ? "Suivi,Programme,Infos" : "Suivi,Programme,Messages,Infos"), `onglets : ${tabs.join()}`);
     const g = await glance(t);
-    ok(!g.full.length && g.h1 === 1 && g.side <= 0, JSON.stringify(g));
+    ok(g.full.join() === (t.wide ? "Envoyer" : "") && g.h1 === 1 && g.side <= 0, JSON.stringify(g));
     await t.shot("fiche");
+  });
+  if (t.wide) await t.step("ordinateur : la réponse et « Envoyer » toujours à l'écran, petite fenêtre, page qui défile ou longue réponse comprises ; le dernier message aussi", async () => {
+    const at = async (/** @type {string} */ when) => {
+      const m = await t.page.evaluate(() => {
+        const b = [...document.querySelectorAll("#app .ca-composer button")].filter(x => /^Envoyer$/.test((/** @type {HTMLElement} */ (x).innerText || "").trim())).pop(), l = document.querySelector("#app .ca-thread-box");
+        return b && l ? { send: Math.round(b.getBoundingClientRect().bottom), seen: Math.round(l.getBoundingClientRect().height), below: Math.round(l.scrollHeight - l.clientHeight - l.scrollTop), h: innerHeight } : null;
+      });
+      ok(m && m.send <= m.h && m.seen >= 100 && m.below < 3, `${when} : ${JSON.stringify(m)}`);
+    };
+    const size = t.page.viewportSize(), ta = t.page.locator(".ca-composer textarea").first();
+    await at("à l'ouverture");
+    await t.page.setViewportSize({ width: 1366, height: 641 });
+    await t.page.waitForTimeout(400);
+    await at("portable 13 pouces");
+    await t.page.evaluate(() => { const s = document.querySelector(".ca-fiche"); s.scrollTop = s.scrollHeight; });
+    await t.page.waitForTimeout(250);
+    await at("page tout en bas");
+    await ta.fill("On garde le squat, on monte doucement.\n".repeat(9));
+    await t.page.waitForTimeout(400);
+    await at("réponse de neuf lignes");
+    await t.shot("petit-portable");
+    await ta.fill("");
+    await t.page.setViewportSize(size);
+    await t.page.waitForTimeout(400);
   });
   await t.step("Infos : téléphone, objectif, suivi, et une page par sujet ; « Retour » rend la liste où on l'avait laissée", async () => {
     await t.ficheTab("Infos");
@@ -14502,7 +14557,7 @@ J("C135", "coach", "Pause et reprise depuis la fiche : « ⋯ » → « Mettre e
     await t.sheetClosed();
     const said = await textOf(t.page.locator(".ca-fstate").first());
     ok(/^En pause/.test(said), `phrase d'état : ${said}`);
-    ok((await glance(t)).full.join() === "Reprendre le suivi", `bouton plein : ${(await glance(t)).full.join()}`);
+    ok((await glance(t)).lit.join() === "Reprendre le suivi", `bouton plein : ${(await glance(t)).lit.join()}`);
     await t.shot("en-pause");
   });
   await t.step("Élèves : ni dans la liste de tous les jours, ni perdu", async () => {
@@ -14576,6 +14631,28 @@ J("C137", "coach", "Entre deux séances, les gestes de tous les jours, touchers 
   /** @param {string} task @param {number} max @param {() => Promise<void>} run */
   const task = (task, max, run) => t.step(`${task} : ${max} toucher${max > 1 ? "s" : ""} au plus`, async () => { n = 0; await run(); t.note(`${task} : ${n}`); ok(n <= max, `${task} : ${n} touchers (au plus ${max})`); });
   const home = async () => { await t.go("#/coach"); await t.see(/Bon(?:jour|soir)/); };
+  if (t.wide) await t.step("ordinateur, petite fenêtre : chaque sujet montre sa réponse et son bouton sans défiler", async () => {
+    const size = t.page.viewportSize(), list = t.page.locator(".ca-q-list .ca-item .ca-hit");
+    await t.page.setViewportSize({ width: 1366, height: 641 });
+    await t.page.waitForTimeout(300);
+    const seen = new Set();
+    for (let i = 0; i < await list.count(); i++) {
+      if (/à valider/.test(await textOf(list.nth(i)))) continue; // les bilans ont leur page
+      await list.nth(i).click();
+      await t.page.waitForTimeout(350);
+      const m = await t.page.evaluate(() => {
+        const col = document.querySelector(".ca-q-side .ca-ctxcol"), b = col && [...col.querySelectorAll(".btn.primary")].find(x => x.getBoundingClientRect().height > 0);
+        return b ? { who: String((col.querySelector(".ca-dname") || {}).textContent || ""), what: (/** @type {HTMLElement} */ (b)).innerText.trim(), low: Math.round(b.getBoundingClientRect().bottom), h: innerHeight } : null;
+      });
+      if (!m) continue;
+      seen.add(m.who);
+      ok(m.low <= m.h, `${m.who} : « ${m.what} » caché sous l'écran (${m.low} sur ${m.h})`);
+    }
+    ok(seen.size >= 4, `sujets regardés : ${[...seen].join(", ")}`);
+    await t.page.setViewportSize(size);
+    await list.first().click();
+    await t.page.waitForTimeout(300);
+  });
   await task("appeler l'élève qui a répondu « oui » au questionnaire santé", 1, async () => {
     const a = t.page.getByRole("link", { name: /^Appeler Nina$/ }).locator("visible=true").first();
     ok(/^tel:/.test(String(await a.getAttribute("href"))), "« Appeler Nina » n'appelle pas"); n++;
@@ -14607,7 +14684,7 @@ J("C137", "coach", "Entre deux séances, les gestes de tous les jours, touchers 
     await tap(/^Élèves$/);
     n++; await t.page.locator("button.ca-crow, button.ca-cell-name").filter({ hasText: "Julie " }).first().click();
     await t.see(/Tout roule/);
-    await tap(/^Écrire$/);
+    if (!t.wide) await tap(/^Écrire$/); // ordinateur : le champ est déjà là
     await t.page.getByRole("textbox").locator("visible=true").first().waitFor({ state: "visible", timeout: 6000 });
   });
   await task("retrouver le téléphone de Julie", 1, async () => { await t.go("#/coach/eleve/julie"); await tap(/^Infos/); await t.see(/06 39 98 12 00/); });
@@ -15010,6 +15087,20 @@ async function pair(t, { first = "Nadia", answers, phone = "" } = {}) {
   await t.step(`Samuel le voit : « ${first} est là ! »`, async () => { await t.see(new RegExp(`${first} est là`), { timeout: 15000 }); });
   return { s, mail, cid, link };
 }
+/** Fiche d'un élève : l'onglet « Messages » dit que `n` messages attendent une réponse (grand écran : pas d'onglet). @param {any} t @param {number} n */
+async function waiting(t, n) {
+  let said = "";
+  const read = async () => {
+    said = await t.page.evaluate(() => { const b = [...document.querySelectorAll("#app .chips button")].find(x => /^Messages/.test((x.textContent || "").trim())); return b ? (b.textContent || "").replace(/\D+/g, "") : "-"; });
+    return said === "-" || said === (n ? String(n) : "");
+  };
+  await until(read, "").catch(() => { throw new Check(`${n || "aucun"} message attend une réponse, et l'onglet « Messages » dit « ${said} »`); });
+}
+/** Attend qu'une chose devienne vraie. @param {() => Promise<boolean>} fn @param {string} why @param {number} [ms] */
+async function until(fn, why, ms = 6000) {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => { setTimeout(r, 150); })) if (await fn()) return;
+  throw new Check(why);
+}
 /** Fait toute la séance du jour, « Dur », un mot, et l'enregistre. @param {any} s @param {string} said */
 async function wholeSession(s, said) {
   await startToday(s);
@@ -15064,6 +15155,19 @@ J("L01", "coach", "Vrais comptes : Samuel crée son espace en trois champs, ajou
     await t.see(/Coucou ! Je commence tout de suite\./, { timeout: 10000 });
     await t.fill(/^Message à Nadia/, "Parfait. Prends ton temps, je regarde ta séance ce soir.");
     await t.tap(/^Envoyer$/);
+  });
+  await t.step("elle écrit encore, leur conversation ouverte chez lui : le message se voit, « Envoyer » ne passe pas sous la barre du bas", async () => {
+    await s.fill(/^Message à Samuel/, "Et j'ai bien mes baskets !");
+    await s.tap(/^Envoyer à Samuel$/);
+    await t.see(/Et j'ai bien mes baskets !/, { timeout: 10000 });
+    await t.page.waitForTimeout(400);
+    const hid = await t.page.evaluate(() => {
+      const b = [...document.querySelectorAll("#app button")].filter(x => /^Envoyer$/.test((/** @type {HTMLElement} */ (x).innerText || "").trim())).pop();
+      if (!b) return "pas de bouton « Envoyer »";
+      const r = b.getBoundingClientRect(), hit = document.elementsFromPoint(r.left + r.width / 2, r.bottom - 4).find(e => !e.closest(".toasts, .toast")); // « Message envoyé » passe dessus un instant
+      return hit && (b.parentElement || b).contains(hit) ? "" : `« Envoyer » caché : de ${Math.round(r.top)} à ${Math.round(r.bottom)} sur ${innerHeight}, sous « ${hit ? `${hit.tagName} ${hit.className} ${(/** @type {HTMLElement} */ (hit).innerText || "").slice(0, 60)}` : "rien"} »`;
+    });
+    ok(!hid, hid);
   });
   await s.step("sa réponse est là ; la séance entière, son effort, son mot", async () => {
     await s.see(/Prends ton temps, je regarde ta séance ce soir\./, { timeout: 10000 });
@@ -15571,6 +15675,234 @@ J("L13", "élève", "Le lien de Nadia ouvert par quelqu'un d'autre : elle l'appr
   });
 });
 
+/** Chez Nadia, un fichier (photo, note vocale) met trois secondes de plus que le message qui le porte. @param {any} s */
+const lateFiles = s => s.ctx.route(/coachpro-sync/, async (/** @type {any} */ r) => {
+  if ((r.request().postDataBuffer() || Buffer.alloc(0)).subarray(0, 40).includes("file_put")) await new Promise(z => { setTimeout(z, 3000); });
+  await r.fallback();
+});
+
+J("L14", "coach", "En direct, leur conversation ouverte : la photo de Nadia arrive toute seule, même partie sur un réseau lent ; Samuel l'agrandit, lui répond par une photo et un mot, puis par le lien d'une vidéo",
+  { key: true, se: true, needsSync: true }, async t => {
+  const { s, cid } = await pair(t);
+  await t.step("leur conversation est ouverte chez Samuel ; chez Nadia, un fichier met trois secondes de plus que son message", async () => {
+    await t.go(`#/pro/eleve/${cid}?tab=fil`);
+    await t.see(/Nadia a rejoint ton suivi/);
+    await lateFiles(s);
+  });
+  await s.step("Nadia envoie la photo de sa machine", async () => {
+    await s.go("#/suivi/fil");
+    const [fc] = await Promise.all([s.page.waitForEvent("filechooser", { timeout: 8000 }), s.tap(/^Envoyer une photo$/)]);
+    await fc.setFiles(await upright(s, "#2a9d8f", "machine.jpg"));
+    await s.fill(/^Légende de la photo/, "C'est bien ce réglage ?");
+    await s.tap(/^Envoyer$/, ".sheet");
+    await s.see(/C'est bien ce réglage/);
+  });
+  await t.step("Samuel la voit sans rien toucher, et l'agrandit", async () => {
+    await t.see(/C'est bien ce réglage/, { timeout: 10000 });
+    await t.page.waitForFunction(() => { const i = /** @type {HTMLImageElement|null} */ (document.querySelector("img.ca-photo")); return !!i && i.naturalWidth > 0; }, null, { timeout: 15000 })
+      .catch(() => { throw new Check("sa photo n'arrive pas chez Samuel, conversation ouverte"); });
+    const got = await shown(t.page.locator("img.ca-photo").first());
+    ok(got.size === "1200 × 1600" && got.top === "blanc" && got.foot !== "blanc", `prise debout, sa photo arrive de travers : ${JSON.stringify(got)}`);
+    await t.tap(/^Photo envoyée par Nadia : agrandir$/);
+    const big = await t.sheetOpen(/^Photo envoyée par Nadia$/);
+    const [wide, room] = await big.locator("img").first().evaluate((/** @type {HTMLImageElement} */ i) => [i.getBoundingClientRect().width, Math.min(innerWidth, 480)]);
+    ok(wide > room * 0.8, `agrandie, la photo fait ${Math.round(wide)} px de large sur ${room}`);
+    await t.shot("photo-en-grand");
+    await t.page.keyboard.press("Escape");
+  });
+  await t.step("Samuel lui montre le bon réglage en photo, avec un mot", async () => {
+    const [fc] = await Promise.all([t.page.waitForEvent("filechooser", { timeout: 8000 }), t.tap(/^Envoyer une photo$/)]);
+    await fc.setFiles(await sketch(t, "reglage.png"));
+    const sh = await t.sheetOpen(/^Photo pour Nadia$/);
+    await t.fill(/^Mot avec la photo/, "Le siège au cran 4.", sh);
+    const cut = await sh.evaluate((/** @type {HTMLElement} */ el) => {
+      const f = /** @type {HTMLElement} */ (el.querySelector("textarea, input:not([type=file])")).getBoundingClientRect(), foot = /** @type {HTMLElement} */ (el.querySelector(".sheet-foot")).getBoundingClientRect();
+      return f.bottom <= foot.top + 1 && f.top >= 0 ? "" : `champ de ${Math.round(f.top)} à ${Math.round(f.bottom)}, boutons à ${Math.round(foot.top)}`;
+    });
+    ok(!cut, `le mot avec la photo est à moitié caché : ${cut}`);
+    await t.shot("photo-du-coach");
+    await waiting(t, 1);
+    await t.tap(/^Envoyer$/, sh);
+    await t.toast(/^Photo envoyée à Nadia\./);
+    await waiting(t, 0);
+  });
+  await s.step("Nadia la voit arriver, et l'ouvre", async () => {
+    await s.see(/Le siège au cran 4\./, { timeout: 10000 });
+    const b = s.page.getByRole("button", { name: /^Photo de Samuel : agrandir$/ }).locator("visible=true").last();
+    await b.locator("img").waitFor({ state: "visible", timeout: 15000 }).catch(() => { throw new Check("la photo de Samuel n'arrive pas chez Nadia"); });
+    const got = await shown(b.locator("img"));
+    ok(got.size === "1600 × 1067" && got.top === "blanc" && got.foot === "blanc", `son schéma sans fond arrive autrement : ${JSON.stringify(got)}`);
+    await b.click();
+    const sh = await s.sheetOpen(/^Photo de Samuel/);
+    await s.shot("photo-recue");
+    await s.tap(/^Fermer$/, sh);
+  });
+  await s.step("une petite photo d'appareil, qui n'a pas besoin d'être réduite, part quand même sans le lieu où elle a été prise", async () => {
+    const got = await s.page.evaluate(async () => {
+      const { shrinkPhoto } = await import(new URL("src/lib/photo.js", document.baseURI).href);
+      const k = document.createElement("canvas"); k.width = 800; k.height = 600;
+      const raw = new Uint8Array(await /** @type {Blob} */ (await new Promise(r => { k.toBlob(r, "image/jpeg", 0.9); })).arrayBuffer());
+      const place = [0xff, 0xe1, 0, 24, ...[..."Exif\0\0MM\0*48.85N 2.35E"].slice(0, 22).map(c => c.charCodeAt(0))];
+      const out = await shrinkPhoto(new File([raw.slice(0, 2), new Uint8Array(place), raw.slice(2)], "ici.jpg", { type: "image/jpeg" }));
+      return { size: out.size, place: new TextDecoder("latin1").decode(await out.arrayBuffer()).includes("48.85") };
+    });
+    ok(got.size > 200 && !got.place, `la photo garde son lieu : ${JSON.stringify(got)}`);
+  });
+  for (const [x, who] of [[t, "Samuel"], [s, "Nadia"]]) {
+    await x.step(`${who} choisit une photo que son appareil ne sait pas ouvrir (celle d'un iPhone, sur un PC) : l'app le dit, rien ne part`, async () => {
+      const n = await x.page.locator(".ca-photo, .sb-photo").count();
+      const [fc] = await Promise.all([x.page.waitForEvent("filechooser", { timeout: 8000 }), x.tap(/^Envoyer une photo$/)]);
+      await fc.setFiles({ name: "IMG_0042.HEIC", mimeType: "image/heic", buffer: Buffer.from("ftypheic, que cet appareil ne lit pas") });
+      await x.toast(/^Cette photo ne s'ouvre pas ici\. Choisis-en une autre/);
+      await x.sheetClosed();
+      ok(await x.page.locator(".ca-photo, .sb-photo").count() === n, "une image cassée est partie");
+    });
+  }
+  await t.step("Samuel colle le lien d'une vidéo dans son message", async () => {
+    await t.fill(/^Message à Nadia/, "Le geste en vidéo : https://youtu.be/dQw4w9WgXcQ, puis dis-moi.");
+    await t.tap(/^Envoyer$/);
+    await t.toast(/^Message envoyé à Nadia\./);
+  });
+  await s.step("Nadia touche le lien : la vidéo s'ouvre à côté, l'app reste là", async () => {
+    const a = s.page.locator(".sb-bubble a").last();
+    await a.waitFor({ state: "visible", timeout: 10000 }).catch(() => { throw new Check("le lien n'est pas à toucher"); });
+    await s.shot("lien");
+    const got = await a.evaluate((/** @type {HTMLAnchorElement} */ x) => [x.href, x.target, x.rel, x.textContent].join(" | "));
+    if (got !== "https://youtu.be/dQw4w9WgXcQ | _blank | noopener noreferrer | https://youtu.be/dQw4w9WgXcQ") throw new Check(`le lien n'ouvre pas ce que Samuel a collé : ${got}`);
+    await s.page.context().route("https://youtu.be/**", (/** @type {any} */ r) => r.fulfill({ contentType: "text/html", body: "<title>Vidéo</title>ok" }));
+    const [pop] = await Promise.all([s.page.context().waitForEvent("page", { timeout: 8000 }).catch(() => { throw new Check("toucher le lien n'ouvre rien"); }), a.click()]);
+    await pop.close();
+    await s.see(/Le geste en vidéo/);
+  });
+});
+
+J("L16", "coach", "Notes vocales, leur conversation ouverte : celle de Nadia arrive toute seule, même partie sur un réseau lent ; Samuel l'écoute du premier toucher et lui répond de vive voix ; elle l'entend",
+  { key: true, se: true, needsSync: true }, async t => {
+  const { s, cid } = await pair(t);
+  /** Un toucher, et le son de l'autre se joue, dans un format que tous les téléphones lisent. @param {any} x @param {string} box le lecteur, dans la bulle de l'autre */
+  const heard = async (x, box) => {
+    const b = x.page.locator(`${box} button:not([disabled])`).locator("visible=true").last();
+    await b.waitFor({ state: "visible", timeout: 15000 }).catch(() => { throw new Check("la note vocale n'arrive pas"); });
+    await b.click();
+    await x.page.waitForFunction((/** @type {string} */ q) => [...document.querySelectorAll(`${q} audio`)].some(a => /** @type {HTMLAudioElement} */ (a).currentTime > 0.2), box, { timeout: 6000 })
+      .catch(() => { throw new Check("« Écouter » touché, et rien ne se joue"); });
+    const types = await x.page.evaluate(async () => {
+      const { idbKeys, idbGet } = await import(new URL("src/lib/idb.js", document.baseURI).href);
+      return (await Promise.all((await idbKeys("blobs")).map((/** @type {string} */ k) => idbGet("blobs", k)))).map((/** @type {Blob} */ f) => f.type).filter((/** @type {string} */ y) => /^audio/.test(y));
+    });
+    ok(types.length > 0 && types.every((/** @type {string} */ y) => /^audio\/(?:mp4|wav)$/.test(y)), `format du son : ${JSON.stringify(types)} (un iPhone ne lit pas l'Opus)`);
+  };
+  await t.step("leur conversation est ouverte chez Samuel ; chez Nadia, un fichier met trois secondes de plus que son message", async () => {
+    await t.go(`#/pro/eleve/${cid}?tab=fil`);
+    await t.see(/Nadia a rejoint ton suivi/);
+    await lateFiles(s);
+  });
+  await s.step("Nadia envoie une note vocale", async () => {
+    await s.go("#/suivi/fil");
+    await s.tap(/^Enregistrer une note vocale$/);
+    await s.page.waitForTimeout(1800);
+    await s.tap(/^Envoyer$/, ".sb-recbar");
+  });
+  await t.step("Samuel l'écoute du premier toucher, et répond de vive voix", async () => {
+    await heard(t, ".ca-vp.theirs");
+    await t.shot("note-vocale");
+    await t.tap(/^Répondre par une note vocale$/);
+    await t.page.waitForTimeout(1800);
+    await t.tap(/^Arrêter$/);
+    await waiting(t, 1);
+    await t.tap(/^Envoyer$/, ".ca-rec");
+    await waiting(t, 0);
+  });
+  await s.step("Nadia l'entend", async () => {
+    await heard(s, ".sb-voice:not(.mine)");
+    await s.shot("reponse");
+  });
+});
+
+J("L15", "coach", "Deux téléphones qui n'ont pas la même heure : la question de Nadia se montre tout de suite chez Samuel, dans l'ordre, et sa réponse la ferme, que son téléphone avance ou retarde de vingt minutes",
+  { key: true, se: true, needsSync: true }, async t => {
+  const { s, cid } = await pair(t);
+  /** L'horloge de Nadia, par rapport à celle de Samuel. @param {number} min */
+  const shift = async min => { const at = await t.page.evaluate(() => Date.now()); await s.page.clock.setSystemTime(new Date(at + min * 60000)); };
+  /** Ces deux phrases se lisent dans cet ordre. @param {any} x @param {string} a @param {string} b @param {string} who */
+  const inOrder = async (x, a, b, who) => {
+    const [i, j] = await x.page.evaluate((/** @type {string[]} */ q) => { const all = (/** @type {HTMLElement} */ (document.querySelector("#app"))).innerText.replace(/[\u00a0\u202f]/g, " "); return q.map(y => all.lastIndexOf(y)); }, [a, b]);
+    ok(i >= 0 && j > i, `chez ${who}, « ${b} » se lit avant « ${a} » (${i}, ${j})`);
+  };
+  /** Aucune durée à l'envers sur cet écran. @param {string} where */
+  const sane = async where => t.notSee(/(?:il y a|depuis) [-−]|[-−]\d+ (?:min|h|s)\b|dans (?:1[0-9]|2[0-9]) min/, `${where} : une durée à l'envers`);
+  const ask = "Je peux remplacer le squat par autre chose ?", yes = "Oui, prends la presse à cuisses.";
+  await s.step("le téléphone de Nadia avance de vingt minutes ; elle pose une question", async () => {
+    await shift(20);
+    await s.go("#/suivi/fil");
+    await s.fill(/^Message à Samuel/, ask);
+    await s.tap(/^Envoyer à Samuel$/);
+    await s.see(/Je peux remplacer le squat/);
+  });
+  await t.step("chez Samuel, elle est tout de suite dans sa journée ; il ouvre, répond, et plus rien n'attend", async () => {
+    await t.go("#/pro");
+    await t.see(/Je peux remplacer le squat/, { timeout: 12000 });
+    await sane("Aujourd'hui");
+    await t.shot("1-sa-journee");
+    await t.go(`#/pro/eleve/${cid}?tab=fil`);
+    await t.see(/Je peux remplacer le squat/);
+    await waiting(t, 1);
+    await t.fill(/^Message à Nadia/, yes);
+    await t.tap(/^Envoyer$/);
+    await t.toast(/^Message envoyé à Nadia\./);
+    await inOrder(t, ask, yes, "Samuel");
+    await waiting(t, 0);
+    await sane("la conversation");
+    await t.go("#/pro");
+    await t.notSee(/Je peux remplacer le squat/, "répondue, la question est toujours dans sa journée");
+  });
+  await s.step("chez Nadia, la réponse arrive sous sa question", async () => {
+    await s.see(/prends la presse à cuisses/, { timeout: 12000 });
+    await inOrder(s, ask, yes, "Nadia");
+  });
+  const how = "Ta séance s'est bien passée ?", when = "Oui ! Et jeudi, je viens à quelle heure ?";
+  await t.step("maintenant son téléphone retarde de vingt minutes ; Samuel lui écrit", async () => {
+    await shift(-20);
+    await t.go(`#/pro/eleve/${cid}?tab=fil`);
+    await t.fill(/^Message à Nadia/, how);
+    await t.tap(/^Envoyer$/);
+    await t.toast(/^Message envoyé à Nadia\./);
+  });
+  await s.step("elle lui répond par une question", async () => {
+    await s.see(/Ta séance s'est bien passée/, { timeout: 12000 });
+    await s.fill(/^Message à Samuel/, when);
+    await s.tap(/^Envoyer à Samuel$/);
+    await s.see(/je viens à quelle heure/);
+    await inOrder(s, how, when, "Nadia");
+    await s.shot("2-nadia");
+  });
+  await t.step("elle attend sa réponse chez Samuel : dans la conversation, à sa place, et dans sa journée", async () => {
+    await t.see(/je viens à quelle heure/, { timeout: 12000 });
+    await inOrder(t, how, when, "Samuel");
+    await waiting(t, 1);
+    await t.shot("3-samuel");
+    await t.go("#/pro");
+    await t.see(/je viens à quelle heure/);
+    await sane("Aujourd'hui");
+  });
+  await s.step("elle lui transmet une question depuis l'assistant, puis la retire : la question peut repartir", async () => {
+    s.aiOff();
+    await s.go("#/suivi/assistant");
+    await s.fill(/^Question pour l'assistant/i, "tu connais une bonne série netflix ?");
+    await s.tap(/^Envoyer la question$/);
+    const pass = s.page.locator(".sb-answer").last().getByRole("button", { name: /^Transmettre à Samuel$/ });
+    await pass.click({ timeout: 20000 });
+    await s.toast(/Transmis à Samuel/);
+    await s.go("#/suivi/fil");
+    await inOrder(s, when, "tu connais une bonne série netflix ?", "Nadia");
+    const bin = await binSheet(s, binOf(s), /Effacer ce message/);
+    await s.tap(/^Pour nous deux/, bin);
+    await s.toast(/Message retiré\./);
+    await s.go("#/suivi/assistant");
+    await pass.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("retirée de leur conversation, sa question se dit toujours « Transmis à Samuel »"); });
+  });
+});
+
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type", "cache-control": "no-store" };
 
 /** Réseau du contexte : localhost seulement ; le relais d'IA est simulé ou coupé ; tout le reste est bloqué. */
@@ -15645,6 +15977,7 @@ async function runOne(ctxDef, def, browser, base) {
     contexts.push(ctx);
     if (START) await ctx.clock.install({ time: START });
     const page = await ctx.newPage();
+    await page.addInitScript(blackBox);
     const t = makeT({ page, ctx, base, rec, ctxDef, browser, shotDir, def });
     await installNetwork(ctx, t);
     watch(page, rec, tag);
@@ -15668,6 +16001,7 @@ async function runOne(ctxDef, def, browser, base) {
     rec.status = "ÉCHEC";
     rec.step = failure.step || rec.current;
     rec.reason = failure instanceof Check ? failure.message : String(failure.message || failure).split("\n")[0].slice(0, 300);
+    rec.box = await pageNow.evaluate(() => ((/** @type {any} */ (window)).__box || []).slice(-16)).catch(() => []);
     rec.shots.echec = join(shotDir, `${def.id}-echec.png`);
     await pageNow.screenshot({ path: rec.shots.echec }).catch(() => {});
   } else {
@@ -15697,12 +16031,30 @@ async function runOne(ctxDef, def, browser, base) {
   return rec;
 }
 
+/**
+ * Boîte noire, dans chaque page : les derniers touchers, où ils sont tombés, s'ils ont été arrêtés par l'app, les feuilles ouvertes ou
+ * fermées, les défilements. Dite quand un parcours échoue : un bouton sans effet se comprend sans avoir à le rejouer.
+ */
+function blackBox() {
+  const box = /** @type {string[]} */ ((/** @type {any} */ (window)).__box = []);
+  const say = (/** @type {string} */ s) => { box.push(`${Math.round(performance.now())} ms · ${s}`); if (box.length > 80) box.shift(); };
+  const on = (/** @type {any} */ e) => { const x = e.target && e.target.closest ? e.target.closest("button, a, label, input, textarea, [role=button]") || e.target : null; return `${x ? x.tagName.toLowerCase() : "page"} « ${String(x && (x.getAttribute("aria-label") || x.innerText) || "").trim().replace(/\s+/g, " ").slice(0, 40)} » (${Math.round(e.clientX)}, ${Math.round(e.clientY)})`; };
+  addEventListener("pointerdown", e => say(`appui sur ${on(e)}`), true);
+  addEventListener("pointercancel", e => say(`appui perdu sur ${on(e)}`), true);
+  addEventListener("click", e => { say(`toucher sur ${on(e)}`); setTimeout(() => { if (e.defaultPrevented) say("… arrêté par l'app"); }, 0); }, true);
+  addEventListener("hashchange", () => say(`écran ${location.hash}`));
+  let moving = 0;
+  addEventListener("scroll", e => { const x = /** @type {any} */ (e.target), now = performance.now(); if (now - moving > 150) say(`défile, à ${Math.round(x.scrollTop || 0)}`); moving = now; }, true);
+  const seen = (/** @type {NodeList} */ L, /** @type {string} */ what) => { for (const n of L) { const x = /** @type {any} */ (n); const s = x.nodeType === 1 ? (x.matches(".sheet") ? x : x.querySelector(".sheet")) : null; if (s) say(`feuille ${what} : ${String((s.querySelector(".sheet-head") || s).textContent || "").trim().slice(0, 40)}`); } };
+  new MutationObserver(ms => { for (const m of ms) { seen(m.addedNodes, "ouverte"); seen(m.removedNodes, "fermée"); } }).observe(document, { childList: true, subtree: true });
+}
+
 function line(r) {
   const tag = r.status.padEnd(7);
   const head = `${tag}${r.id.padEnd(5)}${r.ctx.padEnd(14)}${r.title}`;
   const notes = (r.notes || []).map(n => `\n         ↳ remarque (${n.step}) : ${n.text}`).join("");
   if (r.status === "OK") return `${head} (${fmtS(r.ms)})${notes}`;
-  if (r.status === "ÉCHEC") return `${head} — étape « ${r.step} » : ${r.reason} (${fmtS(r.ms)})${notes}`;
+  if (r.status === "ÉCHEC") return `${head} — étape « ${r.step} » : ${r.reason} (${fmtS(r.ms)})${(r.box || []).map(x => `\n         · ${x}`).join("")}${notes}`;
   return `${head} — ${r.reason}`;
 }
 

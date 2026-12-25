@@ -23,7 +23,7 @@ import { lastEntryAt, plannedIn } from "./metrics.js";
 import { resumedOn } from "./pause.js";
 import { studentAway } from "./reach.js";
 import { aloneSince, aloneWords } from "./fiche.js";
-import { rulesOf, daysOf, programFor, programStart, todayOf, tzOf, dn, kn, gap, shift, mondayDn, logsOf, logDays, hasCounted, countsForAgenda, inPersonOn, isNum, isKey, dayKeyOf, dayWord, awaitingInvite, endDot, at, answersStudent } from "./util.js";
+import { rulesOf, daysOf, programFor, programStart, todayOf, tzOf, dn, kn, gap, shift, mondayDn, logsOf, logDays, hasCounted, countsForAgenda, inPersonOn, isNum, isKey, dayKeyOf, dayWord, awaitingInvite, endDot, at, answersStudent, written } from "./util.js";
 import { jourTxt } from "./words.js";
 import { arr } from "./ops.js";
 import { followOf, gesturesOf, gestureWords } from "./follow.js";
@@ -148,7 +148,7 @@ function reachedOut(world, c, anchor, now) {
   const out = [];
   for (const m of arr(world.messages)) {
     // Un mot envoyé à plusieurs compte aussi (RC-15) : l'élève l'a reçu dans son fil, on ne redemande pas de lui écrire.
-    if (!m || m.clientId !== c.id || !(answersStudent(m) || (m.from === "coach" && m.broadcast)) || m.at > now) continue;
+    if (!m || m.clientId !== c.id || !(answersStudent(m) || (m.from === "coach" && m.broadcast)) || !written(m.at, now)) continue;
     const day = dayKeyOf(m.at, tz);
     if (gap(anchor, day) < QUIET_DAYS) continue;
     const last = lastActivityAt(world, c, m.at - 1);

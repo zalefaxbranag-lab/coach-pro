@@ -728,6 +728,8 @@ export async function putBlob(blob) { const id = uid("b"); await idbSet("blobs",
 let farBlobs = null;
 /** @param {typeof farBlobs} fn */
 export const setBlobSource = fn => { farBlobs = fn; };
+/** Un autre téléphone peut encore apporter un fichier absent d'ici (vrais comptes reliés). */
+export const hasFar = () => !!farBlobs;
 /** Le fichier d'une note vocale, d'une photo. Pas ici : demandé à l'autre téléphone (rejette sans réseau). @param {string} id @returns {Promise<Blob|undefined>} */
 export async function getBlob(id) {
   const here = /** @type {Blob|undefined} */ (await idbGet("blobs", `${ns}:${id}`));

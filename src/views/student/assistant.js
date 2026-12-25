@@ -229,7 +229,8 @@ export function AssistantView({ base, mode = "demo" }) {
     const t = Date.now();
     const token = store.update(`Question pour ${coachName}`, x => {
       const n = E.sendMessage(x, { clientId: me.id, from: "eleve", kind: "texte", text: turn.q, toCoach: true }, t);
-      return n === x ? x : setAssistant(n, me.id, turn.id, { sentAt: t });
+      // L'heure du message, pas la nôtre : c'est elle qui relie la question à son message, si on le retire (unsend.js).
+      return n === x ? x : setAssistant(n, me.id, turn.id, { sentAt: n.messages[n.messages.length - 1].at });
     });
     if (!token) { toast("Transmission impossible.", { tone: "danger" }); return; }
     haptic("success");

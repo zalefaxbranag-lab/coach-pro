@@ -12,7 +12,7 @@ import { cap } from "../../lib/format.js";
 import { tonMot, motOf } from "../../lib/elision.js";
 import { isFictional, phoneOf, showPhone, telHref } from "../../lib/phone.js";
 import { isLinked } from "../../lib/link.js";
-import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, programFor, daysOf, todayOf, withCoachSince, studentAway, unnotedOpen, inviteToSend, habitsOf, isErased } from "../../engine/index.js";
+import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, programFor, daysOf, todayOf, withCoachSince, studentAway, unnotedOpen, inviteToSend, habitsOf, isErased, written } from "../../engine/index.js";
 import { farAway, willRead } from "./away.js";
 import { TopBar, IconButton, Avatar, Button, Empty, Tabs, LinkButton } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -115,6 +115,17 @@ function Fiche({ w, client, now, base }) {
   const toast = useToast();
   const rootRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   const wide = useWide(rootRef);
+  // Grand écran : la conversation tient dans la fenêtre, sa réponse comprise (`.ca-fside`), quelle que soit la hauteur.
+  useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (!el || !wide) return undefined;
+    const fit = () => el.style.setProperty("--ca-fh", `${el.clientHeight}px`);
+    fit();
+    if (typeof ResizeObserver !== "function") return undefined;
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [wide]);
   // L'adresse dit la page (« ?tab=sante ») ou l'onglet ; l'onglet touché ensuite se garde ici, le retour d'une page le retrouve.
   const start = ficheTab(nav.params.tab), page = start.section && PAGES[start.section] ? start.section : "";
   const [tab, setTab] = useState(start.tab);
@@ -174,7 +185,7 @@ function Fiche({ w, client, now, base }) {
   const waiting = client.status !== "termine" && (toSend || state.label === "Invitation envoyée"
     || (!!client.invite && !Number.isFinite(client.invite.joinedAt) && !Object.keys(daysOf(w, id) || {}).length));
   const pendingQ = useMemo(() => openQuestion(w, id, now), [w, id, Math.floor(now / 60000)]);
-  const unseen = useMemo(() => (w.messages || []).filter(m => m && m.clientId === id && m.from === "eleve" && !m.seenAt && m.at <= now).length, [w.messages, id, now]);
+  const unseen = useMemo(() => (w.messages || []).filter(m => m && m.clientId === id && m.from === "eleve" && !m.seenAt && written(m.at, now)).length, [w.messages, id, now]);
 
   // Ouverture : « vu par ton coach » (une fois) et messages lus.
   useEffect(() => {
@@ -303,7 +314,7 @@ function Fiche({ w, client, now, base }) {
     waiting && html`<${Button} key="lien" kind=${toSend ? "primary" : "soft"} icon=${toSend ? "send" : "share-2"} onClick=${invite}>${toSend ? "Envoyer son lien" : "Renvoyer son lien"}<//>`,
     waiting && client.status !== "en_pause" && html`<${StartFollowButton} key="demarrer" client=${client} who=${who} />`,
     paused && html`<${Button} key="reprendre" kind="primary" icon="play" onClick=${() => setStatus("actif")}>Reprendre le suivi<//>`,
-    !waiting && at !== "fil" && html`<${Button} key="ecrire" kind=${paused ? "secondary" : "soft"} icon="message-circle" onClick=${write}>Écrire<//>`,
+    !waiting && !wide && at !== "fil" && html`<${Button} key="ecrire" kind=${paused ? "secondary" : "soft"} icon="message-circle" onClick=${write}>Écrire<//>`,
     logTop && html`<${Button} key="noter" kind="secondary" icon="users" onClick=${openLog}>Séance faite avec moi<//>`,
   ].filter(Boolean);
   const more = html`<${IconButton} icon="ellipsis" label="Plus d'actions" onClick=${() => { haptic("tap"); setMenu(true); }} />`;
@@ -312,8 +323,8 @@ function Fiche({ w, client, now, base }) {
 
   return [html`<div class=${`scroll ca-scope ca-fiche${barName ? " ca-bar-name" : ""}${page ? " ca-onpage" : ""}`} ref=${rootRef} key="fiche">
     <${TopBar} title=${page && !wide ? pageTitle : name} fallback=${page ? `${nav.path}?tab=${tab}` : `${base}/eleves`} right=${page && !wide ? null : more} />
-    <div class="page wide">
-      ${page && !wide ? html`<section class="ca-sec ca-subpage" id=${`ca-sec-${page}`} key=${page} aria-label=${pageTitle}>${bodies[page]()}</section>` : html`
+    <div class=${`page wide${wide ? " ca-fgrid" : ""}`}>
+      ${page && !wide ? html`<section class="ca-sec ca-subpage" id=${`ca-sec-${page}`} key=${page} aria-label=${pageTitle}>${bodies[page]()}</section>` : html`<div class="ca-fmain" key="fiche">
       <header class="ca-fhead">
         <${Avatar} person=${client} size="l" presence=${live ? "live" : null} />
         <div class="grow">
@@ -332,8 +343,9 @@ function Fiche({ w, client, now, base }) {
         <div class="ca-fcol">${page ? html`<section class="ca-sec" id=${`ca-sec-${page}`} key=${page} aria-label=${pageTitle}>
             <div class="ca-pagehead"><${IconButton} icon="chevron-left" label="Revenir" onClick=${() => nav.back(`${nav.path}?tab=${tab}`)} /><h2 class="ca-sec2-h">${pageTitle}</h2></div>${bodies[page]()}</section>`
           : html`<section class="ca-sec" id=${`ca-sec-${at}`} key=${at} aria-label=${(FICHE_TABS.find(t => t.id === at) || FICHE_TABS[0]).label}>${(bodies[at] || bodies.aujourdhui)()}</section>`}</div>
-        ${wide && html`<div class="ca-fcol">${thread}</div>`}
-      </div>`}
+      </div>
+      </div>
+      ${wide && html`<div class="ca-fside" key="fil">${thread}</div>`}`}
     </div>
   </div>`,
   menu && html`<div key="menu" class="ca-scope"><${Sheet} open=${true} onClose=${() => setMenu(false)} title=${first}>

@@ -16,16 +16,17 @@ const FRESH_MS = 450;
 export function useReadFirst(said) {
   const ref = useRef(/** @type {HTMLElement|null} */ (null)), io = useRef(/** @type {{ el: Element, stop: () => void }|null} */ (null));
   const inView = useRef(false), shown = useRef(0), last = useRef(/** @type {string|null} */ (null));
-  const [seen, setSeen] = useState(true);
+  const [seen, setSeen] = useState(true), born = useRef(true);
   /** Le coach écrit dedans : il l'a sous les yeux, même si le clavier en cache la fin. */
   const writing = () => { const a = typeof document !== "undefined" ? document.activeElement : null, box = ref.current && ref.current.parentElement; return !!a && !!box && a.tagName === "TEXTAREA" && box.contains(a); };
-  // Avant l'affichage : le bouton naît avec le bon mot. Écran qui ne défile pas (grand écran, texte court) : tout se voit.
+  // Avant l'affichage : le bouton naît avec le bon mot, même si l'écran passe en deux colonnes juste après son premier rendu.
+  // Écran qui ne défile pas (grand écran, texte court) : tout se voit.
   useLayoutEffect(() => {
-    const el = ref.current, sc = el && typeof IntersectionObserver !== "undefined" ? scrollerOf(el) : null;
+    const el = born.current ? ref.current : null, sc = el && typeof IntersectionObserver !== "undefined" ? scrollerOf(el) : null;
     if (!el || !sc) return;
     inView.current = el.getBoundingClientRect().bottom <= sc.getBoundingClientRect().bottom + 1;
-    if (!inView.current) setSeen(false);
-  }, []);
+    setSeen(inView.current);
+  });
   // Le champ disparaît pendant une note vocale, puis revient : c'est un autre élément, à suivre de nouveau.
   useEffect(() => {
     const el = ref.current;
@@ -33,6 +34,7 @@ export function useReadFirst(said) {
     if (io.current) { io.current.stop(); io.current = null; }
     if (!el || typeof IntersectionObserver === "undefined") return;
     const o = new IntersectionObserver(list => {
+      born.current = false;
       inView.current = list[list.length - 1].isIntersecting;
       if (inView.current) setSeen(true);
     }, { root: el.closest(".scroll") });

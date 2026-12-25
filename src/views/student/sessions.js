@@ -14,6 +14,7 @@ import * as E from "../../engine/index.js";
 import { Button, Card, Empty, List, PageHead, Row, TopBar } from "../../ui/components.js";
 import { More } from "../../ui/more.js";
 import { Icon } from "../../ui/icons.js";
+import { linked } from "../../ui/linked.js";
 import { SessionPreviewSheet, FreeSheet } from "./sessions-sheets.js";
 import { PastEntry, usePastFlow } from "./past-day.js";
 import { countRecords, setText, sessionAbout, lowerFirst } from "./session-plan.js";
@@ -264,7 +265,7 @@ export function SessionsView({ base, mode, part = "" }) {
     <div class="sa-proghead"><h2 class="h2 wrap-any">${program.name}</h2><p class="sub">${scheduleText(program)}</p></div>
     ${coachNotes && html`<${Card} class="sa-prognotes">
       <div class="eyebrow">${coach ? `Le mot ${E.deNom(coach.firstName)}` : "Notes du programme"}</div>
-      <p class="pre wrap-any sa-pre-notes mt4">${coachNotes}</p>
+      <p class="pre wrap-any sa-pre-notes mt4">${linked(coachNotes)}</p>
     <//>`}
     <section class="section" aria-label="Les séances du programme">
       <div class="list">

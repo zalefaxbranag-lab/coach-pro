@@ -15,6 +15,7 @@ import { NextCycle, nextCycleOf, ChangeList, propagationNote, quote, ConflictCho
 import { Icon } from "../../ui/icons.js";
 import { useReveal } from "../../ui/reveal.js";
 import { useToast } from "../../ui/screen.js";
+import { linked } from "../../ui/linked.js";
 import { useDrafts } from "./editor-drafts.js";
 import { rulesSay } from "./client-rules.js";
 import { Line } from "./client-today.js";
@@ -43,17 +44,17 @@ function SessionItem({ s, instead, open, onToggle }) {
       ${s.focus && html`<p class="small sub wrap-any">${s.focus}</p>`}
       ${(s.blocks || []).map(b => html`<div key=${b.id} class="ca-block">
         ${b.type !== "series" && html`<div class="xs strong ca-block-h">${describeBlock(b)}</div>`}
-        ${b.type === "texte" && b.text && html`<p class="small pre wrap-any">${b.text}</p>`}
+        ${b.type === "texte" && b.text && html`<p class="small pre wrap-any">${linked(b.text)}</p>`}
         <ul class="ca-items">
           ${(b.items || []).map(it => html`<li key=${it.id} class="ca-exo">
             <span class="small strong wrap-any">${it.name}</span>
             <span class="small sub tnum">${perHandText(describeItem(it), it.exerciseId) || "—"}</span>
             ${instead.has(it.id) && html`<span class="cb-instead"><${Icon} name="repeat" />${instead.get(it.id)}</span>`}
-            ${it.note && html`<span class="small muted wrap-any">${it.note}</span>`}
+            ${it.note && html`<span class="small muted wrap-any">${linked(it.note)}</span>`}
           </li>`)}
         </ul>
       </div>`)}
-      ${s.notes && html`<p class="small muted pre wrap-any">${s.notes}</p>`}
+      ${s.notes && html`<p class="small muted pre wrap-any">${linked(s.notes)}</p>`}
     </div>`}
   </li>`;
 }
@@ -67,7 +68,7 @@ function Fold({ icon, title, sub = "", text }) {
       <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${title}</span>${!open && html`<span class="subline wrap-any">${sub}</span>`}</span>
       <${Icon} name=${open ? "chevron-up" : "chevron-down"} class="chev" />
     </button>
-    ${open && html`<div class="ca-ses-body"><p class="small sub pre wrap-any">${text}</p></div>`}
+    ${open && html`<div class="ca-ses-body"><p class="small sub pre wrap-any">${linked(text)}</p></div>`}
   </li>`;
 }
 

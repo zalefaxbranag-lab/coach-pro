@@ -31,7 +31,7 @@ import { coachDays, coachPainDays, coachSees } from "./shared.js";
 import { isAck } from "./state.js";
 import { studentAway } from "./reach.js";
 import { hidesWeight, lastWeighIn } from "./weight.js";
-import { daysOf, programFor, rulesOf, todayOf, shift, gap, isKey, isNum, inPersonOn, dayWord, wdn, dn, num, endDot } from "./util.js";
+import { daysOf, programFor, rulesOf, todayOf, shift, gap, isKey, isNum, inPersonOn, dayWord, wdn, dn, num, endDot, written } from "./util.js";
 import { seanceNom, low } from "./words.js";
 import { dayName, fmtDM } from "../lib/dates.js";
 import { queNom } from "../lib/elision.js";
@@ -132,7 +132,7 @@ function factsOf(world, c, now) {
     },
     photos: coachSees(c, "photos"),
     /** Une photo envoyée dans le fil depuis moins d'un jour. */
-    get sentPhoto() { return (world.messages || []).some(m => m && m.clientId === c.id && m.from === "eleve" && m.kind === "photo" && now - m.at < 864e5 && m.at <= now); },
+    get sentPhoto() { return (world.messages || []).some(m => m && m.clientId === c.id && m.from === "eleve" && m.kind === "photo" && now - m.at < 864e5 && written(m.at, now)); },
     /** Le jour se passe avec son coach. @param {string} key */
     met: key => inPersonOn(c, key),
     moveHint: dayHint(world, c).trim(),
@@ -663,7 +663,7 @@ const LONG = 460;
 const TALKING_MS = 6 * 36e5;
 
 /** @param {World} world @param {Client} c @param {number} now */
-const isTalking = (world, c, now) => (world.messages || []).some(m => m && m.clientId === c.id && m.from === "coach" && m.at <= now && now - m.at < TALKING_MS);
+const isTalking = (world, c, now) => (world.messages || []).some(m => m && m.clientId === c.id && m.from === "coach" && written(m.at, now) && now - m.at < TALKING_MS);
 
 /**
  * « À 52 ans, c'est trop tard ? » : la réponse à une question générale, que l'écran apporte (`know`), en deux tournures, ou null. Lue

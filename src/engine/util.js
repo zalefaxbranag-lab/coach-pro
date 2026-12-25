@@ -621,3 +621,11 @@ export function replyHoursOf(coach) {
  * @param {import("../lib/types.js").Message|null|undefined} m
  */
 export const answersStudent = m => !!m && m.from === "coach" && !m.broadcast && !m.card && !(m.ref && m.ref.type === "bilan");
+
+/** L'horloge de l'autre téléphone peut avancer sur la nôtre, d'une heure quand elle est réglée à la main. */
+const AHEAD_MS = 2 * 3600000;
+/**
+ * Déjà écrit, même daté d'un peu plus tard que maintenant par l'autre téléphone : sinon la question attendrait pour se montrer, et un
+ * mot déjà lu resterait « non lu ». @param {number} at @param {number} now
+ */
+export const written = (at, now) => at <= now + AHEAD_MS;

@@ -2,17 +2,18 @@
 /* Fiche élève : le fil (messages, notes vocales, photos, réactions, événements de l'app) et la réponse du coach
    (texte, copilote, note vocale). */
 import { html, useState, useEffect, useLayoutEffect, useMemo, useRef } from "../../lib/html.js";
-import { store, getBlob } from "../../lib/store.js";
+import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { scrollInto } from "../../lib/scroll.js";
+import { scrollInto, holdBottom, holdLast } from "../../lib/scroll.js";
 import { fmtTime, fmtDayRel, fmtClock, dayKey } from "../../lib/dates.js";
-import { urlFor, release } from "../../lib/audio.js";
 import { eventForCoach } from "./event-words.js";
-import { sendMessage, resolveCard, tzOf, todayOf, studentAway, coachEvent } from "../../engine/index.js";
+import { sendMessage, resolveCard, tzOf, todayOf, studentAway, coachEvent, written } from "../../engine/index.js";
 import { AiBadge, Empty } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
+import { linked } from "../../ui/linked.js";
 import { VoicePlayer } from "./client-voice.js";
+import { Photo, PhotoPick } from "./thread-photo.js";
 import { useReply, undoSend } from "./queue-reply.js";
 import { useAskedDay } from "./reply-move.js";
 import { groupBy, openQuestion } from "./queue-logic.js";
@@ -28,29 +29,6 @@ import { UnsendSheet } from "./thread-unsend.js";
 const REF_ICON = { seance: "dumbbell", serie: "layers", bilan: "clipboard-list", alerte: "shield-alert" };
 
 /**
- * Photo du fil, lue depuis l'appareil (libérée au démontage). Absente : un cadre sobre, sans casser l'écran.
- * @param {{ blobId?: string, alt: string }} props
- */
-function PhotoThumb({ blobId, alt }) {
-  const [url, setUrl] = useState(/** @type {string|null} */ (null));
-  const [missing, setMissing] = useState(false);
-  useEffect(() => {
-    let alive = true;
-    /** @type {string|null} */
-    let u = null;
-    if (!blobId) { setMissing(true); return undefined; }
-    getBlob(blobId).then(b => {
-      if (!alive) return;
-      if (!b) { setMissing(true); return; }
-      u = urlFor(b); setUrl(u);
-    }).catch(() => { if (alive) setMissing(true); });
-    return () => { alive = false; release(u); };
-  }, [blobId]);
-  if (url) return html`<img class="ca-photo" src=${url} alt=${alt} />`;
-  return html`<span class="ca-photo ph" role="img" aria-label=${alt}><${Icon} name="image" />${missing ? html`<span class="xs">Photo absente de cet appareil</span>` : null}</span>`;
-}
-
-/**
  * Liste des messages d'un élève, regroupés par jour (les plus récents en bas).
  * `onUnsend` : retirer un message du coach (la corbeille se montre sur le dernier pas encore lu, et sur celui qu'on touche).
  * @param {{ w: World, client: Client, now: number, limit?: number, onUnsend?: ((m: Message) => void)|null }} props
@@ -60,7 +38,7 @@ export function ThreadList({ w, client, now, limit = 14, onUnsend = null }) {
   const [picked, setPicked] = useState(/** @type {string|null} */ (null));
   const tz = tzOf(client);
   const today = todayOf(client, now);
-  const all = useMemo(() => (w.messages || []).filter(m => m && m.clientId === client.id && m.at <= now).sort((a, b) => a.at - b.at), [w.messages, client.id, now]);
+  const all = useMemo(() => (w.messages || []).filter(m => m && m.clientId === client.id && written(m.at, now)).sort((a, b) => a.at - b.at), [w.messages, client.id, now]);
   const shown = all.slice(-n);
   const groups = groupBy(shown, m => dayKey(m.at, tz));
   const first = client.firstName || "Élève";
@@ -103,8 +81,8 @@ function Bubble({ m, text, tz, first, wait = "", bin = false, onPick = null, onU
       ${ref && html`<span class="ca-ref"><${Icon} name=${refIcon} /><span class="clamp2">À propos de : ${ref.label}</span></span>`}
       ${m.toCoach && html`<span class="ca-ref"><${Icon} name="bot" /><span>Transmis par l'assistant</span></span>`}
       ${m.kind === "vocal" && html`<${VoicePlayer} blobId=${m.blobId} sec=${m.sec} tone=${mine ? "mine" : "theirs"} />`}
-      ${m.kind === "photo" && html`<${PhotoThumb} blobId=${m.blobId} alt=${mine ? "Photo envoyée" : `Photo envoyée par ${first}`} />`}
-      ${m.text && html`<p class="pre wrap-any">${m.text}</p>`}
+      ${m.kind === "photo" && html`<${Photo} blobId=${m.blobId} alt=${mine ? "Photo envoyée" : `Photo envoyée par ${first}`} text=${m.text || ""} />`}
+      ${m.text && html`<p class="pre wrap-any">${linked(m.text)}</p>`}
     </div>
     <div class="ca-meta">
       ${mine && m.broadcast && html`<span class="ca-bcast"><${Icon} name="users" />Message à plusieurs</span>`}
@@ -133,34 +111,36 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
   const wide = useWide(rootRef);
   const lastId = useMemo(() => {
     let last = null;
-    for (const m of w.messages || []) if (m && m.clientId === client.id && m.at <= now && (!last || m.at >= last.at)) last = m;
+    for (const m of w.messages || []) if (m && m.clientId === client.id && written(m.at, now) && (!last || m.at >= last.at)) last = m;
     return last ? last.id : "";
   }, [w.messages, client.id, now]);
   // App sur un autre téléphone (V1) : rien ne part d'ici ; le dernier message écrit se transmet par WhatsApp ou SMS.
   const away = studentAway(w, client);
   const [unsend, setUnsend] = useState(/** @type {Message|null} */ (null));
-  const mine = useMemo(() => (away ? (w.messages || []).filter(m => m && m.clientId === client.id && m.from === "coach" && m.kind === "texte" && m.text && m.at <= now).pop() : null), [away, w.messages, client.id, now]);
+  const mine = useMemo(() => (away ? (w.messages || []).filter(m => m && m.clientId === client.id && m.from === "coach" && m.kind === "texte" && m.text && written(m.at, now)).pop() : null), [away, w.messages, client.id, now]);
+  /** @param {import("./queue-reply.js").ReplyPayload} p */
+  const send = p => {
+    const t = Date.now(), as = { clientId: client.id, from: "coach" };
+    const token = store.update(`${p.photo ? "Photo" : "Message"} à ${first}`, x => {
+      if (pending) { const n = resolveCard(x, pending.id, "repondre", t, p); if (n !== x) return n; }
+      return sendMessage(x, p.photo ? { ...as, kind: "photo", blobId: p.blobId, text: p.text } : p.blobId ? { ...as, kind: "vocal", blobId: p.blobId, sec: p.sec } : { ...as, kind: "texte", text: p.text, ai: p.ai === true }, t);
+    });
+    if (!token) { toast("Rien n'a été envoyé.", { tone: "danger" }); return false; }
+    haptic("success");
+    const said = p.photo ? `Photo envoyée à ${first}.` : p.blobId ? `Note vocale de ${fmtClock(p.sec || 0)} envoyée.` : `Message envoyé à ${first}.`;
+    toast(away ? keptHere(first, p.photo ? "photo" : !!p.blobId) : sentSaid(w, said), { tone: "ok", undo: () => (p.photo ? store.revert(token) : undoSend(w, token, client.id, p)) });
+    return true;
+  };
   const r = useReply({
     w, clientId: client.id, now, intent: "repondre", draft: day.draft, card: pending, follow: !!day.key, ctxKey: day.key, label: `Message à ${first}`,
     placeholder: `Écris à ${first}…`, rows: 3, sendLabel: "Envoyer",
-    onSend: p => {
-      const t = Date.now();
-      const token = store.update(`Message à ${first}`, x => {
-        if (pending) { const n = resolveCard(x, pending.id, "repondre", t, p); if (n !== x) return n; }
-        const args = p.blobId ? { clientId: client.id, from: "coach", kind: "vocal", blobId: p.blobId, sec: p.sec } : { clientId: client.id, from: "coach", kind: "texte", text: p.text, ai: p.ai === true };
-        return sendMessage(x, args, t);
-      });
-      if (!token) { toast("Rien n'a été envoyé.", { tone: "danger" }); return false; }
-      haptic("success");
-      toast(away ? keptHere(first, !!p.blobId) : p.blobId ? sentSaid(w, `Note vocale de ${fmtClock(p.sec || 0)} envoyée.`) : sentSaid(w, `Message envoyé à ${first}.`), { tone: "ok", undo: () => undoSend(w, token, client.id, p) });
-      return true;
-    },
+    onSend: send, tool: html`<${PhotoPick} first=${first} onSend=${send} />`,
   });
-  // « Écrire à … », ou la fiche ouverte sur le fil : la réponse au centre, prête à écrire. Un instant après l'affichage :
-  // sur grand écran, le fil devient une colonne bornée juste après le premier rendu, et la place calculée avant serait fausse.
+  // « Écrire à … », ou la fiche ouverte sur le fil : la réponse au centre, prête à écrire. Un instant après l'affichage : sur grand
+  // écran, le fil devient une colonne juste après le premier rendu ; la réponse y est toujours à l'écran, la page ne bouge pas.
   useEffect(() => {
     if (!focusKey) return undefined;
-    const go = setTimeout(() => scrollInto(boxRef.current, "center"), 120);
+    const go = setTimeout(() => { const s = boxRef.current && boxRef.current.closest(".screen"); scrollInto(boxRef.current, s && s.clientWidth >= 900 ? "nearest" : "center"); }, 120);
     const write = setTimeout(() => { const ta = boxRef.current && boxRef.current.querySelector("textarea"); if (ta) ta.focus({ preventScroll: true }); }, 250);
     return () => { clearTimeout(go); clearTimeout(write); };
   }, [focusKey]);
@@ -179,7 +159,10 @@ export function ThreadSection({ w, client, now, focusKey = 0 }) {
     if (!box || !screen || screen.clientWidth >= 900 || focusKey) return;
     scrollInto(box, "end", false);
   }, []);
-  return html`<div class="stack" style="--gap:14px" ref=${rootRef}>
+  // Téléphone : la réponse reste sous les yeux quand un message arrive ou que le texte grandit.
+  useEffect(() => (boxRef.current && !wide ? holdBottom(boxRef.current) : undefined), [wide]);
+  useEffect(() => (listRef.current && wide ? holdLast(listRef.current) : undefined), [wide, !lastId]); // fil encore vide : à refaire au premier message
+  return html`<div class="stack ca-fil" style="--gap:14px" ref=${rootRef}>
     <div class=${`ca-thread-box${wide ? " wide" : ""}`} ref=${listRef} role=${wide ? "region" : undefined} tabindex=${wide ? "0" : undefined}
         aria-label=${wide ? `Messages avec ${first}` : undefined}>
       <${ThreadList} w=${w} client=${client} now=${now} onUnsend=${(/** @type {Message} */ m) => { haptic("tap"); setUnsend(m); }} />

@@ -130,13 +130,22 @@ async function tx(stores, mode, fn, retry = true) {
 /** @param {string|string[]} stores @param {IDBTransactionMode} mode @param {(s: IDBObjectStore) => IDBRequest|void} fn */
 const one = (stores, mode, fn) => tx(stores, mode, t => fn(t.objectStore(/** @type {string} */ (stores))));
 
-/** @param {string} store @param {string} key */
-export const idbGet = (store, key) => one(store, "readonly", s => s.get(key));
+/**
+ * Un fichier (photo, note vocale) se range en octets, avec son type : Safari refuse un fichier tel quel dans une fenêtre privée,
+ * et rien ne s'enregistrait. Ceux déjà rangés tels quels se lisent toujours. @param {any} v
+ */
+const packed = async v => (typeof Blob !== "undefined" && v instanceof Blob ? { file: v.type, bytes: await v.arrayBuffer() } : v);
+/** @param {any} v */
+const unpacked = v => (v && typeof v.file === "string" && v.bytes ? new Blob([v.bytes], { type: v.file }) : v);
+/** @param {string} store @param {string} key @returns {Promise<any>} */
+export const idbGet = (store, key) => (store === "blobs" ? one(store, "readonly", s => s.get(key)).then(unpacked) : one(store, "readonly", s => s.get(key)));
 /**
  * Écrit une valeur. Dans « worlds », passe par `idbWriteWorld` (révision suivante) : les autres onglets le voient.
- * @param {string} store @param {string} key @param {any} value
+ * @param {string} store @param {string} key @param {any} value @returns {Promise<any>}
  */
-export const idbSet = (store, key, value) => (store === "worlds" ? idbWriteWorld(key, value) : one(store, "readwrite", s => { s.put(value, key); }));
+export const idbSet = (store, key, value) => (store === "worlds" ? idbWriteWorld(key, value)
+  : store === "blobs" ? packed(value).then(v => one(store, "readwrite", s => { s.put(v, key); }))
+    : one(store, "readwrite", s => { s.put(value, key); }));
 /** @param {string} store @param {string} key */
 export const idbDel = (store, key) => (store === "worlds" ? idbWriteWorld(key, undefined) : one(store, "readwrite", s => { s.delete(key); }));
 /** @param {string} store */

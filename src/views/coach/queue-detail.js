@@ -135,15 +135,16 @@ export function QueueContext({ w, card, now, base, onAction, onLater = () => {} 
         <span class="grow stack" style="--gap:2px"><span class="title wrap-any">${firstNameOf(w, x.clientId)}</span><span class="subline">${fmtShort(x.date)}</span></span>
       </li>`)}
     </ul>`}
-    ${(card.type === "securite" || card.type === "decrochage" || card.type === "bravo") && c && html`<div class="stack" style="--gap:8px">
-      <span class="ca-h4">Vos derniers messages</span>
-      <div class="ca-thread-mini"><${ThreadList} w=${w} client=${c} now=${now} limit=${5} /></div>
-    </div>`}
     ${card.type === "activite" && card.ref && card.ref.kind === "paiement" && html`<p class="small sub" style="margin:0">${eur(card.ref.amount)}${card.ref.cardIds ? " au total" : ""}, ${card.ref.to && card.ref.to !== card.ref.date ? `échéances du ${fmtDM(card.ref.date)} au ${fmtDM(card.ref.to)}` : `échéance du ${fmtDM(card.ref.date)}`}.</p>`}
     ${writer ? html`<${InlineReply} key=${`${card.id}:${writer.id}`} w=${w} card=${card} actionId=${writer.id} now=${now} first=${first} />
       ${g.second && html`<div class="ca-acts">${g.second === "appeler" ? html`<${CallButton} person=${c} name=${first} />`
         : html`<${Button} kind="secondary" onClick=${() => onAction(card, /** @type {CardAction} */ (g.second))}>${/** @type {CardAction} */ (g.second).label}<//>`}</div>`}`
       : html`<${CardButtons} w=${w} card=${card} first=${first} g=${g} onAction=${onAction} />`}
+    ${/* Le geste d'abord : sur un portable, cinq messages le poussaient sous l'écran. */ ""}
+    ${(card.type === "securite" || card.type === "decrochage" || card.type === "bravo") && c && html`<div class="stack" style="--gap:8px">
+      <span class="ca-h4">Vos derniers messages</span>
+      <div class="ca-thread-mini"><${ThreadList} w=${w} client=${c} now=${now} limit=${5} /></div>
+    </div>`}
   </div>`;
 }
 

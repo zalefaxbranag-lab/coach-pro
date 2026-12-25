@@ -220,8 +220,8 @@ export function MiniTrends({ w, client, now }) {
       }
     }
     if (out.length < 2 && !sessionsUnseen(w, client)) {
-      const adh = weeklyAdherence(client, programFor(w, client.id), days, 9, today).map(a => withoutUnsaid(w, client, a));
-      out.push({ key: "adh", ...adherenceMini(adh), delta: null, unit: "", good: null });
+      const adh = adherenceMini(weeklyAdherence(client, programFor(w, client.id), days, 9, today).map(a => withoutUnsaid(w, client, a)));
+      if (adh.value !== "—") out.push({ key: "adh", ...adh, delta: null, unit: "", good: null }); // aucune semaine finie : rien à dire, pas de tuile
     }
     return out.slice(0, 2);
   }, [w, client.id, Math.floor(now / 60000)]);
@@ -229,12 +229,10 @@ export function MiniTrends({ w, client, now }) {
   return html`<div class="ca-minis">
     ${data.map(d => html`<div key=${d.key} class="ca-mini">
       <span class="xs muted clamp1">${d.label}</span>
-      ${d.value === "—"
-        ? html`<span class="small sub">Pas encore de semaine complète.</span>`
-        : html`<div class="between" style="align-items:flex-end">
-          <span class="strong tnum">${d.value}</span>
-          ${d.values.length > 1 && html`<${Sparkline} values=${d.values} width=${96} height=${30} label=${`Tendance : ${d.label}`} />`}
-        </div>`}
+      <div class="between" style="align-items:flex-end">
+        <span class="strong tnum">${d.value}</span>
+        ${d.values.length > 1 && html`<${Sparkline} values=${d.values} width=${96} height=${30} label=${`Tendance : ${d.label}`} />`}
+      </div>
       ${d.delta !== null && d.delta !== 0 && html`<span class="xs tnum muted">${fmtDelta(d.delta, d.unit)} sur la période</span>`}
     </div>`)}
   </div>`;

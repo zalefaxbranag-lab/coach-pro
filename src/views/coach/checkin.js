@@ -5,7 +5,7 @@
    on en était. `?recents=1` : seulement les bilans des 7 derniers jours (les plus anciens s'archivent depuis « Aujourd'hui »).
    Si le coach l'a choisi (Moi), ton copilote prépare le bilan suivant pendant qu'on lit celui-ci ; sinon, rien ne part à
    l'IA sans geste. */
-import { html, useState, useEffect, useRef } from "../../lib/html.js";
+import { html, useState, useEffect, useLayoutEffect, useRef } from "../../lib/html.js";
 import { store, useWorld } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
@@ -133,7 +133,7 @@ export function CheckinFlow({ base }) {
   // Double toucher (NC-04) : le bilan qui arrive (ou le récap) ignore les touchers un court instant ; le deuxième
   // toucher sur « Valider et suivant » visait le bilan d'avant, il ne valide jamais celui qu'on n'a pas vu.
   const hold = useHold(scrollTopKey);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = rootRef.current && rootRef.current.querySelector(".ca-ck-scroll");
     if (el) el.scrollTop = 0;
   }, [scrollTopKey]);

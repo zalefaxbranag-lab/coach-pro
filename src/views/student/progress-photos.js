@@ -2,12 +2,12 @@
 /* Photos de progrès (privées) : prise ou choix d'une photo (face, profil, dos), galerie par date, comparaison
    avant / après au curseur. Images dans le stockage de l'appareil (IndexedDB) ; le coach ne les voit que si
    l'élève l'a accepté (consentement « photos »). */
-import { html, useState, useEffect, useRef } from "../../lib/html.js";
+import { html, useState, useRef } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
-import { store, setDay, putBlob, getBlob } from "../../lib/store.js";
+import { store, setDay, putBlob } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { urlFor, release } from "../../lib/audio.js";
 import { uid } from "../../lib/ids.js";
+import { shrinkPhoto } from "../../lib/photo.js";
 import { fmtShort, fmtDM } from "../../lib/dates.js";
 import { plural } from "../../lib/format.js";
 import * as E from "../../engine/index.js";
@@ -16,6 +16,7 @@ import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import { coachUnreached } from "./coach-reach.js";
+import { useFile } from "../shared/use-file.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
@@ -40,44 +41,6 @@ export function photosOf(w, clientId) {
     }
   }
   return out.sort((a, b) => b.at - a.at);
-}
-
-/** URL d'un blob de l'appareil, libérée au démontage. @param {string|undefined} blobId */
-function useBlobUrl(blobId) {
-  const [url, setUrl] = useState("");
-  useEffect(() => {
-    let live = true, made = "";
-    setUrl("");
-    if (!blobId) return undefined;
-    getBlob(blobId).then(b => {
-      if (!live) return;
-      if (b instanceof Blob && b.size > 0) { made = urlFor(b); setUrl(made); }
-    }).catch(() => { /* image absente de cet appareil */ });
-    return () => { live = false; if (made) release(made); };
-  }, [blobId]);
-  return url;
-}
-
-/**
- * Réduit une photo (bord long 1600 px, JPEG) pour ménager le stockage. Repli : le fichier tel quel.
- * @param {File} file @returns {Promise<Blob>}
- */
-async function shrink(file) {
-  try {
-    if (typeof createImageBitmap !== "function") return file;
-    const bmp = await createImageBitmap(file);
-    const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-    if (k >= 1 && file.size < 1_500_000) { bmp.close?.(); return file; }
-    const cw = Math.round(bmp.width * k), ch = Math.round(bmp.height * k);
-    const canvas = document.createElement("canvas");
-    canvas.width = cw; canvas.height = ch;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return file;
-    ctx.drawImage(bmp, 0, 0, cw, ch);
-    bmp.close?.();
-    const out = await new Promise(res => canvas.toBlob(b => res(b), "image/jpeg", 0.86));
-    return out instanceof Blob && out.size > 0 ? out : file;
-  } catch { return file; }
 }
 
 /**
@@ -109,7 +72,7 @@ export function PhotosSection({ base, me, w, mode }) {
     if (!/^image\//.test(file.type || "image/")) { toast("Ce fichier n'est pas une image.", { tone: "danger" }); return; }
     setBusy(true);
     try {
-      const blob = await shrink(file);
+      const blob = await shrinkPhoto(file);
       const blobId = await putBlob(blob);
       const at = Date.now();
       const id = uid("ph");
@@ -119,8 +82,8 @@ export function PhotosSection({ base, me, w, mode }) {
       if (!token) { toast("Photo non enregistrée.", { tone: "danger" }); return; }
       haptic("ok");
       toast(`Photo de ${poseLabel(p).toLowerCase()} ajoutée.`, { icon: "camera", undo: () => store.revert(token) });
-    } catch {
-      toast("Impossible d'enregistrer la photo sur cet appareil.", { tone: "danger" });
+    } catch (/** @type {any} */ e) {
+      toast((e && e.said) || "Impossible d'enregistrer la photo sur cet appareil.", { tone: "danger" });
     } finally { setBusy(false); }
   };
 
@@ -165,7 +128,7 @@ export function PhotosSection({ base, me, w, mode }) {
 
 /** Vignette. @param {{ ph: Photo, onOpen: () => void }} p */
 function Thumb({ ph, onOpen }) {
-  const url = useBlobUrl(ph.blobId);
+  const { url } = useFile(ph.blobId);
   return html`<button type="button" class="sa-ph-thumb" onClick=${onOpen} aria-label=${`Photo de ${poseLabel(ph.pose).toLowerCase()}, ${fmtShort(ph.date)}`}>
     ${url ? html`<img src=${url} alt="" decoding="async" />` : html`<span class="sa-ph-missing" aria-hidden="true"><${Icon} name="image" /></span>`}
     <span class="sa-ph-cap">${poseLabel(ph.pose)} · ${fmtDM(ph.date)}</span>
@@ -174,7 +137,7 @@ function Thumb({ ph, onOpen }) {
 
 /** Photo en grand, avec suppression. @param {{ ph: Photo, onClose: () => void, onDelete: () => void }} p */
 function PhotoView({ ph, onClose, onDelete }) {
-  const url = useBlobUrl(ph.blobId);
+  const { url } = useFile(ph.blobId);
   return html`<${Sheet} open=${true} onClose=${onClose} title=${`${poseLabel(ph.pose)} · ${fmtShort(ph.date)}`} size="full"
       footer=${html`<${Button} kind="danger-soft" icon="trash-2" onClick=${onDelete}>Supprimer<//><${Button} kind="secondary" onClick=${onClose}>Fermer<//>`}>
     <div class="sa-ph-view">${url ? html`<img src=${url} alt=${`Photo de ${poseLabel(ph.pose).toLowerCase()}, ${fmtShort(ph.date)}`} />`
@@ -184,7 +147,7 @@ function PhotoView({ ph, onClose, onDelete }) {
 
 /** Avant / après au curseur. @param {{ before: Photo, after: Photo }} p */
 function Compare({ before, after }) {
-  const a = useBlobUrl(before.blobId), b = useBlobUrl(after.blobId);
+  const a = useFile(before.blobId).url, b = useFile(after.blobId).url;
   const [pos, setPos] = useState(50);
   if (!a || !b) return null;
   return html`<figure class="sa-cmp">

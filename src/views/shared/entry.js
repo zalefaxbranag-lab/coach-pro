@@ -6,7 +6,7 @@
      choisi ensuite reste l'accueil.
    - Icône de l'écran d'accueil d'un iPhone, à sa première ouverture : elle ne voit rien de ce qui est rangé dans Safari (choix d'Apple),
      sauf un passage laissé par l'app (lib/link.js). Il ouvre le même compte, sans rien demander. */
-import { html, useState, useEffect } from "../../lib/html.js";
+import { html, useState, useEffect, useLayoutEffect } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { logError } from "../../lib/store.js";
 import { APP_NAME, VERSION, FLAGS, DEFAULT_ACCENT } from "../../config.js";
@@ -79,7 +79,7 @@ export function Entry() {
   const [paste, setPaste] = useState(/** @type {''|'lien'|'suivi'|'fichier'} */ (nav.params.lien ? "lien" : ""));
   const [old, setOld] = useState("");
   const profile = demoProfile();
-  useEffect(() => { applyAccent(DEFAULT_ACCENT); }, []);
+  useLayoutEffect(() => { applyAccent(DEFAULT_ACCENT); }, []);
   useEffect(() => {
     let alive = true;
     setFound(null);

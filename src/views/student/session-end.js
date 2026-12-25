@@ -91,8 +91,9 @@ export function FinishView({ mode, me, w, plan, log, onBack, onDone }) {
   const exTouched = ec.touched;
   // Séance courte : la tuile « Séries » compte les séries des exercices, pas celles de l'échauffement (`workSetsOf`).
   const work = workSetsOf(plan, sets);
-  // L'échauffement (ou la mobilité) fait se dit sous le chiffre, à part : « 6 » puis « + échauffement » (NE-06).
-  const warmSub = sets.length > work.done && ec.warm ? `+ ${ec.warm}` : "";
+  // L'échauffement (ou la mobilité) fait se dit sous le chiffre, à part (NE-06), en mots : « 6 » puis « échauffement en plus »,
+  // qui passe à la ligne sans laisser un « + » tout seul dans une tuile étroite.
+  const warmSub = sets.length > work.done && ec.warm ? `${ec.warm} en plus` : "";
   // Journée légère (marche et mobilité) : pas d'exercice ni de série de travail ; ses mouvements de mobilité, jamais
   // « Séries 0 » ni « Exercices 0 sur 0 ».
   const onlyWarm = !ec.total && !work.planned && ec.moves > 0;

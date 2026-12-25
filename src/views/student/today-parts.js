@@ -103,7 +103,7 @@ export function toldReceipt(m) {
  */
 function toldOf(w, me, now) {
   const mine = [me.programId, me.nextProgram && me.nextProgram.programId];
-  return (w.coach ? w.messages : []).filter(m => m.clientId === me.id && m.change && mine.includes(m.change.program) && m.at <= now && m.change.at > now - 7 * 864e5 && (!m.change.given || m.change.program !== me.programId || (me.pastPrograms || []).length > 0))
+  return (w.coach ? w.messages : []).filter(m => m.clientId === me.id && m.change && mine.includes(m.change.program) && E.written(m.at, now) && m.change.at > now - 7 * 864e5 && (!m.change.given || m.change.program !== me.programId || (me.pastPrograms || []).length > 0))
     .map(m => ({ ...toldReceipt(m), from: m.at, fresh: !!m.change && !!m.change.given && m.change.program === me.programId }))
     .sort((a, b) => Number(b.fresh) - Number(a.fresh) || b.decision.at - a.decision.at);
 }

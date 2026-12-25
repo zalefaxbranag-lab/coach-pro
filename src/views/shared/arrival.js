@@ -1,7 +1,7 @@
 // @ts-check
 /* L'élève ouvre le lien de son coach (`#/rejoindre?de=Léa&k=…`) : une page, un bouton, et son app est reliée. Le même lien y ramène
    ensuite aussi souvent qu'il veut. Rien n'est simulé ici : la démo a ses propres liens (invite-link.js). */
-import { html, useEffect, useState } from "../../lib/html.js";
+import { html, useEffect, useLayoutEffect, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { logError } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
@@ -45,9 +45,9 @@ export function Arrival() {
     nav.go(again ? "/suivi" : `/suivi?e=${name ? 2 : 1}`, { replace: true });
   };
 
+  useLayoutEffect(() => { applyAccent(DEFAULT_ACCENT); }, []);
   useEffect(() => {
     let alive = true;
-    applyAccent(DEFAULT_ACCENT);
     void (async () => {
       try { if (await accounts.opened(inv.secret)) { if (alive) await enter(true); return; } } catch (e) { logError("arrivée", e); }
       try {

@@ -29,7 +29,7 @@ import { TextArea, IconButton, Button, Input, Notice, List, Row, Empty } from ".
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
-import { shrinkPhoto } from "./thread-voice.js";
+import { photoRefused, shrinkPhoto, PHOTO_UNREADABLE } from "../../lib/photo.js";
 import { NB } from "./settings-words.js";
 import { helperOf, onceSent } from "./coach-reach.js";
 import { useSync } from "../../sync/state.js";
@@ -296,8 +296,8 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
     const f = /** @type {File|undefined} */ (e.currentTarget.files && e.currentTarget.files[0]);
     e.currentTarget.value = "";
     if (!f) return;
-    if (!/^image\//.test(f.type)) { toast("Choisis une image (photo ou capture).", { tone: "danger" }); return; }
-    if (f.size > 30 * 1024 * 1024) { toast("Image trop lourde (30 Mo au plus).", { tone: "danger" }); return; }
+    const no = photoRefused(f);
+    if (no) { toast(no, { tone: "danger" }); return; }
     setCaption("");
     setPhoto({ file: f, url: urlFor(f) });
   };
@@ -317,9 +317,9 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
         setRef(null); closePhoto();
         onSent({ token: res.token, text: "", ref: null, undoable: !res.danger });
       }
-    } catch (e) {
+    } catch (/** @type {any} */ e) {
       logError("fil:photo", e);
-      toast("Photo impossible à garder sur cet appareil.", { tone: "danger" });
+      toast((e && e.said) || "Photo impossible à garder sur cet appareil.", { tone: "danger" });
     }
     setSending(false);
   };
@@ -405,7 +405,7 @@ export function Composer({ clientId, coachName, today, sessions, prefill = "", o
       footer=${html`<${Button} kind="secondary" onClick=${closePhoto} disabled=${sending}>Annuler<//>
         <${Button} kind="primary" icon="send" loading=${sending} onClick=${sendPhoto}>Envoyer<//>`}>
       ${photo && html`<div class="stack" style="--gap:12px">
-        <img class="sb-preview" src=${photo.url} alt="Aperçu de la photo choisie" />
+        <img class="sb-preview" src=${photo.url} alt="Aperçu de la photo choisie" onError=${() => { closePhoto(); toast(PHOTO_UNREADABLE, { tone: "danger" }); }} />
         <${Input} value=${caption} onInput=${setCaption} placeholder="Ajouter un mot (facultatif)" maxLength=${1000}
           label="Légende de la photo" onEnter=${sendPhoto} />
         ${ref ? html`<span class="small sub">À propos de : ${ref.label}</span>` : last ? linkAsk() : null}

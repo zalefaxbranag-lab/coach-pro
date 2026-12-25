@@ -149,7 +149,7 @@ export { programsOn } from "./util.js";
 export { BACK_DAYS, backDays, backFrom, pastSessions, pastPlan, logPastSession, fixableLog, fixPastSet, addPastSet, dropPastSession, moveLogDays, movePastSession, setPastWeight, logMeasures, logPastMeal, dropPastMeal, setPastHabit, setPastForm, reportPastPain, missedDays } from "./hier.js";
 export { settle, closeForgotten, FORGOTTEN_DAYS } from "./settle.js";
 export { moveZone } from "./fuseau.js";
-export { tzAt } from "./util.js";
+export { tzAt, written } from "./util.js";
 // Bilan pas encore validé, chiffres recalculés sur les saisies du moment (écran du bilan, copilote).
 export { freshCheckin, sessionsSaid } from "./checkin.js";
 

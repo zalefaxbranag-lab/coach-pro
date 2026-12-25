@@ -5,7 +5,7 @@
  * Chacun dit ce que le coach en a déjà fait (`follow`, voir follow.js) et s'il est dans la file en ce moment (`shown`).
  */
 import { beforeSession } from "./payments.js";
-import { daysOf, todayOf, dn, kn, gap, shift, mondayDn, isNum, isKey, dayKeyOf, tzOf, coachTzOf, answersStudent } from "./util.js";
+import { daysOf, todayOf, dn, kn, gap, shift, mondayDn, isNum, isKey, dayKeyOf, tzOf, coachTzOf, answersStudent, written } from "./util.js";
 import { arr } from "./ops.js";
 import { activeAlertsOf, betterSince, clearanceWait, notBetter } from "./alerts.js";
 import { rapidLoss } from "./weight.js";
@@ -63,7 +63,7 @@ export function alertsToSee(world, c, now) {
   for (const { date, alert } of list) {
     if (date > today) continue;
     const id = alertCardId(alert), t = doneAt(world, id), still = notBetter(days, date, alert);
-    if (still && still <= now && (t === null || t < still)) {
+    if (still && written(still, now) && (t === null || t < still)) {
       const better = betterSince(days, dayKeyOf(still, tzOf(c)));
       out.push({ date, alert, seen: false, still, ...(better ? { better } : {}), ...(t !== null ? { follow: followOf(world, id, { worse: g => g.at < still }) } : {}) });
       continue;
@@ -138,14 +138,14 @@ const CLEARED_NEWS = 14 * 86400000;
  */
 export function clearedOf(world, c, now) {
   const t = toldCleared(world, c), ack = c.health && c.health.coachAck;
-  if (t === null || t > now || now - t > CLEARED_NEWS || (isNum(ack) && ack >= t) || healthOf(world, c, now)) return null;
+  if (t === null || !written(t, now) || now - t > CLEARED_NEWS || (isNum(ack) && ack >= t) || healthOf(world, c, now)) return null;
   const id = `c-sec-ok-${c.id}-${t}`;
   return { id, at: t, shown: doneAt(world, id) === null };
 }
 
 /** Première réponse du coach après cet instant, ou null. @param {World} world @param {string} clientId @param {number} from @param {number} now */
 const answeredAt = (world, clientId, from, now) => arr(world.messages).reduce((/** @type {number|null} */ a, m) =>
-  m && m.clientId === clientId && answersStudent(m) && m.at > from && m.at <= now && (a === null || m.at < a) ? m.at : a, null);
+  m && m.clientId === clientId && answersStudent(m) && m.at > from && written(m.at, now) && (a === null || m.at < a) ? m.at : a, null);
 
 /**
  * Feu vert d'un médecin attendu, une fois la carte d'origine vue (questionnaire, ou alerte) : ses séances restent douces
@@ -171,7 +171,7 @@ export function clearanceOf(world, c, now) {
   }
   if (wait.alert) {
     const t = doneAt(world, alertCardId(/** @type {any} */ (wait.alert))), still = notBetter(days, wait.alert.date, /** @type {any} */ (wait.alert));
-    if (t === null || (still && still <= now && t < still)) return null; // « Pas encore bien » : la carte d'origine est revenue
+    if (t === null || (still && written(still, now) && t < still)) return null; // « Pas encore bien » : la carte d'origine est revenue
     seen.push(t);
   }
   const since = wait.ids.length && isKey(c.health.date) ? c.health.date : wait.alert ? wait.alert.date : todayOf(c, now);

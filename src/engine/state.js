@@ -13,7 +13,7 @@ import { zoneLabel } from "../domain/zones.js";
 import { agenda, progressOf, deJour, easedOn, scheduleAt } from "./agenda.js";
 import { metrics, plannedIn, sessionsCounted, weekTally } from "./metrics.js";
 import { sessionInProgress, liveWords } from "./session.js";
-import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, gap, shift, mondayDn, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, inviteToSend, endDot, answersStudent, logsOf, visitsOf, twinOf, programStart } from "./util.js";
+import { rulesOf, clientOf, daysOf, programFor, todayOf, tzOf, dn, kn, gap, shift, mondayDn, isNum, isKey, roundTo, dayWord, dayKeyOf, awaitingInvite, inviteToSend, endDot, answersStudent, logsOf, visitsOf, twinOf, programStart, written } from "./util.js";
 import { seanceNom, doneOf, deNom, low, lateTxt, latesTxt } from "./words.js";
 import { arr } from "./ops.js";
 import { noCheer } from "./said.js";
@@ -253,10 +253,10 @@ export function openMessages(list, now, covered) {
   let any = 0;
   /** Dernière réponse à chaque sujet de santé. @type {Map<string, number>} */
   const health = new Map();
-  for (const m of list) if (answersStudent(m) && m.at <= now) { if (aboutHealth(m)) health.set(aboutWhat(m), Math.max(health.get(aboutWhat(m)) || 0, m.at)); else any = Math.max(any, m.at); }
+  for (const m of list) if (answersStudent(m) && written(m.at, now)) { if (aboutHealth(m)) health.set(aboutWhat(m), Math.max(health.get(aboutWhat(m)) || 0, m.at)); else any = Math.max(any, m.at); }
   /** Le coach venait de demander ce jour. @param {import("../lib/types.js").Message} m */
   const answers = m => { let q = null; for (const x of list) if (answersStudent(x) && x.at < m.at && (!q || x.at > q.at)) q = x; return !!q && answersDay(q.text, m.text); };
-  return list.filter(m => m.from === "eleve" && m.at <= now && m.at > (aboutHealth(m) ? Math.max(any, health.get(aboutWhat(m)) || 0) : any) && ["texte", "vocal", "photo"].includes(m.kind)
+  return list.filter(m => m.from === "eleve" && written(m.at, now) && m.at > (aboutHealth(m) ? Math.max(any, health.get(aboutWhat(m)) || 0) : any) && ["texte", "vocal", "photo"].includes(m.kind)
     && !(m.kind === "texte" && isAck(m.text) && !answers(m)) && !covered.has(m.id)).sort((a, b) => a.at - b.at);
 }
 

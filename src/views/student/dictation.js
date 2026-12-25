@@ -176,7 +176,7 @@ export function DictationView({ base, mode = "demo" }) {
     writeDraft(me.id, text, said);
   }, [me && me.id, text, res, checked, phase, spent]);
   // Chaque étape (saisie, aperçu, reçu) commence en haut : le même cadre défilant sert aux trois.
-  useEffect(() => { if (phase !== "busy" && scroller.current) scroller.current.scrollTop = 0; }, [phase]);
+  useLayoutEffect(() => { if (phase !== "busy" && scroller.current) scroller.current.scrollTop = 0; }, [phase]);
 
   const today = me ? E.todayOf(me, now) : "", late = !!me && calendarKey(now, E.tzOf(me)) !== today; // entre minuit et 4 h
   /** Le jour où le texte retrouvé a été dit. */

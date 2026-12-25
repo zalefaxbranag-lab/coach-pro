@@ -8,7 +8,7 @@
  * « Envoyé », avec quoi faire et « Prévenir {coach} » (health-said.js). Ce qui pèse sans être un signe (« je mange presque plus rien ») a,
  * sous « Envoyé », ce qui aide d'ici la réponse. Une phrase sur des violences ne reste pas affichée : ce téléphone est peut-être regardé.
  */
-import { html, useState, useMemo, useRef, useEffect } from "../../lib/html.js";
+import { html, useState, useMemo, useRef, useEffect, useLayoutEffect } from "../../lib/html.js";
 import * as E from "../../engine/index.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
@@ -18,6 +18,7 @@ import { addDays, dayKey, diffDays, fmtDM, fmtDayRel, fmtLong, fmtTime } from ".
 import { TopBar, Button, TextArea, Field, Empty, Status, Avatar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast, useStopScreen } from "../../ui/screen.js";
+import { linked } from "../../ui/linked.js";
 import { VoicePlayer } from "./thread-voice.js";
 import { frSpace } from "./thread-model.js";
 import { coachReceives, coachLater, stillHere, notReceivedLine, bilanReachText } from "./coach-reach.js";
@@ -170,10 +171,11 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
   const timer = useRef(/** @type {any} */ (null)), ask = useRef(/** @type {HTMLElement|null} */ (null));
   useEffect(() => () => clearTimeout(timer.current), []);
   const head = useRef(/** @type {HTMLDivElement|null} */ (null));
-  // Changement d'état (modifier, envoyé) : on repart du haut de la page, pas du milieu du formulaire.
+  // Changement d'état (modifier, envoyé) : on repart du haut de la page, pas du milieu du formulaire. Avant l'affichage : la page ne
+  // se montre jamais au mauvais endroit, même un instant.
   const view = validated && !editing ? "done" : sent && !editing ? "sent" : "form";
   const first = useRef(true);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (first.current) { first.current = false; return; }
     const sc = head.current && head.current.closest(".scroll");
     if (sc) sc.scrollTo({ top: 0, behavior: "auto" });
@@ -182,7 +184,7 @@ function Weekly({ base, coach, c, today, now, week, chk, m, records, nextDue, do
   useGuardTwice(form);
   useEffect(() => { if (form && !sent) kept = { id, d, step }; }, [form, sent, id, d, step]);
   const moved = useRef(step);
-  useEffect(() => { if (moved.current === step) return;
+  useLayoutEffect(() => { if (moved.current === step) return;
     moved.current = step;
     const h = ask.current, sc = h && h.closest(".scroll");
     if (sc) sc.scrollTo({ top: 0, behavior: "auto" });
@@ -357,7 +359,7 @@ function Done({ coach, chk, c, today, nextDue, onThread }) {
         </div>
         <${Status} tone="ok" label="Validé" />
       </div>
-      ${reply && reply.kind === "texte" && reply.text && html`<div class="sb-reply-t pre">${frSpace(reply.text)}</div>`}
+      ${reply && reply.kind === "texte" && reply.text && html`<div class="sb-reply-t pre">${linked(reply.text, frSpace)}</div>`}
       ${reply && reply.kind === "vocal" && html`<div class="mt12"><${VoicePlayer} blobId=${reply.blobId} sec=${reply.sec} who=${coachName} /></div>`}
       ${coach && html`<div class="mt12"><${Button} kind="secondary" icon="message-circle" onClick=${onThread}>Répondre à ${coachName}<//></div>`}
     </div>
