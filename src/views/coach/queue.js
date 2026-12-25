@@ -33,8 +33,8 @@ import { StartSteps, startOf, startLine } from "./queue-start.js";
 
 /** Lignes montrées avant « Voir les autres » : le sujet ouvert et six autres. */
 const SHOWN = 7;
-/** Le sujet ouvert, gardé quelques minutes : en revenant d'une fiche, on retrouve sa place. */
-const kept = { id: "", until: 0 };
+/** Le sujet ouvert, gardé quelques minutes : en revenant d'une fiche, on retrouve sa place. `known` : les alertes déjà montrées. */
+const kept = { id: "", until: 0, known: /** @type {Set<string>} */ (new Set()) };
 
 /** @param {{ base: string }} props */
 export function QueueView({ base }) {
@@ -68,14 +68,16 @@ export function QueueView({ base }) {
   const room = Math.max(SHOWN, top.length + 1), folded = !unfolded && items.length > room + 1 ? items.slice(room) : [];
   const list = folded.length ? items.slice(0, room) : items;
 
-  // Le sujet ouvert : celui qu'on a touché, sinon le premier ; quand il est réglé, son voisin prend sa place.
-  const [, redraw] = useState(0), cur = useRef({ id: now < kept.until ? kept.id : "", i: 0 });
+  // Le sujet ouvert : celui qu'on a touché, sinon le premier ; quand il est réglé, son voisin prend sa place. En revenant sur l'écran, une
+  // alerte arrivée entre-temps (douleur à la poitrine…) passe devant la place gardée : c'est elle qui s'ouvre.
+  const alarms = list.filter(x => x.card && x.card.type === "securite").map(x => x.id);
+  const [, redraw] = useState(0), [back] = useState(() => (now >= kept.until ? "" : alarms.find(id => !kept.known.has(id)) || kept.id)), cur = useRef({ id: back, i: 0 });
   let at = list.findIndex(x => x.id === cur.current.id);
   if (at < 0) at = Math.min(cur.current.i, list.length - 1);
   const shown = list[at] || null, shownId = shown ? shown.id : "";
   // Noté pendant le dessin, pas après : un toucher arrivé juste avant la fin du dessin serait effacé par ce qu'on montrait avant.
   cur.current = { id: shownId, i: Math.max(0, at) };
-  useEffect(() => { kept.id = shownId; kept.until = Date.now() + 5 * 60000; });
+  useEffect(() => { kept.id = shownId; kept.until = Date.now() + 5 * 60000; kept.known = new Set(alarms); });
   const stay = useStay(shownId);
   /** @param {string} id @param {Event} [e] */
   const show = (id, e) => { if (e) stay(e); cur.current = { ...cur.current, id }; redraw(x => x + 1); };

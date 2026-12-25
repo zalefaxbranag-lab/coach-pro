@@ -7,6 +7,7 @@ import { haptic } from "../../lib/haptics.js";
 import { scrollInto } from "../../lib/scroll.js";
 import { fmtTime, fmtDayRel, fmtClock, dayKey } from "../../lib/dates.js";
 import { urlFor, release } from "../../lib/audio.js";
+import { eventForCoach } from "./event-words.js";
 import { sendMessage, resolveCard, tzOf, todayOf, studentAway, coachEvent } from "../../engine/index.js";
 import { AiBadge, Empty } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -70,7 +71,7 @@ export function ThreadList({ w, client, now, limit = 14, onUnsend = null }) {
     ${all.length > shown.length && html`<button type="button" class="btn ghost ca-tap ca-older" onClick=${() => setN(x => x + 30)}>Voir les messages précédents</button>`}
     ${groups.map(g => html`<div key=${g.key} class="ca-tday">
       <div class="ca-tsep"><span>${cap(fmtDayRel(g.key, today))}</span></div>
-      ${g.items.map(m => html`<${Bubble} key=${m.id} m=${m} text=${coachEvent(client, m)} tz=${tz} first=${first} wait=${m.from === "coach" && !m.seenAt ? waitingLabel(w, client.id, m.id) : ""} onUnsend=${onUnsend} bin=${m.id === picked || (!!mine && m.id === mine.id && !m.seenAt)}
+      ${g.items.map(m => html`<${Bubble} key=${m.id} m=${m} text=${m.from === "app" ? eventForCoach(coachEvent(client, m), (w.coach && w.coach.firstName) || "", first) : coachEvent(client, m)} tz=${tz} first=${first} wait=${m.from === "coach" && !m.seenAt ? waitingLabel(w, client.id, m.id) : ""} onUnsend=${onUnsend} bin=${m.id === picked || (!!mine && m.id === mine.id && !m.seenAt)}
         onPick=${onUnsend ? () => setPicked(p => (p === m.id ? null : m.id)) : null} />`)}
     </div>`)}
   </div>`;

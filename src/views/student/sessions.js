@@ -210,7 +210,8 @@ export function SessionsView({ base, mode, part = "" }) {
   /** Une séance à venir : son jour, ce qu'elle travaille, sa durée (« Corps entier · 40 min » : « Séance B » ne dit rien, ED-26). @param {(typeof upcoming)[number]} u */
   const nextRow = u => {
     // Version découverte, express ou douce : ses chiffres à elle, ceux d'Aujourd'hui, jamais la durée de la séance entière.
-    const about = u.plan ? `${lowerFirst(versionOf(u.plan))} · ${planCount(u.plan)}`
+    // La toute première, possible dès aujourd'hui : le jour et la durée ; « version découverte » se lit sur sa carte d'Aujourd'hui.
+    const about = u.plan ? (u.offered ? planCount(u.plan) : `${lowerFirst(versionOf(u.plan))} · ${planCount(u.plan)}`)
       : u.express ? (u.discovery ? "version découverte" : "version express")
       : sessionAbout(program && Array.isArray(program.sessions) ? program.sessions.find(s => s && s.id === u.sessionId) : null, u.minutes);
     // Proposée dès aujourd'hui (première séance) : elle s'ouvre comme sur Aujourd'hui.
@@ -219,7 +220,7 @@ export function SessionsView({ base, mode, part = "" }) {
       <span class=${cx("tile", now_ ? "" : "neutral")} aria-hidden="true"><${Icon} name=${now_ ? "play" : "calendar"} /></span>
       <span class="grow stack" style="--gap:2px">
         <span class="title wrap-any">${u.name}</span>
-        <span class="subline">${cap(fmtDayRel(u.date, today))}${about ? ` · ${about}` : ""}${u.optional ? " · si tu en as envie" : ""}${u.offered ? " · possible dès aujourd'hui" : ""}</span>
+        <span class="subline">${cap(fmtDayRel(u.date, today))}${u.offered ? ", ou dès aujourd'hui" : ""}${about ? ` · ${about}` : ""}${u.optional ? " · si tu en as envie" : ""}</span>
       </span>
       <${Icon} name="chevron-right" class="chev" />
     </button>`;

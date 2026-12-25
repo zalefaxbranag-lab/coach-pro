@@ -615,7 +615,7 @@ J("C03", "coach", "Bilans en série : valider, annuler (toast), finir la série"
     await t.see(new RegExp(`Bilan 1 sur ${n}`));
     firstName = (await t.page.locator(".ca-ck-body .h2, .ca-ck-body h2").first().innerText().catch(() => "")).split(" ")[0];
     await t.see(/Sa semaine/);
-    await t.tap(/^Voir les chiffres$/);
+    if (!t.wide) await t.tap(/^Voir les chiffres$/); // sur grand écran, il y a la place : ils sont déjà là
     ok((await t.page.locator(".ca-fact").filter({ hasText: /Séances/ }).count()) === 1, "« Voir les chiffres » ne montre pas les séances de la semaine");
   });
   await t.step("« Envoyer à … » puis « Annuler » dans le toast", async () => {

@@ -118,8 +118,9 @@ export function momentTxt(ts, now, tz) {
   const n = gap(a, b);
   const t = fmtTime(ts, tz);
   const h = Number(t.split(" ")[0]);
-  if (n === 0) return `${h < 12 && h >= 4 ? "ce matin" : h < 18 && h >= 12 ? "cet après-midi" : "ce soir"}, ${t}`;
-  if (n === 1) return `hier${h >= 18 || h < 4 ? " soir" : ""}, ${t}`;
+  if (n <= 1 && h < 4) return `cette nuit, ${t}`; // la journée change à 4 h : « ce soir, 1 h 30 » se lirait de travers
+  if (n === 0) return `${h < 12 ? "ce matin" : h < 18 ? "cet après-midi" : "ce soir"}, ${t}`;
+  if (n === 1) return `hier${h >= 18 ? " soir" : ""}, ${t}`;
   if (n < 7) return dayName(wdn(dn(a)));
   return `${n} jours`;
 }
