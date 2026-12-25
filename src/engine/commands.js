@@ -56,6 +56,7 @@ import { takeBack, correctSession, settleAfter } from "./retrait.js";
 import { startedOn, fromFirst } from "./arrival.js";
 import { closeOthers, leftAt, leftLog, takenOver } from "./left-open.js";
 import { leaveProgram, nextAside, takeProgramBack, worthKeeping } from "./program-back.js";
+import { tellAdjusted } from "./program-words.js";
 import { joinToSave, sameProgram } from "./program-join.js";
 import { keepRdv } from "./rdv.js"; // la séance d'aujourd'hui avec le coach, pas notée, ne part pas avec l'ancien planning (V5C-01)
 import { shownName } from "./names.js";
@@ -1794,6 +1795,8 @@ export function templateOf(w, id) {
   return own || getTemplate(id) || null;
 }
 
+/** Un programme donné, tel qu'il se dit : « Haut / Bas (4 séances par semaine) ». @param {Program} p */
+const givenAs = p => `${p.name} (${rythme(p)})`;
 /** Texte du rythme d'un programme. @param {Program} p */
 function rythme(p) {
   const sc = p.schedule;
@@ -1866,8 +1869,8 @@ export const assignProgram = cmd((w, a, now) => {
     const known = nextStartOf(clientOf(n, cid), today);
     const on = known ? ` le ${fmtDM(known)}` : ", après la reprise du suivi";
     const when = !startKey ? "Il commence à ta prochaine séance." : endDot(`${a.start === "apres_actuel" ? "Il prend la suite de ton programme actuel" : "Il commence"}${on}`);
-    const text = coach ? `Nouveau programme ${deNom(coach)} : ${copy.name} (${rythme(copy)}). ${when}` : `Ton programme : ${copy.name} (${rythme(copy)}). ${when}`;
-    n = addMessage(keepRdv(was, n, cid, now), { clientId: cid, from: "app", at: now, kind: "evenement", text }, now);
+    const text = coach ? `Nouveau programme ${deNom(coach)} : ${givenAs(copy)}. ${when}` : `Ton programme : ${givenAs(copy)}. ${when}`;
+    n = addMessage(keepRdv(was, n, cid, now), { clientId: cid, from: "app", at: now, kind: "evenement", text, change: { program: id, at: now, given: true } }, now);
   }
   return n;
 });
@@ -1958,7 +1961,7 @@ export const startNextProgramNow = cmd((w, a, now) => {
   const old = programFor(w, c.id);
   let n = upsertProgram(w, /** @type {Program} */ ({ ...prog, assignedAt: now }));
   n = setClient(n, c.id, x => { const { nextProgram, ...rest } = x; const today = todayOf(x, now), keep = !!old && worthKeeping(w, c, old); return { ...leaveProgram(rest, old, shift(today, -1), { keep, next: keep && old ? nextAside(w, c, old, today) : undefined }), programId: prog.id }; });
-  return addMessage(keepRdv(w, n, c.id, now), { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${prog.name} commence aujourd'hui.` }, now);
+  return addMessage(keepRdv(w, n, c.id, now), { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${prog.name} commence aujourd'hui.`, change: { program: prog.id, at: now, given: true } }, now);
 });
 
 /**
@@ -1975,7 +1978,7 @@ export const startNextProgramNow = cmd((w, a, now) => {
  * `programIds` : leurs ids ; `pending: true` : seule la copie en attente l'est ; `changes` : ceux de la première copie
  * touchée ; `conflicts` : ceux de toutes ses copies, chacun avec son `programId`.
  * Avec `now` (ce que voit le coach) : les changements dits en valeurs de la prochaine séance de chaque élève
- * (`studentChanges`, comme son message) ; une charge du modèle que sa progression remplace ne change rien pour lui et
+ * (`studentChanges`) ; une charge du modèle que sa progression remplace ne change rien pour lui et
  * n'y est pas. Sans `now` : les changements de la copie, tels qu'enregistrés.
  * @param {World} w @param {string} templateId @param {Record<string, string[]>} [take] @param {number} [now]
  */
@@ -2030,10 +2033,14 @@ function pendingOf(w, c) {
   const id = c && c.nextProgram && c.nextProgram.programId;
   return (id && arr(w.programs).find(p => p && p.id === id && p.clientId === c.id)) || null;
 }
-/** « Ton prochain programme (« Force », dès le 27 déc.) a été modifié. » @param {Client} c @param {Program} p @param {number} now */
-const nextChanged = (c, p, now) => {
-  const on = nextStartOf(c, todayOf(c, now));
-  return `Ton prochain programme (« ${p.name} »${on ? `, dès le ${fmtDM(on)}` : ""}) a été modifié.`;
+/**
+ * « Samuel a ajusté ton programme. » : ce qui change se lit derrière, en mots simples (engine/program-words.js, RC1-10) ; « Samuel a ajusté ton
+ * prochain programme (« Force », dès le 27 déc.). » pour un cycle en attente. @param {World} w @param {Client} c @param {Program} p @param {boolean} pending @param {number} now
+ */
+const adjustedText = (w, c, p, pending, now) => {
+  const coach = coachName(w), on = pending ? nextStartOf(c, todayOf(c, now)) : null;
+  const what = pending ? `ton prochain programme (« ${p.name} »${on ? `, dès le ${fmtDM(on)}` : ""})` : "ton programme";
+  return coach ? `${coach} a ajusté ${what}.` : `T${what.slice(1)} a été mis à jour.`;
 };
 
 /**
@@ -2112,6 +2119,16 @@ function followText(w, cid, on) {
 }
 
 /**
+ * Sa copie a changé (`a` → `b`, déjà rangée dans `n`) : le cycle suivant suit sa fin, et l'élève l'apprend, un message par jour (RC1-10).
+ * @param {World} w  monde d'avant @param {World} n  monde d'après @param {Client} c @param {Program} a @param {Program} b @param {boolean} pending @param {number} now
+ */
+function tellChanged(w, n, c, a, b, pending, now) {
+  const { world, on } = pending ? { world: n, on: null } : followEnd(w, n, c.id, now);
+  const next = followText(world, c.id, on || nextStartOf(clientOf(world, c.id) || c, todayOf(c, now)));
+  return tellAdjusted(w, world, c, a, b, now, { text: adjustedText(w, c, b, pending, now), coach: coachName(w), title: givenAs, next, moved: !!on });
+}
+
+/**
  * Applique la nouvelle version d'un modèle à ses copies (fusion à trois voies, `mergeTemplateDetail`) : élèves
  * `clientIds` (tous si absent), et seulement les copies `programIds` si fourni (la copie ouverte dans l'éditeur, le
  * programme en cours de la fiche). `take[programId]` : conflits tranchés pour le modèle (sinon la version de l'élève
@@ -2126,7 +2143,6 @@ export const propagateTemplate = cmd((w, a, now) => {
   const only = Array.isArray(a.clientIds) ? new Set(a.clientIds) : null;
   const onlyP = Array.isArray(a.programIds) ? new Set(a.programIds) : null;
   let n = w;
-  const coach = coachName(w);
   for (const c of arr(w.clients)) {
     if ((only && !only.has(c.id)) || c.status === "termine") continue;
     // Le programme en cours et la copie en attente (cycle suivant) ; jamais un ancien programme.
@@ -2145,13 +2161,7 @@ export const propagateTemplate = cmd((w, a, now) => {
       n = upsertProgram(n, { ...next, version: (p.version || 1) + 1, updatedAt: now });
       // Les changements réels de sa copie (fusion à trois voies), pas ceux du modèle, en valeurs de sa prochaine séance :
       // une charge du modèle qui ne change rien pour lui (sa progression la remplace) n'est pas annoncée.
-      const seen = studentChanges(prev, n, c.id, p, next, now);
-      const follow = pending ? { world: n, on: null } : followEnd(prev, n, c.id, now);
-      n = follow.world;
-      if (!seen.length) continue;
-      const what = `${plural(seen.length, "changement")} (${seen[0].label}). Effet à ta prochaine séance.${followText(n, c.id, follow.on)}`;
-      const text = pending ? nextChanged(c, next, now) : coach ? `Programme mis à jour par ${coach} : ${what}` : `Ton programme a été mis à jour : ${what}`;
-      n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
+      n = tellChanged(prev, n, c, p, next, pending, now);
     }
   }
   return n;
@@ -2163,8 +2173,7 @@ export const propagateTemplate = cmd((w, a, now) => {
  * valeur enregistrée (la progression continue) ; une charge ou une durée changée devient la cible de sa prochaine
  * séance, même avec un historique (`settleLoads`, `coachSetting`), et une hausse encore proposée pour cet exercice est
  * écartée (l'approuver annoncerait une charge qu'il ne fera pas). L'élève reçoit un message pour son programme en
- * cours ou son cycle prévu, seulement si quelque chose change pour lui, dit en valeurs de sa prochaine séance
- * (`studentChanges` : « Fentes arrière 14 kg → 4 kg par haltère »).
+ * cours ou son cycle prévu, seulement si quelque chose change pour lui : un par jour, qui se met à jour (`tellChanged`).
  * `base` : la version que le coach avait sous les yeux en commençant. Enregistrée ailleurs entre-temps (son autre appareil), les
  * deux se rejoignent (engine/program-join.js, RC1-02) ; `take` : ses réponses là où il avait changé la même chose des deux côtés.
  */
@@ -2192,15 +2201,7 @@ export const updateProgram = cmd((w, a, now) => {
     for (const d of chosen.size ? arr(n.decisions) : []) {
       if (d && d.clientId === c.id && d.family === "progression" && d.status === "proposee" && d.data && chosen.has(d.data.itemId)) n = patchDecision(n, d.id, { status: "refusee" });
     }
-    const ch = studentChanges(w, n, c.id, old, next, now);
-    const follow = pending ? { world: n, on: null } : followEnd(w, n, c.id, now);
-    n = follow.world;
-    const coach = coachName(w);
-    // Jusqu'à trois changements dits un à un ; au-delà, leur nombre et les deux premiers.
-    const what = ch.length <= 3 ? ch.map(x => x.label).join(" ; ") : `${ch.length} changements, dont ${ch[0].label} ; ${ch[1].label}`;
-    const text = pending ? nextChanged(c, next, now)
-      : coach ? `Ton programme a été modifié par ${coach} : ${what}. Effet à ta prochaine séance.${followText(n, c.id, follow.on)}` : "Ton programme a été mis à jour.";
-    if (ch.length) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text }, now);
+    n = tellChanged(w, n, c, old, next, pending, now);
     if (!pending) n = keepRdv(w, n, c.id, now);
   }
   return n;

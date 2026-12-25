@@ -176,7 +176,7 @@ export function ProgramSection({ w, client, base, now, busy = false, onPage }) {
     ${t && (changes.length > 0 || conflicts.length > 0) && html`<${Notice} tone="info" icon="layers" title="Nouvelle version du modèle"
         action=${html`<${Button} kind=${ending ? "secondary" : "primary"} icon="repeat" onClick=${update}>${changes.length ? "Mettre à jour" : "Valider mes choix"}<//>`}>
       <div class="stack" style="--gap:8px">
-        <span>${quote(t.name)} a changé. ${propagationNote([{ clientId: client.id, firstName: first, conflicts }])}</span>
+        <span>${quote(t.name)} a changé. ${propagationNote([{ clientId: client.id, firstName: first, changes, conflicts }])}</span>
         ${changes.length > 0 && html`<${ChangeList} changes=${changes} compact=${true} />`}
         ${conflicts.length > 0 && html`<${ConflictChoices} conflicts=${conflicts} take=${take} first=${first}
           onPick=${(/** @type {any} */ c, /** @type {boolean} */ on) => setTake(x => withTake(x, c, on))} />`}

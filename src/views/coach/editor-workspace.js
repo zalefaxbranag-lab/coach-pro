@@ -12,7 +12,6 @@ import { haptic } from "../../lib/haptics.js";
 import { scrollInto } from "../../lib/scroll.js";
 import { plural } from "../../lib/format.js";
 import { getExercise } from "../../domain/exercises.js";
-import { dosePatch } from "../../engine/dose.js";
 import { itemsOf } from "../../domain/program.js";
 import * as M from "./editor-model.js";
 import { NodePanel, panelTitle } from "./editor-panels.js";
@@ -306,8 +305,12 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
     const it = path.item;
     const ex = getExercise(what.exerciseId);
     if (pk.mode === "replace") {
-      if (ex) act.patchItem(it.id, { exerciseId: ex.id, name: ex.name, alternatives: ex.alternatives.length ? ex.alternatives.slice(0, 3) : undefined, ...dosePatch(it, ex, path.block ? path.block.type : undefined) });
-      else if (what.name) act.patchItem(it.id, { exerciseId: undefined, name: what.name.slice(0, 120), alternatives: undefined });
+      if (!ex && !what.name) return;
+      const next = M.swapItem(it, what, path.block ? path.block.type : "series");
+      draft.edit(p => M.putItem(p, next));
+      toast(`Exercice changé, avec ses réglages de départ.${it.note ? " La note de l'ancien est retirée." : ""}`, {
+        undo: () => { if (!M.findPath(draft.get(), it.id)) return false; draft.set(M.putItem(draft.get(), it)); return true; },
+      });
     } else if (pk.mode === "link" && ex) {
       act.patchItem(it.id, { exerciseId: ex.id });
     } else if (pk.mode === "alt" && ex) {

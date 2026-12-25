@@ -59,6 +59,8 @@ const entry = (w, who) => /** @type {any} */ (E.propagationPreview(w, "tpl_coach
 const entry2 = (w, who, take) => /** @type {any} */ (E.propagationPreview(w, "tpl_coach", take).find(e => e.clientId === who));
 /** @param {World} w @param {string} who */
 const lastMessage = (w, who) => (w.messages.filter(m => m.clientId === who).at(-1) || { text: "" }).text;
+/** Donné ce matin : c'est ce message-là qui dit l'ajustement (RC1-10), et ce qui change, une phrase simple par ligne. @param {World} w @param {string} who */
+const adjusted = (w, who) => { const m = w.messages.filter(x => x.clientId === who).at(-1); return [/^Nouveau programme de Léa : .+ Léa l'a ajusté depuis\.$/.test(m?.text || ""), m?.change?.lines]; };
 
 /** Julie : la hanche retirée, une note de séance, un exercice de genou en plus. @param {World} w */
 function customizeJulie(w) {
@@ -70,7 +72,7 @@ function customizeJulie(w) {
   }, T(MON, 11));
 }
 
-test("le cas signalé : ce que Léa a changé pour Julie reste ; l'aperçu et le message ne parlent que du changement du modèle", () => {
+test("le cas signalé : ce que Léa a changé pour Julie reste ; l'aperçu ne parle que du changement du modèle, le message du jour dit tout depuis ce matin", () => {
   let w = customizeJulie(following());
   w = editTemplate(w, t => tweak(t, BUG, it => { it.sets = (it.sets || 3) + 1; }), T(MON, 12));
   const one = /^Séance B : Insecte mort \(dead bug\) 3×[^→]+ → 4×/;
@@ -87,7 +89,8 @@ test("le cas signalé : ce que Léa a changé pour Julie reste ; l'aperçu et le
   assert.equal(p.sessions[0].notes, "Julie : on ménage le genou cette semaine.");
   assert.equal(p.sessions[0].blocks[1].items[0].kg, 14);
   assert.equal(findItem(p, BUG)?.item.sets, 4);
-  assert.match(lastMessage(w, "julie"), /^Programme mis à jour par Léa : 1 changement \(Séance B : Insecte mort \(dead bug\) 3×.+\)\. Effet à ta prochaine séance\.$/);
+  assert.deepEqual(adjusted(w, "julie"), [true, ["Séance A : nouvelles consignes", "Squat goblet : 14 kg", "En plus : Extension de jambe isométrique (genou) (séance A)",
+    "En moins : Mobilité des hanches 90/90 (séance A)", "Insecte mort (dead bug) : 4 séries au lieu de 3"]]);
   assert.equal(entry(w, "julie"), undefined, "Julie est à jour");
   assert.ok(entry(w, "marc"), "Marc, pas encore");
 });
@@ -96,14 +99,14 @@ test("un élève pour qui rien ne change n'est pas proposé, et l'appliquer à t
   let w = editCopy(following(), "julie", p => drop(p, BUG), T(MON, 11));
   w = editTemplate(w, t => tweak(t, BUG, it => { it.sets = 5; }), T(MON, 12));
   assert.deepEqual(E.propagationPreview(w, "tpl_coach").map(e => e.clientId), ["marc"]);
-  const before = copy(w, "julie"), said = w.messages.length;
+  const before = copy(w, "julie"), said = w.messages;
   w = E.propagateTemplate(w, { templateId: "tpl_coach" }, T(MON, 13));
   assert.equal(copy(w, "julie"), before, "copie de Julie pas réécrite");
   assert.equal(findItem(copy(w, "marc"), BUG)?.item.sets, 5);
-  assert.deepEqual(w.messages.slice(said).map(m => m.clientId), ["marc"], "un seul message, pour Marc");
+  assert.deepEqual(w.messages.filter((m, i) => m !== said[i]).map(m => m.clientId), ["marc"], "un seul message change, celui de Marc");
 });
 
-test("aperçu complet : tous les changements de chacun, et le message les compte au pluriel", () => {
+test("aperçu complet : tous les changements de chacun, et le message les dit tous", () => {
   let w = customizeJulie(following());
   w = editTemplate(w, t => {
     t.sessions[1].notes = "Respire entre les séries.";
@@ -114,7 +117,9 @@ test("aperçu complet : tous les changements de chacun, et le message les compte
   assert.equal(e.changes.length, 7, JSON.stringify(e.changes));
   assert.deepEqual(e.changes.map((/** @type {any} */ c) => c.kind), ["ajout", "modif", "modif", "modif", "modif", "modif", "modif"]);
   w = E.propagateTemplate(w, { templateId: "tpl_coach", clientIds: ["julie"] }, T(MON, 13));
-  assert.match(lastMessage(w, "julie"), /^Programme mis à jour par Léa : 7 changements \(Ajout : Chat-vache \(Séance A\)\)\. Effet à ta prochaine séance\.$/);
+  assert.deepEqual(adjusted(w, "julie"), [true, ["Séance A : nouvelles consignes", "Squat goblet : 14 kg", "En plus : Chat-vache (séance A)", "En plus : Extension de jambe isométrique (genou) (séance A)",
+    "En moins : Mobilité des hanches 90/90 (séance A)", "Séance B : nouvelles consignes", "Soulevé de terre roumain haltères : 4 séries au lieu de 3", "Développé épaules haltères : 4 séries au lieu de 3",
+    "Rowing haltère : 4 séries au lieu de 3", "Montée sur banc : 4 séries au lieu de 2", "Gainage latéral : 4 séries au lieu de 2"]]);
   assert.equal(findItem(copy(w, "julie"), HIPS), null);
 });
 

@@ -86,8 +86,8 @@ test("Tirage vertical et fentes arrière changés pour Julie : sa séance, son f
   assert.ok(sameContent(kept, d));
   const said = w.messages.length;
   const after = save(d);
-  assert.deepEqual(after.messages.slice(said).map(m => m.text),
-    ["Ton programme a été modifié par Léa : Séance B : Tirage vertical 32 kg → 30 kg ; Séance B : Fentes arrière 14 kg → 4 kg par haltère. Effet à ta prochaine séance."]);
+  assert.deepEqual(after.messages.slice(said).map(m => [m.text, m.change?.lines]),
+    [["Léa a ajusté ton programme.", ["Tirage vertical : 30 kg au lieu de 32 kg", "Fentes arrière : 4 kg par haltère au lieu de 14 kg"]]]);
   // Ce que voit l'éditeur après l'enregistrement = ce que l'élève verra.
   const tv = inSession(after, "tirage-vertical"), fe = inSession(after, "fentes-arriere");
   assert.deepEqual(tv.sets.map(s => s.kg), tv.sets.map(() => 30));
@@ -119,10 +119,7 @@ test("éditeur : charge changée puis remise, ou autre réglage changé : la pro
   assert.equal(fe.kgAt, undefined);
   assert.equal(fe.kg, 6, "la charge enregistrée reste celle d'avant");
   assert.deepEqual(inSession(rest, "fentes-arriere").sets.map(s => s.kg), inSession(w, "fentes-arriere").sets.map(s => s.kg));
-  const msg = rest.messages.slice(said).map(m => m.text);
-  assert.equal(msg.length, 1);
-  assert.match(msg[0], /^Ton programme a été modifié par Léa : Séance B : Fentes arrière .*repos 1 min 30.*Effet à ta prochaine séance\.$/);
-  assert.doesNotMatch(msg[0], /6 kg/, "jamais la charge du modèle");
+  assert.deepEqual(rest.messages.slice(said).map(m => [m.text, m.change?.lines]), [["Léa a ajusté ton programme.", ["Fentes arrière : repos de 1 min 30 au lieu de 1 min"]]], "le repos seulement, jamais la charge du modèle");
 });
 
 test("ce que dit l'éditeur sous la charge d'un élève : sans charge, première charge, choix gardé ; rien pour un modèle", async () => {

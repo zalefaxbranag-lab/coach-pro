@@ -249,7 +249,9 @@
  *   toCoach?:boolean, replyTo?:string, broadcast?:boolean, card?:'relance'|'felicitations',
  *   move?:{from:string, to:string, sessionId:string, by:'eleve'|'coach'}, pause?:{until:string|null, start?:boolean}, decision?:string,
  *   fiche?:{format?:'distance'|'presentiel'|'hybride', coachDays?:number[], level?:Level, goal?:string, habits?:string[]}, seuil?:number,
- *   hiddenAt?:number }} Message
+ *   change?:{program:string, at:number, given?:true, lines?:string[], was?:Record<string, any>}, hiddenAt?:number }} Message
+ * change : le message du jour sur son programme (engine/program-words.js) : donné (`given`) ou ajusté à `at`, ce qui change en phrases
+ * simples (`lines`), et ce qu'il y avait avant le premier ajustement du jour (`was`), pour redire le tout au suivant ;
  * hiddenAt : l'élève l'a effacé de son téléphone ; le coach le garde (engine/unsend.js) ;
  * replyTo : message visé par une réaction ; broadcast : envoi groupé du coach (ne vaut pas réponse à une question) ;
  * card : mot proposé par une carte de la file (relance, félicitations), qui ne vaut pas réponse à une question non plus ;

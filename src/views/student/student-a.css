@@ -152,6 +152,7 @@
 .sa-changes.list { border: 0; box-shadow: none; background: none; border-radius: 0; overflow: visible; }
 .sa-changes .row { padding-left: 0; padding-right: 0; }
 .sa-receipt { align-items: flex-start; }
+.sa-told { display: grid; gap: 4px; margin: 4px 0; padding-left: 18px; font-size: 14.5px; line-height: 1.4; }
 .sa-receipt .btn { margin-top: 2px; }
 /* Un texte écrit ici et jamais envoyé, à relire (listen.js). */
 .sa-dictwait { display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--r-l); border: 1px dashed var(--line-2); background: var(--surface); }

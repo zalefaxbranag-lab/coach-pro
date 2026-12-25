@@ -138,17 +138,6 @@ export function calmBlock(b) {
   return tours(n);
 }
 
-/**
- * L'exercice changé par le coach dans l'éditeur (« Changer d'exercice ») : ce qui change avec lui dans la ligne écrite. {} : la
- * prescription vaut telle quelle. Dix minutes de vélo ne deviennent pas dix minutes de planche, ni huit burpees « 8 marches ».
- * @param {Item} it @param {Exercise} ex @param {string} [type] @returns {Record<string, any>}
- */
-export function dosePatch(it, ex, type = "series") {
-  const d = doseFor(it, ex, type);
-  if (!d) return {};
-  return { reps: d.reps, sec: d.sec, m: d.m, kg: undefined, pct: undefined, tempo: undefined, ...(d.split || !isNum(it.sets) ? { sets: d.sets } : {}), ...(d.split && !isNum(it.restSec) ? { restSec: d.restSec } : {}) };
-}
-
 /* ---------- Programmes déjà adaptés avant cette règle ---------- */
 
 /** Programmes déjà relus. @type {WeakSet<object>} */

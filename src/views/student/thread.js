@@ -27,6 +27,7 @@ import { useSync } from "../../sync/state.js";
 import { NB } from "./settings-words.js";
 import { ReachSheet } from "./reach-sheet.js";
 import { EraseSheet } from "./thread-erase.js";
+import { ChangesSheet, toldReceipt } from "./today-parts.js";
 import { CallIcon } from "../shared/call.js";
 
 /** @typedef {import("../../lib/types.js").Message} Message */
@@ -89,6 +90,8 @@ function Thread({ base, me, coach, prefill, over }) {
   /** Message à effacer (feuille ouverte), et le dernier parti de ce téléphone : sa carte de santé s'en va avec lui. */
   const [erase, setErase] = useState(/** @type {Message|null} */ (null));
   const [gone, setGone] = useState(/** @type {string|null} */ (null));
+  /** Ce que le coach a changé dans le programme ce jour-là (RC1-10). */
+  const [changed, setChanged] = useState(/** @type {Message|null} */ (null));
   const mine = useRef(/** @type {Map<string, any>} */ (new Map()));
   const scroller = useRef(/** @type {HTMLDivElement|null} */ (null));
   const atBottom = useRef(true);
@@ -270,7 +273,7 @@ function Thread({ base, me, coach, prefill, over }) {
               reactions=${r.t === "msg" ? reactions.get(r.m.id) : undefined} picking=${r.t === "msg" && picker === r.m.id}
               lastMine=${lastMine} lastMsg=${lastCoach} about=${about} undoId=${undo ? undo.id : null} onUndo=${cancelSend} sentTxt=${sentTxt}
               onForward=${unreached && !over ? (/** @type {Message} */ m) => { haptic("tap"); setReach(reachText(coachName, me.firstName, m.text || "")); } : null}
-              onPick=${over ? null : (/** @type {string|null} */ id) => setPicker(id)} onReact=${react} onErase=${(/** @type {Message} */ m) => { haptic("tap"); setPicker(null); setErase(m); }}
+              onPick=${over ? null : (/** @type {string|null} */ id) => setPicker(id)} onReact=${react} onChange=${over ? null : (/** @type {Message} */ m) => { haptic("tap"); setChanged(m); }} onErase=${(/** @type {Message} */ m) => { haptic("tap"); setPicker(null); setErase(m); }}
               onOpenPhoto=${(/** @type {string} */ url, /** @type {Message} */ m) => setViewer({ url, m })} />`)}
           </div>
         </div>
@@ -287,6 +290,7 @@ function Thread({ base, me, coach, prefill, over }) {
       onSent=${onSent} restore=${draftBack} gone=${gone} delay=${unreached ? "" : delay} unreached=${unreached}
       onAsk=${E.rulesOf(w).assistant === "saisies" ? null : (/** @type {string} */ q) => nav.go(`${base}/assistant?q=${encodeURIComponent(q)}`)} />`}
 
+    ${changed && html`<${ChangesSheet} me=${me} w=${w} now=${now} list=${[toldReceipt(changed)]} onClose=${() => setChanged(null)} />`}
     <${ReachSheet} open=${reach !== null} coach=${coachName} text=${reach || ""} onClose=${() => setReach(null)} title=${over ? `Écrire à ${coachName}` : undefined} 
       lead=${over ? `Finis ton message, puis envoie-le par SMS ou WhatsApp${phoneOf(coach) ? "" : `${NB}: tu choisis ${coachName} dans tes contacts`}.` : undefined} />
     <${EraseSheet} w=${w} m=${erase} coachName=${coachName} onClose=${() => setErase(null)} onGone=${(/** @type {string} */ id) => { setGone(id); setViewer(null); setUndo(u => (u && u.id === id ? null : u)); }} />

@@ -15,7 +15,7 @@ import { Icon } from "../../ui/icons.js";
 import { More } from "../../ui/more.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useMenu, useToast, useStopScreen } from "../../ui/screen.js";
-import { ChangesSheet, MealsSheet, MyDay, WeighCard, DICTATE, changesLine, changesOf, halfWords, ownSwap, weighShown } from "./today-parts.js";
+import { ChangesSheet, MealsSheet, MyDay, WeighCard, DICTATE, changesLine, changesOf, changesTitle, halfWords, ownSwap, weighShown } from "./today-parts.js";
 import { FormSheet } from "./form-rows.js";
 import { useStart } from "./start.js";
 import { markSeenIds, seenIds } from "./seen.js";
@@ -113,7 +113,7 @@ export function TodayView({ base, mode }) {
     bilanDue(w, me, today) && html`<${Row} key="bilan" icon="clipboard-list" title="Ton bilan de la semaine" sub="2 minutes" onClick=${() => nav.go(`${base}/bilan`)} />`,
     said && !darkText(said) && html`<${WaitingLine} key="dictee" base=${base} me=${me} text=${said} onDrop=${() => redraw(n => n + 1)} />`, // ces mots-là ne se relisent pas ici (E5-07)
     restForm && html`<${Row} key="forme" icon="activity" title="Comment tu te sens ?" sub=${half} onClick=${() => { haptic("tap"); setSheet("forme"); }} />`,
-    news.length > 0 && html`<${Row} key="change" icon="repeat" title="Ton programme a changé" sub=${changesLine(news, today, me)} onClick=${openNews} />`,
+    news.length > 0 && html`<${Row} key="change" icon="repeat" title=${changesTitle(news)} sub=${changesLine(news, today, me)} onClick=${openNews} />`,
   ].filter(Boolean);
   const note = () => {
     haptic("tap");

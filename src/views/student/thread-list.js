@@ -54,9 +54,9 @@ const eventText = (m, waits) => { const said = plainEvent(m.text), t = waits ? s
  * @param {{ r: Row, tz: string, coachName: string, group: string, reactions?: ReactionPill[], picking?: boolean,
  *   lastMine?: string|null, lastMsg?: string|null, about: (ref: any) => string, onPick?: ((id: string|null) => void)|null,
  *   onReact?: (m: Message, emoji: string) => void, onOpenPhoto: (url: string, m: Message) => void, onErase?: (m: Message) => void,
- *   waits?: boolean, undoId?: string|null, onUndo?: () => void, sentTxt?: string, onForward?: ((m: Message) => void)|null }} p
+ *   onChange?: ((m: Message) => void)|null, waits?: boolean, undoId?: string|null, onUndo?: () => void, sentTxt?: string, onForward?: ((m: Message) => void)|null }} p
  */
-export function RowView({ r, waits = false, tz, coachName, group, reactions, picking = false, lastMine = null, lastMsg = null, about, onPick = null, onReact = () => {}, onOpenPhoto, onErase = () => {}, undoId = null, onUndo, sentTxt = "Envoyé", onForward = null }) {
+export function RowView({ r, waits = false, tz, coachName, group, reactions, picking = false, lastMine = null, lastMsg = null, about, onPick = null, onReact = () => {}, onOpenPhoto, onErase = () => {}, undoId = null, onUndo, sentTxt = "Envoyé", onForward = null, onChange = null }) {
   if (r.t === "day") return html`<div class="sb-day" role="separator"><span>${r.label}</span></div>`;
   if (r.t === "unread") return html`<div class="sb-unread" role="separator"><span>Nouveaux messages</span></div>`;
   if (r.t === "event") {
@@ -65,7 +65,7 @@ export function RowView({ r, waits = false, tz, coachName, group, reactions, pic
     const icon = refIcon(ref);
     return html`<div class=${`sb-event${ref && ref.type === "alerte" ? " warn" : ref && ref.type === "seance" ? " ok" : ""}`}>
       <span class="sb-event-ico" aria-hidden="true"><${Icon} name=${icon} /></span>
-      <span class="sb-event-t wrap-any">${frSpace(eventText(m, waits))}<span class="sb-event-time"> · ${fmtTime(m.at, tz)}</span></span>
+      <span class="sb-event-t wrap-any">${frSpace(eventText(m, waits))}<span class="sb-event-time"> · ${fmtTime(m.at, tz)}</span>${onChange && m.change && m.change.lines && m.change.lines.length ? html` <button type="button" class="sa-link" onClick=${() => onChange(m)}>Voir ce qui change</button>` : null}</span>
       ${m.ai && html`<${AiBadge} />`}
     </div>`;
   }

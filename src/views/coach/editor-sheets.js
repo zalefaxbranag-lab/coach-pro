@@ -12,7 +12,7 @@ import { searchExercises, suggestExercise, GEAR_FILTERS, SPARE_FILTERS, REGIONS,
 import { BLOCK_TYPES } from "../../domain/program.js";
 import { plural, cap } from "../../lib/format.js";
 import { BLOCK_ICON } from "./editor-plan.js";
-import { studentsLabel, quote, propagationNote, useWord, leMot, ChangeList, ConflictChoices } from "./programs-bits.js";
+import { studentsLabel, quote, propagationNote, movedBy, useWord, leMot, ChangeList, ConflictChoices } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
 
 /** @typedef {import("../../domain/exercises.js").Exercise} Exercise */
@@ -226,10 +226,12 @@ export function PropagateSheet({ open, onClose, preview, word, days = "", onAppl
   }
   // Un seul élève : son prénom (« Appliquer à Émilie ? »), jamais « ces 1 élève ».
   const who = n === 1 ? (preview[0].firstName || leMot(word || "élève")) : `ces ${studentsLabel(n, word)}`;
+  // Rien que des réglages à garder ou non : le bouton dit ce qu'il fait (RC1-11), jamais « Appliquer » quand rien ne s'applique.
+  const real = movedBy(preview, ids).length;
   return html`<${Sheet} open=${open} onClose=${onClose} title=${`Appliquer à ${who} ?`} size="auto"
     footer=${html`
       <${Button} kind="secondary" onClick=${onClose}>Plus tard<//>
-      <${Button} kind="primary" disabled=${!ids.length} onClick=${() => onApply(ids)}>${!ids.length ? "Aucun choisi" : n === 1 ? "Appliquer" : `Appliquer à ${studentsLabel(ids.length, word)}`}<//>`}>
+      <${Button} kind="primary" disabled=${!ids.length} onClick=${() => onApply(ids)}>${!ids.length ? "Aucun choisi" : !real ? `Garder ${ids.length > 1 ? "leurs" : "ses"} réglages` : n === 1 ? "Appliquer" : `Appliquer à ${studentsLabel(real, word)}`}<//>`}>
     <div class="stack" style="--gap:12px">
       <p class="sub small" style="margin:0">${propagationNote(preview, word)}</p>
       ${days && html`<p class="small strong wrap-any" style="margin:0">${days}</p>`}
@@ -239,7 +241,7 @@ export function PropagateSheet({ open, onClose, preview, word, days = "", onAppl
           const groups = (p.groups && p.groups.length ? p.groups : [{ key: "all", where: p.where || "", changes: p.changes }]).filter(g => g.changes.length);
           const total = groups.reduce((k, g) => k + g.changes.length, 0);
           const conflicts = p.conflicts || [];
-          const sub = [total ? plural(total, "changement") : "Aucun changement", conflicts.length ? `${conflicts.length} choix` : ""].filter(Boolean).join(" · ");
+          const sub = [total ? plural(total, "changement") : "", conflicts.length ? `${conflicts.length} choix à faire` : ""].filter(Boolean).join(" · ");
           return html`<div key=${p.clientId} class="cb-prop-item" data-on=${String(on)}>
             <button type="button" class="row cb-check-row" role="checkbox" aria-checked=${String(on)} onClick=${() => toggle(p.clientId)}>
               <span class="check" data-on=${String(on)} aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>

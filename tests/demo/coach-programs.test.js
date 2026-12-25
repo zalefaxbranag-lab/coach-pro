@@ -142,12 +142,14 @@ test("démo : modifier « Full body progressif » propose de mettre à jour ses 
     const ia = a.sessions[0].blocks[1].items[0], ib = b.sessions[0].blocks[1].items[0];
     assert.deepEqual([ib.sets, ib.kg, b.weeks, b.schedule, b.name], [4, ia.kg, a.weeks, a.schedule, a.name], id);
     assert.deepEqual(E.programProgress(done, id, now), E.programProgress(w, id, now), `${id} : même fin`);
-    const said = done.messages.filter(m => m.clientId === id && m.at === now + 120_000).map(m => m.text);
-    assert.ok(said.some(x => /^Programme mis à jour par Léa : 1 changement \(Séance A : Squat goblet/.test(x || "")), `${id} : ${said}`);
+    // Un seul message, et ce qui change derrière, en mots simples (RC1-10).
+    const said = done.messages.filter(m => m.clientId === id && m.at === now + 120_000);
+    assert.deepEqual(said.map(m => [m.text, m.change?.lines]), [["Léa a ajusté ton programme.", ["Squat goblet : 4 séries au lieu de 3"]]], id);
   }
   const pend = /** @type {Program} */ (done.programs.find(p => p.id === next.programId));
   assert.equal(pend.sessions[0].blocks[1].items[0].sets, 4, "cycle prévu d'Émilie mis à jour");
-  assert.ok(done.messages.some(m => m.clientId === "emilie" && m.text === "Ton prochain programme (« Full body progressif », dès le 27 déc.) a été modifié."));
+  // Donné il y a deux minutes : son message suffit, le régler dans la foulée n'en ajoute pas un.
+  assert.deepEqual(done.messages.filter(m => m.clientId === "emilie" && m.change?.program === pend.id).map(m => [/^Nouveau programme de Léa : Full body progressif /.test(m.text || ""), m.change?.given, m.change?.lines]), [[true, true, undefined]]);
   assert.deepEqual(E.propagationPreview(done, "prg_coach_fullbody"), [], "à jour");
   // La fin de cycle d'Émilie reste dans la file tant que rien n'est prévu ; le cycle prévu l'en retire.
   assert.ok(E.queue(W, NOW).some(c => c.clientId === "emilie" && c.ref && /** @type {any} */ (c.ref).kind === "fin_programme"));

@@ -196,12 +196,13 @@ export function propagationGroups(w, entry) {
  * changements listés s'appliquent ; ce que le coach a changé pour l'élève reste ; là où le modèle a changé la même
  * chose (conflit), le réglage de l'élève reste, sauf si le coach choisit le modèle. Puis quand l'effet arrive :
  * prochaine séance, ou rien sur le programme en cours quand seule la copie en attente change.
- * @param {Touched[]} preview @param {string} [word]
+ * @param {TouchedChanges[]} preview @param {string} [word]
  */
 export function propagationNote(preview, word) {
   const n = preview.length, later = preview.filter(e => e && e.pending).length, many = n > 1;
   const who = many ? `chaque ${word || "élève"}` : (preview[0] && preview[0].firstName) || leMot(word || "élève");
   const clash = preview.some(e => e && Array.isArray(e.conflicts) && e.conflicts.length);
+  if (clash && !preview.some(moves)) return `Le modèle change un réglage que tu avais choisi pour ${who} : le tien reste, sauf si tu choisis le modèle.`;
   const keep = `Seuls ces changements s'appliquent : ce que tu as changé pour ${who} reste.${clash
     ? ` Là où le modèle a changé la même chose, ${many ? "leur" : "son"} réglage est gardé, sauf si tu choisis le modèle.` : ""}`;
   if (!later) return `${keep} Effet à partir de ${many ? "leur" : "sa"} prochaine séance.`;
@@ -302,14 +303,18 @@ export function ChangeList({ changes, first = 3, compact = false }) {
   </div>`;
 }
 
+/** Quelque chose change-t-il pour cet élève ? Non quand il ne reste que des réglages à lui, tous gardés (RC1-11). @param {TouchedChanges} e */
+const moves = e => (e.copies && e.copies.length ? e.copies.some(c => c.changes.length > 0) : (e.changes || []).length > 0);
+/** Ceux pour qui « Appliquer » change vraiment quelque chose. @param {TouchedChanges[]} preview @param {string[]} ids élèves cochés */
+export const movedBy = (preview, ids) => preview.filter(e => e && ids.includes(e.clientId) && moves(e));
 /**
- * Toast après l'application : à qui, et quand l'effet arrive.
- * @param {Touched[]} preview @param {string[]} ids élèves cochés @param {string} [word]
+ * Toast après l'application : pour qui quelque chose a changé, et quand l'effet arrive. Tous les réglages gardés : rien n'a changé, et c'est dit.
+ * @param {TouchedChanges[]} preview @param {string[]} ids élèves cochés @param {string} [word]
  */
 export function appliedText(preview, ids, word) {
-  const chosen = preview.filter(e => e && ids.includes(e.clientId));
+  const chosen = movedBy(preview, ids);
   const later = chosen.filter(e => e.pending).length;
-  if (!chosen.length) return "Appliqué.";
+  if (!chosen.length) return `Rien n'a changé : tu as gardé ${ids.length > 1 ? "leurs" : "ses"} réglages.`;
   if (chosen.length === 1) {
     const who = deNom(chosen[0].firstName);
     return later ? `Appliqué au prochain programme ${who}.` : `Appliqué au programme ${who}. Effet à sa prochaine séance.`;

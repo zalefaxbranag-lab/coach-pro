@@ -6815,8 +6815,8 @@ J("C36", "coach", "Charges « Modifier pour Julie » : la fiche et l'éditeur mo
     if (value !== null) await f.fill(value);
     return { s, was };
   };
-  const julieMsgs = () => t.world(w => w.messages.filter(m => m.clientId === "julie" && m.at > Date.now() - 30 * 60000 && m.from !== "eleve").map(m => m.text));
-  const WANT = "Ton programme a été modifié par Léa : Séance B : Tirage vertical 32 kg → 30 kg ; Séance B : Fentes arrière 14 kg → 4 kg par haltère. Effet à ta prochaine séance.";
+  const julieMsgs = () => t.world(w => w.messages.filter(m => m.clientId === "julie" && m.at > Date.now() - 30 * 60000 && m.from !== "eleve").map(m => [m.text, ...((m.change && m.change.lines) || [])].join(" / ")));
+  const WANT = "Léa a ajusté ton programme. / Tirage vertical : 30 kg au lieu de 32 kg / Fentes arrière : 4 kg par haltère au lieu de 14 kg";
 
   await t.step("fiche de Julie › Programme : ses charges de la prochaine séance (32 kg, 14 kg par haltère), pas celles du modèle", async () => {
     await t.openClient("Julie");
@@ -14050,7 +14050,7 @@ J("C144", "coach", "Éditeur : un programme de zéro en deux séances, sans jama
     await done(s);
     await t.see(/60 kg · repos 2 min/);
   });
-  await t.step("« Changer » remplace l'exercice sans toucher aux séries", async () => {
+  await t.step("« Changer » : le nouvel exercice arrive avec ses réglages à lui, et c'est dit (RC1-21)", async () => {
     await P.getByRole("button", { name: /^Tirage vertical/ }).first().click();
     const s = await panel(/^Tirage vertical/);
     await P.waitForTimeout(700);
@@ -14058,6 +14058,7 @@ J("C144", "coach", "Éditeur : un programme de zéro en deux séances, sans jama
     const k = await t.sheetOpen(/^Changer d'exercice$/);
     await k.getByRole("searchbox", { name: "Chercher un exercice" }).fill("tractions assistées");
     await k.getByRole("button", { name: /^Tractions/ }).first().click();
+    await t.toast(/^Exercice changé, avec ses réglages de départ\./);
     await done(await panel(/^Tractions/));
     await t.see(/Tractions/);
   });

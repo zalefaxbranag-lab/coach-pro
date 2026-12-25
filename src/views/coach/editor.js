@@ -36,7 +36,7 @@ import { KeepSheet, PropagateSheet } from "./editor-sheets.js";
 import { keptText } from "./kept-days.js";
 import { useWorkspace, useLocal } from "./editor-workspace.js";
 import { goalLabel, levelFact, audienceLabel, programSentence, AvatarStack, quote, NextCycle, nextCycleOf, useNextCycle, dayLabel, deNom, queNom, dot,
-  propagationGroups, propagationNote, ChangeList, appliedText, followersOf, followText, removeCopiesText, removeRowSub, NO_FOLLOW,
+  propagationGroups, propagationNote, ChangeList, appliedText, movedBy, followersOf, followText, removeCopiesText, removeRowSub, NO_FOLLOW,
   ConflictChoices, withTake, leMot } from "./programs-bits.js";
 import { wordPlural } from "./shell.js";
 import { HowToPreview } from "./editor-fiche.js";
@@ -444,7 +444,7 @@ function EditView({ base, saved }) {
     const token = store.update("Modèle appliqué", x => E.propagateTemplate(x, { templateId: id, clientIds: ids, take }, now));
     if (token) {
       haptic("success");
-      toast([appliedText(shown, ids, word), awayTail(token, ids)].filter(Boolean).join(" "), { tone: "ok", undo: () => store.revert(token) });
+      toast([appliedText(shown, ids, word), awayTail(token, movedBy(shown, ids).map(e => e.clientId))].filter(Boolean).join(" "), { tone: "ok", undo: () => store.revert(token) });
     }
     then?.();
   };
@@ -581,7 +581,7 @@ function EditView({ base, saved }) {
     <${Sheet} open=${showChanges} onClose=${() => setShowChanges(false)} title="Changements du modèle"
       footer=${html`<${Button} kind="secondary" onClick=${() => setShowChanges(false)}>Plus tard<//><${Button} kind="primary" onClick=${takeTemplate}>${tplChanges.length ? "Reprendre ces changements" : "Valider mes choix"}<//>`}>
       <div class="stack" style="--gap:10px">
-        <p class="sub small" style="margin:0">${propagationNote([{ clientId: client ? client.id : "", firstName: who, pending: isNext, conflicts: tplInfo.conflicts }], word)}</p>
+        <p class="sub small" style="margin:0">${propagationNote([{ clientId: client ? client.id : "", firstName: who, pending: isNext, ...tplInfo }], word)}</p>
         ${tplChanges.length > 0 && html`<${ChangeList} changes=${tplChanges} first=${Infinity} />`}
         ${tplInfo.conflicts.length > 0 && html`<${ConflictChoices} conflicts=${tplInfo.conflicts} take=${copyTake} first=${who}
           onPick=${(/** @type {any} */ c, /** @type {boolean} */ on) => setCopyTake(t => withTake(t, c, on))} />`}

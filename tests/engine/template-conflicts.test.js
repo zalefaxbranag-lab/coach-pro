@@ -70,13 +70,15 @@ test("CP-01 : Fentes arrière remplacées par Pont fessier pour Nadia ; le modè
   assert.deepEqual(of(pv, "martine").conflicts, []);
 
   // Appliquer à tous (choix par défaut : « garder » pour Nadia).
-  const said = w.messages.length;
   const done = E.propagateTemplate(w, { templateId: "tpl_coach" }, T(MON, 13));
   const mine = copy(done, "nadia");
   assert.equal(itemOf(mine, "fentes-arriere"), undefined, "les fentes ne reviennent pas");
   assert.deepEqual([itemOf(mine, "pont-fessier") && findItem(mine, fentesId)?.item.name, findItem(mine, fentesId)?.item.sets], ["Pont fessier", 2]);
   assert.equal(itemOf(copy(done, "martine"), "fentes-arriere").sets, 3);
-  assert.deepEqual(done.messages.slice(said).map(m => m.clientId).sort(), ["gerard", "martine"], "pas de message à Nadia : rien ne change pour elle");
+  // Programme donné ce matin : c'est son message qui le dit, aucun autre ne s'ajoute (RC1-10).
+  assert.equal(done.messages.length, w.messages.length);
+  assert.deepEqual(done.messages.filter(m => !w.messages.includes(m)).map(m => [m.clientId, m.change?.lines]).sort(),
+    [["gerard", ["Fentes arrière : 3 séries au lieu de 2"]], ["martine", ["Fentes arrière : 3 séries au lieu de 2"]]], "rien n'est dit à Nadia : rien ne change dans son programme");
   assert.deepEqual(preview(done), [], "le choix tient : le conflit ne revient pas");
 
   // « Prendre Fentes arrière 3 × 8–10 (modèle) » pour Nadia : tout l'exercice du modèle.

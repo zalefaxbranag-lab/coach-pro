@@ -458,7 +458,7 @@ test("séance sans exercice à noter (consigne seule) : se termine sans série e
 
 /* ---------------- COACH-2 : copie en attente (cycle suivant) et ancien programme ---------------- */
 
-test("copie en attente : message « Ton prochain programme (…) a été modifié. », propagation et assignedTo ; ancien programme : aucun message", async () => {
+test("copie en attente : message « Léa a ajusté ton prochain programme (…). », propagation et assignedTo ; ancien programme : aucun message", async () => {
   const { getTemplate } = await import("../../src/domain/templates.js");
   let w = world("2026-11-30");
   const current = E.programFor(w, "alex");
@@ -477,10 +477,11 @@ test("copie en attente : message « Ton prochain programme (…) a été modifi�
   const edited = { ...pend, sessions: pend.sessions.map((/** @type {any} */ s, i) => (i ? s : { ...s, name: "Haut lourd" })) };
   const n1 = E.updateProgram(w, { program: edited }, T("2026-12-03", 9));
   const last = (/** @type {World} */ x) => x.messages[x.messages.length - 1];
-  assert.equal(last(n1).text, "Ton prochain programme (« Haut / bas », dès le 10 déc.) a été modifié.");
+  assert.equal(last(n1).text, "Léa a ajusté ton prochain programme (« Haut / bas », dès le 10 déc.).");
+  assert.deepEqual(last(n1).change?.lines, [`${pend.sessions[0].name} s'appelle maintenant Haut lourd`]);
   // Le programme en cours : le message habituel.
   const n2 = E.updateProgram(n1, { program: { ...current, name: "Full body d'Alex" } }, T("2026-12-03", 10));
-  assert.match(/** @type {string} */ (last(n2).text), /^Ton programme a été modifié par Léa : /);
+  assert.deepEqual([last(n2).text, last(n2).change?.lines], ["Léa a ajusté ton programme.", ["Nouveau nom : Full body d'Alex"]]);
   // Le modèle change : la copie en attente est en retard, l'aperçu le dit, la propagation la met à jour.
   const t2 = /** @type {any} */ (n2.programs.find(p => p.id === "tpl-coach-hb"));
   const n3 = E.updateProgram(n2, { program: { ...t2, sessions: t2.sessions.map((/** @type {any} */ s, i) => (i === 1 ? { ...s, name: "Bas lourd" } : s)) } }, T("2026-12-04", 9));
@@ -491,7 +492,7 @@ test("copie en attente : message « Ton prochain programme (…) a été modifi�
   const n4 = E.propagateTemplate(n3, { templateId: "tpl-coach-hb" }, T("2026-12-04", 10));
   const up = /** @type {any} */ (n4.programs.find(p => p.id === pendingId));
   assert.equal(up.sessions[1].name, "Bas lourd");
-  assert.equal(last(n4).text, "Ton prochain programme (« Haut / bas », dès le 10 déc.) a été modifié.");
+  assert.equal(last(n4).text, "Léa a ajusté ton prochain programme (« Haut / bas », dès le 10 déc.).");
   assert.deepEqual(E.propagationPreview(n4, "tpl-coach-hb"), [], "à jour");
   // Le 10 déc., le nouveau programme démarre ; l'ancien rejoint l'historique. Le modifier n'envoie aucun message.
   const n5 = E.syncWorld(n4, T("2026-12-10", 6));
