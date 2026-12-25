@@ -91,6 +91,7 @@ export const lightSpared = plan => lightSpares(plan.pains || painListOf(plan.rea
  */
 export function modeWords(plan) {
   if (plan.modeBy === "reprise") return "Séance de reprise : un peu plus légère que d'habitude";
+  if (plan.modeBy === "cycle") return plan.mode === "legere" ? "Séance douce, à ton rythme" : "Séance adaptée à ta journée";
   if (plan.mode === "prudente") return `Séance prudente aujourd'hui${sparedWords(plan) ? `, pour ménager ${sparedWords(plan)}` : ""}`;
   return plan.mode === "legere" ? "Séance légère aujourd'hui" : "";
 }
@@ -104,6 +105,7 @@ export function modeWords(plan) {
 export function endModeLine(plan) {
   if (plan.mode !== "prudente" && plan.mode !== "legere") return plan.short ? "Version courte : elle compte, et le rythme est gardé. Bravo." : "";
   if (plan.modeBy === "reprise") return "Séance de reprise faite : c'est reparti, bravo.";
+  if (plan.modeBy === "cycle") return "Séance adaptée faite, un jour pas facile : bravo.";
   if (plan.mode === "prudente" && sparedWords(plan)) return `Tu as écouté ${sparedWords(plan)} : bravo.`;
   return `Séance ${plan.mode === "prudente" ? "prudente" : "légère"} : bravo d'avoir écouté ton corps.`;
 }

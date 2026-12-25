@@ -434,7 +434,7 @@ export const FICHE_TABS = [
   { id: "dossier", label: "Infos" },
 ];
 /** Pages de la fiche (« ?tab=sante »…) → onglet où se trouve leur ligne. @type {Record<string, string>} */
-const TAB_OF = { semaine: "aujourdhui", changements: "aujourdhui", tendances: "aujourdhui", passees: "aujourdhui", regles: "programme", sante: "dossier", nutrition: "dossier", habitudes: "dossier", activite: "dossier", notes: "dossier", reglages: "dossier" };
+const TAB_OF = { semaine: "aujourdhui", changements: "aujourdhui", tendances: "aujourdhui", passees: "aujourdhui", cycle: "aujourdhui", regles: "programme", sante: "dossier", nutrition: "dossier", habitudes: "dossier", activite: "dossier", notes: "dossier", reglages: "dossier" };
 
 /**
  * Onglet à ouvrir pour un paramètre `?tab=` (nouveaux et anciens noms), et la page à montrer.

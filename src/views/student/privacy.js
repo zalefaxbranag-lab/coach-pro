@@ -1,6 +1,6 @@
 // @ts-check
 /* « Ce que {Coach} voit » : un interrupteur par type de donnée, et ce qu'il contient. À quoi ça sert et quand le coach l'a regardé
-   se lisent dans une feuille (« Pourquoi, et quand »). Le cycle se règle en « Rien » ou « Phase seulement ». Chaque changement
+   se lisent dans une feuille (« Pourquoi, et quand »). Le cycle se règle à part : rien, le jour, ou le jour et le ressenti. Chaque changement
    donne un reçu clair (« Léa ne voit plus ton poids. ») avec Annuler. */
 import { html, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
@@ -10,7 +10,7 @@ import { Badge, Button, Empty, List, Notice, Row, Segmented, TopBar } from "../.
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
-import { SCOPES, TOGGLE_SCOPES, consentReceipt, formeSafety, healthSeen, isShared, mealsWhat, scopeOf, seenText } from "./privacy-scopes.js";
+import { CYCLE_SHARES, SCOPES, TOGGLE_SCOPES, consentReceipt, cycleSeenLine, cycleShareOf, formeSafety, healthSeen, isShared, mealsWhat, scopeOf, seenText } from "./privacy-scopes.js";
 import { ScopeRow } from "./privacy-rows.js";
 import { bodySaid } from "../shared/body-fields.js";
 import { StillPrivate, useShare } from "./share-ask.js";
@@ -50,9 +50,9 @@ export function PrivacyView({ base }) {
   const pain = E.rulesOf(w, me.id).painThreshold; // transmise même sans partage
   // Taille, âge et sexe notés par le coach (ou apportés par l'élève) : ses données, à relire ici.
   const fiche = unreached ? "" : bodySaid(me, E.todayOf(me, now));
-  const cyclePreview = cycleOn && consent.cycle === "phase" ? E.coachCycleView(w, me.id, now) : null;
+  const share = cycleShareOf(consent), cyclePreview = cycleOn && share !== "rien" ? E.coachCycleView(w, me.id, now) : null;
 
-  /** @param {ScopeId} id @param {boolean|'rien'|'phase'} value */
+  /** @param {ScopeId} id @param {boolean|'rien'|'phase'|'ressenti'} value */
   const set = (id, value) => {
     if (value === true) { again.share(/** @type {any} */ (id)); return; }
     const t = Date.now();
@@ -85,14 +85,13 @@ export function PrivacyView({ base }) {
               ${!!consent[id] && html`<${StillPrivate} id=${id} left=${again.hidden(id)} coach=${name} onShow=${() => again.showAll(id)} />`}
             <//>`)}
           ${showCycle && (cycleOn
-            ? html`<${ScopeRow} scope=${scopeOf("cycle")} on=${consent.cycle === "phase"} coach=${name} right=${null} why="">
-                <div class="sc-scope-seg">
-                  <${Segmented} value=${consent.cycle === "phase" ? "phase" : "rien"} label=${`Cycle : ce ${E.queNom(name)} voit`}
-                    options=${[{ value: "rien", label: "Rien" }, { value: "phase", label: "Phase seulement" }]}
-                    onChange=${(/** @type {'rien'|'phase'} */ v) => set("cycle", v)} />
+            ? html`<${ScopeRow} scope=${scopeOf("cycle")} on=${share !== "rien"} coach=${name} right=${null} why="">
+                <div class="sc-scope-seg seg-fit">
+                  <${Segmented} value=${share} label=${`Cycle : ce ${E.queNom(name)} voit`} options=${CYCLE_SHARES}
+                    onChange=${(/** @type {'rien'|'phase'|'ressenti'} */ v) => set("cycle", v)} />
                 </div>
                 <div class="sc-preview-line">${cyclePreview
-                  ? html`<${Icon} name="eye" /><span>${name} ${unreached ? "verrait" : "voit"}${NB}: « ${cyclePreview.label} »</span>`
+                  ? html`<${Icon} name="eye" /><span>${name} ${unreached ? "verrait" : "voit"}${NB}: « ${cycleSeenLine(cyclePreview)} »</span>`
                   : html`<${Icon} name="eye-off" /><span>${name} ne voit rien de ton cycle.</span>`}</div>
               <//>`
             : html`<${ScopeRow} scope=${scopeOf("cycle")} on=${false} coach=${name} right=${html`<${Badge} icon="lock">Privé<//>`}

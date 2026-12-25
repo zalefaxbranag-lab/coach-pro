@@ -11,6 +11,7 @@
  */
 import { clientOf, daysOf, todayOf, dn, kn, mean, clamp } from "./util.js";
 import { pregnancyCare } from "./care.js";
+import { painListOf } from "./readiness.js";
 import { easeOf, signsOf, cycleShared, cycleFeltShared } from "../domain/cycle-day.js";
 
 /** @typedef {import("../lib/types.js").Client} Client */
@@ -71,6 +72,15 @@ export function easeFor(client, day) {
   const cy = client && client.cycle;
   if (!cy || !cy.enabled || cy.adapt === false || !day || !day.cycle || pregnancyCare(client)) return null;
   return easeOf(day.cycle, day.readiness && day.readiness.energy);
+}
+
+/**
+ * Séance faite, allégée pour ce que l'élève avait noté de son cycle ce jour-là (et pas pour une douleur) ? Pour la relire telle qu'elle était dite.
+ * @param {Client|null|undefined} client @param {Day|null|undefined} day @param {{ mode?: string, reprise?: unknown }|null|undefined} log
+ */
+export function loggedForCycle(client, day, log) {
+  const ease = log && !log.reprise && (log.mode === "prudente" || log.mode === "legere") ? easeFor(client, day) : null;
+  return !!ease && ease.level > 0 && !painListOf(day && day.readiness).length;
 }
 
 /**

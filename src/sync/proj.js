@@ -5,7 +5,8 @@
  *
  * Le tri se fait ICI, sur le téléphone de qui possède la donnée, avant tout envoi :
  * - l'élève n'envoie que ce qu'il partage (engine/shared.js) : ni poids, ni forme, ni repas, ni photos d'un partage coupé, sauf ce qui
- *   est transmis pour sa sécurité ; jamais ses échanges avec l'assistant, ni le détail de son cycle ;
+ *   est transmis pour sa sécurité ; jamais ses échanges avec l'assistant ; de son cycle, le jour ou ce qu'il ressent s'il le
+ *   choisit, jamais les dates ni l'abondance ;
  * - le coach n'envoie ni ses notes, ni l'argent, ni ses étiquettes, ni ses notes de programme, ni ses modèles.
  *
  * Un enregistrement a un nom clair (« day:2026-12-24 ») et une valeur (`get()`), calculée seulement si l'objet du monde dont il vient

@@ -670,7 +670,9 @@ function buildPlan(client, program, days, R, now, opts, carried) {
     else if (ease.level === 1 && mode === "normale") { mode = "prudente"; cycled = true; modeWhy = cycleWhy(ease); }
     else if (ease.level < 2 && mode === "normale" && !pains.length && !ask.length) modeWhy = cycleWhy(ease);
     else if (mode === "prudente" && byPain) modeWhy += cycleTail(ease);
-  } else if (ease && log && ease.level && rm.mode === "normale" && !pregnant && !jointNsp && mode === (ease.level === 2 ? "legere" : "prudente")) { cycled = true; modeWhy = cycleWhy(ease); }
+  } else if (ease && log && ease.level && rm.mode === "normale" && !pregnant && !jointNsp && !wait && mode !== "normale") {
+    cycled = true; modeWhy = cycleWhy({ ...ease, level: mode === "legere" ? 2 : 1 }); // allégée en route : elle dit ce qu'elle est, pas ce que la suivante serait
+  }
   const guard = guardOf({ pregnant: !!preg, mode, lead, novice: client.level === "essentiel", ease }); // ce qu'aucun remplacement ne choisit aujourd'hui
   // Prudente pour sa santé seulement, tant que ça dure : une charge que le coach a réglée en le sachant vaut (`careHold`).
   const careOnly = (pregnant && modeWhy === pregnancyWhy(preg)) || (jointNsp && modeWhy === jointWhy());

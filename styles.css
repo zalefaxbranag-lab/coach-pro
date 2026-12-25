@@ -37,6 +37,13 @@
   --accent-soft: color-mix(in srgb, var(--accent) 11%, transparent);
   --accent-soft-2: color-mix(in srgb, var(--accent) 20%, transparent);
   --accent-text: color-mix(in srgb, var(--accent) var(--accent-mix, 80%), black); /* --accent-mix : theme.js (≥ 4,5:1) */
+  /* Une couleur par chose, partout la même : rose le cycle, or les records, flamme la régularité, ciel le sommeil et l'eau, feuille ce qui est
+     fait et l'argent. La vive pour les formes, `-text` pour les mots (≥ 4,5:1), `-bg` pour les fonds. */
+  --rose: #E23D78; --rose-text: #B3245A; --rose-bg: #FDE6EE;
+  --gold: #BF7E00; --gold-text: #855500; --gold-bg: #FFF1CF;
+  --flame: #E2580F; --flame-text: #A8430C; --flame-bg: #FFE9DB;
+  --sky: #1F7FD6; --sky-text: #145EA8; --sky-bg: #E2F0FE;
+  --leaf: #12885A; --leaf-text: #0E6B47; --leaf-bg: #DFF5EA;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -56,6 +63,11 @@
   --accent-soft: color-mix(in srgb, var(--accent) 17%, transparent);
   --accent-soft-2: color-mix(in srgb, var(--accent) 28%, transparent);
   --accent-text: color-mix(in srgb, var(--accent) var(--accent-mix-d, 62%), white);
+  --rose: #FF6B9D; --rose-text: #FF9ABB; --rose-bg: rgba(255, 107, 157, .17);
+  --gold: #FFC24B; --gold-text: #FFD07A; --gold-bg: rgba(255, 194, 75, .15);
+  --flame: #FF8A4C; --flame-text: #FFAE82; --flame-bg: rgba(255, 138, 76, .17);
+  --sky: #58B1FF; --sky-text: #8FCBFF; --sky-bg: rgba(88, 177, 255, .16);
+  --leaf: #43D392; --leaf-text: #7BE3B4; --leaf-bg: rgba(67, 211, 146, .14);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -308,6 +320,11 @@ button.row:active, a.row:active { background: var(--surface-3); }
 .tile.ok { background: var(--ok-bg); color: var(--ok); }
 .tile.info { background: var(--info-bg); color: var(--info); }
 .tile.neutral { background: var(--surface-3); color: var(--text-2); }
+.tile.rose { background: var(--rose-bg); color: var(--rose-text); }
+.tile.gold { background: var(--gold-bg); color: var(--gold-text); }
+.tile.flame { background: var(--flame-bg); color: var(--flame-text); }
+.tile.sky { background: var(--sky-bg); color: var(--sky-text); }
+.tile.leaf { background: var(--leaf-bg); color: var(--leaf-text); }
 
 /* ---------- Avatars, badges, pastilles ---------- */
 .avatar { --sz: 40px; width: var(--sz); height: var(--sz); border-radius: 50%; display: grid; place-items: center; flex: none; font-family: var(--font-display); font-weight: 720; font-size: calc(var(--sz) * .37); letter-spacing: -.01em; color: #fff; background: linear-gradient(145deg, hsl(var(--hue, 250) 68% 60%), hsl(var(--hue, 250) 60% 44%)); position: relative; user-select: none; }
@@ -324,6 +341,9 @@ button.row:active, a.row:active { background: var(--surface-3); }
 .badge.ok { background: var(--ok-bg); color: var(--ok); border-color: transparent; }
 .badge.info { background: var(--info-bg); color: var(--info); border-color: transparent; }
 .badge.accent { background: var(--accent-soft); color: var(--accent-text); border-color: transparent; }
+.badge.rose { background: var(--rose-bg); color: var(--rose-text); border-color: transparent; }
+.badge.gold { background: var(--gold-bg); color: var(--gold-text); border-color: transparent; }
+.badge.flame { background: var(--flame-bg); color: var(--flame-text); border-color: transparent; }
 .badge.ai { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 15%, transparent), color-mix(in srgb, #E5487A 13%, transparent)); color: var(--accent-text); border-color: transparent; }
 .badge.solid { background: var(--accent-fill, var(--accent)); color: var(--accent-ink); border-color: transparent; }
 .chip { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface); font-weight: 600; font-size: 14px; color: var(--text-2); white-space: nowrap; flex: none; transition: background var(--dur), color var(--dur), border-color var(--dur); }
@@ -548,6 +568,24 @@ button.demo-ribbon::after { content: ""; position: absolute; inset: -9px -4px -1
 .chart-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12.5px; color: var(--text-2); margin-top: 6px; }
 .chart-legend .sw { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
 .chart-legend .sw.dot { width: 8px; height: 8px; border-radius: 50%; }
+
+/* Anneau (src/ui/ring.js) : une part d'un tout ; il se remplit une fois, à l'arrivée. */
+.ring { position: relative; display: inline-grid; place-items: center; flex: none; --ring: var(--accent); --ring-soft: var(--accent-soft-2); }
+.ring.rose { --ring: var(--rose); --ring-soft: var(--rose-bg); }
+.ring.gold { --ring: var(--gold); --ring-soft: var(--gold-bg); }
+.ring.flame { --ring: var(--flame); --ring-soft: var(--flame-bg); }
+.ring.sky { --ring: var(--sky); --ring-soft: var(--sky-bg); }
+.ring.leaf { --ring: var(--leaf); --ring-soft: var(--leaf-bg); }
+.ring svg:first-child { position: absolute; inset: 0; overflow: visible; }
+.ring circle, .ring path { fill: none; }
+.ring-t { stroke: var(--surface-3); }
+.ring-v { stroke: var(--ring); stroke-linecap: round; transition: stroke-dashoffset .6s var(--ease); animation: ring-in .9s var(--ease) backwards; }
+.ring-v.soft { stroke: var(--ring-soft); }
+.ring-s { stroke: var(--surface-3); stroke-linecap: round; transition: stroke .3s var(--ease); }
+.ring-s.on { stroke: var(--ring); animation: ring-step .45s calc(var(--i, 0) * 110ms) var(--ease) backwards; }
+.ring-in { position: relative; display: grid; place-items: center; text-align: center; line-height: 1.05; }
+@keyframes ring-in { from { stroke-dashoffset: var(--c); } }
+@keyframes ring-step { from { stroke: var(--surface-3); } }
 
 /* ---------- Mouvement réduit, impression ---------- */
 @media (prefers-reduced-motion: reduce) {

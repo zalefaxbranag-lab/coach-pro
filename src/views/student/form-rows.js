@@ -1,5 +1,5 @@
 // @ts-check
-/* La forme du jour en trois rangées (sommeil, énergie, douleur) : « Commencer » les demande une fois par jour (start.js), « Comment tu
+/* La forme du jour en trois rangées (sommeil, énergie, douleur), et une quatrième pour qui suit son cycle : « Commencer » les demande une fois par jour (start.js), « Comment tu
    te sens ? » les jours de repos. Chaque réponse est gardée dès qu'elle est touchée, et se change en touchant une autre. « Oui » à la
    douleur ouvre l'écran complet (zone, intensité, signes graves : readiness.js). */
 import { html } from "../../lib/html.js";
@@ -13,6 +13,7 @@ import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { SLEEP, ENERGY } from "./today-parts.js";
+import { FeelPick, asksCycle, logCycleNote } from "./cycle-note.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -37,6 +38,7 @@ export function FormRows({ base, me, plan, next = "" }) {
     const token = store.update("Forme du jour", x => E.saveReadiness(x, { clientId: me.id, ...(s ? { sleep: s } : {}), ...(e ? { energy: e } : {}), ...hours, ...said }, Date.now()));
     if (!token && !((a.sleep && a.sleep === sleep) || (a.energy && a.energy === energy) || (a.none && none))) toast("Réponse non enregistrée. Réessaie.", { tone: "danger" });
   };
+  const day = asksCycle(me) ? (E.daysOf(store.get(), me.id) || {})[plan.date] : null;
   const more = () => { haptic("tick"); nav.go(`${base}/forme?sommeil=${sleep || ""}&energie=${energy || ""}&douleur=1${pain ? `&zone=${pain.zone}` : ""}${next}`); };
   /** @param {{ label: string, opts: { value: number, label: string, icon: string }[], value: number|null, onPick: (v: number) => void }} q */
   const row = q => html`<div class="sa-qrow">
@@ -59,6 +61,10 @@ export function FormRows({ base, me, plan, next = "" }) {
             <button type="button" aria-pressed="false" onClick=${more}><${Icon} name="hand" /><span>Oui</span></button>`}
       </div>
     </div>
+    ${asksCycle(me) && html`<div class="sa-qrow top">
+      <span class="sa-qrow-k">Cycle</span>
+      <${FeelPick} small value=${day && day.cycle} label="Ton cycle : comment tu te sens" onLog=${(/** @type {any} */ p) => logCycleNote(me.id, plan.date, p)} />
+    </div>`}
   </div>`;
 }
 

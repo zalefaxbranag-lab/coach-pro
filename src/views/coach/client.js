@@ -12,6 +12,7 @@ import { cap } from "../../lib/format.js";
 import { tonMot, motOf } from "../../lib/elision.js";
 import { isFictional, phoneOf, showPhone, telHref } from "../../lib/phone.js";
 import { isLinked } from "../../lib/link.js";
+import { cycleShared } from "../../domain/cycle-day.js";
 import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, programFor, daysOf, todayOf, withCoachSince, studentAway, unnotedOpen, inviteToSend, habitsOf, isErased, written } from "../../engine/index.js";
 import { farAway, willRead } from "./away.js";
 import { TopBar, IconButton, Avatar, Button, Empty, Tabs, LinkButton } from "../../ui/components.js";
@@ -32,6 +33,7 @@ import { ThreadSection } from "./client-thread.js";
 import { HealthSection } from "./client-health.js";
 import { ActivitySection, NotesSection, NutritionSection } from "./client-admin.js";
 import { HabitsSection } from "./client-habits.js";
+import { CycleSection } from "./client-cycle.js";
 import { ErasedFiche } from "./client-erased.js";
 import { hasDraft, replyKey } from "./queue-drafts.js";
 import { PauseSheet, EndSheet, exportDossier, TAP_GUARD_MS } from "./client-status.js";
@@ -59,7 +61,7 @@ export function pauseNotice(client, first, today, away = false) {
 const PAGES = {
   semaine: who => `Semaine ${deNom(who)}`, tendances: who => `Progrès ${deNom(who)}`, passees: who => `Séances ${deNom(who)}`, changements: () => "Changements",
   regles: who => `Règles pour ${who}`, sante: who => `Santé ${deNom(who)}`, nutrition: who => `Repas ${deNom(who)}`, habitudes: who => `Habitudes ${deNom(who)}`,
-  activite: who => `Paiements ${deNom(who)}`, notes: who => `Notes sur ${who}`,
+  cycle: who => `Cycle ${deNom(who)}`, activite: who => `Paiements ${deNom(who)}`, notes: who => `Notes sur ${who}`,
 };
 
 /** Périmètres partagés, pour « vu par ton coach ». @param {Client} c */
@@ -70,7 +72,7 @@ function sharedScopes(c) {
   if (k.corps !== false) out.push("corps");
   if (k.nutrition !== false) out.push("nutrition");
   if (k.photos === true) out.push("photos");
-  if (k.cycle === "phase") out.push("cycle");
+  if (cycleShared(c)) out.push("cycle");
   return out;
 }
 
@@ -281,6 +283,7 @@ function Fiche({ w, client, now, base }) {
     sante: () => html`<${HealthSection} w=${w} client=${client} now=${now} />`,
     nutrition: () => html`<${NutritionSection} w=${w} client=${client} now=${now} />`,
     habitudes: () => html`<${HabitsSection} w=${w} client=${client} now=${now} waiting=${waiting} toSend=${toSend} />`,
+    cycle: () => html`<${CycleSection} w=${w} client=${client} now=${now} onWrite=${wide ? null : write} />`,
     activite: () => html`<${ActivitySection} w=${w} client=${client} now=${now} onLog=${programFor(w, id) && !waiting ? logDayOf : undefined} />`,
     notes: () => html`<${NotesSection} w=${w} client=${client} now=${now} />`,
   };

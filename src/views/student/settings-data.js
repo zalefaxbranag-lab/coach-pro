@@ -184,7 +184,7 @@ export function myDataHtml(w, clientId, now, tz, load = null) {
     : "";
   const shareHtml = coach ? shareHead + table(["Ce que tu partages", unreached ? "Tu acceptes de le partager ?" : `${coachName} le voit ?`], SCOPES.map(sc => [
     esc(sc.title),
-    esc(sc.locked ? "Oui, toujours" : sc.id === "cycle" ? (consent.cycle === "phase" ? "Oui, la phase seulement" : "Non") : consent[sc.id] ? "Oui" : "Non"),
+    esc(sc.locked ? "Oui, toujours" : sc.id === "cycle" ? (consent.cycle === "phase" ? "Oui, le jour seulement" : consent.cycle === "ressenti" ? "Oui, le jour et ton ressenti" : "Non") : consent[sc.id] ? "Oui" : "Non"),
   ])) : "";
 
   // Santé

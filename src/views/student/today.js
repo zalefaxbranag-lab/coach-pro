@@ -17,6 +17,8 @@ import { Sheet } from "../../ui/sheet.js";
 import { useMenu, useToast, useStopScreen } from "../../ui/screen.js";
 import { ChangesSheet, MealsSheet, MyDay, WeighCard, DICTATE, changesLine, changesOf, changesTitle, halfWords, ownSwap, weighShown } from "./today-parts.js";
 import { FormSheet } from "./form-rows.js";
+import { asksCycle, cycleSaid } from "./cycle-note.js";
+import { cycleCurve } from "./cycle-insight.js";
 import { useStart } from "./start.js";
 import { markSeenIds, seenIds } from "./seen.js";
 import { PainFollow, StrongAsk, askPending, RecoveryFollow, WelcomeBack, awayDays, carried, realReturn } from "./today-follow.js";
@@ -92,7 +94,10 @@ export function TodayView({ base, mode }) {
   // Poids : jamais proposé d'office sans l'accord de l'élève (partage du poids), sauf s'il se pèse déjà de lui-même (ED-04).
   const showWeigh = weighShown(me, days, today, !coach);
   // Pastille du cycle : seulement si l'élève l'a demandée (K13), jamais sur l'écran projeté du mode présentation.
-  const cyc = cycleChipOn(me, presenting) ? E.cycleInfo(me, days, today) : null;
+  const cycle = me.cycle && me.cycle.enabled ? E.cycleInfo(me, days, today) : null, cyc = cycleChipOn(me, presenting) ? cycle : null;
+  // Le cycle, au bon moment : pendant les règles ou un jour souvent dur, tant que rien n'est dit. La réponse adapte la séance du jour.
+  const feelAsk = calm && !presenting && !!cycle && !!cycle.day && plan.kind === "seance" && asksCycle(me) && !cycleSaid(days[today] && days[today].cycle)
+    && (cycle.inPeriod || !!cycleCurve(days, today, cycle.avgLength)?.hard.includes(cycle.day));
   // Une question à la fois (RC1-31) : la douleur forte ou le signe grave, puis « Tu vas mieux ? », puis une zone après l'autre.
   const recovery = followOk && !asking && !!E.recoveryToFollow(days, today);
   // Retour après deux jours ou plus sans rien : un mot d'accueil, pas de rattrapage (ED-18). Pas après un simple week-end.
@@ -112,6 +117,7 @@ export function TodayView({ base, mode }) {
   const half = plan.readiness && (plan.readiness.sleep || plan.readiness.energy || plan.readiness.sleepH !== undefined || E.painListOf(plan.readiness).length) ? halfWords(plan.readiness) : "";
   const lines = [
     fresh.length > 0 && coach && html`<${CoachLine} key="coach" base=${base} coach=${coach} msgs=${fresh} quiet=${E.quietWord(w, fresh[0])} />`,
+    feelAsk && html`<${Row} key="cycle" icon="droplet" tone="rose" title=${`Jour ${cycle.day}${NB}: comment tu te sens${NB}?`} sub="Ta séance s'adapte à ta réponse" onClick=${() => { haptic("tap"); nav.go(`${base}/cycle`); }} />`,
     bilanDue(w, me, today) && html`<${Row} key="bilan" icon="clipboard-list" title="Ton bilan de la semaine" sub="2 minutes" onClick=${() => nav.go(`${base}/bilan`)} />`,
     said && !darkText(said) && html`<${WaitingLine} key="dictee" base=${base} me=${me} text=${said} onDrop=${() => redraw(n => n + 1)} />`, // ces mots-là ne se relisent pas ici (E5-07)
     restForm && html`<${Row} key="forme" icon="activity" title="Ta forme du jour" sub=${half} onClick=${() => { haptic("tap"); setSheet("forme"); }} />`,
@@ -134,7 +140,7 @@ export function TodayView({ base, mode }) {
       ${mode === "demo" && html`<${LiveFollow} base=${base} />`}
       <${PageHead} eyebrow=${cap(fmtLong(today))} title=${`${E.greeting(now, E.tzOf(me))} ${me.firstName}`}
         right=${cyc && cyc.day ? html`<button type="button" class="sa-cyclechip" onClick=${() => nav.go(`${base}/cycle`)} aria-label=${`Cycle : jour ${cyc.day}`}>
-          <${Icon} name="circle-dot" size=${16} /><span>Cycle · J${cyc.day}</span></button>` : null} />
+          <${Icon} name="droplet" size=${16} /><span>Jour ${cyc.day}</span></button>` : null} />
       <div class="sa-today-grid">
         <div class="sa-today-main stack" style="--gap:16px">
           ${welcome && html`<${WelcomeBack} me=${me} started=${!noSessionYet(days)} soft=${plan.kind === "seance" && (!!plan.express || plan.mode !== "normale")} next=${carried(plan) ? plan.name : ""} />`}

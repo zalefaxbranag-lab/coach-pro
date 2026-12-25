@@ -34,6 +34,8 @@ import { FinishView } from "./session-end.js";
 import { coachReceives } from "./coach-reach.js";
 import { takePainReopen } from "./emergency-mistake.js";
 import { stopEcho } from "./echo.js";
+import { asksCycle } from "./cycle-note.js";
+import { CycleSheet } from "./cycle-sheet.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
 /** @typedef {import("../../engine/session.js").PlanItem} PlanItem */
@@ -137,7 +139,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   if (cur < 0) cur = openIdx >= 0 ? openIdx : Math.max(0, steps.length - 1);
   const step = steps[cur] || null;
   // Reprise après « J'ai appuyé par erreur » (écran d'urgence, NE-02) : « J'ai mal » se rouvre, avec la phrase du retrait.
-  const [sheet, setSheet] = useState(/** @type {() => null|{kind:'plan'}|{kind:'pain', stopping?: boolean, withdrawn?: string}|{kind:'replace', item: PlanItem}|{kind:'edit', s: SetLog, item: PlanItem}|{kind:'painres', result: import("./session-sheets.js").PainResult, note: string}|{kind:'howto', item: PlanItem}|{kind:'stop'}|{kind:'leave'}|{kind:'words'}} */ (() => { const said = takePainReopen(log.id); return said ? { kind: "pain", withdrawn: said } : null; }));
+  const [sheet, setSheet] = useState(/** @type {() => null|{kind:'plan'}|{kind:'cycle'}|{kind:'pain', stopping?: boolean, withdrawn?: string}|{kind:'replace', item: PlanItem}|{kind:'edit', s: SetLog, item: PlanItem}|{kind:'painres', result: import("./session-sheets.js").PainResult, note: string}|{kind:'howto', item: PlanItem}|{kind:'stop'}|{kind:'leave'}|{kind:'words'}} */ (() => { const said = takePainReopen(log.id); return said ? { kind: "pain", withdrawn: said } : null; }));
   const [finishing, setFinishing] = useState(false);
   const [restAdj, setRestAdj] = useState({ at: 0, sec: 0, skipped: false });
   const [fresh, setFresh] = useState("");
@@ -494,6 +496,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     warmName && !over ? { icon: "arrow-right", label: `Passer ${warmName}`, onClick: () => { closeStep(/** @type {Step} */ (step).key); goNext(); } }
       : !over && next.index >= 0 && { icon: "arrow-right", label: shown && step && step.kind === "series" ? "Passer cet exercice" : "Passer à la suite", sub: "Tu pourras y revenir", onClick: () => go(next.index) },
     counting && rest && { icon: "timer", label: "15 secondes de repos en plus", onClick: () => setRestAdj({ at: rest.at, sec: adj.sec + 15, skipped: false }) },
+    asksCycle(me) && { icon: "droplet", label: "Mon cycle me gêne", sub: "Le reste de la séance s'allège", onClick: () => setSheet({ kind: "cycle" }) },
     { icon: "circle-pause", label: "Arrêter là", sub: "Ce que tu as fait reste noté", onClick: abandon },
   ];
 
@@ -515,7 +518,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     <div class="scroll" ref=${scrollRef}>
       <div class="sa-body">
         <div class="sa-main">
-          ${modeText && html`<div class=${`sa-modeline${plan.modeBy === "reprise" ? " info" : ""}`}><${Icon} name=${plan.modeBy === "reprise" ? "circle-play" : plan.mode === "prudente" ? "shield-alert" : "footprints"} size=${16} /><span>${modeText}</span></div>`}
+          ${modeText && html`<div class=${`sa-modeline${plan.modeBy === "reprise" ? " info" : plan.modeBy === "cycle" ? " rose" : ""}`}><${Icon} name=${plan.modeBy === "reprise" ? "circle-play" : plan.modeBy === "cycle" && plan.mode === "prudente" ? "wand-sparkles" : plan.mode === "prudente" ? "shield-alert" : "footprints"} size=${16} /><span>${modeText}</span></div>`}
           ${!steps.length && html`<${Notice} tone="warn" title="Plus rien à faire dans cette séance">
             Les exercices ont été retirés ou la séance n'existe plus dans ton programme. Ce que tu as fait est noté.<//>`}
           ${sp && html`<${StepView} key=${step.key} ...${sp} />`}
@@ -552,6 +555,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
       onStopped=${(/** @type {World} */ token, /** @type {string|null} */ _why, /** @type {boolean} */ told) => stopped(token, told)}
       me=${me} w=${w} logId=${log.id} setsDone=${setsDone} warm=${noted > setsDone ? E.warmWord(plan) : null} mode=${mode} />`}
     ${sheet?.kind === "leave" && html`<${LeaveSheet} onClose=${() => setSheet(null)} onLeave=${cancel} />`}
+    ${sheet?.kind === "cycle" && html`<${CycleSheet} onClose=${() => setSheet(null)} me=${me} plan=${plan} itemId=${step && step.items[0] ? step.items[0].itemId : undefined} />`}
     ${sheet?.kind === "words" && html`<${WordsSheet} onClose=${() => setSheet(null)} w=${w} base=${base} />`}
     ${sheet?.kind === "howto" && html`<${HowToSheet} onClose=${() => setSheet(null)} item=${sheet.item} video=${video(sheet.item)} coach=${coachName}
       why=${aimLines(sheet.item, { prog: progItem(sheet.item.itemId), level, today: plan.date })} />`}

@@ -30,6 +30,7 @@ import { asSeenBy, keepUnits, deNom, endDot, LEVEL_LABEL } from "./queue-logic.j
 import { daysOf, pausesOf, programFor, twinOf, unnotedOpen, visitsOf } from "../../engine/index.js"; // séances d'avant une pause ou la fin (RC-08)
 import { SessionMoney } from "./money-parts.js";
 import { farAway, phoneLine } from "./away.js";
+import { cycleLine } from "./client-cycle.js";
 import { MoveSheet } from "../shared/move-sheet.js";
 import { recordsOfSets, recordsList, breakWords, coachSwap, formOfDay, modeSaid, hiddenToday, studentAway, cmTxt } from "../../engine/index.js";
 import { MEASURES } from "../../domain/measures.js";
@@ -221,6 +222,7 @@ function TodayBody({ w, client, now, onOpen, onPage }) {
   const weight = bodyOn && day && day.weight ? day.weight : null;
   const hasMeals = foodOn && !!nut && (mealCount(nut) > 0 || (nut.mode === "calories" && !!nut.week && nut.week.days > 0));
   const noted = habitsOn && day && day.habits ? habits.filter(h => /** @type {any} */ (day.habits)[h] !== undefined) : [], kept = noted.filter(h => /** @type {any} */ ((day && day.habits) || {})[h] === true);
+  const cyc = cycleLine(w, client, now); // seulement ce que l'élève partage de son cycle
   // App sur un autre téléphone : ce qui n'arrive pas ici est dit (sauf ce qui a été noté pendant une période restée privée).
   const hid = hiddenToday(w, client, date);
   const missing = studentAway(w, client) ? [consent.forme !== false && !form.said ? "forme" : "", bodyOn && !weight ? "poids" : "", foodOn && !hasMeals ? "repas" : "", habitsOn && !noted.length ? "habitudes" : ""].filter(x => x && !hid.has(x)) : [];
@@ -230,6 +232,7 @@ function TodayBody({ w, client, now, onOpen, onPage }) {
     hurts.map(l => html`<${Line} key=${l.key} icon=${l.icon} tone=${l.tone || "warn"} title=${l.text} onClick=${to("sante")} />`),
     session,
     feels.length > 0 && html`<${Line} icon="battery-medium" title="Forme du jour" sub=${cap(feels.map((l, i) => (i ? l.text[0].toLowerCase() + l.text.slice(1) : l.text)).join(", "))} />`,
+    cyc && html`<${Line} icon="droplet" tone="rose" title=${cyc.title} sub=${cyc.sub} onClick=${cyc.open ? to("cycle") : null} />`,
     weight && html`<${Line} icon="scale" title=${fmtKg(weight.kg)} sub=${`${Number.isFinite(avg7) ? keepUnits(`Moyenne sur 7 jours : ${fmtKg(Math.round(/** @type {number} */ (avg7) * 10) / 10)}`) : `Pesée de ${fmtTime(weight.at, tzOf(client))}`}${weight.by === "coach" ? ", notée par toi" : ""}`} onClick=${to("tendances")} />`,
     tape.length > 0 && html`<${Line} icon="ruler" title="Mensurations" sub=${cap(tape.join(", "))} onClick=${to("tendances")} />`,
     hasMeals && nut && html`<${Line} icon="utensils" title="Repas" sub=${mealsSaid(nut)} onClick=${to("nutrition")} />`,

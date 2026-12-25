@@ -3,6 +3,7 @@
    utilisé par l'écran de confidentialité, l'accueil de l'élève invité et l'écran Moi. */
 import { dayKey, diffDays, dayName, weekday, fmtDM, fmtTime } from "../../lib/dates.js";
 import { joinFr } from "../../lib/format.js";
+import { feltSaid } from "../../domain/cycle-day.js";
 import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").Consent} Consent */
@@ -35,10 +36,20 @@ export const SCOPES = [
   { id: "photos", icon: "camera", title: "Photos", short: "photos", noun: "tes photos",
     what: "Tes photos de progression.",
     why: "Pour voir ce que la balance ne montre pas." },
-  { id: "cycle", icon: "droplet", title: "Cycle", short: "phase du cycle", noun: "ton cycle",
-    what: "Seulement la phase : le jour de ton cycle et si tu as tes règles.",
-    why: "Jamais les dates ni le détail de tes notes." },
+  { id: "cycle", icon: "droplet", title: "Cycle", short: "jour du cycle", noun: "ton cycle",
+    what: "Le jour de ton cycle et si tu as tes règles ; ton ressenti seulement si tu le choisis.",
+    why: "Jamais les dates ni ton flux. Avec ton ressenti, ton coach comprend pourquoi ta séance s'est allégée." },
 ];
+/** Ce que l'élève partage de son cycle, au choix. @type {{ value: 'rien'|'phase'|'ressenti', label: string }[]} */
+export const CYCLE_SHARES = [
+  { value: "rien", label: "Rien" },
+  { value: "phase", label: "Le jour" },
+  { value: "ressenti", label: "Jour et ressenti" },
+];
+/** Le partage du cycle, relu : « rien » si rien de connu. @param {Partial<Consent>|null|undefined} consent @returns {'rien'|'phase'|'ressenti'} */
+export const cycleShareOf = consent => { const v = consent && consent.cycle; return v === "phase" || v === "ressenti" ? v : "rien"; };
+/** L'aperçu exact de ce que le coach lit : « Jour 2 du cycle, règles · difficile, crampes et fatigue ». @param {{ label: string, feel?: number, signs?: any[] }} view */
+export const cycleSeenLine = view => [view.label.replace(/\.$/, ""), feltSaid(view)].filter(Boolean).join(" · ");
 
 /**
  * Ce que le coach voit des repas, selon le suivi choisi : jamais « calories et protéines » quand l'app promet « sans
@@ -65,13 +76,13 @@ const pair = (id, habits) => (id === "corps" ? ["ton poids", "tes mensurations"]
 export const TOGGLE_SCOPES = ["forme", "corps", "nutrition", "photos"];
 
 /**
- * Le périmètre est-il partagé ? Séances et questionnaire santé : toujours. Cycle : seulement en « phase » ET si le suivi est activé.
+ * Le périmètre est-il partagé ? Séances et questionnaire santé : toujours. Cycle : seulement si l'élève l'a choisi ET si le suivi est activé.
  * @param {Partial<Consent>|null|undefined} consent @param {ScopeId} id @param {boolean} [cycleOn]
  */
 export function isShared(consent, id, cycleOn = true) {
   if (scopeOf(id).locked) return true;
   const c = consent || {};
-  if (id === "cycle") return cycleOn && c.cycle === "phase";
+  if (id === "cycle") return cycleOn && cycleShareOf(c) !== "rien";
   return c[id] === true;
 }
 
@@ -111,15 +122,15 @@ export function consentPreset(level) {
  * Texte du reçu après un changement : « Léa ne voit plus ton poids ni tes mensurations. ». Sur le téléphone d'un élève invité (`unreached`,
  * EQ-15), rien ne part : le reçu dit le choix de l'élève, jamais « Léa voit maintenant ». Couper la forme ne coupe pas la sécurité : le
  * reçu dit tout de suite l'exception, au seuil de son coach (`pain`, EL1-11).
- * @param {ScopeId} id @param {boolean|'rien'|'phase'} value @param {string} coach @param {boolean} [unreached] @param {boolean} [habits] @param {number} [pain]
+ * @param {ScopeId} id @param {boolean|'rien'|'phase'|'ressenti'} value @param {string} coach @param {boolean} [unreached] @param {boolean} [habits] @param {number} [pain]
  */
 export function consentReceipt(id, value, coach, unreached = false, habits = false, pain = 0) {
-  const on = id === "cycle" ? value === "phase" : !!value, [one, two] = pair(id, habits);
+  const felt = value === "ressenti", on = id === "cycle" ? value === "phase" || felt : !!value, [one, two] = pair(id, habits);
   if (unreached) {
-    const what = id === "cycle" ? (on ? "la phase de ton cycle" : "ton cycle") : `${one}${two && ` et de ${two}`}`;
+    const what = id === "cycle" ? (on ? `ton jour de cycle${felt ? " et de ton ressenti" : ""}` : "ton cycle") : `${one}${two && ` et de ${two}`}`;
     return on ? `Partage de ${what} accepté. Démo${NB}: ${coach} ne reçoit rien de ce téléphone.` : `Partage de ${what} retiré.`;
   }
-  if (id === "cycle") return on ? `${coach} voit la phase de ton cycle, jamais les dates.` : `${coach} ne voit plus rien de ton cycle.`;
+  if (id === "cycle") return on ? `${coach} voit ton jour de cycle${felt ? " et ton ressenti" : ""}, jamais les dates.` : `${coach} ne voit plus rien de ton cycle.`;
   const s = scopeOf(id, habits);
   return on ? `${coach} voit maintenant ${s.noun}.` : `${coach} ne voit plus ${one}${two && ` ni ${two}`}${id === "forme" && pain ? `, sauf une douleur à partir de ${pain}/10` : ""}.`;
 }

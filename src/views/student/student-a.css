@@ -87,7 +87,7 @@
 
 /* ================= Aujourd'hui ================= */
 .sa-cyclechip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; max-width: 100%; padding: 0 14px 0 12px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--surface); font-weight: 620; font-size: 14px; color: var(--text-2); position: relative; }
-.sa-cyclechip svg { color: var(--accent-text); flex: none; }
+.sa-cyclechip svg { color: var(--rose); flex: none; }
 .sa-today-grid { display: flex; flex-direction: column; gap: 24px; }
 .sa-today .page-head { padding-bottom: 18px; }
 .sa-today-main > .section, .sa-today-side > .section { margin-top: 0; }
@@ -128,6 +128,8 @@
 
 .sa-quick { display: flex; flex-direction: column; gap: 4px; }
 .sa-qrow { display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: center; gap: 8px; margin-top: 8px; }
+.sa-qrow.top { align-items: start; }
+.sa-qrow.top > .sa-qrow-k { line-height: 56px; }
 .sa-qrow-k { font-size: 13px; font-weight: 650; color: var(--text-3); }
 .sa-qrow-opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .sa-qrow-opts.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -243,6 +245,7 @@
 .sa-result-ico.warn { background: var(--warn-bg); color: var(--warn); }
 .sa-result-ico.info { background: var(--info-bg); color: var(--info); }
 .sa-result-ico.danger { background: var(--danger-bg); color: var(--danger); }
+.sa-result-ico.rose { background: var(--rose-bg); color: var(--rose-text); }
 /* « Ce n'était pas un signe chez moi » : discret, sous les actions de sécurité. */
 .sa-withdraw { color: var(--text-2); font-weight: 600; }
 .sa-withdraw svg { width: 16px; height: 16px; }
@@ -373,6 +376,8 @@
 .sa-modeline svg { color: var(--warn); flex: none; }
 .sa-modeline.info { background: var(--info-bg); }
 .sa-modeline.info svg { color: var(--info); }
+.sa-modeline.rose { background: var(--rose-bg); }
+.sa-modeline.rose svg { color: var(--rose-text); }
 .sa-alldone-ico { width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; background: var(--ok-bg); color: var(--ok); flex: none; }
 .sa-alldone-ico svg { width: 24px; height: 24px; }
 .sa-alldone-ico.danger { background: var(--danger-bg); color: var(--danger); }

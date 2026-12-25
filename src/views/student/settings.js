@@ -229,7 +229,7 @@ export function StudentSettings({ base, mode, part = "" }) {
     toast(`« ${x.name} » est de retour${x.over || !x.week ? "" : `, semaine ${x.week} sur ${x.weeks}`}.`, { tone: "ok", undo: () => store.revert(token) });
   };
 
-  const cycleSub = !cycleOn ? "Désactivé" : solo ? "Tes règles et ton ressenti" : consent.cycle === "phase" ? `${name} voit la phase` : "Privé";
+  const cycleSub = !cycleOn ? "Désactivé" : solo ? "Tes séances s'y adaptent" : consent.cycle === "phase" ? `${name} voit le jour` : consent.cycle === "ressenti" ? `${name} voit le jour et ton ressenti` : "Privé";
   const healthSub = !health.date ? "Questionnaire à remplir" : zones ? plural(zones, "zone à ménager", "zones à ménager") : health.flagged ? "Tes réponses au questionnaire" : "Aucune zone à ménager";
   const goalLabel = me.goal && me.goal.label ? me.goal.label : (GOALS.find(g => g.id === me.goal?.type)?.label || "");
   // Ses habitudes à cocher, quand personne d'autre ne peut les choisir (my-habits.js).

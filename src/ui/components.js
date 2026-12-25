@@ -71,7 +71,7 @@ export function List({ plain, class: extra, children, label }) {
 
 /**
  * Rangée de liste. Devant : `avatar` (nœud) ou `icon` (+ `tone`). Derrière : `right` (nœud) ou `meta` (texte) + chevron.
- * @param {{ icon?: string, tone?: 'accent'|'danger'|'warn'|'ok'|'info'|'neutral', avatar?: any, title: any, sub?: any,
+ * @param {{ icon?: string, tone?: 'accent'|'danger'|'warn'|'ok'|'info'|'neutral'|'rose'|'gold'|'flame'|'sky'|'leaf', avatar?: any, title: any, sub?: any,
  *   meta?: any, right?: any, onClick?: () => any, tap?: (e: MouseEvent) => any, chevron?: boolean, selected?: boolean, label?: string, children?: any }} p
  */
 export function Row({ icon, tone = "accent", avatar, title, sub, meta, right, onClick, tap, chevron, selected, label, children }) {
@@ -104,12 +104,12 @@ export function Avatar({ person, size = "m", presence, label, color }) {
 }
 
 /* ---------- Badges, statuts ---------- */
-/** @param {{ tone?: 'neutral'|'danger'|'warn'|'ok'|'info'|'accent'|'ai'|'solid', icon?: string, title?: string, children?: any, class?: string }} p */
+/** @param {{ tone?: 'neutral'|'danger'|'warn'|'ok'|'info'|'accent'|'ai'|'solid'|'rose'|'gold'|'flame', icon?: string, title?: string, children?: any, class?: string }} p */
 export function Badge({ tone = "neutral", icon, title, children, class: cls }) {
   return html`<span class=${cx("badge", tone !== "neutral" && tone, cls)} title=${title}>${icon && html`<${Icon} name=${icon} />`}<span>${children}</span></span>`;
 }
-const STATUS_ICON = { danger: "shield-alert", warn: "triangle-alert", ok: "circle-check", info: "info", accent: "circle-dot", neutral: "circle-dot" };
-/** Un statut ne repose jamais sur la couleur seule : icône + mot. @param {{ tone: 'danger'|'warn'|'ok'|'info'|'accent'|'neutral', label: string, icon?: string }} p */
+const STATUS_ICON = { danger: "shield-alert", warn: "triangle-alert", ok: "circle-check", info: "info", accent: "circle-dot", neutral: "circle-dot", rose: "droplet", gold: "trophy", flame: "flame" };
+/** Un statut ne repose jamais sur la couleur seule : icône + mot. @param {{ tone: 'danger'|'warn'|'ok'|'info'|'accent'|'neutral'|'rose'|'gold'|'flame', label: string, icon?: string }} p */
 export function Status({ tone, label, icon }) {
   const long = typeof label === "string" && label.length > 18; // une phrase : elle passe à la ligne au lieu de finir en « … »
   return html`<${Badge} tone=${tone} icon=${icon || STATUS_ICON[tone] || "circle-dot"} class=${long ? "long" : undefined}>${label}<//>`;

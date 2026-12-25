@@ -303,6 +303,9 @@ const nthPersona = p => PERSONAS.includes(p);
 /** Ressenti et signes des jours de règles, du premier au cinquième : fixes, sans tirage de plus. @type {readonly { feel:1|2|3, signs?:import("../domain/cycle-day.js").CycleSign[] }[]} */
 const FELT = Object.freeze([{ feel: 2, signs: ["crampes"] }, { feel: 1, signs: ["crampes", "fatigue"] }, { feel: 2, signs: ["fatigue"] }, { feel: 3 }, { feel: 3 }]);
 
+/** Entre deux règles, les élèves de la démo notent parfois leur ressenti : jour du cycle → ressenti, sans signe (la séance ne change pas). @type {readonly [number, 1|2|3][]} */
+const FELT_LATER = Object.freeze([[8, 3], [13, 3], [17, 3], [22, 3], [25, 2], [27, 2]]);
+
 /** Dernière visite du coach sur la fiche, en jours avant aujourd'hui (sinon la veille). */
 const VIEW_AGO = /** @type {Record<string, number>} */ ({ thomas: 4, gerard: 3, mehdi: 5 });
 /** Périmètres que l'élève partage : le coach ne « voit » que ceux-là. @param {Client} c @returns {string[]} */
@@ -385,6 +388,7 @@ function liveClient(p, ctx) {
       flow.clear();
       for (let s = todayDn - p.cycle.today + 1; s >= dn(since); s -= 28) for (let i = 0; i < 5; i++) if (s + i <= todayDn) flow.set(s + i, { flow: FLOW[i], ...FELT[i] });
     }
+    if (nthPersona(p)) for (const s of [...flow.keys()].filter(d => !flow.has(d - 1))) for (const [d, feel] of FELT_LATER) if (s + d - 1 < todayDn && !flow.has(s + d - 1)) flow.set(s + d - 1, { feel });
   }
 
   // ---------- Poids : tendance, plateau final éventuel, bruit

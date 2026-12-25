@@ -7,7 +7,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtAgo, fmtShort } from "../../lib/dates.js";
 import { cap, plural } from "../../lib/format.js";
-import { absenceKnown, agendaFor, coachCycleView, coachSwap, decisionTitle, programFor, receiptsFor, todayFor, undoDecision, weekGoal } from "../../engine/index.js";
+import { absenceKnown, agendaFor, coachSwap, decisionTitle, programFor, receiptsFor, todayFor, undoDecision, weekGoal } from "../../engine/index.js";
 import { exName } from "../../engine/words.js";
 import { Button, Empty } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -97,7 +97,7 @@ export function Changes({ w, client, now }) {
 export function SuiviTab({ w, client, now, base, waiting, far, busy = false, onOpen, onPage }) {
   const nav = useNav();
   const first = client.firstName || "Ton élève", k = minuteOf(now);
-  const past = useMemo(() => pastOf(w, client, now), [w, client.id, k]), cycle = coachCycleView(w, client.id, now);
+  const past = useMemo(() => pastOf(w, client, now), [w, client.id, k]);
   const say = useMemo(() => (waiting || far ? "" : trendsSay(w, client, now)), [w, client.id, k, waiting, far]);
   // Remplacements et changements : une seule ligne, le dernier en exemple, le reste sur sa page.
   const moved = useMemo(() => (waiting ? [] : changesOf(w, client, now)), [w, client.id, k, waiting]);
@@ -116,7 +116,6 @@ export function SuiviTab({ w, client, now, base, waiting, far, busy = false, onO
   return html`<div class="ca-tabbody">
     ${!waiting && !far && client.status !== "termine" && html`<${WeekCard} w=${w} client=${client} now=${now} onPage=${onPage} />`}
     ${today}
-    ${cycle && !waiting && html`<p class="small muted ca-cycle"><${Icon} name="circle-dot" class="ca-inline" />${cycle.label}</p>`}
     ${more}
   </div>`;
 }

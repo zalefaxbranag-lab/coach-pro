@@ -3415,7 +3415,7 @@ J("E13", "élève", "Bilan de Nina (arrivée cette semaine) : pas d'invitation a
   });
 });
 
-J("E14", "élève", "Ce que Léa voit : retirer la forme du jour, partager la phase du cycle ; Léa voit exactement ça", {}, async t => {
+J("E14", "élève", "Ce que Léa voit : retirer la forme du jour, partager le jour du cycle ; Léa voit exactement ça", {}, async t => {
   await t.enterStudent();
   const toggle = name => t.page.getByLabel(name, { exact: true }).first();
   const isOn = async name => { const l = toggle(name); return (await l.getAttribute("aria-checked")) === "true" || (await l.getAttribute("aria-pressed")) === "true"; };
@@ -3428,15 +3428,16 @@ J("E14", "élève", "Ce que Léa voit : retirer la forme du jour, partager la ph
     await t.page.waitForTimeout(150);
     ok(!(await isOn("Partager avec Léa : forme du jour")), "l'interrupteur « forme du jour » ne se coupe pas");
   });
-  await t.step("cycle : « Phase seulement », et règles notées aujourd'hui", async () => {
+  await t.step("cycle : « Le jour » seulement, et règles notées aujourd'hui", async () => {
     await t.go("#/eleve/cycle");
     await t.tap(/^Réglages du cycle$/);
     const k = await t.sheetOpen(/^Réglages du cycle$/);
-    await t.chip("Phase seulement", k);
+    await t.chip("Le jour", k);
     await t.see(/Léa voit/);
     await t.page.keyboard.press("Escape");
     await t.sheetClosed();
-    await t.chip("Moyen");
+    await t.tap(/^Noter un flux/);
+    await t.tap(/^Moyen$/, ".sc-flow-seg");
     const d = await t.world(w => { const c = w.clients.find(x => x.id === "julie"); const days = w.days.julie; const k = Object.keys(days).sort().pop(); return { cycle: c.consent && c.consent.cycle, forme: c.consent && c.consent.forme, flow: days[k].cycle && days[k].cycle.flow }; });
     ok(d.cycle === "phase" && d.forme === false && d.flow === "moyen", `réglages : ${JSON.stringify(d)}`);
   });
@@ -3445,16 +3446,16 @@ J("E14", "élève", "Ce que Léa voit : retirer la forme du jour, partager la ph
     const d = await t.saved("demo", w => { const c = w.clients.find(x => x.id === "julie"); return { cycle: c.consent.cycle, forme: c.consent.forme }; });
     ok(d.cycle === "phase" && d.forme === false, `réglages enregistrés : ${JSON.stringify(d)}`);
   });
-  await t.step("Léa : « ne partage pas sa forme du jour », et la phase du cycle", async () => {
+  await t.step("Léa : « ne partage pas sa forme du jour », et le jour du cycle, sans son ressenti", async () => {
     await t.toCoach();
     await t.openClient("Julie");
     await t.ficheTab("Infos");
     await t.see(/Julie ne partage pas sa forme du jour/);
     await t.ficheTab("Suivi");
-    const cyc = t.page.locator(".ca-cycle").first();
-    await cyc.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("la phase du cycle partagée n'apparaît pas dans la fiche de Julie"); });
+    const cyc = t.page.locator(".ca-fiche").getByText(/^Jour \d+ du cycle/).locator("visible=true").first();
+    await cyc.waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("le jour du cycle partagé n'apparaît pas dans la fiche de Julie"); });
     const txt = await textOf(cyc);
-    ok(!/\d{1,2} (?:déc|nov)/.test(txt), `la fiche montre des dates du cycle : « ${txt} »`);
+    ok(!/\d{1,2} (?:déc|nov)|difficile|crampes/i.test(txt), `la fiche en dit trop : « ${txt} »`);
   });
   await t.step("tout re-partager comme avant : Léa ne voit plus le cycle", async () => {
     await t.pickStudent("Julie");
@@ -3463,7 +3464,7 @@ J("E14", "élève", "Ce que Léa voit : retirer la forme du jour, partager la ph
     await t.chip("Rien");
     await t.toCoach();
     await t.openClient("Julie");
-    ok(!(await t.page.locator(".ca-cycle").count()), "la phase du cycle reste visible après « Rien »");
+    ok(!(await t.page.locator(".ca-fiche").getByText(/du cycle/).count()), "le jour du cycle reste visible après « Rien »");
     await t.ficheTab("Infos");
     await t.see(/Téléphone/);
     await t.notSee(/ne partage pas sa forme du jour/);
@@ -12512,7 +12513,7 @@ J("E120", "élève", "Dictée sans IA : ce qui se comprend sans se noter (règle
   await t.step("ses règles et son mal de ventre : en privé, rien ne part à Léa ; la nuit se note", async () => {
     await dictate(t, "bien dormi, j'ai mes règles et j'ai mal au ventre");
     const said = await seen(/Tes règles se notent dans « Mon cycle »/, "ses règles");
-    ok(/en privé/.test(said) && !/Le dire à/.test(said), `carte des règles : ${said}`);
+    ok(/[Ee]n privé/.test(said) && !/Le dire à/.test(said), `carte des règles : ${said}`);
     ok(await t.page.getByText(/^Message pour Léa/).count() === 0, "son mal de ventre part en message à Léa");
     await t.see(/1 sur 1/);
     await t.shot("regles");
@@ -15004,6 +15005,76 @@ J("E142", "solo", "Sans coach, les mêmes écrans simples : accueil, Séances, P
 });
 
 /* ============================== Exécution ============================== */
+
+J("E143", "élève", "Mon cycle change la séance : un visage et des signes → avant, après ; la garder normale ; en pleine séance, la suite s'allège ; Léa lit pourquoi quand Julie partage son ressenti", { key: true, se: true }, async t => {
+  await t.enterStudent("Julie");
+  const plan = () => t.world(async (/** @type {any} */ w) => { const E = await import(new URL("src/engine/index.js", document.baseURI).href), p = E.todayFor(w, "julie", Date.now()); return { kind: p.kind, mode: p.mode, by: p.modeBy || "", sets: p.items.filter((/** @type {any} */ i) => i.blockType !== "mobilite").reduce((/** @type {number} */ n, /** @type {any} */ i) => n + i.sets.length, 0) }; });
+  const was = await plan();
+  ok(was.kind === "seance" && was.mode === "normale", `départ : ${JSON.stringify(was)}`);
+  await t.step("« Mon cycle » : une question, trois visages ; « Difficile » et « Crampes » : la carte dit avant et après", async () => {
+    await t.go("#/eleve/cycle");
+    await t.see(/Comment tu te sens/);
+    await t.tap(/^Difficile$/);
+    await t.tap(/^Crampes$/);
+    await t.see(/Ta séance s'adapte/);
+    const now = await plan(), card = await flatOf(t.page.locator(".sc-cy-fx.eased").first());
+    ok(now.mode === "prudente" && now.by === "cycle" && now.sets < was.sets, `séance : ${JSON.stringify(now)}`);
+    ok(card.includes(String(was.sets)) && card.includes(String(now.sets)) && /séries/.test(card) && /Les charges ne montent pas/.test(card), `carte : ${card}`);
+    await t.shot("avant-apres");
+  });
+  await t.step("retirer sa réponse d'un toucher : la séance redevient normale", async () => {
+    await t.tap(/^Difficile$/);
+    await t.tap(/^Crampes$/);
+    ok((await plan()).mode === "normale", "la séance reste adaptée alors que plus rien n'est noté");
+    await t.tap(/^Difficile$/);
+    await t.tap(/^Crampes$/);
+    ok((await plan()).by === "cycle", "la séance ne se réadapte pas");
+  });
+  await t.step("elle garde la main : « Garder la séance normale » ouvre la séance entière", async () => {
+    await t.tap(/^Garder la séance normale$/);
+    await t.sheetOpen(/^Ta forme du jour/);
+    const say = await flatOf(t.sheet().locator(".sa-form-say").first());
+    ok(!/[Uu]ne série de moins|[Ss]éance (?:adaptée|douce)/.test(say), `la feuille annonce une séance adaptée alors que Julie garde la normale : ${say}`);
+    await t.shot("garder-normale");
+    await t.tap(/^C'est parti$/, t.sheet());
+    await t.page.locator(".sa-run").first().waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("la séance ne s'ouvre pas"); });
+    const p = await plan();
+    ok(p.mode === "normale" && p.sets === was.sets, `séance gardée : ${JSON.stringify(p)}`);
+    ok(!(await t.page.locator(".sa-modeline").count()), "un bandeau dit encore que la séance est adaptée");
+  });
+  await t.step("en pleine séance : « ⋯ » → « Mon cycle me gêne » → un signe de plus, et la suite s'allège sous ses yeux", async () => {
+    await t.tap(/^Autres actions/, ".sa-head");
+    await t.tap(/^Mon cycle me gêne/, t.sheet());
+    await t.sheetOpen(/^Comment tu te sens/);
+    await t.tap(/^Fatigue$/, t.sheet());
+    await t.see(/La suite s'allège/);
+    await t.shot("en-seance");
+    await t.tap(/^Continuer la séance$/, t.sheet());
+    await t.sheetClosed();
+    await t.see(/Séance adaptée à ta journée/);
+    const p = await plan();
+    ok(p.mode === "prudente" && p.sets < was.sets, `séance en cours : ${JSON.stringify(p)}`);
+  });
+  await t.step("elle partage le jour et son ressenti : le reçu dit vrai", async () => {
+    await t.go("#/eleve/cycle");
+    await t.tap(/^Réglages du cycle$/);
+    const k = await t.sheetOpen(/^Réglages du cycle$/);
+    await t.chip("Jour et ressenti", k);
+    await t.see(/Léa voit ton jour de cycle et ton ressenti, jamais les dates/);
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
+  });
+  await t.step("chez Léa : une ligne qui dit pourquoi, puis sa page ; jamais une date", async () => {
+    await t.toCoach();
+    await t.openClient("Julie");
+    await t.tap(/^Jour \d+ du cycle/, ".ca-fiche");
+    await t.see(/Cycle de Julie/);
+    const txt = await flatOf(t.page.locator(".ca-fiche").first());
+    ok(/[Dd]ifficile/.test(txt) && /[Cc]rampes/.test(txt) && /[Ff]atigue/.test(txt), `page du cycle : ${txt.slice(0, 400)}`);
+    ok(!/abondant|prochaines règles/i.test(txt), `la page en dit trop : ${txt.slice(0, 400)}`);
+    await t.shot("chez-lea");
+  });
+});
 
 /* ============================== Parcours : vrais comptes, deux téléphones reliés (L…) ============================== */
 // Ils passent par le banc de liaison (relay/coachpro-sync/local.ts : le vrai gestionnaire, la vraie base) : ELAN_SYNC=http://127.0.0.1:8787.

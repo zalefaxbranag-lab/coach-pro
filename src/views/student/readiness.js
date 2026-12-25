@@ -1,5 +1,5 @@
 // @ts-check
-/* Forme du jour (`…/forme`) : trois questions à grosses touches (sommeil, énergie, douleur). La séance du jour
+/* Forme du jour (`…/forme`) : trois questions à grosses touches (sommeil, énergie, douleur), et une quatrième pour qui suit son cycle. La séance du jour
    s'adapte aussitôt (moteur) et l'écran dit ce qui change, avec la raison. « Je suis malade » met la journée au repos.
    Plusieurs douleurs (VE-04, pains-field.js) : une ligne par zone, chaque geste ne change que la sienne ; une douleur forte
    d'un jour d'avant, sans nouvelles, est demandée en premier (VE-01).
@@ -32,10 +32,12 @@ import { undoPress, MISTAKE_NOTE, MISTAKE_NOTE_DAY } from "./emergency-mistake.j
 import { SevereSteps, painsToTell, strongOf } from "./severe-steps.js";
 import { useKeepSaid } from "./keep-said.js";
 import { startAfter, useStart } from "./start.js";
+import { FeelPick, asksCycle, logCycleNote } from "./cycle-note.js";
+import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
-/** @typedef {{ mode: string, modeWhy: string, kind: string, changes: string[], coachAware: boolean, consult?: string,
+/** @typedef {{ mode: string, modeBy?: string, modeWhy: string, kind: string, changes: string[], coachAware: boolean, consult?: string,
  *   severe?: import("../../engine/readiness.js").Pain[], said?: NonNullable<ReturnType<typeof worstOf>> }} Result
  * severe : les douleurs fortes du jour, la plus forte d'abord : pas de séance ; said : le mot du jour qui parle d'un signe (« la
  * tête qui tourne ») : sa conduite avant tout le reste (ELV-03). */
@@ -217,7 +219,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
     const now = after ? E.painListOf(after.readiness) : [];
     const coachAware = !!coach && now.some(p => E.isSignal(p, R.painThreshold));
     const strong = after && after.agenda.today.painStop ? strongOf(now) : [], said = worstOf(now.map(p => ({ text: p.note, zone: p.zone })), mother);
-    setResult({ mode: after ? after.mode : plan.mode, modeWhy: after ? after.modeWhy : "", kind: after ? after.kind : plan.kind, changes, coachAware,
+    setResult({ mode: after ? after.mode : plan.mode, modeBy: after ? after.modeBy : undefined, modeWhy: after ? after.modeWhy : "", kind: after ? after.kind : plan.kind, changes, coachAware,
       consult: after ? after.consult : undefined, ...(strong.length ? { severe: strong } : {}), ...(said && mustCare(said.read) ? { said } : {}) });
     // Annuler : le formulaire revient tel qu'il était, questions sans réponse comprises.
     toast("Forme enregistrée.", { icon: "activity", undo: () => { const ok = store.revert(token); if (ok) { setRows(rows); setResult(null); } return ok; } });
@@ -266,7 +268,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   return html`<div class="scroll">
     ${top}
     <div class="page sa-ready">
-      ${!only && html`<p class="sub sa-p sa-ready-intro">${asks.length ? "Quelques questions" : "Trois questions"}. Ta séance s'adapte à ta journée.</p>`}
+      ${!only && html`<p class="sub sa-p sa-ready-intro">${asks.length ? "Quelques questions" : asksCycle(me) ? "Quatre questions" : "Trois questions"}. Ta séance s'adapte à ta journée.</p>`}
       ${asks.map(({ x, i }) => html`<${AskRow} key=${x.zone} row=${x} onChange=${by((/** @type {any} */ p) => setRows(rs => rs.map((y, k) => (k === i ? { ...y, ...p } : y))))} />`)}
       ${!only && html`${choices({ id: "sa-rq-sleep", title: "Comment as-tu dormi ?", opts: SLEEP, value: sleep, onPick: by(setSleep) })}
       ${hours ? html`<div class="sa-hours">
@@ -278,7 +280,11 @@ function ReadinessForm({ base, mode, me, plan, top }) {
           ${sleepAsk.keep && html`<${Button} kind="secondary" size="s" onClick=${() => { haptic("tick"); setSleepOk(sleepH); }}>${`Oui, ${hoursText(/** @type {number} */ (sleepH))}`}<//>`}
           <${Button} kind="ghost" size="s" onClick=${() => { haptic("tick"); setSleepH(null); }}>Effacer<//>
         </div>`}><span role="alert">${sleepAsk.msg}</span><//></div>`}
-      ${choices({ id: "sa-rq-energy", title: "Ton énergie ?", opts: ENERGY, value: energy, onPick: by(setEnergy) })}`}
+      ${choices({ id: "sa-rq-energy", title: "Ton énergie ?", opts: ENERGY, value: energy, onPick: by(setEnergy) })}
+      ${asksCycle(me) && html`<section class="sa-rq" aria-labelledby="sa-rq-cycle">
+        <h2 class="sa-rq-t" id="sa-rq-cycle">Ton cycle, aujourd'hui${NB}?</h2>
+        <${FeelPick} value=${((E.daysOf(w, me.id) || {})[plan.date] || {}).cycle} label="Ton cycle : comment tu te sens" onLog=${(/** @type {any} */ p) => logCycleNote(me.id, plan.date, p)} />
+      </section>`}`}
       <${PainsField} rows=${rows} setRows=${by(setRows)} pain=${pain} onNone=${onNone} onYes=${onYes} me=${me} only=${only}
         alertButton=${html`<button type="button" class="btn danger block sa-alert-btn" onClick=${() => raise("signe", "", true)}>
           <${Icon} name="shield-alert" /><span>${ALERT_BUTTON}</span></button>`}
@@ -312,6 +318,10 @@ const MODE_VIEW = {
   legere: { icon: "footprints", tone: "info", title: "Séance légère" },
   repos: { icon: "bed", tone: "info", title: "Repos aujourd'hui" },
 };
+/** Allégée pour ce que l'élève a noté de son cycle : les mêmes mots que partout. */
+const CYCLE_VIEW = /** @type {Record<string, { icon: string, tone: string, title: string }>} */ ({
+  prudente: { icon: "wand-sparkles", tone: "rose", title: "Séance adaptée" }, legere: { icon: "footprints", tone: "rose", title: "Séance douce" },
+});
 
 /**
  * Ce que la forme change à la séance du jour.
@@ -356,7 +366,7 @@ function ResultView({ base, me, result, coach, onEdit, top }) {
   // « Et la tête qui tourne » : rien n'invite à aller à la séance tant que la conduite n'est pas lue (ELV-03).
   const seance = result.kind === "seance" && !(said && isAlarm(said.read));
   const after = seance ? startAfter(nav.params) : null; // la forme demandée en touchant « Commencer » (start.js) : la séance suit
-  const v = seance ? MODE_VIEW[/** @type {keyof typeof MODE_VIEW} */ (result.mode)] || MODE_VIEW.normale : { icon: "circle-check", tone: "ok", title: "Forme notée" };
+  const v = seance ? (result.modeBy === "cycle" && CYCLE_VIEW[result.mode]) || MODE_VIEW[/** @type {keyof typeof MODE_VIEW} */ (result.mode)] || MODE_VIEW.normale : { icon: "circle-check", tone: "ok", title: "Forme notée" };
   return html`<div class="scroll">
     ${top}
     <div class="page sa-ready">

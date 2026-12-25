@@ -37,8 +37,9 @@ import { ShortPick, previewPath } from "./short-ask.js";
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").SessionLog} SessionLog */
 
-/** Mode lisible : pastille icône + mot. `by` « reprise » : allégée après une coupure, rien ne fait mal. @param {string} m @param {string} [by] */
+/** Mode lisible : pastille icône + mot. `by` « reprise » : allégée après une coupure, rien ne fait mal ; « cycle » : pour ce que l'élève a noté. @param {string} m @param {string} [by] */
 export function modeBadge(m, by) {
+  if (by === "cycle" && (m === "prudente" || m === "legere")) return html`<${Status} tone="rose" icon=${m === "legere" ? "footprints" : "wand-sparkles"} label=${m === "legere" ? "Séance douce" : "Séance adaptée"} />`;
   if (m === "prudente" && by === "reprise") return html`<${Status} tone="info" icon="circle-play" label="Séance de reprise" />`;
   if (m === "prudente") return html`<${Status} tone="warn" icon="shield-alert" label="Séance prudente" />`;
   if (m === "legere") return html`<${Status} tone="info" icon="footprints" label="Séance légère" />`;

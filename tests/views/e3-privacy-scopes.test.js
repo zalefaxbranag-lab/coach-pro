@@ -19,10 +19,11 @@ test("sept périmètres ; séances et questionnaire santé verrouillés, toujour
   for (const s of SCOPES) assert.ok(s.title && s.what && s.why && s.noun && s.short, s.id);
 });
 
-test("cycle partagé seulement en « phase » ET si le suivi est activé", () => {
+test("cycle partagé en « le jour » ou « jour et ressenti », et seulement si le suivi est activé", () => {
   assert.equal(isShared({ cycle: "phase" }, "cycle", true), true);
   assert.equal(isShared({ cycle: "phase" }, "cycle", false), false);
   assert.equal(isShared({ cycle: "rien" }, "cycle", true), false);
+  assert.equal(isShared({ cycle: "ressenti" }, "cycle", true), true);
 });
 
 test("résumés : ce qui est partagé, et la ligne de Moi", () => {
@@ -33,7 +34,7 @@ test("résumés : ce qui est partagé, et la ligne de Moi", () => {
   assert.equal(seenLine({ ...c, nutrition: true }, false), "Tout, sauf photos", "un cycle pas suivi n'est pas « caché »");
   assert.equal(seenLine({ ...c, corps: false, nutrition: true, photos: true }, false, true), "Tout, sauf poids et mensurations");
   assert.equal(sharedSummary({ forme: false, corps: false, nutrition: false, photos: false }), "Séances et questionnaire santé");
-  assert.equal(sharedSummary({ forme: true, corps: true, nutrition: true, photos: true, cycle: "phase" }, true), "Séances, questionnaire santé, forme, poids, mensurations, repas, photos et phase du cycle");
+  assert.equal(sharedSummary({ forme: true, corps: true, nutrition: true, photos: true, cycle: "phase" }, true), "Séances, questionnaire santé, forme, poids, mensurations, repas, photos et jour du cycle");
   assert.equal(seenLine({ forme: true, corps: true, nutrition: true, photos: true, cycle: "phase" }, true), "Tout ce que tu notes");
 });
 
@@ -47,7 +48,7 @@ test("reçus clairs après un changement", () => {
   assert.equal(consentReceipt("corps", false, "Léa"), "Léa ne voit plus ton poids ni tes mensurations.");
   assert.equal(consentReceipt("corps", true, "Léa"), "Léa voit maintenant ton poids et tes mensurations.");
   assert.equal(consentReceipt("photos", false, "Sam"), "Sam ne voit plus tes photos.");
-  assert.equal(consentReceipt("cycle", "phase", "Léa"), "Léa voit la phase de ton cycle, jamais les dates.");
+  assert.equal(consentReceipt("cycle", "phase", "Léa"), "Léa voit ton jour de cycle, jamais les dates.");
   assert.equal(consentReceipt("cycle", "rien", "Léa"), "Léa ne voit plus rien de ton cycle.");
 });
 
@@ -63,7 +64,7 @@ test("téléphone d'un élève invité (EQ-15) : le reçu dit le choix, jamais �
   const NB = "\u00A0";
   assert.equal(consentReceipt("corps", true, "Léa", true), `Partage de ton poids et de tes mensurations accepté. Démo${NB}: Léa ne reçoit rien de ce téléphone.`);
   assert.equal(consentReceipt("nutrition", false, "Léa", true), "Partage de tes repas retiré.");
-  assert.equal(consentReceipt("cycle", "phase", "Léa", true), `Partage de la phase de ton cycle accepté. Démo${NB}: Léa ne reçoit rien de ce téléphone.`);
+  assert.equal(consentReceipt("cycle", "phase", "Léa", true), `Partage de ton jour de cycle accepté. Démo${NB}: Léa ne reçoit rien de ce téléphone.`);
   assert.equal(consentReceipt("cycle", "rien", "Léa", true), "Partage de ton cycle retiré.");
   for (const id of /** @type {const} */ (["forme", "corps", "nutrition", "photos"])) {
     for (const v of [true, false]) assert.doesNotMatch(consentReceipt(id, v, "Léa", true), /\bvoit\b/, `${id} ${v}`);

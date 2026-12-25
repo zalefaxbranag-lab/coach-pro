@@ -221,9 +221,9 @@ export function hintSaid(said, o) {
     case "regles": {
       const on = !!(me.cycle && me.cycle.enabled);
       return { icon: "droplet", title: "Tes règles se notent dans « Mon cycle ».",
-        text: on ? (coach ? `C'est à part, en privé${NB}: tu choisis si ${coach} le voit.` : `C'est à part, en privé${NB}: tout reste sur ce téléphone.`)
-          : `C'est à part, en privé. Si tu l'actives, l'app peut en tenir compte dans tes séances et tes repas${coach ? `, et ${coach} n'en voit rien sans ton accord` : ""}.`,
-        go: { to: `${base}/cycle`, label: on ? "Noter mes règles" : "Ouvrir « Mon cycle »", icon: "droplet" } };
+        text: on ? (coach ? `En privé${NB}: dis comment tu te sens, ta séance s'adapte. Tu choisis si ${coach} le voit.` : `En privé${NB}: dis comment tu te sens, ta séance s'adapte.`)
+          : `En privé. Si tu l'actives, ta séance s'adapte les jours où ça ne va pas${coach ? `, et ${coach} n'en voit rien sans ton accord` : ""}.`,
+        go: { to: `${base}/cycle`, label: on ? "Dire comment je me sens" : "Ouvrir « Mon cycle »", icon: "droplet" } };
     }
     case "seance_non": return missedCard(sessionDay(said, today), o);
     case "seance_moitie": {

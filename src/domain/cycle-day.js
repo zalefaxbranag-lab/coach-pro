@@ -43,14 +43,13 @@ export const signsOf = note => { const l = note && Array.isArray(note.signs) ? n
 export const signsSaid = signs => joinFr(SIGNS.filter(s => signs.includes(s.id)).map(s => s.said));
 
 /**
- * Ce que la note du jour demande à la séance ; null : rien de noté. `energy` : l'énergie du jour (1 : basse), si le ressenti n'est pas dit.
+ * Ce que la note du jour demande à la séance ; null : rien de noté. `energy` : l'énergie du jour (1 : basse), quand des signes sont cochés sans ressenti.
  * @param {CycleNote|null|undefined} note @param {number} [energy] @returns {Ease|null}
  */
 export function easeOf(note, energy) {
   if (!note) return null;
   const signs = signsOf(note), has = (/** @type {CycleSign} */ id) => signs.includes(id), heavy = note.flow === "abondant";
-  const flowing = !!note.flow && note.flow !== "aucun";
-  const feel = note.feel || (energy === 1 && (signs.length || flowing) ? 1 : undefined);
+  const feel = note.feel || (energy === 1 && signs.length ? 1 : undefined);
   if (!feel && !signs.length) return null; // le flux seul ne dit pas comment on se sent
   const strong = [has("crampes"), has("fatigue"), has("tete"), heavy].filter(Boolean).length;
   const level = note.level !== undefined ? note.level : feel === 1 ? (strong >= 2 ? 2 : 1) : feel === 3 ? 0 : signs.length || (feel === 2 && heavy) ? 1 : 0;
@@ -130,6 +129,10 @@ export const isCycleWhy = s => !!s && (s.rule === CYCLE_RULE || String(s.why || 
 export const cycleFeltShared = c => !!(c && c.consent && c.consent.cycle === "ressenti");
 /** Le coach lit-il le jour du cycle ? @param {Sharer} c */
 export const cycleShared = c => !!(c && c.consent && (c.consent.cycle === "phase" || c.consent.cycle === "ressenti"));
+/** @type {Record<number, string>} */
+const FEEL_SAID = { 1: "difficile", 2: "moyen", 3: "bien" };
+/** Le ressenti partagé, en mots : « difficile, crampes et fatigue » ; « » : rien de noté aujourd'hui. @param {{ feel?: number, signs?: readonly CycleSign[] }|null|undefined} v */
+export const feltSaid = v => [v && v.feel ? FEEL_SAID[v.feel] : "", signsSaid((v && v.signs) || [])].filter(Boolean).join(", ");
 /**
  * Exercice changé pour ce que l'élève a noté de son cycle, sans le partager : son coach lit l'échange, jamais la raison
  * (engine/shared.js, comme `pregnancyHushed`). @param {Sharer} c @param {string} why @param {string} [rule]

@@ -154,7 +154,7 @@ test("téléphone trop ancien : prévenu avant tout le reste, avec quoi faire, p
     const window = /** @type {any} */ ({ matchMedia: () => ({ matches: false }) });
     if (o.pack !== false) window.DecompressionStream = class { /* rien */ };
     runInNewContext(src, { window, RegExp, CSS: { supports: () => o.mix !== false }, navigator: { userAgent: o.ua, maxTouchPoints: 5 }, localStorage: { getItem: () => null },
-      document: { readyState: "complete", documentElement: { setAttribute: (/** @type {string} */ k, /** @type {string} */ v) => { attrs[k] = v; } }, getElementById: node, createElement: node } });
+      document: { readyState: "complete", addEventListener() { /* rien */ }, documentElement: { setAttribute: (/** @type {string} */ k, /** @type {string} */ v) => { attrs[k] = v; } }, getElementById: node, createElement: node } });
     return { old: "data-old" in attrs, theme: attrs["data-theme"], said: said.join(" ") };
   };
   const IOS = "Mozilla/5.0 (iPhone; CPU iPhone OS 15_8 like Mac OS X) Version/15.6 Safari/604.1";

@@ -178,7 +178,6 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-state { display: flex; flex-direction: column; gap: 6px; }
 .ca-state p { margin: 0; }
 .ca-state.t-danger { background: var(--danger-bg); border-color: transparent; box-shadow: none; }
-.ca-cycle { margin: 0; }
 .ca-plan { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r); background: var(--surface); border: 1px solid var(--line); min-width: 0; }
 
 /* ================= Réponse (feuille, colonne, fil, bilans) ================= */

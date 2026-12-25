@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "d1cc4134d34f";
+const BUILD = "444f48a3274d";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",
@@ -88,6 +88,7 @@ const FILES = [
   "src/engine/checkin.js",
   "src/engine/coach-day.js",
   "src/engine/commands.js",
+  "src/engine/cycle-effect.js",
   "src/engine/cycle.js",
   "src/engine/day-replies.js",
   "src/engine/day-topics.js",
@@ -217,6 +218,7 @@ const FILES = [
   "src/ui/more.js",
   "src/ui/qr.js",
   "src/ui/reveal.js",
+  "src/ui/ring.js",
   "src/ui/say.js",
   "src/ui/screen.js",
   "src/ui/sheet-move.js",
@@ -236,6 +238,7 @@ const FILES = [
   "src/views/coach/checkin.js",
   "src/views/coach/client-admin.js",
   "src/views/coach/client-care.js",
+  "src/views/coach/client-cycle.js",
   "src/views/coach/client-edit.js",
   "src/views/coach/client-erased.js",
   "src/views/coach/client-habits.js",
@@ -356,6 +359,9 @@ const FILES = [
   "src/views/student/clearance.js",
   "src/views/student/coach-reach.js",
   "src/views/student/cycle-insight.js",
+  "src/views/student/cycle-note.js",
+  "src/views/student/cycle-parts.js",
+  "src/views/student/cycle-sheet.js",
   "src/views/student/cycle.js",
   "src/views/student/danger-ask.js",
   "src/views/student/dictation-apply.js",
