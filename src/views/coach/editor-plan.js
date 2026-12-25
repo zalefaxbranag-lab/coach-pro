@@ -284,6 +284,7 @@ function PlanItem({ it, act, selected, readOnly, free, fromBlock, issue, mark, h
   // La note se lit dans le plan : « par jambe », « Minutes impaires », « max », « 2 × 14 kg »… ; une longue note
   // s'arrête à deux lignes (« … »), elle se lit en entier dans l'exercice (CP-27).
   const note = typeof it.note === "string" ? it.note.trim() : "";
+  const instead = act.insteadOf(it.id);
   const body = html`
     <span class="cb-item-main">
       <span class="cb-item-name">${it.name}</span>
@@ -291,6 +292,7 @@ function PlanItem({ it, act, selected, readOnly, free, fromBlock, issue, mark, h
         ? html`<span class="cb-item-desc"><${Chunks} desc=${desc} /></span>`
         : !free && html`<span class="cb-item-desc muted">${readOnly ? "Libre" : "À préciser"}</span>`}
       ${note && html`<span class="cb-item-note wrap-any">${note}</span>`}
+      ${instead && html`<span class="cb-instead"><${Icon} name="repeat" />${instead}</span>`}
     </span>
     ${mark && html`<span class="cb-mark">${mark}</span>`}
     ${!linked && !readOnly && html`<span class="cb-free" title="Exercice libre, hors bibliothèque">libre</span>`}
@@ -304,7 +306,7 @@ function PlanItem({ it, act, selected, readOnly, free, fromBlock, issue, mark, h
       : html`<div class="cb-item is-ro" data-node=${it.id}>${body}</div>`;
   }
   return html`<button type="button" class=${`cb-item${hl ? " is-hl" : ""}`} aria-current=${selected ? "true" : undefined} data-node=${it.id} data-nav="1"
-    onClick=${() => act.select("item", it.id)} aria-label=${`${it.name}${desc ? ` : ${desc}` : ""}${note ? `. ${note}` : ""}${doubt ? ". Exercice à vérifier" : ""}`}>
+    onClick=${() => act.select("item", it.id)} aria-label=${`${it.name}${desc ? ` : ${desc}` : ""}${note ? `. ${note}` : ""}${instead ? `. ${instead}` : ""}${doubt ? ". Exercice à vérifier" : ""}`}>
     ${body}
     <${Icon} name="chevron-right" class="chev" />
   </button>`;

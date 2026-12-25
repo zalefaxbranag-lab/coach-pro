@@ -223,6 +223,9 @@ button.cb-blk-head { min-height: 44px; }
 .cb-item-name { font-weight: 620; font-size: 15px; }
 .cb-item-desc { font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .cb-item-note { font-size: 12.5px; line-height: 1.35; color: var(--text-2); overflow-wrap: anywhere; white-space: pre-line; }
+/* Ce que l'élève fait à la place en ce moment (fiche et éditeur). */
+.cb-instead { display: flex; align-items: flex-start; gap: 6px; margin-top: 2px; font-size: 13px; line-height: 1.35; font-weight: 600; color: var(--warn); overflow-wrap: anywhere; }
+.cb-instead svg { flex: none; width: 14px; height: 14px; margin-top: 2px; }
 .cb-chunk { white-space: nowrap; }
 .cb-item .chev { width: 16px; height: 16px; flex: none; color: var(--text-3); }
 .cb-blk-texte { border-radius: 16px; border: 1px dashed var(--line-2); }

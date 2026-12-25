@@ -38,7 +38,7 @@ import { HowToPreview } from "./editor-fiche.js";
  *   duplicateItem: (id: string) => void, removeItem: (id: string) => void, addItem: (blockId: string) => void,
  *   addExercise: (sessionId: string) => void,
  *   pickExercise: (mode: 'replace'|'link'|'alt', itemId: string) => void,
- *   issueOf: (id: string) => string, markOf: (id: string) => string, isHl: (id: string) => boolean,
+ *   issueOf: (id: string) => string, markOf: (id: string) => string, insteadOf: (id: string) => string, isHl: (id: string) => boolean,
  *   doubtOf: (id: string) => string, confirmLink: (id: string) => void,
  *   howto: (item: import("../../lib/types.js").Item) => void, maxes: () => void,
  * }} Act
@@ -65,11 +65,13 @@ export function useLocal(initial) {
  * confirme la liaison.
  * @param {{ program: Program, draft: DraftApi, wide: boolean, readOnly?: boolean,
  *   marks?: Map<string, string>|null, hl?: Set<string>|null, rootRef: { current: HTMLElement|null },
- *   doubts?: Map<string, string>|null, onConfirm?: ((id: string) => void)|null, quiet?: boolean, openAt?: string[]|null }} o
+ *   doubts?: Map<string, string>|null, onConfirm?: ((id: string) => void)|null, quiet?: boolean, openAt?: string[]|null,
+ *   instead?: Map<string, string>|null }} o
+ * `instead` : ce que l'élève de cette copie fait à la place d'un exercice (`E.doneInstead`, RC1-09).
  * `quiet` : aucun point à vérifier montré (programme vide tout juste créé, CP-23). `openAt` : séances dépliées à l'arrivée
  * (absent : toutes, ou la première seulement d'un gros programme).
  */
-export function useWorkspace({ program, draft, wide, marks = null, hl = null, rootRef, doubts = null, onConfirm = null, quiet = false, openAt = null }) {
+export function useWorkspace({ program, draft, wide, marks = null, hl = null, rootRef, doubts = null, onConfirm = null, quiet = false, openAt = null, instead = null }) {
   const toast = useToast();
   const confirm = useConfirm();
   const [sel, setSel] = useState(/** @type {Sel|null} */ (null));
@@ -120,11 +122,12 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
     if (marks) for (const [id, t] of marks) add(id, `m${t}`);
     if (hl) for (const id of hl) add(id, "h");
     if (doubts) for (const [id, t] of doubts) add(id, `d${t}`);
+    if (instead) for (const [id, t] of instead) add(id, `i${t}`);
     return k;
-  }, [issueMap, marks, hl, doubts, nodeSession]);
+  }, [issueMap, marks, hl, doubts, instead, nodeSession]);
 
   const live = useRef(/** @type {any} */ ({}));
-  live.current = { wide, issueMap, marks, hl, program, doubts, onConfirm };
+  live.current = { wide, issueMap, marks, hl, program, doubts, onConfirm, instead };
 
   /** @type {Act} */
   const act = useMemo(() => {
@@ -268,6 +271,7 @@ export function useWorkspace({ program, draft, wide, marks = null, hl = null, ro
 
       issueOf: id => live.current.issueMap.get(id) || "",
       markOf: id => (live.current.marks && live.current.marks.get(id)) || "",
+      insteadOf: id => (live.current.instead && live.current.instead.get(id)) || "",
       isHl: id => !!(live.current.hl && live.current.hl.has(id)),
       doubtOf: id => (live.current.doubts && live.current.doubts.get(id)) || "",
       confirmLink: id => { if (live.current.onConfirm) live.current.onConfirm(id); },

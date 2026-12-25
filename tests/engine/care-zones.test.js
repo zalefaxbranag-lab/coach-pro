@@ -50,7 +50,7 @@ test("P0-3 genou à ménager : aucun exercice de la séance ne sollicite le geno
     const r = plan.removed.find(x => base.items.find(i => i.itemId === x.itemId)?.exerciseId === from);
     assert.ok(s || r, from);
     if (s) {
-      assert.match(s.why, /^Genou à ménager : .+ → .+\.$/);
+      assert.match(s.why, /^Remplacé par l'app pour ménager ton genou : .+ → .+\.$/); // RC1-08 : jamais au nom de Léa, qui n'a rien choisi
       assert.equal(s.rule, HEALTH_RULE);
       assert.equal(new Set(plan.items.map(i => i.exerciseId)).size, plan.items.length, "jamais deux fois le même exercice");
     }

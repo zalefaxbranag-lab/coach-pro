@@ -166,6 +166,6 @@ test("forme partagée : rien ne se tait, la raison d'un exercice changé se lit 
   assert.ok(all.some(s => /Douleur (à la cheville|au genou) : exercice remplacé/.test(s)));
   assert.ok(all.some(s => /aucun exercice ne sollicite une zone douloureuse/.test(s)), "la règle");
   assert.ok(all.some(s => s === "Douleur : cheville, 3/10") && all.some(s => s === "Douleur : genou, 2/10"), "une ligne par douleur (RE-11)");
-  // Rien à cacher : la même décision, dite au coach (« ton alternative », pas « l'alternative prévue par Léa »).
-  for (const d of w.decisions) assert.deepEqual(E.coachDecision(w, d), { ...d, why: d.why.replace("l'alternative prévue par Léa", "ton alternative") });
+  // Rien à cacher : la même décision, dite au coach (« pour ménager son genou », pas « ton genou »).
+  for (const d of w.decisions) assert.deepEqual(E.coachDecision(w, d), { ...d, why: d.why.replace(/^(Remplacé par l'app pour ménager .*?)\bton\b/, "$1son") });
 });

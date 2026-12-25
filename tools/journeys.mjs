@@ -5032,11 +5032,11 @@ J("E52", "élève", "Zone à ménager « Genou » ajoutée dans Moi › Ma sant�
     await t.toast(/Zone à ménager ajoutée/);
     await t.see(/Les exercices qui sollicitent ces zones sont remplacés/);
   });
-  await t.step("séance du jour : « Genou à ménager : … → … », plus aucun exercice qui sollicite le genou", async () => {
+  await t.step("séance du jour : « Remplacé par l'app pour ménager ton genou : … → … », plus aucun exercice qui sollicite le genou", async () => {
     await t.go("#/eleve");
     await openPreview(t);
     await t.tap(/^Adaptée pour toi : \d+ changements?/);
-    await t.see(/Genou à ménager : .+ → /);
+    await t.see(/Remplacé par l'app pour ménager ton genou : .+ → /);
     const knee = await t.page.evaluate(`(async () => {
       const E = await import(${JSON.stringify(`${t.base}src/engine/index.js`)});
       const X = await import(${JSON.stringify(`${t.base}src/domain/exercises.js`)});
@@ -5849,11 +5849,11 @@ J("E59", "élève", "Novice qui ne sait pas pour son genou : séance découverte
     await s.see(/première séance · version découverte/i);
     await s.see(/20 min · 3 exercices \+ échauffement/);
   });
-  await s.step("aperçu : le genou est ménagé par des exercices simples, l'alternative de Léa d'abord ; jamais un squat, une fente ou un exercice sur une jambe", async () => {
+  await s.step("aperçu : le genou est ménagé par des exercices simples, et l'app dit que c'est elle ; jamais un squat, une fente ou un exercice sur une jambe", async () => {
     await openPreview(s);
     await s.see(/20 min · 3 exercices \+ échauffement/);
     await s.tap(/^Adaptée pour toi : \d+ changements?/);
-    await s.see(/Genou à ménager : Squat goblet → Pont fessier, l'alternative prévue par Léa\./, { msg: "l'alternative de Léa n'est pas choisie pour le genou" });
+    await s.see(/Remplacé par l'app pour ménager ton genou : Squat goblet → Pont fessier\./, { msg: "le Pont fessier n'est pas choisi pour le genou, ou l'app ne dit pas que c'est elle" });
     const prog = await textOf(s.page.locator("section[aria-label=Exercices]").first());
     ok(prog.length > 40, "pas de liste des exercices dans l'aperçu");
     ok(!/squat|fente|hip thrust|une jambe|presse|leg extension|montée sur|saut/i.test(prog), `au programme, avec un genou à ménager : ${prog.replace(/\s+/g, " ").slice(0, 400)}`);
@@ -5861,11 +5861,11 @@ J("E59", "élève", "Novice qui ne sait pas pour son genou : séance découverte
     await s.shot("apercu-genou");
     await startToday(s);
   });
-  await s.step("échauffement, puis l'exercice 1 sur 3 (le Pont fessier de Léa), puis le 2 sur 3", async () => {
+  await s.step("échauffement, puis l'exercice 1 sur 3 (le Pont fessier), puis le 2 sur 3", async () => {
     await s.see(/échauffement/);
     await warmDone(s);
     const ex1 = await nextExercise(s);
-    ok(ex1 === "Pont fessier", `premier exercice : « ${ex1} » au lieu du Pont fessier prévu par Léa`);
+    ok(ex1 === "Pont fessier", `premier exercice : « ${ex1} » au lieu du Pont fessier`);
     await s.see(/exercice 1 sur 3/);
     await moreRun(s, /^Passer à la suite/);
     await s.see(/exercice 2 sur 3/);
@@ -8247,8 +8247,8 @@ J("E71", "élève", "Anne ajoute « Pied » à ses zones à ménager : sa séanc
     await t.go("#/eleve");
     await openPreview(t);
     await t.tap(/^Adaptée pour toi/);
-    await t.see(/Pied à ménager : Marche rapide → Vélo, l'alternative prévue par Léa\./);
-    await t.see(/Pied à ménager : Marche talon-pointe → Chat-vache/);
+    await t.see(/Remplacé par l'app pour ménager ton pied : Marche rapide → Vélo\./);
+    await t.see(/Remplacé par l'app pour ménager ton pied : Marche talon-pointe → Chat-vache/);
     const p = await planOf(t, "pied");
     ok(!p.on.length, `exercices sur le pied encore prévus : ${p.on.join(", ")}`);
     await t.shot("pied-a-menager");
@@ -8260,7 +8260,7 @@ J("E72", "élève", "Mollet à 7/10 noté dans la forme du jour, un jour de circ
   await t.step("« Voir les exercices » : les sauts et les montées de genoux sont remplacés, un par un", async () => {
     await openPreview(t);
     await t.tap(/^Adaptée pour toi/);
-    await t.see(/Douleur au mollet : exercice remplacé, Sauts écartés \(jumping jacks\) → Vélo, l'alternative prévue par Léa\./);
+    await t.see(/Douleur au mollet : exercice remplacé par l'app, Sauts écartés \(jumping jacks\) → Vélo\./);
     await t.see(/Montées de genoux → Chat-vache/);
     const p = await planOf(t, "mollet");
     ok(!p.on.length, `exercices sur le mollet encore prévus : ${p.on.join(", ")}`);
@@ -10129,7 +10129,7 @@ J("E93", "élève", "Nina ménage le bas de son dos : dans « Chaque minute », 
       const all = await previewOf(s, "#/eleve", x.id);
       ok(all.includes(`${x.minutes} min`), `« ${x.name} » : l'aperçu n'annonce pas ${x.minutes} min`);
       ok(!/[2-9] × (?:[2-9]|\d\d) min/.test(all), `« ${x.name} » : effort impossible à suivre : ${all.slice(0, 600)}`);
-      if (/Bas du dos à ménager : /.test(all)) said++;
+      if (/Remplacé par l'app pour ménager le bas de ton dos : /.test(all)) said++;
     }
     ok(said >= 1, "aucun aperçu ne dit ce qui a été remplacé pour le bas du dos");
     await s.shot("dos");

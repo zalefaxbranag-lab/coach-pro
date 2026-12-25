@@ -36,6 +36,7 @@ test("forme commencée : ce qui est noté se relit, et la question d'après est 
 test("« Ce qui a changé » : la raison ne redit pas le titre", () => {
   assert.equal(onlyWhy("Squat goblet → Pont fessier", "Genou à ménager\u00a0: Squat goblet → Pont fessier, l'alternative prévue par Léa."), "Genou à ménager, l'alternative prévue par Léa.");
   assert.equal(onlyWhy("Squat goblet → Pont fessier", "Genou à ménager : Squat goblet → Pont fessier."), "Genou à ménager.");
+  assert.equal(onlyWhy("Squat goblet → Pont fessier", "Remplacé par l'app pour ménager ton genou : Squat goblet → Pont fessier."), "Remplacé par l'app pour ménager ton genou.");
   const plate = "Pas le matériel : Pompes contre le mur à la place de Pompes mains surélevées.";
   assert.equal(onlyWhy("Pompes mains surélevées → Pompes contre le mur", plate), plate);
   assert.equal(onlyWhy("Séance B décalée", "Séance B décalée à demain."), "Séance B décalée à demain.");

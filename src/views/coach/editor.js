@@ -96,7 +96,7 @@ function LibraryView({ base, t }) {
   /** @type {Act} */
   const act = useMemo(() => /** @type {any} */ ({
     toggle: (/** @type {string} */ id) => setOpened(c => { const x = new Set(c); if (x.has(id)) x.delete(id); else x.add(id); return x; }),
-    issueOf: () => "", markOf: () => "", doubtOf: () => "", confirmLink: () => {}, isHl: () => false, select: () => {}, addSession: () => {},
+    issueOf: () => "", markOf: () => "", insteadOf: () => "", doubtOf: () => "", confirmLink: () => {}, isHl: () => false, select: () => {}, addSession: () => {},
     addBlock: () => {}, addItem: () => {},
     howto: (/** @type {import("../../lib/types.js").Item} */ it) => { haptic("tap"); setHowto(it); },
   }), []);
@@ -236,7 +236,9 @@ function EditView({ base, saved }) {
     const next = ag && ag.days.find(d => d.date >= ag.date && d.kind === "seance" && d.sessionId && d.status !== "faite");
     return next && next.sessionId && ss.some(s => s.id === next.sessionId) ? [next.sessionId] : liveCopy ? [ss[0].id] : [];
   }, []);
-  const ws = useWorkspace({ program: current, draft: draftApi, wide, rootRef, quiet: blank, openAt });
+  // Sous chaque exercice, ce que l'élève fait à la place en ce moment (genou à ménager…) : l'éditeur et sa séance disent pareil (RC1-09).
+  const instead = useMemo(() => (liveCopy ? E.doneInstead(w, saved.clientId, current, Date.now()) : null), [w, liveCopy, saved.clientId, current]);
+  const ws = useWorkspace({ program: current, draft: draftApi, wide, rootRef, quiet: blank, openAt, instead });
 
   // Brouillons rangés lus après l'ouverture (rechargement sur cet écran) : même reprise, si rien n'a encore été modifié.
   useEffect(() => {

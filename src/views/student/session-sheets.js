@@ -126,6 +126,8 @@ export function ReplaceSheet({ onClose, onPain, item, me, w, plan, logId }) {
   const asking = why === "materiel" && (kit === null || askKit);
   const hard = why === "dur";
   const nothing = !coachAlts.length && !others.length && !easier.length && !kneeling.length;
+  // Le nom du coach, seulement sur ce qu'il a choisi lui-même (RC1-08).
+  const picked = coach ? coachAlts.filter(e => E.coachPicked(item, e.id)) : [], given = coachAlts.filter(e => !picked.includes(e));
   return html`<${Sheet} open=${true} onClose=${onClose} title=${`Remplacer ${item.name}`}>
     <div class="stack" style="--gap:14px">
       <div class="sa-reasons" role="group" aria-label="Pourquoi ?">
@@ -142,9 +144,13 @@ export function ReplaceSheet({ onClose, onPain, item, me, w, plan, logId }) {
           : html`<p class="small sub">Pas de version plus facile de cet exercice.</p>`}
         <p class="xs muted mt8">Tu peux aussi le garder en plus léger : moins de poids, moins de répétitions, ou en descendant moins bas.</p>
       </div>`}
-      ${coachAlts.length > 0 && html`<div>
-        <div class="eyebrow sa-sheet-eyebrow">${coach ? `Prévu par ${coach.firstName}` : "Prévu dans ton programme"}</div>
-        <div class="list">${coachAlts.map(e => row(e, true))}</div>
+      ${picked.length > 0 && html`<div>
+        <div class="eyebrow sa-sheet-eyebrow">Prévu par ${coach && coach.firstName}</div>
+        <div class="list">${picked.map(e => row(e, true))}</div>
+      </div>`}
+      ${given.length > 0 && html`<div>
+        <div class="eyebrow sa-sheet-eyebrow">Prévu dans ton programme</div>
+        <div class="list">${given.map(e => row(e, false))}</div>
       </div>`}
       ${!hard && others.length > 0 && html`<div>
         <div class="eyebrow sa-sheet-eyebrow">${coachAlts.length ? "Autres idées" : why === "materiel" && kit === null ? "Avec le moins de matériel" : "Idées proches"}</div>
@@ -152,7 +158,7 @@ export function ReplaceSheet({ onClose, onPain, item, me, w, plan, logId }) {
       </div>`}
       ${kneeling.length > 0 && html`<div>
         <div class="eyebrow sa-sheet-eyebrow">En appui sur les genoux</div>
-        <div class="list">${kneeling.map(k => row(k.e, k.byCoach))}</div>
+        <div class="list">${kneeling.map(k => row(k.e, k.byCoach && !!coach && E.coachPicked(item, k.e.id)))}</div>
         <p class="xs sub mt8 sa-knee"><${Icon} name="info" size=${14} /><span>${KNEE_PAD} Si ça appuie ou fait mal, choisis-en un autre.</span></p>
       </div>`}
       ${nothing && !hard && html`<${Notice}>${noReplaceText(byKit, avoid.length)}<//>`}

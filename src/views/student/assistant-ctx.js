@@ -127,7 +127,8 @@ function localItems(list) {
     const x = { name: it.name };
     if (typeof it.exerciseId === "string") x.exerciseId = it.exerciseId;
     if (isNum(it.restSec)) x.restSec = it.restSec;
-    if (Array.isArray(it.alternatives)) x.alternatives = it.alternatives.filter((/** @type {unknown} */ a) => typeof a === "string");
+    // « Léa a prévu… » : seulement ce que son coach a choisi lui-même ; le reste vient de la bibliothèque (RC1-08).
+    if (Array.isArray(it.alternatives)) x.alternatives = it.alternatives.filter((/** @type {unknown} */ a) => typeof a === "string" && E.coachPicked(it, a));
     items.push(x);
   }
   return items;

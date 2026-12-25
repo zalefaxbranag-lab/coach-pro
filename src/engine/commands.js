@@ -18,7 +18,7 @@ import { clean, cleanText, plural } from "../lib/format.js";
 import { fmtDM, fmtLong } from "../lib/dates.js";
 import { cleanPhone } from "../lib/phone.js";
 import { hash } from "../lib/rng.js";
-import { guardOf } from "./swap.js";
+import { guardOf, coachPicked } from "./swap.js";
 import { sharedPlan, painAlternative, zonesOf, LIGHT_RULE, CALM_RULE, isDeloadWeek, activityEnd, activeMinutes, TAIL_MS, careZonesOf, HEALTH_RULE, equipmentOf, warmItemIds, logSetCounts, setsWords, warmWord } from "./session.js";
 import { bestsBeforeSet, beatsRecord, mainItemsOf, addBestLog, studentChanges } from "./progression.js";
 import { nutritionFor, nutritionModeOf, isNutritionMode, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
@@ -178,13 +178,13 @@ const altBy = coach => (coach ? `alternative prévue par ${coach === "ton coach"
 /**
  * Règle affichée pour un remplacement sur douleur. `own` : prénom de l'élève quand son seuil lui est propre (CP-31).
  * `old` : le seuil d'alors, changé depuis (VC-08).
- * @param {number} threshold @param {string|null} coach @param {string} [own] @param {boolean} [old]
+ * @param {number} threshold @param {string} [own] @param {boolean} [old]
  */
-const painRule = (threshold, coach, own, old = false) => `Douleur au-dessus ${old ? "du seuil d'alors" : own ? `du seuil fixé pour ${own}` : "de ton seuil"} (${threshold}/10) : ${altBy(coach)}, sinon exercice retiré.`;
+const painRule = (threshold, own, old = false) => `Douleur au-dessus ${old ? "du seuil d'alors" : own ? `du seuil fixé pour ${own}` : "de ton seuil"} (${threshold}/10) : exercice remplacé, ou retiré si rien ne convient.`;
 /** Prénom de l'élève si son seuil de douleur lui est propre (CP-31), sinon undefined. @param {World} w @param {Client} c */
 const ownPain = (w, c) => (rulesOf(w, c.id).painThreshold !== rulesOf(w).painThreshold ? c.firstName || "cet élève" : undefined);
 /** La règle d'un exercice changé pour cette douleur, avec le seuil qui l'a jugée. @param {World} w @param {Client} c @param {import("./hurt.js").Pain|undefined} p */
-const ruleOfPain = (w, c, p) => { const now = rulesOf(w, c.id).painThreshold, at = p ? limitOf(p, now) : now; return painRule(at, coachName(w), ownPain(w, c), at !== now); };
+const ruleOfPain = (w, c, p) => { const now = rulesOf(w, c.id).painThreshold, at = p ? limitOf(p, now) : now; return painRule(at, ownPain(w, c), at !== now); };
 /** Pourquoi il n'y a pas encore de séance possible. @param {World} w */
 const noProgramWhy = w => { const c = coachName(w); return c ? `Pas encore de programme : ${c} le prépare.` : "Pas encore de programme : choisis-en un dans Séances."; };
 
@@ -621,7 +621,7 @@ export const substituteItem = cmd((w, a, now) => {
   if (!it) return w;
   const to = a.toExerciseId === null ? null : getExercise(a.toExerciseId);
   if (a.toExerciseId !== null && (!to || to.id === it.exerciseId)) return w;
-  const coachAlt = !!to && arr(it.alternatives).includes(to.id);
+  const coachAlt = !!to && coachPicked(it, to.id);
   const solo = !w.coach;
   const why = clean(a.why, 200) || (to ? `Exercice remplacé : ${it.name} → ${to.name}${coachAlt ? (solo ? ", une alternative prévue dans ton programme" : ", une alternative prévue par ton coach") : ""}.` : `Exercice retiré pour aujourd'hui : ${it.name}.`);
   const sub = { itemId: it.id, from: it.exerciseId || "", to: to ? to.id : "", why };
@@ -630,7 +630,7 @@ export const substituteItem = cmd((w, a, now) => {
   let n = setLog(w, c.id, open.date, open.log.id, l => ({ ...l, subs: [...arr(l.subs).filter(s => s && s.itemId !== it.id), sub] }));
   n = substitutionDecision(n, {
     clientId: c.id, logId: open.log.id, date: open.date, itemId: it.id, from: sub.from, fromName: it.name, to: to ? to.id : null,
-    toName: to ? to.name : undefined, why, rule: coachAlt ? (solo ? "Alternative prévue dans ton programme." : "Alternative prévue par le coach.") : solo ? "Ton choix." : "Choix de l'élève.",
+    toName: to ? to.name : undefined, why, rule: a.by === "coach" ? "Choix du coach." : coachAlt ? (solo ? "Alternative prévue dans ton programme." : "Alternative prévue par le coach.") : solo ? "Ton choix." : "Choix de l'élève.",
     ...(prev ? { prev: { itemId: prev.itemId, from: prev.from, to: prev.to, why: prev.why } } : {}),
   }, now);
   return n;
@@ -766,7 +766,7 @@ function spareOpen(w, was, c, open, hit, all, now, itemAt) {
     if (alt) taken.add(alt.ex.id);
     const fromName = cur && cur.to ? (getExercise(cur.to) || { name: it.name }).name : it.name;
     const why = alt
-      ? `Douleur ${zoneAu(p.zone)} (${p.score}/10) : exercice remplacé, ${fromName} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? `, l'${altBy(coach)}` : ""}.`
+      ? `Douleur ${zoneAu(p.zone)} (${p.score}/10) : exercice remplacé${alt.byCoach ? "" : " par l'app"}, ${fromName} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? `, l'${altBy(coach)}` : ""}.`
       : `Douleur ${zoneAu(p.zone)} (${p.score}/10) : exercice retiré pour aujourd'hui (${fromName} sollicite ${zoneLe(p.zone)}, et rien d'assez doux ne le remplace).`;
     const sub = { itemId: it.id, from: it.exerciseId || "", to: alt ? alt.ex.id : "", why };
     n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, subs: [...arr(l.subs).filter(s => s && s.itemId !== it.id), sub] }));
@@ -3467,7 +3467,7 @@ export function resolveCard(world, cardId, actionId, now, payload) {
         if (typeof p.itemId !== "string" || !getExercise(p.toExerciseId)) return world;
         const c = clientOf(world, card.clientId);
         if (!c) return world;
-        let w = substituteItem(world, { clientId: c.id, itemId: p.itemId, toExerciseId: p.toExerciseId, why: world.coach ? `Alternative choisie par ${coachName(world)}.` : "Alternative choisie." }, now);
+        let w = substituteItem(world, { clientId: c.id, itemId: p.itemId, toExerciseId: p.toExerciseId, why: world.coach ? `Choisi par ${coachName(world)}.` : "Ton choix.", ...(world.coach ? { by: "coach" } : {}) }, now);
         if (w === world) {
           const prog = programFor(world, c.id);
           const f = prog && findItem(prog, p.itemId);

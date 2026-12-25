@@ -15,13 +15,13 @@
  * À choix égal, il laisse aussi tranquille une gêne sous le seuil (`sore`). Rien ne convient : null, l'exercice est retiré
  * et la séance dit pourquoi.
  */
-import { getExercise, alternativesFor, isFeasible, bodyweightVariant, isDemanding, isEasy, onKnees, KNEELING } from "../domain/exercises.js";
+import { EXERCISES, getExercise, alternativesFor, isFeasible, bodyweightVariant, isDemanding, isEasy, onKnees, KNEELING } from "../domain/exercises.js";
 import { noHarder, impactOf, effortOf } from "../domain/effort.js";
 import { pregnancyAvoids, pregnancyLast } from "../domain/pregnancy.js";
 
 /** @typedef {import("../domain/exercises.js").Exercise} Exercise */
 /** @typedef {import("../lib/types.js").Item} Item */
-/** @typedef {{ ex:Exercise, byCoach:boolean, soft?:boolean }} Swap  soft : une mobilité douce, dernier recours */
+/** @typedef {{ ex:Exercise, byCoach:boolean, soft?:boolean }} Swap  byCoach : choisi par le coach lui-même (`coachPicked`) ; soft : une mobilité douce, dernier recours */
 /**
  * bare : débutant (Essentiel) dont le matériel n'est pas connu : ce qui se fait sans matériel d'abord (EN-11) ;
  * gentle : échauffement, bloc de mobilité : un mouvement de mobilité ou un exercice simple sans matériel ;
@@ -89,6 +89,20 @@ export const NEAR = Object.freeze({
 /** Jamais proposé d'office : un exercice à part, que l'élève ou le coach choisit. */
 const APART = new Set(["contraction-perinee"]);
 
+/**
+ * Ce remplaçant, le coach l'a-t-il choisi lui-même ? Les trois premiers de la bibliothèque sont mis d'office avec chaque exercice (modèles,
+ * éditeur) : personne ne les a choisis. Le sien est celui qu'il a ajouté, ou fait passer devant (« Changer l'exercice »). Son nom ne se
+ * dit que dans ce cas ; sinon, c'est l'app qui remplace, et elle le dit (RC1-08).
+ * @param {{ exerciseId?:string, alternatives?:string[], sub?:{ from?:string }|null }} item une ligne du programme, ou de la séance du jour
+ * @param {string|null|undefined} id @returns {boolean}
+ */
+export function coachPicked(item, id) {
+  const alts = Array.isArray(item.alternatives) ? item.alternatives : [], i = id ? alts.indexOf(id) : -1;
+  const from = getExercise(item.sub ? item.sub.from : item.exerciseId), given = from ? from.alternatives.slice(0, 3) : [];
+  const k = id ? given.indexOf(id) : -1;
+  return i >= 0 && (k < 0 || given.slice(0, k).some(x => alts.indexOf(x) > i));
+}
+
 /** @param {Exercise} e @param {readonly string[]} zones */
 const hits = (e, zones) => zones.length > 0 && e.zones.some(z => zones.includes(z));
 /** Gêne sous le seuil : ce qui la sollicite passe après, et un appui sur des genoux sensibles aussi (NE-13). @param {Exercise} e @param {readonly string[]} sore */
@@ -131,9 +145,24 @@ const AROUND = new Map();
  * - « materiel » : le même mouvement sans charge, les alternatives, le même mouvement, un mouvement proche (`NEAR`). Jamais
  *   une mobilité à la place d'un renforcement, sauf si c'est une zone à épargner qui écarte le reste.
  * Genou à épargner : un appui sur les genoux (à quatre pattes) seulement si rien d'autre ne convient (NE-13).
+ * Pas deux quasi-jumeaux dans la même séance (« Pont fessier » et « Pont fessier une jambe ») quand un autre exercice de la même région
+ * convient (RC1-09) ; le choix du coach reste, et le manque de matériel garde ses variantes (les pompes).
  * @param {Item} item @param {'douleur'|'zone'|'materiel'} why @param {SwapOpts} [o] @returns {Swap|null}
  */
 export function swapFor(item, why, o = {}) {
+  const first = nearest(item, why, o), there = [...(o.taken || [])];
+  if (!first || first.byCoach || first.soft || why === "materiel" || EASY_REGIONS.has(first.ex.region) || !there.some(id => twins(id, first.ex.id))) return first;
+  const other = nearest(item, why, { ...o, taken: new Set([...there, ...EXERCISES.filter(e => there.some(id => twins(id, e.id))).map(e => e.id)]) });
+  const close = !!other && !other.soft && other.ex.region === first.ex.region && effortOf(other.ex.id) <= effortOf(first.ex.id) && (!o.bare || plain(other.ex));
+  return close ? other : first;
+}
+/** L'un est une version de l'autre : « Pont fessier », « Pont fessier une jambe ». @param {string} a @param {string} b */
+const twins = (a, b) => a.startsWith(`${b}-`) || b.startsWith(`${a}-`);
+/** Marcher au début et à la fin, bouger une épaule de deux façons : rien à éviter là. */
+const EASY_REGIONS = new Set(["cardio", "mobilite"]);
+
+/** @param {Item} item @param {'douleur'|'zone'|'materiel'} why @param {SwapOpts} o @returns {Swap|null} */
+function nearest(item, why, o) {
   if ((o.avoid || []).includes("genou")) {
     const off = new Set([...(o.taken || []), ...KNEELING]);
     return search(item, why, { ...o, taken: off }) || search(item, why, o);
@@ -152,7 +181,7 @@ function search(item, why, o) {
   const ban = o.ban || never;
   const firstOf = (/** @type {(() => Swap[])[]} */ tiers, /** @type {readonly string[]} */ zones) => bestOf(o.last ? lastly(tiers, o.last) : tiers, zones);
   const lib = (/** @type {(Exercise|undefined)[]} */ list) => list.filter(e => fits(e) && !APART.has(e.id) && (why === "materiel" || !isDemanding(e)) && !ban(e)).map(e => ({ ex: /** @type {Exercise} */ (e), byCoach: false }));
-  const coach = (Array.isArray(item.alternatives) ? item.alternatives : []).map(getExercise).filter(fits).filter(e => o.lead || !ban(e)).map(ex => ({ ex, byCoach: true }));
+  const coach = (Array.isArray(item.alternatives) ? item.alternatives : []).map(getExercise).filter(fits).filter(e => o.lead || !ban(e)).map(ex => ({ ex, byCoach: coachPicked(item, ex.id) }));
   const byCoach = () => coach;
   const soft = () => { const s = firstOf([() => lib(SOFT.map(getExercise))], sore); return s ? { ...s, soft: true } : null; };
   const wide = () => (from ? lib(around(from.id, avoid)) : []);

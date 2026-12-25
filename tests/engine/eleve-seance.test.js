@@ -311,5 +311,6 @@ test("ED-12 variante sans matériel : le même mouvement d'abord, un repli proch
   const tir = equipmentAlternative(/** @type {any} */ ({ id: "i2", name: "Tirage horizontal", exerciseId: "tirage-horizontal" }), [], new Set());
   assert.equal(tir?.ex.id, "superman");
   const el = equipmentAlternative(/** @type {any} */ ({ id: "i2", name: "Tirage horizontal", exerciseId: "tirage-horizontal", alternatives: ["rowing-elastique"] }), ["elastique"], new Set());
-  assert.deepEqual([el?.ex.id, el?.byCoach], ["rowing-elastique", true]);
+  // Celui de sa séance d'abord ; mis d'office depuis la bibliothèque, il n'est pas dit « choisi par le coach » (RC1-08).
+  assert.deepEqual([el?.ex.id, el?.byCoach], ["rowing-elastique", false]);
 });

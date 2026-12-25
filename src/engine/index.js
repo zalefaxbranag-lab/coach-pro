@@ -137,6 +137,8 @@ export { notedPlan, notedLines } from "./noted-plan.js";
 export { programsBefore, canComeBack, RETURN_DAYS } from "./program-back.js";
 // Le même programme changé sur deux appareils du coach : tout est gardé, ou une question (RC1-02).
 export { joinToSave, joinDraft, sameProgram } from "./program-join.js";
+export { doneInstead } from "./program-instead.js";
+export { coachPicked } from "./swap.js";
 // L'espace solo d'avant et celui qui sort d'un suivi, réunis (E5-04).
 export { joinSolo, soloSessions } from "./solo-merge.js";
 // La séance avec le coach d'un jour, gardée quand le planning change (V5C-01).

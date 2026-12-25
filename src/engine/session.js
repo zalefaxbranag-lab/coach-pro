@@ -12,7 +12,7 @@ import { clearanceWait } from "./alerts.js";
 import { pregnancyCare } from "./care.js";
 import { isCareZone, zoneLabel } from "../domain/zones.js";
 import { agenda } from "./agenda.js";
-import { readinessMode, painListOf, painSaid, strongPending, zoneAu, zoneLe, zonesTon, longPain, prudentText, mildOf, lightParts, lightMinutes, lightSpares, lightText } from "./readiness.js";
+import { readinessMode, painListOf, painSaid, strongPending, zoneAu, zoneLe, zoneTon, zonesTon, longPain, prudentText, mildOf, lightParts, lightMinutes, lightSpares, lightText } from "./readiness.js";
 import { isSignal } from "./hurt.js";
 import { examsOf, strongPains } from "./exam.js";
 import { equipmentAlternative, zoneSafeAlternative, painAlternative, missingGear, guardOf, isLoaded, notCalm } from "./swap.js";
@@ -785,13 +785,15 @@ function buildPlan(client, program, days, R, now, opts, carried) {
           if (!alt) { cut++; removed.push({ itemId: it.id, name, why: `Retiré aujourd'hui : ${name} sollicite ${zoneLe(p.zone)}, et rien d'assez doux ne le remplace.`, ...rule }); continue; }
           swapped++;
           const why = p.date ? `${zoneLabel(p.zone)} à ménager en attendant ${p.exam ? "un avis médical" : "de tes nouvelles"}` : `Douleur ${zoneAu(p.zone)}`;
-          sub = { from: exId || "", fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `${why} : exercice remplacé, ${name} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? (coach ? `, l'alternative prévue par ${coach}` : ", l'alternative prévue dans ton programme") : ""}.`, ...rule };
+          sub = { from: exId || "", fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `${why} : exercice remplacé${alt.byCoach ? "" : " par l'app"}, ${name} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? (coach ? `, l'alternative prévue par ${coach}` : ", l'alternative prévue dans ton programme") : ""}.`, ...rule };
         } else if (care.length && !log && exId && zonesOf(exId).some(z => care.includes(z))) {
           // Zone à ménager : la variante qui l'épargne, d'office, avant de commencer (notée dans le journal au départ).
           const zone = /** @type {string} */ (zonesOf(exId).find(z => care.includes(z)));
           const alt = preChosen(it.id) || zoneSafeAlternative(it, avoid, kit, taken, { bare, gentle: b.type === "mobilite", sore, ...guard });
           if (!alt) { removed.push({ itemId: it.id, name, why: `Retiré : ${name} sollicite ${zoneLe(zone)}, une zone à ménager, et aucune variante ne l'épargne.`, rule: HEALTH_RULE }); continue; }
-          sub = { from: exId, fromName: name, to: alt.ex.id, toName: alt.ex.name, why: `${zoneLabel(zone)} à ménager : ${name} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : alt.byCoach ? (coach ? `, l'alternative prévue par ${coach}` : ", l'alternative prévue dans ton programme") : ""}.`, rule: HEALTH_RULE };
+          sub = { from: exId, fromName: name, to: alt.ex.id, toName: alt.ex.name, rule: HEALTH_RULE,
+            why: alt.byCoach && !alt.soft ? `${zoneLabel(zone)} à ménager : ${name} → ${alt.ex.name}, l'alternative prévue ${coach ? `par ${coach}` : "dans ton programme"}.`
+              : `Remplacé par l'app pour ménager ${zoneTon(zone)} : ${name} → ${alt.ex.name}${alt.soft ? " (mobilité douce)" : ""}.` };
         } else if (pregnant && !log && exId && getExercise(exId) && pregnancyAvoids({ id: exId })) {
           // Grossesse ou accouchement récent : un exercice plus doux, d'office, avant de commencer (ELV-06).
           const alt = preChosen(it.id) || zoneSafeAlternative(it, avoid, kit, taken, { bare, gentle: b.type === "mobilite", sore, ...guard });

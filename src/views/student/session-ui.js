@@ -303,5 +303,6 @@ export function useDock(setDo, label, go, { icon = "check", disabled = false } =
 
 /** Pastille « Remplacé : … ». @param {{ why: string }} p */
 export function SubPill({ why }) {
-  return html`<div class="sa-sub"><${Icon} name="repeat" /><span><b>Remplacé</b> · ${why}</span></div>`;
+  const t = String(why || ""), own = t.startsWith("Remplacé "); // « Remplacé par l'app pour ménager ton genou : … » (RC1-08)
+  return html`<div class="sa-sub"><${Icon} name="repeat" /><span><b>Remplacé</b>${own ? t.slice(8) : ` · ${t}`}</span></div>`;
 }

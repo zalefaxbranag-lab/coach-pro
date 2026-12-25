@@ -7,7 +7,7 @@ import { useNav } from "../../lib/nav.js";
 import { haptic } from "../../lib/haptics.js";
 import { fmtShort, dayKey, fmtDuration } from "../../lib/dates.js";
 import { programFor, templateOf, propagateTemplate, propagationPreview, tzOf, todayOf, daysOf, rulesOf, programProgress, showLoads, sessionCounts, exercisesWords,
-  repriseOf, repriseCut, breakSaid, resumePlanned, sessionsUnseen } from "../../engine/index.js";
+  repriseOf, repriseCut, breakSaid, resumePlanned, sessionsUnseen, doneInstead } from "../../engine/index.js";
 import { describeItem, describeBlock, programSummary, sessionMinutes } from "../../domain/program.js";
 import { Button, Notice, Empty, ProgressBar, Badge } from "../../ui/components.js";
 import { progressText, cycleEnding, deNom, firstWords } from "./queue-logic.js";
@@ -27,8 +27,8 @@ import { ProgramBack } from "./program-back.js";
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").Session} Session */
 
-/** Une séance : son nom et une phrase ; ses exercices s'ouvrent dessous. @param {{ s: Session, open: boolean, onToggle: () => void }} props */
-function SessionItem({ s, open, onToggle }) {
+/** Une séance : son nom et une phrase ; ses exercices s'ouvrent dessous, avec ce que l'élève fait à la place (`instead`, RC1-09). @param {{ s: Session, instead: Map<string, string>, open: boolean, onToggle: () => void }} props */
+function SessionItem({ s, instead, open, onToggle }) {
   const min = sessionMinutes(s);
   const n = exercisesWords(sessionCounts(s)); // « 5 exercices + mobilité », comme chez l'élève (NE-07)
   const id = `ca-ses-${s.id}`, box = useReveal(open, { atMount: false });
@@ -48,6 +48,7 @@ function SessionItem({ s, open, onToggle }) {
           ${(b.items || []).map(it => html`<li key=${it.id} class="ca-exo">
             <span class="small strong wrap-any">${it.name}</span>
             <span class="small sub tnum">${perHandText(describeItem(it), it.exerciseId) || "—"}</span>
+            ${instead.has(it.id) && html`<span class="cb-instead"><${Icon} name="repeat" />${instead.get(it.id)}</span>`}
             ${it.note && html`<span class="small muted wrap-any">${it.note}</span>`}
           </li>`)}
         </ul>
@@ -130,6 +131,7 @@ export function ProgramSection({ w, client, base, now, busy = false, onPage }) {
   // (NC-01), pas celles du modèle.
   const today = todayOf(client, now);
   const shown = useMemo(() => (p ? showLoads(w, client.id, p, p, now) : null), [w, p, client.id, today]);
+  const instead = useMemo(() => doneInstead(w, client.id, p, now), [w, p, client.id, today]);
   // Avancement (K7) : « Semaine 6 sur 8 », fin proche ou dépassée, sauf si le cycle suivant est déjà prévu.
   const { prog, newCycle: ending, tone, card } = programEnd(w, client, now);
   // La suite prévue n'est pas redite ici : la carte du cycle suivant est juste dessous.
@@ -182,7 +184,7 @@ export function ProgramSection({ w, client, base, now, busy = false, onPage }) {
     <//>`}
     <section class="ca-sec2"><h2 class="ca-sec2-h">Ses séances</h2>
       <ul class="list ca-sessions">
-        ${((shown || p).sessions || []).map(s => html`<${SessionItem} key=${s.id} s=${s} open=${open === s.id} onToggle=${() => setOpen(open === s.id ? null : s.id)} />`)}
+        ${((shown || p).sessions || []).map(s => html`<${SessionItem} key=${s.id} s=${s} instead=${instead} open=${open === s.id} onToggle=${() => setOpen(open === s.id ? null : s.id)} />`)}
       </ul></section>
     <${MaxRow} w=${w} client=${client} now=${now} />
     <ul class="list ca-lines">
