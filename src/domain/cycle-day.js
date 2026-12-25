@@ -155,8 +155,19 @@ export const TIPS = Object.freeze({
   tete: { icon: "droplet", title: "Bois et ralentis", text: "Un grand verre d'eau, et souffle à chaque effort. Si ça augmente, arrête-toi." },
   moral: { icon: "smile", title: "Dix minutes, puis tu décides", text: "Commence par l'échauffement. Si l'envie ne vient pas, tu t'arrêtes là, et ça compte." },
 });
-/** Les conseils du jour, deux au plus : les signes qui pèsent le plus d'abord. @param {readonly CycleSign[]} signs @param {number} [max] */
-export const tipsFor = (signs, max = 2) => SIGNS.filter(s => signs.includes(s.id)).slice(0, max).map(s => ({ id: s.id, ...TIPS[s.id] }));
+/** Les mêmes, un jour sans charges (repos, séance douce ou déjà faite) : rien sur des séries qu'on ne fera pas. @type {Readonly<Partial<Record<CycleSign, { icon: string, title: string, text: string }>>>} */
+export const CALM_TIPS = Object.freeze({
+  fatigue: { icon: "moon", title: "Une soirée calme", text: "Couche-toi un peu plus tôt ce soir : le repos fait partie du programme." },
+  dos: { icon: "rotate-ccw", title: "Déroule ton dos", text: "Dos rond puis creux, à quatre pattes, une minute, quand tu veux." },
+  ventre: { icon: "footprints", title: "Rien de serré", text: "Une tenue ample à la taille, et une marche tranquille." },
+  tete: { icon: "droplet", title: "De l'eau et du calme", text: "Un grand verre d'eau, puis une vraie pause. Si ça augmente ou si ça dure, parles-en à un médecin." },
+  moral: { icon: "smile", title: "Dix minutes dehors", text: "Une petite marche, sans but. Si l'envie ne vient pas, repose-toi : ça compte aussi." },
+});
+/**
+ * Les conseils du jour, deux au plus : les signes qui pèsent le plus d'abord. `calm` : aucune charge à soulever aujourd'hui.
+ * @param {readonly CycleSign[]} signs @param {number} [max] @param {boolean} [calm]
+ */
+export const tipsFor = (signs, max = 2, calm = false) => SIGNS.filter(s => signs.includes(s.id)).slice(0, max).map(s => ({ id: s.id, ...((calm && CALM_TIPS[s.id]) || TIPS[s.id]) }));
 
 /** Quand en parler : dit dès que des jours difficiles reviennent d'un cycle à l'autre, ou que le flux est abondant. */
 export const SEE_SOMEONE = "Des règles qui t'empêchent de vivre normalement, une protection à changer toutes les heures, ou plus de 7 jours de règles : parles-en à un médecin ou à une sage-femme. Ça se prend en charge.";

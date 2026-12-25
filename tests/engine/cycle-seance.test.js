@@ -210,7 +210,11 @@ test("grossesse ou accouchement récent : ses notes de cycle ne décident de rie
 test("les conseils : deux au plus, un par signe ; aucun mot médical", () => {
   assert.equal(tipsFor(SIGNS.map(s => s.id)).length, 2);
   assert.deepEqual(tipsFor([]), []);
-  const all = [...tipsFor(SIGNS.map(s => s.id), 9).flatMap(x => [x.title, x.text]), ...SIGNS.map(s => cycleWhy(/** @type {any} */ (easeOf({ feel: 1, signs: [s.id] }))))].join(" ");
+  // Un jour sans charges : rien sur des séries, un échauffement ou une séance qui n'existent pas.
+  const calm = tipsFor(SIGNS.map(s => s.id), 9, true);
+  assert.deepEqual(calm.map(x => x.id), SIGNS.map(s => s.id));
+  assert.doesNotMatch(calm.map(x => `${x.title} ${x.text}`).join(" "), /séries?|échauffement|à chaque effort|avant la séance|commencer/i);
+  const all = [...[...tipsFor(SIGNS.map(s => s.id), 9), ...calm].flatMap(x => [x.title, x.text]), ...SIGNS.map(s => cycleWhy(/** @type {any} */ (easeOf({ feel: 1, signs: [s.id] }))))].join(" ");
   assert.equal(/\b(?:soign|guéri|rééducation|diagnosti|thérap|patient|ordonnance|prescri|trait(?:er|ement))/i.test(all), false);
 });
 

@@ -106,12 +106,14 @@ export function CycleView({ base }) {
   const share = cycleShareOf(me.consent), adapt = !(cy && cy.adapt === false);
   const preview = coach && share !== "rien" ? E.coachCycleView(w, me.id, now) : null;
   const signs = signsOf(todayNote), felt = !!(todayNote && (todayNote.feel || signs.length)), flow = (todayNote && todayNote.flow) || "";
-  const tips = paused ? [] : tipsFor(signs), hard = curve ? curve.hard : [];
+  const hard = curve ? curve.hard : [];
   // À qui en parler : quand ça pèse aujourd'hui (flux abondant, règles de plus d'une semaine, jours difficiles à chaque cycle), pas en permanence.
   const see = !paused && (flow === "abondant" || (info.inPeriod && (info.day || 0) > 7) || (!!todayNote && todayNote.feel === 1 && hard.length > 1));
   const bleedDays = strip.filter(d => d.period && info.lastStart && d.date >= info.lastStart).length;
   const starting = !paused && !info.inPeriod && (!info.day || info.day >= 18), showFlow = info.inPeriod || !!flow || flowOpen;
   const plan = fx ? fx.plan : E.todayFor(w, me.id, now), next = plan && plan.agenda && plan.agenda.next;
+  // Les conseils suivent la journée : pas de « entre les séries » un jour de repos, ni pour une séance devenue marche et mobilité.
+  const calm = fx ? fx.plan.mode === "legere" : !(plan && plan.inProgress), tips = paused ? [] : tipsFor(signs, 2, calm);
   // Un jour sans séance : la note sert quand même, et le lien avec la prochaine se dit une fois.
   const rest = !plan || plan.kind === "faite" || plan.inProgress ? "" : next
     ? `Pas de séance aujourd'hui. La prochaine${NB}: ${E.dayWord(next.date, today)}. Note ton ressenti ce jour-là, elle s'adaptera.` : "Pas de séance aujourd'hui.";
@@ -182,7 +184,7 @@ export function CycleView({ base }) {
         <${SectionHead} title=${`Comment tu te sens${NB}?`} action=${html`<span class="small muted">Aujourd'hui</span>`} />
         <div class="card pad sc-cy-note">
           <${FeelPick} value=${todayNote} onLog=${(/** @type {Patch} */ p) => log(today, p)} />
-          ${!felt && adapt && !paused && html`<p class="small sub sa-p">Ta séance du jour s'adapte à ta réponse.</p>`}
+          ${!felt && adapt && !paused && fx && html`<p class="small sub sa-p">Ta séance du jour s'adapte à ta réponse.</p>`}
           ${showFlow ? html`<${FlowPick} value=${todayNote} onLog=${(/** @type {Patch} */ p) => log(today, p)} />`
             : html`<button type="button" class="sc-cy-more" onClick=${() => setFlowOpen(true)}><${Icon} name="droplet" size=${16} />Noter un flux</button>`}
         </div>

@@ -17,6 +17,7 @@ const mem = new Map();
 /** @type {any} */ (globalThis).localStorage = { getItem: (/** @type {string} */ k) => mem.get(k) ?? null, setItem: (/** @type {string} */ k, /** @type {string} */ v) => { mem.set(k, v); }, removeItem: (/** @type {string} */ k) => { mem.delete(k); } };
 const { WeekCard, ElanPage } = await import("../../src/views/student/elan.js");
 const { Congrats } = await import("../../src/views/student/session-end.js");
+const { CycleView } = await import("../../src/views/student/cycle.js");
 const { ClientView } = await import("../../src/views/coach/client.js");
 
 const NOW = Date.now(), demo = simulate({ now: NOW });
@@ -84,4 +85,23 @@ test("son niveau et ses points restent à l'élève : la fiche de son coach n'en
     assert.ok(said.length > 100, tab);
     assert.doesNotMatch(said, /Niveau \d|\d points\b|Pleine forme/, tab);
   }
+});
+
+test("« Mon cycle » un jour sans séance : rien ne promet de s'adapter, la prochaine séance est dite, et les conseils vont avec un jour calme", async () => {
+  const real = Date.now;
+  /** Un jour de séance, puis un jour de repos de son programme, dans la semaine qui suit. @param {string} kind */
+  const at = kind => [...Array(8).keys()].map(i => NOW + i * 86400000).find(t => /** @type {any} */ (E.todayFor(demo, "julie", t)).kind === kind);
+  const noted = (/** @type {number} */ t) => E.logCycle(demo, { clientId: "julie", feel: 1, signs: ["fatigue"] }, t);
+  try {
+    for (const kind of ["seance", "repos"]) {
+      const t = /** @type {number} */ (at(kind));
+      assert.ok(t, `la semaine de la démo a un jour « ${kind} »`);
+      Date.now = () => t;
+      const before = (await show(html`<${CycleView} base="/eleve" />`, demo, "/eleve/cycle")).said();
+      assert.equal(/Ta séance du jour s'adapte à ta réponse/.test(before), kind === "seance", kind);
+      const after = (await show(html`<${CycleView} base="/eleve" />`, noted(t), "/eleve/cycle")).said();
+      if (kind === "seance") assert.match(after, /entre les séries/);
+      else { assert.match(after, /Pas de séance aujourd'hui\. La prochaine/); assert.match(after, /Une soirée calme/); assert.doesNotMatch(after, /entre les séries|Commencer/); }
+    }
+  } finally { Date.now = real; }
 });

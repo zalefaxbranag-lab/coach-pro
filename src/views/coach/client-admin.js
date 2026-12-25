@@ -13,6 +13,7 @@ import { editPayment, removePayment, addPayment, takePayment, billOver, renewFor
 import { Button, IconButton, Status, ProgressBar, Field, Input, TextArea, Segmented, Choices, Stepper, Notice, List, ToggleRow, Chip, Chips } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
+import { useReveal } from "../../ui/reveal.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import { FORMULA_LABEL, PAY_STATUS, deNom, queNom } from "./queue-logic.js";
 import { forfaitCount, FORFAIT_SOON_LEFT, statusOf, isLate, payStatusText, PAY_METHOD_LABEL, methodPhrase, amountDoubt, cents, pauseMoneyText, pastPauseDues } from "./activity-data.js";
@@ -584,6 +585,8 @@ export function PaymentSheet({ w, client: client0, now, onClose, title = "Ajoute
   const item = items.find(x => x.key === key) || null;
   // Un choix change la hauteur de la feuille : un second toucher ne tombe jamais sur un autre choix, ni sur un mode de règlement.
   const hold = useHold(key, { atMount: false });
+  // « Autre chose » : le montant reste à écrire, il vient à l'écran (sur un petit téléphone, il s'ouvrait derrière « Ajouter »).
+  const toFill = useReveal(other, { atMount: false });
   // Montant proposé : ce qui est dû sur le choix ; un paiement à part : rien à deviner.
   const want = key === "tout" ? sum / 100 : item ? item.cents / 100 : other && !items.length ? b.price : 0;
   const amount = typed === null ? priceField(want) : typed;
@@ -639,14 +642,16 @@ export function PaymentSheet({ w, client: client0, now, onClose, title = "Ajoute
         <${MoneyOptions} label="C'est pour quoi ?" value=${key} onChange=${pick} options=${options} />
       </div>`}
       ${key && html`
-        <${Field} label="Montant (€)" error=${help.error} hint=${help.hint}>
-          <${Input} value=${amount} onInput=${setTyped} inputMode="decimal" placeholder="60" label="Montant en euros" onEnter=${save} autoFocus=${!options.length} />
-        <//>
-        <${PlanRows} plan=${plan0} waiting=${waiting} keep=${keep} onKeep=${setKeep} spill=${more} onSpill=${setSpill} />
-        ${other && html`<${Field} label="Libellé (facultatif)" hint=${dot(`Daté d'aujourd'hui, ${fmtShort(today)}`)}>
-            <${Input} value=${label} onInput=${setLabel} placeholder="Séance du 12 déc., forfait 10 séances…" maxLength=${80} label="Libellé du paiement" />
+        <div class="stack" style="--gap:14px" ref=${toFill}>
+          <${Field} label="Montant (€)" error=${help.error} hint=${help.hint}>
+            <${Input} value=${amount} onInput=${setTyped} inputMode="decimal" placeholder="60" label="Montant en euros" onEnter=${save} autoFocus=${!options.length} />
           <//>
-          <${Segmented} label="Statut" value=${status} onChange=${(/** @type {'paye'|'en_attente'} */ v) => setStatus(v)}
+          <${PlanRows} plan=${plan0} waiting=${waiting} keep=${keep} onKeep=${setKeep} spill=${more} onSpill=${setSpill} />
+          ${other && html`<${Field} label="Libellé (facultatif)" hint=${dot(`Daté d'aujourd'hui, ${fmtShort(today)}`)}>
+            <${Input} value=${label} onInput=${setLabel} placeholder="Séance du 12 déc., forfait 10 séances…" maxLength=${80} label="Libellé du paiement" />
+          <//>`}
+        </div>
+        ${other && html`<${Segmented} label="Statut" value=${status} onChange=${(/** @type {'paye'|'en_attente'} */ v) => setStatus(v)}
             options=${[{ value: "paye", label: "Déjà payé", icon: "circle-check" }, { value: "en_attente", label: "En attente", icon: "clock" }]} />`}
         ${paid && html`<${PaidFields} paidOn=${paidOn} onPaidOn=${setPaidOn} method=${method} onMethod=${setMethod} today=${cday} />`}`}
     </div>
