@@ -150,8 +150,9 @@ test("VE-02 : une marche devient du vélo ou de la mobilité, des burpees ne dev
   assert.equal(swap("marche", "pied", {}, ["marche-rapide", "course", "velo"])?.ex.id, "velo");
   assert.equal(swap("marche-rapide", "cheville", { kit: ["tapis", "chaise", "box", "baton"] })?.ex.region, "mobilite", "sans vélo : de la mobilité");
   for (const zone of ["bas_dos", "poignet", "epaule"]) assert.equal(impactOf(swap("burpees", zone, {}, ["jumping-jacks", "burpees-sans-saut"])?.ex.id), 0, zone);
-  // L'alternative du coach passe d'abord, sauf si elle est plus dure ou charge la zone.
-  assert.equal(swap("squat", "bas_dos", {}, ["presse-cuisses"])?.byCoach, true);
+  // L'alternative du coach passe d'abord, sauf si elle est plus dure ou charge la zone. Celle que la bibliothèque met d'office est prise aussi, mais n'est pas la sienne (RC1-08).
+  const his = swap("squat", "bas_dos", {}, ["abduction-machine", "presse-cuisses"]), given = swap("squat", "bas_dos", {}, ["presse-cuisses"]);
+  assert.deepEqual([his?.ex.id, !!his?.byCoach, given?.ex.id, !!given?.byCoach], ["abduction-machine", true, "presse-cuisses", false]);
   assert.equal(swapFor(item("presse-cuisses", ["squat-une-jambe", "hip-thrust"]), "zone", { avoid: ["genou"] })?.ex.id, "hip-thrust");
   for (const e of EXERCISES) for (const zone of e.zones) {
     const s = swap(e.id, zone);
