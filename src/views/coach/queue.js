@@ -23,7 +23,7 @@ import { loadKnow } from "./know.js";
 import { effortLabel, roundMin, wordPlural, bilansMinutes, savedLine, savedOf, doneLine, cardSubjects, sessionsIn, crowdIn } from "./queue-logic.js";
 import { QueueItem, useCardActions } from "./queue-card.js";
 import { QueuePreview, QueueContext } from "./queue-detail.js";
-import { StartSteps, startLine } from "./queue-start.js";
+import { StartSteps, startLine, stepsDone } from "./queue-start.js";
 import { useDay, DayRing, DayDone, WeekStrip } from "./elan.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -114,7 +114,7 @@ export function QueueView({ base }) {
   return [html`<div class=${`ca-q ca-scope${hold.held ? " held" : ""}${side ? "" : " alone"}`} ref=${rootRef} key="q" onClickCapture=${hold.swallow}>
     <div class="scroll ca-q-list">
       <div class="page">
-        <${PageHead} title=${`${greeting(now, tz)} ${(w.coach && w.coach.firstName) || ""}`.trim()} right=${!start && html`<${DayRing} day=${day} />`} />
+        <${PageHead} title=${`${greeting(now, tz)} ${(w.coach && w.coach.firstName) || ""}`.trim()} right=${start ? html`<${DayRing} day=${{ done: stepsDone(start), of: 3 }} label=${`${plural(stepsDone(start), "étape")} sur 3`} />` : html`<${DayRing} day=${day} />`} />
         <p class="ca-effort tnum">${start ? startLine(w, start) : effortLabel(items.length)}</p>
         ${!start && html`<${WeekStrip} base=${base} w=${w} now=${now} />`}
         ${start ? html`<${StartSteps} w=${w} now=${now} base=${base} start=${start} />`

@@ -180,10 +180,12 @@ function StudentRows({ rows, year, today, word, onOpen }) {
     <div class="cc-only-narrow">
       <${List} label=${`Paiements par ${word}`}>
         ${rows.map(r => {
-          const c = r.client, t = rowWords(r, today), paid = paidIn(c, year);
-          return html`<${Row} key=${c.id} avatar=${html`<${Avatar} person=${c} />`} title=${nameOf(c)}
-            sub=${html`${t.flag && html`<b class=${`cc-flag ${t.flag.tone}`}>${t.flag.label}</b>${r.late.length ? " " : " · "}`}${nb(t.text)}`}
-            right=${paid > 0 && html`<span class="cc-price tnum">${money(paid)}</span>`} onClick=${() => onOpen(c)} />`;
+          const c = r.client, t = rowWords(r, today), paid = paidIn(c, year), name = nameOf(c);
+          // Un nom très long et une grosse somme ne tiennent pas côte à côte : la somme passe dans la phrase, le nom reste lisible.
+          const inline = paid > 0 && name.length + money(paid).length > 30;
+          return html`<${Row} key=${c.id} avatar=${html`<${Avatar} person=${c} />`} title=${name}
+            sub=${html`${t.flag && html`<b class=${`cc-flag ${t.flag.tone}`}>${t.flag.label}</b>${r.late.length ? " " : " · "}`}${nb(t.text)}${inline ? nb(` · ${money(paid)} payés`) : ""}`}
+            right=${paid > 0 && !inline && html`<span class="cc-price tnum">${money(paid)}</span>`} onClick=${() => onOpen(c)} />`;
         })}
       <//>
     </div>`;

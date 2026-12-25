@@ -72,6 +72,16 @@ import { bilanOpen, bilanPains, leftLine, painAsk, weekFact, weekOver, SAME_PLAN
 
 export { proposalExpired } from "./state.js";
 
+/**
+ * Une séance faite depuis son arrivée : la toute première de son suivi, une autre (un suivi qui reprend, un historique apporté), ou aucune.
+ * @param {Record<string, any>} days @param {number} from @returns {"premiere"|"autre"|""}
+ */
+function startedSince(days, from) {
+  let since = false, before = false;
+  for (const d of Object.values(days || {})) for (const l of logsOf(d)) if (l.status === "faite" && isNum(l.endedAt)) { if (l.endedAt >= from) since = true; else before = true; }
+  return !since ? "" : before ? "autre" : "premiere";
+}
+
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Card} Card */
@@ -265,8 +275,9 @@ function cardsFor(world, c, now, msgsBy) {
   // ---------- 7. Activité : l'élève vient d'ouvrir son invitation (K11), pendant 3 jours
   const jAt = c.invite && isNum(c.invite.joinedAt) ? c.invite.joinedAt : null;
   if (jAt !== null && jAt <= now && now - jAt < 3 * 86400000 && world.coach) {
+    const began = startedSince(days, jAt); // sa première séance est déjà faite : c'est la nouvelle, le nom du programme peut attendre
     out.push(card(c, "activite", `c-act-joined-${c.id}-${jAt}`, `${first} a rejoint ton suivi`,
-      `${studentAway(world, c) ? "Suivi démarré" : "Lien ouvert"} ${momentTxt(jAt, now, tz)}.${program ? ` Programme : ${program.name}.` : " Pas encore de programme : prépare le sien."}`,
+      `${studentAway(world, c) ? "Suivi démarré" : "Lien ouvert"} ${momentTxt(jAt, now, tz)}.${began ? ` ${began === "premiere" ? "Première séance déjà faite" : "Une séance déjà faite depuis"}.` : program ? ` Programme : ${program.name}.` : " Pas encore de programme : prépare le sien."}`,
       cap(jAt), program ? [{ id: "repondre", label: "Lui écrire", primary: true }, { id: "vu", label: "Vu" }] : [{ id: "ouvrir", label: "Préparer son programme", primary: true }, { id: "vu", label: "Vu" }],
       { kind: "arrivee", joinedAt: jAt }));
   }
@@ -1314,7 +1325,11 @@ function draftText(world, cardLike, now, know) {
       if (ref.kind === "malade") return pick(sickReplies(first));
       // Arrivée (« a rejoint ton suivi ») : son mot de bienvenue est déjà le premier message de son fil ; on enchaîne.
       if (ref.kind === "arrivee") {
-        const prog = programFor(world, c.id);
+        const prog = programFor(world, c.id), began = startedSince(daysOf(world, c.id), isNum(ref.joinedAt) ? ref.joinedAt : 0);
+        if (prog && began) return pick([
+          `Salut ${first}, j'ai vu ta ${began === "premiere" ? "première " : ""}séance. Comment tu te sens après ?`,
+          `Bienvenue dans ton suivi, ${first} ! Ta ${began === "premiere" ? "première " : ""}séance est déjà faite : raconte-moi comment ça s'est passé.`,
+        ]);
         if (!prog) return `Bienvenue dans ton suivi, ${first} ! Je prépare ton programme et je te fais signe dès qu'il est prêt.`;
         return pick([
           `Salut ${first}, ça y est, ton suivi commence ! Fais ta première séance quand tu veux et dis-moi comment elle s'est passée.`,

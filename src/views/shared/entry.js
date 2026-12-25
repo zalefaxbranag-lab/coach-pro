@@ -23,6 +23,7 @@ import { lazy, Missing, ready } from "../../ui/lazy.js";
 import { Boot } from "../../ui/boot-view.js";
 import { Say } from "../../ui/say.js";
 import { Sheet } from "../../ui/sheet.js";
+import { EntryTop } from "../../ui/entry-top.js";
 import { demoProfile, soloAccent, storedSpaces, linkStudent, lastSpace, realHints, soloDoor, soloSpace } from "./kept.js";
 import { PersonalizeSheet } from "./personalize.js";
 import { useWindowWidth } from "./window.js";
@@ -141,8 +142,8 @@ export function Entry() {
   const bare = HOME_APP && !!known && !real && !link && !solo;
   return html`<div class="scroll">
     <main class="entry" aria-busy=${settling ? "true" : "false"} style=${settling ? "visibility:hidden" : ""}>
-      <div class="hstack" style="--gap:12px"><div class="app-logo" aria-hidden="true">é</div><div class="h2">${APP_NAME}</div></div>
-      <h1 class="h1">Un coach, ses élèves, une seule app.</h1>
+      <${EntryTop} mark="é" name=${APP_NAME} title=${html`<span>Un coach,</span> <span>ses élèves,</span> <span>une seule app.</span>`} />
+      <div class="entry-body">
       ${found === "error" && html`<${Notice} tone="warn" icon="triangle-alert" title="Le stockage de l'appareil n'a pas répondu"
         action=${html`<${Button} kind="secondary" size="s" icon="rotate-ccw" onClick=${() => setCheck(c => c + 1)}>Réessayer<//>`}>Impossible de savoir ce qui y est déjà enregistré. Rien n'a été effacé.<//>`}
       ${/* L'icône vient d'être ajoutée et rien n'est venu de Safari : dire où est l'espace, et quoi toucher (EL1-22). */ bare && pass !== "perdu" && html`<${Notice} tone="info" icon="info" title="Déjà un espace dans Safari ?">Élève${"\u00a0"}: touche «${"\u00a0"}J'ai un coach${"\u00a0"}» et colle ton lien. Coach${"\u00a0"}: connecte-toi.<//>`}
@@ -166,6 +167,7 @@ export function Entry() {
         <button type="button" onClick=${() => go("/mentions")}>Mentions et confidentialité</button>
         <span class="muted small">Version ${VERSION}</span>
       </div></footer>
+      </div>
     </main>
     <${DemoSheet} open=${demos} onClose=${() => setDemos(false)} profile=${known && demo ? profile : null} link=${link} asDoor=${!real}
       onCoach=${() => { setDemos(false); if (!known || (demo && profile)) nav.go("/coach"); else setPerso(true); }} onRename=${() => { setDemos(false); setPerso(true); }} />

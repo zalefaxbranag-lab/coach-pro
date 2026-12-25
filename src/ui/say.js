@@ -4,14 +4,14 @@ import { html } from "../lib/html.js";
 import { Icon } from "./icons.js";
 
 /**
- * `mark` : les initiales de la personne qui parle, à la place du logo. `busy` : quelque chose arrive.
- * @param {{ icon?: string, mark?: string, title: any, text?: any, role?: string, busy?: boolean, foot?: any, children?: any }} props
+ * `busy` : quelque chose arrive.
+ * @param {{ icon?: string, title: any, text?: any, role?: string, busy?: boolean, foot?: any, children?: any }} props
  */
-export function Say({ icon, mark, title, text, role, busy, foot, children }) {
+export function Say({ icon, title, text, role, busy, foot, children }) {
   return html`<div class="scroll"><main class="li-say" role=${role} aria-busy=${busy ? "true" : undefined}>
     <div class="li-say-top">
       ${icon ? html`<div class="li-say-ico" aria-hidden="true"><${Icon} name=${icon} /></div>`
-        : html`<div class=${mark ? "li-say-mark" : "app-logo l"} aria-hidden="true">${mark || "é"}</div>`}
+        : html`<div class="app-logo l" aria-hidden="true">é</div>`}
       <h1 class="h1">${title}</h1>
       ${text && html`<p class="li-say-text">${text}</p>`}
     </div>

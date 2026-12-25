@@ -89,6 +89,12 @@ d'onglets : `task` dans son `shell.js`. Une barre à toi, collée en bas, finit 
 (`styles.css`), et se taisent quand le téléphone demande moins de mouvement. Une feuille se tire vers le bas pour se fermer (`ui/sheet-move.js`) ; ce qui
 se manipule au doigt dedans porte `data-no-drag`.
 
+**L'ouverture.** Depuis l'icône, le téléphone montre une image à sa taille (`launch/`, écrite par `node tools/icons.mjs` avec les
+icônes ; les balises d'`index.html` sont celles de `links()`), l'app garde la même image jusqu'à sa première page, puis l'efface
+dessus (`theme-early.js`, `data-launch`). L'heure et la batterie y sont toujours en blanc : une bande à la couleur du coach reste
+derrière elles (`.screen::after`), sauf sur un premier écran, déjà coloré. Un premier écran (l'accueil, l'invitation d'un coach)
+commence par `EntryTop` (`ui/entry-top.js`) : une phrase, trois anneaux, et les gestes sous le pouce.
+
 - `.page` (720 px max) ; `.page.wide` (1180 px) pour les tableaux du coach.
 - Sections : `<section class="section">` + `<${SectionHead} title=… action=… />`.
 - Grilles : `.grid2`, `.grid3`, `.kpis` (2 colonnes, 4 sur large) ; empilements : `.stack` (`--gap`), `.hstack`, `.between`.

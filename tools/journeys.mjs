@@ -15129,6 +15129,40 @@ J("C146", "coach", "Chaque écran du coach remplit l'écran et se lit jusqu'en b
   await t.step("les programmes, les paiements, « Moi »", () => everyEdge(t, "#/coach", ["/programmes", "/programmes/modeles", "/importer", "/activite", "/activite/eleves", "/activite/mois", "/activite/seuils", "/moi", "/moi/profil", "/moi/facon", "/moi/copilote", "/moi/tarifs", "/moi/donnees", "/moi/affichage", "/moi/aide"]));
 });
 
+J("S19", "solo", "Ouverte depuis son icône : l'image de lancement s'efface sur la première page, plus rien ne reste devant ; dans un navigateur, elle ne paraît pas", { key: true, se: true }, async t => {
+  /** Ce que la page a posé devant l'app, relevé dès le tout début du chargement. @param {any} x */
+  const watch = x => x.page.addInitScript(() => {
+    const seen = /** @type {any} */ (window).__seen = { first: false, veils: 0 };
+    new MutationObserver(l => {
+      if (document.documentElement && document.documentElement.hasAttribute("data-launch")) seen.first = true;
+      for (const m of l) for (const n of m.addedNodes) if (/** @type {any} */ (n).className === "launch") seen.veils++;
+    }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-launch"] });
+  });
+  const seen = (/** @type {any} */ x) => x.page.evaluate(() => /** @type {any} */ (window).__seen);
+  await watch(t);
+  await t.step("dans un navigateur : l'app directement, sans image", async () => {
+    await t.open("#/");
+    await t.see(/une seule app\./);
+    const s = await seen(t);
+    ok(!s.first && !s.veils, `une image de lancement dans un navigateur : ${JSON.stringify(s)}`);
+  });
+  const h = await t.spawn("icône : ");
+  t.current = h;
+  await asHomeScreenApp(h);
+  await watch(h);
+  for (const [hash, name] of [["#/", "l'accueil"], ["#/eleve", "l'élève"], ["#/coach", "le coach"]]) await h.step(`depuis l'icône : ${name}, et plus rien devant`, async () => {
+    await h.open(hash);
+    await h.page.waitForFunction(() => !document.querySelector(".boot, .launch") && !document.documentElement.hasAttribute("data-launch"), null, { timeout: 8000 })
+      .catch(() => { throw new Check("l'image de lancement est restée devant l'app"); });
+    const s = await seen(h);
+    ok(s.first && s.veils === 1, `l'image de lancement n'a pas paru une fois : ${JSON.stringify(s)}`);
+    const over = await h.page.evaluate(() => [[.5, .5], [.5, .12], [.5, .97]].map(([a, b]) => document.elementFromPoint(innerWidth * a, innerHeight * b))
+      .filter(e => e && !e.closest("#app")).map(e => `${e.tagName} ${e.className}`).join(", "));
+    ok(!over, `« ${over} » couvre l'app`);
+  });
+  await h.shot("coach");
+});
+
 J("E145", "élève", "L'élan de Julie : sa semaine se lit d'un coup d'œil, la séance finie rapporte ses points et fait avancer l'anneau, rien ne se fête à côté d'une douleur forte", { key: true, se: true }, async t => {
   await t.enterStudent("Julie");
   const game = () => t.world(async (/** @type {any} */ w) => { const E = await import(new URL("src/engine/index.js", document.baseURI).href), g = E.gameOf(w, "julie", Date.now()), k = E.weekGoal(w, "julie", Date.now()); return { points: g.points, level: g.level.n, done: k.done, of: k.of }; });

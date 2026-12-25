@@ -76,6 +76,17 @@ test("« Mon élan » : cette semaine, les bravos, le chemin ; ni points, ni niv
   assert.equal((store.get().messages || []).length, (demo.messages || []).length, "rien n'est parti tout seul");
 });
 
+test("la toute première séance d'un seul élève : rien d'inventé, aucune tuile à zéro", async () => {
+  const c = /** @type {any} */ (demo.clients.find(x => x.id === "julie")), at = NOW - 60000, today = E.todayOf(c, NOW);
+  const log = { id: "log-une", sessionId: "", name: "Séance libre", status: "faite", startedAt: at - 1200000, endedAt: at, rpe: 6, note: "", sets: [{ itemId: "i1", set: 1, exerciseId: "squat", reps: 8, at }] };
+  const w = /** @type {World} */ ({ ...demo, clients: [c], days: { julie: { [today]: { date: today, sessions: [log] } } }, messages: [], checkins: [], decisions: [], cards: {} });
+  const v = await show(CoachElan, w, "/coach/elan"), said = v.said();
+  assert.match(said, /1 séance Cette semaine/);
+  assert.match(said, /Depuis le début 1 séance Avec 1 élève\./);
+  assert.doesNotMatch(said, /\b0 (?:record|kg|séance|élève)|undefined|NaN/);
+  assert.equal(v.nodes(n => /\bgm-trio\b/.test(String(n.props.class || ""))).length, 0);
+});
+
 test("une alerte dans la file : jamais un bravo à côté", async () => {
   await store.init({ ...demo, ns: "test" }).catch(() => {});
   const w = store.get(), now = Date.now(), alarms = new Set(E.queue(w, now).filter(c => c.type === "securite").map(c => c.clientId));

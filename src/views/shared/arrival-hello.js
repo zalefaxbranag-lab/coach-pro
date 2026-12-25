@@ -6,7 +6,7 @@ import { useNav } from "../../lib/nav.js";
 import { realInvite } from "../../lib/link.js";
 import { initials } from "../../lib/format.js";
 import { APP_NAME } from "../../config.js";
-import { Say } from "../../ui/say.js";
+import { EntryTop } from "../../ui/entry-top.js";
 import { Button } from "../../ui/components.js";
 import { Missing } from "../../ui/lazy.js";
 
@@ -16,14 +16,17 @@ import { Missing } from "../../ui/lazy.js";
  */
 export function Welcome({ coach, first = "", busy, back, onStart, note, onLegal }) {
   const who = coach || "Ton coach";
-  return html`<${Say} mark=${initials(coach || "é", "")} title=${`${first ? `${first}, ${coach || "ton coach"}` : who} t'invite sur ${APP_NAME}`}
-    text=${`Ton programme, tes séances et tes échanges avec ${coach || "ton coach"}, au même endroit.`}
-    foot=${html`<p class="li-small">2 minutes, sans e-mail ni mot de passe pour commencer.</p>
-      <p class="li-small">Ce lien est à toi : ne le transfère à personne.</p>
-      ${onLegal && html`<button type="button" class="li-link" onClick=${onLegal}>Ce que devient ce que tu notes</button>`}`}>
-    ${note}
-    <${Button} size="l" block iconRight="arrow-right" loading=${!!busy} disabled=${!onStart && !busy} onClick=${onStart}>${back ? "Continuer" : "Commencer"}<//>
-  <//>`;
+  return html`<div class="scroll"><main class="entry" aria-busy=${busy ? "true" : undefined}>
+    <${EntryTop} own mark=${initials(coach || "é", "")} title=${`${first ? `${first}, ${coach || "ton coach"}` : who} t'invite sur ${APP_NAME}`} />
+    <div class="entry-body">
+      <p class="li-say-text">${`Ton programme, tes séances et tes échanges avec ${coach || "ton coach"}, au même endroit.`}</p>
+      ${note}
+      <${Button} size="l" block iconRight="arrow-right" loading=${!!busy} disabled=${!onStart && !busy} onClick=${onStart}>${back ? "Continuer" : "Commencer"}<//>
+      <div class="li-foot"><p class="li-small">2 minutes, sans e-mail ni mot de passe pour commencer.</p>
+        <p class="li-small">Ce lien est à toi : ne le transfère à personne.</p>
+        ${onLegal && html`<button type="button" class="li-link" onClick=${onLegal}>Ce que devient ce que tu notes</button>`}</div>
+    </div>
+  </main></div>`;
 }
 
 /** @param {{ failed?: boolean }} props */

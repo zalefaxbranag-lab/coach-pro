@@ -40,14 +40,14 @@ export function weekTitle(g) {
 const dotOf = d => (d.inProgress || d.status === "aujourdhui" ? "now" : d.status === "faite" ? "done" : d.status === "prevue" ? "plan" : "");
 
 /**
- * « Ma semaine », sur l'accueil : l'anneau des séances, les sept jours, les semaines d'affilée et le niveau. À partir de la première séance :
- * avant, il n'y a rien à montrer. Un toucher ouvre « Mon élan ».
+ * « Ma semaine », sur l'accueil : l'anneau des séances, les sept jours, les semaines d'affilée et le niveau. Dès le premier jour s'il y a une
+ * séance à faire cette semaine : on sait ce qu'on gagne à commencer. Un toucher ouvre « Mon élan ».
  * @param {{ base: string, me: Client, w: World, now: number, week: any[], today: string }} p
  */
 export function WeekCard({ base, me, w, now, week, today }) {
   const nav = useNav();
   const g = E.gameOf(w, me.id, now), goal = E.weekGoal(w, me.id, now);
-  if (!g || !g.counts.sessions || !week.length || (goal.of < 1 && !goal.done)) return null;
+  if (!g || !week.length || (goal.of < 1 && !goal.done)) return null;
   const of = Math.max(goal.of, goal.done), full = goal.of > 0 && goal.done >= goal.of, run = g.streak.now;
   const said = `Ma semaine : ${goal.done} sur ${of}. ${run > 1 ? `${run} semaines d'affilée. ` : ""}Niveau ${g.level.n}, ${g.level.name}.`;
   return html`<${Card} class=${cx("gm-week", full && "full")} label=${said} onClick=${() => { haptic("tap"); nav.go(`${base}/progres/elan`); }}>
@@ -94,16 +94,16 @@ export function ElanPage({ me, w, now }) {
     { icon: "flame", tone: "flame", v: g.streak.now, k: g.streak.now > 1 ? "semaines d'affilée" : "semaine" },
     { icon: "calendar-check", tone: "leaf", v: g.counts.sessions, k: g.counts.sessions > 1 ? "séances" : "séance" },
     { icon: "trophy", tone: "gold", v: g.counts.records, k: g.counts.records > 1 ? "records" : "record" },
-  ];
+  ].filter(x => x.v > 0);
   return html`
     <${Card} hero class="gm-top">
       <${Ring} share=${lv.share} size=${132} width=${11} label=${`Niveau ${lv.n}`}><b class="gm-top-n">${lv.n}</b><small>niveau</small><//>
       <h2 class="gm-top-t">${lv.name}</h2>
       <p class="tnum">Encore ${plural(lv.left, "point")} avant le niveau ${lv.n + 1}</p>
     <//>
-    <div class="gm-trio">
+    ${trio.length > 1 && html`<div class=${cx("gm-trio", trio.length < 3 && "pair")}>
       ${trio.map(x => html`<div class=${`card gm-stat ${x.tone}`} key=${x.k}><${Icon} name=${x.icon} size=${22} /><b><${CountUp} to=${x.v} /></b><span>${x.k}</span></div>`)}
-    </div>
+    </div>`}
     ${heavy && html`<${Card} class="gm-heavy"><span class="gm-medal accent" style="--sz:52px" aria-hidden="true"><${Icon} name="dumbbell" size=${24} /></span>
       <span class="grow"><b>${E.tonsTxt(g.counts.kilos)} soulevées</b><span class="small sub">${heavy}, et même un peu plus</span></span><//>`}
     ${g.next.length > 0 && html`<section class="section" aria-labelledby="gm-next">

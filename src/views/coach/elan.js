@@ -70,11 +70,11 @@ export function useDay(w, now, ids) {
   return { done, of, fresh: party.current };
 }
 
-/** L'anneau du jour, à droite du bonjour : il avance à chaque sujet réglé. Rien quand rien n'attendait. @param {{ day: { done: number, of: number } }} p */
-export function DayRing({ day }) {
+/** L'anneau du jour, à droite du bonjour : il avance à chaque sujet réglé. Rien quand rien n'attendait. @param {{ day: { done: number, of: number }, label?: string }} p */
+export function DayRing({ day, label }) {
   if (day.of < 1) return null;
   const all = day.done >= day.of;
-  return html`<${Ring} share=${day.done / day.of} size=${52} width=${6} tone=${all ? "leaf" : "accent"} label=${`${day.done} sur ${day.of} ${day.of > 1 ? "réglées" : "réglée"} aujourd'hui`}>
+  return html`<${Ring} share=${day.done / day.of} size=${52} width=${6} tone=${all ? "leaf" : "accent"} label=${label || `${day.done} sur ${day.of} ${day.of > 1 ? "réglées" : "réglée"} aujourd'hui`}>
     ${all ? html`<${Icon} name="check" size=${22} stroke=${3} />` : html`<b class="ca-day-n">${day.done}<small>/${day.of}</small></b>`}<//>`;
 }
 
@@ -129,7 +129,7 @@ export function CoachElan({ base }) {
     { icon: "users", tone: "accent", v: t.moved, k: t.active > 1 ? `${words} sur ${t.active} en mouvement` : `${word} en mouvement` },
     { icon: "trophy", tone: "gold", v: t.records, k: t.records > 1 ? "records battus" : "record battu" },
     { icon: "dumbbell", tone: "leaf", v: t.kilos >= 1000 ? Math.round(t.kilos / 1000) : t.kilos, k: t.kilos >= 1000 ? (t.kilos >= 2000 ? "tonnes soulevées" : "tonne soulevée") : "kg soulevés" },
-  ];
+  ].filter(x => x.v > 0);
   const max = Math.max(1, ...t.weeks.map(x => x.done));
   return html`<div class="scroll ca-scope">${top}<div class="page wrap-rows ca-elan">
     <${Card} hero class="gm-top">
@@ -137,9 +137,9 @@ export function CoachElan({ base }) {
       <h2 class="gm-top-t">${t.sessions ? "Cette semaine" : "La semaine commence"}</h2>
       <p class="tnum">${left ? `Encore ${plural(left, "séance prévue", "séances prévues")} d'ici dimanche` : "Toutes les séances prévues sont faites"}</p>
     <//>
-    <div class="gm-trio">
+    ${trio.length > 1 && html`<div class=${`gm-trio${trio.length < 3 ? " pair" : ""}`}>
       ${trio.map(x => html`<div class=${`card gm-stat ${x.tone}`} key=${x.icon}><${Icon} name=${x.icon} size=${22} /><b><${CountUp} to=${x.v} /></b><span>${x.k}</span></div>`)}
-    </div>
+    </div>`}
 
     ${shines.length > 0 && html`<section class="section" aria-labelledby="ca-shine">
       <div class="section-head"><h2 class="h3" id="ca-shine">Ça mérite un bravo</h2></div>
@@ -167,7 +167,7 @@ export function CoachElan({ base }) {
     <section class="section" aria-labelledby="ca-since">
       <div class="section-head"><h2 class="h3" id="ca-since">Depuis le début</h2></div>
       <${Card} class="gm-heavy"><span class="gm-medal leaf" style="--sz:52px" aria-hidden="true"><${Icon} name="calendar-check" size=${24} /></span>
-        <span class="grow"><b>${plural(t.totals.sessions, "séance")}, ${plural(t.totals.records, "record")}</b><span class="small sub">${heavy ? `${tonsTxt(t.totals.kilos)} soulevées. ${heavy}, et même un peu plus.` : `Avec ${plural(t.totals.clients, word)}.`}</span></span><//>
+        <span class="grow"><b>${plural(t.totals.sessions, "séance")}${t.totals.records > 0 && `, ${plural(t.totals.records, "record")}`}</b><span class="small sub">${heavy ? `${tonsTxt(t.totals.kilos)} soulevées. ${heavy}, et même un peu plus.` : `Avec ${plural(t.totals.clients, word)}.`}</span></span><//>
       ${t.next.length > 0 && html`<div class="list gm-next mt12">${t.next.slice(0, 3).map(m => html`<div class="row" key=${m.id}>
         <${Medal} m=${m} size=${52} /><span class="grow"><span class="title">${m.title} ${m.sub}</span><span class="subline tnum">${markSaid(m)}</span></span></div>`)}</div>`}
     </section>

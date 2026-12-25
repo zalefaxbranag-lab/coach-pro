@@ -140,10 +140,13 @@
 /* iPhone SE (320 px) : la question passe au-dessus de ses réponses, les tuiles prennent toute la largeur. */
 @media (max-width: 359px) {
   .sa-qrow { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .sa-qrow.top > .sa-qrow-k { line-height: inherit; }
 }
 
 /* Les trois questions avant la séance : ce qu'elles changent se lit dessous, sans rien faire bouger quand la réponse arrive. */
-.sa-form-say { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 44px; margin-top: 14px; color: var(--text-2); }
+/* Ce que la séance devient se lit au-dessus du bouton, dans le pied de la feuille : deux lignes gardent leur place, le bouton ne bouge pas. */
+.sa-form-foot { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.sa-form-say { display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: 4px 8px; min-height: 40px; color: var(--text-2); }
 .sa-form-more { display: flex; justify-content: center; margin-top: 14px; }
 /* Une ligne par nouvelle ; « ⋯ » au bout quand elle a deux gestes. */
 .sa-rowmore { display: flex; align-items: center; position: relative; padding-right: 8px; }

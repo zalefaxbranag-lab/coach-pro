@@ -677,6 +677,13 @@ test("K11 invitation sans prénom : nom provisoire numéroté, rien de prévu av
   const card = E.queue(j, at + 60000).find(x => x.ref && x.ref.kind === "arrivee");
   assert.equal(card?.title, "Lucas a rejoint ton suivi");
   assert.equal(card?.id, `c-act-joined-${c.id}-${at}`);
+  // Sa première séance dans la foulée : la carte le dit, et la réponse prête prend des nouvelles (jamais un bravo : on ne sait pas comment ça s'est passé).
+  const date = addDays(MON, 2), log = { id: "log-une", sessionId: "", name: "Séance A", status: "faite", startedAt: at + 60000, endedAt: at + 1800000, rpe: 6, note: "", sets: [] };
+  const begun = /** @type {World} */ (/** @type {any} */ ({ ...j, days: { ...j.days, [c.id]: { ...j.days[c.id], [date]: { date, sessions: [log] } } } })), told = /** @type {any} */ (E.queue(begun, at + 1860000).find(x => x.ref && x.ref.kind === "arrivee"));
+  assert.match(told.why, /Première séance déjà faite\.$/);
+  assert.match(E.draftFor(begun, told, at + 1860000), /première séance.*(?:Comment tu te sens après|raconte-moi)/);
+  assert.doesNotMatch(E.draftFor(begun, told, at + 1860000), /bravo|Fais ta première|t'attend/i);
+  assert.match(E.draftFor(j, /** @type {any} */ (card), at + 60000), /première séance quand tu veux|avant ta première séance/);
   assert.notEqual(E.clientState(j, c.id, at + 60000).label, "Invitation envoyée");
   assert.ok(E.agendaFor(j, c.id, at + 60000)?.days.some(d => d.status === "prevue"));
   assert.equal(E.programProgress(j, c.id, at + 60000)?.startedOn, addDays(MON, 2), "le programme commence à l'arrivée");

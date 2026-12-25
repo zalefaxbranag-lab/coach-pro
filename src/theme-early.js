@@ -7,6 +7,29 @@
     var dark = p === "sombre" || (p !== "clair" && !!window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
     root.setAttribute("data-theme", dark ? "dark" : "light");
   } catch (e) { /* stockage indisponible : thème clair */ }
+  // Ouverte depuis son icône, l'app commence par l'image de l'écran de lancement (launch/, styles.css : `data-launch`), sans éclair
+  // blanc ; dès que sa première page est là, l'image s'efface dessus en s'ouvrant.
+  var icon = false;
+  try { icon = /** @type {any} */ (navigator).standalone === true || window.matchMedia("(display-mode: standalone)").matches; } catch (e) { /* un navigateur ordinaire */ }
+  if (icon) {
+    root.setAttribute("data-launch", "");
+    document.addEventListener("DOMContentLoaded", function () {
+      var app = document.getElementById("app"), watch = new MutationObserver(ready);
+      function ready() {
+        if (!root.hasAttribute("data-launch") || (app && app.querySelector(".boot"))) return;
+        watch.disconnect();
+        root.removeAttribute("data-launch");
+        var veil = document.createElement("div"), mark = document.createElement("div");
+        veil.className = "launch"; mark.className = "app-logo"; mark.textContent = "é";
+        veil.setAttribute("aria-hidden", "true");
+        veil.appendChild(mark);
+        document.body.appendChild(veil);
+        setTimeout(function () { document.body.removeChild(veil); }, 620);
+      }
+      if (app) watch.observe(app, { childList: true, subtree: true });
+      ready();
+    });
+  }
   // Un iPhone ne montre `:active` (le bouton qui s'enfonce) que si la page écoute le doigt.
   document.addEventListener("touchstart", function () {}, { passive: true });
   // Ce dont l'app ne peut pas se passer (Safari 16.4, Chrome 111, Firefox 113) : sans ça, ses fichiers ne se lisent même pas.

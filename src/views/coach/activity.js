@@ -123,7 +123,7 @@ function Payments({ w, a, now, base, word }) {
       <div class="cc-act-col">
         <${Card} class="cc-head">
           ${head ? html`
-            <div class="cc-head-top"><div class="stack" style="--gap:6px"><span class="small sub">${head.label}</span><span class="cc-huge">${head.amount}</span></div><${MonthSpark} a=${a} /></div>
+            <div class="cc-head-top"><div class="stack" style="--gap:6px"><span class="small sub">${head.label}</span><span class=${head.amount.length > 9 ? "cc-huge long" : "cc-huge"}>${head.amount}</span></div><${MonthSpark} a=${a} /></div>
             ${a.bestMonth && html`<div><${Badge} tone="gold" icon="trophy">Ton meilleur mois<//></div>`}
             ${a.paidMonth > 0 && a.expected > 0 && html`<${MonthBar} a=${a} />`}
             <p class="sub cc-say">${nb(head.say)}${head.late ? html`${head.join}<b class="cc-flag danger">${head.late}</b>.` : head.say.endsWith(".") ? "" : "."}</p>`

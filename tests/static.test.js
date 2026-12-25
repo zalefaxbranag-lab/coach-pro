@@ -141,6 +141,24 @@ test("chaque icône se dessine en entier (aucun trait sans attributs)", async ()
   assert.deepEqual(bad, []);
 });
 
+// iOS n'affiche une image de lancement que si elle a exactement la taille de l'écran : une balise oubliée ou une image refaite à une
+// autre taille, et l'app s'ouvre de nouveau sur un éclair blanc, sans aucune erreur.
+test("écrans de lancement : une image par téléphone et par tablette, à sa vraie taille, jamais dans le cache hors ligne", async () => {
+  const { launches, links } = await import("../tools/icons.mjs");
+  const tags = readFileSync(join(ROOT, "index.html"), "utf8").match(/<link rel="apple-touch-startup-image"[^>]*>/g) || [];
+  assert.deepEqual(tags, links(), "les balises d'index.html ne sont plus celles de tools/icons.mjs (`links()`)");
+  assert.deepEqual(readdirSync(join(ROOT, "launch")).map(f => `launch/${f}`).sort(), launches().map(l => l.file).sort(), "lance : node tools/icons.mjs");
+  const cached = new Set(listFiles());
+  for (const l of launches()) {
+    const png = readFileSync(join(ROOT, l.file));
+    assert.equal(png.toString("latin1", 1, 4), "PNG", l.file);
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [l.vw * l.r, l.vh * l.r], `${l.file} : iOS ignore une image d'une autre taille`);
+    assert.ok(png.length < 60000, `${l.file} pèse ${png.length} octets`);
+    assert.ok(!cached.has(l.file), `${l.file} : un téléphone n'en utilise qu'une, il ne les télécharge pas toutes`);
+  }
+  assert.equal(JSON.parse(readFileSync(join(ROOT, "manifest.webmanifest"), "utf8")).background_color, "#6D5BFF", "Android : le fond de lancement a la couleur de l'icône");
+});
+
 // Un iPhone resté sur iOS 15 ne sait pas lire les fichiers de l'app : sans ce contrôle, il affichait « L'app n'a pas pu démarrer »,
 // avec un bouton « Réparer » qui ne pouvait rien réparer.
 test("téléphone trop ancien : prévenu avant tout le reste, avec quoi faire, par un script qu'il sait lire", async () => {

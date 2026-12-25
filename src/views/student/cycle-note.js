@@ -1,9 +1,10 @@
 // @ts-check
 /* Le cycle et la séance du jour, côté écran : noter comment on se sent (trois visages, des signes), et voir aussitôt ce que la séance
    devient. Les mêmes morceaux servent « Mon cycle » et la forme du jour, avant de commencer : une seule façon de répondre. */
-import { html } from "../../lib/html.js";
+import { html, useLayoutEffect, useRef } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
+import { scrollInto } from "../../lib/scroll.js";
 import * as E from "../../engine/index.js";
 import { SIGNS, signsOf } from "../../domain/cycle-day.js";
 import { Button, Segmented } from "../../ui/components.js";
@@ -32,7 +33,10 @@ export function logCycleNote(clientId, date, patch) {
  * Trois visages, puis les signes (plusieurs). @param {{ value: Note|null|undefined, onLog: (p: Patch) => any, label?: string, small?: boolean }} p
  */
 export function FeelPick({ value, onLog, label = "Comment tu te sens", small = false }) {
-  const feel = (value && value.feel) || null, signs = signsOf(value);
+  const feel = (value && value.feel) || null, signs = signsOf(value), open = !!feel || signs.length > 0;
+  const list = useRef(/** @type {HTMLElement|null} */ (null)), was = useRef(open);
+  // Un visage touché ouvre les signes juste dessous : sur un petit téléphone, ils arrivaient cachés par le bouton du bas.
+  useLayoutEffect(() => { if (open && !was.current) scrollInto(list.current); was.current = open; }, [open]);
   /** @param {CycleSign} id */
   const toggle = id => onLog({ signs: signs.includes(id) ? signs.filter(s => s !== id) : [...signs, id] });
   return html`<div class=${`sc-cy-feel${small ? " small" : ""}`}>
@@ -40,7 +44,7 @@ export function FeelPick({ value, onLog, label = "Comment tu te sens", small = f
       ${FEELS.map(f => html`<button type="button" key=${f.value} class=${`sc-cy-face ${FEEL_TONE[f.value]}`} aria-pressed=${String(feel === f.value)}
           onClick=${() => onLog({ feel: feel === f.value ? null : f.value })}><${Icon} name=${f.icon} /><span>${f.label}</span></button>`)}
     </div>
-    ${(feel || signs.length > 0) && html`<div class="sc-cy-signs" role="group" aria-label="Des signes aujourd'hui">
+    ${open && html`<div class="sc-cy-signs" ref=${list} role="group" aria-label="Des signes aujourd'hui">
       ${SIGNS.map(s => html`<button type="button" key=${s.id} class="chip sc-cy-sign" aria-pressed=${String(signs.includes(s.id))} onClick=${() => toggle(s.id)}>${s.label}</button>`)}
     </div>`}
   </div>`;

@@ -26,6 +26,9 @@ export function startOf(w) {
   return { people: all, bare: all.filter(c => !programFor(w, c.id) && !c.nextProgram), unsent: toSendOf(w) };
 }
 
+/** Combien des trois pas sont faits : l'anneau à droite du bonjour. @param {{ people: Client[], bare: Client[], unsent: Client[] }} start */
+export const stepsDone = ({ people, bare, unsent }) => (people.length ? 1 + Number(!bare.length) + Number(!unsent.length) : 0);
+
 /** « Julie », « Julie et 2 autres », « Ton élève ». @param {World} w @param {Client[]} list */
 const who = (w, list) => {
   const first = (list[0] && shownName(w, list[0].id)) || tonMot(w), more = list.length - 1;

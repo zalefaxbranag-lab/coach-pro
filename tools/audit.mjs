@@ -104,6 +104,8 @@ export async function audit(page) {
         const other = hit.closest(CTRL);
         if (!other || other === el || other.contains(el)) continue;
         if (inBox(other.getBoundingClientRect(), x, y, 1)) continue; // recouvrement réel (feuille, barre collante)
+        // La page a défilé : la pastille de la démo flotte par-dessus, et déborde un peu pour le doigt.
+        if (other.matches(".demo-ribbon") && [...root.querySelectorAll(".scroll")].some(s => s.scrollTop > 0)) continue;
         // Glissé sous une barre qui reste en place (titre, onglets, pastille de la démo) : c'est elle qu'on touche, exprès.
         let bar = null;
         for (let p = other; p && p !== root; p = p.parentElement) if (["sticky", "fixed", "absolute"].includes(getComputedStyle(p).position) && !p.contains(el)) { bar = p; break; }

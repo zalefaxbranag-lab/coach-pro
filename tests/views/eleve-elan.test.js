@@ -1,5 +1,5 @@
 // @ts-check
-// L'élan de l'élève à l'écran : sa semaine sur « Aujourd'hui », sa page, la fin de séance. Rien avant la première séance, jamais de fête à côté
+// L'élan de l'élève à l'écran : sa semaine sur « Aujourd'hui », sa page, la fin de séance. Dès le premier jour, jamais de fête à côté
 // d'une douleur ou d'un signe, rien qui dise ce qui manque à son corps ; son niveau et ses points ne regardent personne d'autre, son coach compris.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -30,16 +30,20 @@ async function show(vnode, w, start = "/eleve") {
   const v = rendu(() => html`<${Screen}><${MemoryNav} start=${start}><${Spy} />${vnode}<//><//>`);
   return { ...v, said: () => sp(v.text()), at: () => at };
 }
+/** Le premier jour : ni séance, ni bilan. */
+const blank = () => /** @type {World} */ ({ ...demo, days: { ...demo.days, julie: {} }, checkins: (demo.checkins || []).filter(c => c.clientId !== "julie") });
 const today = E.todayOf(who(demo), NOW), week = /** @type {any} */ (E.agendaFor(demo, "julie", NOW)).week;
 const card = (/** @type {World} */ w) => html`<${WeekCard} base="/eleve" me=${who(w)} w=${w} now=${NOW} week=${week} today=${today} />`;
 
-test("sa semaine sur « Aujourd'hui » : ce qui est fait, son niveau, et sa page d'un toucher ; rien avant la première séance", async () => {
+test("sa semaine sur « Aujourd'hui » : ce qui est fait, son niveau, et sa page d'un toucher ; dès le premier jour, ce qu'il y a à faire", async () => {
   const v = await show(card(demo), demo), g = /** @type {any} */ (E.gameOf(demo, "julie", NOW));
   assert.match(v.said(), new RegExp(`Ma semaine : \\d sur \\d\\. .*Niveau ${g.level.n}, ${g.level.name}`));
   await v.act(() => v.nodes(n => typeof n.props.onClick === "function")[0].props.onClick());
   assert.equal(v.at(), "/eleve/progres/elan");
-  const none = /** @type {World} */ ({ ...demo, days: { ...demo.days, julie: {} } });
-  assert.equal((await show(card(none), none)).said(), "");
+  const none = blank();
+  const first = (await show(card(none), none)).said(), goal = E.weekGoal(none, "julie", NOW);
+  if (goal.of > 0) assert.match(first, /Ma semaine : 0 sur \d\. Niveau 1, Premiers pas/); else assert.equal(first, "", "plus rien de prévu cette semaine : rien à montrer");
+  assert.doesNotMatch(first, /affilée|perdu|raté/);
 });
 
 test("« Mon élan » : le niveau, les semaines d'affilée, les paliers ; jamais ce qui manque, jamais les autres", async () => {
@@ -48,6 +52,12 @@ test("« Mon élan » : le niveau, les semaines d'affilée, les paliers ; jamais
   assert.match(said, /semaines? d'affilée/);
   assert.match(said, /Les prochains/);
   assert.doesNotMatch(said, /Presque rien|classement|que les autres|en retard|perdu|raté|undefined|NaN|null/i);
+});
+
+test("« Mon élan » le premier jour : ce qui vient, et aucune tuile à zéro", async () => {
+  const w = blank(), v = await show(html`<${ElanPage} me=${who(w)} w=${w} now=${NOW} />`, w, "/eleve/progres/elan");
+  assert.match(v.said(), /Premiers pas Encore 100 points avant le niveau 2 Les prochains Première séance 0 sur 1/);
+  assert.equal(v.nodes(n => /\bgm-trio\b/.test(String(n.props.class || ""))).length, 0);
 });
 
 /** Une séance finie aujourd'hui, avec un mot. @param {string} note */

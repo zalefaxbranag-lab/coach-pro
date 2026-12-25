@@ -102,12 +102,13 @@ export function useStart({ w, me, now, base }) {
   }
   // Une seule réponse suffit à changer la séance : la suite se dit tout de suite. Séance normale gardée : on ne promet plus de l'adapter.
   const said = E.formDone(plan.readiness) || !!plan.ease, kept = at.opts.mode === "normale" && plan.mode === "normale";
+  // Ce que la séance devient, juste au-dessus du bouton : toujours à l'écran, même sur un petit téléphone.
   return { start, sheets: html`<${Sheet} open=${true} onClose=${close} title="Ta forme du jour"
-      footer=${html`<${Button} size="l" block icon="play" onClick=${() => begin(at.opts)}>C'est parti<//>`}>
+      footer=${html`<div class="sa-form-foot"><div class="sa-form-say" role="status">${kept
+          ? html`<span class="small">Tu gardes la séance normale. Quelque chose te fait mal ? Dis-le ici.</span>` : said
+          ? html`${plan.mode !== "normale" && modeBadge(plan.mode, plan.modeBy)}<span class="small">${plan.modeWhy}</span>`
+          : html`<span class="small">Facultatif. Ta séance s'adapte à tes réponses.</span>`}</div>
+        <${Button} size="l" block icon="play" onClick=${() => begin(at.opts)}>C'est parti<//></div>`}>
     <${FormRows} base=${base} me=${me} plan=${plan} next=${nextOf(at.opts)} />
-    <div class="sa-form-say" role="status">${kept
-      ? html`<span class="small">Tu gardes la séance normale. Quelque chose te fait mal ? Dis-le ici.</span>` : said
-      ? html`${plan.mode !== "normale" && modeBadge(plan.mode, plan.modeBy)}<span class="small">${plan.modeWhy}</span>`
-      : html`<span class="small">Facultatif. Ta séance s'adapte à tes réponses.</span>`}</div>
   <//>` };
 }
