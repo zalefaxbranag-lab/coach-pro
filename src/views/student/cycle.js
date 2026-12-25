@@ -185,8 +185,6 @@ export function CycleView({ base }) {
         <div class="card pad sc-cy-note">
           <${FeelPick} value=${todayNote} onLog=${(/** @type {Patch} */ p) => log(today, p)} />
           ${!felt && adapt && !paused && fx && html`<p class="small sub sa-p">Ta séance du jour s'adapte à ta réponse.</p>`}
-          ${showFlow ? html`<${FlowPick} value=${todayNote} onLog=${(/** @type {Patch} */ p) => log(today, p)} />`
-            : html`<button type="button" class="sc-cy-more" onClick=${() => setFlowOpen(true)}><${Icon} name="droplet" size=${16} />Noter un flux</button>`}
         </div>
       </section>
 
@@ -194,6 +192,12 @@ export function CycleView({ base }) {
         ${soon && !felt && html`<p class="sc-hint">Tes jours les plus durs approchent. Rien ne change d'avance${NB}: note ton ressenti, ta séance suivra.</p>`}
         <${SessionEffect} fx=${fx} noted=${felt} off=${!adapt} rest=${rest} onStart=${run.start} />
       </div>`}
+
+      ${/* Après ce que la séance devient, jamais avant : la réponse se voit sans faire défiler. */ ""}
+      <div class="card pad sc-cy-note mt12">
+        ${showFlow ? html`<${FlowPick} value=${todayNote} onLog=${(/** @type {Patch} */ p) => log(today, p)} />`
+          : html`<button type="button" class="sc-cy-more" onClick=${() => setFlowOpen(true)}><${Icon} name="droplet" size=${16} />Noter un flux</button>`}
+      </div>
 
       ${(tips.length > 0 || see) && html`<section class="section">
         <${SectionHead} title="Ce qui peut aider" />

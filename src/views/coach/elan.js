@@ -126,7 +126,7 @@ export function CoachElan({ base }) {
   const won = t.marks.filter(m => m.won).sort((a, b) => ((a.won || "") < (b.won || "") ? 1 : a.won === b.won ? b.of - a.of : -1)), shown = allWon ? won : won.slice(0, 6);
   const shines = allShines || t.shines.length <= SHINES + 1 ? t.shines : t.shines.slice(0, SHINES), heavy = heavyAs(t.totals.kilos);
   const trio = [
-    { icon: "users", tone: "accent", v: t.moved, k: t.active > 1 ? `${t.moved > 1 ? words : word} sur ${t.active} en mouvement` : `${word} en mouvement` },
+    { icon: "users", tone: "accent", v: t.moved, k: `${t.moved > 1 ? words : word}${t.active > 1 ? ` sur ${t.active}` : ""} ${t.moved > 1 ? "ont" : "a"} bougé` },
     { icon: "trophy", tone: "gold", v: t.records, k: t.records > 1 ? "records battus" : "record battu" },
     { icon: "dumbbell", tone: "leaf", v: t.kilos >= 1000 ? Math.round(t.kilos / 1000) : t.kilos, k: t.kilos >= 1500 ? "tonnes soulevées" : t.kilos >= 1000 ? "tonne soulevée" : "kg soulevés" },
   ].filter(x => x.v > 0);

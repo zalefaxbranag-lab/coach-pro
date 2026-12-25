@@ -53,8 +53,9 @@ export const PERSONAS = Object.freeze([
     billing: { formula: "mensuel", price: 150 }, kg: 64.8, slope: -0.12, strength: 0.55, adherence: 0.92, form: 0.9,
     weigh: 0.35, meals: 0.45, hour: 18.5, habits: ["Boire 1,5 L d'eau", "Marcher 30 min"],
     tape: { at: [78, 50, 22], taille: [76, 75.5, 74.5], hanches: [101, 100.5, 100], cuisse: [57, 57, 56.5] },
-    // Jour 11 : le premier jour de chacun de ses trois cycles tombe un jour de séance (adaptée), et rien ne pèse aujourd'hui.
-    cycle: { enabled: true, regular: true, share: "rien", today: 11 }, tags: ["soir"], talk: 0.35, role: "live", nutrition: "habitudes",
+    // Jour 2 : l'accueil lui demande comment elle se sent, et sa réponse adapte la séance du jour. Les deux cycles d'avant, le même jour,
+    // sa séance avait été allégée : elle voit déjà quel jour lui coûte. Aujourd'hui, rien n'est noté : c'est à elle de le dire.
+    cycle: { enabled: true, regular: true, share: "rien", today: 2 }, tags: ["soir"], talk: 0.35, role: "live", nutrition: "habitudes",
     notes: ["Horaires décalés : séances plutôt en fin de journée.", "Veut reprendre la course à pied au printemps."],
   },
   {
