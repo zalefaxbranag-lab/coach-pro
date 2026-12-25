@@ -11,6 +11,8 @@ export const isLinked = ns => ns === "pro" || ns === "suivi";
 export const studentBase = ns => (ns === "suivi" ? "/suivi" : ns === "solo" ? "/solo" : "/eleve");
 /** Un secret : 128 bits, 22 caractères. */
 export const SECRET_RE = /^[A-Za-z0-9_-]{22}$/;
+/** Celui d'une adresse ; la ponctuation d'une phrase peut y être restée collée (« …k=abc. »). Vide s'il en manque un bout. @param {unknown} k */
+export const secretIn = k => (/^[A-Za-z0-9_-]{22}(?![A-Za-z0-9_-])/.exec(String(k || "")) || [""])[0];
 const FIND = /#\/(rejoindre|passage)\?([^\s"'<>]*)/;
 
 /** @typedef {{ kind: 'coach'|'passage', secret: string, coach: string, path: string }} RealLink `path` : où l'app l'ouvre ; `coach` : son prénom, s'il est écrit */
@@ -24,8 +26,8 @@ export const passLink = (secret, base = home()) => `${base}#/passage?k=${secret}
 
 /** Le vrai lien d'un coach (pas une invitation de la démo, qui porte `v` ou `i`). @param {Record<string, string>|undefined} params @returns {{ secret: string, coach: string }|null} */
 export function realInvite(params) {
-  if (!params || params.v || params.i || !SECRET_RE.test(params.k || "")) return null;
-  return { secret: params.k, coach: clean(params.de || "", 30) };
+  const secret = params && !params.v && !params.i ? secretIn(params.k) : "";
+  return params && secret ? { secret, coach: clean(params.de || "", 30) } : null;
 }
 
 /** Le lien au milieu d'un message collé (« Salut Nadia, voici ton app : https://… »). @param {unknown} text @returns {RealLink|null} */
@@ -38,7 +40,7 @@ export function findLink(text) {
     const i = kv.indexOf("=");
     if (i > 0) { try { p[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); } catch { /* morceau illisible */ } }
   }
-  const secret = (/^[A-Za-z0-9_-]{22}/.exec(p.k || "") || [])[0] || ""; // la ponctuation d'une phrase peut suivre
+  const secret = secretIn(p.k);
   if (m[1] === "passage") return secret ? { kind: "passage", secret, coach: "", path: `/passage?k=${secret}` } : null;
   const inv = realInvite({ ...p, k: secret });
   return inv ? { kind: "coach", ...inv, path: `/rejoindre?${inv.coach ? `de=${encodeURIComponent(inv.coach)}&` : ""}k=${inv.secret}` } : null;

@@ -7,7 +7,7 @@ import { useNav } from "../../lib/nav.js";
 import { clean } from "../../lib/format.js";
 import { haptic } from "../../lib/haptics.js";
 import { DEFAULT_ACCENT } from "../../config.js";
-import { SECRET_RE } from "../../lib/link.js";
+import { secretIn } from "../../lib/link.js";
 import { okMail } from "../../sync/crypt.js";
 import { accounts, startPro } from "../../sync/live.js";
 import { applyAccent } from "../../ui/theme.js";
@@ -193,7 +193,7 @@ export function RecoverScreen() {
 
 /** Un lien de connexion (`#/passage?k=…`) : le même compte, sur cet appareil. Un geste le confirme, jamais une simple visite. */
 export function PassScreen() {
-  const nav = useNav(), secret = nav.params.k || "", ok = SECRET_RE.test(secret);
+  const nav = useNav(), secret = secretIn(nav.params.k), ok = !!secret;
   const [busy, setBusy] = useState(false);
   const [t, setT] = useState(/** @type {Trouble|null} */ (ok ? null : trouble("pass")));
   const once = useRef(false);

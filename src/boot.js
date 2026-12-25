@@ -3,9 +3,12 @@
    affiche un écran de secours construit sans HTML (textContent uniquement) avec « Recharger » et « Réparer ». */
 const root = /** @type {HTMLElement} */ (document.getElementById("app"));
 
-import("./app.js").then(m => m.start(root)).catch(fatal);
-// Une adresse directe (lien d'invitation, espace) : ses fichiers sont demandés tout de suite, sans attendre que l'app démarre.
-import("./ui/lazy.js").then(m => m.preloadRoute(location.hash)).catch(() => {});
+// Téléphone ou navigateur trop ancien : theme-early.js dit déjà quoi faire, les fichiers de l'app ne s'y liraient pas.
+if (!document.documentElement.hasAttribute("data-old")) {
+  import("./app.js").then(m => m.start(root)).catch(fatal);
+  // Une adresse directe (lien d'invitation, espace) : ses fichiers sont demandés tout de suite, sans attendre que l'app démarre.
+  import("./ui/lazy.js").then(m => m.preloadRoute(location.hash)).catch(() => {});
+}
 
 /** @param {string} tag @param {string} [cls] @param {string} [text] */
 function el(tag, cls, text) {

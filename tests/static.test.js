@@ -140,3 +140,28 @@ test("chaque icône se dessine en entier (aucun trait sans attributs)", async ()
   }
   assert.deepEqual(bad, []);
 });
+
+// Un iPhone resté sur iOS 15 ne sait pas lire les fichiers de l'app : sans ce contrôle, il affichait « L'app n'a pas pu démarrer »,
+// avec un bouton « Réparer » qui ne pouvait rien réparer.
+test("téléphone trop ancien : prévenu avant tout le reste, avec quoi faire, par un script qu'il sait lire", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const src = readFileSync(join(ROOT, "src/theme-early.js"), "utf8"), bare = src.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+  for (const re of [/=>/, /`/, /\b(?:const|let|class|import|export|async)\b/, /\?\./, /\?\?/]) assert.ok(!re.test(bare), `trop récent pour un vieux navigateur : ${re}`);
+  /** @param {{ ua: string, pack?: boolean, mix?: boolean }} o */
+  const run = o => {
+    const attrs = /** @type {Record<string, string>} */ ({}), said = /** @type {string[]} */ ([]);
+    const node = () => ({ set className(/** @type {string} */ _v) { /* rien */ }, set textContent(/** @type {string} */ v) { if (v) said.push(v); }, appendChild() { /* rien */ } });
+    const window = /** @type {any} */ ({ matchMedia: () => ({ matches: false }) });
+    if (o.pack !== false) window.DecompressionStream = class { /* rien */ };
+    runInNewContext(src, { window, RegExp, CSS: { supports: () => o.mix !== false }, navigator: { userAgent: o.ua, maxTouchPoints: 5 }, localStorage: { getItem: () => null },
+      document: { readyState: "complete", documentElement: { setAttribute: (/** @type {string} */ k, /** @type {string} */ v) => { attrs[k] = v; } }, getElementById: node, createElement: node } });
+    return { old: "data-old" in attrs, theme: attrs["data-theme"], said: said.join(" ") };
+  };
+  const IOS = "Mozilla/5.0 (iPhone; CPU iPhone OS 15_8 like Mac OS X) Version/15.6 Safari/604.1";
+  assert.deepEqual(run({ ua: IOS }), { old: false, theme: "light", said: "" }, "un téléphone à jour ne voit rien");
+  const ios = run({ ua: IOS, pack: false });
+  assert.ok(ios.old && ios.theme === "light");
+  assert.match(ios.said, /besoin d'une mise à jour.*Réglages, puis Général, puis Mise à jour logicielle.*iOS 16\.4/);
+  assert.match(run({ ua: "Mozilla/5.0 (Linux; Android 9) Chrome/88.0", mix: false }).said, /Play Store/);
+  assert.match(readFileSync(join(ROOT, "src/boot.js"), "utf8"), /hasAttribute\("data-old"\)/, "boot.js ne démarre pas l'app par-dessus");
+});

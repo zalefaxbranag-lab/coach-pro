@@ -1,7 +1,7 @@
 // Les adresses qu'on s'envoie (src/lib/link.js), et ce que l'app sait de l'appareil (src/lib/device.js).
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { coachLink, passLink, realInvite, findLink, readPass, isLinked } from "../../src/lib/link.js";
+import { coachLink, passLink, realInvite, findLink, readPass, isLinked, secretIn } from "../../src/lib/link.js";
 import { iconFollows, inAppBrowser, isIos, isIosHomeApp } from "../../src/lib/device.js";
 
 const K = "AbCdEfGhIjKlMnOpQrStUv", BASE = "https://exemple.test/app/";
@@ -30,6 +30,11 @@ test("un lien coupé, une invitation de la démo ou n'importe quoi : pas de lien
   assert.equal(realInvite({ i: "abc", k: K }), null);
   assert.equal(realInvite(undefined), null);
   assert.deepEqual(realInvite({ k: K, de: "  Léa\u0000  " }), { secret: K, coach: "Léa" });
+});
+
+test("touché avec le point ou la parenthèse de la phrase, le lien s'ouvre quand même ; coupé ou rallongé, jamais", () => {
+  for (const end of [".", ")", " »", ",", "…", "?"]) assert.deepEqual(realInvite({ k: K + end, de: "Léa" }), { secret: K, coach: "Léa" }, end);
+  for (const k of [K.slice(0, 21), `${K}x`, `${K}-`, "", "."]) { assert.equal(realInvite({ k }), null, k); assert.equal(secretIn(k), "", k); }
 });
 
 test("le passage vers l'icône se lit dans les cookies, et seulement s'il est entier", () => {

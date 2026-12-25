@@ -532,9 +532,11 @@ export function InviteLanding() {
         action=${html`<${Button} kind="primary" onClick=${() => nav.go("/", { replace: true })}>Aller à l'accueil<//>`} />
     </div></div>`;
   }
+  // Le vrai lien d'un coach, coupé en route (copié à moitié, message tronqué) : le geste qui le répare d'abord.
+  const cut = state === "bad" && !!nav.params.k && !nav.params.v && !nav.params.i, by = clean(nav.params.de || "", 30) || "ton coach";
   return html`<div class="scroll"><div class="page top-safe">
-    <${Empty} icon="triangle-alert" title=${state === "bad" ? "Lien d'invitation illisible" : "L'invitation n'a pas pu s'ouvrir"}
-      text="Demande à ton coach de te renvoyer le lien, ou ouvre la démo depuis l'accueil."
+    <${Empty} icon="triangle-alert" title=${cut ? "Il manque un bout du lien" : state === "bad" ? "Lien d'invitation illisible" : "L'invitation n'a pas pu s'ouvrir"}
+      text=${cut ? `Retourne dans le message reçu et touche le lien. Toujours rien ? Demande à ${by} de te le renvoyer.` : "Demande à ton coach de te renvoyer le lien, ou ouvre la démo depuis l'accueil."}
       action=${html`<${Button} kind="primary" onClick=${() => nav.go("/", { replace: true })}>Aller à l'accueil<//>`} />
   </div></div>`;
 }
