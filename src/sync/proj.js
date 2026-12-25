@@ -12,6 +12,8 @@
  * (`ref`, ou `ctx` pour ce qui change la façon de le lire) n'est plus le même que la dernière fois.
  */
 import { coachDecision, coachEvent, coachPainDays, coachSwap } from "../engine/shared.js";
+import { easeFor } from "../engine/cycle.js";
+import { signsOf, cycleShared, cycleFeltShared } from "../domain/cycle-day.js";
 import { coachCheckin } from "../engine/checkin.js";
 import { rulesOf, todayOf } from "../engine/util.js";
 import { isErased } from "../engine/erased.js";
@@ -53,7 +55,7 @@ export function sharedClient(c, role) {
   /** @type {any} */
   const out = { ...omit(c, STUDENT_ONLY) };
   if (out.consent) out.consent = omit(out.consent, ["off", "priv"]);
-  if (out.cycle && (!out.consent || out.consent.cycle !== "phase")) delete out.cycle;
+  if (out.cycle && !cycleShared(out)) delete out.cycle;
   // Une grossesse dite à l'assistant seulement : le coach n'en sait rien (engine/care.js).
   if (out.health && out.health.said && out.health.said.priv) out.health = omit(out.health, ["said"]);
   return out;
@@ -61,7 +63,8 @@ export function sharedClient(c, role) {
 
 /**
  * Une journée telle que l'élève l'envoie : sans ce qu'il ne partage pas (`coachPainDays` garde ce qui est transmis pour sa sécurité),
- * les échanges d'exercices sans la gêne privée qui les a causés, et le cycle réduit à « règles » ou non.
+ * les échanges d'exercices sans la gêne privée qui les a causés, et le cycle réduit à « règles » ou non. L'élève partage son ressenti :
+ * le sien et ses signes suivent, avec ce que sa séance en fait (`level`), jamais le flux.
  * @param {World} w @param {Client} c @param {string} date @returns {Day}
  */
 export function sharedDay(w, c, date) {
@@ -69,8 +72,10 @@ export function sharedDay(w, c, date) {
   /** @type {any} */
   let d = seen;
   if (d.cycle) {
-    const { cycle, ...rest } = d, on = c.cycle && c.cycle.enabled && c.consent && c.consent.cycle === "phase";
-    d = on && cycle.flow && cycle.flow !== "aucun" ? { ...rest, cycle: { flow: "moyen" } } : rest;
+    const { cycle, ...rest } = d, on = !!(c.cycle && c.cycle.enabled), signs = signsOf(cycle), ease = easeFor(c, days[date]);
+    const seenOf = !on || !cycleShared(c) ? {} : { ...(cycle.flow && cycle.flow !== "aucun" ? { flow: "moyen" } : {}),
+      ...(cycleFeltShared(c) ? { ...(cycle.feel ? { feel: cycle.feel } : {}), ...(signs.length ? { signs } : {}), ...(ease ? { level: ease.level } : {}) } : {}) };
+    d = Object.keys(seenOf).length ? { ...rest, cycle: seenOf } : rest;
   }
   if (Array.isArray(d.sessions) && d.sessions.some((/** @type {any} */ s) => s && Array.isArray(s.subs) && s.subs.length)) {
     d = { ...d, sessions: d.sessions.map((/** @type {any} */ s) => (s && Array.isArray(s.subs) && s.subs.length ? { ...s, subs: s.subs.map((/** @type {any} */ x) => { const why = coachSwap(w, c, date, x); return why === x.why ? x : { ...x, why }; }) } : s)) };

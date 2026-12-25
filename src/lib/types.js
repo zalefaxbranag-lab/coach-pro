@@ -21,7 +21,7 @@
  *   level:Level, goal:{type:GoalType, label:string, targetKg?:number}, since:string, timezone:string,
  *   status:'actif'|'en_pause'|'termine', programId:string, consent:Consent, health:Health,
  *   nutrition?:NutritionMode, targets?:{kcal:number, protein:number}, habits?:string[], billing:Billing, notes:Note[],
- *   cycle?:{enabled:boolean, regular:boolean, unsure?:boolean, share:'rien'|'phase', showOnHome?:boolean}, tags:string[], weekly:{day:number},
+ *   cycle?:{enabled:boolean, regular:boolean, unsure?:boolean, share:'rien'|'phase'|'ressenti', showOnHome?:boolean, adapt?:boolean}, tags:string[], weekly:{day:number},
  *   provisionalName?:boolean, endedBy?:'eleve'|'coach', endedAt?:number, erasedAt?:number, coachDays?:number[], equipment?:string[],
  *   pausedUntil?:string, pausedOn?:string, breaks?:{from:string, to:string}[], rules?:ClientRules,
  *   maxes?:Record<string, {kg:number, at:number}>, lossSeen?:string, hideWeight?:boolean, autoAt?:number,
@@ -34,7 +34,8 @@
  * nutrition : mode choisi par le coach (absent : « aucune » en Essentiel, « habitudes » au-delà) ; ancienne forme
  *   `{kcal, protein}` encore lue comme une cible. targets : cible fixée par le coach.
  * provisionalName : nom neutre (« Nouvel élève ») en attendant le prénom donné à l'arrivée.
- * cycle.unsure : « cycle régulier ? » répondu « je ne sais pas » (regular reste false : pas d'estimation de date).
+ * cycle.unsure : « cycle régulier ? » répondu « je ne sais pas » (regular reste false : pas d'estimation de date) ;
+ * cycle.adapt : false quand l'élève ne veut pas que ce qu'elle note adapte ses séances (absent : oui).
  * endedBy / endedAt : qui a arrêté le suivi, et quand. erasedAt : l'élève a effacé son compte, il ne reste que ce que le coach avait
  *   écrit pour lui-même (engine/erased.js). coachDays : jours (1–7) des séances en présentiel d'un hybride.
  * pausedUntil : jour de reprise prévu d'un suivi en pause (facultatif ; la reprise reste un geste du coach).
@@ -67,7 +68,7 @@
  *   le jour même, aucun jour suivi.
  * @typedef {{ programId:string, from:string, to:string, schedule:Schedule, aside?:boolean, idle?:boolean, rdv?:boolean,
  *   next?:{ programId:string, startsOn:string, wait?:number, follows?:boolean } }} PastProgram */
-/** @typedef {{ seances:true, forme:boolean, corps:boolean, nutrition:boolean, photos:boolean, cycle:'rien'|'phase',
+/** @typedef {{ seances:true, forme:boolean, corps:boolean, nutrition:boolean, photos:boolean, cycle:'rien'|'phase'|'ressenti',
  *   grantedAt:number, lastCoachView?:Record<string,number>, off?:Partial<Record<ShareScope, number>>,
  *   priv?:Partial<Record<ShareScope, {from:number, to:number}[]>> }} Consent
  * off : quand chaque partage coupé l'a été ; priv : périodes restées privées après un partage redonné (« Seulement la
@@ -185,7 +186,7 @@
  * ne la montre pas. backAt : dernière fois que l'élève a, ce jour-là, noté ou corrigé un jour passé (c'est une activité).
  * @typedef {{ date:string, readiness?:Readiness, sessions:SessionLog[], weight?:{kg:number, at:number, late?:number, by?:'coach'}, measures?:Measures,
  *   photos?:{id:string, blobId?:string, at:number, pose:'face'|'profil'|'dos'}[], sick?:boolean,
- *   meals?:Meal[], habits?:Record<string,boolean>, cycle?:{flow:'aucun'|'leger'|'moyen'|'abondant', feel?:1|2|3},
+ *   meals?:Meal[], habits?:Record<string,boolean>, cycle?:{flow?:'aucun'|'leger'|'moyen'|'abondant', feel?:1|2|3, signs?:import("../domain/cycle-day.js").CycleSign[], level?:0|1|2},
  *   steps?:number, free?:FreeEntry[], alerts?:Alert[], moveOut?:MoveOut, moveIn?:MoveIn, backAt?:number, cancelled?:{by:'coach', at:number},
  *   rdv?:{ programId:string, sessionId:string, name:string, or?:string } }} Day
  * measures, weight.by : prises par le coach (`by`), avec son mètre ou sa balance, ou par l'élève.

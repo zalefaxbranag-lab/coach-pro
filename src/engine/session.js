@@ -8,6 +8,8 @@ import { getExercise, isFeasible, isDemanding, EQUIPMENT } from "../domain/exerc
 import { sessionMinutes } from "../domain/program.js";
 import { CLEARANCE_WAIT, jointWhere, jointWhy, JOINT_RULE, talkPending, talkWait } from "../domain/health.js";
 import { pregnancyAvoids, pregnancyWhy, pregnancySwap, pregnancyGone, PREGNANCY_RULE, PREGNANCY_PACE } from "../domain/pregnancy.js";
+import { cycleBar, cycleWhy, cycleTail, cycleSwap, cycleGone, easeBars, CYCLE_RULE, CYCLE_HOLD } from "../domain/cycle-day.js";
+import { easeFor } from "./cycle.js";
 import { clearanceWait } from "./alerts.js";
 import { pregnancyCare } from "./care.js";
 import { isCareZone, isHeadZone, zoneLabel } from "../domain/zones.js";
@@ -62,12 +64,13 @@ import { timeKnown } from "./noted-by.js";
  *   substitutions:{itemId:string, from:string, to:string, toName:string, why:string, rule?:string}[],
  *   removed:{itemId:string, name:string, why:string, rule?:string}[], setsPlanned:number, setsDone:number,
  *   nutrition?:DayNutrition|null, agenda:Agenda, consult?:string, clearance?:boolean, talk?:boolean, discovery?:boolean, short?:boolean,
- *   reprise?:{days:number, soft?:boolean}, modeBy?:'reprise'|'grossesse', pains?:(Pain & {date?:string})[], ask?:FollowPain[], exam?:Exam[],
+ *   reprise?:{days:number, soft?:boolean}, modeBy?:'reprise'|'grossesse'|'cycle', ease?:import("../domain/cycle-day.js").Ease, pains?:(Pain & {date?:string})[], ask?:FollowPain[], exam?:Exam[],
  *   firm?:boolean, light?:string, thin?:Thin, unsure?:string[] }} TodayPlan
  * discovery : toute première séance d'un élève Essentiel, en version découverte de 20 min (express aussi, CB-13) ;
  * short : version courte choisie par l'élève, faute de temps (express aussi, `shortVersion`) ;
  * reprise : première semaine après une coupure de deux semaines ou plus (engine/reprise.js) ; modeBy « reprise » : la
- * séance est prudente pour ça seulement (rien ne fait mal), et se dit « séance de reprise » ; « grossesse » : idem ;
+ * séance est prudente pour ça seulement (rien ne fait mal), et se dit « séance de reprise » ; « grossesse » : idem ; « cycle » : ce que
+ * l'élève a noté de son cycle aujourd'hui (prudente ou légère, « séance adaptée ») ; ease : ce que cette note demande (domain/cycle-day.js) ;
  * clearance, talk : la séance reste douce en attendant un médecin, ou d'en avoir parlé à un professionnel de santé ;
  * pains : tout ce qui fait mal, la plus forte d'abord, puis (`date`) les douleurs fortes d'un jour d'avant sans nouvelles ;
  * ask : ces dernières seules, à demander avant « Commencer » (VE-01) ; exam : celles qui ont eu des nouvelles, mais que personne
@@ -657,14 +660,25 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   }
   if (!log && jointNsp && mode === "normale") { mode = "prudente"; modeWhy = jointWhy(); byPain = false; } // même choisie
   if (!log && pregnant && mode === "normale") { mode = "prudente"; modeWhy = pregnancyWhy(preg); byPain = false; }
-  const guard = guardOf({ pregnant: !!preg, mode, lead, novice: client.level === "essentiel" }); // ce qu'aucun remplacement ne choisit aujourd'hui
+  // Son cycle (domain/cycle-day.js) : ce que l'élève RESSENT aujourd'hui allège la séance, jamais le calendrier. Jamais par-dessus une douleur,
+  // une santé qui attend un avis ou une grossesse : le plus protecteur l'emporte. « Garder la séance normale » : rien ne change, ni la
+  // séance ni ses exercices. Une séance commencée garde son mode (`logCycle` l'adapte en route).
+  const keepsAll = (log ? log.mode : opts.mode) === "normale", ease = keepsAll ? null : easeFor(client, logDay);
+  let cycled = false;
+  if (ease && !log && !opts.mode && !wait && mode !== "repos") {
+    if (ease.level === 2 && mode !== "legere") { mode = "legere"; cycled = true; modeWhy = cycleWhy(ease, { spared: lightSpares([...pains, ...ask]).said }); byPain = false; }
+    else if (ease.level === 1 && mode === "normale") { mode = "prudente"; cycled = true; modeWhy = cycleWhy(ease); }
+    else if (ease.level < 2 && mode === "normale" && !pains.length && !ask.length) modeWhy = cycleWhy(ease);
+    else if (mode === "prudente" && byPain) modeWhy += cycleTail(ease);
+  } else if (ease && log && ease.level && rm.mode === "normale" && !pregnant && !jointNsp && mode === (ease.level === 2 ? "legere" : "prudente")) { cycled = true; modeWhy = cycleWhy(ease); }
+  const guard = guardOf({ pregnant: !!preg, mode, lead, novice: client.level === "essentiel", ease }); // ce qu'aucun remplacement ne choisit aujourd'hui
   // Prudente pour sa santé seulement, tant que ça dure : une charge que le coach a réglée en le sachant vaut (`careHold`).
   const careOnly = (pregnant && modeWhy === pregnancyWhy(preg)) || (jointNsp && modeWhy === jointWhy());
   // Reprise après une coupure (deux semaines ou plus sans séance d'entraînement) : la première semaine est prudente, une
   // série de moins et des objectifs plus légers (engine/reprise.js). Une séance commencée garde la sienne.
   const reprise = log ? log.reprise || null : session && R.reprise !== "meme" ? repriseOf(D, today) : null;
   if (reprise && !log && mode === "normale" && !opts.mode) { mode = "prudente"; modeWhy = repriseWhy(reprise); }
-  else if (reprise && log && mode === "prudente" && rm.mode === "normale") modeWhy = repriseWhy(reprise);
+  else if (reprise && log && mode === "prudente" && rm.mode === "normale" && !cycled) modeWhy = repriseWhy(reprise);
   const zonesIn = (/** @type {{zone:string}[]} */ l) => [...new Set(l.map(p => p.zone))].filter(z => !isHeadZone(z));
   // Zones que rien ne sollicite aujourd'hui, quel que soit le mode (VE-03, VE-05) : l'exercice est remplacé, sinon retiré.
   // En séance légère, une simple gêne compte aussi. `sore` : les gênes sous le seuil, évitées à choix égal.
@@ -710,12 +724,14 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   const sore = painZones.filter(z => !avoid.includes(z));
   /** Remplaçant pour la douleur du jour (voir `painAlternative`). @param {Item} it @param {boolean} gentle @param {Set<string>} tk */
   const painAlt = (it, gentle, tk) => painAlternative(it, avoid, tk, { kit, bare, gentle, sore, ...guard });
+  /** Remplaçant pour ce que l'élève ressent de son cycle : jamais un exercice que ce signe écarte (`guard`). @param {Item} it @param {boolean} gentle @param {Set<string>} tk */
+  const easeAlt = (it, gentle, tk) => zoneSafeAlternative(it, ease && ease.back ? [...avoid, "bas_dos"] : avoid, kit, tk, { bare, gentle, sore, ...guard });
   // Séance pas encore commencée, avec une zone à ménager ou une douleur : les exercices choisissent leur variante avant
   // l'échauffement, qui prend ce qui reste (le pont fessier va à l'exercice principal, pas au dérouillage, EN-11). Mêmes
   // règles que plus bas (douleur du jour, puis zone à ménager), et le même ordre qu'une douleur dite en route (`spareOpen`).
   /** @type {Map<string, ReturnType<typeof zoneSafeAlternative>>} */
   const chosen = new Map();
-  if (!log && session && mode !== "repos" && (avoid.length || pregnant)) {
+  if (!log && session && mode !== "repos" && (avoid.length || pregnant || easeBars(ease))) {
     const mob = new Set((session.blocks || []).flatMap(b => (b && b.type === "mobilite" ? b.items || [] : []).map(it => it && it.id)));
     const t = new Set(taken);
     for (const it of [...planned.filter(x => !mob.has(x.id)), ...planned.filter(x => mob.has(x.id))]) {
@@ -725,6 +741,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
       let alt;
       if (z.some(x => spareZones.includes(x))) alt = painAlt(it, gentle, t);
       else if (z.some(x => care.includes(x)) || (pregnant && pregnancyAvoids({ id: it.exerciseId || "" }))) alt = zoneSafeAlternative(it, avoid, kit, t, { bare, gentle, sore, ...guard });
+      else if (cycleBar(getExercise(it.exerciseId), ease)) alt = easeAlt(it, gentle, t);
       else continue;
       chosen.set(it.id, alt);
       if (alt) t.add(alt.ex.id);
@@ -798,6 +815,12 @@ function buildPlan(client, program, days, R, now, opts, carried) {
           const alt = preChosen(it.id) || zoneSafeAlternative(it, avoid, kit, taken, { bare, gentle: b.type === "mobilite", sore, ...guard });
           if (!alt) { removed.push({ itemId: it.id, name, why: pregnancyGone(name, exId), rule: PREGNANCY_RULE }); continue; }
           sub = { from: exId, fromName: name, to: alt.ex.id, toName: alt.ex.name, why: pregnancySwap(name, alt.ex.name, exId, alt.soft ? " (mobilité douce)" : alt.byCoach && coach ? `, l'alternative prévue par ${coach}` : ""), rule: PREGNANCY_RULE };
+        } else if (ease && !log && exId && cycleBar(getExercise(exId), ease)) {
+          // Son cycle : ce qui la gênerait aujourd'hui laisse sa place, d'office, avant de commencer.
+          const bar = /** @type {import("../domain/cycle-day.js").CycleBar} */ (cycleBar(getExercise(exId), ease));
+          const alt = preChosen(it.id) || easeAlt(it, b.type === "mobilite", taken);
+          if (!alt) { removed.push({ itemId: it.id, name, why: cycleGone(name, bar), rule: CYCLE_RULE }); continue; }
+          sub = { from: exId, fromName: name, to: alt.ex.id, toName: alt.ex.name, why: cycleSwap(name, alt.ex.name, bar, alt.soft ? " (mobilité douce)" : ""), rule: CYCLE_RULE };
         } else if (mode === "legere" && !log && notCalm(exId)) {
           // Séance douce : seule la mobilité du programme y reste, et des montées de genoux ou un poids n'en sont pas.
           const alt = zoneSafeAlternative(it, avoid, kit, taken, { bare, gentle: true, sore, ...guard });
@@ -828,7 +851,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
         const since = strong.length ? afterStrong(strong, mine, ex || null, hist, tzOf(client), today) : ""; // première fois après une douleur forte (ELV-08)
         if (hurt) hold = `Douleur ${zoneAu(hurt)} aujourd'hui : pas de hausse de charge sur cet exercice.`;
         else if (since) hold = since;
-        else if (mode === "prudente" && !careOnly) hold = PRUDENT_HOLD;
+        else if (mode === "prudente" && !careOnly) hold = cycled ? CYCLE_HOLD : PRUDENT_HOLD;
         else if (deload) hold = "Semaine allégée : pas de hausse de charge.";
         else if (careOnly || lead) hold = careHold(client, mine, hist, coach);
         else if (!sub) { const h = historyHold(D, client.id, it, ex || null, hist, opts.decisions, R, coach); hold = h.why; ask = !!h.ask; }
@@ -909,6 +932,7 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   if (jointNsp && modeWhy === jointWhy() && short) modeWhy = jointWhy(true); // séance courte : ses 2 séries restent
   if (pregnant && short && modeWhy === pregnancyWhy(preg)) modeWhy = pregnancyWhy(preg, true); // idem
   if (reprise && short && modeWhy === repriseWhy(reprise)) modeWhy = repriseWhy(reprise, true); // idem
+  if (cycled && ease && short && ease.level === 1) modeWhy = cycleWhy(ease, { short: true }); // idem
   if (short && mode === "prudente" && byPain) {
     const counts = new Set(items.filter(it => it.blockType !== "mobilite" && it.sets.length).map(it => it.sets.length));
     modeWhy = prudentText(over.length || ask.length ? over : pains, ask, on, counts.size === 1 ? [...counts][0] : 0, over.length || ask.length ? mild : []);
@@ -963,6 +987,8 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   // Grossesse, autre raison : reste-t-il à en parler à un professionnel de santé (EN-09) ?
   if (talk.length) plan.talk = true;
   if (pregnant && modeWhy === pregnancyWhy(preg, short)) plan.modeBy = "grossesse";
+  if (cycled) plan.modeBy = "cycle";
+  if (ease) plan.ease = ease;
   // Nutrition selon le mode choisi par le coach (K6) : rien en mode « aucune ».
   if (nutritionModeOf(client) !== "aucune") plan.nutrition = /** @type {import("./nutrition.js").DayNutrition} */ (nutritionFor(client, D, today, { program, coachName: coach || undefined }));
   // Douleur qui dure : le même nombre de jours que chez le coach ; plus rien une fois dite finie aujourd'hui.

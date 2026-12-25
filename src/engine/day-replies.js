@@ -38,6 +38,7 @@ import { queNom } from "../lib/elision.js";
 import { cap, eur, joinFr, plural } from "../lib/format.js";
 import { getExercise } from "../domain/exercises.js";
 import { talkPending } from "../domain/health.js";
+import { cycleShared, cycleFeltShared } from "../domain/cycle-day.js";
 import { plainOf } from "../domain/beginner.js";
 
 /** @typedef {import("../lib/types.js").World} World */
@@ -506,7 +507,7 @@ const SAYS = {
     if (h.away) return [`${h.hey} Pour l'instant, presque rien : ce que tu notes reste sur ton téléphone. Et c'est toi qui choisis ce que tu partages, dans Moi.`, `${h.hey} Rien n'arrive chez moi sans que tu l'aies choisi. Ce que tu notes reste sur ton téléphone pour l'instant.`];
     if (/\bassistant\b|\bmes (?:questions|echanges)\b/.test(h.s)) return [`${h.hey} Non : ce que tu demandes à l'assistant reste entre lui et toi. Je ne vois que ce que tu me transmets toi-même.`, `${h.hey} Non, rien. Il y a un bouton pour me transmettre une question : sans lui, elle reste à toi.`];
     // Une chose précise : oui ou non d'abord.
-    const one = /\bcycle\b|\bregles\b/.test(h.s) ? { on: !!(h.c.cycle && h.c.cycle.enabled && h.c.consent && h.c.consent.cycle === "phase"), yes: "Seulement le jour de ton cycle et si tu as tes règles : jamais tes notes ni les dates.", no: "ton cycle" }
+    const one = /\bcycle\b|\bregles\b/.test(h.s) ? { on: !!(h.c.cycle && h.c.cycle.enabled) && cycleShared(h.c), yes: cycleFeltShared(h.c) ? "Oui, le jour de ton cycle et comment tu te sens : c'est ce qui me permet de t'alléger au bon moment. Jamais ton flux ni les dates." : "Seulement le jour de ton cycle et si tu as tes règles : jamais tes notes ni les dates.", no: "ton cycle" }
       : /\b(?:poids|pesees?|balance|mesures|mensurations)\b/.test(h.s) ? { on: sees("corps"), yes: "Oui, ton poids et tes mensurations, parce que tu les partages avec moi.", no: "ton poids" }
       : /\b(?:repas|mange)\b/.test(h.s) ? { on: sees("nutrition"), yes: "Oui, je vois les repas que tu notes, et je ne juge rien : ça m'aide à te conseiller.", no: "tes repas" }
       : /\b(?:forme|sommeil|douleurs|humeur)\b/.test(h.s) ? { on: sees("forme"), yes: "Oui, ton sommeil, ton énergie et tes douleurs : c'est ce qui me permet d'adapter ta séance.", no: "ta forme du jour" } : null;

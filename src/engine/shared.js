@@ -23,6 +23,7 @@ import { painListOf, isSeverePain, limitOf, strongPending, zoneAu, zoneLe } from
 import { examPending } from "./exam.js";
 import { zoneLabel } from "../domain/zones.js";
 import { pregnancyHushed } from "../domain/pregnancy.js";
+import { cycleHushed } from "../domain/cycle-day.js";
 import { exName, queNom, speaksToStudent } from "./words.js";
 import { motOf, leMot, duMot } from "../lib/elision.js";
 
@@ -284,7 +285,7 @@ function offThatDay(client, d) {
  */
 export function coachWhy(client, d) {
   if (!d) return "";
-  if (isSwap(d) && pregnancyHushed(client, String(d.why || ""), d.rule)) return swapAlone(d);
+  if (isSwap(d) && (pregnancyHushed(client, String(d.why || ""), d.rule) || cycleHushed(client, String(d.why || ""), d.rule))) return swapAlone(d);
   if (whyShared(client, d)) return isSwap(d) ? toCoach(String(d.why || "")) : d.why;
   if (isSwap(d)) return swapAlone(d);
   const data = d.data || {};
@@ -326,6 +327,7 @@ export function swapSpares(s, zone) {
 function privateSwap(w, c, date, s) {
   const why = String(s.why || ""), rule = s.rule || "";
   if (pregnancyHushed(c, why, rule)) return true; // grossesse dite dans un échange privé
+  if (cycleHushed(c, why, rule)) return true; // ce que l'élève note de son cycle, sans le partager
   if (!mayHide(why, rule)) return false;
   const days = daysOf(w, c.id);
   if (formSeen(c, days, date)) return false;
@@ -358,7 +360,8 @@ export function coachDecision(w, d) {
   if (!c) return d;
   if (!isSwap(d)) { const why = coachWhy(c, d); return why === d.why ? d : { ...d, why }; }
   const data = d.data || {};
-  if (privateSwap(w, c, isKey(data.date) ? data.date : "", d)) return { ...d, why: swapAlone(d), rule: "", data: { ...data, zone: null } };
+  // `safety` : la même pour toute raison gardée privée. Il ne peut pas l'annuler, et rien ne dit laquelle c'est.
+  if (privateSwap(w, c, isKey(data.date) ? data.date : "", d)) return { ...d, why: swapAlone(d), rule: "", data: { ...data, zone: null, safety: "zone" } };
   const why = toCoach(String(d.why || "")), rule = inHisWords(w, String(d.rule || ""));
   return why === (d.why || "") && rule === (d.rule || "") ? d : { ...d, why, rule };
 }

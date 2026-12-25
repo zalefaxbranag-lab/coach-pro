@@ -926,7 +926,19 @@ Une douleur forte baissée le même jour compte toujours (`readiness.eased`, `ke
 
 ### K13. Pastille du cycle
 `E.setCycleSettings(world, { clientId, showOnHome: boolean }, now)` → `client.cycle.showOnHome` (absent = faux). Rien ne change ou
-valeur non booléenne → même monde. Le cycle ne change jamais le plan.
+valeur non booléenne → même monde.
+
+### Le cycle et la séance du jour (`domain/cycle-day.js`)
+`E.logCycle(world, { clientId, date?, flow?, feel?, signs?, at? }, now)` : ce qui n'est pas dit reste, `null` (ou `signs: []`) l'enlève.
+Ce que l'élève NOTE aujourd'hui adapte la séance du jour, tout de suite ; jamais le calendrier, ni le flux seul ; le programme ne bouge pas.
+- « Bien » : normale. « Moyen » avec un signe, ou « Difficile » : `prudente` (une série de moins, pas de hausse). « Difficile » et deux signes
+  forts (crampes, fatigue, mal de tête, flux abondant) : `legere`. Un signe écarte aussi des exercices (`cycleBar`).
+- `plan.modeBy === "cycle"`, `plan.ease`, et la règle `CYCLE_RULE` sur chaque exercice changé. Une douleur, un feu vert attendu ou une
+  grossesse passent avant. `{ mode: "normale" }` (« Garder la séance normale ») rend la séance entière, sauf douleur.
+- Séance ouverte : ce qui reste s'allège, ce qui est fait reste. L'élève peut annuler chaque échange ; son coach, jamais.
+- `cycle.adapt === false` : lien coupé par l'élève (absent : allumé).
+- Le coach lit selon `consent.cycle` : « rien » ; « phase » (le jour) ; « ressenti » (en plus : comment l'élève se sent, ses signes, et l'effet
+  sur sa séance). Jamais le flux. Sans « ressenti », il lit l'échange d'exercice sans sa raison (`cycleHushed`).
 
 ### Propagation d'un modèle (C-P1-8, CP-01) : fusion à trois voies, champ par champ
 `E.propagationPreview(world, templateId, take?)` → `[]` tant que `modèle.version <= copie.templateVersion`. Sinon, chaque copie en

@@ -65,7 +65,7 @@ export { pauseStart, pausesOf, offIn, breaksOf, resumedOn, resumePlanned, nextSt
 export { BREAK_DAYS, REPRISE_DAYS, repriseOf, repriseCut, repriseWhy, breakWords, breakSaid } from "./reprise.js";
 export { receiptsFor, canUndo, agendaTexts, isSafetyAdaptation, doneOnReplacement, isSupersededReplacement } from "./decisions.js";
 export { autopilot, SAVED_MINUTES, BILAN_REVIEW_MINUTES, bilansReviewMinutes } from "./autopilot.js";
-export { cycleInfo, coachCycleView } from "./cycle.js";
+export { cycleInfo, coachCycleView, easeFor } from "./cycle.js";
 export { doneOf, plannedWord, laSeance, EFFORT_WORDS, effortWord, effortWordLow, deEx, deNom, queNom, formWords, third, speaksToStudent } from "./words.js";
 // Records d'une séance ou d'une journée, chacun cité : carte « Bravo », fiche et fil disent la même chose (NC-09).
 export { recordsOfSets, recordsOfDay, recordsList, recordsSentence, recordsWord } from "./records.js";

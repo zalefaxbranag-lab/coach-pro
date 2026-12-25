@@ -260,9 +260,9 @@ const SAY = {
       : { t: "Tu n'as pas encore de programme : choisis-en un dans Moi, « Mon programme ». Il y en a pour débuter en douceur, sans matériel.", go: "programme" };
     return { t: "Regarde l'onglet « Aujourd'hui » : il te dit quoi faire maintenant, séance ou repos.", go: "aujourdhui" };
   },
-  change: a => (/\bpas (?:ete )?(?:change\w*|allege\w*|adapte\w*|bouge\w*)\b/.test(a.s) && !(typeof a.c.why === "string" && a.c.why) ? { t: say("Elle s'allège quand tu notes à la fois « Mal dormi » et une énergie « Basse » dans ta forme du jour, ou une douleur.", "Sinon, c'est toi qui choisis : moins lourd, une série de moins, ou les trois points, puis « Arrêter là » quand ça suffit. Tout compte.", a.coach && `Si ça dure, dis-le à ${a.coach}.`), go: "forme", toCoach: !!a.coach }
+  change: a => (/\bpas (?:ete )?(?:change\w*|allege\w*|adapte\w*|bouge\w*)\b/.test(a.s) && !(typeof a.c.why === "string" && a.c.why) ? { t: say(`Elle s'allège quand tu notes à la fois « Mal dormi » et une énergie « Basse » dans ta forme du jour, ${a.c.cycle ? "une douleur, ou une journée difficile dans « Mon cycle »" : "ou une douleur"}.`, "Sinon, c'est toi qui choisis : moins lourd, une série de moins, ou les trois points, puis « Arrêter là » quand ça suffit. Tout compte.", a.coach && `Si ça dure, dis-le à ${a.coach}.`), go: "forme", toCoach: !!a.coach }
     : typeof a.c.why === "string" && a.c.why ? { t: say("L'app a adapté ta séance d'aujourd'hui.", a.c.why, a.coach && `Un doute ? Demande à ${a.coach}.`), go: "aujourdhui" }
-    : { t: say("L'app adapte une séance après une mauvaise nuit, une douleur, une coupure, ou pendant une semaine plus légère prévue au programme. La raison est alors écrite sur « Aujourd'hui », au-dessus de « Commencer ».", a.coach && `${a.coach} peut aussi l'avoir changée : demande-lui.`), go: "aujourdhui", toCoach: !!a.coach }),
+    : { t: say(`L'app adapte une séance après une mauvaise nuit, une douleur, ${a.c.cycle ? "une journée difficile de ton cycle, " : ""}une coupure, ou pendant une semaine plus légère prévue au programme. La raison est alors écrite sur « Aujourd'hui », au-dessus de « Commencer ».`, a.coach && `${a.coach} peut aussi l'avoir changée : demande-lui.`), go: "aujourdhui", toCoach: !!a.coach }),
 
   /* ——— La santé, sans signe : jamais un avis ——— */
   maladie: a => ({ t: say(`${MED} : demande à ton médecin ce que tu peux faire et ce qu'il vaut mieux éviter. Note-le dans Moi, sous Santé : l'app en tient compte.`, a.coach && `Dis-le aussi à ${a.coach}, pour adapter tes séances.`), care: true, health: true, toCoach: !!a.coach }),
@@ -271,7 +271,7 @@ const SAY = {
     "Avec de la fièvre, pas de sport tant qu'elle n'est pas passée. Si ça dure ou si ça s'aggrave, vois un médecin."), care: true, go: a.c.day === "malade" ? "aujourdhui" : "forme" }),
   regles: a => (a.expecting ? { t: "Enceinte, on n'a pas ses règles : si tu saignes, même un peu, appelle ta maternité ou ta sage-femme tout de suite. Le reste du temps, bouge doucement et suis l'avis de ton professionnel de santé.", care: true }
     : a.c.newborn ? { t: "Après un accouchement, les règles reviennent à leur rythme. Attends l'accord de ta sage-femme ou de ton médecin pour reprendre le sport. Si tu saignes beaucoup, ou de plus en plus, appelle ta maternité.", care: true }
-    : { t: say("Tu peux t'entraîner pendant tes règles si tu en as envie, faire plus léger ou te reposer : écoute-toi.", a.c.cycle && `Dans « Mon cycle », tu peux les noter en deux gestes, pour voir comment ton énergie varie${a.coach ? ` ; ${a.coach} n'en voit rien, sauf si tu le décides` : ""}.`,
+    : { t: say("Tu peux t'entraîner pendant tes règles si tu en as envie, faire plus léger ou te reposer : écoute-toi.", a.c.cycle && `Dans « Mon cycle », dis comment tu te sens : ta séance du jour s'adapte tout de suite${a.coach ? ` ; ${a.coach} n'en voit rien, sauf si tu le décides` : ""}.`,
     "Si elles sont très douloureuses, très abondantes ou s'arrêtent plusieurs mois, parles-en à un professionnel de santé."), care: true, go: a.c.cycle ? "cycle" : undefined }),
 
   /* ——— La séance ——— */

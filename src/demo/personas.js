@@ -30,7 +30,7 @@
  *   zones?:{zone:string, note:string}[],         // zones à ménager déclarées
  *   health?:string[],       // « oui » au questionnaire santé
  *   habits?:string[],
- *   cycle?:{enabled:boolean, regular:boolean, share:'rien'|'phase'},
+ *   cycle?:{enabled:boolean, regular:boolean, share:'rien'|'phase'|'ressenti', today?:number}, // today : jour du cycle au départ
  *   consent?:{forme?:boolean, corps?:boolean, nutrition?:boolean},
  *   tags?:string[], notes?:string[],
  *   talk:number,            // probabilité d'écrire au coach dans la semaine
@@ -53,7 +53,8 @@ export const PERSONAS = Object.freeze([
     billing: { formula: "mensuel", price: 150 }, kg: 64.8, slope: -0.12, strength: 0.55, adherence: 0.92, form: 0.9,
     weigh: 0.35, meals: 0.45, hour: 18.5, habits: ["Boire 1,5 L d'eau", "Marcher 30 min"],
     tape: { at: [78, 50, 22], taille: [76, 75.5, 74.5], hanches: [101, 100.5, 100], cuisse: [57, 57, 56.5] },
-    cycle: { enabled: true, regular: true, share: "rien" }, tags: ["soir"], talk: 0.35, role: "live", nutrition: "habitudes",
+    // Jour 11 : le premier jour de chacun de ses trois cycles tombe un jour de séance (adaptée), et rien ne pèse aujourd'hui.
+    cycle: { enabled: true, regular: true, share: "rien", today: 11 }, tags: ["soir"], talk: 0.35, role: "live", nutrition: "habitudes",
     notes: ["Horaires décalés : séances plutôt en fin de journée.", "Veut reprendre la course à pied au printemps."],
   },
   {
@@ -96,7 +97,7 @@ export const PERSONAS = Object.freeze([
     template: "prg_coach_hautbas", format: "distance", days: 84, weeks: 10, week: 4, bilanAgo: 6, billing: { formula: "mensuel", price: 160 },
     kg: 60.2, slope: 0.1, strength: 0.7, adherence: 0.9, form: 0.85, weigh: 0.3, meals: 0.6, hour: 18,
     tape: { at: [74, 40, 9], bras: [27, 27.5, 28], poitrine: [87, 87.5, 88], cuisse: [54, 54.5, 55] },
-    cycle: { enabled: true, regular: true, share: "phase" }, tags: [], talk: 0.3,
+    cycle: { enabled: true, regular: true, share: "ressenti", today: 2 }, tags: [], talk: 0.3,
   },
   {
     id: "karim", firstName: "Karim", lastName: "Haddad", sex: "M", age: 42, heightCm: 176, level: "expert",

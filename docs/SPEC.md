@@ -218,7 +218,7 @@ sortie. `ENGINE_VERSION = 'e1'`. Exécutable dans Node (tests), le navigateur et
 - Personas obligatoires : Julie (34, complet, live), débutante de 52 ans en reprise (essentiel), pratiquant en sèche
   (expert), coureuse qui ajoute du renfo, celui qui décroche (3 j sans saisie), celle qui a mal au genou, forfait qui
   expire, paiement en retard, record battu hier, question sans réponse, nouvelle élève avec « oui » au questionnaire,
-  cycle partagé en « phase », élève présentiel (séances notées par le coach), etc.
+  cycle partagé (« ressenti » : le jour, comment elle se sent, et sa séance adaptée), élève présentiel (séances notées par le coach), etc.
 - État de démarrage : file « À traiter » de 5 à 8 cartes de types variés, 11 à 13 élèves « Tout roule ».
 - `live.js` : scénario en direct de Julie, 10 étapes rejouables (début de séance, une série toutes les 40 s, douleur au
   genou à 2 min → exercice remplacé → carte Sécurité en tête de file, fin de séance, bilan envoyé). Vitesse ×1/×4,

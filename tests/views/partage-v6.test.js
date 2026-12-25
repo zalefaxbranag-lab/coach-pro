@@ -12,6 +12,7 @@ import { html } from "../../src/lib/html.js";
 import { store } from "../../src/lib/store.js";
 import { MemoryNav } from "../../src/lib/nav.js";
 import { EXERCISES } from "../../src/domain/exercises.js";
+import { isCycleWhy } from "../../src/domain/cycle-day.js";
 import { TodaySection, WeekSection } from "../../src/views/coach/client-today.js";
 import { Changes, SuiviTab } from "../../src/views/coach/client-suivi.js";
 import { InfosTab } from "../../src/views/coach/client-infos.js";
@@ -173,6 +174,6 @@ test("forme partagée : rien ne se tait, la raison d'un exercice changé se lit 
   assert.ok(all.some(s => /Douleur (à la cheville|au genou) : exercice remplacé/.test(s)));
   assert.ok(all.some(s => /aucun exercice ne sollicite une zone douloureuse/.test(s)), "la règle");
   assert.ok(all.some(s => s === "Douleur : cheville, 3/10") && all.some(s => s === "Douleur : genou, 2/10"), "une ligne par douleur (RE-11)");
-  // Rien à cacher : la même décision, dite au coach (« pour ménager son genou », pas « ton genou »).
-  for (const d of w.decisions) assert.deepEqual(E.coachDecision(w, d), { ...d, why: d.why.replace(/^(Remplacé par l'app pour ménager .*?)\bton\b/, "$1son") });
+  // Rien à cacher (sauf son cycle, qui ne l'est pas) : la même décision, dite au coach (« pour ménager son genou », pas « ton genou »).
+  for (const d of w.decisions.filter(x => !isCycleWhy(x))) assert.deepEqual(E.coachDecision(w, d), { ...d, why: d.why.replace(/^(Remplacé par l'app pour ménager .*?)\bton\b/, "$1son") });
 });

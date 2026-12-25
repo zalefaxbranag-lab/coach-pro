@@ -113,7 +113,9 @@ test("deux sujets : chacun a sa réponse, et ce qui reste est annoncé", () => {
 test("« Tu vois mon poids ? » : oui ou non d'abord, d'après ce que l'élève partage vraiment", () => {
   assert.match(reply("julie", "tu vois mon poids ?"), /Oui, ton poids et tes mensurations, parce que tu les partages/);
   for (const said of every("martine", "tu vois mes repas ?")) assert.match(said, /Non/);
-  for (const said of every("sarah", "tu vois mon cycle ?")) assert.match(said, /Seulement le jour de ton cycle/);
+  for (const said of every("sarah", "tu vois mon cycle ?")) assert.match(said, /Oui, le jour de ton cycle et comment tu te sens : .* Jamais ton flux ni les dates/);
+  const phase = E.setConsent(DEMO, { clientId: "sarah", scope: "cycle", value: "phase" }, NOW - 5000);
+  assert.match(reply("sarah", "tu vois mon cycle ?", phase), /Seulement le jour de ton cycle/);
   for (const said of every("julie", "tu vois mon cycle ?")) assert.match(said, /Non/);
   for (const said of every("julie", "tu vois ce que je dis à l'assistant ?")) assert.match(said, /Non/);
   const w = E.setConsent(DEMO, { clientId: "julie", scope: "corps", value: false }, NOW - 5000);

@@ -180,13 +180,21 @@ function check(i, k, W) {
     if (d.kind === "calories" && !(d.data.to >= d.data.floorKcal)) say(`calories proposées sous le plancher ${d.id}`);
   }
 
-  // 6. Le cycle ne change jamais le plan.
+  // 6. Le cycle : ce que l'élève a noté aujourd'hui, et rien d'autre. Ni les jours d'avant, ni le calendrier, ni un lien coupé ne
+  // changent le plan ; et aujourd'hui, jamais une séance plus dure que sans rien noter.
   const plan = E.todayFor(W, p.id, now);
   const noCycle = E.clearCycleDays(W, { clientId: p.id }, now);
   const hasCycle = keys.some(key => days[key].cycle);
   if (hasCycle === (noCycle === W)) say(`clearCycleDays : ${hasCycle ? "rien effacé" : "monde changé sans cycle"}`);
   if (hasCycle) {
-    if (JSON.stringify(E.todayFor(noCycle, p.id, now)) !== JSON.stringify(plan)) say("le cycle change le plan du jour");
+    const me = E.clientOf(W, p.id), dk = E.todayOf(me, now), bare = E.todayFor(noCycle, p.id, now), was = JSON.stringify(plan);
+    const only = { ...W, days: { ...W.days, [p.id]: Object.fromEntries(Object.entries(days).map(([k, d]) => { const { cycle, ...rest } = d; return [k, k === dk || !cycle ? d : rest]; })) } };
+    if (JSON.stringify(E.todayFor(only, p.id, now)) !== was) say("des jours passés du cycle changent le plan du jour");
+    const cut = E.setCycleSettings(W, { clientId: p.id, adapt: false }, now);
+    if (JSON.stringify(E.todayFor(cut, p.id, now)) !== JSON.stringify(bare)) say("lien coupé, et le cycle change encore le plan");
+    if (!(days[dk] && days[dk].cycle) && JSON.stringify(bare) !== was) say("rien noté aujourd'hui, et le cycle change le plan");
+    const work = (x) => (x ? x.items.reduce((n, i) => n + (i.blockType === "mobilite" ? 0 : i.sets.length), 0) : 0), HARD = ["normale", "prudente", "legere", "repos"];
+    if (plan && bare && (work(plan) > work(bare) || HARD.indexOf(plan.mode) < HARD.indexOf(bare.mode))) say(`le cycle durcit la séance (${bare.mode} ${work(bare)} → ${plan.mode} ${work(plan)})`);
     if (JSON.stringify(E.agendaFor(noCycle, p.id, now)) !== JSON.stringify(E.agendaFor(W, p.id, now))) say("le cycle change l'agenda");
   }
 

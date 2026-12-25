@@ -18,7 +18,9 @@ import { clean, cleanText, plural, properName } from "../lib/format.js";
 import { fmtDM, fmtLong } from "../lib/dates.js";
 import { cleanPhone } from "../lib/phone.js";
 import { hash } from "../lib/rng.js";
-import { guardOf, coachPicked } from "./swap.js";
+import { guardOf, coachPicked, zoneSafeAlternative } from "./swap.js";
+import { easeFor } from "./cycle.js";
+import { CYCLE_RULE, cycleBar, cycleGone, cycleSwap, easeBars, isSign, signsOf } from "../domain/cycle-day.js";
 import { sharedPlan, painAlternative, zonesOf, LIGHT_RULE, CALM_RULE, isDeloadWeek, activityEnd, activeMinutes, TAIL_MS, careZonesOf, HEALTH_RULE, equipmentOf, warmItemIds, logSetCounts, setsWords, warmWord } from "./session.js";
 import { bestsBeforeSet, beatsRecord, mainItemsOf, addBestLog, studentChanges } from "./progression.js";
 import { nutritionFor, nutritionModeOf, isNutritionMode, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
@@ -708,6 +710,77 @@ function hurt(w, c, said, now, o) {
   return n;
 }
 
+/**
+ * Ce qui reste à faire dans une séance ouverte : à partir de l'exercice en cours (`itemAt`), sinon après le dernier déjà noté. Les
+ * étapes passées (échauffement, exercices faits) ne sont jamais réécrites, un exercice terminé non plus.
+ * @param {World} n le monde d'après (mode déjà changé) @param {World} was celui d'avant, pour ce que l'élève avait à l'écran @param {Client} c
+ * @param {{ date:string, log:SessionLog }} open @param {number} now @param {unknown} itemAt
+ */
+function aheadOf(n, was, c, open, now, itemAt) {
+  const R = rulesOf(n, c.id);
+  const planOf = (/** @type {World} */ x) => sharedPlan(c, programFor(x, c.id), daysOf(x, c.id), R, now, { decisions: x.decisions, coachName: x.coach ? x.coach.firstName : undefined, solo: !x.coach, sessionId: open.log.sessionId });
+  // Les lignes à l'écran, avec leurs séries d'après : une série de moins peut suffire à finir l'exercice en cours.
+  const left = new Map(planOf(n).items.map(pi => [pi.itemId, pi])), shown = planOf(was).items;
+  const lines = shown.map(pi => left.get(pi.itemId) || pi);
+  const sess = sessionOfLog(n, c.id, open.log);
+  const items = new Map(sessionItems(sess).map(it => [it.id, it]));
+  // Exercices des blocs de mobilité (échauffement) : un remplaçant doux, jamais un renforcement plus dur.
+  const mobility = new Set(arr(sess && sess.blocks).filter(b => b && b.type === "mobilite").flatMap(b => arr(b.items).map(it => it && it.id)));
+  const subs = new Map(arr(open.log.subs).map(s => [s.itemId, s]));
+  // Exercices que l'élève a vraiment aujourd'hui : un remplacement évite de les doubler. Version découverte ou courte : ceux qu'elle laisse
+  // de côté restent libres (le pont fessier peut remplacer le squat, EL1-06).
+  const taken = new Set(shown.map(pi => pi.exerciseId || "").filter(Boolean));
+  const fromAt = typeof itemAt === "string" ? lines.findIndex(pi => pi.itemId === itemAt) : -1;
+  let lastDone = -1;
+  lines.forEach((pi, i) => { if (pi.done > 0) lastDone = i; });
+  // Sans exercice désigné : l'exercice en cours s'il n'est pas fini (ses séries restantes changent), sinon le suivant.
+  const last = lastDone >= 0 ? lines[lastDone] : null;
+  const startAt = fromAt >= 0 ? fromAt : last && last.done < last.sets.length ? lastDone : lastDone + 1;
+  const ahead = lines.slice(startAt).flatMap(pi => {
+    const it = items.get(pi.itemId), cur = it && subs.get(it.id);
+    return !it || (pi.done >= pi.sets.length && pi.sets.length > 0) ? [] : [{ it, cur, curEx: cur ? cur.to : it.exerciseId }]; // déjà terminé : rien
+  });
+  return { ahead, taken, mobility, kit: equipmentOf(c) };
+}
+
+/**
+ * Séance ouverte, et l'élève vient de noter comment son cycle se passe : ce qui reste s'allège, ce qui est fait reste. Journée difficile, ou
+ * moyenne avec un signe : une série de moins (`mode` « prudente », jamais « légère » en route : arrêter là reste possible, et compte).
+ * Un signe écarte aussi ce qui le gênerait (`cycleBar`). Rien ne remonte tout seul : « Annuler » défait la note et ses effets.
+ * @param {World} w @param {World} was @param {Client} c @param {{ date:string, log:SessionLog }} open @param {number} now @param {unknown} itemAt
+ * @returns {World}
+ */
+function easeOpen(w, was, c, open, now, itemAt) {
+  const day = daysOf(w, c.id)[open.date], ease = easeFor(c, day);
+  if (!ease) return w;
+  let n = ease.level && open.log.mode === "normale" ? setLog(w, c.id, open.date, open.log.id, l => ({ ...l, mode: "prudente" })) : w;
+  if (!easeBars(ease)) return n;
+  const { ahead, taken, mobility, kit } = aheadOf(n, was, c, open, now, itemAt), today = todayOf(c, now), days = daysOf(w, c.id), R = rulesOf(w, c.id);
+  // À épargner aussi : ce qui fait mal aujourd'hui, les douleurs fortes sans nouvelles, les zones à ménager.
+  const pains = painListOf(day && day.readiness), hard = [...pains.filter(p => open.log.mode === "legere" || isSignal(p, R.painThreshold)), ...strongPending(days, today), ...examPending(days, today)];
+  const avoid = [...new Set([...hard.map(p => p.zone), ...careZonesOf(c), ...(ease.back ? ["bas_dos"] : [])])], sore = pains.map(p => p.zone).filter(z => !avoid.includes(z));
+  const bare = c.level === "essentiel" && !kit, guard = guardOf({ mode: open.log.mode, novice: c.level === "essentiel", ease });
+  const swaps = ahead.flatMap(({ it, cur, curEx }) => {
+    const bar = cycleBar(curEx ? getExercise(curEx) : null, ease);
+    return bar ? [{ it, cur, bar, alt: /** @type {ReturnType<typeof zoneSafeAlternative>} */ (null) }] : [];
+  });
+  for (const x of [...swaps.filter(s => !mobility.has(s.it.id)), ...swaps.filter(s => mobility.has(s.it.id))]) {
+    x.alt = zoneSafeAlternative(x.it, avoid, kit, taken, { bare, gentle: mobility.has(x.it.id), sore, ...guard });
+    if (x.alt) taken.add(x.alt.ex.id);
+  }
+  for (const { it, cur, bar, alt } of swaps) {
+    const fromName = cur && cur.to ? (getExercise(cur.to) || { name: it.name }).name : it.name;
+    const why = alt ? cycleSwap(fromName, alt.ex.name, bar, alt.soft ? " (mobilité douce)" : "") : cycleGone(fromName, bar);
+    const sub = { itemId: it.id, from: it.exerciseId || "", to: alt ? alt.ex.id : "", why };
+    n = setLog(n, c.id, open.date, open.log.id, l => ({ ...l, subs: [...arr(l.subs).filter(s => s && s.itemId !== it.id), sub] }));
+    n = substitutionDecision(n, {
+      clientId: c.id, logId: open.log.id, date: open.date, itemId: it.id, from: sub.from, fromName, to: alt ? alt.ex.id : null,
+      toName: alt ? alt.ex.name : undefined, why, rule: CYCLE_RULE, ...(cur ? { prev: { itemId: it.id, from: cur.from, to: cur.to, why: cur.why } } : {}),
+    }, now);
+  }
+  return n;
+}
+
 /** La séance d'aujourd'hui, pas encore commencée, change-t-elle avec ce qui est noté ? @param {World} w @param {Client} c @param {number} now */
 function adaptsToday(w, c, now) {
   const p = sharedPlan(c, programFor(w, c.id), daysOf(w, c.id), rulesOf(w, c.id), now, { decisions: w.decisions, coachName: w.coach ? w.coach.firstName : undefined, solo: !w.coach });
@@ -728,41 +801,19 @@ function spareOpen(w, was, c, open, hit, all, now, itemAt) {
   const changes = [];
   // Une séance légère reste légère (feu vert attendu, nuit difficile) : jamais une séance prudente complète à la place.
   let n = light ? w : setLog(w, c.id, open.date, open.log.id, l => ({ ...l, mode: "prudente" }));
-  const planOf = (/** @type {World} */ x) => sharedPlan(c, programFor(x, c.id), daysOf(x, c.id), R, now, { decisions: x.decisions, coachName: x.coach ? x.coach.firstName : undefined, solo: !x.coach, sessionId: open.log.sessionId });
-  // Les lignes à l'écran, avec leurs séries d'après : une série de moins peut suffire à finir l'exercice en cours.
-  const left = new Map(planOf(n).items.map(pi => [pi.itemId, pi])), shown = planOf(was).items;
-  const lines = shown.map(pi => left.get(pi.itemId) || pi);
-  const sess = sessionOfLog(n, c.id, open.log);
-  const items = new Map(sessionItems(sess).map(it => [it.id, it]));
-  // Exercices des blocs de mobilité (échauffement) : un remplaçant doux, jamais un renforcement plus dur.
-  const mobility = new Set(arr(sess && sess.blocks).filter(b => b && b.type === "mobilite").flatMap(b => arr(b.items).map(it => it && it.id)));
-  const kit = equipmentOf(c);
-  const subs = new Map(arr(open.log.subs).map(s => [s.itemId, s]));
-  // Exercices que l'élève a vraiment aujourd'hui : un remplacement évite de les doubler. Version découverte ou courte : ceux qu'elle laisse
-  // de côté restent libres (le pont fessier peut remplacer le squat, EL1-06).
-  const taken = new Set(shown.map(pi => pi.exerciseId || "").filter(Boolean));
+  const { ahead, taken, mobility, kit } = aheadOf(n, was, c, open, now, itemAt);
   // À épargner : ce qui fait mal aujourd'hui, les douleurs fortes sans nouvelles (VE-01) ou pas encore examinées, les zones à ménager.
   const avoid = [...new Set([...[...hit, ...all.filter(p => light || isSignal(p, R.painThreshold)), ...strongPending(daysOf(w, c.id), todayOf(c, now)), ...examPending(daysOf(w, c.id), todayOf(c, now))].map(p => p.zone), ...careZonesOf(c)])];
   const sore = all.map(p => p.zone).filter(z => !avoid.includes(z));
-  // Seulement ce qui vient : à partir de l'exercice en cours (`itemAt`), sinon après le dernier exercice déjà noté.
-  // Les étapes passées (échauffement, exercices faits) ne sont jamais réécrites.
-  const order = lines.map(pi => pi.itemId);
-  const fromAt = typeof itemAt === "string" ? order.indexOf(itemAt) : -1;
-  let lastDone = -1;
-  lines.forEach((pi, i) => { if (pi.done > 0) lastDone = i; });
-  // Sans exercice désigné : l'exercice en cours s'il n'est pas fini (ses séries restantes changent), sinon le suivant.
-  const last = lastDone >= 0 ? lines[lastDone] : null;
-  const startAt = fromAt >= 0 ? fromAt : last && last.done < last.sets.length ? lastDone : lastDone + 1;
-  const swaps = lines.slice(startAt).flatMap(pi => {
-    const it = items.get(pi.itemId), cur = it && subs.get(it.id), curEx = it && (cur ? cur.to : it.exerciseId);
+  const swaps = ahead.flatMap(({ it, cur, curEx }) => {
     const p = curEx ? hit.find(x => zonesOf(curEx).includes(x.zone)) : undefined;
-    return !it || !p || (pi.done >= pi.sets.length && pi.sets.length > 0) ? [] : [{ it, cur, p, alt: /** @type {ReturnType<typeof painAlternative>} */ (null) }]; // déjà terminé : rien
+    return p ? [{ it, cur, p, alt: /** @type {ReturnType<typeof painAlternative>} */ (null) }] : [];
   });
   // Les exercices choisissent avant l'échauffement, qui prend ce qui reste (comme au départ d'une séance courte, EN-11).
   for (const x of [...swaps.filter(s => !mobility.has(s.it.id)), ...swaps.filter(s => mobility.has(s.it.id))]) {
     // Jamais un remplaçant qui sollicite une zone à ménager du profil santé ou une autre douleur du jour ; sans matériel
     // d'abord pour un débutant dont le matériel n'est pas connu (EN-11).
-    x.alt = painAlternative(x.it, avoid, taken, { kit, bare: c.level === "essentiel" && !kit, gentle: mobility.has(x.it.id), sore, ...guardOf({ pregnant: !!pregnancyCare(c), mode: open.log.mode, novice: c.level === "essentiel" }) });
+    x.alt = painAlternative(x.it, avoid, taken, { kit, bare: c.level === "essentiel" && !kit, gentle: mobility.has(x.it.id), sore, ...guardOf({ pregnant: !!pregnancyCare(c), mode: open.log.mode, novice: c.level === "essentiel", ease: easeFor(c, daysOf(w, c.id)[open.date]) }) });
     if (x.alt) taken.add(x.alt.ex.id);
   }
   for (const { it, cur, p, alt } of swaps) {
@@ -1186,22 +1237,36 @@ export const setHabit = cmd((w, a, now) => {
   return setDay(w, c.id, date, d => (d.habits && d.habits[a.habit] === done ? d : { ...d, habits: { ...(d.habits || {}), [a.habit]: done } }));
 });
 
+/**
+ * Ce que l'élève note de son cycle pour un jour : `{ clientId, date?, flow?, feel?: 1|2|3, signs?: CycleSign[], at? }`. Ce qui n'est pas dit
+ * reste comme il était ; `null` (ou `signs: []`) l'enlève. Aujourd'hui, la séance suit tout de suite (`easeFor`) : celle qui attend se
+ * construit avec, celle qui est ouverte allège ce qui reste (`easeOpen`, `at` : l'exercice en cours).
+ */
 export const logCycle = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   const date = c && dateArg(c, now, a.date, 40);
-  if (!c || !date || !c.cycle || !c.cycle.enabled || !["aucun", "leger", "moyen", "abondant"].includes(a.flow)) return w;
-  if (a.feel !== undefined && !intIn(a.feel, 1, 3)) return w;
+  if (!c || !date || !c.cycle || !c.cycle.enabled) return w;
+  const said = [a.flow, a.feel, a.signs].filter(x => x !== undefined);
+  if (!said.length || (a.flow !== undefined && a.flow !== null && !["aucun", "leger", "moyen", "abondant"].includes(a.flow))
+    || (a.feel !== undefined && a.feel !== null && !intIn(a.feel, 1, 3)) || (a.signs !== undefined && a.signs !== null && !(Array.isArray(a.signs) && a.signs.every(isSign)))) return w;
+  const was = (daysOf(w, c.id)[date] || {}).cycle || {};
   /** @type {NonNullable<Day["cycle"]>} */
-  const cy = { flow: a.flow };
-  if (a.feel !== undefined) cy.feel = a.feel;
-  return setDay(w, c.id, date, d => ({ ...d, cycle: cy }));
+  const cy = {}, flow = a.flow === undefined ? was.flow : a.flow, feel = a.feel === undefined ? was.feel : a.feel, signs = signsOf({ signs: a.signs === undefined ? was.signs : a.signs });
+  if (flow) cy.flow = flow;
+  if (feel) cy.feel = feel;
+  if (signs.length) cy.signs = signs;
+  if (cy.flow === was.flow && cy.feel === was.feel && signs.join() === signsOf(was).join()) return w; // rien de neuf : même monde
+  const n = setDay(w, c.id, date, d => { const { cycle, ...rest } = d; return Object.keys(cy).length ? { ...rest, cycle: cy } : rest; });
+  const open = findOpen(n, c, now);
+  return open && open.date === date ? easeOpen(n, w, c, open, now, a.at) : n;
 });
 
 /**
- * Réglages du suivi du cycle : `{ clientId, enabled?, regular?: boolean|'nsp', share?: 'rien'|'phase', showOnHome? }`.
+ * Réglages du suivi du cycle : `{ clientId, enabled?, regular?: boolean|'nsp', share?: 'rien'|'phase'|'ressenti', showOnHome?, adapt? }`.
  * `regular: 'nsp'` (« Je ne sais pas », ED-32) : pas d'estimation de date, comme « non », et la réponse reste « je ne
  * sais pas » (`unsure`) au lieu de devenir « non » ; oui ou non l'efface.
- * `showOnHome` (défaut false) : pastille « Cycle · J19 » sur l'accueil de l'élève. Rien ne change : même monde.
+ * `showOnHome` (défaut false) : sa ligne sur l'accueil de l'élève. `share` : ce que lit son coach (engine/cycle.js). `adapt` (défaut
+ * true) : ce qui est noté adapte la séance du jour. Rien ne change : même monde.
  */
 export const setCycleSettings = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
@@ -1215,7 +1280,8 @@ export const setCycleSettings = cmd((w, a, now) => {
     else if (typeof a.regular === "boolean") { next.regular = a.regular; delete next.unsure; }
     else return w;
   }
-  if (a.share !== undefined) { if (a.share !== "rien" && a.share !== "phase") return w; next.share = a.share; }
+  if (a.share !== undefined) { if (!["rien", "phase", "ressenti"].includes(a.share)) return w; next.share = a.share; }
+  if (a.adapt !== undefined) { if (typeof a.adapt !== "boolean") return w; if (a.adapt) delete next.adapt; else next.adapt = false; }
   if (a.showOnHome !== undefined) { if (typeof a.showOnHome !== "boolean") return w; next.showOnHome = a.showOnHome; }
   if (!next.enabled) next.share = "rien";
   const same = c.cycle && Object.keys({ ...cur, ...next }).every(k => /** @type {any} */ (cur)[k] === /** @type {any} */ (next)[k]);
@@ -1488,7 +1554,7 @@ export const setConsent = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   if (!c) return w;
   if (a.scope === "cycle") {
-    if (a.value !== "rien" && a.value !== "phase") return w;
+    if (!["rien", "phase", "ressenti"].includes(a.value)) return w;
     return setClient(w, c.id, x => ({ ...x, consent: { ...x.consent, cycle: a.value, grantedAt: now }, cycle: x.cycle ? { ...x.cycle, share: a.value } : x.cycle }));
   }
   if (!SHARE_SCOPES.includes(a.scope) || typeof a.value !== "boolean") return w;
@@ -1725,7 +1791,7 @@ export const undoDecision = cmd((w, a, now) => {
   // Une protection santé (zone à ménager, douleur) ne saute jamais d'un toucher, et une annulation ne réécrit jamais des
   // séries déjà faites sur un exercice de remplacement (voir `canUndo`).
   // Seul le remplacement en vigueur d'un exercice s'annule (`isSupersededReplacement`).
-  if (isSafetyAdaptation(d) || doneOnReplacement(w, d) > 0 || isSupersededReplacement(w, d)) return w;
+  if (isSafetyAdaptation(d, a.by === "coach" ? "coach" : "eleve") || doneOnReplacement(w, d) > 0 || isSupersededReplacement(w, d)) return w;
   const n = patchDecision(w, d.id, { status: "annulee" }), back = revertEffects(n, d);
   if (d.kind === "calories" && back === n) return w; // cible changée à la main depuis : rien à défaire, et rien à annoncer
   return undoNotice(back, d, now);

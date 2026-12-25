@@ -20,6 +20,7 @@ import { byPercent } from "./max.js";
 import { painOn } from "./readiness.js";
 import { repriseOf } from "./reprise.js";
 import { sharedPlan, HEALTH_RULE } from "./session.js";
+import { isCycleWhy } from "../domain/cycle-day.js";
 import { rulesOf, clientOf, daysOf, programFor, tzOf, at, shift, isNum, sessionOfLog, sessionItems, logsOf, setsOf, todayOf, endDot } from "./util.js";
 import { SeanceNom, laSeance, jourTxt, kgTxt, low } from "./words.js";
 import { arr, addDecision, addMessage, decisionOf, patchDecision } from "./ops.js";
@@ -276,10 +277,12 @@ const PAIN_RULE = /^Douleur au-dessus\b/;
  * `data.safety: "zone"`) ou une zone douloureuse (douleur signalée, `data.safety: "douleur"`). Elle ne s'annule jamais
  * d'un toucher, ni par l'élève, ni depuis un reçu du coach : pour la lever, on change le profil santé (zones à ménager)
  * ou la douleur du jour, et les séances suivantes suivent. Les décisions écrites avant `safety` se lisent à leur règle.
- * @param {Decision|null|undefined} d
+ * Ce que l'élève a noté de son cycle (`CYCLE_RULE`) : son choix à elle seule. L'élève l'annule d'un toucher, son coach jamais.
+ * @param {Decision|null|undefined} d @param {'eleve'|'coach'} [by] qui annule
  */
-export function isSafetyAdaptation(d) {
+export function isSafetyAdaptation(d, by = "eleve") {
   if (!d || (d.kind !== "exercice_remplace" && d.kind !== "exercice_retire")) return false;
+  if (by === "coach" && isCycleWhy(d)) return true;
   const data = d.data || {};
   return data.safety === "zone" || data.safety === "douleur" || !!data.zone || d.rule === HEALTH_RULE || PAIN_RULE.test(d.rule || "");
 }
@@ -503,7 +506,7 @@ export function canUndo(world, d, now, by = "eleve") {
   const known = agendaKind || ["exercice_remplace", "exercice_retire", "hausse_charge", "baisse_charge", "calories", "volume", "semaine_allegee"].includes(d.kind);
   if (!known) return false; // journée recalculée… : rien à défaire
   if (d.kind === "semaine_allegee") return d.status === "approuvee" && typeof data.week === "string" && data.week >= mondayOf(todayOf(c, now));
-  if (isSafetyAdaptation(d) || doneOnReplacement(world, d) > 0 || isSupersededReplacement(world, d)) return false;
+  if (isSafetyAdaptation(d, by) || doneOnReplacement(world, d) > 0 || isSupersededReplacement(world, d)) return false;
   const after = revertEffects(patchDecision(world, d.id, { status: "annulee" }), d);
   if (agendaKind) return agendaSig(world, c, now) !== agendaSig(after, c, now);
   if (d.kind === "exercice_remplace" || d.kind === "exercice_retire") return after !== world && planSig(world, c, now) !== planSig(after, c, now);

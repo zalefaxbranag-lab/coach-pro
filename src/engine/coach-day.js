@@ -11,6 +11,7 @@
  */
 import { zoneLabel } from "../domain/zones.js";
 import { jointWhy } from "../domain/health.js";
+import { cycleFeltShared } from "../domain/cycle-day.js";
 import { joinFr } from "../lib/format.js";
 import { fmtDuration } from "../lib/dates.js";
 import { isNum, daysOf, todayOf, rulesOf, dayWord } from "./util.js";
@@ -67,6 +68,9 @@ export function formOfDay(w, c, now) {
   return { lines, said: true };
 }
 
+/** Ce que l'élève ressent de son cycle, en mots pour son coach ; "" : pas partagé (il lit « adaptée », sans raison). @param {Client} c @param {import("./session.js").TodayPlan} plan */
+const cycleSaid = (c, plan) => (cycleFeltShared(c) && plan.ease ? plan.ease.said || "journée difficile" : "");
+
 /**
  * Pourquoi la séance du jour est adaptée, à la suite de sa durée : « version légère (forme basse) », « mode prudent (douleur
  * signalée) », "" pour une séance normale. Dans l'ordre où la séance se décide (`buildPlan`, session.js) : le feu vert d'un médecin
@@ -80,6 +84,7 @@ export function modeSaid(w, c, plan) {
     if (plan.clearance) return why("feu vert d'un médecin attendu"); // dit au coach quel que soit le partage, comme sa carte
     // « En parler d'abord » (ELV-06) : le questionnaire, que le coach lit toujours ; une grossesse dite en privé, jamais.
     if (plan.talk) return why(careHushed(c) ? "adaptée aujourd'hui" : "avis d'un professionnel de santé attendu");
+    if (plan.modeBy === "cycle") return why(cycleSaid(c, plan) || "adaptée aujourd'hui");
     const r = seen ? plan.readiness : null, head = painListOf(r).find(p => p.zone === "tete");
     if (!r) return why("adaptée aujourd'hui");
     return r.afterSick === "unpeu" ? why("se remet d'un jour malade") : r.sleep === 1 && r.energy === 1 ? why("forme basse")
@@ -90,6 +95,7 @@ export function modeSaid(w, c, plan) {
   if (plan.modeBy === "reprise" && plan.reprise) return sessionsUnseen(w, c) ? `séance de reprise (rien de noté ici depuis ${breakWords(plan.reprise.days)})` : `séance de reprise (après ${breakSaid(plan.reprise)})`;
   // Questionnaire santé, que le coach lit toujours : « os ou articulation », sans savoir où.
   if (plan.modeWhy === jointWhy() || plan.modeWhy === jointWhy(true)) return "mode prudent (os ou articulation, sans savoir où)";
+  if (plan.modeBy === "cycle") { const said = cycleSaid(c, plan); return said ? `version adaptée (${said})` : "version adaptée aujourd'hui"; }
   if (plan.modeBy === "grossesse") return careHushed(c) ? "version adaptée aujourd'hui" : "mode prudent (grossesse ou accouchement récent)";
   if (!seen) return "version adaptée aujourd'hui";
   const threshold = rulesOf(w, c.id).painThreshold;

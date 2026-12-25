@@ -52,9 +52,9 @@ export const leads = c => !!pregnancyCare(c) && isNum(c && c.health && c.health.
 
 /**
  * Ce que l'app ne propose pas d'elle-même à cet élève aujourd'hui, dans « Remplacer », l'assistant et « Changer l'exercice » du coach :
- * la règle de sa séance (`guardOf`). @param {Client|null|undefined} c @param {{ mode?: string }|null|undefined} plan
+ * la règle de sa séance (`guardOf`). @param {Client|null|undefined} c @param {{ mode?: string, ease?: import("../domain/cycle-day.js").Ease }|null|undefined} plan
  */
-export const guardFor = (c, plan) => guardOf({ pregnant: !!pregnancyCare(c), mode: plan && plan.mode, lead: leads(c) });
+export const guardFor = (c, plan) => guardOf({ pregnant: !!pregnancyCare(c), mode: plan && plan.mode, lead: leads(c), ease: plan && plan.ease });
 
 /**
  * Ce que l'app remplace d'office dans ce programme pour une grossesse ou un accouchement récent, exercice par exercice : une fois que

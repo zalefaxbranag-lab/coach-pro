@@ -194,7 +194,7 @@ test("le coach a regardé chaque fiche récemment, sans voir ce qui n'est pas pa
     const view = k.lastCoachView;
     assert.ok(view && typeof view === "object", `${c.id} : vue du coach`);
     const shared = new Set(["seances", ...["forme", "corps", "nutrition", "photos"].filter(s => k[s] === true)]);
-    if (c.cycle && c.cycle.enabled && k.cycle === "phase") shared.add("cycle");
+    if (c.cycle && c.cycle.enabled && k.cycle !== "rien") shared.add("cycle");
     assert.ok(Object.keys(view).length > 0);
     for (const [s, t] of Object.entries(view)) {
       assert.ok(shared.has(s), `${c.id} : « ${s} » vu sans être partagé`);

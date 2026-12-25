@@ -20,6 +20,7 @@ import { EXERCISES, getExercise, alternativesFor, isFeasible, bodyweightVariant,
 import { noHarder, impactOf, effortOf } from "../domain/effort.js";
 import { easierFor } from "../domain/beginner.js";
 import { pregnancyAvoids, pregnancyLast } from "../domain/pregnancy.js";
+import { cycleBar, easeBars } from "../domain/cycle-day.js";
 
 /** @typedef {import("../domain/exercises.js").Exercise} Exercise */
 /** @typedef {import("../lib/types.js").Item} Item */
@@ -48,12 +49,13 @@ export const notCalm = id => { const e = getExercise(id); return !!e && (isDeman
  * Ce que l'app ne choisit pas, ni ne propose, à cet élève aujourd'hui (ELV-06) : la même règle pour un remplacement d'office,
  * « Remplacer », l'assistant et « Changer l'exercice » chez le coach. Grossesse ou accouchement récent : ce que ses séances écartent.
  * Séance douce : ce qui n'est pas doux (`isCalm`), même si le coach choisit les exercices (`lead`).
- * @param {{ pregnant?: boolean, mode?: string|null, lead?: boolean, novice?: boolean }} o @returns {SwapGuard} vide : rien de particulier
+ * `ease` : ce que l'élève note de son cycle aujourd'hui (domain/cycle-day.js) ; ce que ses signes écartent ne revient pas comme remplaçant.
+ * @param {{ pregnant?: boolean, mode?: string|null, lead?: boolean, novice?: boolean, ease?: import("../domain/cycle-day.js").Ease|null }} o @returns {SwapGuard} vide : rien de particulier
  */
-export function guardOf({ pregnant = false, mode = "", lead = false, novice = false }) {
-  const soft = mode === "legere", easy = novice ? { novice } : {};
-  if (!pregnant && !soft) return easy;
-  return { ...easy, ban: e => (pregnant && pregnancyAvoids(e)) || (soft && !isCalm(e)), last: pregnant ? pregnancyLast : undefined, lead: lead && !soft };
+export function guardOf({ pregnant = false, mode = "", lead = false, novice = false, ease = null }) {
+  const soft = mode === "legere", easy = novice ? { novice } : {}, bars = easeBars(ease);
+  if (!pregnant && !soft && !bars) return easy;
+  return { ...easy, ban: e => (pregnant && pregnancyAvoids(e)) || (soft && !isCalm(e)) || (bars && !!cycleBar(e, ease)), last: pregnant ? pregnancyLast : undefined, lead: lead && !soft };
 }
 
 /** Mobilité douce, dernier recours : un mouvement simple, sans matériel, dans cet ordre. */

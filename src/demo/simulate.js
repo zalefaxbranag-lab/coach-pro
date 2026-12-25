@@ -29,6 +29,7 @@ import {
 } from "../engine/util.js";
 import { PERSONAS } from "./personas.js";
 import { MEALS, MEAL_BANKS } from "./meals.js";
+import { SIGNS, cycleShared } from "../domain/cycle-day.js";
 import { coachPrograms, copyProgram } from "./programs.js";
 
 /** @typedef {import("../lib/types.js").World} World */
@@ -142,7 +143,7 @@ function makeClient(p, today, since, tz, programId) {
   };
   if (p.billing.formula === "forfait") { c.billing.sessionsTotal = p.billing.total || 10; c.billing.sessionsUsed = 0; }
   if (p.habits && p.habits.length) c.habits = [...p.habits];
-  if (p.cycle) c.cycle = { ...p.cycle };
+  if (p.cycle) { const { today: _, ...cy } = p.cycle; c.cycle = cy; }
   const nth = PERSONAS.indexOf(p);
   if (nth >= 0 && !NO_PHONE.has(p.id)) c.phone = fictionalPhone(1200 + nth * 37);
   if (p.nutrition) c.nutrition = p.nutrition;
@@ -297,13 +298,18 @@ function makeSets(pl, t0, rd, form, boost, hold) {
   return { sets: out, end: t + 3 * MIN, hard };
 }
 
+/** Un des élèves de la démo (et pas un profil tiré au hasard par les tests) ? @param {any} p */
+const nthPersona = p => PERSONAS.includes(p);
+/** Ressenti et signes des jours de règles, du premier au cinquième : fixes, sans tirage de plus. @type {readonly { feel:1|2|3, signs?:import("../domain/cycle-day.js").CycleSign[] }[]} */
+const FELT = Object.freeze([{ feel: 2, signs: ["crampes"] }, { feel: 1, signs: ["crampes", "fatigue"] }, { feel: 2, signs: ["fatigue"] }, { feel: 3 }, { feel: 3 }]);
+
 /** Dernière visite du coach sur la fiche, en jours avant aujourd'hui (sinon la veille). */
 const VIEW_AGO = /** @type {Record<string, number>} */ ({ thomas: 4, gerard: 3, mehdi: 5 });
 /** Périmètres que l'élève partage : le coach ne « voit » que ceux-là. @param {Client} c @returns {string[]} */
 function sharedScopes(c) {
   const k = /** @type {any} */ (c.consent || {});
   const out = ["seances", ...["forme", "corps", "nutrition", "photos"].filter(s => k[s] === true)];
-  if (c.cycle && c.cycle.enabled && k.cycle === "phase") out.push("cycle");
+  if (c.cycle && c.cycle.enabled && cycleShared(c)) out.push("cycle");
   return out;
 }
 
@@ -361,14 +367,23 @@ function liveClient(p, ctx) {
   let talkIdx = rp.int(0, talkBank.length - 1);
   const coachName = coach.firstName;
 
-  // ---------- Cycle : jours de règles (relatifs à l'arrivée), sans aucune prédiction
-  /** @type {Map<number, {flow:'leger'|'moyen'|'abondant', feel:1|2|3}>} */
+  // ---------- Cycle : jours de règles (relatifs à l'arrivée), sans aucune prédiction. Les deux premiers jours pèsent, les suivants
+  // presque pas (`FELT`) : ce que l'élève note ces jours-là adapte la séance du jour, comme dans la vraie vie.
+  /** @type {Map<number, NonNullable<import("../lib/types.js").Day["cycle"]>>} */
   const flow = new Map();
   if (p.cycle && p.cycle.enabled) {
     const FLOW = /** @type {const} */ (["moyen", "abondant", "moyen", "leger", "leger"]);
     for (let s = dn(since) - rp.int(0, 26); s <= todayDn; s += p.cycle.regular ? 28 + rp.int(-1, 1) : rp.int(24, 34)) {
       const len = rp.int(4, 5);
-      for (let i = 0; i < len; i++) flow.set(s + i, { flow: FLOW[i], feel: /** @type {1|2|3} */ (i < 2 ? rp.int(1, 2) : rp.int(2, 3)) });
+      for (let i = 0; i < len; i++) {
+        const feel = /** @type {1|2|3} */ (i < 2 ? rp.int(1, 2) : rp.int(2, 3));
+        flow.set(s + i, nthPersona(p) ? { flow: FLOW[i], ...FELT[i] } : { flow: FLOW[i], feel, ...((s + i + feel) % 3 ? { signs: [SIGNS[(s + i) % SIGNS.length].id] } : {}) });
+      }
+    }
+    // « Aujourd'hui, jour 2 » : le cycle en cours commence là, et les précédents quatre semaines avant.
+    if (p.cycle.today) {
+      flow.clear();
+      for (let s = todayDn - p.cycle.today + 1; s >= dn(since); s -= 28) for (let i = 0; i < 5; i++) if (s + i <= todayDn) flow.set(s + i, { flow: FLOW[i], ...FELT[i] });
     }
   }
 
@@ -493,7 +508,7 @@ function liveClient(p, ctx) {
     const tour = p.tape && client.consent.corps ? p.tape.at.indexOf(ago) : -1;
     if (tour >= 0) at_(T(key, p.tape && p.tape.by ? sessionMin + 50 : morning + 4, tz), (x, t) => logMeasures(x, { clientId: id, by: p.tape && p.tape.by, values: Object.fromEntries(MEASURES.flatMap(m => { const l = p.tape && p.tape[m.id]; return l ? [[m.id, l[tour]]] : []; })) }, t));
     const fl = flow.get(d);
-    if (fl && !quiet) at_(T(key, morning + 10, tz), (x, t) => C.logCycle(x, { clientId: id, flow: fl.flow, feel: fl.feel }, t));
+    if (fl && !quiet) at_(T(key, morning + 10, tz), (x, t) => C.logCycle(x, { clientId: id, ...fl }, t));
 
     // Repas (complet, expert)
     if (nutri && !quiet && !sick && rd.chance(settled ? Math.max(p.meals, 0.6) : ago <= 21 ? p.meals : p.meals * 0.6)) {

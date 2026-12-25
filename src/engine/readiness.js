@@ -9,7 +9,8 @@
  *   (VE-01) → séance prudente (une série de moins, plus de marge, exercices de la zone remplacés) ;
  * - sinon → séance normale. Une douleur sous le seuil n'interdit que la hausse de charge sur la zone.
  * Plusieurs douleurs le même jour (VE-04) : la plus forte décide, toutes les zones sont ménagées. Au seuil ou au-dessus,
- * jamais « la séance normale quand même » (`firm`). Le cycle ne change jamais le mode tout seul.
+ * jamais « la séance normale quand même » (`firm`). Ce que l'élève note de son cycle s'ajoute après, dans session.js (`easeFor`), jamais
+ * par-dessus ces règles-ci ; le calendrier seul ne change rien.
  */
 import { isHeadZone, zoneLabel } from "../domain/zones.js";
 import { getExercise, onKnees } from "../domain/exercises.js";
