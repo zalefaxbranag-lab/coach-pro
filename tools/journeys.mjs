@@ -517,6 +517,17 @@ function makeT({ page, ctx, base, rec, ctxDef, browser, shotDir, def }) {
 const BILANS = '[data-card="~bilans"] .ca-hit';
 /** Le seul bouton plein d'un bilan : il envoie la réponse (ou valide sans répondre) et amène le suivant. */
 const SEND = /^(Envoyer à .+|Valider sans répondre)$/;
+/** Une réponse pas encore vue jusqu'au bout ne part pas : ce bouton l'amène à l'écran (RC1-06). */
+const READ = /^Lire avant d'envoyer$/;
+/** Envoie la réponse à l'écran, après l'avoir lue si l'app le demande. @param {any} t */
+async function readAndSend(t) {
+  if (await t.page.getByRole("button", { name: READ }).count()) {
+    await t.tap(READ);
+    await t.page.getByRole("button", { name: SEND }).last().waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("« Lire avant d'envoyer » n'amène pas la réponse à l'écran"); });
+    await t.page.waitForTimeout(650); // le mot du bouton vient de changer sous le doigt : ce toucher-là n'envoie rien
+  }
+  await t.tap(SEND);
+}
 /** Ouvre les chiffres d'un bilan (et son résumé entier), s'ils sont repliés. @param {any} t */
 const figures = async t => { await t.see(/Sa semaine/, { timeout: 10000 }); const b = t.page.getByRole("button", { name: "Voir les chiffres", exact: true }).first(); if (await b.count()) { await b.click(); await t.page.waitForTimeout(300); } };
 /** Fiche élève : la page rangée derrière une ligne → son onglet, et le début de la ligne. @type {Record<string, [string, RegExp]>} */
@@ -623,7 +634,7 @@ J("C03", "coach", "Bilans en série : valider, annuler (toast), finir la série"
     // Le copilote est coupé : le modèle du moteur arrive dans le champ.
     await t.page.waitForFunction(() => { const a = document.querySelector("textarea"); return a && a.value.trim().length > 10; }, null, { timeout: 8000 })
       .catch(() => { throw new Check("aucun modèle de réponse proposé (IA coupée)"); });
-    await t.tap(SEND);
+    await readAndSend(t);
     await t.see(new RegExp(`Bilan 2 sur ${n}`));
     await t.undoToast(/Bilan .* validé|réponse envoyée/);
     await t.see(new RegExp(`Bilan 1 sur ${n}`), { msg: "l'annulation ne ramène pas le bilan 1" });
@@ -634,7 +645,7 @@ J("C03", "coach", "Bilans en série : valider, annuler (toast), finir la série"
     for (let i = 1; i <= n; i++) {
       await t.see(new RegExp(`Bilan ${i} sur ${n}`));
       await t.page.waitForFunction(() => { const a = document.querySelector("textarea"); return !a || a.value.trim().length > 0; }, null, { timeout: 8000 }).catch(() => {});
-      await t.tap(SEND);
+      await readAndSend(t);
     }
     await t.see(new RegExp(`${n} bilans validés en`));
     ok((await t.page.locator(".ca-ck-people li").filter({ hasText: /Réponse envoyée/ }).count()) === n, "le récap ne dit pas à qui une réponse est partie");
@@ -684,7 +695,7 @@ J("C04", "coach", "Brouillon de réponse au bilan : IA simulée, puis IA coupée
     const area = t.page.getByRole("textbox", { name: /Ta réponse à/ }).first();
     await area.fill(`${aiText} À jeudi !`);
     await t.notSee(/Brouillon IA/, "l'étiquette « Brouillon IA » reste après une modification du coach");
-    await t.tap(SEND);
+    await readAndSend(t);
     await t.toast(/réponse envoyée/);
     const m2 = await t.world((w, txt) => { const x = [...w.messages].reverse().find(m => m.from === "coach" && m.text === txt); return x ? { ai: !!x.ai } : null; }, `${aiText} À jeudi !`);
     ok(m2, "la réponse corrigée n'est pas dans le fil");
@@ -710,7 +721,7 @@ J("C04", "coach", "Brouillon de réponse au bilan : IA simulée, puis IA coupée
     await t.tap(/Revenir à mon texte/);
     ok((await plain(area.inputValue())).trim() === mine, "« Revenir à mon texte » ne rend pas le texte du coach tel quel");
     await t.see(/Améliorer/);
-    await t.tap(SEND);
+    await readAndSend(t);
     await t.toast(/réponse envoyée/);
     const sent = await t.world((w, txt) => w.messages.some(m => m.from === "coach" && m.text === txt && !m.ai), mine);
     ok(sent, "le texte du coach n'est pas parti tel quel");
@@ -5600,7 +5611,7 @@ async function bilansToInes(u) {
     const name = (await u.page.locator(".ca-ck-body .h2, .ca-ck-body h2").first().innerText().catch(() => "")).trim();
     if (/^Inès(\s|$)/.test(name)) return { i, n };
     await u.page.waitForFunction(() => { const a = document.querySelector("textarea"); return !a || a.value.trim().length > 0; }, null, { timeout: 8000 }).catch(() => {});
-    await u.tap(SEND);
+    await readAndSend(u);
   }
   throw new Check("pas de bilan d'Inès dans la série");
 }
@@ -5610,7 +5621,7 @@ async function bilansFinish(u, from, n) {
   for (let i = from; i <= n; i++) {
     await u.see(new RegExp(`Bilan ${i} sur ${n}`));
     await u.page.waitForFunction(() => { const a = document.querySelector("textarea"); return !a || a.value.trim().length > 0; }, null, { timeout: 8000 }).catch(() => {});
-    await u.tap(SEND);
+    await readAndSend(u);
   }
   await u.see(new RegExp(`${n} bilans validés en`));
 }
@@ -5631,7 +5642,7 @@ J("C32", "coach", "Bilan d'Inès et sa question restée ouverte (le mariage) : v
   });
   await t.step("valider le bilan seul : la question d'Inès n'est pas fermée", async () => {
     await t.page.waitForFunction(() => { const a = document.querySelector("textarea"); return !a || a.value.trim().length > 0; }, null, { timeout: 8000 }).catch(() => {});
-    await t.tap(SEND);
+    await readAndSend(t);
     const l = await t.toast(/Bilan validé, réponse envoyée à Inès|Bilan d'Inès validé/);
     ok(!/sa question/.test(await textOf(l)), "le message dit que sa question a reçu une réponse");
     if (at.i < at.n) await bilansFinish(t, at.i + 1, at.n);
@@ -5660,7 +5671,7 @@ J("C32", "coach", "Bilan d'Inès et sa question restée ouverte (le mariage) : v
     await s.tap("Répondre aussi à sa question");
     await s.fill(/^Ta réponse à la question d'Inès/, answer);
     await s.page.waitForFunction(() => { const a = document.querySelector("textarea"); return !a || a.value.trim().length > 0; }, null, { timeout: 8000 }).catch(() => {});
-    await s.tap(SEND);
+    await readAndSend(s);
     await s.toast(/Bilan validé, réponses au bilan et à sa question envoyées à Inès|Bilan validé, réponse à sa question envoyée à Inès/);
     if (at.i < at.n) await bilansFinish(s, at.i + 1, at.n);
     else await s.see(new RegExp(`${at.n} bilans validés en`));
@@ -6140,7 +6151,7 @@ J("C35", "coach", "Bilans au pouce : le message « Bilan validé » ne couvre ni
   /** Place à l'écran de « Envoyer à … », du pied du bilan, du message et de son « Annuler ». */
   const geo = () => P.evaluate(() => {
     const r = (/** @type {Element|null|undefined} */ e) => { if (!e) return null; const b = e.getBoundingClientRect(); return { top: b.top, bottom: b.bottom, left: b.left, right: b.right }; };
-    const btn = [...document.querySelectorAll(".ca-ck-foot button")].find(b => /^(Envoyer à |Valider sans répondre)/.test((/** @type {HTMLElement} */ (b)).innerText.trim()));
+    const btn = [...document.querySelectorAll(".ca-ck-foot button")].find(b => /^(Envoyer à |Valider sans répondre|Lire avant d'envoyer)/.test((/** @type {HTMLElement} */ (b)).innerText.trim()));
     const toast = [...document.querySelectorAll(".toasts .toast")].pop();
     const undo = toast && [...toast.querySelectorAll("button")].find(b => /Annuler/.test((/** @type {HTMLElement} */ (b)).innerText));
     return { btn: r(btn), foot: r(document.querySelector(".ca-ck-foot")), toast: r(toast), undo: r(undo), text: toast ? (/** @type {HTMLElement} */ (toast)).innerText.replace(/\s+/g, " ").trim() : "" };
@@ -6181,12 +6192,20 @@ J("C35", "coach", "Bilans au pouce : le message « Bilan validé » ne couvre ni
     ok(!meets(g.undo, g.btn), `« Annuler » ${rect(g.undo)} tombe sur « Envoyer à … » ${rect(g.btn)}`);
     await t.shot("message-hors-du-pouce");
   });
-  await t.step("1,2 s plus tard, toucher la droite de « Envoyer à … » valide le bilan suivant, jamais « Annuler »", async () => {
+  await t.step("1,2 s plus tard, toucher la droite du bouton fait défiler puis valide le bilan suivant, jamais « Annuler »", async () => {
     await P.waitForTimeout(400);
-    const b = await P.locator(".ca-ck-foot").getByRole("button", { name: SEND }).first().boundingBox();
-    ok(!!b, "« Envoyer à … » sans place à l'écran");
-    await P.mouse.click(/** @type {any} */ (b).x + /** @type {any} */ (b).width * 0.85, /** @type {any} */ (b).y + /** @type {any} */ (b).height / 2);
-    await P.waitForTimeout(900);
+    // Réponse sous le pli : un premier toucher l'amène à l'écran, un second l'envoie. Au même endroit : le pouce ne bouge pas.
+    for (let i = 0; i < 2; i++) {
+      const g = await geo(), b = /** @type {any} */ (g.btn);
+      ok(!!b, "« Envoyer à … » sans place à l'écran");
+      const unread = await P.locator(".ca-ck-foot").getByRole("button", { name: READ }).count();
+      await P.mouse.click(b.left + (b.right - b.left) * 0.85, (b.top + b.bottom) / 2);
+      await P.waitForTimeout(900);
+      if (!unread) break;
+      ok((await valid()).length === 1, `« Lire avant d'envoyer » a validé un bilan : ${JSON.stringify(await valid())}`);
+      const seen = await P.evaluate(() => { const ta = document.querySelector(".ca-ck-step textarea"), f = document.querySelector(".ca-ck-foot"); return !!ta && !!f && ta.getBoundingClientRect().bottom <= f.getBoundingClientRect().top + 1; });
+      ok(seen, "la fin de la réponse n'est pas à l'écran après « Lire avant d'envoyer »");
+    }
     ok(new RegExp(`^Bilan 3 sur ${n}$`).test(await head()), `après le toucher : « ${await head()} » au lieu de « Bilan 3 sur ${n} »`);
     await t.notSee(/Annulé\./, "le toucher sur « Envoyer à … » a annulé le bilan d'avant");
     ok((await valid()).length === 2, `bilans validés : ${JSON.stringify(await valid())} (attendu : 2)`);
@@ -6217,6 +6236,7 @@ J("C35", "coach", "Bilans au pouce : le message « Bilan validé » ne couvre ni
       });
       mo.observe(box, { childList: true });
     });
+    if (await P.locator(".ca-ck-foot").getByRole("button", { name: READ }).count()) { await P.locator(".ca-ck-foot").getByRole("button", { name: READ }).click(); await P.waitForTimeout(900); }
     await P.locator(".ca-ck-foot").getByRole("button", { name: SEND }).first().click();
     await t.toast(new RegExp(`Bilan validé, réponse envoyée à ${reEsc(third)}\\.`));
     await P.waitForFunction(() => !!(/** @type {any} */ (window).__c35), null, { timeout: 4000 }).catch(() => { throw new Check("mesure à 150 ms non faite"); });
@@ -9356,7 +9376,7 @@ J("C90", "coach", "Un message prêt se lit en entier avant de partir ; corrigé 
     await t.shot("message-en-entier");
   });
   await t.step("ce qui part : le texte tapé, en espaces ordinaires", async () => {
-    await t.tap(SEND);
+    await readAndSend(t);
     await t.page.waitForTimeout(600);
     const m = await t.saved("demo", (/** @type {any} */ w) => (w.messages.filter((/** @type {any} */ x) => x.clientId === "karim" && x.from === "coach").pop() || {}).text || "");
     ok(/Ça va \? Dis-moi\. Comment/.test(m) && !/\u00a0/.test(m), `envoyé : ${m}`);
@@ -11608,7 +11628,7 @@ J("C120", "coach", "Vendredi, Julie a fait 2 séances sur 3 : la fiche, le bilan
     said = await bilanReply(t);
     ok(/déjà 2 séances sur 3/.test(said) && /Il te reste une séance d'ici dimanche\./.test(said) && !/sur 2\b|manquée/.test(said), `réponse prête : ${said}`);
     await t.shot("bilan");
-    await t.tap(SEND);
+    await readAndSend(t);
     await t.toast(/Julie/);
   });
   await t.step("lundi, la séance du vendredi n'a pas été faite : la fiche dit 2 sur 3, le bilan validé aussi", async () => {
@@ -11634,7 +11654,7 @@ J("C121", "coach", "Lundi, le bilan de Thomas de la semaine du 14 décembre, val
     const said = await bilanReply(t);
     ok(/^Thomas, je n'ai que tes chiffres pour la semaine du 14 décembre : 1 séance sur 3/.test(said) && !/cette semaine|semaine prochaine/.test(said), `réponse prête : ${said}`);
     await t.shot("bilan");
-    await t.tap(SEND);
+    await readAndSend(t);
     await t.toast(/Thomas/);
   });
   await t.step("chez Thomas, qui vient de faire 3 séances sur 3 : « Léa a répondu à ton bilan » ; le mot dit « bilan du 14 déc. », et la bonne semaine", async () => {
@@ -14442,14 +14462,14 @@ J("C136", "coach", "Un bilan tient sur une page : ce que l'élève en dit, sa se
     ok((await count()) === n, `un message est parti à ${who}`);
   });
   await t.step("le reste de la série, puis le bilan passé revient", async () => {
-    for (let i = 0; i < 6 && (await t.page.locator(".ca-ck-go").count()); i++) { await t.page.waitForTimeout(900); await t.tap(SEND); }
+    for (let i = 0; i < 6 && (await t.page.locator(".ca-ck-go").count()); i++) { await t.page.waitForTimeout(900); await readAndSend(t); }
     await t.see(/4 bilans validés/);
     await t.see(/1 bilan passé, toujours à valider/);
     await t.shot("recap");
     await t.tap(/^Reprendre$/);
     await t.see(/Bilan 5 sur 5|Bilan \d sur 5/);
     await t.page.waitForTimeout(900);
-    await t.tap(SEND);
+    await readAndSend(t);
     await t.see(/5 bilans validés/);
     await t.tap(/^Retour à Aujourd'hui$/);
     await t.see(/Bon(?:jour|soir)/);
