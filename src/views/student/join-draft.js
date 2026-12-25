@@ -4,7 +4,7 @@
    rouvert ne fassent rien perdre. Jamais dans un lien ; effacé à la fin de l'accueil et quand une invitation neuve
    s'installe ; oublié au bout de 7 jours. Relecture pure et stricte (`draftFrom`). */
 import { LS_PREFIX } from "../../config.js";
-import { HEALTH_IDS, UNSURE, isAnswered } from "../../domain/health.js";
+import { HEALTH_IDS, UNSURE, healthWords, isAnswered } from "../../domain/health.js";
 import { CARE_ZONES } from "../../domain/zones.js";
 import { clean } from "../../lib/format.js";
 import { TOGGLE_SCOPES } from "./privacy-scopes.js";
@@ -12,8 +12,8 @@ import { TOGGLE_SCOPES } from "./privacy-scopes.js";
 /** @typedef {import("../../domain/health.js").HealthForm} HealthForm */
 /**
  * @typedef {{ clientId: string, step: number, name: string, answers: HealthForm, zones: string[],
- *   share: Record<string, boolean>, at: number }} JoinDraft
- * share : seulement les choix faits (les autres suivent le réglage par défaut).
+ *   words?: Record<string, string>, share: Record<string, boolean>, at: number }} JoinDraft
+ * share : seulement les choix faits (les autres suivent le réglage par défaut). words : ses précisions sous un « oui ».
  */
 
 const DRAFT_KEY = `${LS_PREFIX}join-draft`;
@@ -46,7 +46,7 @@ export function draftFrom(raw, clientId, now) {
   for (const k of TOGGLE_SCOPES) if (typeof s[k] === "boolean") share[k] = s[k];
   const step = Number.isInteger(d.step) ? Math.max(0, Math.min(JOIN_LAST, d.step)) : 0;
   const name = typeof d.name === "string" ? d.name.slice(0, 40) : "";
-  return { clientId, step, name, answers, zones: /** @type {string[]} */ (zones), share, at: d.at };
+  return { clientId, step, name, answers, zones: /** @type {string[]} */ (zones), words: healthWords(d.words, answers), share, at: d.at };
 }
 
 /**

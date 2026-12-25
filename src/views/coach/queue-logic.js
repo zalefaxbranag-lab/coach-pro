@@ -157,10 +157,11 @@ const SECOND = { approuver: ["refuser"], paye: ["relancer"], renouveler: ["relan
  */
 export function gesturesOf(card, phone = false) {
   const acts = Array.isArray(card && card.actions) ? card.actions : [];
-  const kept = acts.filter(a => a.id !== "plus_tard" && (a.id !== "ouvrir" || a.primary || (card.type === "securite" && !!card.ref && card.ref.kind === "sante")));
+  const sante = !!card && card.type === "securite" && !!card.ref && card.ref.kind === "sante"; // réponses santé : écrire, ou « Vu avec Nadia » (RC1-16)
+  const kept = acts.filter(a => a.id !== "plus_tard" && (a.id !== "ouvrir" || a.primary || sante));
   const main = kept.find(a => a.primary) || kept[0] || null;
   const swap = kept.find(a => a.id === "remplacer") || null;
-  const second = swap || (phone && toCall(card) ? "appeler" : kept.find(a => a !== main && !!main && (SECOND[main.id] || []).includes(a.id)) || null);
+  const second = swap || (phone && toCall(card) ? "appeler" : kept.find(a => a !== main && !!main && ((SECOND[main.id] || []).includes(a.id) || (sante && a.id === "vu"))) || null);
   return { main, second, rest: kept.filter(a => a !== main && a !== second), call: phone && second !== "appeler", later: acts.some(a => a.id === "plus_tard") };
 }
 

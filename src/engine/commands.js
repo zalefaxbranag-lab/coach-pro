@@ -7,7 +7,7 @@
  */
 import { getExercise, EQUIPMENT } from "../domain/exercises.js";
 import { isZone, isCareZone } from "../domain/zones.js";
-import { HEALTH_IDS, isFlagged, clearanceIds, jointWhere, talkIds, talkPending } from "../domain/health.js";
+import { HEALTH_IDS, isFlagged, clearanceIds, jointWhere, talkIds, talkPending, formOf, healthWords } from "../domain/health.js";
 import { PREGNANCY_RULE } from "../domain/pregnancy.js";
 import { parseMeal } from "../domain/nutrition.js";
 import { apostrophes } from "../ai/safety.js";
@@ -1511,6 +1511,7 @@ export const coachViewed = cmd((w, a, now) => {
  * seulement avec un « oui » à cette question). Le feu vert d'un médecin déjà déclaré garde sa date (il couvre les signes
  * graves signalés avant lui) et les questions qu'il couvrait et qui restent à « oui » ; un nouveau « oui » le redemande.
  * « J'en ai parlé » (`talked`) suit la même règle.
+ * `words?: {id: texte}` : ce que l'élève précise sous ses « oui » (gardé tel quel s'il n'est pas donné).
  */
 export const answerHealth = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
@@ -1530,9 +1531,13 @@ export const answerHealth = cmd((w, a, now) => {
     const h = { answers, date: todayOf(x, now), flagged, zones };
     if (unsure.length) h.unsure = unsure;
     if (answers.grossesse === true && x.health && x.health.said && x.health.said.born) h.said = { at: x.health.said.at, born: true };
-    // Le coach a déjà vu ces réponses : son « avis médical vu » reste, sauf si un nouveau « oui » apparaît.
-    const before = x.health && x.health.answers ? x.health.answers : {};
-    if (x.health && x.health.coachAck && !HEALTH_IDS.some(id => answers[id] === true && before[id] !== true)) h.coachAck = x.health.coachAck;
+    // Le coach a déjà vu ces réponses : son « avis médical vu » reste, sauf si un nouveau « oui », ou une nouvelle précision, apparaît.
+    const before = x.health && x.health.answers ? x.health.answers : {}, told = (x.health && x.health.words) || {};
+    const words = healthWords(a.words === undefined ? told : a.words, formOf(h));
+    if (Object.keys(words).length) h.words = words;
+    const fresh = HEALTH_IDS.some(id => (answers[id] === true && before[id] !== true) || (!!words[id] && words[id] !== told[id]));
+    if (x.health && x.health.coachAck && !fresh) h.coachAck = x.health.coachAck;
+    if (x.health && x.health.date && (fresh || x.health.newsAt)) h.newsAt = fresh ? now : x.health.newsAt;
     // « Je ne sais pas où » : seulement sous un « oui » aux os et articulations.
     const where = a.whereUnsure === undefined ? !!(x.health && x.health.whereUnsure) : a.whereUnsure;
     if (where && answers.os_articulations === true) h.whereUnsure = true;
@@ -2921,7 +2926,7 @@ export function soloWorldFrom(world, clientId, now) {
   /** @type {any} */
   const health = { answers: { ...(h.answers || {}) }, date: h.date || "", flagged: !!h.flagged, zones: arr(h.zones).map(z => ({ ...z })) };
   // Ce que l'élève a dit de sa santé la suit (feu vert et sa date, « J'en ai parlé », « je ne sais pas », une grossesse écrite dans le fil).
-  for (const k of ["unsure", "cleared", "talked", "whereUnsure", "said", "careAt"]) if (/** @type {any} */ (h)[k] !== undefined) health[k] = JSON.parse(JSON.stringify(/** @type {any} */ (h)[k]));
+  for (const k of ["unsure", "words", "cleared", "talked", "whereUnsure", "said", "careAt"]) if (/** @type {any} */ (h)[k] !== undefined) health[k] = JSON.parse(JSON.stringify(/** @type {any} */ (h)[k]));
   const { lastCoachView, ...consent } = /** @type {any} */ (c.consent || {});
   /** @type {any} */
   const me = {

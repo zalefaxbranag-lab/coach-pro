@@ -1,7 +1,7 @@
 // @ts-check
 // Les lignes automatiques du fil (« Nouveau programme de Samuel… à ta prochaine séance ») s'écrivent pour l'élève : c'est son app. Chez le
 // coach, la même ligne parle au coach (« Programme donné… à sa prochaine séance »). Rien n'est réécrit dans les données : que l'affichage.
-import { deNom } from "../../lib/elision.js";
+import { deNom, queNom } from "../../lib/elision.js";
 
 const esc = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** Fin d'un mot, accents compris (« José » finit par une lettre que `\b` ne voit pas). */
@@ -32,7 +32,7 @@ export function eventForCoach(text, coach, first) {
   if (!hit && !re(`(?:validée?|annulée?|notée?|retirée?|prolongé de 4 semaines) par ${c}${END}`).test(text)) return text;
   const mine = (hit ? text.replace(hit[0], hit[1]) : text)
     .replace(/ Tu le reprends à ta prochaine séance/, " Reprise à sa prochaine séance").replace(/, là où tu en étais/, `, là où ${first} en était`)
-    .replace(/ Ce que tu avais noté dans ton app est gardé\./, ` Ce que ${first} avait noté est gardé.`)
+    .replace(/ Ce que tu avais noté dans ton app est gardé\./, ` Ce ${queNom(first)} avait noté est gardé.`)
     .replace(re(` (notée?) par ${c}${END}`), " $1 par toi").replace(re(` par ${c}${END}`), "").replace(re(` avec ${c}${END}`, "gu"), " avec toi");
   return his(mine).replace(`dis-le à ${coach}`, "corrige-le");
 }

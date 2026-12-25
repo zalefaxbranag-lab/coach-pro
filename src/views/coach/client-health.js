@@ -145,7 +145,7 @@ export function HealthSection({ w, client, now }) {
               : html`<${Notice} tone="warn" title="À prendre en compte dans son programme">
                   ${answered} ${careSessions(client) ? "Son" : "Ses séances ne sont pas bloquées : son"} app lui a donné un conseil pour ${each}. Adapte son programme si besoin.
                 <//>`}
-          <ul class="ca-yes">${yes.map(q => html`<li key=${q.id}><${Icon} name="circle-dot" /><span>« ${q.text} »${unsure.has(q.id) ? html` <b class="ca-nsp">Ne sait pas</b>` : null}${q.id === JOINT_ID && jointNote ? html`<span class="ca-yes-note">${jointNote}</span>` : null}</span></li>`)}</ul>
+          <ul class="ca-yes">${yes.map(q => html`<li key=${q.id}><${Icon} name="circle-dot" /><span>« ${q.text} »${unsure.has(q.id) ? html` <b class="ca-nsp">Ne sait pas</b>` : null}${h.words && h.words[q.id] ? html`<span class="ca-yes-said wrap-any">${`${first} précise\u00a0: «\u00a0${h.words[q.id]}\u00a0»`}</span>` : null}${q.id === JOINT_ID && jointNote ? html`<span class="ca-yes-note">${jointNote}</span>` : null}</span></li>`)}</ul>
           ${talked && html`<${Status} tone="ok" icon="circle-check" label=${`${first} en a parlé à un professionnel de santé : noté le ${fmtLong(dayKey(talked.at, tzOf(client)))}`} />`}
           ${h.coachAck
             ? html`<${Status} tone="ok" icon="circle-check" label=${`Réponses vues avec ${first} le ${fmtLong(dayKey(h.coachAck, tzOf(client)))}`} />`

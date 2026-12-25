@@ -125,5 +125,5 @@ test("il continue sans coach : Moi mène à ses messages ; pas dans un espace so
 test("avant d'arrêter : ce que je garde comprend nos messages", async () => {
   const v = await app(studentWorld(cid), "/suivi/moi/suivi");
   await v.tap(new RegExp(`Arrêter mon suivi avec ${coach}`));
-  assert.match(v.text(), /Tu gardes.*Vos messages, à relire quand tu veux\./);
+  assert.match(v.text(), new RegExp(`Tu gardes.*Tes messages avec ${coach}, à relire quand tu veux\\.`));
 });

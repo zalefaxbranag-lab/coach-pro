@@ -109,10 +109,11 @@ export function consentPreset(level) {
 
 /**
  * Texte du reçu après un changement : « Léa ne voit plus ton poids ni tes mensurations. ». Sur le téléphone d'un élève invité (`unreached`,
- * EQ-15), rien ne part : le reçu dit le choix de l'élève, jamais « Léa voit maintenant ».
- * @param {ScopeId} id @param {boolean|'rien'|'phase'} value @param {string} coach @param {boolean} [unreached] @param {boolean} [habits]
+ * EQ-15), rien ne part : le reçu dit le choix de l'élève, jamais « Léa voit maintenant ». Couper la forme ne coupe pas la sécurité : le
+ * reçu dit tout de suite l'exception, au seuil de son coach (`pain`, EL1-11).
+ * @param {ScopeId} id @param {boolean|'rien'|'phase'} value @param {string} coach @param {boolean} [unreached] @param {boolean} [habits] @param {number} [pain]
  */
-export function consentReceipt(id, value, coach, unreached = false, habits = false) {
+export function consentReceipt(id, value, coach, unreached = false, habits = false, pain = 0) {
   const on = id === "cycle" ? value === "phase" : !!value, [one, two] = pair(id, habits);
   if (unreached) {
     const what = id === "cycle" ? (on ? "la phase de ton cycle" : "ton cycle") : `${one}${two && ` et de ${two}`}`;
@@ -120,7 +121,7 @@ export function consentReceipt(id, value, coach, unreached = false, habits = fal
   }
   if (id === "cycle") return on ? `${coach} voit la phase de ton cycle, jamais les dates.` : `${coach} ne voit plus rien de ton cycle.`;
   const s = scopeOf(id, habits);
-  return on ? `${coach} voit maintenant ${s.noun}.` : `${coach} ne voit plus ${one}${two && ` ni ${two}`}.`;
+  return on ? `${coach} voit maintenant ${s.noun}.` : `${coach} ne voit plus ${one}${two && ` ni ${two}`}${id === "forme" && pain ? `, sauf une douleur à partir de ${pain}/10` : ""}.`;
 }
 
 /**
