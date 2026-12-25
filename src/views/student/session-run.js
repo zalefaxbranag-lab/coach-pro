@@ -18,7 +18,7 @@ import { More } from "../../ui/more.js";
 import { useReveal } from "../../ui/reveal.js";
 import { useToast, useConfirm } from "../../ui/screen.js";
 import {
-  buildSteps, firstOpenStep, isStepDone, stepCounts, stepTitle, groupPosition, restAfter, restLeft, lastSet,
+  buildSteps, firstOpenStep, nextStep, isStepDone, stepCounts, stepTitle, groupPosition, restAfter, restLeft, lastSet,
   targetText, prescText, isCareful, nextValues, setText, clock, lastText, isRecord, countRecords,
   itemSets, setRank, beforeText, planChanges, followSet, feelLabel, blockName, blockDoneTitle, finishGate,
   oddValues, setWords, kgText, kgPicks, modeWords, progressWords, prudentWords, avoidZones, KNEE_PAD,
@@ -298,11 +298,9 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     haptic("tick");
     try { scrollRef.current?.scrollTo({ top: 0 }); } catch { /* rien */ }
   };
-  const nextIdx = (() => {
-    // Après l'étape en cours, la prochaine étape pas encore faite ; sinon simplement la suivante.
-    for (let i = cur + 1; i < steps.length; i++) if (!isStepDone(steps[i], closed)) return i;
-    return cur + 1 < steps.length ? cur + 1 : -1;
-  })();
+  // La suite : l'étape d'après à faire ; à défaut, celle qui reste avant (exercice passé, série supprimée : `back`).
+  const next = nextStep(steps, cur, closed), nextIdx = next.back ? -1 : next.index;
+  // D'elle-même, la séance n'avance que vers l'avant : revenir à ce qui reste se propose, dans le dock.
   const goNext = () => { if (nextIdx >= 0) go(nextIdx); };
   /** Quitter en gardant la séance : « En cours · Reprendre ta séance » le dit sur Aujourd'hui, « En cours » dans Séances ; un message le
    * redirait par-dessus. Demain, elle se range ou se complète (carte « Séance pas terminée »). */
@@ -327,7 +325,8 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     const ok = await confirm({ title: g.title, text: g.text || undefined, confirmLabel: "Annuler la séance", cancelLabel: "Reprendre", danger: true });
     if (ok) cancel();
   };
-  const askFinish = async () => {
+  /** @param {boolean} [sure] ce qui reste vient d'être dit, juste au-dessus du bouton : on ne le redemande pas */
+  const askFinish = async sure => {
     // Avant l'écran d'effort ressenti : le moteur doit accepter de terminer (au moins une série notée, s'il y en avait à noter).
     const gate = finishGate(store.get(), me.id, Date.now(), log.id);
     if (gate.kind === "empty") { setSheet(null); await emptyFinish(gate); return; }
@@ -338,7 +337,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
     const left = plan.items.filter(it => !E.isWarmBlock(it.blockType) && it.sets.length > it.done).length;
     // Journée légère (rien que de la mobilité) : ses mouvements qui restent.
     const moves = plan.setsPlanned ? 0 : plan.items.filter(it => E.isWarmBlock(it.blockType) && it.sets.length > it.done).length;
-    if ((missing > 0 || moves > 0) && !(await confirm({
+    if (sure !== true && (missing > 0 || moves > 0) && !(await confirm({
       title: "Terminer la séance ?",
       text: moves > 0
         ? `Il reste ${moves} ${moves > 1 ? "mouvements" : "mouvement"} de mobilité. Ce que tu as fait est déjà noté.`
@@ -402,19 +401,20 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   /** Prochaine série à faire, en mots (pour l'annonce et le repos). */
   function nextSetText() {
     if (!step) return "";
+    const then = next.index >= 0 ? `${next.back ? "Il te reste" : "Ensuite"} : ${stepTitle(steps[next.index], level)}.` : "";
     if (step.kind === "series") {
       const it = step.items[0];
       const { cur: logged, before, planned } = itemSets(log, it);
       // Essentiel : en mots (« 10 répétitions à 4 kg »), comme les séries notées.
       const said = level === "essentiel" ? setWords : setText;
       if (logged.length < planned) return `Série ${logged.length + 1} : ${said(nextValues(it, logged, before.length, plan.mode), isPerHand(it.exerciseId || ""))}.`;
-      return nextIdx >= 0 ? `Ensuite : ${stepTitle(steps[nextIdx], level)}.` : "";
+      return then;
     }
     if (step.kind === "groupe") {
       const p = groupPosition(step);
-      return p.item ? `Tour ${p.round + 1} : ${p.item.name}.` : nextIdx >= 0 ? `Ensuite : ${stepTitle(steps[nextIdx], level)}.` : "";
+      return p.item ? `Tour ${p.round + 1} : ${p.item.name}.` : then;
     }
-    return nextIdx >= 0 && isStepDone(step, closed) ? `Ensuite : ${stepTitle(steps[nextIdx], level)}.` : "";
+    return isStepDone(step, closed) ? then : "";
   }
   const last = lastSet(log);
   const lastItem = last ? plan.items.find(i => i.itemId === last.itemId) || null : null;
@@ -457,23 +457,26 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
   const where = progressWords(plan, setsDone, true, pos).text, bar = progressWords(plan, setsDone, false, pos);
   const ratio = Math.max(0, Math.min(1, bar.value));
   const modeText = modeWords(plan);
-  // Un seul bouton plein, toujours à la même place : ce que l'étape demande, puis la suite, puis la fin.
+  // Un seul bouton plein, toujours à la même place, dans tous les états de la séance (EL1-01) : ce que l'étape demande, puis la
+  // suite, puis ce qui reste avant (« Il te reste : … »), puis la fin. Jamais un écran sans bouton.
   const over = !!step && isStepDone(step, closed);
+  const finish = (/** @type {'primary'|'ghost'} */ kind) => html`<${Button} kind=${kind} size=${kind === "primary" ? "l" : "m"} block icon="flag" onClick=${() => askFinish(next.left === 1)}>Terminer la séance<//>`;
   const main = act ? html`<${Button} size="l" block icon=${act.icon} class="sa-do" disabled=${act.disabled} onClick=${() => act.go()}>${act.label}<//>`
-    : allDone ? html`<${Button} size="l" block icon="flag" onClick=${askFinish}>Terminer la séance<//>`
-      : over && nextIdx >= 0 ? html`<${Button} size="l" block iconRight="arrow-right" class="sa-next" onClick=${goNext}><span class="clamp2">Suivant : ${stepTitle(steps[nextIdx], level)}</span><//>`
-        : null;
+    : nextIdx >= 0 ? html`<${Button} size="l" block iconRight="arrow-right" class="sa-next" onClick=${goNext}><span class="clamp2">Suivant : ${stepTitle(steps[nextIdx], level)}</span><//>`
+      : next.back ? html`<p class="sa-left" role="status">Il te reste : <b>${stepTitle(steps[next.index], level)}</b>${next.left > 1 ? `, et ${next.left - 1} ${next.left > 2 ? "autres" : "autre"} après` : ""}</p>
+          <${Button} size="l" block iconRight="arrow-right" class="sa-next" onClick=${() => go(next.index)}>Le faire<//>${finish("ghost")}`
+        : finish("primary");
   const counting = showRest && !!rest && rest.sec !== null && left > 0;
   const warmName = step && step.kind === "mobilite" ? (step.block.warmup ? "l'échauffement" : "la mobilité") : "";
   const more = [
     shown && { icon: "repeat", label: `Remplacer ${shown.name}`, sub: "Machine prise, trop dur, pas le matériel", onClick: () => setSheet({ kind: "replace", item: shown }) },
     steps.length > 0 && { icon: "list", label: "Plan de la séance", sub: "Voir la suite, changer d'exercice", onClick: () => setSheet({ kind: "plan" }) },
     warmName && !over ? { icon: "arrow-right", label: `Passer ${warmName}`, onClick: () => { closeStep(/** @type {Step} */ (step).key); goNext(); } }
-      : !over && cur < steps.length - 1 && { icon: "arrow-right", label: "Passer à la suite", sub: "Tu pourras y revenir", onClick: () => go(nextIdx >= 0 ? nextIdx : cur + 1) },
+      : !over && next.index >= 0 && { icon: "arrow-right", label: "Passer à la suite", sub: "Tu pourras y revenir", onClick: () => go(next.index) },
     cur > 0 && { icon: "arrow-left", label: "Revenir en arrière", sub: stepTitle(steps[cur - 1], level).split(" · ")[0], onClick: () => go(cur - 1) },
     counting && { icon: "timer", label: "Raccourcir le repos", sub: "15 secondes de moins", onClick: () => adjust(-15) },
     { icon: "info", label: "Les mots du sport", onClick: () => setSheet({ kind: "words" }) },
-    !allDone && steps.length > 0 && { icon: "flag", label: "Terminer (j'ai fini)", onClick: askFinish },
+    !allDone && steps.length > 0 && { icon: "flag", label: "Terminer (j'ai fini)", onClick: () => askFinish() },
     { icon: "circle-pause", label: "Arrêter là", sub: "Ce que tu as fait reste noté", onClick: abandon },
   ];
 
@@ -494,8 +497,7 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
       <div class="sa-body">
         <div class="sa-main">
           ${modeText && html`<div class=${`sa-modeline${plan.modeBy === "reprise" ? " info" : ""}`}><${Icon} name=${plan.modeBy === "reprise" ? "circle-play" : plan.mode === "prudente" ? "shield-alert" : "footprints"} size=${16} /><span>${modeText}</span></div>`}
-          ${!steps.length && html`<${Notice} tone="warn" title="Plus rien à faire dans cette séance"
-              action=${html`<${Button} icon="flag" onClick=${askFinish}>Terminer la séance<//>`}>
+          ${!steps.length && html`<${Notice} tone="warn" title="Plus rien à faire dans cette séance">
             Les exercices ont été retirés ou la séance n'existe plus dans ton programme. Ce que tu as fait est noté.<//>`}
           ${sp && html`<${StepView} key=${step.key} ...${sp} />`}
         </div>
@@ -504,14 +506,14 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
             <div class="section-head"><h2 class="h3">Plan de la séance</h2></div>
             <${PlanList} steps=${steps} cur=${cur} closed=${closed} onGo=${go} level=${level} />
             <div class="stack mt16" style="--gap:8px">
-              <${Button} kind="secondary" block icon="flag" onClick=${askFinish}>Terminer (j'ai fini)<//>
+              <${Button} kind="secondary" block icon="flag" onClick=${() => askFinish()}>Terminer (j'ai fini)<//>
               <${Button} kind="ghost" block icon="circle-pause" onClick=${abandon}>Arrêter là<//>
             </div>
           </div>
         </aside>
       </div>
     </div>
-    ${(main || (showRest && rest)) && html`<div class="sa-dock run">
+    <div class="sa-dock run">
       <div class="sa-dock-in">
         ${showRest && rest && html`<${RestCard} rest=${rest} left=${left} now=${now} adj=${adj} level=${level}
           last=${last} lastItem=${lastItem} feelLabel=${feelText} onMore=${() => adjust(15)}
@@ -519,10 +521,10 @@ export function Running({ base, mode, me, w, plan, cursor, onFinished }) {
           onFeel=${(/** @type {any} */ patch) => last && editSet(last, patch)} />`}
         ${main}
       </div>
-    </div>`}
+    </div>
     <div class="sr-only" role="status" aria-live="assertive">${announce}</div>
     <${PlanSheet} open=${sheet?.kind === "plan"} onClose=${() => setSheet(null)} steps=${steps} cur=${cur} closed=${closed}
-      onGo=${(/** @type {number} */ i) => { setSheet(null); go(i); }} onFinish=${askFinish} onAbandon=${abandon} allDone=${allDone} level=${level} />
+      onGo=${(/** @type {number} */ i) => { setSheet(null); go(i); }} onFinish=${() => askFinish()} onAbandon=${abandon} allDone=${allDone} level=${level} />
     ${sheet?.kind === "replace" && html`<${ReplaceSheet} onClose=${() => setSheet(null)} onPain=${() => setSheet({ kind: "pain" })} item=${sheet.item} me=${me} w=${w} plan=${plan} logId=${log.id} />`}
     ${sheet?.kind === "pain" && html`<${PainSheet} onClose=${() => setSheet(null)} item=${painItem} me=${me} w=${w} plan=${plan} mode=${mode}
       onStop=${sheet.stopping ? stopForPain : undefined} onEnd=${sheet.stopping ? undefined : stopForPain} withdrawn=${sheet.withdrawn} />`}
@@ -763,7 +765,7 @@ function StepSeries(p) {
       ${logged.map((s, i) => html`<div role="listitem" key=${`${s.itemId}:${s.set}`}><${DoneRow} s=${s} n=${i + 1} level=${level} fresh=${fresh === `${s.itemId}:${s.set}`} onEdit=${() => onEdit(s, item)} /></div>`)}
     </div>`}
     ${before.length > 0 && html`<${BeforeSets} item=${item} before=${before} log=${log} level=${level} fresh=${fresh} onEdit=${onEdit} />`}
-    ${doneAll && !extra && !isCareful(p.planMode) && html`<button type="button" class="sa-add" onClick=${() => setExtra(true)}><${Icon} name="plus" />Ajouter une série</button>`}
+    ${doneAll && !isCareful(p.planMode) && html`<button type="button" class="sa-add" onClick=${() => setExtra(!extra)}><${Icon} name=${extra ? "x" : "plus"} />${extra ? "Pas de série en plus" : "Ajouter une série"}</button>`}
   </div>`;
 }
 

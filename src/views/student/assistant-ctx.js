@@ -11,7 +11,7 @@ import { setAssistant } from "../../lib/store.js";
 import { addDays, diffDays, weekday, dayName, fmtLong } from "../../lib/dates.js";
 import { num } from "../../lib/format.js";
 import { coachOnDevice } from "../../engine/reach.js";
-import { coachUnreached } from "./coach-reach.js";
+import { coachLater, coachUnreached } from "./coach-reach.js";
 import { isLinked } from "../../lib/link.js";
 import { accountMail } from "../../sync/state.js";
 import { moveWay } from "./move-entry.js";
@@ -114,7 +114,7 @@ export function questionCtx(w, clientId, now) {
  * @typedef {{ name: string, exerciseId?: string, restSec?: number, alternatives?: string[] }} LocalPlanItem
  * @typedef {QuestionCtx & { plan: { kind: string, name: string, items: LocalPlanItem[] }|null, program?: LocalPlanItem[],
  *   missed: 'decaler'|'sauter'|'rattraper_weekend', schedule?: 'fixe'|'souple', equipment?: string[], avoid?: string[], ban?: string[],
- *   coachUnreached?: boolean, sex?: string, age?: number, today?: string, born?: 'attend'|'vu' } & import("../../ai/faq.js").FaqCtx} LocalCtx
+ *   coachUnreached?: boolean, coachLater?: boolean, sex?: string, age?: number, today?: string, born?: 'attend'|'vu' } & import("../../ai/faq.js").FaqCtx} LocalCtx
  */
 
 /** Ce que la réponse automatique lit d'un exercice prévu. @param {any[]} list @returns {LocalPlanItem[]} */
@@ -208,6 +208,7 @@ export function localCtx(w, clientId, now) {
   if (ban) ctx.ban = EXERCISES.filter(e => ban(e) && !kept.has(e.id)).map(e => e.id);
   // Téléphone d'un élève invité (EQ-15) : la réponse automatique ne dit jamais que le coach est au courant.
   if (coachUnreached(w)) ctx.coachUnreached = true;
+  if (coachLater(w)) ctx.coachLater = true; // sans réseau : pas encore (EL1-03)
   // Grossesse, accouchement récent (E5-05) : de quoi lire « on attend un bébé », et ce que ses séances en font déjà.
   ctx.today = E.todayOf(c, now);
   const who = E.helpWho(c, ctx.today);

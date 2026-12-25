@@ -23,7 +23,7 @@ import { useToast, useConfirm, useStopScreen } from "../../ui/screen.js";
 import { NumField, useSettled } from "./session-ui.js";
 import { painWord } from "./session-plan.js";
 import { SLEEP, ENERGY } from "./today-parts.js";
-import { coachReceives, coachAway, awareLine, alertLine, painDayText } from "./coach-reach.js";
+import { coachReceives, coachHears, coachAway, awareLine, alertLine, painDayText } from "./coach-reach.js";
 import { TellCoach } from "./reach-sheet.js";
 import { ALERT_BUTTON, CHEST, painAlertNote } from "./session-sheets.js";
 import { PainsField, AskRow, startRows, savedRows, saidOf, formMissing, optionalLeft, halfRow, rowsWords, graveOf } from "./pains-field.js";
@@ -80,7 +80,7 @@ function ReadinessForm({ base, mode, me, plan, top }) {
   const w = useWorld();
   const coach = mode !== "solo" ? w.coach : null;
   // La note part chez le coach seulement s'il reçoit ce qui est noté ici (EQ-15) ; sinon, elle reste avec la douleur.
-  const reach = !!coach && coachReceives(w);
+  const reach = !!coach && coachReceives(w), tells = coach && coachHears(w) ? ` et prévient ${coach.firstName}` : "";
   const r = plan.readiness && (plan.readiness.sleep || plan.readiness.energy) ? plan.readiness : null;
   const q = nav.params || {};
   const [sleep, setSleep] = useState(/** @type {number|null} */ (p13(q.sommeil) || (r && r.sleep) || null));
@@ -289,13 +289,13 @@ function ReadinessForm({ base, mode, me, plan, top }) {
         alertButton=${html`<button type="button" class="btn danger block sa-alert-btn" onClick=${() => raise("signe", "", true)}>
           <${Icon} name="shield-alert" /><span>${ALERT_BUTTON}</span></button>`}
         chestHint=${html`<p class="small sa-danger-hint" role="status"><${Icon} name="triangle-alert" size=${16} />
-          <span>Une douleur dans la poitrine doit être prise au sérieux : « Signaler » affiche les numéros d'urgence${reach && coach ? ` et prévient ${coach.firstName}` : ""}.</span></p>`}
+          <span>Une douleur dans la poitrine doit être prise au sérieux : « Signaler » affiche les numéros d'urgence${tells}.</span></p>`}
         graveHint=${html`<p class="small sa-danger-hint" role="status"><${Icon} name="triangle-alert" size=${16} />
-          <span>Ce que tu décris peut être sérieux : « Signaler » affiche les numéros d'urgence${reach && coach ? ` et prévient ${coach.firstName}` : ""}.</span></p>`}
-        noteLabel=${() => html`<div class="sa-q">${reach && coach ? `Un mot pour ${coach.firstName} ?` : "Un mot ?"} <span class="sa-q-word">${reach && coach ? `Facultatif, envoyé à ${coach.firstName}` : "Facultatif, gardé avec ta douleur"}</span></div>`}
+          <span>Ce que tu décris peut être sérieux : « Signaler » affiche les numéros d'urgence${tells}.</span></p>`}
+        noteLabel=${() => html`<div class="sa-q">${reach && coach ? `Un mot pour ${coach.firstName} ?` : "Un mot ?"} <span class="sa-q-word">${reach ? "Facultatif" : "Facultatif, gardé avec ta douleur"}</span></div>`}
         noteName=${reach && coach ? `Note pour ${coach.firstName}` : "Note sur la douleur"} />
       ${severe && html`<p class="small sa-danger-hint" role="status" ref=${severeBox}><${Icon} name="triangle-alert" size=${16} />
-        <span>Une douleur aussi forte est un signal d'arrêt : pas d'effort maintenant. « Enregistrer » te montre quoi faire${reach && coach ? ` et prévient ${coach.firstName}` : ""}.</span></p>`}
+        <span>Une douleur aussi forte est un signal d'arrêt : pas d'effort maintenant. « Enregistrer » te montre quoi faire${tells}.</span></p>`}
       <div class="sa-sick">
         <${Button} kind="ghost" icon="heart" onClick=${sick}>Je suis malade aujourd'hui<//>
       </div>
