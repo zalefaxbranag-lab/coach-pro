@@ -36,7 +36,8 @@ export const MODELS: Readonly<Record<Fn, ModelChoice>> = Object.freeze({
   dictee: { model: "claude-opus-5-5", effort: "low" },
   brouillon: { model: "claude-opus-5-5", effort: "low" },
   resume_bilan: { model: "claude-opus-5-5", effort: "low" },
-  // Mesuré le 26/12/2026 sur des plats pesés (Nutrition5k) : 20 % d'erreur moyenne sur 24 plats, 5 s, 1,6 centime. Sur 8 de
+  // Mesuré le 26/12/2026 sur des plats pesés (Nutrition5k) : 20 % d'erreur moyenne sur 24 plats, 5 s, 1,6 centime
+  // quand les photos s'enchaînent, 3,6 pour une photo seule (les consignes se remettent en cache après 5 min). Sur 8 de
   // ces plats : 14 % ici, 31 à 56 % avec les modèles moins chers. Une photo mal lue ne sert à rien : le plus juste.
   repas: { model: "claude-opus-5-6", effort: "low" },
 });
