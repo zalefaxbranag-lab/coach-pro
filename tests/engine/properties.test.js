@@ -158,7 +158,7 @@ function check(i, k, W) {
       if (!(n.target.kcal >= n.target.floorKcal) || !(n.target.floorKcal >= 800)) say(`cible ${n.target.kcal} kcal, plancher ${n.target.floorKcal} le ${key}`);
       if (!chiffre) say(`cible chiffrée en mode ${n.mode} le ${key}`);
       if (!n.target.byCoach && n.missing.length) say(`cible calculée sans ${n.missing.join(", ")} le ${key}`);
-    } else if (chiffre && !n.missing.length) say(`mode ${n.mode} sans cible ni manque le ${key}`);
+    } else if (chiffre && !n.missing.length && !(n.care && n.care.none)) say(`mode ${n.mode} sans cible ni manque le ${key}`);
     if (n.mode !== "macros" && (n.left.kcal || n.left.protein || n.over)) say(`« reste » hors du mode macros le ${key}`);
     walk(n, () => {}, (x, path) => { if (!Number.isFinite(x) || x < 0) say(`nutrition ${path} = ${x} le ${key}`); });
   }

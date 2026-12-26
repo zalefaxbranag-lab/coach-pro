@@ -71,7 +71,7 @@ test("chaque morceau déclaré a sa liste de fichiers, et chaque adresse ses mor
     assert.equal(CHUNKS[name][0], entry, name);
     assert.ok(!CHUNKS[name].some(f => base.has(f)), `${name} : un fichier de l'accueil demandé deux fois`);
   }
-  const of = { "#/": [], "": [], "#/mentions": [], "#/coach": ["coach"], "#/coach/eleves?x=1": ["coach"], "#/eleve/seances": ["eleve"], "#/solo": ["eleve"], "#/presentation": ["presentation"], "#/rejoindre?v=2&c=L%C3%A9a": ["rejoindre", "eleve"] };
+  const of = { "#/": [], "": [], "#/mentions": ["mentions"], "#/coach": ["coach"], "#/coach/eleves?x=1": ["coach"], "#/eleve/seances": ["eleve"], "#/solo": ["eleve"], "#/presentation": ["presentation"], "#/rejoindre?v=2&c=L%C3%A9a": ["rejoindre", "eleve"] };
   for (const [hash, want] of Object.entries(of)) {
     assert.deepEqual(partsOf(hash), want, hash);
     for (const name of want) assert.ok(CHUNKS[name], name);

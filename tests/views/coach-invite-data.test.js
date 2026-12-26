@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
 import { tsAt } from "../../src/lib/dates.js";
 import { usualPrice, usualSessions, suggestTemplate, initialForm, createInvite, newClientId, inviteMessage, withLink, isCode, LEVEL_INFO,
-  NUTRITION_INFO, welcomeText, usualWelcome, slotName, knownFirst, nutritionOf, simulateArrival, suggestionHint, placeNote, defaultNutrition, parsePrice, priceText,
+  NUTRITION_INFO, welcomeText, usualWelcome, slotName, knownFirst, nutritionOf, simulateArrival, suggestionHint, placeNote, BASE_NUTRITION, parsePrice, priceText,
   startName, PLACE_INFO, startFollow } from "../../src/views/coach/invite-data.js";
 import { inviteLink, decodeInvite, defaultWelcome, welcomeOf, storedWelcome, withWelcome, inviteWorld, WELCOME_MAX,
   inviteTarget, inviteId, keepPath, landInvite, replaceTexts, postWelcome, NO_TEMPLATE } from "../../src/views/shared/invite-link.js";
@@ -60,7 +60,7 @@ test("valeurs par défaut : prix habituels du coach, programme suggéré", () =>
   const f = initialForm(w);
   assert.equal(f.price, 150);
   assert.equal(f.level, "essentiel", "Essentiel par défaut (ED-04) : le coach monte d'un cran en un geste");
-  assert.equal(f.nutrition, "aucune", "Essentiel : aucun suivi des repas par défaut (ED-05)");
+  assert.equal(f.nutrition, "macros", "la nutrition est là de base, complète");
   assert.equal(f.place, "salle");
   assert.equal(f.templateId, "tpl-fullbody-debutant");
   assert.equal(LEVEL_INFO.length, 3);
@@ -98,9 +98,7 @@ test("EQ-30 : ce que le coach lit de chaque niveau ne promet rien qui n'existe p
   assert.match(LEVEL_INFO[0].sub, /progrès/, "Essentiel montre aussi l'onglet Progrès");
   assert.ok(!/repas/i.test(LEVEL_INFO[0].sub + LEVEL_INFO[1].sub), "les repas dépendent du suivi des repas, pas du niveau");
   assert.match(LEVEL_INFO[2].sub, /RIR/);
-  assert.equal(defaultNutrition("essentiel"), "aucune");
-  assert.equal(defaultNutrition("complet"), "habitudes");
-  assert.equal(defaultNutrition("expert"), "habitudes");
+  assert.equal(BASE_NUTRITION, E.nutritionModeOf(/** @type {any} */ ({ level: "essentiel" })), "le même que le moteur, à tous les niveaux");
 });
 
 test("CB-33 : prix au centime près, tapé comme dans « Formule et tarif »", () => {
@@ -172,10 +170,10 @@ test("suivi des repas (K6) : choisi à l'invitation, porté par le lien, appliqu
   const w = world();
   const pick = (/** @type {any} */ f, /** @type {string} */ id) => createInvite(w, { ...initialForm(w), ...f }, id, NOW).clients.find((/** @type {any} */ x) => x.id === id);
   assert.equal(pick({ firstName: "Ana", nutrition: "macros" }, "cli_ana").nutrition, "macros");
-  assert.equal(pick({ firstName: "Eva", level: "essentiel" }, "cli_eva").nutrition, "aucune", "Essentiel : « Aucun » par défaut (ED-05)");
-  assert.equal(pick({ firstName: "Léo", level: "complet", nutrition: defaultNutrition("complet") }, "cli_leo").nutrition, "habitudes");
-  assert.equal(nutritionOf(/** @type {any} */ ({ level: "essentiel" })), "aucune", "élève d'avant K6 : le défaut du moteur");
-  assert.equal(nutritionOf(/** @type {any} */ ({ level: "complet" })), "habitudes");
+  assert.equal(pick({ firstName: "Eva", level: "essentiel" }, "cli_eva").nutrition, "macros", "Essentiel aussi : complète de base");
+  const off = pick({ firstName: "Léo", nutrition: "aucune" }, "cli_leo");
+  assert.deepEqual([off.nutrition, off.nutritionSet, E.nutritionModeOf(off)], ["aucune", true, "aucune"], "« Aucune » choisi par le coach : respecté");
+  assert.equal(nutritionOf(/** @type {any} */ ({ level: "essentiel" })), "macros", "élève d'avant : le défaut du moteur");
   for (const mode of /** @type {const} */ (["aucune", "habitudes", "calories", "macros"])) {
     const link = inviteLink(inv({ student: { ...inv().student, nutrition: mode } }), BASE);
     assert.equal(link.includes("&u="), mode !== "habitudes", `${mode} : écrit dans le lien sauf le défaut`);
@@ -339,7 +337,7 @@ test("mot de bienvenue : rangé sur l'invitation, relu pour l'arrivée", () => {
   assert.equal(withWelcome(m, "inconnu", "x"), m);
   assert.equal(welcomeOf(null), "");
   const f = { ...initialForm(w), firstName: "Nora" };
-  assert.equal(f.nutrition, "aucune", "suivi des repas par défaut : celui du niveau (Essentiel : aucun)");
+  assert.equal(f.nutrition, "macros");
   assert.equal(NUTRITION_INFO.length, 4);
   assert.equal(welcomeText(f), defaultWelcome("Nora"), "le mot suit le prénom tant qu'il n'est pas retouché");
   assert.equal(welcomeText({ ...f, templateId: "" }), defaultWelcome("Nora", false), "sans programme : le mot le dit (CP-14)");

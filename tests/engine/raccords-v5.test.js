@@ -372,7 +372,7 @@ test("cible de calories fixée à la main après une décision approuvée : elle
   assert.ok(E.canUndo(w1, /** @type {any} */ (w1.decisions.find(d => d.id === d0.id)), T("2026-12-21", 11), "coach"));
   assert.deepEqual(E.coachTargetsOf(E.clientOf(E.undoDecision(w1, { decisionId: d0.id, by: "coach" }, T("2026-12-21", 11)), "antoine")), before, "sans changement entre-temps : tout revient");
   const w2 = E.updateClient(w1, { clientId: "antoine", patch: { targets: { kcal: 2500, protein: 180 } } }, T("2026-12-22", 9));
-  assert.deepEqual(E.coachTargetsOf(E.clientOf(w2, "antoine")), { kcal: 2500, protein: 180 });
+  assert.deepEqual(E.coachTargetsOf(E.clientOf(w2, "antoine")), { kcal: 2500, protein: 180, carbs: null, fat: null });
   assert.equal(E.canUndo(w2, /** @type {any} */ (w2.decisions.find(d => d.id === d0.id)), T("2026-12-22", 10), "coach"), false);
   assert.equal(E.undoDecision(w2, { decisionId: d0.id, by: "coach" }, T("2026-12-22", 10)), w2);
 });

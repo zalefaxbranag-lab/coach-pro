@@ -18,8 +18,9 @@
  *   portion:number, unit?:{g:number, one:string, many:string}, w?:Record<string, number>, liquid?:boolean }} Food
  */
 
-/** @typedef {{ name:string, qty:number, unit:string, kcal:number, protein:number, g:number, text:string, foodId:string }} MealItem */
-/** @typedef {{ label:string, kcal:number, protein:number, items:MealItem[], confidence:'haute'|'moyenne'|'basse', unknown:string[] }} ParsedMeal */
+/** @typedef {import("../lib/types.js").FoodGroup} FoodGroup */
+/** @typedef {{ name:string, qty:number, unit:string, kcal:number, protein:number, carbs:number, fat:number, g:number, text:string, foodId:string }} MealItem */
+/** @typedef {{ label:string, kcal:number, protein:number, carbs:number, fat:number, items:MealItem[], confidence:'haute'|'moyenne'|'basse', unknown:string[] }} ParsedMeal */
 
 /* ================= Métabolisme et cibles ================= */
 
@@ -52,7 +53,7 @@ const PROTEIN = { perte_de_poids: 2, prise_de_muscle: 1.8, force: 1.8, performan
  * supérieure, jamais franchi). Perte de poids : déficit raisonnable (≈ 18 %, 500 kcal au plus).
  * Prise de muscle : léger surplus (≈ 10 %, 350 kcal au plus).
  * @param {{ sex?:Sex|string, kg?:number, cm?:number, age?:number, activity?:Activity|string, goal?:GoalType|string }} p
- * @returns {{ kcal:number, protein:number, floorKcal:number }}
+ * @returns {{ kcal:number, protein:number, carbs:number, fat:number, floorKcal:number }}
  */
 export function targets(p) {
   const o = p && typeof p === "object" ? p : {};
@@ -80,7 +81,18 @@ export function targets(p) {
   const refKg = Math.min(kg, 27 * (cm / 100) ** 2);
   const perKg = PROTEIN[/** @type {string} */ (o.goal)] ?? 1.6;
   const protein = Math.round((refKg * perKg) / 5) * 5;
-  return { kcal, protein, floorKcal };
+  return { kcal, protein, ...splitMacros(kcal, protein, refKg), floorKcal };
+}
+
+/**
+ * Glucides et lipides (g) d'une cible de calories et de protéines : un tiers d'énergie en lipides environ (30 %, jamais sous 0,8 g par
+ * kg), le reste en glucides. Arrondis à 5 g, comme les protéines. @param {number} kcal @param {number} protein @param {number} [kg]
+ * @returns {{ carbs:number, fat:number }}
+ */
+export function splitMacros(kcal, protein, kg = 0) {
+  const five = (/** @type {number} */ v) => Math.max(0, Math.round(v / 5) * 5), rest = kcal - protein * 4;
+  const fat = Math.min(five(Math.max((kcal * 0.3) / 9, 0.8 * kg)), five((rest * 0.6) / 9));
+  return { carbs: five((rest - fat * 9) / 4), fat };
 }
 
 /* ================= Aliments ================= */
@@ -438,14 +450,17 @@ function energyOf(ch) {
   return { kcal: total, per100, each, rest: out.replace(/\s+/g, " ").trim(), protein };
 }
 
-/** Porte des aliments à une énergie donnée ; quantités et protéines suivent, sauf des protéines lues sur l'étiquette
+/** Porte des aliments à une énergie donnée ; quantités, protéines, glucides et lipides suivent, sauf des protéines lues sur l'étiquette
  * (`read`). @param {MealItem[]} items @param {number} kcal @param {boolean} [read] */
 function toEnergy(items, kcal, read = false) {
   const sum = items.reduce((t, i) => t + i.kcal, 0);
   if (!(sum > 0)) { if (items.length) items[0].kcal = Math.round(kcal); return; }
   const f = kcal / sum;
-  for (const i of items) { i.kcal = Math.round(i.kcal * f); i.g = Math.round(i.g * f); if (!read) i.protein = Math.round(i.protein * f * 10) / 10; }
+  for (const i of items) { i.kcal = Math.round(i.kcal * f); i.g = Math.round(i.g * f); i.carbs = tenth(i.carbs * f); i.fat = tenth(i.fat * f); if (!read) i.protein = tenth(i.protein * f); }
 }
+
+/** Au dixième. @param {number} v */
+const tenth = v => Math.round(v * 10) / 10;
 
 /** Deux énergies sont-elles proches ? (écart en proportion, 0 : égales) @param {number} a @param {number} b */
 const far = (a, b) => (a > 0 && b > 0 ? Math.abs(Math.log(a / b)) : 99);
@@ -511,7 +526,7 @@ export function parseMeal(text) {
       const left = noPct(ch).replace(STOPW, " ").replace(/[\d.]+/g, " ").replace(/\s+/g, " ").trim();
       if (en.kcal > 0 && left.length > 2) {
         // « bobun 650 kcal » : aliment inconnu, énergie connue
-        const it = { name: cap(left), qty: 1, unit: "portion", kcal: Math.round(en.kcal), protein: 0, g: 0, text: left, foodId: "" };
+        const it = { name: cap(left), qty: 1, unit: "portion", kcal: Math.round(en.kcal), protein: 0, carbs: 0, fat: 0, g: 0, text: left, foodId: "" };
         items.push(it);
         given.push({ kcal: it.kcal, items: [it] });
       } else if (en.kcal > 0) whole += en.kcal;
@@ -584,14 +599,14 @@ export function parseMeal(text) {
       g = Math.round(g);
       if (!(g > 0) && f.kcal > 0) return;
       const kcal = Math.round((f.kcal * g) / 100);
-      const protein = Math.round((f.protein * g) / 10) / 10;
+      const [protein, carbs, fat] = [f.protein, f.carbs, f.fat].map(v => tenth((v * g) / 100));
       const low = lowerFirst(f.name);
       let txt;
       if (q && q.g != null) txt = `${fmtQty(qty)} ${unit} ${de(low)}`;
       else if (unit === "portion" || unit === "portions") txt = qty === 1 ? low : `${fmtQty(qty)} ${qty >= 2 ? "portions" : "portion"} ${de(low)}`;
       else if (f.unit && (unit === f.unit.one || unit === f.unit.many)) txt = `${fmtQty(qty)} ${unit}`;
       else txt = `${fmtQty(qty)} ${unit} ${de(low)}`;
-      mine.push({ name: f.name, qty, unit, kcal, protein, g, text: txt, foodId: f.id });
+      mine.push({ name: f.name, qty, unit, kcal, protein, carbs, fat, g, text: txt, foodId: f.id });
     });
     if (mine.length && en.kcal > 0) {
       const k = en.per100 ? (en.kcal * mine.reduce((s, i) => s + i.g, 0)) / 100 : en.kcal * (en.each && count > 1 ? count : 1);
@@ -615,21 +630,38 @@ export function parseMeal(text) {
   else for (const x of given) toEnergy(x.items, x.kcal, x.protein !== undefined);
   if (whole > 0) {
     if (items.length) { if (whole >= given.reduce((s, x) => s + x.kcal, 0) || given.length === 1) toEnergy(items, whole); }
-    else items.push({ name: "Repas", qty: 1, unit: "repas", kcal: Math.round(whole), protein: 0, g: 0, text: `${Math.round(whole)} kcal`, foodId: "" });
+    else items.push({ name: "Repas", qty: 1, unit: "repas", kcal: Math.round(whole), protein: 0, carbs: 0, fat: 0, g: 0, text: `${Math.round(whole)} kcal`, foodId: "" });
   }
   if (!items.length) return null;
   const kcal = items.reduce((s, i) => s + i.kcal, 0);
-  const protein = Math.round(items.reduce((s, i) => s + i.protein, 0));
+  const [protein, carbs, fat] = /** @type {const} */ (["protein", "carbs", "fat"]).map(k => Math.round(items.reduce((s, i) => s + i[k], 0)));
   /** @type {ParsedMeal["confidence"]} */
   let confidence = "haute";
   if (unknown.length >= items.length) confidence = "basse";
   else if (unknown.length || defaults) confidence = "moyenne";
   const label = cap(items.map(i => i.text).join(", ")).slice(0, 160);
-  return { label, kcal, protein, items, confidence, unknown };
+  return { label, kcal, protein, carbs, fat, items, confidence, unknown };
 }
 
 /** @param {string} s */
 const cap = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
+
+/** Familles d'aliments, par ids : le dessin de l'assiette, ce qui bouge dans une portion, les végétaux de la semaine. @type {[FoodGroup, string][]} */
+const FAMILIES = [
+  ["proteine", "poulet poulet-roti poulet-cru dinde blanc-dinde steak-hache-5 steak-hache boeuf porc jambon jambon-cru lardons saucisse saucisson saumon saumon-fume thon sardines poisson-blanc poisson-pane crevettes oeuf omelette blanc-oeuf tofu steak-vegetal nuggets whey proteine-vegetale barre-proteinee boulettes"],
+  ["laitage", "fromage-blanc-0 fromage-blanc skyr yaourt yaourt-grec yaourt-fruits cottage lait lait-ecreme lait-vegetal lait-soja fromage fromage-pate-molle mozzarella feta"],
+  ["feculent", "riz riz-cru pates pates-crues quinoa semoule boulgour patate-douce pomme-de-terre puree frites pain pain-complet pain-de-mie baguette biscotte galette-riz avoine porridge cereales crepe"],
+  ["legumineuse", "lentilles pois-chiches haricots-rouges houmous"],
+  ["fruit", "banane pomme orange clementine kiwi fruits-rouges raisin fruit abricot compote dattes fruits-secs"],
+  ["legume", "legumes salade tomate soupe sauce-tomate"],
+  ["gras", "beurre creme avocat oleagineux beurre-cacahuete huile vinaigrette mayonnaise"],
+  ["sucre", "croissant pain-chocolat brioche chocolat-noir chocolat-lait pate-tartiner gateau brownie cookie glace bonbons miel confiture sucre"],
+  ["boisson", "eau cafe cafe-lait the chocolat-chaud jus smoothie soda soda-zero boisson-energisante biere vin cocktail alcool-fort"],
+];
+/** @type {Map<string, FoodGroup>} */
+const GROUP = new Map(FAMILIES.flatMap(([g, ids]) => ids.split(" ").map(id => /** @type {[string, FoodGroup]} */ ([id, g]))));
+/** Famille d'un aliment de la table (« autre » : un plat, un aliment inconnu). @param {string|undefined} id @returns {FoodGroup} */
+export const groupOf = id => GROUP.get(id || "") || "autre";
 
 /**
  * Aliment par id.

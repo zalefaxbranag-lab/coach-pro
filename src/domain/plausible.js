@@ -113,6 +113,31 @@ export function mealNums(m) {
   return out;
 }
 
+/** Glucides et lipides lus dans des mots, par texte : les mêmes repas reviennent souvent. @type {Map<string, { kcal:number, carbs:number, fat:number }>} */
+const REST = new Map();
+/** @param {string} text */
+function restIn(text) {
+  const hit = REST.get(text);
+  if (hit) return hit;
+  const p = parseMeal(text), r = p ? { kcal: p.kcal, carbs: p.carbs, fat: p.fat } : { kcal: 0, carbs: 0, fat: 0 };
+  if (REST.size > 500) REST.clear();
+  REST.set(text, r);
+  return r;
+}
+/**
+ * Calories, protéines, glucides et lipides d'un repas, tels qu'ils comptent (`mealNums`). Noté avant que l'app sache les glucides et les
+ * lipides : lus dans ses mots, à l'échelle de ses calories ; illisibles, la part habituelle de ce qui reste après les protéines. @param {Meal|null|undefined} m @returns {{ kcal:number, protein:number, carbs:number, fat:number }}
+ */
+export function mealMacros(m) {
+  const n = mealNums(m);
+  if (!m || !n.kcal) return { ...n, carbs: 0, fat: 0 };
+  if (isNum(m.carbs) || isNum(m.fat)) return { ...n, carbs: Math.max(0, m.carbs || 0), fat: Math.max(0, m.fat || 0) };
+  const p = restIn(m.text || m.label || "");
+  if (p.kcal > 0) { const f = n.kcal / p.kcal; return { ...n, carbs: Math.round(p.carbs * f), fat: Math.round(p.fat * f) }; }
+  const rest = Math.max(0, n.kcal - 4 * n.protein);
+  return { ...n, carbs: Math.round((rest * 0.55) / 4), fat: Math.round((rest * 0.45) / 9) };
+}
+
 /* ================= Sommeil ================= */
 
 /** Heures de sommeil au plus dans une journée ; au-delà, une faute de frappe. */

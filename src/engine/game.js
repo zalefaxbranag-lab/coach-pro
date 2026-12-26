@@ -6,30 +6,31 @@
  * Les règles du jeu, pour qu'il fasse du bien et jamais l'inverse :
  * - une séance courte, adaptée ou douce vaut une séance entière : on ne gagne jamais à forcer ;
  * - rien ne se retire : pas de point perdu, pas de malus, pas de classement entre élèves ;
- * - rien pour le poids ni pour les repas (ce n'est pas un jeu) ;
+ * - rien pour le poids. Un repas compte parce qu'il est noté, quel qu'il soit : jamais plus pour avoir moins mangé, ni pour une cible tenue ;
  * - une semaine tient dès qu'une séance y est faite ; une semaine où rien n'était prévu (pause, maladie) ne compte ni ne casse rien.
  */
 import { plural, num } from "../lib/format.js";
 import { plannedIn, sessionsCounted } from "./metrics.js";
 import { isRecordSet } from "./progression.js";
-import { pregnancyCare } from "./care.js";
+import { careOf, pregnancyCare } from "./care.js";
+import { isPlant, plantKey } from "./food.js";
 import { clientOf, daysOf, programFor, todayOf, visitsOf, twinOf, countsForAgenda, setsOf, logsOf, isKey, isNum, dn, kn, mondayDn } from "./util.js";
 
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {import("../lib/types.js").Client} Client */
 /** @typedef {import("../lib/types.js").Program} Program */
 /** @typedef {import("../lib/types.js").Day} Day */
-/** @typedef {'seances'|'semaines'|'records'|'kilos'} MarkKind */
+/** @typedef {'seances'|'semaines'|'records'|'kilos'|'repas'|'vegetaux'} MarkKind */
 /** @typedef {{ n:number, name:string, from:number, to:number, left:number, share:number }} Level `from`, `to` : ses points de départ et d'arrivée ; `share` : la part faite (0 à 1) */
 /** @typedef {{ id:string, kind:MarkKind, icon:string, tone:'leaf'|'flame'|'gold'|'accent'|'sky', title:string, sub:string, n:number, of:number, share:number, won:string|null }} Mark un palier ; `won` : le jour où il a été atteint */
-/** @typedef {{ sessions:number, records:number, kilos:number, bilans:number, habits:number, fullWeeks:number }} Counts */
+/** @typedef {{ sessions:number, records:number, kilos:number, bilans:number, habits:number, meals:number, plants:number, fullWeeks:number }} Counts `habits` : habitudes cochées et suivis remplis ; `plants` : fruits, légumes et légumes secs différents */
 /** @typedef {{ now:number, best:number, wait:boolean }} Streak semaines d'affilée avec au moins une séance ; `wait` : celle en cours n'en a pas encore */
 /** @typedef {{ points:number, level:Level, streak:Streak, counts:Counts, marks:Mark[], next:Mark[], last:Mark|null }} Game */
 
 /** Ce que rapporte chaque chose, dite ainsi à l'élève (« Comment on gagne des points »). */
-export const POINTS = { seance: 50, semaine: 50, bilan: 20, record: 10, habitude: 5 };
+export const POINTS = { seance: 50, semaine: 50, bilan: 20, record: 10, habitude: 5, repas: 5 };
 /** Au plus, par séance ou par jour : une journée de records ou dix cases à cocher n'écrasent pas les séances. */
-export const RECORDS_MAX = 3, HABITS_MAX = 4;
+export const RECORDS_MAX = 3, HABITS_MAX = 4, MEALS_MAX = 3;
 
 /** Le nom des niveaux : ni accordé, ni moqueur au début. */
 const LEVELS = ["Premiers pas", "En route", "Bon rythme", "Belle cadence", "Régularité", "Solidité", "Pleine forme", "Force tranquille", "Grand souffle", "Endurance", "Volonté de fer", "Maîtrise", "Excellence", "Inarrêtable", "Légende"];
@@ -62,6 +63,8 @@ const FAMILIES = [
   { kind: "semaines", icon: "flame", tone: "flame", steps: [2, 4, 8, 12, 26, 52, 104], title: n => (n === 52 ? "Un an" : n === 104 ? "Deux ans" : plural(n, "semaine")), sub: () => "d'affilée" },
   { kind: "records", icon: "trophy", tone: "gold", steps: [1, 5, 10, 25, 50, 100, 200], title: n => (n === 1 ? "Premier record" : plural(n, "record")), sub: () => "" },
   { kind: "kilos", icon: "dumbbell", tone: "accent", steps: HEAVY.map(([k]) => k), title: n => tonsTxt(n), sub: n => heavyAs(n) },
+  { kind: "repas", icon: "utensils", tone: "sky", steps: [1, 10, 30, 75, 150, 300, 600, 1000], title: n => (n === 1 ? "Premier repas noté" : `${num(n, 0)} repas notés`), sub: () => "" },
+  { kind: "vegetaux", icon: "leaf", tone: "leaf", steps: [5, 10, 20, 30, 50], title: n => `${n} végétaux`, sub: () => "différents dans l'assiette" },
 ];
 
 /** @type {WeakMap<object, { client:Client, program:Program|null, checkins:unknown, today:string, value:Game }>} */
@@ -77,7 +80,7 @@ export const kilosIn = l => setsOf(l).reduce((n, s) => n + (isNum(s.kg) && isNum
  * @param {World} world @param {Client} c @param {Program|null} program @param {Record<string, Day>} days @param {string} today @returns {Game}
  */
 function compute(world, c, program, days, today) {
-  const counts = { sessions: 0, records: 0, kilos: 0, bilans: 0, habits: 0, fullWeeks: 0 };
+  const counts = { sessions: 0, records: 0, kilos: 0, bilans: 0, habits: 0, meals: 0, plants: 0, fullWeeks: 0 }, plants = new Set();
   let points = 0;
   /** Jour où chaque palier a été atteint. @type {Record<string, string>} */
   const won = {};
@@ -103,7 +106,16 @@ function compute(world, c, program, days, today) {
       if (prs) reach("records", counts.records, key);
       reach("kilos", counts.kilos, key);
     }
-    const habits = day && day.habits && typeof day.habits === "object" ? Object.values(day.habits).filter(v => v === true).length : 0;
+    const habits = (day && day.habits && typeof day.habits === "object" ? Object.values(day.habits).filter(v => v === true).length : 0) + Object.keys((day && day.track) || {}).length + Object.keys((day && day.own) || {}).length;
+    const meals = day && Array.isArray(day.meals) ? day.meals.filter(m => m && m.label) : [];
+    if (meals.length) {
+      counts.meals += meals.length;
+      points += POINTS.repas * Math.min(MEALS_MAX, meals.length);
+      for (const m of meals) for (const f of m.foods || []) if (isPlant(f)) plants.add(plantKey(f.name));
+      counts.plants = plants.size;
+      reach("repas", counts.meals, key);
+      reach("vegetaux", counts.plants, key);
+    }
     counts.habits += habits;
     points += POINTS.habitude * Math.min(HABITS_MAX, habits);
   }
@@ -126,7 +138,7 @@ function compute(world, c, program, days, today) {
   const marks = [];
   /** @type {Mark[]} */
   const next = [];
-  const have = { seances: counts.sessions, semaines: streak.now, records: counts.records, kilos: Math.round(counts.kilos) };
+  const have = { seances: counts.sessions, semaines: streak.now, records: counts.records, kilos: Math.round(counts.kilos), repas: counts.meals, vegetaux: counts.plants };
   for (const f of FAMILIES) {
     let open = true;
     for (const s of f.steps) {
@@ -137,10 +149,11 @@ function compute(world, c, program, days, today) {
     }
   }
   // Grossesse ou accouchement récent : ni record ni kilos à aller chercher.
-  const gentle = !!pregnancyCare(c), last = marks.filter(m => m.won).sort((a, b) => ((a.won || "") < (b.won || "") ? 1 : a.won === b.won ? b.of - a.of : -1))[0] || null;
+  // Manger est compliqué en ce moment : aucun palier de repas à aller chercher.
+  const gentle = !!pregnancyCare(c), care = careOf(c, days, today, { quick: true }), quiet = !!care && care.kind === "alimentaire", last = marks.filter(m => m.won).sort((a, b) => ((a.won || "") < (b.won || "") ? 1 : a.won === b.won ? b.of - a.of : -1))[0] || null;
   return {
     points, level: levelOf(points), streak, counts: { ...counts, kilos: Math.round(counts.kilos) }, marks,
-    next: next.filter(m => !gentle || m.kind === "seances" || m.kind === "semaines").sort((a, b) => b.share - a.share), last,
+    next: next.filter(m => (!gentle || (m.kind !== "records" && m.kind !== "kilos")) && (!quiet || (m.kind !== "repas" && m.kind !== "vegetaux"))).sort((a, b) => b.share - a.share), last,
   };
 }
 

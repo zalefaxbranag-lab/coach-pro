@@ -158,14 +158,12 @@ test("reçus : canUndo seulement si l'annulation change quelque chose (agenda, s
   assert.ok(painSubs.length > 0 && painSubs.every(r => !r.canUndo));
   both(hurt, T(mon, 18, 5));
 
-  // Journée recalculée (dès le deuxième repas, suivi « macros » avec une cible) : un simple reçu.
+  // Des repas notés ne changent rien tout seuls : aucun reçu, la suite de la journée se propose et se choisit (meal-plan.js).
   const twoMeals = (/** @type {World} */ x) => E.logMeal(E.logMeal(x, { clientId: "alex", label: "Petit-déjeuner", kcal: 450, protein: 25 }, T(mon, 8)), { clientId: "alex", label: "Déjeuner", kcal: 650, protein: 35 }, T(mon, 13));
-  assert.ok(!twoMeals(w0).decisions.some(d => d.kind === "journee_recalculee"), "suivi « habitudes » : pas de chiffres, pas de recalcul");
   const macros = E.updateClient(w0, { clientId: "alex", nutrition: "macros", targets: { kcal: 2200, protein: 120 } }, T(mon, 7));
   assert.notEqual(macros, w0);
   const meal = twoMeals(macros);
-  const jr = E.receiptsFor(meal, "alex", T(mon, 13, 5)).filter(r => r.decision.kind === "journee_recalculee");
-  assert.ok(jr.length === 1 && !jr[0].canUndo);
+  assert.equal(E.receiptsFor(meal, "alex", T(mon, 13, 5)).filter(r => r.decision.kind === "journee_recalculee").length, 0);
   both(meal, T(mon, 13, 5));
 
   // Hausses appliquées (progression automatique) : le coach peut les annuler, pas l'élève ; une hausse dépassée par
@@ -213,10 +211,9 @@ test("reçus : canUndo seulement si l'annulation change quelque chose (agenda, s
   both(s, t + 60000);
 
   // Tous les genres de reçus ont été vus, avec les deux réponses quand elles existent.
-  for (const k of ["seance_decalee", "seance_sautee", "rattrapage_propose", "seance_retiree", "seance_express", "exercice_remplace", "exercice_retire", "journee_recalculee", "hausse_charge", "baisse_charge", "calories", "volume", "semaine_allegee"]) {
+  for (const k of ["seance_decalee", "seance_sautee", "rattrapage_propose", "seance_retiree", "seance_express", "exercice_remplace", "exercice_retire", "hausse_charge", "baisse_charge", "calories", "volume", "semaine_allegee"]) {
     assert.ok(all[k], `reçu ${k} non vu`);
   }
-  assert.deepEqual([...all.journee_recalculee], [false]);
   assert.ok(all.exercice_remplace.has(true) && all.exercice_remplace.has(false));
   assert.ok(all.hausse_charge.has(true) && all.hausse_charge.has(false));
 });

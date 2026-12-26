@@ -140,15 +140,15 @@ export function startName(t, place) {
   return place !== "salle" && adaptToEquipment(t, equipmentOf(place)).swaps.length ? homeName(t.name) : t.name;
 }
 
-/** Suivi des repas par défaut d'un niveau, celui que le moteur applique (Essentiel : aucun ; sinon habitudes). @param {Level} level @returns {NutritionMode} */
-export const defaultNutrition = level => E.nutritionModeOf(/** @type {any} */ ({ level }));
+/** La nutrition de base, pour tout le monde : complète (engine/nutrition.js). @type {NutritionMode} */
+export const BASE_NUTRITION = "macros";
 
-/** Formulaire de départ : niveau Essentiel (le coach monte d'un cran en un geste), repas selon le niveau, salle. @param {World} w @returns {InviteForm} */
+/** Formulaire de départ : niveau Essentiel (le coach monte d'un cran en un geste), nutrition complète, salle. @param {World} w @returns {InviteForm} */
 export function initialForm(w) {
   return {
     firstName: "", lastName: "", phone: "", goal: "remise_en_forme", level: "essentiel", format: "distance",
     formula: "mensuel", price: usualPrice(w, "mensuel"), sessions: usualSessions(w), templateId: suggestTemplate(w, "essentiel", "remise_en_forme"),
-    nutrition: defaultNutrition("essentiel"), welcome: null, place: "salle",
+    nutrition: BASE_NUTRITION, welcome: null, place: "salle",
   };
 }
 
@@ -171,12 +171,12 @@ export const parsePrice = s => {
 /** Montant dans un champ (« 59,9 »), vide s'il n'y en a pas. @param {number} n */
 export const priceText = n => (Number.isFinite(n) && n > 0 ? String(Math.round(n * 100) / 100).replace(".", ",") : "");
 
-/** Suivi des repas proposé à l'invitation (une phrase chacun) ; par défaut, celui du niveau (`defaultNutrition`). */
+/** Les quatre façons de suivre la nutrition d'un élève, du plus complet au plus léger (une phrase chacune) : à l'invitation et sur sa fiche. */
 export const NUTRITION_INFO = /** @type {{ value: NutritionMode, label: string, sub: string }[]} */ ([
-  { value: "aucune", label: "Aucun", sub: "Pas de suivi des repas." },
-  { value: "habitudes", label: "En mots", sub: "Repas notés en mots, sans aucun chiffre." },
-  { value: "calories", label: "Calories", sub: "Total du jour et moyenne de la semaine, face à la cible." },
-  { value: "macros", label: "Macros", sub: "Calories et protéines restantes dans la journée." },
+  { value: "macros", label: "Complète", sub: "Calories, protéines, glucides et lipides, avec la photo du plat." },
+  { value: "calories", label: "Calories", sub: "Le total du jour, et la moyenne de la semaine." },
+  { value: "habitudes", label: "Sans chiffres", sub: "Ses repas en photo ou en mots, sans calories ni grammes." },
+  { value: "aucune", label: "Aucune", sub: "Pas d'onglet Nutrition dans son app." },
 ]);
 
 /** Ce qui se remplit tout seul dans un message écrit pour tout le monde. */
@@ -258,7 +258,7 @@ export function formOf(w, p, all) {
   return {
     firstName: p.firstName, lastName: p.lastName, phone: p.phone, goal, level: all.level, format: p.format || all.format, formula,
     price: p.price ?? (formula === all.formula ? all.price : usualPrice(w, formula)), sessions: p.sessions || all.sessions,
-    templateId: all.program === "auto" ? suggestTemplate(w, all.level, goal) : all.program, nutrition: defaultNutrition(all.level), welcome: all.welcome ?? null, place: "salle",
+    templateId: all.program === "auto" ? suggestTemplate(w, all.level, goal) : all.program, nutrition: BASE_NUTRITION, welcome: all.welcome ?? null, place: "salle",
     ...(p.left ? { note: `De ta liste : ${p.left}` } : {}),
   };
 }

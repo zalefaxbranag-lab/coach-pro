@@ -31,9 +31,9 @@ export const PHOTO_UNREADABLE = "Cette photo ne s'ouvre pas ici. Choisis-en une 
  * Une photo prête à garder et à envoyer : 1 600 px au plus, en JPEG, sur fond blanc (un schéma transparent ne part pas en noir). Une
  * photo d'appareil est toujours refaite, même petite : le lieu où elle a été prise n'en fait plus partie, et celle d'un iPhone (HEIC)
  * s'ouvre aussi sur un Android. Une petite capture ou un petit dessin ne change pas. Illisible ici : exception, `said` le dit.
- * @param {File|Blob} file @param {number} [max] @returns {Promise<Blob>}
+ * @param {File|Blob} file @param {number} [max] @param {number} [quality] @returns {Promise<Blob>}
  */
-export async function shrinkPhoto(file, max = 1600) {
+export async function shrinkPhoto(file, max = 1600, quality = 0.85) {
   if (typeof document === "undefined") return file;
   const img = await decode(file).catch(e => { logError("photo", e); throw Object.assign(new Error("photo illisible"), { said: PHOTO_UNREADABLE }); });
   try {
@@ -45,7 +45,7 @@ export async function shrinkPhoto(file, max = 1600) {
     if (!ctx) return file;
     ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
     img.draw(ctx, canvas.width, canvas.height);
-    const out = await new Promise(resolve => { canvas.toBlob(b => resolve(b), "image/jpeg", 0.85); });
+    const out = await new Promise(resolve => { canvas.toBlob(b => resolve(b), "image/jpeg", quality); });
     return out instanceof Blob && out.size > 0 ? out : file;
   } catch (e) {
     logError("photo", e);

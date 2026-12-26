@@ -3,7 +3,7 @@
    même origine (zalefaxbranag-lab.github.io) a les siens : on n'y touche jamais. Si un autre service worker vide nos
    caches, on se replie sur le réseau et on remet en cache au passage. */
 // <precache> (écrit par tools/sw-manifest.mjs : ne pas modifier à la main)
-const BUILD = "76cc12363001";
+const BUILD = "580c457022f5";
 const FILES = [
   "./",
   "fonts/inter-tight.woff2",
@@ -64,6 +64,7 @@ const FILES = [
   "src/domain/habits.js",
   "src/domain/health.js",
   "src/domain/howto.js",
+  "src/domain/meal-ideas.js",
   "src/domain/meal-same.js",
   "src/domain/measures.js",
   "src/domain/muscles.js",
@@ -102,6 +103,8 @@ const FILES = [
   "src/engine/fiche.js",
   "src/engine/follow.js",
   "src/engine/food-talk.js",
+  "src/engine/food-week.js",
+  "src/engine/food.js",
   "src/engine/forfait.js",
   "src/engine/formule.js",
   "src/engine/fuseau.js",
@@ -115,6 +118,8 @@ const FILES = [
   "src/engine/index.js",
   "src/engine/left-open.js",
   "src/engine/max.js",
+  "src/engine/meal-fit.js",
+  "src/engine/meal-plan.js",
   "src/engine/meals-again.js",
   "src/engine/measures.js",
   "src/engine/metrics.js",
@@ -160,6 +165,7 @@ const FILES = [
   "src/engine/subjects.js",
   "src/engine/swap.js",
   "src/engine/team.js",
+  "src/engine/trackers.js",
   "src/engine/unsend.js",
   "src/engine/util.js",
   "src/engine/week-said.js",
@@ -219,6 +225,7 @@ const FILES = [
   "src/ui/entry-top.js",
   "src/ui/full-height.js",
   "src/ui/icon-data.js",
+  "src/ui/icon-food.js",
   "src/ui/icons.js",
   "src/ui/keyboard.js",
   "src/ui/lazy.js",
@@ -340,6 +347,7 @@ const FILES = [
   "src/views/shared/call.js",
   "src/views/shared/demo-bar.js",
   "src/views/shared/entry.js",
+  "src/views/shared/food-ui.js",
   "src/views/shared/guests.js",
   "src/views/shared/habits-edit.js",
   "src/views/shared/hush.js",

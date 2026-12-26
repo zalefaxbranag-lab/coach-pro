@@ -20,7 +20,7 @@ import { useReveal } from "../../ui/reveal.js";
 import { hasMouse, readyToType } from "../../ui/enter.js";
 import { useToast } from "../../ui/screen.js";
 import {
-  LEVEL_INFO, NUTRITION_INFO, PLACE_INFO, formAgain, suggestTemplate, placeNote, defaultNutrition, newClientId, createInvite,
+  LEVEL_INFO, NUTRITION_INFO, PLACE_INFO, formAgain, suggestTemplate, placeNote, newClientId, createInvite,
   goalLabel, usualPrice, usualWelcome, slotName, parsePrice, priceOf, priceText, priceLine, startName, discoveryForForm, discoveryText,
 } from "./invite-data.js";
 import { FirstMessage } from "./invite-hello.js";
@@ -55,7 +55,6 @@ function InviteForm({ base, like }) {
   const toast = useToast();
   const [f, setF] = useState(() => formAgain(store.get(), like));
   const [tplTouched, setTplTouched] = useState(false);
-  const [foodTouched, setFoodTouched] = useState(false);
   const [more, setMore] = useState(false), moreBox = useReveal(more);
   const [rare, setRare] = useState(false), rareBox = useReveal(rare);
   const [keep, setKeep] = useState(false);
@@ -70,8 +69,6 @@ function InviteForm({ base, like }) {
     const next = { ...prev, ...patch };
     // Le programme suit l'objectif (puis le niveau) tant que le coach n'en a pas choisi un lui-même.
     if (!tplTouched && (patch.level || patch.goal)) next.templateId = suggestTemplate(store.get(), next.level, next.goal);
-    // Le suivi des repas suit le niveau (Essentiel : aucun) tant que le coach n'y a pas touché.
-    if (!foodTouched && patch.level) next.nutrition = defaultNutrition(next.level);
     return next;
   });
   const tpl = templates.find(t => t.id === f.templateId) || null;
@@ -102,9 +99,9 @@ function InviteForm({ base, like }) {
   };
 
   const priceLabel = f.formula === "mensuel" ? "Prix par mois" : f.formula === "forfait" ? "Prix du forfait" : "Prix par séance";
-  const nutrition = NUTRITION_INFO.find(n => n.value === f.nutrition), place = PLACE_INFO.find(p => p.value === f.place);
+  const place = PLACE_INFO.find(p => p.value === f.place);
   const habits = f.habits || [];
-  const rareSum = [goalLabel(f.goal), place ? place.label : "", (LEVEL_INFO.find(l => l.value === f.level) || LEVEL_INFO[0]).label, nutrition && nutrition.value !== "aucune" ? `repas : ${nutrition.label.toLowerCase()}` : "", habits.length ? plural(habits.length, "habitude") : ""].filter(Boolean).join(" · ");
+  const rareSum = [goalLabel(f.goal), place ? place.label : "", (LEVEL_INFO.find(l => l.value === f.level) || LEVEL_INFO[0]).label, habits.length ? plural(habits.length, "habitude") : ""].filter(Boolean).join(" · ");
   const summary = [clean(f.lastName, 60) || "Nom", f.price > 0 ? priceLine(f) : "prix", FORMAT_LABEL[f.format].toLowerCase(), "objectif…"].join(" · ");
   return html`<div class="scroll cc-inv-scroll">
     <${TopBar} title=${`Ajouter un ${word}`} fallback=${`${base}/eleves`} />
@@ -122,6 +119,10 @@ function InviteForm({ base, like }) {
                 <${Select} label="Programme" value=${f.templateId}
                   options=${[...templates.map(t => ({ value: t.id, label: t.name })), { value: "", label: "Choisir plus tard" }]}
                   onChange=${(/** @type {string} */ v) => { setTplTouched(true); setF(prev => ({ ...prev, templateId: v })); }} />
+              <//>
+              <${Field} label="Nutrition" hint=${nb((NUTRITION_INFO.find(n => n.value === f.nutrition) || NUTRITION_INFO[0]).sub)}>
+                <${Select} label="Nutrition" value=${f.nutrition} options=${NUTRITION_INFO.map(n => ({ value: n.value, label: n.label }))}
+                  onChange=${(/** @type {InviteForm['nutrition']} */ v) => set({ nutrition: v })} />
               <//>
             </div>
           <//>
@@ -170,7 +171,7 @@ function InviteForm({ base, like }) {
               <div class="cc-rare">
                 <button type="button" class="cc-more-head cc-rare-head" aria-expanded=${String(rare)} aria-controls="cc-inv-rare" onClick=${() => { haptic("tick"); setRare(!rare); }}>
                   <span class="grow stack" style="--gap:2px">
-                    <span class="strong">Objectif, lieu, repas, habitudes</span>
+                    <span class="strong">Objectif, lieu, habitudes</span>
                     <span class="small muted cc-more-sum">${rareSum}</span>
                   </span>
                   <${Icon} name=${rare ? "chevron-up" : "chevron-down"} class="chev" />
@@ -199,16 +200,6 @@ function InviteForm({ base, like }) {
                       </button>`)}
                     </div>
                     ${disco && html`<p class="small cc-disco"><${Icon} name="sparkles" size=${16} /><span>${nb(discoveryText(disco, who))}</span></p>`}
-                  </div>
-                  <div class="field">
-                    <span class="label" id="cc-inv-food">Suivi des repas</span>
-                    <div class="cc-options cc-options-2" role="group" aria-labelledby="cc-inv-food">
-                      ${NUTRITION_INFO.map(o => html`<button type="button" key=${o.value} class="cc-option" aria-pressed=${String(f.nutrition === o.value)}
-                          onClick=${() => { haptic("tick"); setFoodTouched(true); set({ nutrition: o.value }); }}>
-                        <span class="cc-radio" aria-hidden="true"></span>
-                        <span class="grow stack" style="--gap:2px"><span class="strong">${o.label}</span><span class="small muted">${nb(o.sub)}</span></span>
-                      </button>`)}
-                    </div>
                   </div>
                   <div class="field">
                     <span class="label" id="cc-inv-habits">Habitudes à cocher</span>

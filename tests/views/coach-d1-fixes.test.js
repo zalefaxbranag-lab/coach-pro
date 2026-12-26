@@ -404,7 +404,7 @@ test("nutrition (K6) : mode du coach, jamais de cible inventée", () => {
   const w1 = E.updateClient(WORLD, { clientId: c.id, nutrition: "macros" }, NOW);
   assert.equal(E.nutritionModeOf(E.clientOf(w1, c.id)), "macros");
   const w2 = E.updateClient(w1, { clientId: c.id, targets: { kcal: 2300, protein: 140 } }, NOW);
-  assert.deepEqual(E.coachTargetsOf(E.clientOf(w2, c.id)), { kcal: 2300, protein: 140 });
+  assert.deepEqual(E.coachTargetsOf(E.clientOf(w2, c.id)), { kcal: 2300, protein: 140, carbs: null, fat: null });
   const n = /** @type {any} */ (E.nutritionFor(w2, c.id, NOW));
   assert.equal(n.mode, "macros");
   assert.equal(n.target.kcal, 2300);

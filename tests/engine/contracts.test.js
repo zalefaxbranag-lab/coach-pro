@@ -287,14 +287,15 @@ test("K5 setCoach : replyDelay et revenueBefore ; rappel du délai sur la carte 
 test("K6 modes nutrition : défaut, aucune cible inventée, calories (semaine), macros (reste), habitudes (aucun chiffre)", () => {
   let w = joined({ goal: { type: "perte_de_poids", label: "Perdre 4 kg" } });
   const now = T(addDays(MON, 8), 20);
-  // Défaut : « habitudes » au-delà d'Essentiel, « aucune » en Essentiel.
-  assert.equal(E.nutritionModeOf(E.clientOf(w, "julie")), "habitudes");
-  assert.equal(E.nutritionModeOf(/** @type {any} */ ({ level: "essentiel" })), "aucune");
+  // De base : tout, pour tout le monde. « Aucune » seulement si quelqu'un l'a choisi.
+  assert.equal(E.nutritionModeOf(/** @type {any} */ ({ level: "complet" })), "macros");
+  assert.equal(E.nutritionModeOf(/** @type {any} */ ({ level: "essentiel" })), "macros");
+  w = E.updateClient(w, { clientId: "julie", nutrition: "habitudes" }, T(MON, 8));
   assert.equal(E.nutritionModeOf(/** @type {any} */ ({ level: "complet", nutrition: { kcal: 2000, protein: 100 } })), "calories", "ancienne forme");
   for (let d = 0; d < 9; d++) w = E.logMeal(w, { clientId: "julie", label: "Repas", kcal: 600, protein: 30 }, T(addDays(MON, d), 12));
   const hab = E.nutritionFor(w, "julie", now);
   assert.ok(hab);
-  assert.deepEqual([hab.mode, hab.target, hab.week, hab.left, hab.over, hab.meals, hab.list.length], ["habitudes", null, null, { kcal: 0, protein: 0 }, 0, 1, 1]);
+  assert.deepEqual([hab.mode, hab.target, hab.week, hab.left, hab.over, hab.meals, hab.list.length], ["habitudes", null, null, { kcal: 0, protein: 0, carbs: 0, fat: 0 }, 0, 1, 1]);
   // Le texte suit le partage choisi par l'élève (EQ-09) : jamais « Léa suit tes repas » quand elle ne les voit pas.
   assert.equal(hab.why, "Léa voit tes repas, sans chiffres.");
   assert.equal(hab.shared, true);
@@ -317,7 +318,7 @@ test("K6 modes nutrition : défaut, aucune cible inventée, calories (semaine), 
   assert.ok(c1 && c1.target && c1.week);
   assert.deepEqual([c1.target.kcal, c1.target.protein, c1.target.byCoach, c1.eaten.kcal], [1800, 110, true, 600]);
   assert.deepEqual([c1.week.days, c1.week.kcalAvg, c1.week.from, c1.week.to], [7, 600, addDays(MON, 1), addDays(MON, 7)]);
-  assert.deepEqual([c1.left, c1.over], [{ kcal: 0, protein: 0 }, 0]);
+  assert.deepEqual([c1.left, c1.over], [{ kcal: 0, protein: 0, carbs: 0, fat: 0 }, 0]);
   assert.equal(c1.why, "Cible fixée par Léa : 1\u202f800 kcal par jour, en moyenne sur la semaine.");
   // Calculée seulement avec poids, taille, âge et sexe.
   let calc = E.updateClient(cal, { clientId: "julie", heightCm: 168, birthYear: 1992 }, now);
@@ -329,7 +330,7 @@ test("K6 modes nutrition : défaut, aucune cible inventée, calories (semaine), 
   // « macros » : le reste du jour.
   const mac = E.updateClient(fixed, { clientId: "julie", nutrition: "macros" }, now);
   const m = E.nutritionFor(mac, "julie", now);
-  assert.deepEqual([m?.mode, m?.left, m?.over, m?.week], ["macros", { kcal: 1200, protein: 80 }, 0, null]);
+  assert.deepEqual([m?.mode, m?.left, m?.over, m?.week], ["macros", { kcal: 1200, protein: 80, carbs: 139, fat: 36 }, 0, null]);
   let big = mac;
   for (let i = 0; i < 3; i++) big = E.logMeal(big, { clientId: "julie", label: "Gros repas", kcal: 600, protein: 30 }, T(addDays(MON, 8), 13 + i));
   assert.deepEqual([E.nutritionFor(big, "julie", now)?.over, E.nutritionFor(big, "julie", now)?.left.kcal], [600, 0]);

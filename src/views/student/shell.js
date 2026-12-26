@@ -8,6 +8,7 @@ import { useWorld } from "../../lib/store.js";
 import { ErrorBoundary, SideNav, TabBar, Empty } from "../../ui/components.js";
 import { useLeaveToasts } from "../../ui/screen.js";
 import { lazy } from "../../ui/lazy.js";
+import "../../ui/icon-food.js";
 import { initials } from "../../lib/format.js";
 import { TodayView } from "./today.js";
 import { ReadinessView } from "./readiness.js";

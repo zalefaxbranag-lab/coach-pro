@@ -33,7 +33,7 @@ const COACH_SELF = ["revenueBefore", "hello"];
 /** Champs d'un programme que le coach garde pour lui : ses notes, et d'où vient la copie. */
 const PROGRAM_ONLY = ["coachNotes", "templateId", "templateVersion", "templateItems", "templateHead", "templateSessions", "source"];
 /** Réglages de l'élève qui ne regardent que son téléphone. */
-const STUDENT_ONLY = ["billing", "notes", "tags", "phone", "hideWeight", "lossSeen"];
+const STUDENT_ONLY = ["billing", "notes", "tags", "phone", "hideWeight", "lossSeen", "ownTrackers", "photoTold"];
 
 /** @param {any} o @param {string[]} keys */
 function omit(o, keys) {
@@ -72,6 +72,7 @@ export function sharedDay(w, c, date) {
   const days = w.days[c.id] || {}, seen = coachPainDays(c, days, rulesOf(w, c.id).painThreshold)[date] || days[date];
   /** @type {any} */
   let d = seen;
+  if (d.own) { const { own: _, ...rest } = d; d = rest; } // ses suivis gardés pour lui (engine/trackers.js)
   if (d.cycle) {
     const { cycle, ...rest } = d, on = !!(c.cycle && c.cycle.enabled), signs = signsOf(cycle), ease = easeFor(c, days[date]);
     const seenOf = !on || !cycleShared(c) ? {} : { ...(cycle.flow ? { flow: cycle.flow === "aucun" ? "aucun" : "moyen" } : {}),
@@ -370,6 +371,6 @@ export function blobsIn(id, v) {
   const [kind] = split(id);
   if (kind === "msg") return typeof v.blobId === "string" ? [v.blobId] : [];
   if (kind === "checkin") return v.reply && typeof v.reply.blobId === "string" ? [v.reply.blobId] : [];
-  if (kind === "day") return Array.isArray(v.photos) ? v.photos.map((/** @type {any} */ p) => p && p.blobId).filter((/** @type {any} */ x) => typeof x === "string") : [];
+  if (kind === "day") return [...(Array.isArray(v.photos) ? v.photos : []), ...(Array.isArray(v.meals) ? v.meals : [])].map((/** @type {any} */ p) => p && p.blobId).filter((/** @type {any} */ x) => typeof x === "string");
   return [];
 }

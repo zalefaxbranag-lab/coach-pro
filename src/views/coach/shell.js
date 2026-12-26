@@ -8,6 +8,7 @@ import { useLeaveToasts } from "../../ui/screen.js";
 import { initials, cap } from "../../lib/format.js";
 import { ErrorBoundary, SideNav, TabBar, Empty } from "../../ui/components.js";
 import { lazy } from "../../ui/lazy.js";
+import "../../ui/icon-food.js";
 import { useCoachBadges } from "./badges.js";
 import { QueueView } from "./queue.js";
 import { ClientsView } from "./clients.js";

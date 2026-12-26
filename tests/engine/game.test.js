@@ -1,6 +1,7 @@
 // @ts-check
-// Le jeu de l'élève : ce qui rapporte, ce qui ne rapporte jamais, et rien qui se perde. Une séance courte vaut une séance entière ; ni le
-// poids ni les repas ne comptent ; une semaine en cours, une pause, une grossesse ne punissent personne.
+// Le jeu de l'élève : ce qui rapporte, ce qui ne rapporte jamais, et rien qui se perde. Une séance courte vaut une séance entière ; le poids
+// ne compte pas, un repas compte parce qu'il est noté, jamais pour ce qu'il contient ; une semaine en cours, une pause, une grossesse ne
+// punissent personne.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as E from "../../src/engine/index.js";
@@ -96,7 +97,7 @@ test("la séance dit ce qu'elle vient de rapporter, ligne par ligne, et le compt
 
 test("grossesse ou accouchement récent : ni records ni kilos à aller chercher", () => {
   const w = lou({ [MON]: done(MON) }), g = E.answerHealth(w, { clientId: "lou", answers: { ...Object.fromEntries(HEALTH_IDS.map(id => [id, false])), grossesse: true } }, T(MON, 8));
-  assert.deepEqual([...new Set(game(g).next.map(m => m.kind))].sort(), ["seances", "semaines"]);
+  assert.deepEqual([...new Set(game(g).next.map(m => m.kind))].sort(), ["repas", "seances", "semaines", "vegetaux"]);
   assert.ok(game(w).next.some(m => m.kind === "kilos"), "sinon, les kilos en font partie");
 });
 

@@ -23,13 +23,14 @@ import { easeFor } from "./cycle.js";
 import { CYCLE_RULE, cycleBar, cycleGone, cycleSwap, easeBars, isSign, signsOf } from "../domain/cycle-day.js";
 import { sharedPlan, painAlternative, zonesOf, LIGHT_RULE, CALM_RULE, isDeloadWeek, activityEnd, activeMinutes, TAIL_MS, careZonesOf, HEALTH_RULE, equipmentOf, warmItemIds, logSetCounts, setsWords, warmWord } from "./session.js";
 import { bestsBeforeSet, beatsRecord, mainItemsOf, addBestLog, studentChanges } from "./progression.js";
-import { nutritionFor, nutritionModeOf, isNutritionMode, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
+import { nutritionModeOf, isNutritionMode, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
+import { cleanFoods, sumFoods, labelOf } from "./food.js";
 import { weeklyCheckin, currentCheckin, checkinId, checkinOpen, freshCheckin } from "./checkin.js";
 import { zoneAu, zoneLe, zoneTon, painListOf, isSeverePain, limitOf, strongPending } from "./readiness.js";
 import { withPains, isSignal, alertToFollow } from "./hurt.js";
 import { EXAM_ANSWERS, examPending, keepStrong } from "./exam.js";
 import { notedMode, notedPlan } from "./noted-plan.js";
-import { syncAgendaDecisions, progressionDecisions, pruneRaises, applyOpenRaises, substitutionDecision, dayRecalcDecision, proposalDecision, applyEffects, revertEffects, undoNotice, isSafetyAdaptation, doneOnReplacement, isSupersededReplacement } from "./decisions.js";
+import { syncAgendaDecisions, progressionDecisions, pruneRaises, applyOpenRaises, substitutionDecision, proposalDecision, applyEffects, revertEffects, undoNotice, isSafetyAdaptation, doneOnReplacement, isSupersededReplacement } from "./decisions.js";
 import { queue, draftFor, proposalExpired } from "./queue.js";
 import { agenda, progressOf, scheduleOf, moveAt } from "./agenda.js";
 import {
@@ -1189,15 +1190,19 @@ export const logMeal = cmd((w, a, now) => {
   if (!c || !date) return w;
   const text = cleanText(a.text, 1000);
   let label = clean(a.label, 160), kcal = a.kcal, protein = a.protein;
+  let carbs = a.carbs, fat = a.fat;
   if (kcal !== undefined && !inRange(kcal, 0, 10000)) return w;
-  if (protein !== undefined && !inRange(protein, 0, 1000)) return w;
-  if (kcal === undefined && text) {
+  if ([protein, carbs, fat].some(v => v !== undefined && !inRange(v, 0, 1000))) return w;
+  // Ses aliments sont connus (photo, journée type, repas refait) : les totaux en viennent, jamais d'ailleurs.
+  const foods = cleanFoods(a.foods), wait = a.wait === true && typeof a.blobId === "string";
+  if (foods.length) ({ kcal, protein, carbs, fat } = sumFoods(foods));
+  else if (kcal === undefined && text && !wait) {
     // Chiffres estimés depuis le texte ; le libellé reste les mots de l'élève (« pizza entière », pas « 1 pizza », EQ-24).
     // Aucun repas ne dépasse `MEAL_MAX` : des mots mal lus gardent leur texte, jamais une énergie absurde (VE-11).
     const p = parseMeal(apostrophes(text));
-    if (p && p.kcal <= MEAL_MAX) { kcal = p.kcal; protein = Math.min(1000, p.protein); }
+    if (p && p.kcal <= MEAL_MAX) { kcal = p.kcal; protein = Math.min(1000, p.protein); carbs = p.carbs; fat = p.fat; }
   }
-  if (!label) label = clean(text, 160);
+  if (!label) label = clean(text, 160) || (foods.length ? labelOf(foods) : wait ? "Photo à lire" : "");
   // Rien qui ressemble à un repas (« 1 », « zzzzzz ») : refusé (même verdict que mealCheck, sans chercher d'aliment).
   if (!label || mealEmpty(label)) return w;
   const meals = arr((daysOf(w, c.id)[date] || {}).meals);
@@ -1206,16 +1211,55 @@ export const logMeal = cmd((w, a, now) => {
   const meal = { id, at: stamp(c, date, now), label, by: a.by === "ia" ? "ia" : "eleve" };
   if (isNum(kcal)) meal.kcal = Math.round(kcal);
   if (isNum(protein)) meal.protein = Math.round(protein);
+  if (isNum(carbs)) meal.carbs = Math.round(carbs);
+  if (isNum(fat)) meal.fat = Math.round(fat);
+  if (foods.length) meal.foods = foods;
   if (text && text !== label) meal.text = text;
+  if (typeof a.blobId === "string" && a.blobId) meal.blobId = a.blobId;
+  if (wait) meal.wait = true;
+  if (foods.length && ["haute", "moyenne", "basse"].includes(a.sure)) meal.sure = a.sure;
+  if (typeof a.planId === "string" && a.planId) { meal.planId = a.planId; if (a.other === true) meal.other = true; }
   // Le moment dit à part (« ce midi, comme hier » dicté le soir) : gardé quand l'heure et les mots diraient autre chose.
   if (Object.prototype.hasOwnProperty.call(MEAL_MOMENTS, a.moment) && mealMoment(meal, tzOf(c)) !== a.moment) meal.moment = a.moment;
-  let n = setDay(w, c.id, date, d => ({ ...d, meals: [...arr(d.meals), meal] }));
-  // Reste du jour recalculé seulement en mode « macros » avec une cible (K6) : ailleurs, aucun verdict quotidien.
-  if (nutritionModeOf(c) === "macros" && date === todayOf(c, now) && isNum(meal.kcal)) {
-    const nu = /** @type {import("./nutrition.js").DayNutrition} */ (nutritionFor(n, c.id, now, date)); // la cible de l'écran
-    if (nu.target && (nu.meals >= 2 || nu.over > 0)) n = dayRecalcDecision(n, c.id, date, nu, now);
-  }
-  return n;
+  return setDay(w, c.id, date, d => ({ ...d, meals: [...arr(d.meals), meal] }));
+});
+
+/**
+ * Corrige un repas : `{ clientId, date?, mealId, foods?, label?, moment?, sure?, text?, planId?: string|null }`. Les totaux suivent ses aliments ; une photo qui
+ * attendait d'être lue ne l'attend plus. Un repas dont on retire tous les aliments garde ses mots, sans chiffre.
+ */
+export const editMeal = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId);
+  const date = c && dateArg(c, now, a.date, 7);
+  if (!c || !date || !arr((daysOf(w, c.id)[date] || {}).meals).some(m => m && m.id === a.mealId)) return w;
+  return setDay(w, c.id, date, d => ({ ...d, meals: arr(d.meals).map(m => {
+    if (!m || m.id !== a.mealId) return m;
+    /** @type {any} */
+    let n = { ...m };
+    if (Array.isArray(a.foods)) {
+      const foods = cleanFoods(a.foods), { kcal, protein, carbs, fat, foods: _f, wait: _w, sure: _s, ...rest } = n;
+      n = foods.length ? { ...rest, ...sumFoods(foods), foods, ...(["haute", "moyenne", "basse"].includes(a.sure) ? { sure: a.sure } : {}) } : rest;
+    }
+    const label = clean(a.label, 160), text = cleanText(a.text, 1000);
+    if (label && !mealEmpty(label)) n.label = label;
+    if (text) n.text = text;
+    if (Object.prototype.hasOwnProperty.call(MEAL_MOMENTS, a.moment)) n.moment = a.moment;
+    // À la place d'un repas de la journée type, ou en plus (`null`).
+    if (a.planId === null) { const { planId: _p, other: _o, ...rest } = n; n = rest; }
+    else if (typeof a.planId === "string" && a.planId) n = { ...n, planId: a.planId, other: true };
+    return JSON.stringify(n) === JSON.stringify(m) ? m : n;
+  }) }));
+});
+
+/**
+ * Le coach félicite pour un repas : `{ clientId, date, mealId, text }`. Une fois par repas ; ses mots partent dans le fil, et le repas garde la marque.
+ */
+export const cheerMeal = cmd((w, a, now) => {
+  const c = clientOf(w, a.clientId), text = clean(a.text, 200);
+  const meal = c && isKey(a.date) ? arr((daysOf(w, c.id)[a.date] || {}).meals).find(m => m && m.id === a.mealId) : null;
+  if (!c || !w.coach || !meal || meal.cheer || !text) return w;
+  const n = setDay(w, c.id, a.date, d => ({ ...d, meals: arr(d.meals).map(m => (m && m.id === a.mealId ? { ...m, cheer: { at: now, text } } : m)) }));
+  return addMessage(n, { clientId: c.id, from: "coach", at: now, kind: "texte", text }, now);
 });
 
 export const removeMeal = cmd((w, a, now) => {
@@ -3086,10 +3130,14 @@ export const updateClient = cmd((w, a, now) => {
   if (p.weekly !== undefined) { if (!p.weekly || !intIn(p.weekly.day, 1, 7)) return w; o.weekly = { day: p.weekly.day }; }
   if (p.habits !== undefined) { if (!Array.isArray(p.habits)) return w; o.habits = cleanHabits(p.habits); }
   /** @param {any} t */
-  const targetsOf = t => (inRange(t && t.kcal, 800, 8000) && (t.protein === undefined || t.protein === null || inRange(t.protein, 0, 500)) ? { kcal: Math.round(t.kcal), protein: isNum(t.protein) ? Math.round(t.protein) : 0 } : null);
+  const targetsOf = t => {
+    const ok = (/** @type {unknown} */ v, /** @type {number} */ hi) => v === undefined || v === null || inRange(v, 0, hi);
+    if (!inRange(t && t.kcal, 800, 8000) || !ok(t.protein, 500) || !ok(t.carbs, 1200) || !ok(t.fat, 500)) return null;
+    return { kcal: Math.round(t.kcal), protein: isNum(t.protein) ? Math.round(t.protein) : 0, ...(t.carbs > 0 ? { carbs: Math.round(t.carbs) } : {}), ...(t.fat > 0 ? { fat: Math.round(t.fat) } : {}) };
+  };
   if (p.nutrition !== undefined) {
-    if (p.nutrition === null) drop.push("nutrition");
-    else if (isNutritionMode(p.nutrition)) o.nutrition = p.nutrition;
+    if (p.nutrition === null) drop.push("nutrition", "nutritionSet");
+    else if (isNutritionMode(p.nutrition)) { o.nutrition = p.nutrition; o.nutritionSet = true; }
     else if (typeof p.nutrition === "object") {
       // Ancienne forme : une cible chiffrée. Elle devient `targets`, et le mode passe aux chiffres s'il n'y était pas.
       const t = targetsOf(p.nutrition);
@@ -3229,7 +3277,7 @@ export const addClient = cmd((w, a, now) => {
     format: ["distance", "presentiel", "hybride"].includes(a.format) ? a.format : "distance",
     invite: { code, sentAt: now }, level, goal: { type: goalType, label: clean(a.goal && a.goal.label, 120) || "Reprendre en douceur" },
     since: today, timezone: tz, status: "actif", programId: "",
-    consent: { seances: true, forme: true, corps: true, nutrition: level !== "essentiel", photos: false, cycle: "rien", grantedAt: now },
+    consent: { seances: true, forme: true, corps: true, nutrition: true, photos: false, cycle: "rien", grantedAt: now },
     health: { answers: {}, date: "", flagged: false, zones: [] },
     billing: { formula: "mensuel", price: 0, start: today, payments: [] }, notes: [], tags: [], weekly: { day: 1 },
   };
@@ -3237,7 +3285,7 @@ export const addClient = cmd((w, a, now) => {
   if (phone) c.phone = phone;
   if (inRange(a.heightCm, 100, 250)) c.heightCm = Math.round(a.heightCm);
   if (intIn(a.birthYear, 1920, 2015)) c.birthYear = a.birthYear;
-  if (isNutritionMode(a.nutrition)) c.nutrition = a.nutrition;
+  if (isNutritionMode(a.nutrition)) { c.nutrition = a.nutrition; c.nutritionSet = true; }
   const habits = cleanHabits(a.habits);
   if (habits.length) c.habits = habits;
   if (Array.isArray(a.coachDays) && a.coachDays.length && a.coachDays.every((/** @type {unknown} */ d) => intIn(d, 1, 7))) c.coachDays = [...new Set(/** @type {number[]} */ (a.coachDays))].sort((x, y) => x - y);
@@ -3613,7 +3661,7 @@ function notHeld(w, x, now) {
 /** Toutes les commandes `(world, args, now) → World`, par nom. */
 export const COMMANDS = Object.freeze({
   saveReadiness, setSick, answerRecovery, answerAlert, answerExam, startSession, logSet, logSets, updateSet, removeSet, substituteItem, reportPain, finishSession,
-  abandonSession, logWeight, logMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, unreact, markSeen,
+  abandonSession, logWeight, logMeal, editMeal, cheerMeal, removeMeal, setHabit, logCycle, setCycleSettings, sendMessage, react, unreact, markSeen,
   submitCheckin, validateCheckin, archiveCheckins, setConsent, coachViewed, answerHealth, ackHealth, clearHealth, unclearHealth, talkHealth, addZone, removeZone, acceptInvite, clearCycleDays,
   logFreeSet, removeFreeSet,
   approveDecision, refuseDecision, undoDecision, cardDone, cardLater, assignProgram, propagateTemplate, updateProgram,

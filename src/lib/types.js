@@ -20,7 +20,8 @@
  *   heightCm?:number, format?:'distance'|'presentiel'|'hybride', invite?:{code:string, sentAt:number, joinedAt?:number, welcome?:string, away?:boolean, toSend?:boolean, by?:'whatsapp'|'sms'|'copie'|'partage'|'main'},
  *   level:Level, goal:{type:GoalType, label:string, targetKg?:number}, since:string, timezone:string,
  *   status:'actif'|'en_pause'|'termine', programId:string, consent:Consent, health:Health,
- *   nutrition?:NutritionMode, targets?:{kcal:number, protein:number}, habits?:string[], billing:Billing, notes:Note[],
+ *   nutrition?:NutritionMode, nutritionSet?:boolean, targets?:{kcal:number, protein:number, carbs?:number, fat?:number}, habits?:string[], billing:Billing, notes:Note[],
+ *   mealPlan?:MealPlan, diet?:Diet[], trackers?:Tracker[], ownTrackers?:Tracker[], photoTold?:number,
  *   cycle?:{enabled:boolean, regular:boolean, unsure?:boolean, share:'rien'|'phase'|'ressenti', showOnHome?:boolean, adapt?:boolean}, tags:string[], weekly:{day:number},
  *   provisionalName?:boolean, endedBy?:'eleve'|'coach', endedAt?:number, erasedAt?:number, coachDays?:number[], equipment?:string[],
  *   pausedUntil?:string, pausedOn?:string, breaks?:{from:string, to:string}[], rules?:ClientRules,
@@ -31,8 +32,12 @@
  *   formats?:{to:string, format?:'distance'|'presentiel'|'hybride', coachDays?:number[], level?:Level}[] }} Client
  * phone : numéro noté par le coach (lib/phone.js : « 0612345678 » ou « +41… »), jamais dans le lien ni envoyé à l'IA.
  * birthYear : seulement s'il est connu (jamais inventé). sex « X » : non précisé.
- * nutrition : mode choisi par le coach (absent : « aucune » en Essentiel, « habitudes » au-delà) ; ancienne forme
- *   `{kcal, protein}` encore lue comme une cible. targets : cible fixée par le coach.
+ * nutrition : mode choisi par le coach ou l'élève (absent : « macros », l'espace nutrition est là de base) ; ancienne forme
+ *   `{kcal, protein}` encore lue comme une cible. nutritionSet : ce choix a été fait exprès ; sans lui, « aucune » vient de l'ancien
+ *   défaut du formulaire et ne cache rien. targets : cible fixée par le coach.
+ * mealPlan : sa journée type (engine/meal-plan.js) ; diet : ce qui ne se mange pas, pour les idées de repas ; trackers : ce qui se
+ *   suit au jour le jour (engine/trackers.js), ownTrackers : ceux que l'élève garde pour lui (jamais envoyés au coach) ;
+ *   photoTold : l'élève a lu ce que devient une photo de repas (son téléphone seulement).
  * provisionalName : nom neutre (« Nouvel élève ») en attendant le prénom donné à l'arrivée.
  * cycle.unsure : « cycle régulier ? » répondu « je ne sais pas » (regular reste false : pas d'estimation de date) ;
  * cycle.adapt : false quand l'élève ne veut pas que ce qu'elle note adapte ses séances (absent : oui).
@@ -181,15 +186,29 @@
  * cible de sa prochaine séance, même avec un historique (engine/progression.js, `coachSetting`). pctAt : pareil pour un « % du max »,
  * qui se suit de toute façon ; sa date ne sert qu'à une grossesse (`careHold`). */
 
+/** Familles d'aliments, les mêmes que l'IA du relais. @typedef {'proteine'|'feculent'|'legumineuse'|'legume'|'fruit'|'laitage'|'gras'|'sucre'|'boisson'|'autre'} FoodGroup */
+/** Un aliment d'un repas, pour sa quantité `g`. @typedef {{ name:string, g:number, kcal:number, protein:number, carbs:number, fat:number, group?:FoodGroup }} Food */
+/** @typedef {'matin'|'midi'|'gouter'|'soir'} MealMoment */
+/** @typedef {'vegetarien'|'vegan'|'porc'|'lactose'|'gluten'|'poisson'|'noix'} Diet ce que l'élève ne mange pas (`porc` : sans porc…) */
+/** Un repas prévu. @typedef {{ id:string, moment:MealMoment, name?:string, foods:Food[] }} PlanMeal */
+/** Journée type : `meals`, et `rest` pour les jours sans séance si elle est différente. @typedef {{ at:number, by:'coach'|'app'|'eleve', meals:PlanMeal[], rest?:PlanMeal[], note?:string,
+ *   asks?:{ id:string, at:number, planId:string, from:string, to:Food, why?:string }[] }} MealPlan `asks` : ce que l'élève demande de changer pour de bon dans celle de son coach */
+/** Ce que l'élève a dit de sa journée type : `skip` repas sauté (et quand), `adj` portions du jour acceptées, `no` proposition refusée
+ * (sa clé, `engine/meal-plan.js`). @typedef {{ skip?:Record<string, number>, adj?:Record<string, Food[]>, no?:string, yes?:string }} DayPlan */
+/** Ce qui se suit : `compte` (des verres, des portions), `nombre` (des pas, des minutes), `note` (1 à 5). `max` : le but est un maximum ;
+ * `off` : plus suivi, l'historique reste. @typedef {{ id:string, name:string, icon:string, kind:'compte'|'nombre'|'note', unit?:string, goal?:number, max?:boolean, step?:number, by:'coach'|'eleve', off?:boolean }} Tracker */
+
 /** Journal d'un élève, un document par jour (la journée commence à 4 h, fuseau de l'élève) */
 /** `late` (pesée, repas, forme, séance) : noté après coup, à cet instant (engine/hier.js) ; son heure n'est pas connue, on
  * ne la montre pas. backAt : dernière fois que l'élève a, ce jour-là, noté ou corrigé un jour passé (c'est une activité).
  * @typedef {{ date:string, readiness?:Readiness, sessions:SessionLog[], weight?:{kg:number, at:number, late?:number, by?:'coach'}, measures?:Measures,
  *   photos?:{id:string, blobId?:string, at:number, pose:'face'|'profil'|'dos'}[], sick?:boolean,
  *   meals?:Meal[], habits?:Record<string,boolean>, cycle?:{flow?:'aucun'|'leger'|'moyen'|'abondant', feel?:1|2|3, signs?:import("../domain/cycle-day.js").CycleSign[], level?:0|1|2},
+ *   plan?:DayPlan, track?:Record<string, number>, own?:Record<string, number>,
  *   steps?:number, free?:FreeEntry[], alerts?:Alert[], moveOut?:MoveOut, moveIn?:MoveIn, backAt?:number, cancelled?:{by:'coach', at:number},
  *   rdv?:{ programId:string, sessionId:string, name:string, or?:string } }} Day
  * measures, weight.by : prises par le coach (`by`), avec son mètre ou sa balance, ou par l'élève.
+ * track, own : ce que l'élève suit (Client.trackers, ownTrackers), par identifiant ; own ne quitte jamais ses appareils.
  * cancelled : séance en présentiel de ce jour qui n'a pas eu lieu, dit par le coach (« Je n'étais pas là ») : rien n'est
  *   décompté, rien ne compte comme manqué (engine/presence.js).
  * rdv : séance avec le coach prévue ce jour-là par un planning changé depuis (autre programme, autres jours), gardée tant
@@ -244,8 +263,10 @@
  * route donnée par l'élève (`END_REASONS` : douleur, dur, peur, temps, autre), jamais une alerte. */
 /** @typedef {{ itemId:string, exerciseId?:string, set:number, reps?:number, kg?:number, sec?:number, m?:number,
  *   feel?:'facile'|'correct'|'dur', rir?:number, at:number, pr?:boolean }} SetLog */
-/** @typedef {{ id:string, at:number, label:string, kcal?:number, protein?:number, text?:string, by:'eleve'|'ia', late?:number,
- *   moment?:'matin'|'midi'|'gouter'|'soir' }} Meal */
+/** `foods` : ses aliments (les totaux en viennent) ; `blobId` : sa photo ; `sure` : ce que vaut la lecture ; `wait` : photo pas encore lue
+ * (sans réseau) ; `planId` : ce repas prévu, mangé (`other` : autre chose à sa place).
+ * @typedef {{ id:string, at:number, label:string, kcal?:number, protein?:number, carbs?:number, fat?:number, foods?:Food[], text?:string, by:'eleve'|'ia', late?:number,
+ *   moment?:MealMoment, blobId?:string, sure?:'haute'|'moyenne'|'basse', wait?:boolean, planId?:string, other?:boolean, cheer?:{ at:number, text?:string } }} Meal */
 
 /** Fil de suivi */
 /** @typedef {{ id:string, clientId:string, from:'coach'|'eleve'|'app', at:number,

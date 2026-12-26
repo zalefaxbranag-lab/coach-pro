@@ -328,21 +328,6 @@ export function isSupersededReplacement(w, d) {
 }
 
 /**
- * Décision logistique « journée recalculée » (une par jour, mise à jour à chaque repas).
- * @param {World} w @param {string} clientId @param {string} date @param {{kcal:number, protein:number, left:{kcal:number, protein:number}, over:number}} n
- * @param {number} now
- */
-export function dayRecalcDecision(w, clientId, date, n, now) {
-  const id = `dec_${clientId}_jour_${date}`;
-  const why = n.over > 0
-    ? `Objectif du jour dépassé de ${num(n.over, 0)} kcal. Rien à compenser demain : on reprend simplement le plan.`
-    : `Après ton repas, il te reste ${num(n.left.kcal, 0)} kcal et ${num(n.left.protein, 0)} g de protéines pour la journée.`;
-  const data = { date, kcal: n.kcal, protein: n.protein, left: n.left, over: n.over };
-  if (decisionOf(w, id)) return patchDecision(w, id, { why, data, at: now });
-  return addDecision(w, { id, clientId, at: now, family: "logistique", kind: "journee_recalculee", title: "Journée recalculée", why, rule: "Portions du jour recalculées après chaque repas.", status: "appliquee", data });
-}
-
-/**
  * Décision de stratégie proposée à partir d'une proposition de bilan.
  * @param {World} w @param {string} clientId @param {Proposal} p @param {string} week @param {number} now
  */

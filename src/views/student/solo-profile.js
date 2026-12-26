@@ -23,9 +23,9 @@ import { LEVEL_NAME, LEVEL_TEXT, NB } from "./settings-words.js";
 /** Suivi des repas, dit simplement. @type {Record<NutritionMode, { label: string, text: string }>} */
 export const MEALS = {
   aucune: { label: "Rien", text: "Pas de suivi des repas." },
-  habitudes: { label: "En mots", text: "Tu notes tes repas avec tes mots, sans aucun chiffre." },
+  habitudes: { label: "En mots", text: "Tu notes tes repas en photo ou en mots, sans aucun chiffre." },
   calories: { label: "Calories", text: "Le total du jour et la moyenne de la semaine, face à une cible. Jamais un verdict sur un repas." },
-  macros: { label: "Détail", text: "Calories et protéines, avec ce qu'il reste dans la journée." },
+  macros: { label: "Complète", text: "Calories, protéines, glucides et lipides, avec ce qu'il reste dans la journée." },
 };
 /** Avec des chiffres ? @param {NutritionMode} m */
 const withNumbers = m => m === "calories" || m === "macros";
@@ -49,8 +49,7 @@ export function patchOf(f, me, today = "") {
   if (first && first !== was.firstName) p.firstName = first;
   if (f.level !== was.level) p.level = f.level;
   if (f.goal !== was.goal) p.goal = { type: f.goal, label: (GOALS.find(g => g.id === f.goal) || { label: "" }).label };
-  // Le mode par défaut dépend du niveau : celui montré à l'écran est enregistré dès que l'un des deux change.
-  if (f.meals !== was.meals || (f.level !== was.level && f.meals !== E.nutritionModeOf({ ...me, level: f.level }))) p.nutrition = f.meals;
+  if (f.meals !== was.meals) p.nutrition = f.meals;
   if (E.coachTargetsOf(me) && (!f.keep || !withNumbers(f.meals))) p.targets = null;
   if (withNumbers(f.meals)) Object.assign(p, bodyPatch(me, f, today));
   return p;
@@ -88,7 +87,7 @@ export function SoloProfileSheet({ w, me, onClose }) {
   const line = useMemo(() => targetLine(w, me, f, Date.now()), [w, me, f]);
   const fixed = E.coachTargetsOf(me);
   const numbers = withNumbers(f.meals), err = bodyErrors(f, today), bad = numbers && !f.keep && !!(err.cm || err.year);
-  const modes = /** @type {NutritionMode[]} */ (["aucune", "habitudes", "calories", ...(E.nutritionModeOf(me) === "macros" || f.level === "expert" ? ["macros"] : [])]);
+  const modes = /** @type {NutritionMode[]} */ (["macros", "calories", "habitudes", "aucune"]);
   const save = () => {
     if (bad) { haptic("warn"); setTried(true); return; }
     const at = Date.now();
@@ -114,8 +113,8 @@ export function SoloProfileSheet({ w, me, onClose }) {
         ${f.goal !== me.goal?.type && html`<p class="hint">Ton programme ne change pas tout seul${NB}: tu peux en choisir un autre dans Moi, « Mon programme ».</p>`}
       </div>
       <div class="field">
-        <span class="label">Tes repas</span>
-        <${Segmented} label="Tes repas" value=${f.meals} options=${modes.map(v => ({ value: v, label: MEALS[v].label }))} onChange=${(/** @type {NutritionMode} */ v) => set({ meals: v })} />
+        <span class="label">Ta nutrition</span>
+        <${Segmented} label="Ta nutrition" value=${f.meals} options=${modes.map(v => ({ value: v, label: MEALS[v].label }))} onChange=${(/** @type {NutritionMode} */ v) => set({ meals: v })} />
         <p class="hint">${MEALS[f.meals].text}</p>
       </div>
       ${numbers && fixed && html`<div class="field">

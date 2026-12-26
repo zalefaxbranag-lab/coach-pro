@@ -112,6 +112,7 @@ function resultStrings(expr) {
 
 test("chaque icône utilisée existe (sinon un « ? » s'affiche)", async () => {
   const { ICONS } = await import("../src/ui/icon-data.js");
+  await import("../src/ui/icon-food.js"); // celles de la nutrition, ajoutées par les deux espaces
   const missing = [];
   for (const f of srcFiles) {
     const txt = code(f);
@@ -129,6 +130,7 @@ test("chaque icône utilisée existe (sinon un « ? » s'affiche)", async () => 
 
 test("chaque icône se dessine en entier (aucun trait sans attributs)", async () => {
   const { ICONS } = await import("../src/ui/icon-data.js");
+  await import("../src/ui/icon-food.js");
   const need = { path: ["d"], line: ["x1", "x2", "y1", "y2"], circle: ["cx", "cy", "r"], rect: ["width", "height"], polyline: ["points"], polygon: ["points"], ellipse: ["cx", "cy", "rx", "ry"] };
   const bad = [];
   for (const [name, els] of Object.entries(ICONS)) {

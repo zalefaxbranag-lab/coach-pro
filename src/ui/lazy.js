@@ -32,6 +32,7 @@ export function preload(name) {
 const ROUTES = {
   coach: ["coach"], eleve: ["eleve"], solo: ["eleve"], presentation: ["presentation"], rejoindre: ["rejoindre", "eleve"],
   pro: ["coach"], suivi: ["eleve"], creer: ["compte", "coach"], connexion: ["compte"], secours: ["compte"], passage: ["compte"],
+  mentions: ["mentions"],
 };
 /** Les morceaux de l'adresse ouverte. Le vrai lien d'un coach (`k=…`) n'attend pas la démo, une invitation de la démo si. @param {string} hash */
 export const partsOf = hash => {

@@ -216,13 +216,13 @@ test("repas estimé : chiffres avec leur marge, seulement si l'élève voit les 
   assert.equal(mealFigures({ kcal: 240 }, false), "");
   assert.equal(mealFigures({}, true), "");
   assert.equal(mealFigures(null, true), "");
-  // Mode nutrition (K6) : chiffres en « calories » et « macros » seulement ; sans réglage, « habitudes » ou « aucune ».
-  assert.equal(showMealNumbers({ level: "complet" }), false);
-  assert.equal(showMealNumbers({ level: "essentiel" }), false);
+  // Mode nutrition (K6) : chiffres en « calories » et « macros » seulement ; sans réglage, tout est là.
+  assert.equal(showMealNumbers({ level: "complet" }), true);
+  assert.equal(showMealNumbers({ level: "essentiel" }), true);
   assert.equal(showMealNumbers({ level: "essentiel", nutrition: "calories" }), true);
   assert.equal(showMealNumbers({ level: "expert", nutrition: "macros" }), true);
   assert.equal(showMealNumbers({ level: "expert", nutrition: "habitudes" }), false);
-  assert.equal(showMealNumbers({ level: "expert", nutrition: "aucune" }), false);
+  assert.equal(showMealNumbers({ level: "expert", nutrition: "aucune", nutritionSet: true }), false);
   assert.equal(showMealNumbers({ level: "complet", nutrition: { kcal: 2000, protein: 120 } }), true, "ancienne cible chiffrée");
   assert.equal(showMealNumbers(null), false);
 });

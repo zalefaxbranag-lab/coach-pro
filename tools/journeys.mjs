@@ -2022,7 +2022,7 @@ J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défa
 async function inviteMore(t) {
   await t.tap(/^Plus d'options/);
   await t.page.waitForTimeout(650);
-  await t.tap(/^Objectif, lieu, repas, habitudes/);
+  await t.tap(/^Objectif, lieu, habitudes/);
   await t.see(/Où s'entraîne/);
 }
 /** « Modifier » le premier message : renvoie sa zone de texte. */

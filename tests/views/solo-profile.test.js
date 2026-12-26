@@ -53,10 +53,10 @@ test("de quoi calculer : demandé seulement avec des chiffres, dit en clair ; un
   assert.deepEqual(patchOf({ ...formOf(me), year: "1994", meals: "habitudes" }, me), { nutrition: "habitudes" }, "sans chiffres, rien de plus n'est gardé");
 });
 
-test("le niveau qui change le suivi des repas par défaut", () => {
+test("la nutrition est complète de base, et ne dépend pas du niveau", () => {
   const { me } = alone();
   const plain = /** @type {any} */ ({ ...me, nutrition: undefined, targets: undefined });
-  assert.equal(formOf(plain).meals, "habitudes");
-  assert.deepEqual(patchOf({ ...formOf(plain), level: "essentiel" }, plain), { level: "essentiel", nutrition: "habitudes" }, "ce que l'écran montrait est gardé");
+  assert.equal(formOf(plain).meals, "macros");
+  assert.deepEqual(patchOf({ ...formOf(plain), level: "essentiel" }, plain), { level: "essentiel" });
   for (const m of Object.values(MEALS)) assert.ok(m.label.length <= 10 && /\.$/.test(m.text));
 });

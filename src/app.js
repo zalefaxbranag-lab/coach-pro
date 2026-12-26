@@ -11,7 +11,6 @@ import { ErrorBoundary } from "./ui/components.js";
 import { keepFullHeight } from "./ui/full-height.js";
 import { Screen } from "./ui/screen.js";
 import { Entry } from "./views/shared/entry.js";
-import { Legal } from "./views/shared/legal.js";
 import { rememberSpace } from "./views/shared/kept.js";
 import { InviteHello } from "./views/shared/invite-hello.js";
 import { ArrivalHello } from "./views/shared/arrival-hello.js";
@@ -27,6 +26,7 @@ const InviteLanding = lazy("rejoindre", () => import("./views/shared/invite-link
 const Arrival = lazy("arrivee", () => import("./views/shared/arrival.js"), m => m.Arrival, ArrivalHello, { ownFail: true });
 const AccountScreens = lazy("compte", () => import("./views/shared/account-screens.js"), m => m.AccountScreens);
 const Presentation = lazy("presentation", () => import("./views/shared/presentation.js"), m => m.Presentation);
+const Legal = lazy("mentions", () => import("./views/shared/legal.js"), m => m.Legal);
 
 /** @param {HTMLElement} root */
 export function start(root) {

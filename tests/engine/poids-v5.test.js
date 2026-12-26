@@ -180,8 +180,7 @@ test("VE-10 repas privés : ni « il te reste … kcal » dans les reçus du coa
   w = E.updateClient(w, { clientId: "nadia", targets: { kcal: 2200, protein: 110 } }, T(MON, 9, 30));
   w = E.setConsent(w, { clientId: "nadia", scope: "nutrition", value: false }, T(MON, 10));
   for (const h of [12, 13]) w = E.logMeal(w, { clientId: "nadia", label: "Repas", kcal: 600, protein: 30 }, T(MON, h));
-  assert.ok(E.receiptsFor(w, "nadia", T(MON, 14)).some(r => r.decision.kind === "journee_recalculee"));
-  assert.ok(!E.receiptsFor(w, "nadia", T(MON, 14), { by: "coach" }).some(r => r.decision.kind === "journee_recalculee"));
+  assert.ok(!E.receiptsFor(w, "nadia", T(MON, 14), { by: "coach" }).some(r => /kcal/.test(r.text)));
   const back = E.logMeal(E.setConsent(w, { clientId: "nadia", scope: "nutrition", value: true }, T(MON, 15)), { clientId: "nadia", label: "Dîner", kcal: 700 }, T(MON, 20));
   const n = E.coachNutrition(back, "nadia", T(MON, 21));
   assert.deepEqual([n?.meals, n?.eaten.kcal], [1, 700], "le dîner seulement");

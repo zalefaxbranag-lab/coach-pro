@@ -79,7 +79,8 @@ function maskDay(key, d, hide, tz) {
         const keep = spans ? list.filter((/** @type {any} */ m) => !inside(spans, m && m.at)) : [];
         if (keep.length !== list.length) { drop(f); if (keep.length) out[f] = keep; }
       }
-      if (scope === "nutrition" && d.habits && (!spans || inside(spans, null))) drop("habits");
+      // Habitudes, suivis et ce qui est dit de la journée type suivent les repas.
+      if (scope === "nutrition" && (!spans || inside(spans, null))) for (const k of ["habits", "track", "plan"]) if (/** @type {any} */ (d)[k]) drop(k);
     }
   }
   return out;

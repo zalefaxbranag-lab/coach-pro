@@ -147,7 +147,7 @@ test("C17 niveau : passer à Essentiel n'invente ni séance retirée ni séance 
   assert.equal(E.programFor(n, "sophie"), E.programFor(w, "sophie"));
   assert.deepEqual(S(n).targets, S(w).targets);
   assert.equal(E.nutritionModeOf(S(n)), E.nutritionModeOf(S(w)), "le suivi des repas ne dépend pas du niveau");
-  assert.equal(S(n).nutrition, "habitudes");
+  assert.equal(E.nutritionModeOf(S(n)), "macros");
   // La règle du niveau Essentiel vaut pour la suite.
   const later = E.syncWorld(n, T(D(17), 9));
   assert.ok(later.decisions.some(d => d.kind === "seance_retiree" && d.data.date >= D(14)));

@@ -737,11 +737,11 @@ export async function getBlob(id) {
 }
 /** Efface un fichier que plus rien ne cite (message retiré). @param {string} id @param {string} [n] l'espace @returns {Promise<void>} */
 export async function dropBlob(id, n = ns) { try { await idbDel("blobs", `${n}:${id}`); } catch (e) { logError("idb-blobs", e); } }
-/** Le fichier d'un message retiré (photo, note vocale) : effacé une fois « Annuler » passé, si plus rien ne le cite. @param {string|undefined} id */
+/** Le fichier d'un message ou d'un repas retiré (photo, note vocale) : effacé une fois « Annuler » passé, si plus rien ne le cite. @param {string|undefined} id */
 export function forgetBlob(id) {
   if (!id) return;
   const n = ns, t = setTimeout(() => {
-    if (ns !== n || !world || world.messages.some(m => m.blobId === id) || world.checkins.some(k => k.reply && k.reply.blobId === id)) return;
+    if (ns !== n || !world || world.messages.some(m => m.blobId === id) || world.checkins.some(k => k.reply && k.reply.blobId === id) || Object.values(world.days).some(l => Object.values(l || {}).some(d => (d.meals || []).some(m => m && m.blobId === id)))) return;
     void dropBlob(id, n);
   }, 15000);
   if (typeof t === "object" && t && "unref" in t) /** @type {any} */ (t).unref(); // hors navigateur (tests) : n'empêche pas de finir

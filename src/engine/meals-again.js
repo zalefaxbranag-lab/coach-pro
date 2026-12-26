@@ -130,5 +130,5 @@ export function mealsAgain(w, clientId, now, { text = "", date, moment, typing =
 export function mealCopy(m, to) {
   const n = mealNums(/** @type {Meal} */ (m)), keep = isNum(m.kcal) && n.kcal === m.kcal;
   const said = to ? momentSaid(flat(`${m.label} ${m.text || ""}`)) : null, bare = (/** @type {string} */ t) => (said && said !== to ? withoutMoment(t) : t);
-  return { label: bare(m.label), ...(m.text ? { text: bare(m.text) } : {}), ...(to ? { moment: to } : {}), ...(keep ? { kcal: m.kcal, ...(isNum(m.protein) ? { protein: m.protein } : {}) } : {}), ...(m.by === "ia" ? { by: /** @type {const} */ ("ia") } : {}) };
+  return { label: bare(m.label), ...(m.text ? { text: bare(m.text) } : {}), ...(to ? { moment: to } : {}), ...(keep && m.foods && m.foods.length ? { foods: m.foods } : {}), ...(keep ? { kcal: m.kcal, ...(isNum(m.protein) ? { protein: m.protein } : {}), ...(isNum(m.carbs) ? { carbs: m.carbs } : {}), ...(isNum(m.fat) ? { fat: m.fat } : {}) } : {}), ...(m.by === "ia" ? { by: /** @type {const} */ ("ia") } : {}) };
 }

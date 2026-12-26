@@ -1,19 +1,20 @@
 // @ts-check
 /**
- * Nutrition d'un élève, selon le mode choisi par le coach (`client.nutrition`, K6) :
- * - « aucune » : rien (pas de carte nutrition) ;
- * - « habitudes » : repas notés et habitudes, aucun chiffre ;
+ * Nutrition d'un élève, selon son mode (`client.nutrition`, K6) :
+ * - « macros », de base : cible du jour, mangé et reste, en calories, protéines, glucides et lipides ;
+ * - « habitudes » : repas notés et suivis, aucun chiffre ;
  * - « calories » : total du jour et moyenne des 7 derniers jours face à la cible, ni « reste », ni verdict du jour ;
- * - « macros » : cible du jour, mangé et reste (le choix du coach pour un athlète).
+ * - « aucune », choisi exprès (`nutritionSet`) : pas d'espace nutrition.
+ * Une alerte sur son alimentation (care.js) : ses repas, et plus aucun chiffre, quel que soit le mode.
  * Aucune cible chiffrée n'est inventée : elle est fixée par le coach (`client.targets`), ou calculée seulement si le
  * poids (la dernière pesée connue, avec sa date si elle a plus de deux mois), la taille, l'âge et le sexe (F ou M) sont
  * connus. Plancher non négociable : jamais de cible sous le métabolisme de base estimé (`floorKcal`). Et jamais de déficit
  * calculé quand manger moins n'a pas de sens (grossesse, poids déjà bas, feu vert attendu… : engine/care.js). Aucune
  * donnée de cycle n'entre ici.
  */
-import { targets, parseMeal } from "../domain/nutrition.js";
+import { targets, parseMeal, splitMacros } from "../domain/nutrition.js";
 import { apostrophes } from "../ai/safety.js";
-import { mealNums } from "../domain/plausible.js";
+import { mealMacros } from "../domain/plausible.js";
 import { momentSaid } from "../domain/meal-same.js";
 import { careOf, careWhy, careForCoach } from "./care.js";
 import { lastWeighIn, hidesWeight } from "./weight.js";
@@ -30,17 +31,18 @@ import { isNum, dn, kn, clientOf, daysOf, programFor, todayOf, isKey, DEFAULT_TZ
 /** @typedef {import("../lib/types.js").Meal} Meal */
 /** @typedef {import("../lib/types.js").World} World */
 /** @typedef {'aucune'|'habitudes'|'calories'|'macros'} NutritionMode */
+/** @typedef {{ kcal:number, protein:number, carbs:number, fat:number }} Macros */
 /**
- * Cible du jour. `protein` : null si le coach n'a fixé que les calories et qu'elle n'est pas calculable. `refKg`, `refDate` :
+ * Cible du jour. `protein`, `carbs`, `fat` : null si le coach n'a fixé que les calories et qu'elles ne sont pas calculables. `refKg`, `refDate` :
  * pesée qui sert au calcul (`refOld` : elle a plus de deux mois, l'élève lit sa date). `rest` : cible d'entretien, sans le
  * déficit de l'objectif (engine/care.js). `about` : arrondie pour le coach, qui ne voit pas le poids (`coachNutrition`).
- * @typedef {{ kcal:number, protein:number|null, floorKcal:number, byCoach:boolean, refKg?:number, refDate?:string,
+ * @typedef {{ kcal:number, protein:number|null, carbs:number|null, fat:number|null, floorKcal:number, byCoach:boolean, refKg?:number, refDate?:string,
  *   refOld?:boolean, rest?:boolean, about?:boolean }} NutritionTarget
  */
 /**
- * @typedef {{ mode:NutritionMode, date:string, list:Meal[], meals:number, eaten:{kcal:number, protein:number},
- *   target:NutritionTarget|null, week:{from:string, to:string, days:number, kcalAvg:number|null, proteinAvg:number|null}|null,
- *   left:{kcal:number, protein:number}, over:number, missing:string[], why:string, shared:boolean|null,
+ * @typedef {{ mode:NutritionMode, date:string, list:Meal[], meals:number, eaten:Macros,
+ *   target:NutritionTarget|null, week:Week|null,
+ *   left:Macros, over:number, missing:string[], why:string, shared:boolean|null,
  *   kcal:number, protein:number, floorKcal:number, byCoach:boolean, estimated:boolean, refKg?:number,
  *   care?:import("./care.js").Care, held?:number, coachNote?:string }} DayNutrition
  * `care` : pourquoi l'app ne vise aucun déficit (grossesse, feu vert attendu…) ; `held` : cible du coach, sous les besoins
@@ -49,6 +51,8 @@ import { isNum, dn, kn, clientOf, daysOf, programFor, todayOf, isKey, DEFAULT_TZ
  * repas (partage « nutrition » de l'élève) ? null sans coach. `kcal`, `protein`, `floorKcal`, `byCoach`, `estimated` :
  * anciens champs (0 sans cible), gardés pour la compatibilité.
  */
+
+/** @typedef {{ from:string, to:string, days:number, kcalAvg:number|null, proteinAvg:number|null, carbsAvg:number|null, fatAvg:number|null }} Week */
 
 /** Modes, du moins au plus chiffré. */
 export const NUTRITION_MODES = Object.freeze(/** @type {NutritionMode[]} */ (["aucune", "habitudes", "calories", "macros"]));
@@ -61,26 +65,27 @@ const MISSING_TXT = { poids: "une pesée récente", taille: "ta taille", "âge":
 export const isNutritionMode = v => typeof v === "string" && /** @type {string[]} */ (NUTRITION_MODES).includes(v);
 
 /**
- * Mode nutrition de l'élève : celui du coach ; sinon l'ancien format (cible chiffrée rangée dans `nutrition`) vaut
- * « calories » ; sinon « aucune » en niveau Essentiel, « habitudes » au-delà.
- * @param {Client|null|undefined} client @returns {NutritionMode}
+ * Mode nutrition de l'élève : celui qu'on a choisi ; sinon l'ancien format (cible chiffrée rangée dans `nutrition`) vaut
+ * « calories » ; sinon « macros », de base. « Aucune » sans que personne l'ait choisi (l'ancien défaut du formulaire d'invitation) ne
+ * cache rien. @param {Client|null|undefined} client @returns {NutritionMode}
  */
 export function nutritionModeOf(client) {
-  const v = client ? /** @type {any} */ (client).nutrition : undefined;
-  if (isNutritionMode(v)) return v;
-  if (v && typeof v === "object" && isNum(v.kcal) && v.kcal > 0) return "calories";
-  return client && client.level !== "essentiel" ? "habitudes" : "aucune";
+  if (!client) return "aucune";
+  const v = /** @type {any} */ (client).nutrition;
+  if (isNutritionMode(v) && (v !== "aucune" || client.nutritionSet)) return v;
+  return v && typeof v === "object" && isNum(v.kcal) && v.kcal > 0 ? "calories" : "macros";
 }
 
 /**
  * Cible fixée par le coach (`client.targets`, ou l'ancien objet `client.nutrition`), sinon null.
- * @param {Client|null|undefined} client @returns {{kcal:number, protein:number|null}|null}
+ * @param {Client|null|undefined} client @returns {{kcal:number, protein:number|null, carbs:number|null, fat:number|null}|null}
  */
 export function coachTargetsOf(client) {
   const c = /** @type {any} */ (client);
   const t = c && c.targets && typeof c.targets === "object" ? c.targets : c && c.nutrition && typeof c.nutrition === "object" ? c.nutrition : null;
   if (!t || !isNum(t.kcal) || t.kcal <= 0) return null;
-  return { kcal: Math.round(t.kcal), protein: isNum(t.protein) && t.protein > 0 ? Math.round(t.protein) : null };
+  const g = (/** @type {unknown} */ v) => (isNum(v) && v > 0 ? Math.round(v) : null);
+  return { kcal: Math.round(t.kcal), protein: g(t.protein), carbs: g(t.carbs), fat: g(t.fat) };
 }
 
 /** Niveau d'activité déduit du rythme du programme. @param {Program|null|undefined} program @returns {'faible'|'moyenne'|'haute'} */
@@ -138,8 +143,11 @@ export function targetFor(client, days, today, opts = {}) {
   if (!coach && !calc) return { target: null, missing: care && care.none ? [] : missing, raised: false, care, ...(held ? { held } : {}) };
   const floorKcal = calc && isNum(calc.floorKcal) && calc.floorKcal > 0 ? calc.floorKcal : MIN_FLOOR;
   const want = coach ? coach.kcal : /** @type {{kcal:number}} */ (calc).kcal;
+  const kcal = Math.max(floorKcal, want), protein = coach && coach.protein !== null ? coach.protein : calc ? calc.protein : null;
+  // Glucides et lipides : ceux du coach s'il a tout fixé, sinon partagés sur ce qui reste après les protéines.
+  const rest3 = coach && coach.carbs !== null && coach.fat !== null && kcal === coach.kcal ? { carbs: coach.carbs, fat: coach.fat } : protein ? splitMacros(kcal, protein, Math.min(kg || 0, 90)) : { carbs: null, fat: null };
   /** @type {NutritionTarget} */
-  const target = { kcal: Math.max(floorKcal, want), protein: coach && coach.protein !== null ? coach.protein : calc ? calc.protein : null, floorKcal, byCoach: !!coach };
+  const target = { kcal, protein, ...rest3, floorKcal, byCoach: !!coach };
   if (last) { target.refKg = last.kg; target.refDate = last.date; if (last.old) target.refOld = true; }
   if (rest && !coach) target.rest = true;
   return { target, missing, raised: want < floorKcal, care, ...(held ? { held } : {}) };
@@ -170,28 +178,33 @@ export function baseTargets(client, days, today, opts = {}) {
 }
 
 /** Repas valides d'une journée. @param {Day|undefined} day @returns {Meal[]} */
-const mealsOf = day => (day && Array.isArray(day.meals) ? day.meals.filter(m => m && typeof m === "object") : []);
-/** Total kcal et protéines d'une liste de repas (`mealNums` : un repas absurde enregistré avant ne compte plus). @param {Meal[]} meals */
-function totalOf(meals) {
-  let k = 0, p = 0;
-  for (const m of meals) { const n = mealNums(m); k += n.kcal; p += n.protein; }
-  return { kcal: Math.round(k), protein: Math.round(p) };
+export const mealsOf = day => (day && Array.isArray(day.meals) ? day.meals.filter(m => m && typeof m === "object") : []);
+/** Total d'une liste de repas (`mealMacros` : un repas absurde enregistré avant ne compte plus). @param {Meal[]} meals @returns {Macros} */
+export function totalOf(meals) {
+  const t = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+  for (const m of meals) { const n = mealMacros(m); t.kcal += n.kcal; t.protein += n.protein; t.carbs += n.carbs; t.fat += n.fat; }
+  return { kcal: Math.round(t.kcal), protein: Math.round(t.protein), carbs: Math.round(t.carbs), fat: Math.round(t.fat) };
 }
+/** Ce qui reste d'une cible, jamais négatif. @param {{ kcal:number, protein:number|null, carbs:number|null, fat:number|null }} t @param {Macros} e @returns {Macros} */
+const leftOf = (t, e) => ({ kcal: Math.max(0, t.kcal - e.kcal), protein: Math.max(0, (t.protein || 0) - e.protein), carbs: Math.max(0, (t.carbs || 0) - e.carbs), fat: Math.max(0, (t.fat || 0) - e.fat) });
+const NOTHING = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
 
 /**
  * Moyenne des 7 jours qui finissent la veille de `today` (jours avec au moins un repas chiffré).
- * @param {Record<string, Day>} days @param {string} today
+ * @param {Record<string, Day>} days @param {string} today @returns {Week}
  */
 export function weekIntake(days, today) {
   const t = dn(today);
-  let n = 0, k = 0, p = 0, np = 0;
+  let n = 0, k = 0, np = 0;
+  const g = { protein: 0, carbs: 0, fat: 0 };
   for (let d = t - 7; d <= t - 1; d++) {
     const tot = totalOf(mealsOf(days[kn(d)]));
     if (!tot.kcal) continue;
     n++; k += tot.kcal;
-    if (tot.protein > 0) { p += tot.protein; np++; }
+    if (tot.protein > 0) { np++; g.protein += tot.protein; g.carbs += tot.carbs; g.fat += tot.fat; }
   }
-  return { from: kn(t - 7), to: kn(t - 1), days: n, kcalAvg: n ? Math.round(k / n) : null, proteinAvg: np ? Math.round(p / np) : null };
+  const avg = (/** @type {number} */ v) => (np ? Math.round(v / np) : null);
+  return { from: kn(t - 7), to: kn(t - 1), days: n, kcalAvg: n ? Math.round(k / n) : null, proteinAvg: avg(g.protein), carbsAvg: avg(g.carbs), fatAvg: avg(g.fat) };
 }
 
 /**
@@ -229,16 +242,17 @@ export function coachNutrition(w, clientId, now) {
   if (n.target) { delete n.target.refKg; delete n.target.refDate; delete n.target.refOld; }
   if (n.target && !n.target.byCoach && !coachSees(c, "corps")) {
     const t = n.target;
-    n.target = { ...t, kcal: Math.round(t.kcal / 100) * 100, protein: t.protein === null ? null : Math.round(t.protein / 20) * 20, floorKcal: Math.floor(t.floorKcal / 100) * 100, about: true };
+    const about = (/** @type {number|null} */ v) => (v === null ? null : Math.round(v / 20) * 20);
+    n.target = { ...t, kcal: Math.round(t.kcal / 100) * 100, protein: about(t.protein), carbs: about(t.carbs), fat: t.fat === null ? null : Math.round(t.fat / 10) * 10, floorKcal: Math.floor(t.floorKcal / 100) * 100, about: true };
     n.kcal = n.target.kcal; n.protein = n.target.protein || 0; n.floorKcal = n.target.floorKcal;
-    if (n.mode === "macros") { n.left = { kcal: Math.max(0, n.kcal - n.eaten.kcal), protein: Math.max(0, n.protein - n.eaten.protein) }; n.over = Math.max(0, n.eaten.kcal - n.kcal); }
+    if (n.mode === "macros") { n.left = leftOf(n.target, n.eaten); n.over = Math.max(0, n.eaten.kcal - n.kcal); }
   }
   const seen = coachDays(c, days);
   if (seen === days) return n;
   const list = mealsOf(seen[n.date]), eaten = totalOf(list), macros = n.mode === "macros" && !!n.target;
   return {
     ...n, list, meals: list.length, eaten, week: n.week ? weekIntake(seen, n.date) : null,
-    left: macros ? { kcal: Math.max(0, n.kcal - eaten.kcal), protein: Math.max(0, n.protein - eaten.protein) } : n.left,
+    left: macros && n.target ? leftOf(n.target, eaten) : n.left,
     over: macros ? Math.max(0, eaten.kcal - n.kcal) : 0,
   };
 }
@@ -250,19 +264,22 @@ export function coachNutrition(w, clientId, now) {
  */
 function dayNutrition(client, days, today, opts) {
   const D = days || {};
-  const mode = nutritionModeOf(client);
+  const asked = nutritionModeOf(client);
   const list = mealsOf(D[today]);
   const eaten = totalOf(list);
-  const numbers = mode === "calories" || mode === "macros";
+  const numbers = asked === "calories" || asked === "macros";
   const coach = opts.coachName;
   const tf = numbers ? targetFor(client, D, today, { program: opts.program, seen: !!coach && coachSees(client, "corps"), solo: !coach }) : null;
-  const target = tf ? tf.target : null, missing = tf ? tf.missing : [], raised = !!tf && tf.raised, care = tf ? tf.care : null;
+  // Manger est compliqué en ce moment (care.js) : ses repas, sans aucun chiffre, ni pour elle ou lui, ni pour son coach.
+  const mode = tf && tf.care && tf.care.kind === "alimentaire" ? "habitudes" : asked;
+  const target = tf && mode === asked ? tf.target : null, missing = tf ? tf.missing : [], raised = !!tf && tf.raised, care = tf ? tf.care : null;
   const week = mode === "calories" ? weekIntake(D, today) : null;
   // Le coach ne voit les repas que si l'élève les partage (EQ-09) : jamais « Léa suit tes repas » sans ce partage.
   const shared = coach ? !!(client.consent && client.consent.nutrition === true) : null;
   const careful = tf ? careLine(tf, mode) : ""; // manger moins n'a pas de sens en ce moment (care.js)
   let why;
   if (mode === "aucune") why = "";
+  else if (mode !== asked) why = careful || "Tes repas, sans chiffres en ce moment.";
   else if (mode === "habitudes") why = !coach ? "Tes repas, sans chiffres." : shared ? `${coach} voit tes repas, sans chiffres.` : `Tes repas, sans chiffres. ${coach} ne les voit pas : c'est pour toi.`;
   else if (careful) why = careful;
   // Avec un coach, la cible est son affaire : jamais une liste de chiffres qu'aucun écran ne demande à l'élève (ELV-12).
@@ -280,7 +297,7 @@ function dayNutrition(client, days, today, opts) {
   /** @type {DayNutrition} */
   const out = {
     mode, date: today, list, meals: list.length, eaten, target, week,
-    left: macros && target ? { kcal: Math.max(0, target.kcal - eaten.kcal), protein: Math.max(0, (target.protein || 0) - eaten.protein) } : { kcal: 0, protein: 0 },
+    left: macros && target ? leftOf(target, eaten) : { ...NOTHING },
     over: macros && target ? Math.max(0, eaten.kcal - target.kcal) : 0,
     missing, why, shared,
     kcal: target ? target.kcal : 0, protein: target && target.protein ? target.protein : 0, floorKcal: target ? target.floorKcal : 0,
