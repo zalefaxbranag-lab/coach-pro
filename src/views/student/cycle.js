@@ -176,8 +176,8 @@ export function CycleView({ base }) {
         <div class="sc-cy-hero-t">
           <h2 class="h3">${!info.day ? "Tes règles, puis ça compte" : info.inPeriod ? "Règles en cours" : "Hors règles"}</h2>
           ${info.day ? html`<${NextLine} info=${info} today=${today} />` : html`<p class="small sub">Note le premier jour : le compte des jours commence là.</p>`}
-          ${starting && html`<${Button} kind="secondary" size="s" icon="droplet" onClick=${begin}>Mes règles commencent<//>`}
         </div>
+        ${starting && html`<div class="sc-cy-begin"><${Button} kind="secondary" block icon="droplet" onClick=${begin}>Mes règles commencent<//></div>`}
       </div>`}
 
       ${info.bleeding && paused === "grossesse" && html`<div class="mt12"><${Notice} tone="warn" icon="heart" title="Des saignements ?">Pendant une grossesse, ou s'ils sont abondants après un accouchement, appelle ta sage-femme, ton médecin ou la maternité. S'ils sont très abondants ou si tu te sens mal, appelle le 15.<//></div>`}
