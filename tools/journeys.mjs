@@ -17013,7 +17013,7 @@ J("L17", "coach", "La nutrition, d'un téléphone à l'autre : le plat de Nadia 
     await s.see(/Montrer tes repas à Samuel \?/);
     await s.see(/Tes repas et leurs photos/);
     const ask = s.page.locator(".nu-offer").filter({ hasText: /Montrer tes repas/ });
-    ok(await ask.evaluate((/** @type {HTMLElement} */ el) => { const a = el.getBoundingClientRect(); const bar = document.querySelector(".tabbar"); return a.top >= 0 && a.bottom <= (bar ? bar.getBoundingClientRect().top : innerHeight) + 1; }), "la question arrive hors de l'écran, sous « Ma journée »");
+    ok(await ask.evaluate((/** @type {HTMLElement} */ el) => { const a = el.getBoundingClientRect(), bar = document.querySelector(".tabbar"), top = bar ? bar.getBoundingClientRect().top : 0; return a.top >= 0 && a.bottom <= (top || innerHeight) + 1; }), "la question arrive hors de l'écran, sous « Ma journée »");
     await s.shot("question");
     await s.tap(/^Montrer$/);
     await s.toast(/Samuel voit maintenant tes repas/);
@@ -17093,7 +17093,8 @@ J("L17", "coach", "La nutrition, d'un téléphone à l'autre : le plat de Nadia 
     await wait(t, n => !n.meals.length, "ses repas gardés pour elle restent chez Samuel");
     await t.go(`#/pro/eleve/${cid}?tab=nutrition`);
     await t.see(/Nadia garde ses repas pour soi/);
-    await t.notSee(/Poulet épicé, riz et roquette/);
+    // Grand écran : leur conversation a sa colonne, et ce que Samuel lui a écrit y reste, le nom du plat compris.
+    ok(!await t.page.evaluate(() => { const all = /** @type {HTMLElement} */ (document.body.cloneNode(true)); for (const x of all.querySelectorAll(".ca-thread")) x.remove(); return /Poulet épicé, riz et roquette/.test(all.textContent || ""); }), "son plat est encore nommé sur la fiche de Samuel");
     ok((await seen(t)).plan === "4 coach", "la journée type de Samuel a disparu de chez lui");
     await t.go("#/pro");
     await t.page.waitForTimeout(600);
