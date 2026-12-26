@@ -50,9 +50,32 @@ export const PHOTOS = {
     ["Salade romaine, épinards et carotte", 70, 15, 1.3, 1.4, 0.3, "legume"],
     ["Chou-fleur", 30, 8, 0.6, 0.9, 0.1, "legume"],
   ] },
+  boeuf: { label: "Viande rôtie, poulet, riz et chou-fleur", sure: "basse", foods: [
+    ["Viande rouge rôtie rosée", 75, 143, 20.3, 0, 6.8, "proteine"],
+    ["Poulet sauce moutarde", 80, 136, 17.6, 1.6, 6.4, "proteine"],
+    ["Riz rouge au maïs", 80, 112, 2.6, 20.8, 1.8, "feculent"],
+    ["Chou-fleur cuit", 140, 56, 2.8, 4.9, 2.8, "legume"],
+    ["Oignons fondus", 35, 30, 0.5, 3.5, 1.5, "legume"],
+    ["Pomme en lamelles", 15, 8, 0, 1.8, 0, "fruit"],
+    ["Roquette", 30, 8, 0.8, 0.6, 0.2, "legume"],
+  ] },
+  volaille: { label: "Poulet épicé, riz et roquette", sure: "basse", foods: [
+    ["Poulet épicé cuit", 130, 228, 33.8, 2.6, 9.1, "proteine"],
+    ["Riz cuisiné aux épices", 130, 202, 4.6, 33.8, 5.2, "feculent"],
+    ["Roquette", 45, 11, 1.2, 0.9, 0.3, "legume"],
+    ["Myrtilles", 15, 9, 0.1, 1.8, 0, "fruit"],
+    ["Copeaux de fromage", 6, 24, 2, 0.1, 1.7, "laitage"],
+  ] },
 };
 /** Le fichier d'une photo de la démo, vu du reste de l'app comme n'importe quel autre. @param {string} name */
 export const photoId = name => `plat:${name}`;
+/** Le repas que donne une photo de la démo, lu comme par l'app. @param {string} name */
+export const shotMeal = name => {
+  const p = PHOTOS[name];
+  return { label: p.label, sure: p.sure, blobId: photoId(name), by: /** @type {"ia"} */ ("ia"), foods: p.foods.map(([food, g, kcal, protein, carbs, fat, group]) => ({ name: food, g, kcal, protein, carbs, fat, group })) };
+};
+/** Un repas de la veille pris en photo plutôt qu'écrit : son rang dans la journée (0 = le premier, -1 = le dernier). @type {Record<string, { at:number, photo:string }>} */
+export const SNAPS = { sarah: { at: -1, photo: "boeuf" }, ines: { at: 1, photo: "volaille" } };
 
 /**
  * `days` : jours avant aujourd'hui, et ce que l'élève a dit : « mangé » (`plan`), « sauté » (`skip`), une photo, ou ses mots.

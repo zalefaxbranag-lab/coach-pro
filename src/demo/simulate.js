@@ -33,7 +33,7 @@ import {
 } from "../engine/util.js";
 import { PERSONAS } from "./personas.js";
 import { MEALS, MEAL_BANKS } from "./meals.js";
-import { PHOTOS, STORIES, photoId } from "./plates.js";
+import { PHOTOS, SNAPS, STORIES, shotMeal } from "./plates.js";
 import { SIGNS, cycleShared } from "../domain/cycle-day.js";
 import { coachPrograms, copyProgram } from "./programs.js";
 
@@ -367,8 +367,7 @@ function storyDay(story, { id, key, ago, tz, at_, seed }) {
     const mealId = `meal_${id}_${key}_${i + 1}`, shot = e.photo ? PHOTOS[e.photo] : null;
     at_(T(key, min(e.at), tz), (x, t) => e.plan ? eatPlanned(x, { clientId: id, planId: e.plan, id: mealId }, t)
       : e.skip ? skipPlanned(x, { clientId: id, planId: e.skip }, t)
-      : shot ? C.logMeal(x, { clientId: id, id: mealId, label: shot.label, moment: e.moment, sure: shot.sure, blobId: photoId(/** @type {string} */ (e.photo)), by: "ia",
-        foods: shot.foods.map(([name, g, kcal, protein, carbs, fat, group]) => ({ name, g, kcal, protein, carbs, fat, group })) }, t)
+      : shot ? C.logMeal(x, { clientId: id, id: mealId, moment: e.moment, ...shotMeal(/** @type {string} */ (e.photo)) }, t)
       : C.logMeal(x, { clientId: id, id: mealId, text: e.text, moment: e.moment, ...storyText(e.text || "") }, t));
     const nice = e.cheer;
     if (nice) at_(T(key, 13 * 60 + 30, tz), (x, t) => C.cheerMeal(x, { clientId: id, date: key, mealId, text: nice, said: shot ? `${nice} Ton petit-déjeuner d'aujourd'hui : ${shot.label}.` : nice }, t));
@@ -629,7 +628,8 @@ function liveClient(p, ctx) {
       // Les aliments de chaque repas : pour les deux dernières semaines, celles qu'on regarde ; avant, leurs totaux.
       if (!story || !story.days[ago]) slots.forEach(([[text, label, kcal, protein], mn], i) => {
         const foods = sized ? sized[i] : dishes[i], sums = ago <= 14 ? { foods } : sized ? sumFoods(foods) : { kcal, protein };
-        at_(T(key, mn, tz), (x, t) => C.logMeal(x, { clientId: id, text, label, ...sums, id: `meal_${id}_${key}_${i + 1}` }, t));
+        const snap = ago === 1 && SNAPS[id] && (SNAPS[id].at + slots.length) % slots.length === i ? shotMeal(SNAPS[id].photo) : { text, label, ...sums };
+        at_(T(key, mn, tz), (x, t) => C.logMeal(x, { clientId: id, ...snap, id: `meal_${id}_${key}_${i + 1}` }, t));
       });
     }
     if (story) storyDay(story, { id, key, ago, tz, at_, seed });

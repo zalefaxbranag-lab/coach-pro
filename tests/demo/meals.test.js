@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import * as E from "../../src/engine/index.js";
 import { MEALS, MEAL_BANKS } from "../../src/demo/meals.js";
-import { PHOTOS, STORIES, photoId } from "../../src/demo/plates.js";
+import { PHOTOS, SNAPS, STORIES, photoId } from "../../src/demo/plates.js";
 import { foodOfTable } from "../../src/engine/food.js";
 import { parseMeal } from "../../src/domain/nutrition.js";
 import { simulate } from "../../src/demo/simulate.js";
@@ -67,7 +67,7 @@ test("les aliments d'un plat de la démo sont ceux que l'app lit dans ces mots",
 });
 
 test("chaque photo de la démo existe, ses calories sont celles de ses aliments, et elle sert", () => {
-  const used = new Set(Object.values(STORIES).flatMap(s => Object.values(s.days).flat()).map(t => t.photo).filter(Boolean));
+  const used = new Set([...Object.values(STORIES).flatMap(s => Object.values(s.days).flat()).map(t => t.photo).filter(Boolean), ...Object.values(SNAPS).map(x => x.photo)]);
   for (const [name, p] of Object.entries(PHOTOS)) {
     const file = new URL(`../../src/demo/plats/${name}.jpg`, import.meta.url), size = fs.statSync(file).size;
     assert.ok(size > 10_000 && size < 160_000, `${name} : ${size} octets`);

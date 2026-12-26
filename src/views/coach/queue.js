@@ -16,6 +16,7 @@ import { autopilot, sessionInProgress, coachTzOf, archiveCheckins, greeting } fr
 import { PageHead, Button } from "../../ui/components.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
+import { lazy } from "../../ui/lazy.js";
 import { useClock, boardOf, splitBoardOf, firstNameOf, minuteOf, useWide, useHold } from "./queue-data.js";
 import { linesOf, roomOf, useSplit, setSplit } from "./queue-lines.js";
 import { activeNowOf } from "./activity-data.js";
@@ -25,6 +26,9 @@ import { QueueItem, useCardActions } from "./queue-card.js";
 import { QueuePreview, QueueContext } from "./queue-detail.js";
 import { StartSteps, startLine, stepsDone } from "./queue-start.js";
 import { useDay, DayRing, DayDone, WeekStrip } from "./elan.js";
+
+/** Les photos de plats, en bas de page : elles arrivent après le reste, et ne disent rien tant qu'elles ne sont pas là (`ownFail`). */
+const PlatesStrip = lazy("assiettes", () => import("./plates-strip.js"), m => m.PlatesStrip, () => null, { ownFail: true });
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Card} Card */
@@ -139,6 +143,7 @@ export function QueueView({ base }) {
           <span class="grow stack" style="--gap:1px"><span class="strong">Déjà fait</span><span class="small sub">${done}</span></span>
           <${Icon} name="chevron-right" class="chev" />
         </button>`}
+        ${!start && html`<${PlatesStrip} w=${w} now=${now} base=${base} wide=${wide} />`}
       </div>
     </div>
     ${side && html`<div class="ca-q-side" key=${shownId}>
