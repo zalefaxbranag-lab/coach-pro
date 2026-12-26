@@ -42,13 +42,16 @@ const dotOf = d => (d.inProgress || d.status === "aujourdhui" ? "now" : d.status
 /**
  * « Ma semaine », sur l'accueil : l'anneau des séances, les sept jours, les semaines d'affilée et le niveau. Dès le premier jour s'il y a une
  * séance à faire cette semaine : on sait ce qu'on gagne à commencer. Un toucher ouvre « Mon élan ».
- * @param {{ base: string, me: Client, w: World, now: number, week: any[], today: string }} p
+ * `offer` : la toute première séance est proposée dès aujourd'hui, un jour de repos ; ce jour-là a son point aussi.
+ * @param {{ base: string, me: Client, w: World, now: number, week: any[], today: string, offer?: boolean }} p
  */
-export function WeekCard({ base, me, w, now, week, today }) {
+export function WeekCard({ base, me, w, now, week, today, offer = false }) {
   const nav = useNav();
   const g = E.gameOf(w, me.id, now), goal = E.weekGoal(w, me.id, now);
   if (!g || !week.length || (goal.of < 1 && !goal.done)) return null;
   const of = Math.max(goal.of, goal.done), full = goal.of > 0 && goal.done >= goal.of, run = g.streak.now;
+  // Proposée aujourd'hui en plus des jours prévus, pas à la place de demain : autant de points que de séances.
+  const plus = offer && (goal.ahead || 0) > week.filter(d => dotOf(d) === "plan").length, dot = (/** @type {any} */ d) => dotOf(d) || (plus && d.date === today ? "now" : "");
   const said = `Ma semaine : ${goal.done} sur ${of}. ${run > 1 ? `${run} semaines d'affilée. ` : ""}Niveau ${g.level.n}, ${g.level.name}.`;
   return html`<${Card} class=${cx("gm-week", full && "full")} label=${said} onClick=${() => { haptic("tap"); nav.go(`${base}/progres/elan`); }}>
     <span class="gm-week-top">
@@ -57,7 +60,7 @@ export function WeekCard({ base, me, w, now, week, today }) {
       <//>
       <span class="grow">
         <span class="gm-week-t">${weekTitle(goal)}</span>
-        <span class="gm-days">${week.map(d => html`<i key=${d.date} class=${cx(dotOf(d), d.date === today && "today")}><em>${dayShort(weekday(d.date)).slice(0, 1).toUpperCase()}</em><span>${dotOf(d) === "done" && html`<${Icon} name="check" size=${11} stroke=${4} />`}</span></i>`)}</span>
+        <span class="gm-days">${week.map(d => html`<i key=${d.date} class=${cx(dot(d), d.date === today && "today")}><em>${dayShort(weekday(d.date)).slice(0, 1).toUpperCase()}</em><span>${dot(d) === "done" && html`<${Icon} name="check" size=${11} stroke=${4} />`}</span></i>`)}</span>
       </span>
       ${run > 0 && html`<span class=${cx("gm-flame", g.streak.wait && "wait")}><${Icon} name="flame" size=${26} /><b class="tnum">${run}</b><small>sem.</small></span>`}
     </span>

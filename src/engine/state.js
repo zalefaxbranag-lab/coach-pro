@@ -408,5 +408,7 @@ function weekGoalOf(world, c, program, days, ag, today) {
   // La première séance, proposée la veille d'un jour prévu : en avance, c'est l'une ou l'autre, jamais les deux de suite (`easedOn`, EL1-16).
   const either = first && week.some(d => d.date === eve) && easedOn(c, x => scheduleAt(program, kn(x)), /** @type {any} */ ({ ...days, [today]: { ...days[today], sessions: [{ status: "faite" }] } }), dn(eve), dn(programStart(c, program).key || today), today);
   const r = weekCount(week, t.done, first, { of: t.planned - (either ? 1 : 0) });
-  return { ...r, said: r.text, ...(t.ahead ? { ahead: t.ahead } : {}), ...(t.unsaid ? { unsaid: t.unsaid, text: [r.text, unsaidSaid(t.unsaid, !r.text)].filter(Boolean).join(", ") } : {}) };
+  // Encore possible cette semaine, la première séance proposée dès aujourd'hui comprise : un samedi d'arrivée, une séance, pas « lundi ».
+  const ahead = Math.max(0, Math.min((t.ahead || 0) + (first ? 1 : 0) - (either ? 1 : 0), r.of - r.done));
+  return { ...r, said: r.text, ...(ahead ? { ahead } : {}), ...(t.unsaid ? { unsaid: t.unsaid, text: [r.text, unsaidSaid(t.unsaid, !r.text)].filter(Boolean).join(", ") } : {}) };
 }

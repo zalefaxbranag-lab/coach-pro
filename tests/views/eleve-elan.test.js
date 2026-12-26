@@ -7,6 +7,7 @@ import * as E from "../../src/engine/index.js";
 import { simulate } from "../../src/demo/simulate.js";
 import { html } from "../../src/lib/html.js";
 import { store } from "../../src/lib/store.js";
+import { tsAt } from "../../src/lib/dates.js";
 import { MemoryNav, useNav } from "../../src/lib/nav.js";
 import { Screen } from "../../src/ui/screen.js";
 import { rendu } from "../rendu.js";
@@ -15,7 +16,7 @@ import { rendu } from "../rendu.js";
 /** @type {Map<string, string>} */
 const mem = new Map();
 /** @type {any} */ (globalThis).localStorage = { getItem: (/** @type {string} */ k) => mem.get(k) ?? null, setItem: (/** @type {string} */ k, /** @type {string} */ v) => { mem.set(k, v); }, removeItem: (/** @type {string} */ k) => { mem.delete(k); } };
-const { WeekCard, ElanPage } = await import("../../src/views/student/elan.js");
+const { WeekCard, ElanPage, weekTitle } = await import("../../src/views/student/elan.js");
 const { Congrats } = await import("../../src/views/student/session-end.js");
 const { CycleView } = await import("../../src/views/student/cycle.js");
 const { ClientView } = await import("../../src/views/coach/client.js");
@@ -45,6 +46,22 @@ test("sa semaine sur « Aujourd'hui » : ce qui est fait, son niveau, et sa page
   const first = (await show(card(none), none)).said(), goal = E.weekGoal(none, "julie", NOW);
   if (goal.of > 0) assert.match(first, /Ma semaine : 0 sur \d\. Niveau 1, Premiers pas/); else assert.equal(first, "", "plus rien de prévu cette semaine : rien à montrer");
   assert.doesNotMatch(first, /affilée|perdu|raté/);
+});
+
+test("arrivée un jour de repos, samedi compris : la première séance se fait dès aujourd'hui, la semaine le dit, jamais « On repart lundi »", async () => {
+  const T0 = tsAt("2026-12-21", 9, 30, "Europe/Paris"), monday = simulate({ seed: 7, now: T0 });
+  for (const templateId of ["tpl-fullbody-debutant", "tpl-haut-bas"]) for (let i = 0; i < 7; i++) {
+    const day = `2026-12-${21 + i}`, at = tsAt(day, 10, 0, "Europe/Paris");
+    let w = E.addClient(monday, { firstName: "Nadia", level: "essentiel", timezone: "Europe/Paris", id: "nadia", templateId, goal: "remise_en_forme" }, T0);
+    w = E.acceptInvite(w, { code: /** @type {any} */ (who(w, "nadia")).invite.code }, at);
+    const ag = /** @type {any} */ (E.agendaFor(w, "nadia", at)), goal = E.weekGoal(w, "nadia", at), can = !!(ag.today.first && ag.next) || ag.today.kind === "seance";
+    assert.ok((goal.ahead || 0) <= goal.of - goal.done, `${templateId} ${day}`);
+    if (!can) continue;
+    assert.ok((goal.ahead || 0) >= 1, `${templateId} ${day} : ${JSON.stringify(goal)}`);
+    assert.match(sp(weekTitle(goal)), /^Encore \d séances?$/, `${templateId} ${day}`);
+    const v = await show(html`<${WeekCard} base="/eleve" me=${who(w, "nadia")} w=${w} now=${at} week=${ag.week} today=${day} offer=${!!(ag.today.first && ag.next)} />`, w);
+    assert.equal(v.nodes(n => n.type === "i" && /\b(?:now|plan)\b/.test(String(n.props.class || ""))).length, goal.ahead, `${templateId} ${day} : un point par séance encore à faire`);
+  }
 });
 
 test("« Mon élan » : le niveau, les semaines d'affilée, les paliers ; jamais ce qui manque, jamais les autres", async () => {

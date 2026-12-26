@@ -15,6 +15,7 @@ import { Button, Choices, Empty, Field, IconButton, Input, Notice, Segmented, St
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { BarChart } from "../../ui/charts.js";
+import { useReveal } from "../../ui/reveal.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { BodyFields, bodyErrors, bodyForm, bodyPatch, bodySaid } from "../shared/body-fields.js";
 import { MacroChips, MealShot, Plate, PlanList, PlanTotal, WeekCard, kcalTxt, perOf, theMeal } from "../shared/food-ui.js";
@@ -190,6 +191,8 @@ function Week({ w, client, now, nu, per, first, onSay }) {
   const older = useMemo(() => Object.keys(seen).some(k => k < wk.days[0].date && mealsOf(seen[k]).length > 0), [seen, to]);
   const [pick, setPick] = useState(""), had = wk.days.filter(d => d.meals > 0), at = wk.days.find(d => d.date === pick) || had[had.length - 1] || wk.days[6], meals = mealsOf(seen[at.date]);
   const [open, setOpen] = useState(""), sel = meals.find(m => m.id === open) || null;
+  // Un jour touché dans le graphique : ses repas sont plus bas, derrière la barre d'un petit téléphone. Le premier vient à l'écran, et le graphique y reste.
+  const day = useReveal(pick, { atMount: false }), dayBox = (/** @type {HTMLElement|null} */ el) => { day.current = el && (el.querySelector(".nu-pics > *") || el); };
   // Dit « Je l'ai sauté » dans son app, jamais deviné d'un repas pas noté.
   const plan = planOf(client), skip = ((seen[at.date] || {}).plan || {}).skip || {}, skipped = plan ? [...plan.meals, ...(plan.rest || [])].filter((m, i, l) => skip[m.id] && l.findIndex(x => x.id === m.id) === i) : [];
   if (!had.length && !older && !back) return html`<section class="nu-card plain" aria-label="Sa semaine"><${Plate} size=${84} /><h2 class="h3">Aucun repas noté pour l'instant</h2>
@@ -199,7 +202,7 @@ function Week({ w, client, now, nu, per, first, onSay }) {
   const side = older || back ? html`<span class="nu-weeknav"><${IconButton} icon="chevron-left" label="La semaine d'avant" disabled=${!older} onClick=${() => move(1)} /><span class="small sub tnum">${back ? `${fmtDM(wk.days[0].date)} au ${fmtDM(to)}` : "sept jours"}</span><${IconButton} icon="chevron-right" label="La semaine d'après" disabled=${!back} onClick=${() => move(-1)} /></span>` : null;
   return html`${say && html`<div class=${`nu-say ${say.tone}`}><${Icon} name=${say.icon} size=${20} /><p class="grow wrap-any">${say.text}</p><${Button} size="s" kind="secondary" onClick=${() => { haptic("tap"); onSay(say.ask); }}>${say.id === "bien" ? "Féliciter" : "Lui écrire"}<//></div>`}
     <${WeekCard} title="Sa semaine" side=${side} wk=${wk} per=${per} target=${t} value=${at.date} today=${today} onPick=${setPick} />
-    <section aria-label="Les repas de ce jour"><div class="between nu-dayhead"><h2 class="h3">${cap(fmtDayRel(at.date, today))}</h2>${per !== "rien" && at.kcal > 0 && html`<span class="small sub tnum">${[kcalTxt(at.kcal), per === "macros" ? `${num(at.protein, 0)}${NB}g de protéines` : ""].filter(Boolean).join(" · ")}</span>`}</div>
+    <section aria-label="Les repas de ce jour" ref=${dayBox}><div class="between nu-dayhead"><h2 class="h3">${cap(fmtDayRel(at.date, today))}</h2>${per !== "rien" && at.kcal > 0 && html`<span class="small sub tnum">${[kcalTxt(at.kcal), per === "macros" ? `${num(at.protein, 0)}${NB}g de protéines` : ""].filter(Boolean).join(" · ")}</span>`}</div>
       ${meals.length ? html`<div class="nu-pics">${meals.map(m => html`<${MealShot} key=${m.id} meal=${m} per=${per} tz=${tz} onOpen=${() => setOpen(m.id)} />`)}</div>` : html`<p class="small sub">Rien de noté ce jour-là.</p>`}
       ${skipped.length > 0 && html`<p class="small sub nu-skipped">${`${first} a sauté ${joinFr(skipped.map(m => theMeal(m.moment)))}.`}</p>`}</section>
     ${sel && html`<${MealView} key=${sel.id} client=${client} date=${at.date} today=${today} meal=${sel} per=${per} first=${first} onSay=${onSay} onClose=${() => setOpen("")} />`}`;

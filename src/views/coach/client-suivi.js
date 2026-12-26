@@ -45,8 +45,8 @@ function WeekCard({ w, client, now, onPage }) {
   const k = minuteOf(now), ag = useMemo(() => agendaFor(w, client.id, now), [w, client.id, k]), goal = useMemo(() => weekGoal(w, client.id, now), [w, client.id, k]);
   if (!ag) return null;
   const resting = client.status === "en_pause" || client.status === "termine";
-  // Rien de fait parce que tout est encore à venir : « 3 séances prévues », pas un zéro.
-  const said = resting || !goal || !goal.text ? "" : !goal.done && goal.of && goal.ahead === goal.of ? `${plural(goal.of, "séance")} prévue${goal.of > 1 ? "s" : ""}` : goal.said;
+  // Rien de fait parce que tout est encore à venir : « 3 séances prévues », pas un zéro ; son premier jour, « 1 séance possible », comme chez l'élève.
+  const said = resting || !goal || !goal.text ? "" : !goal.done && goal.of && goal.ahead === goal.of ? `${plural(goal.of, "séance")} ${goal.possible ? "possible" : "prévue"}${goal.of > 1 ? "s" : ""}` : goal.said;
   return html`<div class="card pad ca-week">
     <button type="button" class="ca-week-h" onClick=${() => { haptic("tap"); onPage("semaine"); }}>
       <span class="grow"><span class="title">Sa semaine</span>${said && html`<span class="subline tnum">${cap(said)}</span>`}</span><${Icon} name="chevron-right" class="chev" />

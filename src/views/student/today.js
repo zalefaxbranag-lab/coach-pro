@@ -171,7 +171,7 @@ export function TodayView({ base, mode }) {
           ${lines.length > 0 && html`<div class="list sa-lines">${lines}</div>`}
         </div>
         <div class="sa-today-side stack" style="--gap:16px">
-          ${calm && hasProgram && html`<${WeekCard} base=${base} me=${me} w=${w} now=${now} week=${plan.agenda.week} today=${today} />`}
+          ${calm && hasProgram && html`<${WeekCard} base=${base} me=${me} w=${w} now=${now} week=${plan.agenda.week} today=${today} offer=${!!(plan.agenda.today.first && plan.agenda.next)} />`}
           <${MyDay} me=${me} w=${w} plan=${plan} now=${now} weigh=${showWeigh} onMeals=${() => nav.go(`${base}/nutrition`)} onPhoto=${() => add.photo()} onWeigh=${() => setSheet("poids")}
             onNote=${hasProgram || Object.keys(days).length > 0 ? note : null} />
           ${mealAsk && html`<${MealsAsk} w=${w} me=${me} coach=${coachName} />`}

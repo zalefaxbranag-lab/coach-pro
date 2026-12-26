@@ -16158,6 +16158,46 @@ J("C152", "coach", "Émilie garde ses repas pour elle : rien n'en filtre chez L�
   });
 });
 
+J("C153", "coach", "Nutrition de Julie : un jour touché dans « Sa semaine » amène ses repas à l'écran, le graphique encore là pour le suivant ; un plat s'ouvre en grand ; la semaine d'avant aussi", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterCoach();
+  /** Ce qui se voit du premier repas du jour, et de la rangée des jours, entre les puces et la barre du bas. */
+  const seen = () => t.page.evaluate(() => {
+    const bar = document.querySelector(".tabbar"), low = (bar && bar.getBoundingClientRect().top) || innerHeight, pic = document.querySelector(".nu-pics > *"), day = document.querySelector(".nu-col.on");
+    const r = pic && pic.getBoundingClientRect(), d = day && day.getBoundingClientRect();
+    return { low, top: r ? Math.round(r.top) : -1, bottom: r ? Math.round(r.bottom) : -1, day: d ? Math.round(d.bottom) : -1, head: (document.querySelector(".nu-dayhead h2") || { textContent: "" }).textContent };
+  });
+  /** @param {RegExp} label @param {RegExp} head */
+  const pick = async (label, head) => {
+    const col = t.page.getByRole("button", { name: label }).first();
+    await col.scrollIntoViewIfNeeded();
+    await col.click();
+    await t.page.waitForTimeout(500);
+    const s = await seen();
+    ok(head.test(String(s.head)), `le jour touché : « ${s.head} »`);
+    ok(s.top >= 0 && s.bottom <= s.low + 1, `le premier repas du jour n'est pas à l'écran : ${JSON.stringify(s)}`);
+    return s;
+  };
+  await t.step("mardi, puis vendredi : les repas du jour viennent à l'écran, le graphique ne s'en va pas", async () => {
+    await t.go("#/coach/eleve/julie?tab=nutrition");
+    await t.see(/Sa semaine/);
+    await pick(/^mardi 15 décembre/, /^(?:Mardi dernier|.*15\sdéc)/);
+    await t.shot("mardi");
+    const s = await pick(/^vendredi 18 décembre/, /^(?:Vendredi dernier|.*18\sdéc)/);
+    ok(s.day > 0, `la rangée des jours a quitté l'écran : ${JSON.stringify(s)}`);
+  });
+  await t.step("un plat s'ouvre en grand et se referme ; la semaine d'avant, un jour touché vient à l'écran aussi", async () => {
+    await t.page.locator(".nu-pics > *").first().click();
+    const s = t.sheet();
+    await s.getByText(/kcal/).first().waitFor({ state: "visible" });
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
+    await t.tap(/^La semaine d'avant$/);
+    await pick(/^dimanche 13 décembre/, /13\sdéc/);
+    await t.shot("semaine-d-avant");
+  });
+});
+
 J("C145", "coach", "L'élan du coach : l'anneau du jour avance à chaque sujet réglé, la semaine de ses élèves s'ouvre en un toucher, un bravo tout prêt part quand il l'envoie", { key: true, se: true }, async t => {
   await t.enterCoach();
   const ring = async () => ((await t.page.locator('[aria-label$="aujourd\'hui"][role="img"]').first().getAttribute("aria-label").catch(() => "")) || "").match(/^(\d+) sur (\d+)/) || [];
