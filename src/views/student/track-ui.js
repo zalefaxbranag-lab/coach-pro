@@ -4,8 +4,8 @@
 import { html, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
-import { num } from "../../lib/format.js";
-import { fmtDM } from "../../lib/dates.js";
+import { cap, num } from "../../lib/format.js";
+import { fmtDayRel } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { Button, Chip, Segmented, Stepper } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -65,7 +65,7 @@ export function Trackers({ w, me, date, coach }) {
 
 /** Un suivi : sa valeur du jour, ses deux semaines, son but. @param {{ w: World, me: Client, t: Tracked, date: string, coach: string, onClose: () => void }} p */
 function TrackerSheet({ w, me, t, date, coach, onClose }) {
-  const toast = useToast(), serie = E.trackSeries(w, me.id, t.id, date), noted = serie.filter(x => x.value !== null), mine = t.by !== "coach";
+  const toast = useToast(), serie = E.trackSeries(w, me.id, t.id, date), noted = serie.filter(x => x.value !== null), mine = t.by !== "coach", today = E.todayOf(me, Date.now());
   const [edit, setEdit] = useState(false);
   const set = (/** @type {number|null} */ v) => store.update(`${t.name} noté`, x => E.setTrack(x, { clientId: me.id, id: t.id, value: v, date }, Date.now()));
   const mean = noted.length ? noted.reduce((s, x) => s + Number(x.value), 0) / noted.length : 0;
@@ -81,7 +81,7 @@ function TrackerSheet({ w, me, t, date, coach, onClose }) {
       ${t.kind === "note" ? html`<div class="field"><span class="label">De 1 (très bas) à 5 (très haut)</span><${Segmented} label=${t.name} value=${t.value || 0} options=${NOTES} onChange=${set} /></div>`
         : html`<${Stepper} value=${t.value || 0} onChange=${set} step=${E.stepFor(t)} min=${0} max=${t.kind === "nombre" ? 100000 : 99} unit=${t.unit ? (t.unit === "pas" ? "pas" : `${t.unit}${(t.value || 0) > 1 ? "s" : ""}`) : ""} label=${t.name} decimals=${0} />`}
       ${noted.length > 1 && html`<div class="stack" style="--gap:6px"><div class="between"><span class="small strong">Deux semaines</span><span class="small sub tnum">${`${num(mean, t.kind === "nombre" ? 0 : 1)} en moyenne`}</span></div>
-        <${BarChart} bars=${serie.map(x => ({ label: fmtDM(x.date), value: x.value || 0, tone: toneOf(t.icon) }))} goal=${t.goal && t.kind !== "note" ? t.goal : undefined} height=${110} label=${`${t.name}, deux semaines`} fmt=${(/** @type {number} */ v) => num(v, 0)} /></div>`}
+        <${BarChart} bars=${serie.map(x => ({ label: String(Number(x.date.slice(8))), full: cap(fmtDayRel(x.date, today)), value: x.value || 0, tone: toneOf(t.icon) }))} goal=${t.goal && t.kind !== "note" ? t.goal : undefined} height=${110} label=${`${t.name}, deux semaines`} fmt=${(/** @type {number} */ v) => (v ? E.saidValue(t, v) : "Rien de noté")} /></div>`}
       ${(t.goal || t.priv) && html`<p class="small sub">${[!t.goal ? "" : t.max ? `Au plus ${num(t.goal, 0)} par jour. Au-dessus, c'est juste noté.` : `But${NB}: ${E.saidValue(t, t.goal)} par jour.`, t.priv ? "Personne d'autre que toi ne le voit." : ""].filter(Boolean).join(" ")}</p>`}
       ${mine ? html`<div class="nu-links"><button type="button" class="nu-link" onClick=${() => setEdit(true)}><${Icon} name="pencil" size=${18} />Changer le but ou le nom</button><button type="button" class="nu-link" onClick=${drop}><${Icon} name="trash-2" size=${18} />Ne plus suivre</button></div>`
         : html`<p class="small sub">${`Choisi par ${coach || "ton coach"}.`}</p>`}

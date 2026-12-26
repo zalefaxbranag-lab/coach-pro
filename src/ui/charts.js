@@ -148,6 +148,9 @@ export function BarChart({ bars, max, height = 140, fmt = v => String(v), label,
   const bw = Math.max(4, (width - gap * (n - 1)) / n);
   const colorOf = (/** @type {string|undefined} */ t) => ({ muted: "var(--surface-3)", ok: "var(--ok)", warn: "var(--warn)", danger: "var(--danger)", leaf: "var(--leaf)", sky: "var(--sky)", gold: "var(--gold)", flame: "var(--flame)", rose: "var(--rose)" })[t || ""] || "var(--accent)";
   const Y = (/** @type {number} */ v) => top + ih - (v / m) * ih;
+  // Des étiquettes trop larges pour leur barre : une sur deux, une sur trois… en gardant toujours la dernière ; aucune ne sort du graphique.
+  const wide = Math.max(...bars.map(b => b.label.length), 1) * 5.7, every = Math.max(1, Math.ceil((wide + 4 + Math.max(0, (wide - bw) / 2)) / (bw + gap)));
+  const at = (/** @type {number} */ x, /** @type {string} */ s) => { const half = s.length * 2.85; return Math.min(Math.max(x + bw / 2, half), Math.max(half, width - half)); };
   return html`<div class="chart" ref=${ref}>
     <svg width=${width} height=${height} role="img" aria-label=${label} onPointerLeave=${() => setSel(null)}>
       <line x1="0" x2=${width} y1=${top + ih + 0.5} y2=${top + ih + 0.5} stroke="var(--line-2)" stroke-width="1" />
@@ -160,7 +163,7 @@ export function BarChart({ bars, max, height = 140, fmt = v => String(v), label,
           <rect x=${x - gap / 2} y=${top} width=${bw + gap} height=${ih + bottom} fill="transparent" />
           ${d && html`<path d=${d} fill=${colorOf(b.tone)} opacity=${sel != null && sel !== i ? 0.55 : 1} />`}
           ${!d && html`<rect x=${x} y=${top + ih - 2} width=${bw} height="2" rx="1" fill="var(--line-2)" />`}
-          <text x=${x + bw / 2} y=${height - 6} text-anchor="middle" font-size="11" fill=${sel === i ? "var(--text)" : "var(--text-3)"}>${b.label}</text>
+          ${(n - 1 - i) % every === 0 && html`<text x=${at(x, b.label)} y=${height - 6} text-anchor="middle" font-size="11" fill=${sel === i ? "var(--text)" : "var(--text-3)"}>${b.label}</text>`}
         </g>`;
       })}
     </svg>
