@@ -42,6 +42,16 @@ export const SHARE_SCOPES = ["forme", "corps", "nutrition", "photos"];
 /** Le coach voit-il ce domaine ? (une valeur absente, très ancienne, se lit « oui » comme partout côté coach)
  * @param {Client|null|undefined} c @param {ShareScope} scope */
 export const coachSees = (c, scope) => !(c && c.consent && c.consent[scope] === false);
+/** Coupé dans la minute de son arrivée : c'est l'accueil, où rien n'est coché d'avance. */
+const JOINING = 60000;
+/**
+ * Pas partagé, et l'élève n'a encore rien décidé : l'app peut le lui proposer, une fois. Coupé plus tard, ou « Garder pour moi » : c'est
+ * répondu. @param {Client|null|undefined} c @param {ShareScope} scope
+ */
+export const shareOpen = (c, scope) => {
+  const k = c && c.consent, off = k && k.off ? k.off[scope] : undefined, joined = c && c.invite && isNum(c.invite.joinedAt) ? c.invite.joinedAt : 0;
+  return !!k && k[scope] === false && !(k.said && isNum(k.said[scope])) && !(isNum(off) && /** @type {number} */ (off) > joined + JOINING);
+};
 
 /** Fiches déjà lues, par objet (immuable). @type {WeakMap<Client, Client>} */
 const SEEN = new WeakMap();

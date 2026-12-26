@@ -14,7 +14,7 @@ import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useMenu, useToast } from "../../ui/screen.js";
 import { useReveal } from "../../ui/reveal.js";
-import { MacroChips, MealThumb, Plate, kcalTxt, mealName, mealSaid } from "../shared/food-ui.js";
+import { MacroChips, MealThumb, Plate, kcalTxt, mealName, mealSaid, theMeal as the } from "../shared/food-ui.js";
 import { useReading } from "./meal-reader.js";
 import { markSeenIds, seenIds } from "./seen.js";
 
@@ -30,8 +30,6 @@ const cx = (/** @type {any[]} */ ...a) => a.filter(Boolean).join(" ");
 const NB = "\u00a0";
 /** « 620 kcal · 42 g de protéines », selon ce que l'élève voit. @param {{ kcal: number, protein: number }} m @param {Per} per */
 export const planSaid = (m, per) => (per === "rien" ? "" : [kcalTxt(m.kcal), per === "macros" ? `${num(m.protein, 0)}${NB}g de protéines` : ""].filter(Boolean).join(" · "));
-/** « Le déjeuner », « La collation ». @param {string} moment */
-const the = moment => (moment === "gouter" ? "la collation" : moment === "midi" ? "le déjeuner" : moment === "soir" ? "le dîner" : "le petit-déjeuner");
 /** « sauté », « sautée ». @param {string} moment */
 const skipped = moment => (moment === "gouter" ? "sautée" : "sauté");
 

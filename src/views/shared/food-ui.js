@@ -78,6 +78,8 @@ export const kcalTxt = (v, about = false) => `${about ? `≈${NB}` : ""}${num(v,
 /** Ses chiffres sont-ils estimés ? Une étiquette, un aliment de la table pesé : non ; une photo, des mots : oui. @param {Meal} m */
 export const isAbout = m => m.sure !== "etiquette" && (m.by === "ia" || !!m.sure || !!m.blobId);
 
+/** « le déjeuner », « la collation ». @param {string} moment */
+export const theMeal = moment => (moment === "gouter" ? "la collation" : moment === "midi" ? "le déjeuner" : moment === "soir" ? "le dîner" : "le petit-déjeuner");
 /** Le nom d'un repas, tel que le mode le montre : « Sans chiffres », les grammes qu'on y a écrits ne s'affichent pas. @param {Meal} m @param {Per} per */
 export const mealName = (m, per) => (per === "rien" ? noDoses(m.label) : m.label);
 

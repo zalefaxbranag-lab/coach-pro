@@ -190,3 +190,18 @@ test("deux semaines d'un suivi : seulement ce que le coach peut voir", () => {
   assert.equal(T.trackSeries(w, id, t.id, TODAY, 14, {})[13].value, null, "pas partagé : rien");
   assert.deepEqual(T.trackSeries(w, id, "inconnu", TODAY), []);
 });
+
+test("montrer ses repas à son coach : la question attend sa réponse, une fois ; décidé plus tard, elle ne se pose pas", () => {
+  const { w, id } = fresh(), c = E.clientOf(w, id), joined = c.invite.joinedAt, open = (/** @type {any} */ x) => E.shareOpen(E.clientOf(x, id), "nutrition");
+  const arrive = (/** @type {any} */ consent) => ({ ...w, clients: w.clients.map((/** @type {any} */ x) => (x.id === id ? { ...x, consent: { ...x.consent, nutrition: false, ...consent } } : x)) });
+  assert.equal(open(w), false, "déjà partagés : rien à demander");
+  const w0 = arrive({ off: { nutrition: joined } });
+  assert.equal(open(w0), true, "à l'arrivée, rien n'est coché d'avance : ce n'est pas une réponse");
+  const kept = E.setConsent(w0, { clientId: id, scope: "nutrition", value: false, said: true }, NOW), k = E.clientOf(kept, id).consent;
+  assert.deepEqual([open(kept), k.nutrition, k.off.nutrition, k.said], [false, false, joined, { nutrition: NOW }], "« Garder pour moi » : retenu, sans bouger la date de la coupure");
+  assert.equal(E.setConsent(kept, { clientId: id, scope: "nutrition", value: false, said: true }, NOW + 1), kept, "une seule fois");
+  assert.equal(E.setConsent(w0, { clientId: id, scope: "nutrition", value: false }, NOW), w0, "sans le dire : rien ne change");
+  const cut = E.setConsent(E.setConsent(w0, { clientId: id, scope: "nutrition", value: true }, NOW - 9e5), { clientId: id, scope: "nutrition", value: false }, NOW);
+  assert.equal(open(cut), false, "montrés puis coupés dans les réglages : c'est décidé");
+  assert.equal(E.shareOpen(E.clientOf(RAW, "emilie"), "nutrition"), false, "la démo : Émilie a choisi il y a longtemps");
+});

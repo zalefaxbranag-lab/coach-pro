@@ -55,7 +55,7 @@ export function sharedClient(c, role) {
   if (role === "coach") return omit(c, COACH_ONLY);
   /** @type {any} */
   const out = { ...omit(coachClient(c), STUDENT_ONLY) }; // repas gardés pour soi : sa journée type et ses suivis aussi
-  if (out.consent) out.consent = omit(out.consent, ["off", "priv"]);
+  if (out.consent) out.consent = omit(out.consent, ["off", "priv", "said"]);
   if (out.cycle && !cycleShared(out)) delete out.cycle;
   // Une grossesse dite à l'assistant seulement : le coach n'en sait rien (engine/care.js).
   if (out.health && out.health.said && out.health.said.priv) out.health = omit(out.health, ["said"]);

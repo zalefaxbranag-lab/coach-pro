@@ -227,3 +227,31 @@ test("suivre ce qu'on veut : l'eau d'un toucher, son propre suivi, gardé pour s
   assert.equal(me().ownTrackers.length, 1, "à part : jamais envoyé au coach");
   assert.ok(!JSON.stringify(me().trackers).includes("Grignotage"));
 });
+
+test("ses repas ne partent pas chez son coach sans le lui demander : une question, après un premier repas noté, et une seule fois", async () => {
+  const w0 = julie("macros"), c0 = E.clientOf(w0, ID), { joinedAt } = /** @type {any} */ (c0).invite;
+  // Comme à l'arrivée par un lien : rien n'est coché d'avance, rien n'est noté.
+  const fresh = /** @type {any} */ ({ ...w0, clients: w0.clients.map(c => (c.id === ID ? { ...c, consent: { ...c.consent, nutrition: false, off: { nutrition: joinedAt } } } : c)), days: { ...w0.days, [ID]: {} } });
+  const meal = (/** @type {World} */ w, /** @type {string} */ s, /** @type {string} */ m) => E.logMeal(w, { clientId: ID, foods: /** @type {any} */ (E.foodsIn(s)).foods, moment: m, date: DAY }, NOW);
+  const consent = () => /** @type {any} */ (me().consent);
+  await open(fresh);
+  assert.doesNotMatch(sp(at("/eleve/nutrition").text()), /Montrer tes repas/, "rien de noté : rien à demander");
+  // « Garder pour moi ».
+  await open(meal(fresh, "130 g de poulet, 200 g de riz cuit", "midi"));
+  let v = at("/eleve/nutrition");
+  assert.match(sp(v.text()), /Montrer tes repas à Léa \?/);
+  assert.match(sp(v.text()), /Tes repas et leurs photos/);
+  assert.doesNotMatch(sp(v.text()), /déjà notés/);
+  await v.tap("Garder pour moi");
+  assert.deepEqual([consent().nutrition, consent().said], [false, { nutrition: NOW }]);
+  assert.doesNotMatch(sp(v.text()), /Montrer tes repas/, "c'est répondu");
+  assert.doesNotMatch(sp(at("/eleve/nutrition").text()), /Montrer tes repas/, "et ça le reste");
+  // « Montrer » : ceux d'avant compris, c'est écrit.
+  await open(meal(meal(fresh, "130 g de poulet, 200 g de riz cuit", "midi"), "150 g de skyr", "matin"));
+  v = at("/eleve/nutrition");
+  assert.match(sp(v.text()), /Les 2 déjà notés aussi\./);
+  await v.tap("Montrer");
+  assert.equal(consent().nutrition, true);
+  assert.equal(E.mealsOf((E.coachDaysOf(store.get(), ID) || {})[DAY]).length, 2, "Léa a les deux");
+  assert.doesNotMatch(sp(v.text()), /Montrer tes repas/);
+});

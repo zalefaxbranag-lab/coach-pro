@@ -14,12 +14,14 @@ import { Button, Empty, IconButton, List, PageHead, Row, TopBar } from "../../ui
 import { Icon } from "../../ui/icons.js";
 import { useToast } from "../../ui/screen.js";
 import { KcalRing, MacroBars, Plate, WeekStrip, kcalTxt, perOf } from "../shared/food-ui.js";
+import { coachUnreached } from "./coach-reach.js";
 import { useMealAdd } from "./meal-add.js";
 import { MeButton } from "./me-button.js";
 import { DayMeals, OfferCard, OftenSkipped } from "./plan-ui.js";
 import { Trackers } from "./track-ui.js";
 import { NeedSheet, PARTS, SubPage } from "./nutrition-parts.js";
 import { markSeenIds, seenIds } from "./seen.js";
+import { MealsAsk } from "./share-ask.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -70,6 +72,8 @@ function Main({ base, mode, w, me, now, coach }) {
   /** @type {Record<string, [string, () => void]>} */
   const acts = { photo: ["Prendre une photo", () => add.photo()], idees: ["Voir des idées", () => go("idees")], suivis: ["Noter", () => extras.current && scrollInto(extras.current, "start")], messages: [`Écrire à ${coach || "ton coach"}`, () => nav.go(`${base}/fil`)] };
   const act = tip && tip.go && (tip.go !== "messages" || coach) ? acts[tip.go] : null;
+  // Une question à la fois : la proposition d'ajuster la suite passe avant.
+  const ask = here && !!coach && E.shareOpen(me, "nutrition") && !coachUnreached(w) && !(plan && (E.planDay(w, me.id, date, now) || {}).offer);
   return html`<${Fragment}><div class="scroll"><div class="page wrap-rows nu-page">
     <${PageHead} eyebrow=${here ? "" : cap(fmtDayRel(date, today))} title="Nutrition" right=${html`<${MeButton} base=${base} />`} />
     <${WeekStrip} days=${week.days} goal=${week.goal} value=${date} today=${today} onPick=${(/** @type {string} */ d) => setPick(d === today ? "" : d)} />
@@ -83,6 +87,7 @@ function Main({ base, mode, w, me, now, coach }) {
       </div>
     </div>
     ${here && html`<${OfferCard} w=${w} me=${me} date=${date} now=${now} />`}
+    ${ask && html`<${MealsAsk} w=${w} me=${me} coach=${coach} />`}
     <${DayMeals} w=${w} me=${me} date=${date} now=${now} here=${here} per=${per} add=${add} coach=${coach} />
     ${tip && !told && html`<section class=${`nu-tip ${tip.tone}`} aria-label="Le conseil du jour">
       <span class="nu-tip-i" aria-hidden="true"><${Icon} name=${tip.icon} size=${22} /></span>

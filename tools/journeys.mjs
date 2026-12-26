@@ -4730,7 +4730,7 @@ J("S06", "solo", "Julie continue sans Léa : « Mon profil » montre la cible qu
     ok(me.level === "essentiel" && me.goal === "force" && !me.targets, `profil enregistré : ${JSON.stringify(me)}`);
   });
   await t.step("encore un changement, puis « Annuler » : tout revient", async () => {
-    await t.tap(/^Moi$/);
+    await goMe(t);
     await t.tap(/^Mon profil/);
     const s = await t.sheetOpen(/^Mon profil$/);
     await s.getByRole("button", { name: "Rien", exact: true }).click();
@@ -7688,7 +7688,7 @@ J("S07", "solo", "Solo, nouveau téléphone, photos comprises : sauvegarder, tou
     await openProgres(t, "poids");
     await addPhoto(t, "#335577", 1);
     await addPhoto(t, "#775533", 2);
-    await t.tap(/^Moi$/);
+    await goMe(t);
     await openMoi(t, "donnees");
     await t.tap(/^Créer une sauvegarde/);
     const s = await t.sheetOpen(/Ta sauvegarde/);
@@ -14079,8 +14079,8 @@ J("C140", "coach", "Moi, en une liste courte : chaque ligne ouvre sa page et « 
   await t.step("la liste tient dans l'écran : huit lignes, aucun réglage à lire", async () => {
     await t.tap(/^Moi$/);
     await t.see(/Mon profil et ma marque/);
-    const n = await t.page.locator(".cc-moi button").count();
-    ok(n === 8, `${n} boutons dans « Moi »`);
+    const n = await t.page.locator(".cc-moi button:not(.cc-version)").count(); // la version de l'app, tout en bas, n'est pas une ligne
+    ok(n === 8, `${n} lignes dans « Moi »`);
     await t.notSee(/Seuil de douleur|Repartir de zéro/);
     await t.shot("liste");
   });
@@ -16985,6 +16985,119 @@ J("L14", "coach", "En direct, leur conversation ouverte : la photo de Nadia arri
     const [pop] = await Promise.all([s.page.context().waitForEvent("page", { timeout: 8000 }).catch(() => { throw new Check("toucher le lien n'ouvre rien"); }), a.click()]);
     await pop.close();
     await s.see(/Le geste en vidéo/);
+  });
+});
+
+J("L17", "coach", "La nutrition, d'un téléphone à l'autre : le plat de Nadia arrive chez Samuel avec sa photo et ses macros, « Belle assiette ! » revient sur son repas ; la journée type qu'il écrit l'attend chez elle ; un repas dit sauté, il le voit ; ses repas gardés pour elle disparaissent chez lui, jamais chez elle, et reviennent quand elle le veut",
+  { key: true, se: true, needsSync: true }, async t => {
+  const { s, cid } = await pair(t);
+  /** Ses repas du jour et sa journée type, tels que ce téléphone les a. @param {any} x */
+  const seen = x => x.world((/** @type {any} */ w, /** @type {string} */ id) => {
+    const c = w.clients.find((/** @type {any} */ y) => y.id === id) || {}, d = Object.keys(w.days[id] || {}).sort().map(k => w.days[id][k]).pop() || {};
+    return { meals: (d.meals || []).map((/** @type {any} */ m) => `${m.label || m.name} ${m.kcal}`), cheers: (d.meals || []).filter((/** @type {any} */ m) => m.cheer).length, skip: Object.keys((d.plan || {}).skip || {}).length, plan: c.mealPlan ? `${c.mealPlan.meals.length} ${c.mealPlan.by}` : "" };
+  }, cid);
+  const wait = (/** @type {any} */ x, /** @type {(n: any) => boolean} */ fn, /** @type {string} */ why) => until(async () => fn(await seen(x)), why, 20000);
+  await s.step("Nadia photographie son plat, corrige rien, « C'est bon »", async () => {
+    s.aiMock({ repas: () => PLATE_READ });
+    await openFood(s);
+    ok(await snapMeal(s) === true, "la première photo part sans dire ce qu'elle devient");
+    await s.sheetOpen(/^Mon repas$/);
+    await s.see(/Poulet épicé, riz et roquette/, { timeout: 15000 });
+    await s.tap(/^C'est bon$/, s.sheet());
+    await s.sheetClosed();
+    await allGone(s);
+    ok(!(await seen(t)).meals.length, "son repas est chez Samuel avant qu'elle ait dit oui");
+  });
+  await s.step("« Montrer tes repas à Samuel ? » : une question, une fois, avec ce qui partira ; « Montrer »", async () => {
+    await s.see(/Montrer tes repas à Samuel \?/);
+    await s.see(/Tes repas et leurs photos/);
+    await s.shot("question");
+    await s.tap(/^Montrer$/);
+    await s.toast(/Samuel voit maintenant tes repas/);
+    await s.notSee(/Montrer tes repas à Samuel/);
+    await allGone(s);
+  });
+  await t.step("chez Samuel, sans rien toucher : « Dans leurs assiettes », sa photo et ses macros ; « Belle assiette ! »", async () => {
+    await wait(t, n => n.meals.length === 1, "le repas de Nadia n'arrive pas chez Samuel");
+    await t.go("#/pro");
+    await t.see(/Dans leurs assiettes/, { timeout: 15000 });
+    const snap = t.page.locator(".ca-snap").filter({ hasText: /Nadia/ }).first();
+    await snap.scrollIntoViewIfNeeded();
+    await t.page.waitForFunction(() => { const i = /** @type {HTMLImageElement|null} */ (document.querySelector(".ca-snap img")); return !!i && i.naturalWidth > 0; }, null, { timeout: 20000 }).catch(() => { throw new Check("la photo du plat n'arrive pas chez Samuel"); });
+    await snap.click();
+    const sh = await t.sheetOpen(/Nadia/);
+    await t.see(/Poulet épicé, riz et roquette/);
+    ok(/\d+\s*g\s*protéines/.test(await flatOf(sh)), `pas de macros chez Samuel : ${(await flatOf(sh)).slice(0, 200)}`);
+    await sh.getByRole("button", { name: /^Belle assiette !$/ }).click();
+    await t.page.waitForTimeout(400);
+    await t.shot("assiette");
+    if (await t.page.locator(".sheet[role=dialog]").count()) { await t.page.keyboard.press("Escape"); await t.sheetClosed(); }
+  });
+  await s.step("le bravo est sur son repas, et dans ses messages", async () => {
+    await wait(s, n => n.cheers === 1, "le bravo de Samuel n'arrive pas sur le repas");
+    await openFood(s);
+    await s.page.locator(".nu-page").getByText(/Poulet épicé, riz et roquette/).first().click();
+    await s.sheetOpen(/^Mon repas$/);
+    await s.see(/Belle assiette/);
+    await s.shot("bravo-recu");
+    await s.page.keyboard.press("Escape");
+    await s.sheetClosed();
+  });
+  await t.step("Samuel lui écrit sa journée type, collée de ses notes, avec un mot", async () => {
+    await t.go(`#/pro/eleve/${cid}?tab=nutrition`);
+    await t.tap(/^L'écrire(?: moi-même)?$/);
+    const sh = await t.sheetOpen(/^Journée type de Nadia$/);
+    await t.tap(/^Coller un plan$/, sh);
+    await sh.getByRole("textbox", { name: "Le plan à coller" }).fill("Petit-déjeuner : 80 g de flocons d'avoine, 200 ml de lait, 1 banane\nDéjeuner : 150 g de poulet, 200 g de riz, 150 g de brocolis\nCollation : 150 g de skyr\nDîner : 2 oeufs, 80 g de pain, 150 g de carottes");
+    await t.tap(/^Lire ce plan$/, sh);
+    await sh.getByRole("textbox", { name: "Un mot pour Nadia" }).fill("Commence par le petit-déjeuner, le reste suivra.");
+    await t.tap(/^Enregistrer$/, sh);
+    await t.toast(/Journée type de Nadia enregistrée\./);
+    await allGone(t);
+  });
+  await s.step("chez Nadia : quatre repas l'attendent, le mot de Samuel aussi ; « Je l'ai sauté » se dit en deux touchers", async () => {
+    await wait(s, n => n.plan === "4 coach", "la journée type de Samuel n'arrive pas chez Nadia");
+    await openFoodPage(s, "journee");
+    await s.see(/Commence par le petit-déjeuner, le reste suivra\./);
+    await s.see(/Flocons d'avoine/);
+    await s.shot("journee-recue");
+    await s.tap(/^Retour/);
+    const row = s.page.locator(".nu-plan-b").first(); // un repas prévu dont elle n'a rien dit
+    await row.scrollIntoViewIfNeeded();
+    await row.click();
+    await s.tap(/^Je l'ai sauté$/, s.sheet());
+    await s.sheetClosed();
+    await wait(s, n => n.skip === 1, "« Je l'ai sauté » ne se note pas");
+  });
+  await t.step("Samuel le voit sur sa fiche, sans attendre", async () => {
+    await wait(t, n => n.skip === 1, "le repas sauté n'arrive pas chez Samuel");
+    await t.go(`#/pro/eleve/${cid}?tab=nutrition`);
+    await t.see(/Nadia a sauté l[ea] /, { timeout: 8000 });
+    await t.see(/Poulet épicé, riz et roquette/);
+    await t.shot("fiche-nutrition");
+  });
+  await s.step("« Mes repas » coupé dans ses réglages : chez elle, tout reste", async () => {
+    await openFoodPage(s, "reglages");
+    const sw = s.page.getByRole("switch", { name: /^Mes repas/ });
+    await sw.scrollIntoViewIfNeeded();
+    await sw.click();
+    await s.see(/Samuel ne voit ni tes repas, ni tes suivis\./);
+    ok((await seen(s)).meals.length === 1, "son repas a disparu de chez elle");
+  });
+  await t.step("chez Samuel : plus un repas, plus une photo ; la journée qu'il a écrite reste la sienne", async () => {
+    await wait(t, n => !n.meals.length, "ses repas gardés pour elle restent chez Samuel");
+    await t.go(`#/pro/eleve/${cid}?tab=nutrition`);
+    await t.see(/Nadia garde ses repas pour soi/);
+    await t.notSee(/Poulet épicé, riz et roquette/);
+    ok((await seen(t)).plan === "4 coach", "la journée type de Samuel a disparu de chez lui");
+    await t.go("#/pro");
+    await t.page.waitForTimeout(600);
+    ok(!(await t.page.locator(".ca-snap").count()), "sa photo reste sur l'accueil de Samuel");
+  });
+  await s.step("remis : tout revient chez Samuel, la photo aussi", async () => {
+    await s.page.getByRole("switch", { name: /^Mes repas/ }).click();
+    await wait(t, n => n.meals.length === 1, "ses repas ne reviennent pas chez Samuel");
+    ok((await seen(s)).plan === "4 coach", "sa journée type a disparu de chez Nadia");
   });
 });
 

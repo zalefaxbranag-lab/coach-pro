@@ -10,7 +10,8 @@ import * as E from "../../engine/index.js";
 import { Button } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
-import { consentReceipt, scopeOf } from "./privacy-scopes.js";
+import { Icon } from "../../ui/icons.js";
+import { consentReceipt, mealsWhat, scopeOf } from "./privacy-scopes.js";
 import { NB } from "./settings-words.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -110,4 +111,25 @@ export function StillPrivate({ id, left, coach, onShow }) {
   if (none(left)) return null;
   return html`<div class="sc-still"><span>${`${stayWords(id, left)}${NB}: ${coach} ne ${several(left) ? "les" : id === "nutrition" ? "le" : "la"} voit pas.`}</span>
     <button type="button" class="link" onClick=${onShow}>${`Montrer aussi ${hiddenWords(id, left, true)}`}</button></div>`;
+}
+
+/**
+ * Après un premier repas noté, une seule fois : le montrer à son coach ? Rien n'est coché d'avance (`E.shareOpen`) ; « Garder pour moi »
+ * se retient, et la question ne revient pas. @param {{ w: World, me: Client, coach: string }} p
+ */
+export function MealsAsk({ w, me, coach }) {
+  const toast = useToast(), share = useShare({ w, me, coach, unreached: false });
+  const n = Object.values(E.daysOf(w, me.id) || {}).reduce((k, d) => k + E.mealsOf(d).length, 0); // jamais partagés : tous
+  if (!n) return null;
+  const keep = () => {
+    const token = store.update("Repas gardés pour soi", x => E.setConsent(x, { clientId: me.id, scope: "nutrition", value: false, said: true }, Date.now()));
+    if (!token) return;
+    haptic("tick");
+    toast(`${coach} ne voit pas tes repas. Tu changes d'avis dans « Mes réglages ».`, { icon: "lock", undo: () => store.revert(token) });
+  };
+  return html`<section class="nu-offer" aria-label="Qui voit tes repas">
+    <div class="nu-offer-h"><${Icon} name="eye" size=${20} /><b>${`Montrer tes repas à ${coach}${NB}?`}</b></div>
+    <p>${`${mealsWhat(E.nutritionModeOf(me), E.habitsOf(me).length > 0)}${n > 1 ? ` Les ${n} déjà notés aussi.` : ""}`}</p>
+    <div class="nu-offer-a"><${Button} kind="secondary" onClick=${keep}>Garder pour moi<//><${Button} kind="soft" onClick=${() => share.showAll("nutrition")}>Montrer<//></div>
+  </section>`;
 }

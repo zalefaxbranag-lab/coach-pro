@@ -67,7 +67,7 @@ import { shownName } from "./names.js";
 import { AWAY_MAX, unnotedId } from "./presence.js";
 import { closedState, followById, reopenedState } from "./follow.js";
 import { MEAL_MAX } from "../domain/plausible.js";
-import { SHARE_SCOPES, shareScope, coachSees, privateCount, privateHabits, privateMeasures, swapSpares } from "./shared.js";
+import { SHARE_SCOPES, shareOpen, shareScope, coachSees, privateCount, privateHabits, privateMeasures, swapSpares } from "./shared.js";
 import { newThresholds } from "./seuil.js";
 import { noteSaid, pregnancyCare, careHushed, careSince, talkCovered, talkNotedText } from "./care.js";
 import { signOf } from "../ai/health-read.js";
@@ -1608,7 +1608,8 @@ export const archiveCheckins = cmd((w, a, now) => {
  * Partage d'un domaine : `{ clientId, scope: 'forme'|'corps'|'nutrition'|'photos', value: bool, past?: 'tout' }` ; cycle :
  * `value` « rien » ou « phase ». Couper retire tout de suite ce que le coach en voyait, propositions comprises (VE-10).
  * Redonner ne montre que la suite ; `past: "tout"` montre aussi ce qui a été noté sans partage (l'écran le demande, avec
- * le nombre de saisies : `privateCount`). Voir engine/shared.js.
+ * le nombre de saisies : `privateCount`). Voir engine/shared.js. `said: true` avec `value: false` : « Garder pour moi », la question
+ * ne revient pas (`shareOpen`).
  */
 export const setConsent = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
@@ -1619,6 +1620,7 @@ export const setConsent = cmd((w, a, now) => {
   }
   if (!SHARE_SCOPES.includes(a.scope) || typeof a.value !== "boolean") return w;
   const same = !!c.consent && /** @type {any} */ (c.consent)[a.scope] === a.value;
+  if (same && !a.value && a.said === true) return shareOpen(c, a.scope) ? setClient(w, c.id, x => ({ ...x, consent: { ...x.consent, said: { ...x.consent.said, [a.scope]: now } } })) : w;
   const days = daysOf(w, c.id), hidden = a.value ? privateCount(c, days, a.scope, now) + (a.scope === "nutrition" ? privateHabits(c, days, now) : a.scope === "corps" ? privateMeasures(c, days, now) : 0) : 0;
   // Déjà partagé : seulement pour montrer aussi une période restée privée.
   if (same && !(hidden && a.past === "tout")) return w;

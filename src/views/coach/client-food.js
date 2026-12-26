@@ -17,7 +17,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { BarChart } from "../../ui/charts.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { BodyFields, bodyErrors, bodyForm, bodyPatch, bodySaid } from "../shared/body-fields.js";
-import { MacroChips, MealShot, Plate, PlanList, PlanTotal, WeekCard, kcalTxt, perOf } from "../shared/food-ui.js";
+import { MacroChips, MealShot, Plate, PlanList, PlanTotal, WeekCard, kcalTxt, perOf, theMeal } from "../shared/food-ui.js";
 import { DietChips } from "../shared/food-edit.js";
 import { PlanEditor } from "../shared/plan-editor.js";
 import { AddTracker, toneOf } from "../shared/track-edit.js";
@@ -190,6 +190,8 @@ function Week({ w, client, now, nu, per, first, onSay }) {
   const older = useMemo(() => Object.keys(seen).some(k => k < wk.days[0].date && mealsOf(seen[k]).length > 0), [seen, to]);
   const [pick, setPick] = useState(""), had = wk.days.filter(d => d.meals > 0), at = wk.days.find(d => d.date === pick) || had[had.length - 1] || wk.days[6], meals = mealsOf(seen[at.date]);
   const [open, setOpen] = useState(""), sel = meals.find(m => m.id === open) || null;
+  // Dit « Je l'ai sauté » dans son app, jamais deviné d'un repas pas noté.
+  const plan = planOf(client), skip = ((seen[at.date] || {}).plan || {}).skip || {}, skipped = plan ? [...plan.meals, ...(plan.rest || [])].filter((m, i, l) => skip[m.id] && l.findIndex(x => x.id === m.id) === i) : [];
   if (!had.length && !older && !back) return html`<section class="nu-card plain" aria-label="Sa semaine"><${Plate} size=${84} /><h2 class="h3">Aucun repas noté pour l'instant</h2>
     <p class="small sub">${per === "rien" ? `${first} prend son plat en photo ou l'écrit, tu le vois ici.` : `${first} prend son plat en photo, l'app compte les calories, tu vois tout ici.`}</p>
     <${Button} kind="soft" icon="message-circle" onClick=${() => onSay(`Prends ton prochain repas en photo, dans l'onglet Nutrition${per === "rien" ? "" : " : les calories se comptent toutes seules"}. Je regarde ça avec toi.`)}>Lui proposer<//></section>`;
@@ -198,7 +200,8 @@ function Week({ w, client, now, nu, per, first, onSay }) {
   return html`${say && html`<div class=${`nu-say ${say.tone}`}><${Icon} name=${say.icon} size=${20} /><p class="grow wrap-any">${say.text}</p><${Button} size="s" kind="secondary" onClick=${() => { haptic("tap"); onSay(say.ask); }}>${say.id === "bien" ? "Féliciter" : "Lui écrire"}<//></div>`}
     <${WeekCard} title="Sa semaine" side=${side} wk=${wk} per=${per} target=${t} value=${at.date} today=${today} onPick=${setPick} />
     <section aria-label="Les repas de ce jour"><div class="between nu-dayhead"><h2 class="h3">${cap(fmtDayRel(at.date, today))}</h2>${per !== "rien" && at.kcal > 0 && html`<span class="small sub tnum">${[kcalTxt(at.kcal), per === "macros" ? `${num(at.protein, 0)}${NB}g de protéines` : ""].filter(Boolean).join(" · ")}</span>`}</div>
-      ${meals.length ? html`<div class="nu-pics">${meals.map(m => html`<${MealShot} key=${m.id} meal=${m} per=${per} tz=${tz} onOpen=${() => setOpen(m.id)} />`)}</div>` : html`<p class="small sub">Rien de noté ce jour-là.</p>`}</section>
+      ${meals.length ? html`<div class="nu-pics">${meals.map(m => html`<${MealShot} key=${m.id} meal=${m} per=${per} tz=${tz} onOpen=${() => setOpen(m.id)} />`)}</div>` : html`<p class="small sub">Rien de noté ce jour-là.</p>`}
+      ${skipped.length > 0 && html`<p class="small sub nu-skipped">${`${first} a sauté ${joinFr(skipped.map(m => theMeal(m.moment)))}.`}</p>`}</section>
     ${sel && html`<${MealView} key=${sel.id} client=${client} date=${at.date} today=${today} meal=${sel} per=${per} first=${first} onSay=${onSay} onClose=${() => setOpen("")} />`}`;
 }
 
@@ -286,7 +289,7 @@ export function FoodTab({ w, client: raw, now, waiting, asked = "", onSay }) {
   const tracks = trackersOf(client).filter(x => !x.priv), asks = swapsOpen(client).filter(a => a.id !== asked);
   return html`<div class="ca-tabbody ca-food">
     ${away && html`<p class="small sub">${`En démo, les repas ${deNom(first)} restent sur son téléphone.`}</p>`}
-    ${!shared && !away && html`<${Notice} icon="lock" title=${`${cap(first)} garde ses repas pour soi`} action=${html`<${Button} size="s" kind="secondary" onClick=${() => onSay("Si tu veux, partage-moi tes repas : onglet Nutrition, « Mes réglages » tout en bas, puis « Mes repas ». Je pourrai mieux t'aider.")}>Lui en parler<//>`}>Son app les suit, tu ne les vois pas.<//>`}
+    ${!shared && !away && html`<${Notice} icon="lock" title=${`${cap(first)} garde ses repas pour soi`} action=${html`<${Button} size="s" kind="secondary" onClick=${() => onSay("Si tu veux, partage-moi tes repas : onglet Nutrition, « Mes réglages » tout en bas, puis « Mes repas ». Je pourrai mieux t'aider.")}>Lui en parler<//>`}>Tu ne les vois pas. Son app lui propose une fois de te les montrer, après un repas noté.<//>`}
     ${nu && nu.coachNote && html`<${Notice} tone="warn" icon="heart">${nu.coachNote}<//>`}
     ${asks.map(a => html`<${SwapAsk} key=${a.id} client=${client} id=${a.id} first=${first} onNo=${onSay} />`)}
     ${seen && html`<${Week} ...${p} />`}

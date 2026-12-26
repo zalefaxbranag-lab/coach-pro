@@ -40,10 +40,12 @@ test("la semaine d'un coup d'œil : moyenne, repère, repas du jour, journée ty
   assert.match(t, /« Sauté » 3 fois en sept jours/);
   assert.match(t, /Repères et affichage.*Complète, 2 110 kcal et 105 g de protéines.*Ses suivis.*Fruits et légumes et café/);
   assert.doesNotMatch(t, /Undefined|NaN|undefined|null/);
-  // Un autre jour, d'un toucher : ses repas à lui.
+  // Un autre jour, d'un toucher : ses repas à lui, et ce que Julie a dit sauter.
   await v.tap(/^vendredi 18 décembre/);
-  assert.match(sp(v.text()), /Vendredi.*Œufs brouillés|Vendredi.*Riz|Vendredi/);
-  // Une journée pas finie ne s'appelle jamais « sautée ».
+  assert.match(sp(v.text()), /Vendredi.*Julie a sauté la collation\./);
+  // Un repas pas noté ne s'appelle jamais « sauté » : elle ne l'a pas dit.
+  await v.tap(/^jeudi 17 décembre/);
+  assert.match(sp(v.text()), /Jeudi/);
   assert.doesNotMatch(sp(v.text()).replace(/« Sauté »/g, ""), /saut[ée]/i);
 });
 
@@ -105,7 +107,7 @@ test("« Sans chiffres » : ni calories, ni grammes, nulle part dans l'onglet", 
 test("pas partagé, ou pas de nutrition : c'est dit, avec le geste qui aide", async () => {
   await open(E.setConsent(RAW, { clientId: ID, scope: "nutrition", value: false }, NOW));
   const t = sp(tab().text());
-  assert.match(t, /Julie garde ses repas pour soi.*Son app les suit, tu ne les vois pas\..*Lui en parler/);
+  assert.match(t, /Julie garde ses repas pour soi.*Son app lui propose une fois de te les montrer, après un repas noté\..*Lui en parler/);
   assert.doesNotMatch(t, /1 788|Omelette, pommes de terre et salade ·|Sa semaine/);
   assert.doesNotMatch(t, /« Sauté »/, "ce qu'elle a dit sauter ne se devine pas non plus");
   await open(E.updateClient(RAW, { clientId: ID, patch: { nutrition: "aucune" } }, NOW));

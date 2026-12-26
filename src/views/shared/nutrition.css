@@ -287,6 +287,7 @@ button.nu-tile-add { justify-content: center; gap: 8px; background: none; border
 @keyframes nu-rise { from { transform: scaleY(0); } }
 .nu-dayhead { margin-bottom: 12px; flex-wrap: wrap; }
 .nu-pics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+.nu-skipped { margin: 14px 0 0; }
 @container screen (min-width: 520px) { .nu-pics { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }
 .nu-pic { border: 0; background: none; color: inherit; font: inherit; text-align: left; padding: 0; display: grid; align-content: start; gap: 2px; min-width: 0; cursor: pointer; border-radius: 18px; -webkit-tap-highlight-color: transparent; }
 .nu-pic-p { position: relative; aspect-ratio: 4 / 3; border-radius: 18px; overflow: hidden; overflow: clip; display: grid; place-items: center; background: var(--surface-3); margin-bottom: 6px; }

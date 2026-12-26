@@ -141,6 +141,7 @@ function makeClient(p, today, since, tz, programId) {
     consent: {
       seances: true, forme: cs.forme ?? true, corps: cs.corps ?? true, nutrition: cs.nutrition ?? p.level !== "essentiel",
       photos: false, cycle: p.cycle && p.cycle.enabled ? p.cycle.share : "rien", grantedAt: joined,
+      ...(cs.nutrition ?? p.level !== "essentiel" ? {} : { said: { nutrition: joined } }), // leur choix, fait à l'arrivée
     },
     health: { answers: {}, date: "", flagged: false, zones: [] },
     billing: { formula: p.billing.formula, price: p.billing.price, start: since, payments: [] },

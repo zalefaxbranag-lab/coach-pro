@@ -48,14 +48,14 @@ test("coach : ses notes, l'argent, ses étiquettes et ses modèles ne partent ja
 
 test("élève : ce qu'il coupe ne part pas, et il le retrouve sur son autre appareil", () => {
   const cid = demo.me.clientId, base = demo.clients.find(c => c.id === cid);
-  const consent = { ...base.consent, corps: false, forme: false, nutrition: false, photos: false, off: { corps: 1, forme: 1, nutrition: 1, photos: 1 } };
+  const consent = { ...base.consent, corps: false, forme: false, nutrition: false, photos: false, off: { corps: 1, forme: 1, nutrition: 1, photos: 1 }, said: { nutrition: 2 } };
   const w = { ...demo, clients: [{ ...base, consent, hideWeight: true }], assistant: { [cid]: [{ id: "as1", q: "question privée", at: 1 }] } };
   const days = Object.values(w.days[cid]);
   assert.ok(days.some(d => d.weight) && days.some(d => d.meals && d.meals.length) && days.some(d => d.readiness), "de quoi cacher");
   const all = sharedEntries(w, cid, "eleve").map(e => [e.id, e.get()]);
   for (const [id, v] of all) if (id.startsWith("day:")) { assert.ok(!v.weight && !v.meals && !v.habits && !v.photos, id); if (v.readiness) assert.ok(v.readiness.pain && v.readiness.sleepH === undefined, "seulement une douleur transmise pour sa sécurité"); }
   const t = JSON.stringify(all);
-  assert.ok(!t.includes("question privée") && !t.includes("hideWeight") && !t.includes('"off"'));
+  assert.ok(!t.includes("question privée") && !t.includes("hideWeight") && !t.includes('"off"') && !t.includes('"nutrition":2'), "sa réponse « Garder pour moi » non plus");
   const n = rebuild(w, "eleve", [cid]);
   assert.ok(eq(n.days[cid], json(w.days[cid])), "journées");
   assert.ok(eq(n.assistant, w.assistant));

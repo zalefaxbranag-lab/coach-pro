@@ -74,9 +74,10 @@
  *   next?:{ programId:string, startsOn:string, wait?:number, follows?:boolean } }} PastProgram */
 /** @typedef {{ seances:true, forme:boolean, corps:boolean, nutrition:boolean, photos:boolean, cycle:'rien'|'phase'|'ressenti',
  *   grantedAt:number, lastCoachView?:Record<string,number>, off?:Partial<Record<ShareScope, number>>,
- *   priv?:Partial<Record<ShareScope, {from:number, to:number}[]>> }} Consent
+ *   priv?:Partial<Record<ShareScope, {from:number, to:number}[]>>, said?:Partial<Record<ShareScope, number>> }} Consent
  * off : quand chaque partage coupé l'a été ; priv : périodes restées privées après un partage redonné (« Seulement la
- *   suite »), en instants, `[from, to)`. Lus par `coachDays` (engine/shared.js), jamais montrés au coach. */
+ *   suite »), en instants, `[from, to)`. Lus par `coachDays` (engine/shared.js), jamais montrés au coach. said : quand l'élève a
+ *   répondu « Garder pour moi » à la question du partage (`shareOpen`) ; reste chez l'élève. */
 /** @typedef {'forme'|'corps'|'nutrition'|'photos'} ShareScope */
 /** Santé. unsure : questions répondues « je ne sais pas » (enregistrées « oui », par prudence). cleared : feu vert d'un
  *   médecin, déclaré par l'élève ou noté par le coach, pour les questions du feu vert à « oui » à ce moment-là (`ids`) ;
