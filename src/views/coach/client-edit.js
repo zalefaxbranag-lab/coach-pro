@@ -151,7 +151,7 @@ export function ficheEffects(w, c, patch, now, waiting) {
   if (patch.format || patch.level || patch.goal || body) {
     // Ce que le coach voit : arrondi si l'élève ne partage pas son poids.
     const nut = (/** @type {World} */ x) => E.coachNutrition(x, c.id, now), kcal = (/** @type {World} */ x) => { const d = nut(x); return d && d.target ? d.target.kcal : null; };
-    const a = kcal(w), b = kcal(n), fixed = E.coachTargetsOf(c), after = nut(n);
+    const a = kcal(w), b = kcal(n), fixed = E.coachTargetsOf(E.coachClient(c)), after = nut(n);
     const same = a && fixed && a === b ? `, ses charges et sa cible de ${num(a, 0)} kcal` : " et ses charges";
     if (patch.format || patch.level || patch.goal) out.push({ icon: "circle-check", text: `Son programme${same} ne bougent pas.` });
     const about = after && after.target && after.target.about ? "environ " : "";

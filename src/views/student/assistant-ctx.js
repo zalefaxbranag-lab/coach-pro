@@ -166,7 +166,7 @@ function lifeCtx(w, c, plan, now) {
   const why = !plan || plan.kind !== "seance" ? "" : plan.mode !== "normale" ? plan.modeWhy : /^Séance du jour/.test(plan.why) ? "" : plan.why;
   if (why) x.why = why;
   if (sc) x.perWeek = sc.mode === "fixe" && Array.isArray(sc.days) ? new Set(sc.days).size : sc.perWeek;
-  if (n) x.food = { mode: n.mode, ...(n.target ? { ...(isNum(n.target.kcal) ? { kcal: n.target.kcal } : {}), ...(isNum(n.target.protein) ? { protein: n.target.protein } : {}), byCoach: n.target.byCoach === true } : {}), ...foodNow(w, c, n) };
+  if (n) x.food = { mode: n.mode, ...(n.target ? { ...(isNum(n.target.kcal) ? { kcal: n.target.kcal } : {}), ...(isNum(n.target.protein) ? { protein: n.target.protein } : {}), byCoach: n.target.byCoach === true && !n.target.mine } : {}), ...foodNow(w, c, n) };
   if (w.coach && typeof w.coach.replyDelay === "string") x.reply = w.coach.replyDelay;
   if (w.coach && coachOnDevice(w)) x.shared = true;
   if (w.coach && isLinked(w.ns)) { x.linked = true; if (accountMail()) x.secured = true; }

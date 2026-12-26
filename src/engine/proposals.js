@@ -26,7 +26,7 @@ import { low } from "./words.js";
 import { arr } from "./ops.js";
 import { metrics, plannedIn, sessionsCounted } from "./metrics.js";
 import { baseTargets, coachTargetsOf, nutritionModeOf } from "./nutrition.js";
-import { coachDays, coachSees, whyShared } from "./shared.js";
+import { coachClient, coachDays, coachSees, whyShared } from "./shared.js";
 import { careOf, careForCoach, noRaise } from "./care.js";
 import { foodTalk, foodTalkLine } from "./food-talk.js";
 import { weightTrend, rapidLoss, lastWeighIn, hidesWeight, STABLE, STABLE_KEEP } from "./weight.js";
@@ -80,13 +80,14 @@ export function intakeOf(days, from, to) {
 /**
  * Proposition de calories pour la semaine qui finit le jour `to`, avec les données que l'élève partage. `notes` : ce que
  * le coach doit savoir ou demander avant ; `care` : pourquoi aucune baisse n'est proposée (care.js).
- * @param {Client} client @param {Program|null} program @param {Record<string, Day>} all @param {string} to
+ * @param {Client} whole @param {Program|null} program @param {Record<string, Day>} all @param {string} to
  * @param {{ week:string, from:string, trained:boolean, decisions:Decision[], today?:string, talk?: import("./food-talk.js").FoodTalk|null }} o
  * `trained` : assiduité correcte aux séances ; `today` : le jour où on lit (un tour de taille pris depuis la fin de la semaine
  * compte) ; `talk` : il a écrit manger trop peu (food-talk.js)
  * @returns {{ proposal:Proposal|null, notes:string[], care:string }}
  */
-export function caloriesProposal(client, program, all, to, o) {
+export function caloriesProposal(whole, program, all, to, o) {
+  const client = coachClient(whole); // le repère que l'élève garde pour lui n'y entre pas
   /** @type {{ proposal:Proposal|null, notes:string[], care:string }} */
   const out = { proposal: null, notes: [], care: "" };
   if (!chiffre(client)) return out;
@@ -214,9 +215,9 @@ export function studentWhy(d, c) {
   return `${move} ${said}.${down ? " Jamais sous ce que ton corps dépense au repos." : ""}`;
 }
 
-/** @param {World} w @param {Client} c @param {Decision} d @param {string} today @param {number} now */
-function caloriesTrue(w, c, d, today, now) {
-  const data = d.data || {};
+/** @param {World} w @param {Client} whole @param {Decision} d @param {string} today @param {number} now */
+function caloriesTrue(w, whole, d, today, now) {
+  const c = coachClient(whole), data = d.data || {};
   if (!isNum(data.from) || !isNum(data.to) || !chiffre(c)) return false;
   if (data.goal && data.goal !== (c.goal && c.goal.type)) return false;
   const days = coachDays(c, daysOf(w, c.id)), down = data.to < data.from, reason = reasonOf(d);

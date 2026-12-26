@@ -43,6 +43,24 @@ export const SHARE_SCOPES = ["forme", "corps", "nutrition", "photos"];
  * @param {Client|null|undefined} c @param {ShareScope} scope */
 export const coachSees = (c, scope) => !(c && c.consent && c.consent[scope] === false);
 
+/** Fiches déjà lues, par objet (immuable). @type {WeakMap<Client, Client>} */
+const SEEN = new WeakMap();
+/**
+ * La fiche telle que le coach la lit : repas gardés pour soi, la journée type, le repère et les suivis que l'élève s'est choisis le
+ * restent aussi. Ceux que le coach a posés se lisent toujours. Rien à cacher : le même objet. @param {Client} c @returns {Client}
+ */
+export function coachClient(c) {
+  if (!c || coachSees(c, "nutrition")) return c;
+  const plan = !!c.mealPlan && c.mealPlan.by !== "coach", aim = !!c.targets && c.targets.by === "eleve", all = c.trackers || [], theirs = all.filter(t => t && t.by === "coach");
+  if (!plan && !aim && theirs.length === all.length) return c;
+  const hit = SEEN.get(c);
+  if (hit) return hit;
+  const { mealPlan, targets, trackers, ...rest } = c;
+  const out = /** @type {Client} */ ({ ...rest, ...(mealPlan && !plan ? { mealPlan } : {}), ...(targets && !aim ? { targets } : {}), ...(theirs.length ? { trackers: theirs } : {}) });
+  SEEN.set(c, out);
+  return out;
+}
+
 /** Périodes privées gardées d'un domaine. @param {Consent|undefined|null} k @param {ShareScope} scope @returns {Span[]} */
 function spansOf(k, scope) {
   const l = k && k.priv && typeof k.priv === "object" ? k.priv[scope] : null;

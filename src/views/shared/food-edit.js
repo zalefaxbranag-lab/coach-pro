@@ -62,11 +62,11 @@ export function FoodSearch({ numbers, onAdd, onClose, focus = true, miss = "" })
 
 /**
  * Ce que cette personne mange, ou pas : les idées, les échanges et la journée proposée en tiennent compte. `first` : c'est son coach qui règle.
- * @param {{ c: Client, big?: boolean, first?: string }} p
+ * @param {{ c: Client, big?: boolean, first?: string, coach?: string }} p `coach` : son prénom, quand l'élève règle et que son coach le lit aussi
  */
-export function DietChips({ c, big = false, first = "" }) {
+export function DietChips({ c, big = false, first = "", coach = "" }) {
   const has = c.diet || [], title = first ? `Ce que mange ${first}` : "Ce que je mange";
   const flip = (/** @type {Diet} */ d) => { haptic("tick"); store.update("Ce qui ne se mange pas", x => E.setDiet(x, { clientId: c.id, diet: has.includes(d) ? has.filter(v => v !== d) : [...has, d] }, Date.now())); };
   return html`<div class="field">${big ? html`<h2 class="h3">${title}</h2>` : html`<span class="label">${title}</span>`}<div class="nu-wrap">${DIETS.map(d => html`<${Chip} key=${d.value} pressed=${has.includes(d.value)} onClick=${() => flip(d.value)}>${d.label}<//>`)}</div>
-    ${has.length > 0 && html`<p class="hint">Un filtre pour les idées, pas une garantie. En cas d'allergie, vérifie toujours l'étiquette.</p>`}</div>`;
+    ${has.length > 0 && html`<p class="hint">Un filtre pour les idées, pas une garantie. En cas d'allergie, vérifie toujours l'étiquette.${coach ? ` ${coach} le voit aussi.` : ""}</p>`}</div>`;
 }

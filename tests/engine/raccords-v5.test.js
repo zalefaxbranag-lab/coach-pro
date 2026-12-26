@@ -371,6 +371,11 @@ test("cible de calories fixée à la main après une décision approuvée : elle
   const w1 = E.approveDecision(w0, { decisionId: d0.id }, T("2026-12-21", 10));
   assert.ok(E.canUndo(w1, /** @type {any} */ (w1.decisions.find(d => d.id === d0.id)), T("2026-12-21", 11), "coach"));
   assert.deepEqual(E.coachTargetsOf(E.clientOf(E.undoDecision(w1, { decisionId: d0.id, by: "coach" }, T("2026-12-21", 11)), "antoine")), before, "sans changement entre-temps : tout revient");
+  // Glucides, lipides et l'auteur de la cible d'avant reviennent aussi.
+  const full = E.updateClient(w0, { clientId: "antoine", patch: { targets: { kcal: 2500, protein: 170, carbs: 260, fat: 80, by: "eleve" } } }, T("2026-12-21", 9, 40)), prop = { ...d0, id: "dec_tout", data: { ...d0.data, before: E.coachTargetsOf(E.clientOf(full, "antoine")) } };
+  const ok = E.approveDecision(/** @type {any} */ ({ ...full, decisions: [...full.decisions.filter(d => d.id !== d0.id), prop] }), { decisionId: "dec_tout" }, T("2026-12-21", 10));
+  assert.notDeepEqual(E.coachTargetsOf(E.clientOf(ok, "antoine")), E.coachTargetsOf(E.clientOf(full, "antoine")));
+  assert.deepEqual(E.coachTargetsOf(E.clientOf(E.undoDecision(ok, { decisionId: "dec_tout", by: "coach" }, T("2026-12-21", 11)), "antoine")), { kcal: 2500, protein: 170, carbs: 260, fat: 80, by: "eleve" });
   const w2 = E.updateClient(w1, { clientId: "antoine", patch: { targets: { kcal: 2500, protein: 180 } } }, T("2026-12-22", 9));
   assert.deepEqual(E.coachTargetsOf(E.clientOf(w2, "antoine")), { kcal: 2500, protein: 180, carbs: null, fat: null });
   assert.equal(E.canUndo(w2, /** @type {any} */ (w2.decisions.find(d => d.id === d0.id)), T("2026-12-22", 10), "coach"), false);

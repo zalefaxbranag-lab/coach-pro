@@ -12,7 +12,7 @@
  * Un enregistrement a un nom clair (« day:2026-12-24 ») et une valeur (`get()`), calculée seulement si l'objet du monde dont il vient
  * (`ref`, ou `ctx` pour ce qui change la façon de le lire) n'est plus le même que la dernière fois.
  */
-import { coachDecision, coachEvent, coachPainDays, coachSwap } from "../engine/shared.js";
+import { coachClient, coachDecision, coachEvent, coachPainDays, coachSwap } from "../engine/shared.js";
 import { easeFor } from "../engine/cycle.js";
 import { signsOf, cycleShared, cycleFeltShared } from "../domain/cycle-day.js";
 import { coachCheckin } from "../engine/checkin.js";
@@ -54,7 +54,7 @@ const sharedProgram = p => omit(p, PROGRAM_ONLY);
 export function sharedClient(c, role) {
   if (role === "coach") return omit(c, COACH_ONLY);
   /** @type {any} */
-  const out = { ...omit(c, STUDENT_ONLY) };
+  const out = { ...omit(coachClient(c), STUDENT_ONLY) }; // repas gardés pour soi : sa journée type et ses suivis aussi
   if (out.consent) out.consent = omit(out.consent, ["off", "priv"]);
   if (out.cycle && !cycleShared(out)) delete out.cycle;
   // Une grossesse dite à l'assistant seulement : le coach n'en sait rien (engine/care.js).
@@ -286,6 +286,8 @@ export function setEntity(w, cid, id, next) {
   return list === w[key] ? w : { ...w, [key]: list };
 }
 
+/** Ce qui s'écrit d'un bloc : deux journées types ne se mélangent pas. */
+const WHOLE = ["mealPlan", "targets"];
 /**
  * Un enregistrement partagé a changé de `from` à `to` : l'objet entier suit. Neuf ici : il naît avec ce qu'on avait gardé de privé
  * sur lui (`priv`, un appareil neuf). Pur.
@@ -295,6 +297,8 @@ export function applyShared(w, cid, id, from, to, role, priv) {
   const cur = entityOf(w, cid, id), [kind] = split(id);
   if (to === undefined || to === null) return kind === "coach" || kind === "client" || cur === undefined ? w : setEntity(w, cid, id, undefined);
   let next = cur === undefined ? overlay(to, priv) : patch(cur, from, to);
+  // Journée type ou repère gardés pour soi, et l'autre vient d'en écrire : les siens entiers, jamais un mélange des deux.
+  if (kind === "client" && cur) for (const k of WHOLE) if (to[k] && cur[k] && !(from && from[k]) && next[k] !== cur[k]) next = { ...next, [k]: to[k] };
   if (kind === "client" && role === "eleve" && !next.billing) next = { ...next, billing: NO_BILL(next), notes: [], tags: [] };
   if (kind === "client" && role === "coach") next = { ...next, ...(next.billing ? {} : { billing: NO_BILL(next) }), ...(next.notes ? {} : { notes: [] }), ...(next.tags ? {} : { tags: [] }) };
   if (kind === "client" && next.id !== cid) next = { ...next, id: cid };

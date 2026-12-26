@@ -20,7 +20,7 @@
  *   heightCm?:number, format?:'distance'|'presentiel'|'hybride', invite?:{code:string, sentAt:number, joinedAt?:number, welcome?:string, away?:boolean, toSend?:boolean, by?:'whatsapp'|'sms'|'copie'|'partage'|'main'},
  *   level:Level, goal:{type:GoalType, label:string, targetKg?:number}, since:string, timezone:string,
  *   status:'actif'|'en_pause'|'termine', programId:string, consent:Consent, health:Health,
- *   nutrition?:NutritionMode, nutritionSet?:boolean, targets?:{kcal:number, protein:number, carbs?:number, fat?:number}, habits?:string[], billing:Billing, notes:Note[],
+ *   nutrition?:NutritionMode, nutritionSet?:boolean, targets?:{kcal:number, protein:number, carbs?:number, fat?:number, by?:'eleve'}, habits?:string[], billing:Billing, notes:Note[],
  *   mealPlan?:MealPlan, diet?:Diet[], trackers?:Tracker[], ownTrackers?:Tracker[],
  *   cycle?:{enabled:boolean, regular:boolean, unsure?:boolean, share:'rien'|'phase'|'ressenti', showOnHome?:boolean, adapt?:boolean}, tags:string[], weekly:{day:number},
  *   provisionalName?:boolean, endedBy?:'eleve'|'coach', endedAt?:number, erasedAt?:number, coachDays?:number[], equipment?:string[],
@@ -34,7 +34,7 @@
  * birthYear : seulement s'il est connu (jamais inventé). sex « X » : non précisé.
  * nutrition : mode choisi par le coach ou l'élève (absent : « macros », l'espace nutrition est là de base) ; ancienne forme
  *   `{kcal, protein}` encore lue comme une cible. nutritionSet : ce choix a été fait exprès ; sans lui, « aucune » vient de l'ancien
- *   défaut du formulaire et ne cache rien. targets : cible fixée par le coach.
+ *   défaut du formulaire et ne cache rien. targets : cible fixée par le coach, ou par l'élève (`by: 'eleve'`).
  * mealPlan : sa journée type (engine/meal-plan.js) ; diet : ce qui ne se mange pas, pour les idées de repas ; trackers : ce qui se
  *   suit au jour le jour (engine/trackers.js), ownTrackers : ceux que l'élève garde pour lui (jamais envoyés au coach) ;
  * provisionalName : nom neutre (« Nouvel élève ») en attendant le prénom donné à l'arrivée.

@@ -388,7 +388,7 @@ export function revertEffects(w, d) {
     const cur = coachTargetsOf(clientOf(w, d.clientId)), floor = isNum(data.floorKcal) ? data.floorKcal : 0;
     const set = isNum(data.to) ? Math.max(floor, Math.round(data.to)) : null, had = data.before && isNum(data.before.protein) ? data.before.protein : 0;
     if (set !== null && (!cur || cur.kcal !== set || (cur.protein || 0) !== (isNum(data.protein) ? data.protein : had))) return w;
-    const before = data.before && isNum(data.before.kcal) ? { kcal: data.before.kcal, protein: isNum(data.before.protein) ? data.before.protein : 0 } : undefined;
+    const b = data.before, before = b && isNum(b.kcal) ? { kcal: b.kcal, protein: isNum(b.protein) ? b.protein : 0, ...(isNum(b.carbs) && isNum(b.fat) ? { carbs: b.carbs, fat: b.fat } : {}), ...(b.by === "eleve" ? { by: "eleve" } : {}) } : undefined;
     return setClient(w, d.clientId, c => {
       const n = /** @type {any} */ ({ ...c });
       if (before) n.targets = before; else delete n.targets;

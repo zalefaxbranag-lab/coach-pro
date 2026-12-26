@@ -133,7 +133,8 @@ export function LineChart({ points, avg, goal, height = 180, fmt = v => String(M
 }
 
 /**
- * Barres (assiduité par semaine, tonnage…). `tone` par barre : 'accent' (défaut), 'muted', 'ok', 'warn', 'danger'.
+ * Barres (assiduité par semaine, tonnage…). `tone` par barre : 'accent' (défaut), 'muted', 'ok', 'warn', 'danger', ou une couleur de sens
+ * ('leaf', 'sky', 'gold', 'flame', 'rose').
  * @param {{ bars: {label: string, value: number, sub?: string, tone?: string, full?: string}[], max?: number, height?: number,
  *   fmt?: (v: number) => string, label: string, goal?: number|null }} p
  */
@@ -145,7 +146,7 @@ export function BarChart({ bars, max, height = 140, fmt = v => String(v), label,
   const m = Math.max(max ?? 0, ...bars.map(b => (Number.isFinite(b.value) ? b.value : 0)), Number.isFinite(goal) ? /** @type {number} */ (goal) : 0, 1e-9);
   const n = Math.max(1, bars.length), gap = Math.max(3, Math.min(10, width / n / 4));
   const bw = Math.max(4, (width - gap * (n - 1)) / n);
-  const colorOf = (/** @type {string|undefined} */ t) => ({ muted: "var(--surface-3)", ok: "var(--ok)", warn: "var(--warn)", danger: "var(--danger)" })[t || ""] || "var(--accent)";
+  const colorOf = (/** @type {string|undefined} */ t) => ({ muted: "var(--surface-3)", ok: "var(--ok)", warn: "var(--warn)", danger: "var(--danger)", leaf: "var(--leaf)", sky: "var(--sky)", gold: "var(--gold)", flame: "var(--flame)", rose: "var(--rose)" })[t || ""] || "var(--accent)";
   const Y = (/** @type {number} */ v) => top + ih - (v / m) * ih;
   return html`<div class="chart" ref=${ref}>
     <svg width=${width} height=${height} role="img" aria-label=${label} onPointerLeave=${() => setSel(null)}>

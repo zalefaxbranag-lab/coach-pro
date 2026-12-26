@@ -82,7 +82,7 @@ export function trackSeries(w, clientId, id, to, n = 14, seen) {
 
 /** @param {any} t @returns {Omit<Tracker, "id"|"by">|null} */
 function cleanTracker(t) {
-  const name = clean(t && t.name, 30), kind = /** @type {Tracker["kind"]} */ (t && ["compte", "nombre", "note"].includes(t.kind) ? t.kind : "compte");
+  const said = clean(t && t.name, 30), name = said.charAt(0).toUpperCase() + said.slice(1), kind = /** @type {Tracker["kind"]} */ (t && ["compte", "nombre", "note"].includes(t.kind) ? t.kind : "compte");
   if (!name || !/[\p{L}\d]/u.test(name)) return null;
   const unit = clean(t.unit, 12).toLowerCase(), goal = isNum(t.goal) && t.goal > 0 && t.goal <= TOP[kind] ? Math.round(t.goal) : 0, step = isNum(t.step) && t.step > 0 && t.step <= 10000 ? Math.round(t.step) : 0;
   return { name, kind, icon: ICONS.includes(t.icon) ? t.icon : "target", ...(unit && kind !== "note" ? { unit } : {}), ...(goal && kind !== "note" ? { goal } : {}), ...(goal && t.max === true && kind !== "note" ? { max: true } : {}), ...(step > 1 && kind === "nombre" ? { step } : {}) };

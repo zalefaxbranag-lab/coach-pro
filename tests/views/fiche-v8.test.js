@@ -174,6 +174,6 @@ test("sans pesée récente : le poids se note au même endroit, seulement si l'�
   assert.doesNotMatch(sp(b.r.text()), /Son poids aujourd'hui/);
   await b.r.tap("Enregistrer");
   assert.equal(C(store.get()).heightCm, 168);
-  assert.match(sp(b.r.text()), /Pas encore de cible : il manque une pesée récente/);
+  assert.match(sp(b.r.text()), /Son poids n'est pas partagé avec toi : son app calcule sa cible/);
   assert.doesNotMatch(sp(b.r.text()), /Compléter sa fiche/, "sa fiche est complète : plus rien à y écrire");
 });

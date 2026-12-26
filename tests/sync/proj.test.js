@@ -80,6 +80,32 @@ test("élève : le cycle partagé en « phase » ne dit que règles ou non ; pas
   assert.deepEqual(privateOf(mk("rien"), "day:2026-12-20", "eleve"), { cycle: day.cycle });
 });
 
+test("élève qui garde ses repas : sa journée type, son repère et ses suivis restent aussi ; ceux du coach passent", () => {
+  const cid = demo.me.clientId, c0 = demo.clients.find(c => c.id === cid), food = [{ name: "Tartiflette secrète", g: 300, kcal: 600, protein: 20, carbs: 50, fat: 30 }];
+  const own = { mealPlan: { at: 1, by: "eleve", meals: [{ id: "m1", moment: "midi", foods: food }], note: "mot secret" }, targets: { kcal: 2347, protein: 111, by: "eleve" },
+    trackers: [{ id: "t1", name: "Café secret", kind: "compte", icon: "coffee", by: "eleve" }, { id: "t2", name: "Eau", kind: "compte", icon: "droplet", by: "coach" }], ownTrackers: [{ id: "t3", name: "Cigarettes", kind: "compte", icon: "x" }] };
+  const day = Object.keys(demo.days[cid]).pop(), wrote = { ...demo.days[cid][day], track: { t1: 4, t2: 3 }, own: { t3: 7 }, plan: { skip: { m1: 5 } } };
+  const world = nutrition => ({ ...demo, clients: [{ ...c0, consent: { ...c0.consent, nutrition }, ...own }], days: { [cid]: { ...demo.days[cid], [day]: wrote } } });
+  const sent = w => JSON.stringify(sharedEntries(w, cid, "eleve").map(e => e.get()));
+  const on = sent(world(true));
+  for (const x of ["Tartiflette secrète", '"kcal":2347', "Café secret", '"skip"']) assert.ok(on.includes(x), `partagés, ${x} part`);
+  assert.ok(!on.includes("Cigarettes") && !on.includes('"t3"'), "gardé pour soi : jamais, même partagés");
+  const off = world(false), t = sent(off);
+  for (const x of ["secrète", "mot secret", '"kcal":2347', "Café", '"t1"', "Cigarettes", '"t3"', '"skip"']) assert.ok(!t.includes(x), `${x} part quand même`);
+  assert.ok(t.includes('"Eau"'), "ce que le coach demande de suivre reste chez lui");
+  // Son autre appareil, lui, retrouve tout.
+  const n = rebuild(off, "eleve", [cid]);
+  for (const k of ["mealPlan", "targets", "trackers", "ownTrackers"]) assert.ok(eq(n.clients[0][k], json(off.clients[0][k])), k);
+  assert.ok(eq(n.days[cid][day], json(wrote)));
+  // Le coach en écrit une : la sienne, entière, jamais un mélange des deux ; le reste ne bouge pas.
+  const mine = sharedOf(off, cid, "client", off.clients[0], "eleve"), plan = { at: 9, by: "coach", meals: [{ id: "c1", moment: "soir", foods: [] }] };
+  const got = applyShared(off, cid, "client", mine, { ...mine, mealPlan: plan, targets: { kcal: 2100, protein: 105 } }, "eleve").clients[0];
+  assert.deepEqual([got.mealPlan, got.targets, got.trackers.length, got.ownTrackers.length], [plan, { kcal: 2100, protein: 105 }, 2, 1]);
+  // Il change autre chose : rien de privé ne bouge.
+  const calm = applyShared(off, cid, "client", mine, { ...mine, goal: { ...mine.goal, text: "neuf" } }, "eleve").clients[0];
+  assert.deepEqual([calm.goal.text, calm.mealPlan, calm.targets, calm.trackers], ["neuf", own.mealPlan, own.targets, own.trackers]);
+});
+
 test("élève : ce que le coach change arrive sans toucher au privé", () => {
   const cid = demo.me.clientId, c0 = demo.clients.find(c => c.id === cid), w = { ...demo, clients: [{ ...c0, consent: { ...c0.consent, corps: false } }] };
   const date = Object.keys(w.days[cid]).find(k => w.days[cid][k].weight), mine = sharedOf(w, cid, `day:${date}`, w.days[cid][date], "eleve");

@@ -31,7 +31,7 @@ export const SCOPES = [
     what: "Ton poids, sa moyenne sur 7 jours, et tes mensurations si tu en notes.",
     why: "Pour suivre ta progression vers ton objectif." },
   { id: "nutrition", icon: "utensils", title: "Repas", short: "repas", noun: "tes repas",
-    what: "Tes repas, calories et protéines.",
+    what: "Tes repas et leurs photos, avec les calories et les protéines, et tes suivis.",
     why: "Pour ajuster tes repères de la journée." },
   { id: "photos", icon: "camera", title: "Photos", short: "photos", noun: "tes photos",
     what: "Tes photos de progression.",
@@ -55,10 +55,11 @@ export const cycleSeenLine = view => [view.label.replace(/\.$/, ""), feltSaid(vi
  * Ce que le coach voit des repas, selon le suivi choisi : jamais « calories et protéines » quand l'app promet « sans
  * chiffres ». @param {string} mode `E.nutritionModeOf(client)` @param {boolean} [habits] l'élève a des habitudes à cocher
  */
-export const mealsWhat = (mode, habits = false) => (mode === "aucune" ? (habits ? "Les habitudes que tu coches, et tes repas si tu commences à en noter." : "Tes repas, si tu commences à en noter.")
-  : mode === "habitudes" ? `Tes repas, sans chiffres${habits ? ", et les habitudes que tu coches" : ""}.`
-  : mode === "calories" ? (habits ? "Tes repas, leurs calories, et les habitudes que tu coches." : "Tes repas et leurs calories.")
-  : habits ? "Tes repas, calories et protéines, et les habitudes que tu coches." : "Tes repas, calories et protéines.");
+export const mealsWhat = (mode, habits = false) => {
+  if (mode === "aucune") return habits ? "Les habitudes que tu coches, et tes repas si tu commences à en noter." : "Tes repas, si tu commences à en noter.";
+  const nu = mode === "habitudes" ? ", sans chiffres" : mode === "calories" ? ", avec les calories" : ", avec les calories et les protéines";
+  return `Tes repas et leurs photos${nu}${habits ? ", tes suivis, et les habitudes que tu coches" : ", et tes suivis"}.`;
+};
 
 /** Le partage des repas montre aussi les habitudes cochées (engine/shared.js) : dès que l'élève en a, c'est écrit. */
 const WITH_HABITS = { title: "Repas et habitudes", noun: "tes repas et tes habitudes" };

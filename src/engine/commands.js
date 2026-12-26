@@ -3116,7 +3116,7 @@ const goalName = type => (GOAL_LIST.find(g => g.id === type) || { label: "Remise
  * Fiche de l'élève, par le coach : `{ clientId, patch: { … } }`, ou les mêmes champs directement à côté de `clientId`
  * (`{ clientId, nutrition: "macros" }`). Champs : firstName, lastName, level, goal, weekly, habits, tags, timezone,
  * heightCm et birthYear (null les efface), format, sex, `phone` (numéro, écrit comme on veut ; null ou "" l'efface), `equipment` (matériel : ids de EQUIPMENT, null l'efface), `nutrition` (mode K6 : « aucune » | « habitudes » | « calories » | « macros » ;
- * null : défaut du niveau), `targets` (cible fixée par le coach : `{ kcal 800–8000, protein 0–500 }`, null l'efface),
+ * null : défaut du niveau), `targets` (cible fixée par le coach, ou par l'élève avec `by: "eleve"` : `{ kcal 800–8000, protein 0–500 }`, null l'efface),
  * `coachDays` (hybride : jours 1–7 des séances en présentiel, K8 ; null l'efface). Une valeur invalide : même monde.
  * Ce qui change en route ne réécrit pas le passé (engine/fiche.js) : format, jours avec le coach et niveau valent dès
  * aujourd'hui, les jours d'avant gardent les leurs ; un nouveau prénom passe dans tout ce que l'app a écrit ; un niveau
@@ -3149,7 +3149,7 @@ export const updateClient = cmd((w, a, now) => {
   const targetsOf = t => {
     const ok = (/** @type {unknown} */ v, /** @type {number} */ hi) => v === undefined || v === null || inRange(v, 0, hi);
     if (!inRange(t && t.kcal, 800, 8000) || !ok(t.protein, 500) || !ok(t.carbs, 1200) || !ok(t.fat, 500)) return null;
-    return { kcal: Math.round(t.kcal), protein: isNum(t.protein) ? Math.round(t.protein) : 0, ...(t.carbs > 0 ? { carbs: Math.round(t.carbs) } : {}), ...(t.fat > 0 ? { fat: Math.round(t.fat) } : {}) };
+    return { kcal: Math.round(t.kcal), protein: isNum(t.protein) ? Math.round(t.protein) : 0, ...(t.carbs > 0 ? { carbs: Math.round(t.carbs) } : {}), ...(t.fat > 0 ? { fat: Math.round(t.fat) } : {}), ...(t.by === "eleve" ? { by: "eleve" } : {}) };
   };
   if (p.nutrition !== undefined) {
     if (p.nutrition === null) drop.push("nutrition", "nutritionSet");

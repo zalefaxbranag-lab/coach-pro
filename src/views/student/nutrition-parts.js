@@ -181,7 +181,7 @@ const MODES = [
 function Settings({ base, w, me, now, coach }) {
   const toast = useToast(), nav = useNav(), nu = E.nutritionFor(w, me.id, now), mode = E.nutritionModeOf(me), t = nu ? nu.target : null, share = useShare({ w, me, coach, unreached: coachUnreached(w) });
   const [need, setNeed] = useState(false), [fix, setFix] = useState(/** @type {{ kcal: number, protein: number }|null} */ (null));
-  const own = !coach || !t || !t.byCoach, set = E.coachTargetsOf(me);
+  const own = !coach || !t || !t.byCoach || !!t.mine, set = E.coachTargetsOf(me);
   /** @param {NutritionMode} v */
   const pick = v => {
     if (v === mode) return;
@@ -193,7 +193,7 @@ function Settings({ base, w, me, now, coach }) {
   };
   /** @param {{ kcal: number, protein: number }|null} x */
   const aim = x => {
-    const token = store.update("Mon repère", y => E.updateClient(y, { clientId: me.id, patch: { targets: x } }, Date.now()));
+    const token = store.update("Mon repère", y => E.updateClient(y, { clientId: me.id, patch: { targets: x && { ...x, by: "eleve" } } }, Date.now()));
     setFix(null);
     if (token) { haptic("ok"); toast(x ? `Ton repère${NB}: ${kcalTxt(x.kcal)} par jour.` : "Ton repère est de nouveau calculé.", { icon: "target", undo: () => store.revert(token) }); }
   };
@@ -202,10 +202,10 @@ function Settings({ base, w, me, now, coach }) {
       <span class="grow stack" style="--gap:1px"><span class="title">${m.title}</span><span class="subline">${m.sub}</span></span><span class="nu-radio-o" aria-hidden="true"><${Icon} name="check" size=${16} stroke=${3} /></span></button>`)}</div></section>
     ${nu && nu.mode !== "habitudes" && html`<section><h2 class="h3">Mon repère</h2>
       ${t ? html`<div class="nu-card col mt8"><div class="nu-total left"><span class="big-num tnum">${num(t.kcal, 0)}</span><span class="sub">kcal par jour</span></div>${nu.mode === "macros" && t.protein && html`<${MacroChips} m=${/** @type {any} */ (t)} />`}
-          <p class="small sub">${t.byCoach && coach ? `Fixé par ${coach}.` : t.byCoach ? "Fixé par toi." : t.refKg && !E.hidesWeight(me) ? `Calculé pour ${num(t.refKg, 1)}${NB}kg, ton objectif et tes séances.` : "Calculé d'après tes pesées, ton objectif et tes séances."}</p>
+          <p class="small sub">${t.byCoach && coach && !t.mine ? `Fixé par ${coach}.` : t.byCoach ? "Fixé par toi." : t.refKg && !E.hidesWeight(me) ? `Calculé pour ${num(t.refKg, 1)}${NB}kg, ton objectif et tes séances.` : "Calculé d'après tes pesées, ton objectif et tes séances."}</p>
           ${own && !(nu.care && (nu.care.none || t.rest)) && html`<div class="nu-links"><button type="button" class="nu-link" onClick=${() => { haptic("tap"); setFix({ kcal: t.kcal, protein: t.protein || 100 }); }}><${Icon} name="pencil" size=${18} />Le changer</button>${set && html`<button type="button" class="nu-link" onClick=${() => aim(null)}><${Icon} name="rotate-ccw" size=${18} />Le recalculer</button>`}</div>`}</div>`
         : html`<div class="nu-card col mt8"><p class="small sub">${nu.why}</p>${nu.missing.length > 0 && html`<${Button} kind="soft" icon="target" onClick=${() => { haptic("tap"); setNeed(true); }}>${`Combien te faut-il${NB}?`}<//>`}</div>`}</section>`}
-    <section><${DietChips} c=${me} big /></section>
+    <section><${DietChips} c=${me} big coach=${coach} /></section>
     ${coach && html`<section><h2 class="h3">${`Ce ${queNom(coach)} voit`}</h2><div class="list mt8"><${ToggleRow} title="Mes repas" sub=${E.mealsShared(me) ? `${coach} voit tes repas et leurs photos.` : `${coach} ne les voit pas.`} checked=${E.mealsShared(me)}
       onChange=${(/** @type {boolean} */ v) => { if (v) share.share("nutrition"); else { const token = store.update("Partage des repas coupé", x => E.setConsent(x, { clientId: me.id, scope: "nutrition", value: false }, Date.now())); if (token) toast(`${coach} ne voit plus tes repas.`, { icon: "eye-off", undo: () => store.revert(token) }); } }} /></div></section>`}
     <${List}><${Row} icon="lock" title="Où vont mes photos" sub="Sur tes appareils. L'IA les lit une fois, pour les calories." onClick=${() => nav.go("/mentions")} /><//>

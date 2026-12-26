@@ -2229,6 +2229,11 @@ async function openMoi(t, page) {
   await t.tap({ suivi: /^Mon suivi/, donnees: /^Mes données/, affichage: /^Affichage/, aide: /^Aide/ }[page]);
   await t.page.waitForFunction(p => location.hash.includes(`/moi/${p}`), page, { timeout: 5000 }).catch(() => { throw new Check(`« Moi » n'ouvre pas la page « ${page} »`); });
 }
+/** « Moi » : l'avatar des pages principales. D'une page qui ne l'a pas (la conversation, « Poids et photos »), on repasse par « Aujourd'hui ». @param {any} t */
+async function goMe(t) {
+  if (!(await t.page.getByRole("button", { name: /^Moi$/ }).locator("visible=true").count())) await t.tap(/^Aujourd'hui$/);
+  await t.tap(/^Moi$/);
+}
 /** Progrès → une de ses pages (« records », « poids », « regularite »), par sa ligne. */
 async function openProgres(t, page) {
   await t.tap(/^Progrès$/);
@@ -3615,7 +3620,7 @@ J("E16", "élève", "Exporter ses données (document lisible, puis fichier techn
     await t.see(marker);
   });
   await t.step("Moi → « Mes données » → « Exporter mes données » : un document lisible (HTML) avec profil, santé, séances et messages", async () => {
-    await t.tap(/^Moi$/);
+    await goMe(t);
     await openMoi(t, "donnees");
     const [dl] = await Promise.all([t.page.waitForEvent("download", { timeout: 10000 }), t.tap(/^Exporter mes données/)]);
     const name = dl.suggestedFilename();
@@ -7606,7 +7611,7 @@ J("E63", "élève", "Élève invitée, nouveau téléphone : Moi › « Créer u
     await addPhoto(s, "#335577", 1);
   });
   await s.step("Moi : rien n'existe ailleurs, « Créer une sauvegarde » dit ce qu'elle contient et où la ranger", async () => {
-    await s.tap(/^Moi$/);
+    await goMe(s);
     await openMoi(s, "donnees");
     await s.see(/en démo, Samuel n'en reçoit rien\. Seule une sauvegarde te suit sur un nouveau\./);
     await s.tap(/^Créer une sauvegarde/);
@@ -12861,7 +12866,7 @@ J("E122", "élève", "Habitudes dans l'invitation : Léa les choisit pour Emma, 
     await s.settle();
     await joinFlow(s, { coach: "Léa", first: "Emma", scopes: async () => {
       await s.see(/Repas et habitudes/);
-      await s.see(/Les habitudes que tu coches, et tes repas si tu commences à en noter/);
+      await s.see(/Tes repas et leurs photos, avec les calories et les protéines, tes suivis, et les habitudes que tu coches\./);
       await s.page.locator(".sc-scope").filter({ hasText: "Repas et habitudes" }).first().scrollIntoViewIfNeeded();
       await s.shot("partage");
     } });
@@ -13582,13 +13587,13 @@ J("E131", "élève", "Un mot regretté : retiré pour les deux tant que Léa ne 
   });
   await t.step("un message de Léa : la corbeille est au bout des réactions", async () => {
     await t.go("#/eleve/fil");
-    const theirs = t.page.locator(".sb-row.theirs .sb-bubble"), n = await theirs.count(), words = (await textOf(theirs.last())).slice(-60);
+    const theirs = t.page.locator(".sb-row.theirs .sb-bubble"), words = (await textOf(theirs.last())).slice(-60);
     await theirs.last().click();
     const s = await binSheet(t, t.page.locator(".sb-picker-del"), /Effacer ce message/);
     await t.notSee(/Pour nous deux/, "Julie peut retirer un message de Léa");
     await t.tap(/^De mon téléphone/, s);
     await t.toast(/Effacé de ton téléphone\./);
-    ok((await theirs.count()) === n - 1 && !(await textOf(t.page.locator(".sb-scroll").first())).includes(words), "le message de Léa est encore là");
+    ok(!(await textOf(t.page.locator(".sb-scroll").first())).includes(words), "le message de Léa est encore là"); // (une page plus ancienne peut remonter d'un cran : on ne compte pas)
   });
 });
 
@@ -15681,6 +15686,230 @@ J("E149", "élève", "La journée type s'adapte à ce qu'elle dit, jamais à ce 
     ok(/Déjeuner · /.test(await textOf(t.page.locator(".nu-row").filter({ hasText: /kebab/ }).first())), "le repas noté à la place du déjeuner ne dit pas « Déjeuner »");
     await t.page.waitForTimeout(600);
     await t.shot("a-la-place");
+  });
+});
+
+J("E150", "élève", "Suivre ce qu'elle veut : un toucher compte un de plus, un maximum dépassé n'est jamais un reproche, l'eau s'ajoute d'une idée, « Tisanes » se crée et ne se voit que chez elle ; Léa en ajoute un, qu'elle ne peut pas retirer", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Julie");
+  await openFood(t);
+  const tile = (/** @type {string} */ name) => t.page.getByRole("button", { name: nb(new RegExp(`^${name} : .*(?:Ajouter un|Noter)$`)) }).first();
+  const said = async (/** @type {string} */ name) => plain(tile(name).getAttribute("aria-label"));
+  const scroll = async (/** @type {any} */ l) => { await l.scrollIntoViewIfNeeded(); await l.evaluate((/** @type {any} */ e) => e.scrollIntoView({ block: "center" })); };
+  await t.step("fruits et légumes : cinq touchers, cinq portions ; le premier vaut des points, pas les suivants", async () => {
+    await scroll(tile("Fruits et légumes"));
+    const p0 = await t.world(async (/** @type {any} */ w) => { const E = await import(new URL("src/engine/index.js", document.baseURI).href); return E.gameOf(w, "julie", Date.now()).points; });
+    for (let i = 1; i <= 5; i++) { await tile("Fruits et légumes").click(); await t.page.waitForTimeout(120); }
+    ok(/^Fruits et légumes : 5 /.test(await said("Fruits et légumes")), await said("Fruits et légumes"));
+    const p1 = await t.world(async (/** @type {any} */ w) => { const E = await import(new URL("src/engine/index.js", document.baseURI).href); return E.gameOf(w, "julie", Date.now()).points; });
+    ok(p1 - p0 === 5, `${p1 - p0} points pour cinq touchers`);
+    await t.shot("compte");
+  });
+  await t.step("quatre cafés pour trois au plus : noté, sans un mot de reproche", async () => {
+    for (let i = 1; i <= 4; i++) { await tile("Café").click(); await t.page.waitForTimeout(120); }
+    ok(/^Café : 4 /.test(await said("Café")), await said("Café"));
+    await t.notSee(/trop de café|dépassé|attention/i, "un reproche pour un café de plus");
+  });
+  await t.step("« Ajouter » › « Eau » : suivie d'un toucher", async () => {
+    await t.tap(/^Ajouter$/, ".nu-tiles");
+    const s = await t.sheetOpen(/^Suivre quelque chose$/);
+    await t.shot("idees");
+    await t.tap(/^Eau/, s);
+    await t.toast(/« Eau » : un toucher par jour suffit\./);
+    await tile("Eau").click();
+    ok(/^Eau : 1 /.test(await said("Eau")), await said("Eau"));
+  });
+  await t.step("« Créer le mien » : Tisanes, deux tasses, juste pour elle", async () => {
+    await t.tap(/^Ajouter$/, ".nu-tiles");
+    await t.tap(/^Créer le mien$/, await t.sheetOpen(/^Suivre quelque chose$/));
+    const s = await t.sheetOpen(/^Mon suivi à moi$/);
+    await t.fill("Ce que je suis", "tisanes", s);
+    await t.fill("Unité", "tasse", s);
+    await t.fill("But par jour", "2", s);
+    await s.getByRole("switch", { name: /Juste pour moi/ }).click();
+    await t.see(/Léa ne le voit pas, et il ne quitte pas tes appareils\./);
+    await t.shot("le-mien");
+    await t.tap(/^Commencer$/, s);
+    await t.toast(/« Tisanes » : c'est parti\./);
+    await scroll(tile("Tisanes"));
+    await tile("Tisanes").click();
+    ok(/^Tisanes : 1 /.test(await said("Tisanes")), await said("Tisanes"));
+  });
+  await t.step("ses détails : le chiffre exact, le but, « Ne plus suivre » se défait", async () => {
+    await t.tap(/^Tisanes : détail et réglages$/);
+    const s = await t.sheetOpen(/^Tisanes$/);
+    await t.see(/Personne d'autre que toi ne le voit\./);
+    await t.tap(/^Ne plus suivre$/, s);
+    await t.toast(/« Tisanes » ne se suit plus\. Ce que tu as noté reste\./);
+    ok(!(await tile("Tisanes").count()), "« Ne plus suivre » laisse la tuile");
+    await t.undoToast(/ne se suit plus/);
+    await tile("Tisanes").waitFor({ state: "visible", timeout: 5000 });
+    ok(/^Tisanes : 1 /.test(await said("Tisanes")), `après « Annuler » : ${await said("Tisanes")}`);
+  });
+  await t.step("chez Léa : l'eau, les légumes et le café, jamais les tisanes ; elle ajoute « Collation du matin »", async () => {
+    await t.toCoach();
+    await t.go("#/coach/eleve/julie?tab=nutrition");
+    await t.tap(/^Ses suivis/);
+    const s = await t.sheetOpen(/^Ce que suit Julie$/);
+    const txt = await textOf(s);
+    ok(/Eau/.test(txt) && /Café/.test(txt) && /Fruits et légumes/.test(txt), `suivis vus par Léa : ${txt.slice(0, 300)}`);
+    ok(!/tisane/i.test(await textOf(t.page.locator("#app"))), "Léa voit un suivi « juste pour moi »");
+    await t.shot("chez-lea");
+    await t.tap(/^Ajouter un suivi$/, s);
+    await t.tap(/^Autre chose$/, await t.sheetOpen(/^Un suivi pour Julie$/));
+    const f = await t.sheetOpen(/^Un suivi sur mesure$/);
+    await t.fill("Quoi suivre", "Collation du matin", f);
+    await t.tap(/^Ajouter/, f);
+    await t.toast(/« Collation du matin » : Julie le voit dans sa nutrition\./);
+  });
+  await t.step("chez Julie : il est là, « Choisi par Léa », sans bouton pour le retirer", async () => {
+    if (await t.page.locator(".sheet[role=dialog]").count()) { await t.page.keyboard.press("Escape"); await t.sheetClosed(); }
+    await t.pickStudent("Julie");
+    await openFood(t);
+    await tile("Collation du matin").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("le suivi ajouté par Léa n'est pas chez Julie"); });
+    await t.tap(/^Collation du matin : détail et réglages$/);
+    const s = await t.sheetOpen(/^Collation du matin$/);
+    await t.see(/Choisi par Léa\./);
+    ok(!(await s.getByRole("button", { name: /^Ne plus suivre$/ }).count()), "elle peut retirer un suivi de Léa");
+    await t.shot("de-lea");
+  });
+});
+
+J("E151", "élève", "Sans journée type, Camille en demande une : trois repas sans viande ni poisson, à sa taille ; « Une autre » en propose une autre, « Je la prends » la pose dans sa journée ; une idée de repas se mange d'un toucher et suit ses filtres", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: new Date("2026-12-21T12:20:00+01:00") });
+  await t.enterStudent("Camille");
+  await openFoodPage(t, "journee");
+  const kcalOf = async () => { const m = /([\d ]{3,6})\s*kcal/.exec(await textOf(t.page.locator("#app"))); return m ? Number(m[1].replace(/\s/g, "")) : 0; };
+  const saved = () => t.world((/** @type {any} */ w) => { const c = w.clients.find((/** @type {any} */ x) => x.id === "camille"); return c.mealPlan ? { by: c.mealPlan.by, meals: c.mealPlan.meals.map((/** @type {any} */ m) => ({ moment: m.moment, foods: m.foods.map((/** @type {any} */ f) => f.name), kcal: m.foods.reduce((/** @type {number} */ s, /** @type {any} */ f) => s + f.kcal, 0) })) } : null; });
+  const MEAT = /poulet|dinde|bœuf|steak haché|jambon|porc|lardon|saucisse|saumon|thon|sardine|crevette|cabillaud|poisson/i;
+  await t.step("une page qui dit à quoi ça sert ; trois repas, végétarien, puis « Propose-moi une journée »", async () => {
+    await t.see(/Quoi manger, sans y penser \?/);
+    await t.shot("vide");
+    await t.page.getByRole("radio", { name: /^3$/ }).or(t.page.getByRole("button", { name: /^3$/ })).first().click();
+    await t.tap(/^Végétarien$/);
+    await t.see(/Un filtre pour les idées, pas une garantie\. En cas d'allergie, vérifie toujours l'étiquette\./);
+    await t.tap(/^Propose-moi une journée$/);
+    await t.btn(/^Je la prends$/).first().waitFor({ state: "visible", timeout: 8000 });
+    ok(await saved() === null, "une proposition s'est rangée toute seule");
+    const txt = await textOf(t.page.locator("#app"));
+    ok(!MEAT.test(txt), `viande ou poisson dans une journée végétarienne : ${txt.slice(0, 400)}`);
+    const k = await kcalOf();
+    ok(k > 1770 * 0.93 && k < 1770 * 1.07, `${k} kcal pour un repère de 1 770`);
+    await t.see(/Des exemples de repas, pas un régime\. Allergie, maladie, grossesse : vois avec un professionnel\./);
+    await t.shot("proposee");
+  });
+  await t.step("« Une autre » change la journée ; « Je la prends » la range et ses trois repas arrivent dans Nutrition", async () => {
+    const before = await textOf(t.page.locator("#app"));
+    await t.tap(/^Une autre$/);
+    await t.page.waitForFunction((/** @type {string} */ b) => (document.querySelector("#app")?.textContent || "").replace(/\s+/g, " ").trim() !== b, before.replace(/\s+/g, " ").trim(), { timeout: 5000 }).catch(() => { throw new Check("« Une autre » propose la même journée"); });
+    await t.tap(/^Je la prends$/);
+    await t.toast(/Ta journée type est prête\. Coche tes repas au fil de la journée\./);
+    const p = await saved();
+    ok(!!p && p.by === "app" && p.meals.length === 3, `journée rangée : ${JSON.stringify(p).slice(0, 300)}`);
+    ok(!p.meals.some((/** @type {any} */ m) => m.foods.some((/** @type {string} */ f) => MEAT.test(f))), "viande ou poisson dans la journée rangée");
+    await t.shot("prise");
+    await openFood(t);
+    await t.page.locator(".nu-next").waitFor({ state: "visible", timeout: 8000 }).catch(() => { throw new Check("aucun repas prévu dans la journée"); });
+    ok((await plain(t.page.locator(".nu-next .eyebrow").textContent())).toLowerCase() === "maintenant", "le déjeuner n'est pas « maintenant »");
+    ok(/Dîner/.test((await t.page.locator(".nu-meals").allTextContents()).join(" ")), "le dîner n'est pas dans la liste du jour");
+    await t.shot("journee");
+  });
+  await t.step("« Mangé » : le déjeuner compte, avec ses vraies calories", async () => {
+    const p = await saved(), eat = () => t.world(async (/** @type {any} */ w) => { const E = await import(new URL("src/engine/index.js", document.baseURI).href); const nu = E.nutritionFor(w, "camille", Date.now()); return { n: nu.list.length, kcal: nu.eaten.kcal }; });
+    const e0 = await eat();
+    await t.tap(/^Mangé$/);
+    await t.toast(/Repas noté|journée complète/);
+    const e1 = await eat(), want = p.meals.find((/** @type {any} */ m) => m.moment === "midi").kcal;
+    ok(e1.n === e0.n + 1 && Math.abs(e1.kcal - e0.kcal - want) <= 2, `coché : ${JSON.stringify(e0)} puis ${JSON.stringify(e1)}, prévu ${want}`);
+  });
+  await t.step("idées pour le goûter, végétariennes elles aussi ; « Je mange ça » note le repas au bon moment", async () => {
+    await openFoodPage(t, "idees");
+    await t.page.getByRole("radio", { name: /^Goûter$/ }).or(t.page.getByRole("button", { name: /^Goûter$/ })).first().click();
+    const rows = t.page.locator(".nu-row");
+    ok(await rows.count() >= 3, `${await rows.count()} idées`);
+    ok(!MEAT.test((await rows.allTextContents()).join(" ")), `une idée avec de la viande : ${(await rows.allTextContents()).join(" | ")}`);
+    await t.shot("idees");
+    const was = (await rows.allTextContents()).join("|");
+    await t.tap(/^D'autres idées$/);
+    ok((await rows.allTextContents()).join("|") !== was, "« D'autres idées » montre les mêmes");
+    const pick = await plain(rows.first().locator(".title").textContent());
+    await rows.first().click();
+    const s = await t.sheetOpen(/^(?:Collation|Goûter)$/);
+    await t.shot("idee");
+    await t.tap(/^Je mange ça$/, s);
+    await t.toast(/Repas noté|journée complète/);
+    const m = await t.world(async (/** @type {any} */ w) => { const E = await import(new URL("src/engine/index.js", document.baseURI).href); const l = E.nutritionFor(w, "camille", Date.now()).list, x = l[l.length - 1]; return { label: x.label, moment: E.mealMoment(x, "Europe/Paris"), kcal: x.kcal }; });
+    ok(m.label === pick && m.moment === "gouter" && m.kcal > 80, `repas noté : ${JSON.stringify(m)} pour « ${pick} »`);
+  });
+  await t.step("chez Léa : la journée type de Camille, choisie par Camille, qu'elle peut reprendre", async () => {
+    await t.toCoach();
+    await t.go("#/coach/eleve/camille?tab=nutrition");
+    await t.see(/Sa journée type/);
+    await t.shot("chez-lea");
+  });
+});
+
+J("E152", "élève", "Ses réglages : « Sans chiffres » enlève tout nombre, « Couper » retire l'onglet et « Moi » le rallume ; un repère se change, ne descend pas sous le plancher et se recalcule ; ses repas ne partent plus chez Léa quand elle le demande", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  await t.enterStudent("Camille");
+  const nu = () => t.world(async (/** @type {any} */ w) => { const E = await import(new URL("src/engine/index.js", document.baseURI).href); const x = E.nutritionFor(w, "camille", Date.now()); return x ? { mode: x.mode, kcal: x.target && x.target.kcal, floor: x.target && x.target.floorKcal, by: !!(x.target && x.target.byCoach) } : null; });
+  await t.step("« Le changer » : le repère bouge, jamais sous ce que le corps dépense au repos ; « Le recalculer » le rend", async () => {
+    await openFoodPage(t, "reglages");
+    const v0 = await nu();
+    await t.tap(/^Le changer$/);
+    const s = await t.sheetOpen(/^Mon repère$/);
+    const less = s.getByRole("button", { name: /Calories par jour.*(?:moins|diminuer)|(?:moins|diminuer|retirer).*Calories par jour/i }).first();
+    for (let i = 0; i < 40 && await less.isEnabled(); i++) await less.click();
+    await t.see(/Pas en dessous de/);
+    await t.shot("plancher");
+    await t.tap(/^Enregistrer$/, s);
+    await t.toast(/Ton repère : /);
+    const v1 = await nu();
+    ok(!!v1 && v1.kcal === v0?.floor && v1.kcal >= 1200, `repère ${v1 && v1.kcal}, plancher ${v0 && v0.floor}`);
+    await t.see(/Fixé par toi\./);
+    await t.tap(/^Le recalculer$/);
+    await t.toast(/Ton repère est de nouveau calculé\./);
+    ok((await nu())?.kcal === v0?.kcal, `recalculé : ${(await nu())?.kcal}, au départ ${v0?.kcal}`);
+  });
+  await t.step("« Sans chiffres » : plus une calorie, plus un gramme dans tout l'onglet", async () => {
+    await t.page.getByRole("radio", { name: /^Sans chiffres/ }).click();
+    await t.toast(/Sans chiffres : c'est réglé\./);
+    for (const page of ["", "/semaine", "/journee", "/idees", "/reglages"]) {
+      await t.go(`#/eleve/nutrition${page}`);
+      await t.settle();
+      const txt = (await textOf(t.page.locator("#app"))).replace(/Calories seulement|Calories, protéines, glucides, lipides|pour les calories/g, "");
+      ok(!/kcal|calorie|\d\s*g\b|protéines|glucides|lipides/i.test(txt), `« Sans chiffres », page « ${page || "nutrition"} » : ${(/.{0,60}(?:kcal|calorie|\d\s*g\b|protéines|glucides|lipides).{0,60}/i.exec(txt) || [""])[0]}`);
+      if (!page || page === "/semaine") await t.shot(`sans-chiffres${page.replace("/", "-")}`);
+    }
+  });
+  await t.step("« Couper la nutrition » : plus d'onglet, plus de repas à l'accueil ; « Moi » la rallume", async () => {
+    await openFoodPage(t, "reglages");
+    await t.page.getByRole("radio", { name: /^Couper la nutrition/ }).click();
+    await t.toast(/Nutrition coupée\. Tu la rallumes dans Moi, « Ma nutrition »\./);
+    await t.see(/Aujourd'hui/);
+    ok(!(await t.page.getByRole("button", { name: /^Nutrition$/ }).locator("visible=true").count()), "l'onglet Nutrition est toujours là");
+    await t.notSee(/Mes repas|Prendre mon plat en photo/, "l'accueil parle encore de repas");
+    await t.shot("coupee");
+    await goMe(t);
+    await t.see(/Coupée : touche pour la rallumer/);
+    await t.tap(/^Ma nutrition/);
+    await t.tap(/^L'allumer$/);
+    await t.settle();
+    ok((await nu())?.mode === "macros", `rallumée : ${JSON.stringify(await nu())}`);
+    await openFood(t);
+  });
+  await t.step("ses repas pour elle : Léa ne les voit plus ; rendus, elle les revoit", async () => {
+    await addMeal(t, "salade de lentilles et un oeuf");
+    await openFoodPage(t, "reglages");
+    const sw = t.page.getByRole("switch", { name: /Mes repas/ });
+    await sw.scrollIntoViewIfNeeded();
+    await sw.click();
+    await t.toast(/Léa ne voit plus tes repas\./);
+    await t.toCoach();
+    await t.go("#/coach/eleve/camille?tab=nutrition");
+    await t.see(/Camille garde ses repas pour soi/);
+    ok(!/lentille/i.test(await textOf(t.page.locator("#app"))), "Léa lit un repas gardé");
+    await t.shot("gardes");
   });
 });
 

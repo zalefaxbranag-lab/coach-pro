@@ -136,6 +136,33 @@ test("la journée d'un autre, à la bonne taille : mêmes plats, le repère de l
   assert.ok(big.every(m => sumFoods(m.foods).kcal > sumFoods(/** @type {any} */ (MENU.find(x => x.id === m.id)).foods).kcal));
 });
 
+test("un repère choisi par l'élève est à son nom, le coach peut le reprendre, et il se recalcule", () => {
+  const { w, id } = fresh({ targets: undefined }, false), who = E.clientOf(w, id), at = (/** @type {any} */ x) => /** @type {any} */ (E.nutritionFor(x, id, NOW)), app = at(w).target.kcal;
+  const n = E.updateClient(w, { clientId: id, patch: { targets: { kcal: 2300, protein: 150, by: "eleve" } } }, NOW), say = (/** @type {any} */ x) => at(x).why.replace(/[\u00a0\u202f]/g, " ");
+  assert.deepEqual([at(n).target.kcal, at(n).target.byCoach, at(n).target.mine], [2300, true, true]);
+  assert.match(say(n), /^Ta cible : 2 300 kcal/);
+  assert.equal(/** @type {any} */ (E.coachNutrition(n, id, NOW)).target.mine, true, "le coach le sait");
+  const c = E.updateClient(n, { clientId: id, targets: { kcal: 2400, protein: 160 } }, NOW);
+  assert.equal(at(c).target.mine, undefined); assert.match(say(c), /^Cible fixée par Léa : 2 400 kcal/);
+  const back = E.updateClient(n, { clientId: id, patch: { targets: null } }, NOW);
+  assert.deepEqual([at(back).target.kcal, at(back).target.byCoach], [app, false]);
+  assert.ok(who && E.coachSees(who, "corps") && !(/** @type {any} */ (E.coachNutrition(w, id, NOW)).kgOff));
+});
+
+test("repas gardés pour soi : le coach ne lit ni le repère choisi ni la journée type de l'élève ; les siens, si", () => {
+  const { w, id } = fresh({ targets: undefined }, false), n0 = E.updateClient(w, { clientId: id, patch: { targets: { kcal: 2347, protein: 111, by: "eleve" } } }, NOW);
+  const n1 = P.setMealPlan(n0, { clientId: id, meals: MENU, by: "eleve" }, NOW), n = T.addTracker(n1, { clientId: id, tracker: { name: "Café", kind: "compte" }, by: "eleve" }, NOW);
+  const off = E.setConsent(n, { clientId: id, scope: "nutrition", value: false }, NOW + 1), whole = /** @type {any} */ (E.clientOf(off, id)), seen = /** @type {any} */ (E.coachClient(whole));
+  assert.equal(E.coachClient(/** @type {any} */ (E.clientOf(n, id))), E.clientOf(n, id), "partagés : le même objet");
+  assert.deepEqual([seen.mealPlan, seen.targets, seen.trackers], [undefined, undefined, undefined]);
+  assert.equal(E.coachClient(whole), seen, "une fois lue, la même");
+  const nut = /** @type {any} */ (E.coachNutrition(off, id, NOW)); assert.ok(!nut.target || (nut.target.kcal !== 2347 && !nut.target.byCoach));
+  assert.equal(/** @type {any} */ (E.nutritionFor(off, id, NOW)).target.kcal, 2347, "l'élève garde le sien");
+  // Écrits par le coach : il les lit toujours.
+  const his = P.setMealPlan(E.updateClient(off, { clientId: id, targets: { kcal: 2100, protein: 120 } }, NOW), { clientId: id, meals: MENU.slice(0, 2), by: "coach" }, NOW + 2), c = /** @type {any} */ (E.coachClient(/** @type {any} */ (E.clientOf(his, id))));
+  assert.equal(c.targets.kcal, 2100); assert.equal(c.mealPlan.meals.length, 2);
+});
+
 test("un bravo sur un repas : une fois, avec le nom du plat dans le message", () => {
   let { w, id } = fresh();
   w = E.logMeal(w, { clientId: id, id: "m1", moment: "midi", foods: [f("saumon", 130), f("riz", 180)] }, NOW);

@@ -36,7 +36,7 @@ export { thresholdTold } from "./seuil.js"; // seuil de douleur changé : qui le
 export { strongPains, examPending } from "./exam.js";
 export { metrics, rapidLoss, plannedIn, exerciseSeries, weightSeries, weekTally, liftedBefore, weeklyAdherence, sessionsCounted, exercisesOf, recordsOf, sessionList, freeList, freeOf, PRS_MAX } from "./metrics.js";
 // Ce que le coach voit (partages, périodes privées), poids, prudence sur les calories, propositions encore vraies.
-export { coachDays, coachDaysOf, coachPainDays, coachSees, coachWhy, hiddenCount, hiddenHabits, hiddenMeasures, privateCount, privateHabits, privateMeasures, SHARE_SCOPES } from "./shared.js";
+export { coachDays, coachDaysOf, coachClient, coachPainDays, coachSees, coachWhy, hiddenCount, hiddenHabits, hiddenMeasures, privateCount, privateHabits, privateMeasures, SHARE_SCOPES } from "./shared.js";
 export { formSeen, swapSpares, coachSwap, coachDecision, coachEvent } from "./shared.js";
 // Sa journée, telle que la fiche du coach la dit : forme donnée à moitié, plusieurs douleurs, vraie raison d'une séance adaptée.
 export { formOfDay, modeSaid, hiddenToday, nightSaid, energySaid } from "./coach-day.js";

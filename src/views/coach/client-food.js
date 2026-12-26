@@ -10,7 +10,7 @@ import { cap, joinFr, num, parseTyped, plural } from "../../lib/format.js";
 import { weighCheck } from "../../domain/plausible.js";
 import { splitMacros } from "../../domain/nutrition.js";
 import { DIETS } from "../../domain/meal-ideas.js";
-import { clientOf, coachDaysOf, coachNutrition, coachSees, coachTargetsOf, draftPlan, fitPlan, foodSay, foodWeek, logMeasures, mealsOf, mealsShared, nutritionModeOf, oftenSkipped, planOf, planTotal, removeTracker, saidValue, setMealPlan, studentAway, todayOf, trackSeries, trackersOf, tzOf, updateClient, MOMENT_NAMES } from "../../engine/index.js";
+import { clientOf, coachClient, coachDaysOf, coachNutrition, coachSees, coachTargetsOf, draftPlan, fitPlan, foodSay, foodWeek, logMeasures, mealsOf, mealsShared, nutritionModeOf, oftenSkipped, planOf, planTotal, removeTracker, saidValue, setMealPlan, studentAway, todayOf, trackSeries, trackersOf, tzOf, updateClient, MOMENT_NAMES } from "../../engine/index.js";
 import { Button, Choices, Empty, Field, IconButton, Input, Notice, Segmented, Stepper, Chip } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
@@ -20,7 +20,7 @@ import { BodyFields, bodyErrors, bodyForm, bodyPatch, bodySaid } from "../shared
 import { MacroChips, MealShot, Plate, PlanList, PlanTotal, WeekCard, kcalTxt, perOf } from "../shared/food-ui.js";
 import { DietChips } from "../shared/food-edit.js";
 import { PlanEditor } from "../shared/plan-editor.js";
-import { AddTracker } from "../shared/track-edit.js";
+import { AddTracker, toneOf } from "../shared/track-edit.js";
 import { willRead } from "./away.js";
 import { Line } from "./client-today.js";
 import { NUTRITION_INFO } from "./invite-data.js";
@@ -44,7 +44,7 @@ export const NUTRITION_CHOICES = NUTRITION_INFO.map(x => ({ ...x, icon: { macros
 /** Ce qui manque pour calculer une cible, côté coach. @type {Record<string, string>} */
 const MISSING = { poids: "une pesée récente", taille: "sa taille", "âge": "son année de naissance", sexe: "son sexe" };
 /** « sa taille et son sexe » : ce qui manque au calcul, "" si tout y est. @param {any} nut */
-const missSaid = nut => joinFr(nut && Array.isArray(nut.missing) ? nut.missing.map((/** @type {string} */ k) => MISSING[k] || k) : []);
+const missSaid = nut => joinFr(nut && Array.isArray(nut.missing) ? nut.missing.filter((/** @type {string} */ k) => k !== "poids" || !nut.kgOff).map((/** @type {string} */ k) => MISSING[k] || k) : []);
 /** Ce que la fiche peut porter : le coach le note lui-même (« Compléter sa fiche »). La pesée, elle, vient d'une balance. */
 const ON_FICHE = ["taille", "âge", "sexe"];
 
@@ -61,11 +61,12 @@ export function targetLine(nut, mode) {
   if ((!t || !Number.isFinite(t.kcal)) && note) return note.trim();
   if (!t || !Number.isFinite(t.kcal)) {
     const miss = missSaid(nut);
+    if (!miss && nut && nut.kgOff) return "Son poids n'est pas partagé avec toi : son app calcule sa cible, elle ne se lit pas ici. Tu peux aussi la fixer toi-même.";
     return miss ? `Pas encore de cible : il manque ${miss}. Tu peux aussi la fixer toi-même.` : "Pas encore de cible : fixe-la toi-même.";
   }
   const what = `${t.about ? "environ " : ""}${mode === "macros" && Number.isFinite(t.protein) && t.protein > 0 ? `${num(t.kcal, 0)} kcal et ${num(t.protein, 0)} g de protéines par jour` : `${num(t.kcal, 0)} kcal par jour`}`;
   // Jamais son poids ici : l'élève ne le partage peut-être pas (VE-10).
-  return `${t.byCoach ? `Cible fixée par toi : ${what}.` : t.rest ? `Cible d'entretien calculée par l'app : ${what}.` : `Cible calculée pour son poids et son objectif : ${what}.`}${t.about ? " Arrondie ici, parce que son poids n'est pas partagé avec toi : son app a le chiffre exact." : ""}${note}`;
+  return `${t.mine ? `Cible choisie dans son app : ${what}.` : t.byCoach ? `Cible fixée par toi : ${what}.` : t.rest ? `Cible d'entretien calculée par l'app : ${what}.` : `Cible calculée pour son poids et son objectif : ${what}.`}${t.about ? " Arrondie ici, parce que son poids n'est pas partagé avec toi : son app a le chiffre exact." : ""}${note}`;
 }
 
 /**
@@ -256,7 +257,7 @@ function Tracks({ w, client, now, first, onClose }) {
     <div class="stack" style="--gap:22px">${list.map(t => {
       const serie = trackSeries(w, client.id, t.id, today, 14, seen), noted = serie.filter(x => x.value !== null), mean = noted.length ? noted.reduce((s, x) => s + Number(x.value), 0) / noted.length : 0;
       return html`<section key=${t.id} class="stack" style="--gap:6px" aria-label=${t.name}><div class="between"><h3 class="h3 hstack"><${Icon} name=${t.icon} size=${19} />${t.name}</h3><span class="small sub tnum">${noted.length ? `${t.kind === "note" ? `${num(mean, 1)} sur 5` : saidValue(t, Math.round(mean))} en moyenne` : "Pas encore noté"}</span></div>
-        ${noted.length > 0 && html`<${BarChart} bars=${serie.map(x => ({ label: String(new Date(`${x.date}T12:00:00Z`).getUTCDate()), full: cap(fmtDayRel(x.date, today)), value: x.value || 0 }))} goal=${t.goal && t.kind !== "note" ? t.goal : undefined} height=${104} label=${`${t.name}, deux semaines`} fmt=${(/** @type {number} */ v) => (v ? saidValue(t, v) : "Rien de noté")} />`}
+        ${noted.length > 0 && html`<${BarChart} bars=${serie.map(x => ({ label: String(new Date(`${x.date}T12:00:00Z`).getUTCDate()), full: cap(fmtDayRel(x.date, today)), value: x.value || 0, tone: toneOf(t.icon) }))} goal=${t.goal && t.kind !== "note" ? t.goal : undefined} height=${104} label=${`${t.name}, deux semaines`} fmt=${(/** @type {number} */ v) => (v ? saidValue(t, v) : "Rien de noté")} />`}
         <div class="between"><span class="small sub">${t.goal ? `${t.max ? "Au plus" : "But"}${NB}: ${saidValue(t, t.goal)} par jour` : t.kind === "note" ? "De 1 à 5" : ""}</span>${t.by === "coach" ? html`<button type="button" class="nu-link" onClick=${() => drop(t)}><${Icon} name="trash-2" size=${18} />Retirer</button>` : html`<span class="small sub">${`Choisi par ${first}`}</span>`}</div></section>`;
     })}</div>
   <//>`;
@@ -268,8 +269,8 @@ function Tracks({ w, client, now, first, onClose }) {
  * @param {{ w: World, client: Client, now: number, waiting: boolean, asked?: string, onSay: (text: string) => void }} props `waiting` : invitation pas
  *   encore ouverte ; `asked` : l'échange déjà posé à côté, dans la colonne des messages (grand écran)
  */
-export function FoodTab({ w, client, now, waiting, asked = "", onSay }) {
-  const toast = useToast(), first = (!client.provisionalName && client.firstName) || "ton élève", mode = nutritionModeOf(client), nu = coachNutrition(w, client.id, now), per = perOf(nu ? nu.mode : "");
+export function FoodTab({ w, client: raw, now, waiting, asked = "", onSay }) {
+  const client = coachClient(raw), toast = useToast(), first = (!client.provisionalName && client.firstName) || "ton élève", mode = nutritionModeOf(client), nu = coachNutrition(w, client.id, now), per = perOf(nu ? nu.mode : "");
   const [sheet, setSheet] = useState(/** @type {''|'reglages'|'suivis'} */ ("")), away = studentAway(w, client), shared = mealsShared(client), seen = shared && !away && !waiting;
   const setup = sheet === "reglages" && html`<${Sheet} open=${true} onClose=${() => setSheet("")} title=${`Nutrition ${deNom(first)}`} footer=${html`<${Button} kind="secondary" block onClick=${() => setSheet("")}>Fermer<//>`}><${NutritionSection} w=${w} client=${client} now=${now} /><//>`;
   if (mode === "aucune") {
@@ -285,13 +286,13 @@ export function FoodTab({ w, client, now, waiting, asked = "", onSay }) {
   const tracks = trackersOf(client).filter(x => !x.priv), asks = swapsOpen(client).filter(a => a.id !== asked);
   return html`<div class="ca-tabbody ca-food">
     ${away && html`<p class="small sub">${`En démo, les repas ${deNom(first)} restent sur son téléphone.`}</p>`}
-    ${!shared && !away && html`<${Notice} icon="lock" title=${`${cap(first)} garde ses repas pour soi`} action=${html`<${Button} size="s" kind="secondary" onClick=${() => onSay("Si tu veux, partage-moi tes repas : onglet Nutrition, puis les réglages en haut. Je pourrai mieux t'aider.")}>Lui en parler<//>`}>Son app les suit, tu ne les vois pas.<//>`}
+    ${!shared && !away && html`<${Notice} icon="lock" title=${`${cap(first)} garde ses repas pour soi`} action=${html`<${Button} size="s" kind="secondary" onClick=${() => onSay("Si tu veux, partage-moi tes repas : onglet Nutrition, « Mes réglages » tout en bas, puis « Mes repas ». Je pourrai mieux t'aider.")}>Lui en parler<//>`}>Son app les suit, tu ne les vois pas.<//>`}
     ${nu && nu.coachNote && html`<${Notice} tone="warn" icon="heart">${nu.coachNote}<//>`}
     ${asks.map(a => html`<${SwapAsk} key=${a.id} client=${client} id=${a.id} first=${first} onNo=${onSay} />`)}
     ${seen && html`<${Week} ...${p} />`}
     <${PlanCard} ...${p} seen=${seen} />
     <ul class="list">
-      <${Line} icon="target" tone="accent" title="Repères et affichage" sub=${cap([label.toLowerCase(), t ? `${t.about ? "environ " : ""}${num(t.kcal, 0)} kcal${per === "macros" && t.protein ? ` et ${num(t.protein, 0)} g de protéines` : ""}` : per !== "rien" && !(nu && nu.coachNote) ? "cible à compléter" : "", ...diet].filter(Boolean).join(", "))} onClick=${() => setSheet("reglages")} />
+      <${Line} icon="target" tone="accent" title="Repères et affichage" sub=${cap([label.toLowerCase(), t ? `${t.about ? "environ " : ""}${num(t.kcal, 0)} kcal${per === "macros" && t.protein ? ` et ${num(t.protein, 0)} g de protéines` : ""}` : per !== "rien" && !(nu && nu.coachNote) ? (nu && nu.kgOff && nu.missing.every(k => k === "poids") ? "cible dans son app" : "cible à compléter") : "", ...diet].filter(Boolean).join(", "))} onClick=${() => setSheet("reglages")} />
       ${(seen || tracks.length > 0) && html`<${Line} icon="droplet" tone="sky" title="Ses suivis" sub=${tracks.length ? cap(joinFr(tracks.map(x => x.name.toLowerCase()))) : "Eau, légumes, café… à toi de choisir"} onClick=${() => setSheet("suivis")} />`}
     </ul>
     ${setup}${sheet === "suivis" && html`<${Tracks} ...${p} onClose=${() => setSheet("")} />`}
