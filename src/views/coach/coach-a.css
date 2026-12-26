@@ -228,6 +228,8 @@ button.ca-hit { cursor: pointer; transition: background var(--dur); }
 .ca-crow .ca-kind-dot, .ca-table .ca-kind-dot { box-shadow: 0 0 0 1px var(--line); }
 .ca-crow .ca-kind-dot.t-danger, .ca-table .ca-kind-dot.t-danger { box-shadow: 0 0 0 2px var(--surface); }
 .ca-table .ca-alert, .ca-crow .ca-alert { color: var(--danger); }
+/* Très petit téléphone : « Rien manqué depuis 12 semaines », « A répondu « oui » au questionnaire santé » : jamais « … ». */
+@container screen (max-width: 350px) { .ca-crow { gap: 10px; } .ca-clist > li + li .ca-crow::before { left: 64px; } .ca-crow .subline.clamp1, .ca-crow .subline.clamp2 { -webkit-line-clamp: 3; } }
 .ca-table .ca-late { display: block; color: var(--warn); font-weight: 620; }
 .ca-on { width: 20px; height: 20px; color: var(--accent-text); }
 .ca-first { align-items: center; --gap: 6px; }
