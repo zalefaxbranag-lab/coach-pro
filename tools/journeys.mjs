@@ -15105,8 +15105,11 @@ J("E143", "élève", "Mon cycle change la séance : un visage et des signes → 
 /** Chaque écran, posé puis descendu tout en bas : rien sous la barre, aucune bande vide, le dernier bouton se touche. Sur téléphone, avec les zones
  *  sûres d'un iPhone. @param {any} t @param {string} root @param {string[]} paths */
 async function everyEdge(t, root, paths) {
-  const big = t.page.viewportSize().height > 700, bottom = t.wide || !big ? 0 : 34, bad = [];
-  if (!t.wide) await t.ctx.newCDPSession(t.page).then((/** @type {any} */ c) => c.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: big ? 59 : 20, bottom, left: 0, right: 0 } })).catch(() => t.note("zones sûres non simulées par ce navigateur"));
+  const big = t.page.viewportSize().height > 700, bad = [];
+  let bottom = t.wide || !big ? 0 : 34;
+  // Un autre moteur que Chromium ne les simule pas : on y regarde un écran sans zone sûre.
+  if (!t.wide) await Promise.resolve().then(async () => (await t.ctx.newCDPSession(t.page)).send("Emulation.setSafeAreaInsetsOverride", { insets: { top: big ? 59 : 20, bottom, left: 0, right: 0 } }))
+    .catch(() => { bottom = 0; t.note("zones sûres non simulées par ce navigateur"); });
   for (const x of paths) {
     await t.go(root + x);
     // L'écran est posé quand sa hauteur et ses boutons ne bougent plus.

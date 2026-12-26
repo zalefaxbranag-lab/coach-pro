@@ -11,6 +11,7 @@ import { html } from "../../src/lib/html.js";
 import { MemoryNav } from "../../src/lib/nav.js";
 import { store } from "../../src/lib/store.js";
 import { CycleOffer, offersCycle, startCycle } from "../../src/views/student/cycle-offer.js";
+import { EffectBody } from "../../src/views/student/cycle-note.js";
 import { draftFrom } from "../../src/views/student/join-draft.js";
 import { joinWorld } from "../../src/views/student/onboarding.js";
 import { TodayView } from "../../src/views/student/today.js";
@@ -72,4 +73,14 @@ test("sans coach non plus : ses dernières règles, notées à l'arrivée, ne fo
   assert.equal(awayDays(w, nadia(w), today), null);
   assert.equal(awayDays(w, nadia(w), addDays(today, 1)), 0);
   assert.equal(awayDays(w, nadia(w), addDays(today, 4)), 3, "une vraie absence compte toujours");
+});
+
+test("sa toute première séance, un jour de crampes : déjà courte, et des charges légères (rien n'a encore de quoi monter)", () => {
+  const now = tsAt("2026-11-02", 9, 0, TZ), w = E.logCycle(joinWorld(invited(now), { clientId: ID, firstName: "Nadia", answers: NO, share: SHARE, cycle: true }, now), { clientId: ID, date: "2026-11-02", flow: "moyen", feel: 1, signs: ["crampes"] }, now);
+  const fx = /** @type {any} */ (E.cycleEffect(w, ID, now));
+  assert.deepEqual([fx.by, fx.plan.discovery, fx.plan.mode, fx.sets.from === fx.sets.to], [true, true, "prudente", true]);
+  assert.match(fx.plan.modeWhy, /^Crampes aujourd'hui : .*des charges légères\.$/);
+  const said = sp(rendu(() => html`<${EffectBody} fx=${fx} />`).text());
+  assert.match(said, /Déjà en version courte Des charges légères/);
+  assert.doesNotMatch(said + fx.plan.modeWhy, /ne montent pas/);
 });

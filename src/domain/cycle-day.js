@@ -103,13 +103,14 @@ const without = ease => [ease.belly && "rien qui force sur le ventre", ease.jump
 const up = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
 /**
- * Pourquoi la séance est comme ça aujourd'hui, dit à l'élève. `short` : séance courte, ses deux séries restent.
- * @param {Ease} ease @param {{ short?: boolean, spared?: string }} [o]  spared : ce qui fait mal ailleurs, ménagé aussi
+ * Pourquoi la séance est comme ça aujourd'hui, dit à l'élève. `short` : séance courte, ses deux séries restent ; `first` : la toute première,
+ * aucune charge n'a encore de quoi monter.
+ * @param {Ease} ease @param {{ short?: boolean, first?: boolean, spared?: string }} [o]  spared : ce qui fait mal ailleurs, ménagé aussi
  */
 export function cycleWhy(ease, o = {}) {
   const head = ease.said ? `${up(ease.said)} aujourd'hui` : ease.heavy ? (ease.feel === 1 ? "Flux abondant et journée difficile" : "Flux abondant aujourd'hui") : "Journée difficile";
   if (ease.level === 2) return `${head} : séance douce (marche, mobilité), à ton rythme.${o.spared || ""}`;
-  const list = [...(o.short ? [] : ["une série de moins"]), ...without(ease), "les charges ne montent pas"];
+  const list = [...(o.short ? [] : ["une série de moins"]), ...without(ease), o.first ? "des charges légères" : "les charges ne montent pas"];
   if (ease.level === 1) return `${head} : ${joinFr(list)}.`;
   const w = without(ease);
   return w.length ? `Tu te sens bien : séance normale, ${joinFr(w)}.` : ease.easy ? "Séance normale. Garde de la réserve : arrête chaque série quand tu pourrais encore en faire 2 ou 3." : "Tu te sens bien : séance normale.";

@@ -73,9 +73,13 @@ const Step = ({ from, to, unit }) => html`<div class="sc-cy-step">
   <span class="sc-cy-step-u">${unit}</span>
 </div>`;
 
+/** Les charges, une séance adaptée : à la toute première, aucune n'a encore de quoi monter. @param {{ discovery?: boolean }} plan */
+export const loadsSaid = plan => (plan.discovery ? "Des charges légères" : "Les charges ne montent pas");
+
 /** Ce que la note change : séries, minutes, échanges d'exercices. Les mêmes chiffres chez l'élève et chez son coach. @param {{ fx: import("../../engine/cycle-effect.js").CycleEffect }} p */
 export function EffectBody({ fx }) {
   const { plan, by, swaps, sets, minutes } = fx, light = plan.mode === "legere", eased = by && plan.mode !== "normale";
+  const brief = eased && (plan.discovery || plan.short) && sets.from === sets.to; // déjà courte : ses séries restent, et ça se dit
   return html`<div class="sc-cy-steps">
       ${light ? html`<div class="sc-cy-step wide"><span class="sc-cy-step-n"><b>Marche et mobilité</b></span><span class="sc-cy-step-u">à la place des charges</span></div>`
         : html`<${Step} from=${sets.from} to=${sets.to} unit="séries" />`}
@@ -84,7 +88,8 @@ export function EffectBody({ fx }) {
     ${!light && (swaps.length > 0 || eased) && html`<ul class="sc-cy-fx-list">
       ${swaps.slice(0, 3).map((s, i) => html`<li key=${`${i}-${s.from}`}><${Icon} name="repeat" /><span>${s.to ? html`${s.from} <b>→ ${s.to}</b>${s.tail ? `, ${s.tail}` : ""}` : `${s.from} : retiré aujourd'hui`}</span></li>`)}
       ${swaps.length > 3 && html`<li key="plus"><${Icon} name="repeat" /><span>Et ${plural(swaps.length - 3, "autre exercice plus doux", "autres exercices plus doux")}</span></li>`}
-      ${eased && html`<li key="charges"><${Icon} name="dumbbell" /><span>Les charges ne montent pas</span></li>`}
+      ${brief && html`<li key="courte"><${Icon} name="timer" /><span>Déjà en version courte</span></li>`}
+      ${eased && html`<li key="charges"><${Icon} name="dumbbell" /><span>${loadsSaid(plan)}</span></li>`}
     </ul>`}`;
 }
 

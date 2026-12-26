@@ -931,10 +931,11 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   // Séries de travail : sans l'échauffement ni la mobilité (`planCounts`), ici comme partout.
   const setsPlanned = items.filter(it => !isWarmBlock(it.blockType)).reduce((s, it) => s + it.sets.length, 0);
   // Séance courte prudente pour une douleur : ses séries restent (voir `n`) ; le texte dit ce qui est vraiment fait.
+  const discovery = short && !asked && !!ag.today.discovery;
   if (jointNsp && modeWhy === jointWhy() && short) modeWhy = jointWhy(true); // séance courte : ses 2 séries restent
   if (pregnant && short && modeWhy === pregnancyWhy(preg)) modeWhy = pregnancyWhy(preg, true); // idem
   if (reprise && short && modeWhy === repriseWhy(reprise)) modeWhy = repriseWhy(reprise, true); // idem
-  if (cycled && ease && short && ease.level === 1) modeWhy = cycleWhy(ease, { short: true }); // idem
+  if (cycled && ease && short && ease.level === 1) modeWhy = cycleWhy(ease, { short: true, first: discovery || !!(log && log.discovery) }); // idem
   if (short && mode === "prudente" && byPain) {
     const counts = new Set(items.filter(it => it.blockType !== "mobilite" && it.sets.length).map(it => it.sets.length));
     modeWhy = prudentText(over.length || ask.length ? over : pains, ask, on, counts.size === 1 ? [...counts][0] : 0, over.length || ask.length ? mild : []);
@@ -948,7 +949,6 @@ function buildPlan(client, program, days, R, now, opts, carried) {
   else if (session) minutes = mode === "legere" ? lightMinutes(lightParts(avoid)) : asWritten ? Math.max(5, Math.round(minutesOf(session) / 5) * 5) : built();
   let kind = ag.today.kind, why = ag.today.why;
   // Version découverte (CB-13) : la toute première séance d'un élève Essentiel ; sinon l'express d'après une pause.
-  const discovery = short && !asked && !!ag.today.discovery;
   if (short && !log && session) {
     const what = `5 min pour te dérouiller, puis ${coreSaid({ items, blocks })}, ${minutes} min en tout.`;
     why = asked ? `Version courte : ${what}` : discovery ? `Ta première séance, en version courte : ${what} La séance entière viendra la fois suivante.` : `Tu as fait une pause : on reprend en douceur. ${what}`;

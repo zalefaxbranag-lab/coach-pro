@@ -7,7 +7,7 @@ import * as E from "../../engine/index.js";
 import { Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
-import { FeelPick, cycleSaid, logCycleNote } from "./cycle-note.js";
+import { FeelPick, cycleSaid, loadsSaid, logCycleNote } from "./cycle-note.js";
 import { planChanges } from "./session-plan.js";
 
 /** @typedef {import("../../engine/session.js").TodayPlan} TodayPlan */
@@ -21,7 +21,7 @@ export function easedLines(was, plan) {
   const fewer = plan.items.some(it => it.done < it.sets.length && (sets.get(it.itemId) || 0) > it.sets.length), eased = plan.mode !== was.mode && plan.mode !== "normale";
   return [
     ...(fewer ? [{ icon: "layers", text: "Une série de moins par exercice" }] : []),
-    ...(eased ? [{ icon: "dumbbell", text: "Les charges ne montent pas" }] : []),
+    ...(eased ? [{ icon: "dumbbell", text: loadsSaid(plan) }] : []),
     ...planChanges(was, plan).map(t => ({ icon: "repeat", text: t.replace(/^Cycle\s?: /, "") })),
   ];
 }
