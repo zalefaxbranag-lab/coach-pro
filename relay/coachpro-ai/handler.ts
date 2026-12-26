@@ -9,6 +9,7 @@ import {
   type Alert,
   type ErrorCode,
   type Fn,
+  type FoodGroup,
   type ImportInput,
   type ParsedInput,
   BLOCK_TYPES,
@@ -35,6 +36,9 @@ export const MODELS: Readonly<Record<Fn, ModelChoice>> = Object.freeze({
   dictee: { model: "claude-opus-5-5", effort: "low" },
   brouillon: { model: "claude-opus-5-5", effort: "low" },
   resume_bilan: { model: "claude-opus-5-5", effort: "low" },
+  // Mesuré le 26/12/2026 sur des plats pesés (Nutrition5k) : 20 % d'erreur moyenne sur 24 plats, 5 s, 1,6 centime. Sur 8 de
+  // ces plats : 14 % ici, 31 à 56 % avec les modèles moins chers. Une photo mal lue ne sert à rien : le plus juste.
+  repas: { model: "claude-opus-5-6", effort: "low" },
 });
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -45,8 +49,10 @@ export interface ModelChoice {
 
 /** Modèles qui acceptent le repli côté serveur `fallbacks: "default"` (pas Claude Haiku 5.5). */
 export const SERVER_FALLBACK_MODELS: ReadonlySet<string> = new Set([
+  "claude-opus-5-6",
   "claude-opus-5-5",
   "claude-opus-5",
+  "claude-sonnet-5-6",
   "claude-sonnet-5-5",
   "claude-fable-5-2",
   "claude-fable-5-1",
@@ -60,6 +66,7 @@ export const FN_CONFIG: Readonly<Record<Fn, { maxTokens: number; timeoutMs: numb
   question: { maxTokens: 6000, timeoutMs: 27_000, stream: false, cache: true },
   brouillon: { maxTokens: 4000, timeoutMs: 27_000, stream: false, cache: false },
   resume_bilan: { maxTokens: 4000, timeoutMs: 27_000, stream: false, cache: false },
+  repas: { maxTokens: 6000, timeoutMs: 27_000, stream: false, cache: true },
 });
 
 /** Taille maximale du corps de la requête (PDF de 8 Mo en base64 + enveloppe JSON). */
@@ -158,6 +165,8 @@ export interface RateLimits {
   perIpWindowMs: number;
   importPerIp: number;
   importWindowMs: number;
+  mealPerIp: number;
+  mealWindowMs: number;
   global: number;
   globalWindowMs: number;
   maxKeys: number;
@@ -167,6 +176,8 @@ export const DEFAULT_LIMITS: Readonly<RateLimits> = Object.freeze({
   perIpWindowMs: 10 * 60_000,
   importPerIp: 6,
   importWindowMs: 60 * 60_000,
+  mealPerIp: 40, // plusieurs téléphones d'une même salle partagent une adresse
+  mealWindowMs: 60 * 60_000,
   global: 120, // démos : quelques coachs à la fois ; la limite de dépense de la clé reste le vrai plafond
   globalWindowMs: 10 * 60_000,
   maxKeys: 5000,
@@ -316,7 +327,82 @@ export function interpretMessage(p: ParsedInput, msg: AIMessage, now: number, ra
       return finishText(d, 1500, false);
     case "import":
       return { ok: true, result: normalizeImport(d as unknown as RawImport, p.value, now, randomId) };
+    case "repas":
+      return { ok: true, result: normalizeMeal(d as unknown as RawMeal, !!p.value.data) };
   }
+}
+
+/* ─────────── Repas ─────────── */
+
+interface RawPer100 {
+  name: string;
+  g: number;
+  kcal100: number;
+  protein100: number;
+  carbs100: number;
+  fat100: number;
+}
+export interface RawMeal {
+  look: string;
+  kind: "repas" | "etiquette" | "rien";
+  label: string;
+  foods: (RawPer100 & { group: FoodGroup })[];
+  sure: "haute" | "moyenne" | "basse";
+  ask: { question: string; options: (RawPer100 & { label: string })[] };
+}
+/** Un aliment rendu à l'app : ce que ces grammes apportent. */
+export interface FoodOut {
+  name: string;
+  g: number;
+  kcal: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  group?: FoodGroup;
+}
+
+const tenth = (n: number) => Math.round(n * 10) / 10;
+const clamp = (n: number, min: number, max: number) => Math.min(max, Math.max(min, n));
+
+/**
+ * Grammes × valeurs pour 100 g, dans des bornes physiques. Une énergie que les nutriments ne peuvent pas donner est recalculée
+ * (4 kcal par gramme de protéines et de glucides, 9 de lipides) ; l'alcool et les fibres restent possibles. null : rien à compter.
+ */
+export function foodOf(f: RawPer100): FoodOut | null {
+  const name = line(f.name, 60), g = Math.round(clamp(f.g, 0, 3000));
+  if (!name || g < 1) return null;
+  let p = clamp(f.protein100, 0, 100), c = clamp(f.carbs100, 0, 100), l = clamp(f.fat100, 0, 100);
+  const sum = p + c + l;
+  if (sum > 101) { p = (p * 100) / sum; c = (c * 100) / sum; l = (l * 100) / sum; }
+  const from = 4 * p + 4 * c + 9 * l;
+  let k = clamp(f.kcal100, 0, 900);
+  const alcohol = /\b(?:vin|biere|alcool|rhum|vodka|whisky|cocktail|champagne|cidre|liqueur|pastis|kir|punch|aperol|spritz|prosecco|gin|mojito)\b/.test(normalize(name));
+  if (k < from * 0.75 - 10 || (!alcohol && k > from * 1.25 + 25)) k = from;
+  const x = g / 100;
+  return { name: name.charAt(0).toUpperCase() + name.slice(1), g, kcal: Math.round(k * x), protein: tenth(p * x), carbs: tenth(c * x), fat: tenth(l * x) };
+}
+
+/** Repas rendu à l'app : aliments bornés, libellé propre, au plus une question dont chaque réponse dit ce qu'elle ajoute. */
+export function normalizeMeal(raw: RawMeal, photo: boolean): Record<string, unknown> {
+  const clean = (s: string, max: number) => { const t = line(s, max); return checkVocabulary(t).ok ? t : ""; };
+  const foods: FoodOut[] = [];
+  for (const f of raw.foods.slice(0, 12)) {
+    const o = checkVocabulary(line(f.name, 60)).ok ? foodOf(f) : null;
+    if (o) foods.push({ ...o, group: f.group });
+  }
+  if (raw.kind === "rien" || !foods.length) return { kind: "rien", label: "", foods: [], sure: "basse" };
+  const label = clean(raw.label, 70) || foods.slice(0, 3).map((f, i) => (i ? f.name.toLowerCase() : f.name)).join(", ");
+  const out: Record<string, unknown> = { kind: raw.kind === "etiquette" && photo ? "etiquette" : "repas", label: label.charAt(0).toUpperCase() + label.slice(1), foods, sure: raw.sure };
+  const question = clean(raw.ask.question, 90);
+  const options = raw.ask.options.slice(0, 3).flatMap((o) => {
+    const l = clean(o.label, 40);
+    if (!l) return [];
+    const add = o.name.trim() ? foodOf(o) : null;
+    return [add ? { label: l, add } : { label: l }];
+  });
+  // Une question ne sert que si une réponse au moins change le total.
+  if (question && options.length > 1 && options.some((o) => "add" in o && o.add)) out.ask = { question: /\?\s*$/.test(question) ? question : `${question} ?`, options };
+  return out;
 }
 
 /* ─────────── Dictée ─────────── */
@@ -717,6 +803,7 @@ export function createHandler(deps: HandlerDeps): (req: Request, info?: ServeInf
   const randomId = deps.randomId ?? defaultRandomId;
   const perIp = slidingWindow(lim.perIp, lim.perIpWindowMs, lim.maxKeys);
   const imports = slidingWindow(lim.importPerIp, lim.importWindowMs, lim.maxKeys);
+  const meals = slidingWindow(lim.mealPerIp, lim.mealWindowMs, lim.maxKeys);
   const global = slidingWindow(lim.global, lim.globalWindowMs, 1);
   let client: AIClient | null = null;
   let clientKey = "";
@@ -775,7 +862,7 @@ export function createHandler(deps: HandlerDeps): (req: Request, info?: ServeInf
 
       const ip = clientIp(req, info);
       const t = now();
-      const wait = Math.max(perIp.wait(ip, t), fn === "import" ? imports.wait(ip, t) : 0, global.wait("*", t));
+      const wait = Math.max(perIp.wait(ip, t), fn === "import" ? imports.wait(ip, t) : fn === "repas" ? meals.wait(ip, t) : 0, global.wait("*", t));
       if (wait > 0) {
         const min = Math.max(1, Math.ceil(wait / 60_000));
         return fail("rate_limited", `Beaucoup de demandes d'un coup. Réessaie dans ${min} min.`, { "retry-after": String(Math.ceil(wait / 1000)) });
@@ -795,6 +882,7 @@ export function createHandler(deps: HandlerDeps): (req: Request, info?: ServeInf
       }
       // Le quota d'imports ne compte que les imports envoyés au modèle (un mauvais fichier ne le consomme pas).
       if (fn === "import") imports.take(ip, t);
+      if (fn === "repas") meals.take(ip, t);
 
       if (!client || clientKey !== key) {
         client = deps.makeClient(key);

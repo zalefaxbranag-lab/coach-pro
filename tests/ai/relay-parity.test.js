@@ -19,7 +19,7 @@ test("mêmes messages d'erreur et mêmes limites des deux côtés", { skip }, ()
   assert.deepEqual(rest, { ...H.MESSAGES });
   assert.ok(read("relay/coachpro-ai/handler.ts").includes(JSON.stringify(SLOW_MESSAGE)), "même message de délai dépassé");
   assert.ok(read("relay/coachpro-ai/handler.ts").includes(JSON.stringify(SLOW_IMPORT_MESSAGE)), "même message de délai dépassé pendant un import");
-  for (const k of /** @type {const} */ (["dicteeText", "questionText", "importText", "pdfBytes", "imageBytes"])) assert.equal(AI_LIMITS[k], Sc.INPUT_LIMITS[k], k);
+  for (const k of /** @type {const} */ (["dicteeText", "questionText", "importText", "pdfBytes", "imageBytes", "repasText", "repasBytes"])) assert.equal(AI_LIMITS[k], Sc.INPUT_LIMITS[k], k);
   assert.deepEqual([...AI_FNS].sort(), [...Sc.FNS].sort());
 });
 

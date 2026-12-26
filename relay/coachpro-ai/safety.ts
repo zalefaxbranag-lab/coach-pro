@@ -1371,7 +1371,7 @@ export function freeTexts(fn: string, input: unknown): string[] {
   const push = (v: unknown) => {
     if (typeof v === "string" && v.trim()) out.push(v);
   };
-  if (fn === "dictee" || fn === "question") push(o.text);
+  if (fn === "dictee" || fn === "question" || fn === "repas") push(o.text);
   else if (fn === "brouillon") {
     const c = isObj(o.ctx) ? o.ctx : {};
     if (Array.isArray(c.facts)) c.facts.slice(0, 50).forEach(push);

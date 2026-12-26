@@ -129,7 +129,22 @@ test("tailles contrôlées avant l'envoi, avec les limites et messages du relais
   await callAI("dictee", { text: `${long(1990)}\r\n\r\n\r\n\r\n`, ctx: {} });
   await callAI("import", { kind: "pdf", data: b64(8 * 1024 * 1024) });
   assert.equal(calls.length, 2, "à la limite exacte : envoyé (les blancs de fin ne comptent pas)");
-  assert.deepEqual(AI_LIMITS, { dicteeText: 2000, questionText: 1500, importText: 40000, pdfBytes: 8 * 1024 * 1024, imageBytes: 5 * 1024 * 1024 });
+  assert.deepEqual(AI_LIMITS, { dicteeText: 2000, questionText: 1500, importText: 40000, pdfBytes: 8 * 1024 * 1024, imageBytes: 5 * 1024 * 1024, repasText: 600, repasBytes: 2 * 1024 * 1024 });
+});
+
+test("repas : aliments complets seulement, une question à deux réponses au moins, « rien » sinon", async () => {
+  const riz = { name: "Riz blanc cuit", g: 180, kcal: 234, protein: 4.9, carbs: 50.4, fat: 0.5, group: "feculent" };
+  const huile = { name: "Huile d'olive", g: 10, kcal: 90, protein: 0, carbs: 0, fat: 10 };
+  stubFetch(ok({ kind: "repas", label: "Riz", foods: [riz, { name: "Bizarre", g: "beaucoup" }, { ...riz, kcal: -4 }], sure: "haute", ask: { question: "Avec de l'huile ?", options: [{ label: "Non" }, { label: "Oui", add: huile }, { label: " " }] }, look: "secret" }));
+  assert.deepEqual(await callAI("repas", { data: "AAAA", text: "" }), { ok: true, result: { kind: "repas", label: "Riz", foods: [riz], sure: "haute", ask: { question: "Avec de l'huile ?", options: [{ label: "Non" }, { label: "Oui", add: huile }] } } });
+  stubFetch(ok({ kind: "rien", label: "", foods: [], sure: "basse" }));
+  assert.deepEqual(await callAI("repas", { data: "AAAA" }), { ok: true, result: { kind: "rien", label: "", foods: [], sure: "basse" } });
+  stubFetch(ok({ foods: [riz] }));
+  assert.equal((await callAI("repas", { text: "du riz" })).ok, false, "réponse sans « kind » : refusée");
+  calls = [];
+  assert.deepEqual(await callAI("repas", { text: "  " }), { ok: false, error: { code: "bad_request", message: "Photo ou texte manquant." } });
+  assert.equal((await callAI("repas", { text: "une salade puis je me suis fait vomir" })).result.danger, true);
+  assert.equal(calls.length, 0, "ni un repas vide, ni un signe grave ne partent");
 });
 
 test("erreurs du relais : code et message transmis ; inconnu ou trop long → défaut", async () => {
@@ -224,7 +239,7 @@ test("délais par défaut : 30 s, et 120 s pour l'import", async t => {
 });
 
 test("constantes publiques", () => {
-  assert.deepEqual([...AI_FNS], ["import", "dictee", "question", "brouillon", "resume_bilan"]);
+  assert.deepEqual([...AI_FNS], ["import", "dictee", "question", "brouillon", "resume_bilan", "repas"]);
   assert.deepEqual(Object.keys(ERROR_MESSAGES).sort(), ["bad_request", "not_configured", "offline", "rate_limited", "refused", "too_large", "upstream"]);
   for (const m of [...Object.values(ERROR_MESSAGES), SLOW_MESSAGE, SLOW_IMPORT_MESSAGE, ABORT_MESSAGE, UNREACHABLE_MESSAGE]) assert.ok(checkVocabulary(m).ok, m);
   assert.match(ERROR_MESSAGES.offline, /^Pas de connexion/);

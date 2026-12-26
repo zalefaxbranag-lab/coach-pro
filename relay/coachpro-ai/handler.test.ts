@@ -578,13 +578,14 @@ test("Haiku 5.5 : ni bêta ni repli côté serveur", async () => {
   assert.equal(s.calls[0].body.fallbacks, undefined);
 });
 
-test("table MODELS : Opus 5.5 partout, efforts choisis", () => {
+test("table MODELS : modèles et efforts choisis", () => {
   assert.deepEqual(MODELS, {
     import: { model: "claude-opus-5-5", effort: "medium" },
     question: { model: "claude-opus-5-5", effort: "medium" },
     dictee: { model: "claude-opus-5-5", effort: "low" },
     brouillon: { model: "claude-opus-5-5", effort: "low" },
     resume_bilan: { model: "claude-opus-5-5", effort: "low" },
+    repas: { model: "claude-opus-5-6", effort: "low" },
   });
 });
 

@@ -24,19 +24,24 @@ export interface Usage {
   cache_read_input_tokens?: number | null;
 }
 
-/** Prix publics en dollars par million de jetons : entrée, sortie, lecture du cache. Écriture du cache = entrée × 1,25. */
+/** Prix publics en dollars par million de jetons : entrée, sortie, lecture du cache. Écriture du cache = entrée × 1,25 (docs du 26/12/2026). */
 const PRICES: Readonly<Record<string, readonly [number, number, number]>> = Object.freeze({
+  "claude-opus-5-6": [4, 20, 0.2],
   "claude-opus-5-5": [4, 20, 0.2],
   "claude-opus-5": [5, 25, 0.5],
   "claude-opus-4-8": [5, 25, 0.5],
   "claude-opus-4-7": [5, 25, 0.5],
   "claude-opus-4-6": [5, 25, 0.5],
+  "claude-sonnet-5-6": [2, 10, 0.1],
   "claude-sonnet-5-5": [2, 10, 0.1],
   "claude-sonnet-5": [2, 10, 0.2],
   "claude-sonnet-4-6": [3, 15, 0.3],
-  "claude-haiku-5-5": [0.5, 2.5, 0.05], // tarif au-delà de 100 000 jetons d'entrée : on compte large
+  "claude-haiku-5-5": [0.1, 0.5, 0.01],
   "claude-fable-5-2": [8, 40, 0.2],
 });
+/** Tarif d'une longue demande (plus de 100 000 jetons d'entrée, cache compris). */
+const LONG_PROMPT = 100_000;
+const LONG_PRICES: Readonly<Record<string, readonly [number, number, number]>> = Object.freeze({ "claude-haiku-5-5": [0.5, 2.5, 0.05] });
 /** Modèle inconnu (repli côté serveur vers un autre modèle) : on compte au prix du plus cher. */
 const UNKNOWN_PRICE: readonly [number, number, number] = [8, 40, 0.8];
 /** Marge de sécurité sur chaque coût (arrondis, jetons comptés à part). */
@@ -46,15 +51,16 @@ function tokens(x: unknown): number {
   return typeof x === "number" && Number.isFinite(x) && x > 0 ? x : 0;
 }
 
-function priceOf(model: string | undefined): readonly [number, number, number] {
+function priceOf(model: string | undefined, input: number): readonly [number, number, number] {
   if (!model) return UNKNOWN_PRICE;
-  return PRICES[model] ?? PRICES[model.replace(/-\d{8}$/, "")] ?? UNKNOWN_PRICE;
+  const id = PRICES[model] ? model : model.replace(/-\d{8}$/, "");
+  return (input > LONG_PROMPT ? LONG_PRICES[id] : undefined) ?? PRICES[id] ?? UNKNOWN_PRICE;
 }
 
 /** Coût en dollars d'une réponse (marge comprise), arrondi au millionième. */
 export function costUsd(model: string | undefined, usage: Usage | null | undefined): number {
   if (!usage) return 0;
-  const [pin, pout, pread] = priceOf(model);
+  const [pin, pout, pread] = priceOf(model, tokens(usage.input_tokens) + tokens(usage.cache_creation_input_tokens) + tokens(usage.cache_read_input_tokens));
   const raw = tokens(usage.input_tokens) * pin +
     tokens(usage.cache_creation_input_tokens) * pin * 1.25 +
     tokens(usage.cache_read_input_tokens) * pread +

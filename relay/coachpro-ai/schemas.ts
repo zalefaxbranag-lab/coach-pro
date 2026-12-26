@@ -9,7 +9,7 @@
  * Fichier TypeScript « effaçable » (lisible par Node et Deno).
  */
 
-export const FNS = ["dictee", "question", "brouillon", "resume_bilan", "import"] as const;
+export const FNS = ["dictee", "question", "brouillon", "resume_bilan", "import", "repas"] as const;
 export type Fn = (typeof FNS)[number];
 export function isFn(v: unknown): v is Fn {
   return typeof v === "string" && (FNS as readonly string[]).includes(v);
@@ -28,14 +28,23 @@ export const ALERTS = ["aucune", "coeur", "malaise", "respiration", "idees_noire
 export type Alert = (typeof ALERTS)[number];
 export const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"] as const;
 export type ImageType = (typeof IMAGE_TYPES)[number];
+/** Repas : ce que montre la photo, familles d'aliments (les mêmes que src/domain/nutrition.js), sûreté de la lecture, moment. */
+export const MEAL_KINDS = ["repas", "etiquette", "rien"] as const;
+export const FOOD_GROUPS = ["proteine", "feculent", "legumineuse", "legume", "fruit", "laitage", "gras", "sucre", "boisson", "autre"] as const;
+export type FoodGroup = (typeof FOOD_GROUPS)[number];
+export const MEAL_SURE = ["haute", "moyenne", "basse"] as const;
+export const MEAL_MOMENTS = ["matin", "midi", "gouter", "soir"] as const;
 
 /** Tailles maximales des entrées. */
 export const INPUT_LIMITS = Object.freeze({
   dicteeText: 2000,
   questionText: 1500,
+  repasText: 600,
   importText: 40000,
   pdfBytes: 8 * 1024 * 1024,
   imageBytes: 5 * 1024 * 1024,
+  /** Photo d'un repas : l'app l'envoie déjà réduite (environ 200 Ko). */
+  repasBytes: 2 * 1024 * 1024,
   ctxJson: 12000,
 });
 
@@ -149,12 +158,24 @@ export interface ImportInput {
   mediaType?: "application/pdf" | ImageType;
   name: string;
 }
+/** Un repas à lire : une photo (plat ou étiquette), des mots, ou les deux. */
+export interface RepasInput {
+  /** base64 nettoyé de la photo. Absente : seulement des mots. */
+  data?: string;
+  mediaType?: ImageType;
+  /** Ce que la personne en dit (« la moitié », « c'était du tofu »). */
+  text: string;
+  moment?: (typeof MEAL_MOMENTS)[number];
+  /** Première lecture à corriger d'après `text`. */
+  before: { name: string; g: number }[];
+}
 export type ParsedInput =
   | { fn: "dictee"; value: DicteeInput }
   | { fn: "question"; value: QuestionInput }
   | { fn: "brouillon"; value: BrouillonInput }
   | { fn: "resume_bilan"; value: ResumeInput }
-  | { fn: "import"; value: ImportInput };
+  | { fn: "import"; value: ImportInput }
+  | { fn: "repas"; value: RepasInput };
 
 export type InputResult = { ok: true; input: ParsedInput } | { ok: false; code: "bad_request" | "too_large"; message: string };
 
@@ -342,6 +363,28 @@ export function parseInput(fn: Fn, input: unknown): InputResult {
       if (!real || real === "application/pdf") return bad("Format d'image non pris en charge (JPEG, PNG, GIF ou WebP).");
       return { ok: true, input: { fn, value: { kind, data: b.data, mediaType: real, name } } };
     }
+    case "repas": {
+      const text = para(o.text, Number.MAX_SAFE_INTEGER);
+      if (text.length > INPUT_LIMITS.repasText) return tooLarge(`Ce texte est trop long (${fmtInt(INPUT_LIMITS.repasText)} caractères au plus).`);
+      const before = (Array.isArray(o.before) ? o.before.slice(0, 12) : []).flatMap((f) => {
+        const name = isObj(f) ? line(f.name, 60) : "", g = isObj(f) ? numIn(f.g, 0, 5000) : undefined;
+        return name && g !== undefined ? [{ name, g: Math.round(g) }] : [];
+      });
+      const value: RepasInput = { text, before };
+      if (typeof o.moment === "string" && (MEAL_MOMENTS as readonly string[]).includes(o.moment)) value.moment = o.moment as RepasInput["moment"];
+      if (o.data === undefined || o.data === null || o.data === "") {
+        if (!text) return bad("Photo ou texte manquant.");
+        return { ok: true, input: { fn, value } };
+      }
+      const b = typeof o.data === "string" ? cleanBase64(o.data) : null;
+      if (!b) return bad("Photo illisible (base64 attendu).");
+      if (b.bytes > INPUT_LIMITS.repasBytes) return tooLarge("Cette photo est trop lourde (2 Mo au plus).");
+      const real = sniff(b.data);
+      if (!real || real === "application/pdf") return bad("Format d'image non pris en charge (JPEG, PNG, GIF ou WebP).");
+      value.data = b.data;
+      value.mediaType = real;
+      return { ok: true, input: { fn, value } };
+    }
   }
 }
 
@@ -448,6 +491,38 @@ const SESSION_SCHEMA = obj(
   ["name", "blocks"],
 );
 
+/** Valeurs pour 100 g (ou 100 ml) : le modèle les connaît mieux qu'un total, et le relais fait la multiplication. */
+const PER_100: Record<string, JsonSchema> = {
+  kcal100: num("kcal pour 100 g"),
+  protein100: num("protéines pour 100 g"),
+  carbs100: num("glucides pour 100 g, sans les fibres"),
+  fat100: num("lipides pour 100 g"),
+};
+const REPAS_SCHEMA = obj(
+  {
+    look: str("ce que tu vois, avant tout chiffre : contenant, repère de taille, épaisseur, cuisson, sauce ; 40 mots au plus"),
+    kind: enm(MEAL_KINDS),
+    label: str("nom court du repas en français, 6 mots au plus ; vide si « rien »"),
+    foods: arr(
+      obj(
+        { name: str("aliment en français, 5 mots au plus"), g: num("grammes servis (ou ml), tel que mangé"), ...PER_100, group: enm(FOOD_GROUPS) },
+        ["name", "g", "kcal100", "protein100", "carbs100", "fat100", "group"],
+      ),
+    ),
+    sure: enm(MEAL_SURE, "sûreté de l'estimation"),
+    ask: obj(
+      {
+        question: str("une question courte si un ingrédient invisible change le repas de plus de 60 kcal, sinon vide"),
+        options: arr(
+          obj({ label: str("réponse, 4 mots au plus"), name: str("aliment à ajouter ; vide : rien"), g: num("grammes à ajouter ; 0 : rien"), ...PER_100 }, ["label", "name", "g", "kcal100", "protein100", "carbs100", "fat100"]),
+        ),
+      },
+      ["question", "options"],
+    ),
+  },
+  ["look", "kind", "label", "foods", "sure", "ask"],
+);
+
 /** Schémas de sortie par fonction (transmis tels quels à l'API). */
 export const OUTPUT_SCHEMAS: Readonly<Record<Fn, JsonSchema>> = Object.freeze({
   dictee: obj({ alerte: ALERT_SCHEMA, actions: arr({ anyOf: DICTEE_ACTIONS }), reply: str("une phrase : ce que tu as compris, rien n'est encore enregistré") }, ["alerte", "actions", "reply"]),
@@ -477,6 +552,7 @@ export const OUTPUT_SCHEMAS: Readonly<Record<Fn, JsonSchema>> = Object.freeze({
     },
     ["lines", "program", "unmapped"],
   ),
+  repas: REPAS_SCHEMA,
 });
 
 const absentHint = (s: JsonSchema): string =>

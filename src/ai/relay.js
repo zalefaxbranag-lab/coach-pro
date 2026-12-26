@@ -11,7 +11,7 @@ import { detectDangerIn, freeTexts } from "./safety.js";
 import { violenceRead } from "./violence-read.js";
 
 /** @typedef {import("./safety.js").DangerKind} DangerKind */
-/** @typedef {'import'|'dictee'|'question'|'brouillon'|'resume_bilan'} AIFn */
+/** @typedef {'import'|'dictee'|'question'|'brouillon'|'resume_bilan'|'repas'} AIFn */
 /**
  * `offline` : le relais n'a pas pu être joint (réseau). Message « Pas de connexion » seulement si le navigateur se dit
  * hors ligne ; sinon le téléphone est en ligne et seul le relais manque : `UNREACHABLE_MESSAGE`.
@@ -25,15 +25,17 @@ import { violenceRead } from "./violence-read.js";
 /** @typedef {{ signal?:AbortSignal, timeoutMs?:number }} AIOptions */
 
 /** Fonctions proposées par le relais. */
-export const AI_FNS = Object.freeze(/** @type {AIFn[]} */ (["import", "dictee", "question", "brouillon", "resume_bilan"]));
+export const AI_FNS = Object.freeze(/** @type {AIFn[]} */ (["import", "dictee", "question", "brouillon", "resume_bilan", "repas"]));
 
 /** Tailles maximales acceptées par le relais (pour les compteurs de l'interface). Octets : après décodage du base64. */
 export const AI_LIMITS = Object.freeze({
   dicteeText: 2000,
   questionText: 1500,
+  repasText: 600,
   importText: 40000,
   pdfBytes: 8 * 1024 * 1024,
   imageBytes: 5 * 1024 * 1024,
+  repasBytes: 2 * 1024 * 1024,
 });
 
 /** Délais par défaut (ms) : l'import d'un document est long, le reste court. */
@@ -132,6 +134,11 @@ function precheck(fn, input) {
       if (t.length > AI_LIMITS.importText) return long(AI_LIMITS.importText);
     } else if (kind === "pdf" && base64Bytes(input.data) > AI_LIMITS.pdfBytes) return fail("too_large", "Ce PDF est trop lourd (8 Mo au plus).");
     else if (kind === "image" && base64Bytes(input.data) > AI_LIMITS.imageBytes) return fail("too_large", "Cette image est trop lourde (5 Mo au plus).");
+  } else if (fn === "repas") {
+    const t = typeof input.text === "string" ? para(input.text) : "";
+    if (t.length > AI_LIMITS.repasText) return long(AI_LIMITS.repasText);
+    if (typeof input.data !== "string" || !input.data) return t ? null : fail("bad_request", "Photo ou texte manquant.");
+    if (base64Bytes(input.data) > AI_LIMITS.repasBytes) return fail("too_large", "Cette photo est trop lourde (2 Mo au plus).");
   }
   return null;
 }
@@ -166,9 +173,34 @@ function checkResult(fn, r) {
       const lines = strings(r.lines), unmapped = strings(r.unmapped);
       return isObj(r.program) && Array.isArray(r.program.sessions) && lines && unmapped ? { program: r.program, lines, unmapped } : null;
     }
+    case "repas":
+      return checkMeal(r);
     default:
       return null;
   }
+}
+
+/** Nombre fini entre 0 et `max`, sinon null. @param {unknown} v @param {number} max */
+const within = (v, max) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max ? v : null);
+/** Un aliment lu par l'IA, ou null. @param {any} f */
+function checkFood(f) {
+  if (!isObj(f) || typeof f.name !== "string" || !f.name.trim()) return null;
+  const g = within(f.g, 5000), kcal = within(f.kcal, 30000), protein = within(f.protein, 5000), carbs = within(f.carbs, 5000), fat = within(f.fat, 5000);
+  if (!g || kcal === null || protein === null || carbs === null || fat === null) return null;
+  return { name: f.name.trim().slice(0, 60), g, kcal, protein, carbs, fat, ...(typeof f.group === "string" ? { group: f.group } : {}) };
+}
+/** Un repas lu : aliments complets, au plus une question. « rien » : pas de repas sur la photo. @param {Record<string, any>} r */
+function checkMeal(r) {
+  if (!["repas", "etiquette", "rien"].includes(r.kind) || !Array.isArray(r.foods)) return null;
+  const foods = r.foods.map(checkFood).filter(Boolean);
+  if (r.kind === "rien" || !foods.length) return { kind: "rien", label: "", foods: [], sure: "basse" };
+  const out = /** @type {any} */ ({ kind: r.kind, label: typeof r.label === "string" ? r.label.trim().slice(0, 80) : "", foods, sure: ["haute", "moyenne", "basse"].includes(r.sure) ? r.sure : "moyenne" });
+  if (isObj(r.ask) && typeof r.ask.question === "string" && Array.isArray(r.ask.options)) {
+    const options = r.ask.options.filter((/** @type {any} */ o) => isObj(o) && typeof o.label === "string" && o.label.trim())
+      .map((/** @type {any} */ o) => { const add = checkFood(o.add); return add ? { label: o.label.trim(), add } : { label: o.label.trim() }; });
+    if (options.length > 1) out.ask = { question: r.ask.question.trim(), options };
+  }
+  return out;
 }
 
 /**
