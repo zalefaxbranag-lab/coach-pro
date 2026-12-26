@@ -30,6 +30,10 @@ export function withoutMoment(label) {
   return t ? t.charAt(0).toUpperCase() + t.slice(1) : label;
 }
 
+const INSIDE = new RegExp(`(^|[\\s,(])${SOME_TIME}(?![a-zà-ÿ])`, "gi");
+/** Le même, où que le moment soit dit (« une pizza ce midi » → « une pizza ») : il vient d'être changé à la main. "" : il ne disait que ça. @param {string} label */
+export const noMoment = label => withoutMoment(label).replace(INSIDE, "$1").replace(/\s{2,}/g, " ").replace(/^[\s,:;–—-]+|[\s,:;–—-]+$/g, "");
+
 export const WEEK_DAYS = Object.freeze(["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]);
 const SAME = /\b(?:memes?|pareil(?:le)?s?|idem|comme|rebelote|habituel(?:le)?s?|restes?)\b/;
 /** Un seul mot qui se suffit : « idem ». */

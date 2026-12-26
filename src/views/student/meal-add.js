@@ -53,13 +53,6 @@ export function useMealAdd({ w, me, date, now }) {
     aim.current = to;
     if (me && !seenIds(w, me.id, "photo").length) setSheet({ k: "photo", then: which }); else pick(which);
   };
-  /** Un repas de la journée type attend à cette heure-ci : la photo prend sa place, et la feuille le dit. */
-  const slotNow = () => {
-    if (!me || late) return "";
-    const p = E.planDay(w, me.id, day, Date.now()), at = E.mealMoment(/** @type {any} */ ({ id: "", at: Date.now(), label: "" }), tz);
-    const s = p && p.meals.find(m => m.state === "attente" && m.moment === at);
-    return s ? s.id : "";
-  };
   /** @param {any} e */
   const onFile = async e => {
     const f = /** @type {File|undefined} */ (e.currentTarget.files && e.currentTarget.files[0]);
@@ -69,7 +62,7 @@ export function useMealAdd({ w, me, date, now }) {
     if (no) { toast(no, { tone: "danger" }); return; }
     setShot(urlFor(f)); setSheet({ k: "repas", id: null, fresh: "neuf" });
     try {
-      const small = await shrinkPhoto(f, SIDE, QUALITY), blobId = await putBlob(small), planId = aim.current.planId || slotNow();
+      const small = await shrinkPhoto(f, SIDE, QUALITY), blobId = await putBlob(small), planId = aim.current.planId;
       const meals = E.mealsOf((E.daysOf(store.get(), me.id) || {})[day]);
       store.update("Photo d'un repas", x => E.logMeal(x, { clientId: me.id, blobId, wait: true, ...(late ? { date: day, moment: freeMoment(meals, tz) } : {}), ...(planId ? { planId, other: true } : {}) }, Date.now()));
       const meal = E.mealsOf((E.daysOf(store.get(), me.id) || {})[day]).find(m => m.blobId === blobId);

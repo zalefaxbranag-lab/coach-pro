@@ -70,6 +70,12 @@ test("sans réseau : la photo attend, ne compte pas, puis se lit", () => {
   assert.equal(day(n, id).meals[0].wait, undefined); assert.equal(day(n, id).meals[0].kcal, 780); assert.equal(day(n, id).meals[0].label, "Pizza");
 });
 
+test("« 10 pizzas » : le repas se garde, jamais ses 10 400 kcal, même avec ses aliments lus", () => {
+  const { w, id } = fresh(), t = "10 pizzas", n = E.logMeal(w, { clientId: id, text: t, label: t, foods: /** @type {any} */ (foodsIn(t)).foods }, NOW), m = day(n, id).meals[0];
+  assert.deepEqual([m.label, m.kcal, m.protein, m.foods], [t, undefined, undefined, undefined]);
+  assert.equal(day(E.logMeal(w, { clientId: id, text: "2 pizzas", foods: /** @type {any} */ (foodsIn("2 pizzas")).foods }, NOW), id).meals[0].kcal, 2080);
+});
+
 test("aliments propres : rien d'absurde n'entre", () => {
   assert.deepEqual(cleanFoods([null, { name: "", g: 10 }, { name: "X", g: -3 }, { name: "Y", g: 1e9 }, { name: "Huile", g: 10, kcal: 1e6, protein: 50 }]), [{ name: "Huile", g: 10, kcal: 95, protein: 10, carbs: 0, fat: 0 }]);
   assert.equal(nextGrams(150, 1), 160); assert.equal(nextGrams(150, -1), 140); assert.equal(nextGrams(5, -1), 0); assert.equal(nextGrams(13, 1), 15);
@@ -150,6 +156,46 @@ test("autre chose, plus copieux : la suite peut s'alléger, jamais sous la moiti
   assert.equal(/** @type {any} */ (P.planDay(minor, id, TODAY, at(14))).offer, null);
   // Le lendemain, plus rien à « rattraper ».
   assert.equal(/** @type {any} */ (P.planDay(n, id, TODAY, at(10) + 86400000)).offer, null);
+});
+
+test("écrit à l'heure d'un repas prévu : il en tient la place, jamais « en plus » de lui-même ; petit, ou dit « en plus » : à part", () => {
+  const { w, id, ids } = planned(), noon = at(12, 30), eat = (/** @type {any} */ x, /** @type {string} */ text, t = noon) => E.logMeal(x, { clientId: id, text, label: text, foods: /** @type {any} */ (foodsIn(text)).foods }, t);
+  const see = (/** @type {any} */ x) => /** @type {any} */ (P.planDay(x, id, TODAY, at(14))), lunch = (/** @type {any} */ x) => see(x).meals.find((/** @type {any} */ m) => m.moment === "midi");
+  // Le vrai cas : « riz, poulet et salade » à midi. Ni un repas en trop, ni 500 kcal à couper.
+  let n = eat(w, "Midi : riz, poulet et salade");
+  assert.deepEqual([lunch(n).state, lunch(n).meal.label, see(n).extra.length, see(n).offer], ["autre", "Midi : riz, poulet et salade", 0, null]);
+  assert.notEqual(P.nextPlanned(n, id, at(14))?.moment, "midi");
+  const mid = day(n, id).meals[0].id;
+  // Il le dit « en plus » : à part, et le déjeuner attend toujours ; « à la place » : il y revient.
+  n = E.editMeal(n, { clientId: id, mealId: mid, planId: null }, noon);
+  assert.deepEqual([lunch(n).state, see(n).extra.length], ["attente", 1]);
+  n = E.editMeal(n, { clientId: id, mealId: mid, planId: ids[1] }, noon);
+  assert.deepEqual([lunch(n).state, see(n).extra.length, day(n, id).meals[0].plus], ["autre", 0, undefined]);
+  // Rangé au goûter : il ne tient plus la place du déjeuner.
+  n = E.editMeal(n, { clientId: id, mealId: mid, moment: "gouter" }, noon);
+  assert.equal(lunch(n).state, "attente"); assert.deepEqual([day(n, id).meals[0].planId, day(n, id).meals[0].label, E.mealMoment(day(n, id).meals[0], "Europe/Paris")], [undefined, "Riz, poulet et salade", "gouter"]);
+  // Un café avec un carré de chocolat à midi : ce n'est pas le déjeuner. Sans chiffre du tout : il compte comme le repas.
+  assert.deepEqual([lunch(eat(w, "un café")).state, see(eat(w, "un café")).extra.length], ["attente", 1]);
+  assert.equal(lunch(E.logMeal(w, { clientId: id, label: "kig ha farz" }, noon)).state, "autre");
+  // Deux repas à midi : le premier tient la place, l'autre est en plus.
+  const two = eat(eat(w, "poulet, riz"), "pâtes bolognaise", noon + 60000);
+  assert.deepEqual([lunch(two).meal.label, see(two).extra.map((/** @type {any} */ m) => m.label)], ["poulet, riz", ["pâtes bolognaise"]]);
+  // La journée type change ensuite : ce qui était rattaché se range de nouveau par son heure, sans devenir « en trop ».
+  const ate = P.eatPlanned(w, { clientId: id, planId: ids[1] }, noon), fresh2 = P.setMealPlan(ate, { clientId: id, meals: suggestPlan({ kcal: 2000, protein: 130, fat: 65 }, { seed: 3 }).map((/** @type {any} */ m, /** @type {number} */ i) => ({ ...m, id: `neuf-${i}` })), by: "coach" }, noon + 60000);
+  assert.deepEqual([see(fresh2).extra.length, lunch(fresh2).state === "attente", see(fresh2).offer], [0, false, null]);
+});
+
+test("« Quand » changé à la main : il gagne toujours sur les mots du repas, qui restent lisibles", () => {
+  const { w, id } = fresh(), to = (/** @type {string} */ label, /** @type {string} */ moment) => {
+    const n = E.logMeal(w, { clientId: id, label, kcal: 500 }, at(13)), m = day(n, id).meals[0], o = day(E.editMeal(n, { clientId: id, mealId: m.id, moment }, at(13)), id).meals[0];
+    return [o.label, E.mealMoment(o, "Europe/Paris")];
+  };
+  assert.deepEqual(to("Une pizza ce midi", "soir"), ["Une pizza", "soir"]);
+  assert.deepEqual(to("Ce midi : restes d'hier soir", "gouter"), ["Restes d'hier", "gouter"]);
+  assert.deepEqual(to("Petit-déjeuner : tartines", "midi"), ["Tartines", "midi"]);
+  assert.deepEqual(to("Quiche, salade", "soir"), ["Quiche, salade", "soir"]);
+  assert.deepEqual(to("Une pizza ce midi", "midi"), ["Une pizza ce midi", "midi"], "même moment : ses mots ne bougent pas");
+  assert.deepEqual(to("Dîner", "midi"), ["Déjeuner", "midi"]);
 });
 
 test("mangé comme prévu, plat remplacé, demande au coach", () => {

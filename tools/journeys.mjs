@@ -25,6 +25,7 @@
 import { createRequire } from "node:module";
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { serve } from "./serve.mjs";
 import { edges } from "./audit.mjs";
 
@@ -555,10 +556,10 @@ async function readFirst(t) {
 /** Ouvre les chiffres d'un bilan (et son résumé entier), s'ils sont repliés. @param {any} t */
 const figures = async t => { await t.see(/Sa semaine/, { timeout: 10000 }); const b = t.page.getByRole("button", { name: "Voir les chiffres", exact: true }).first(); if (await b.count()) { await b.click(); await t.page.waitForTimeout(300); } };
 /** Le nom d'un onglet du bas, seul. */
-const TAB_NAMES = /^\/\^(Aujourd'hui|Élèves|Clients|Programmes|Paiements|Moi|Séances|Progrès)\$?\/$/;
+const TAB_NAMES = /^\/\^(Aujourd'hui|Élèves|Clients|Programmes|Paiements|Moi|Séances|Nutrition|Progrès)\$?\/$/;
 /** Fiche élève : la page rangée derrière une ligne → son onglet, et le début de la ligne. @type {Record<string, [string, RegExp]>} */
 const FICHE = { Semaine: ["Suivi", /^Sa semaine/], Changements: ["Suivi", /^\d+ changements?/], "Progrès": ["Suivi", /^Ses progrès/], "Séances passées": ["Suivi", /^Séances passées/], "Règles": ["Programme", /^Règles pour/],
-  "Santé": ["Infos", /^Santé/], Repas: ["Infos", /^Repas/], Habitudes: ["Infos", /^Habitudes/], Paiements: ["Infos", /^Formule et paiements/], Notes: ["Infos", /^Notes privées/] };
+  "Santé": ["Infos", /^Santé/], Habitudes: ["Infos", /^Habitudes/], Paiements: ["Infos", /^Formule et paiements/], Notes: ["Infos", /^Notes privées/] };
 
 J("C01", "coach", "Première ouverture : entrer dans la démo à son nom et sa couleur", { key: true }, async t => {
   await t.step("accueil sans démo", async () => {
@@ -1807,25 +1808,28 @@ J("C25", "coach", "Modes Essentiel / Complet / Expert : ce que voit chaque élè
     await t.pickStudent("Martine");
     await t.see(/Bon(?:jour|soir) Martine/);
     await t.notSee(/kcal|Protéines|RIR|RPE/, "chiffres avancés affichés en Essentiel");
-    await openDay(t, "Mes repas");
-    await t.see(/sans chiffres/i);
-    await t.page.keyboard.press("Escape");
-    await t.sheetClosed();
+    await openFood(t);
+    await t.see(/Ton assiette du jour|repas notés?/);
+    await t.notSee(/kcal|\d+ g\b|Protéines/, "des chiffres dans la nutrition de qui a choisi « Sans chiffres »");
+    await openFoodPage(t, "idees");
+    await t.notSee(/kcal|\d+ g\b/, "des chiffres dans ses idées de repas");
   });
-  await t.step("Complet (Julie) : forme du jour, pesée, habitudes, sans calories", async () => {
+  await t.step("Complet (Julie) : forme du jour, pesée, habitudes sur l'accueil ; ses calories dans leur onglet", async () => {
     await t.pickStudent("Julie");
     await t.see(/Mon poids/);
     ok(await t.page.locator(".sa-myday [role=checkbox]").count() > 0, "aucune habitude à cocher sur l'accueil");
-    await t.notSee(/kcal/, "calories affichées en Complet sans suivi des calories");
+    await t.notSee(/kcal/, "des calories sur l'accueil avant le premier repas");
+    await openFood(t);
+    await t.see(/2 110\s+kcal restantes/);
   });
   await t.step("Expert (Antoine) : calories, protéines, cible du coach", async () => {
     await t.pickStudent("Antoine");
-    await openDay(t, "Mes repas");
-    await t.see(/kcal/);
+    await openFood(t);
+    await t.see(/kcal restantes/);
     await t.see(/Protéines/);
-    await t.see(/Cible fixée par Léa/);
-    await t.page.keyboard.press("Escape");
-    await t.sheetClosed();
+    await openFoodPage(t, "reglages");
+    await t.see(/Fixé par Léa\./);
+    ok(!(await t.btn(/^Le changer$/).count()), "la cible fixée par le coach se change chez l'élève");
   });
 });
 
@@ -1949,17 +1953,19 @@ J("C28", "coach", "Mentions et confidentialité : depuis l'accueil et depuis Moi
   });
 });
 
-J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défaut, programme suggéré selon l'objectif, « Choisir plus tard » → premier message sans programme promis ; l'élève lit les mêmes mots", {}, async t => {
+J("C29", "coach", "Inviter une novice : Essentiel et nutrition complète par défaut, programme suggéré selon l'objectif, « Choisir plus tard » → premier message sans programme promis ; l'élève lit les mêmes mots", {}, async t => {
   await t.enterCoach();
   let link = "";
-  await t.step("Ajouter : trois champs, un programme déjà choisi ; tout le reste attend sous « Plus d'options »", async () => {
+  await t.step("Ajouter : quatre champs, le programme et la nutrition déjà choisis ; tout le reste attend sous « Plus d'options »", async () => {
     await t.tap(/^Élèves$/);
     await t.tap(/^Ajouter un élève$/);
     await t.see(/Ajouter un élève/);
     await t.fill(/^Prénom/, "Nadia");
     const asked = await t.page.locator(".cc-inv-form input:visible, .cc-inv-form select:visible, .cc-inv-form textarea:visible").count();
-    ok(asked === 3, `${asked} champs d'entrée au lieu de 3`);
-    await t.notSee(/[Rr]epas :/, "un suivi des repas est choisi d'office");
+    ok(asked === 4, `${asked} champs d'entrée au lieu de 4`);
+    const nu = t.page.getByRole("combobox", { name: "Nutrition" }).first();
+    ok((await textOf(nu.locator("option:checked"))) === "Complète", "la nutrition complète n'est pas choisie d'office");
+    await t.see(/Calories, protéines, glucides et lipides, avec la photo du plat\./);
     await inviteMore(t);
   });
   const sel = t.page.getByRole("combobox", { name: "Programme" }).first();
@@ -1973,12 +1979,10 @@ J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défa
     await t.chip("Perte de poids");
     ok((await plain(sel.inputValue())) === lose, "revenir à « Perte de poids » ne redonne pas son programme");
   });
-  await t.step("« Son app » : Essentiel, décrit comme l'élève le verra ; repas « Aucun » coché", async () => {
+  await t.step("« Son app » : Essentiel, décrit comme l'élève le verra", async () => {
     const ess = t.page.locator(".cc-option").filter({ hasText: /^Essentiel/ }).first();
     ok((await ess.getAttribute("aria-pressed")) === "true", "Essentiel n'est pas coché");
     ok(/séance guidée/.test(await textOf(ess)) && /ressenti en mots/.test(await textOf(ess)), `Essentiel décrit : ${await textOf(ess)}`);
-    const none = t.page.locator(".cc-option").filter({ hasText: /^Aucun/ }).first();
-    ok((await none.getAttribute("aria-pressed")) === "true", "le suivi des repas « Aucun » n'est pas coché");
   });
   await t.step("« Choisir plus tard » : le premier message ne promet plus un programme prêt (CP-14)", async () => {
     await sel.selectOption({ label: "Choisir plus tard" });
@@ -2012,7 +2016,11 @@ J("C29", "coach", "Inviter une novice : Essentiel et repas « Aucun » par défa
     await openMoi(s, "suivi");
     await s.see(/Suivi Essentiel, choisi par Léa/);
     await s.see(/ta séance guidée, ton ressenti en mots/);
-    await s.notSee(/calories à compter|plan de repas/, "Moi parle de repas que le niveau ne montre pas");
+  });
+  await s.step("son onglet Nutrition est là dès le premier jour : la photo du plat, et de quoi calculer son repère", async () => {
+    await openFood(s);
+    await s.see(/Combien te faut-il \?/);
+    ok(await s.btn(/^Prendre mon plat en photo$/).count(), "pas de bouton photo");
   });
 });
 
@@ -2195,10 +2203,13 @@ async function openNote(t, re) {
   const s = await t.sheetOpen(/./);
   await t.tap(re, s);
 }
-/** « Ma journée » : la feuille d'une ligne (« Mes repas », « Mon poids »), ouverte une seule fois. @param {any} t @param {string} what */
+/** « Ma journée » : la feuille d'une ligne (« Mon poids »), ouverte une seule fois ; depuis Nutrition, par l'onglet « Aujourd'hui ». @param {any} t @param {string} what */
 async function openDay(t, what) {
   const there = t.page.locator(".sheet[role=dialog]").filter({ has: t.page.locator(".sheet-head", { hasText: what }) });
-  if (!(await there.count())) await t.tap(new RegExp(`^${what}`), ".sa-myday");
+  if (!(await there.count())) {
+    if (await t.page.evaluate(() => /\/nutrition/.test(location.hash))) await t.tap(/^Aujourd'hui$/);
+    await t.tap(new RegExp(`^${what}`), ".sa-myday");
+  }
   return t.sheetOpen(new RegExp(`^${what}$`));
 }
 /** L'aperçu d'une séance : « Comment faire ? » de chaque exercice de `names`, là où se lit la raison de sa charge. → leurs textes. */
@@ -2224,12 +2235,61 @@ async function openProgres(t, page) {
   await t.tap({ records: /^Mes (?:records|exercices)/, poids: /^Poids et photos/, regularite: /^Ma régularité/ }[page]);
   await t.page.waitForFunction(p => location.hash.includes(`/progres/${p}`), page, { timeout: 5000 }).catch(() => { throw new Check(`« Progrès » n'ouvre pas la page « ${page} »`); });
 }
-/** Un repas tapé dans « Mes repas », puis « Noter ». */
+/** L'onglet « Nutrition » de l'élève, à la journée d'aujourd'hui. @param {any} t */
+async function openFood(t) {
+  if (await t.page.locator(".sheet[role=dialog]").count()) { await t.page.keyboard.press("Escape"); await t.sheetClosed(); }
+  if (!(await t.page.evaluate(() => /\/nutrition(?:\?|$)/.test(location.hash)))) await t.tap(/^Nutrition$/);
+  await t.page.locator(".nu-add").first().waitFor({ state: "visible", timeout: 10000 }).catch(() => { throw new Check("l'onglet « Nutrition » ne s'ouvre pas"); });
+}
+/** Nutrition → une de ses pages, par sa ligne. @param {any} t @param {'semaine'|'journee'|'idees'|'reglages'} page */
+async function openFoodPage(t, page) {
+  await openFood(t);
+  await t.tap({ semaine: /^Ma semaine/, journee: /^Ma journée type/, idees: /^Idées de repas/, reglages: /^Mes réglages/ }[page]);
+  await t.page.waitForFunction(p => location.hash.includes(`/nutrition/${p}`), page, { timeout: 5000 }).catch(() => { throw new Check(`« Nutrition » n'ouvre pas la page « ${page} »`); });
+}
+/** Nutrition → « Écrire » (une seule fois) : la feuille où l'on tape son repas. @param {any} t */
+async function openWrite(t) {
+  const there = t.page.locator(".sheet[role=dialog]").filter({ has: t.page.locator(".sheet-head", { hasText: "Écrire un repas" }) });
+  if (!(await there.count())) { await openFood(t); await t.tap(/^Écrire$/, ".nu-add"); }
+  return t.sheetOpen(/^Écrire un repas$/);
+}
+/** Fiche du coach, onglet « Nutrition » → « Repères et affichage ». @param {any} t @param {string} first */
+async function openTargets(t, first) {
+  await t.tap(/^Repères et affichage/);
+  return t.sheetOpen(new RegExp(`^Nutrition (?:de |d')${first}$`));
+}
+/** Un repas tapé, puis « Noter ». @param {any} t @param {string} text */
 async function addMeal(t, text) {
-  const s = await openDay(t, "Mes repas");
+  const s = await openWrite(t);
   await s.getByRole("textbox", { name: "Noter un repas" }).first().fill(text);
   await t.tap(/^Noter$/, s);
 }
+/** Un plat pris en photo : le fichier arrive comme de l'appareil. La toute première fois, l'app dit d'abord ce que devient la photo ; → l'a-t-elle dit ?
+ * @param {any} t @param {string} [name] un plat de src/demo/plats @param {RegExp} [button] */
+async function snapMeal(t, name = "volaille", button = /^Prendre mon plat en photo$/) {
+  /** @type {any} */
+  let camera = null;
+  const on = (/** @type {any} */ c) => { camera = c; };
+  t.page.once("filechooser", on);
+  await t.tap(button);
+  const told = t.page.getByRole("button", { name: /^J'ai compris, on y va$/ });
+  for (let i = 0; i < 30 && !camera && !(await told.count()); i++) await t.page.waitForTimeout(100);
+  const first = !camera && (await told.count()) > 0;
+  if (first) await told.click();
+  for (let i = 0; i < 30 && !camera; i++) await t.page.waitForTimeout(100);
+  t.page.off("filechooser", on);
+  ok(camera, "l'appareil photo ne s'ouvre pas");
+  await camera.setFiles(fileURLToPath(new URL(`../src/demo/plats/${name}.jpg`, import.meta.url)));
+  return first;
+}
+/** Ce que l'IA lit sur la photo du plat « volaille » : une vraie réponse du relais, enregistrée. */
+const PLATE_READ = { status: 200, json: { ok: true, result: { kind: "repas", label: "Poulet épicé, riz et roquette", sure: "basse", foods: [
+  { name: "Poulet épicé cuit", g: 130, kcal: 228, protein: 33.8, carbs: 2.6, fat: 9.1, group: "proteine" },
+  { name: "Riz cuisiné aux épices", g: 130, kcal: 202, protein: 4.6, carbs: 33.8, fat: 5.2, group: "feculent" },
+  { name: "Roquette", g: 45, kcal: 11, protein: 1.2, carbs: 0.9, fat: 0.3, group: "legume" },
+  { name: "Myrtilles", g: 15, kcal: 9, protein: 0.1, carbs: 1.8, fat: 0, group: "fruit" },
+  { name: "Copeaux de fromage", g: 6, kcal: 24, protein: 2, carbs: 0.1, fat: 1.7, group: "laitage" },
+], ask: { question: "Y avait-il une vinaigrette sur la salade ?", options: [{ label: "Non, sans sauce" }, { label: "Oui, vinaigrette", add: { name: "Vinaigrette", g: 15, kcal: 69, protein: 0.1, carbs: 0.5, fat: 7.5 } }, { label: "Oui, huile d'olive", add: { name: "Huile d'olive", g: 10, kcal: 90, protein: 0, carbs: 0, fat: 10 } }] } } } };
 /** Une pesée dans « Mon poids », enregistrée. @param {any} t @param {string} kg « 63,8 » */
 async function noteWeight(t, kg) {
   const s = await openDay(t, "Mon poids"), f = s.getByRole("textbox", { name: "Poids (kg)" }).first();
@@ -2501,15 +2561,18 @@ J("E03", "élève", "Aujourd'hui : forme en 3 touches, pesée, repas, habitude ;
     await t.sheetClosed();
     await t.see(/Mon poids\s+63,8 kg/);
   });
-  await t.step("« Mes repas » : « Midi : riz, poulet et salade »", async () => {
+  await t.step("« Mes repas » ouvre Nutrition ; « Écrire » : « Midi : riz, poulet et salade », lu sur place", async () => {
     await t.tap(/^Mes repas/);
-    const sh = await t.sheetOpen(/^Mes repas$/);
+    const sh = await openWrite(t);
     await sh.getByRole("textbox", { name: "Noter un repas" }).first().fill("Midi : riz, poulet et salade");
+    await t.see(/Riz cuit\s+\d+ g[\s\S]*Poulet\s+\d+ g[\s\S]*kcal · \d+ g de protéines/);
     await t.tap(/^Noter$/, sh);
-    await t.page.waitForFunction(() => { const s = document.querySelector(".sheet"); return !s || /Riz|riz/.test(/** @type {any} */ (s).innerText); }, null, { timeout: 5000 }).catch(() => {});
-    if (await t.page.locator(".sheet[role=dialog]").count()) await t.tap(/^Fermer$/, sh);
     await t.sheetClosed();
-    await t.see(/Mes repas\s+(?:1 repas noté|\d[\d ]* (?:kcal|\/))/);
+    await t.toast(/Repas noté : \+5 points\./);
+    await t.see(/kcal restantes/);
+    await t.tap(/^Aujourd'hui$/);
+    await t.see(/Mes repas\s+Petit-déjeuner · Porridge banane et amandes/, { msg: "« Mes repas » ne dit pas le prochain repas de la journée type" });
+    ok(await t.page.locator('.sa-myday [data-part="repas"].on').count() === 1, "« Mes repas » n'est pas coché sur l'accueil");
     const m = await t.world(w => { const days = w.days[w.me.clientId]; const k = Object.keys(days).sort().pop(); const x = (days[k].meals || [])[0]; return x ? { label: x.label, text: x.text } : null; });
     if (m && m.label !== "Midi : riz, poulet et salade") t.note(`Repas tapé « Midi : riz, poulet et salade », affiché et enregistré « ${m.label} »${m.text ? ` (texte d'origine gardé : « ${m.text} »)` : " (texte d'origine non gardé)"} : l'app reformule le repas avec les noms de sa base d'aliments.`);
   });
@@ -2522,7 +2585,7 @@ J("E03", "élève", "Aujourd'hui : forme en 3 touches, pesée, repas, habitude ;
   await t.step("enregistré : tout est là après rechargement", async () => {
     await t.reload();
     await t.see(/Mon poids\s+63,8 kg/);
-    await t.see(/Mes repas\s+(?:1 repas noté|\d[\d ]* (?:kcal|\/))/);
+    ok(await t.page.locator('.sa-myday [data-part="repas"].on').count() === 1, "« Mes repas » n'est plus coché après rechargement");
     ok((await t.page.getByRole("checkbox", { name: nb(/^Boire 1,5 L d'eau/) }).first().getAttribute("aria-checked")) === "true", "l'habitude n'est plus cochée après rechargement");
     await openNote(t, /^Ma forme du jour/);
     for (const x of ["Bien dormi", "Haute", "Aucune"]) ok(await t.page.getByRole("button", { name: x, exact: true }).first().getAttribute("aria-pressed") === "true", `« ${x} » n'est plus choisi après rechargement`);
@@ -2538,7 +2601,7 @@ J("E03", "élève", "Aujourd'hui : forme en 3 touches, pesée, repas, habitude ;
     await t.openClient("Julie");
     await t.see(/Forme du jour/);
     await t.see(/63,8 kg/);
-    await t.see(/1 repas noté, \d+ kcal/);
+    await t.see(/1 repas noté, 520 sur 2\s100 kcal/);
     await t.see(/Habitudes/);
   });
 });
@@ -3991,16 +4054,17 @@ J("E22", "élève", "Retour après trois jours sans rien : « Bon retour », pas
   });
 });
 
-J("E23", "élève", "Repas et pesée selon le partage : « Léa ne les voit pas » + « Partager avec Léa » (annulable) ; repas dans ses mots, texte sans aliment refusé, « j'ai craqué » sans culpabilité ; pesée « rien que pour toi » ; une seule entrée de dictée", {}, async t => {
+J("E23", "élève", "Repas et pesée selon le partage : « Léa ne les voit pas », l'interrupteur « Mes repas » (annulable) ; repas dans ses mots, texte sans aliment refusé, « j'ai craqué » sans culpabilité ; pesée « rien que pour toi » ; une seule entrée de dictée", {}, async t => {
   await t.enterStudent("Martine");
   const meals = () => t.world(w => { const d = w.days[w.me.clientId]; const k = Object.keys(d).sort().pop(); return (d[k].meals || []).map(m => m.label); });
   const consent = () => t.world(w => { const c = w.clients.find(x => x.id === w.me.clientId); return c.consent || {}; });
   const pizza = "pizza 4 fromages + tiramisu (j'ai craqué)";
   let n0 = 0;
-  await t.step("Repas de Martine, non partagés : « Léa ne les voit pas : c'est pour toi. » ; pas de « à jeun »", async () => {
-    await openDay(t, "Mes repas");
-    await t.see(/Tes repas, sans chiffres\. Léa ne les voit pas : c'est pour toi\./);
-    await t.notSee(/Léa suit tes repas/);
+  await t.step("Repas de Martine, non partagés : ses réglages disent « Léa ne les voit pas. » ; pas de « à jeun »", async () => {
+    await openFoodPage(t, "reglages");
+    await t.see(/Mes repas\s+Léa ne les voit pas\./);
+    await t.see(/Sans chiffres/);
+    await t.notSee(/Léa voit tes repas/);
     await t.notSee(/à jeun/);
     n0 = (await meals()).length;
   });
@@ -4010,43 +4074,44 @@ J("E23", "élève", "Repas et pesée selon le partage : « Léa ne les voit pas 
     await t.notSee(/Noter quand même/);
     ok((await meals()).length === n0, "un texte sans aliment a été noté comme repas");
   });
-  await t.step("« bobun » : pas reconnu, « Noter quand même » → noté tel quel", async () => {
-    await addMeal(t, "bobun");
+  await t.step("« kig ha farz » : pas reconnu, « Noter quand même » → noté tel quel", async () => {
+    await addMeal(t, "kig ha farz");
     await t.see(/Je n'ai pas reconnu d'aliment/);
     await t.tap(/^Noter quand même$/);
     await t.toast(/Repas noté/);
     const m = await meals();
-    ok(m.length === n0 + 1 && m.includes("bobun"), `repas : ${JSON.stringify(m)}`);
+    ok(m.length === n0 + 1 && m.includes("kig ha farz"), `repas : ${JSON.stringify(m)}`);
   });
   await t.step("« … (j'ai craqué) » : noté dans ses mots, « Un repas ne gâche rien. On continue. »", async () => {
     await addMeal(t, pizza);
-    await t.toast(/Un repas ne gâche rien\. On continue\./);
-    await openDay(t, "Mes repas");
+    await t.toast(/Repas noté\. Un repas ne gâche rien\. On continue\./);
+    await openFood(t);
     await t.see(pizza);
+    await t.notSee(/kcal|\d+ g\b/, "des chiffres après un repas en « Sans chiffres »");
     const m = await meals();
     ok(m.includes(pizza), `repas réécrit : ${JSON.stringify(m)}`);
     await t.shot("1-repas");
   });
-  await t.step("« Partager avec Léa » → « Seulement la suite » → « Léa voit tes repas » ; « Annuler » → de nouveau rien que pour elle", async () => {
-    await t.tap(/^Partager avec Léa$/);
+  await t.step("l'interrupteur « Mes repas » → « Seulement la suite » → « Léa voit tes repas » ; « Annuler » → de nouveau rien que pour elle", async () => {
+    await openFoodPage(t, "reglages");
+    await t.page.getByRole("switch", { name: /^Mes repas/ }).click();
     await t.tap(/^Seulement la suite/); // ses repas d'avant restent pour elle, sauf si elle choisit de les montrer (VE-10)
     await t.toast(/Léa voit maintenant tes repas/);
-    await t.see(/Léa voit tes repas, sans chiffres\./);
+    await t.see(/Mes repas\s+Léa voit tes repas et leurs photos\./);
     ok((await consent()).nutrition === true, "partage des repas non enregistré");
     await t.undoToast(/Léa voit maintenant tes repas/);
-    await t.see(/Léa ne les voit pas : c'est pour toi\./);
+    await t.see(/Mes repas\s+Léa ne les voit pas\./);
     ok((await consent()).nutrition === false, "« Annuler » ne retire pas le partage des repas");
   });
   await t.step("enregistré : les repas dans ses mots après rechargement", async () => {
     await t.reload();
-    await openDay(t, "Mes repas");
+    await openFood(t);
     await t.see(pizza);
     const m = await t.saved("demo", w => { const d = w.days[w.me.clientId]; const k = Object.keys(d).sort().pop(); return (d[k].meals || []).map(x => x.label); });
-    ok(m.includes(pizza) && m.includes("bobun") && !m.includes("zzzzzz"), `repas enregistrés : ${JSON.stringify(m)}`);
+    ok(m.includes(pizza) && m.includes("kig ha farz") && !m.includes("zzzzzz"), `repas enregistrés : ${JSON.stringify(m)}`);
   });
   await t.step("Pesée : « Visible par Léa. » ; partage du poids retiré → « Rien que pour toi : Léa ne voit pas ton poids. »", async () => {
-    await t.tap(/^Fermer$/, t.sheet());
-    await t.sheetClosed();
+    await t.tap(/^Aujourd'hui$/);
     await openDay(t, "Mon poids");
     await t.see(/Visible par Léa\./);
     await t.tap(/^Fermer$/, t.sheet());
@@ -4063,10 +4128,10 @@ J("E23", "élève", "Repas et pesée selon le partage : « Léa ne les voit pas 
     await t.tap(/^Fermer$/, t.sheet());
     await t.sheetClosed();
   });
-  await t.step("Nina (Essentiel, ne se pèse pas) : ni « Mon poids » ni « Mes repas » dans sa journée", async () => {
+  await t.step("Nina (Essentiel, ne se pèse pas) : « Mes repas », pas « Mon poids », dans sa journée", async () => {
     await t.pickStudent("Nina");
     await t.see(/Bon(?:jour|soir) Nina/);
-    ok(!(await t.btn(/^Mes repas/).count()), "« Mes repas » affiché en Essentiel sans suivi des repas");
+    ok(await t.btn(/^Mes repas/).count(), "« Mes repas » absent de sa journée, alors que la nutrition est là de base");
     ok(!(await t.btn(/^Mon poids/).count()), "« Mon poids » affiché pour une élève qui ne se pèse pas");
     await t.notSee(/Pesée/);
   });
@@ -7868,10 +7933,10 @@ J("E67", "élève", "« Je suis enceinte de deux mois » écrit à Léa pendant 
     await t.see(/Une grossesse, ou un accouchement récent \?/);
     await t.see(/Mettre à jour ma santé/);
     await t.shot("apres-l-annonce");
-    const meals = await flatOf(await openDay(t, "Mes repas"));
-    ok(/l'app ne calcule pas d'objectif de calories/.test(meals), `« Mes repas » : ${meals}`);
-    await t.page.keyboard.press("Escape");
-    await t.sheetClosed();
+    await openFood(t);
+    await t.see(/l'app ne calcule pas d'objectif de calories/, { msg: "« Nutrition » ne dit pas pourquoi il n'y a plus d'objectif" });
+    await t.notSee(/kcal restantes/, "un reste de calories pendant une grossesse");
+    await t.shot("nutrition");
     await t.go("#/eleve/cycle");
     await t.see(/Pas de compte des jours/);
     await t.notSee(/Prochaines règles/, "« Mon cycle » annonce encore une date de règles");
@@ -12888,7 +12953,7 @@ J("S17", "solo", "Sans coach : « Mes habitudes » dans Moi ; choisies, elles se
   });
 });
 
-J("E126", "élève", "Refaire un repas déjà noté : ce qui revient le soir se note d'un toucher (double toucher : un seul), les premières lettres le retrouvent, « comme samedi midi » aussi ; hier vide : c'est dit, rien d'inventé ; un repas d'hier ; la même chose dictée, au bon moment", { se: true }, async t => {
+J("E126", "élève", "Refaire un repas déjà noté : ce qui revient le soir se note d'un toucher (double toucher : un seul), les premières lettres le retrouvent, « comme samedi midi » aussi ; rien ce jour-là : c'est dit, rien d'inventé ; un repas oublié de samedi ; la même chose dictée, au bon moment", { se: true }, async t => {
   await t.page.clock.install({ time: new Date("2026-12-21T20:00:00+01:00") });
   await t.enterStudent("Julie");
   t.aiOff();
@@ -12896,25 +12961,26 @@ J("E126", "élève", "Refaire un repas déjà noté : ce qui revient le soir se 
   const again = t.page.getByRole("button", { name: /^Refaire ce repas/ }).locator("visible=true");
   const list = (/** @type {string} */ day = "2026-12-21") => t.world((/** @type {any} */ w, /** @type {string} */ d) => ((((w.days.julie || {})[d]) || {}).meals || []).map((/** @type {any} */ m) => [m.label, m.moment || null, m.kcal]), day);
   const names = async () => (await again.allInnerTexts()).map((/** @type {string} */ x) => x.replace(/[\u00a0\u202f]/g, " ").split("\n")[0]);
-  const noter = () => t.page.locator(".sa-mealadd").getByRole("button", { name: "Noter", exact: true }).click();
-  await t.step("le soir, « Mes repas » : ses dîners, d'un toucher ; double toucher : un seul repas ; Annuler le retire", async () => {
-    await openDay(t, "Mes repas");
-    await t.see(/^Refaire d'un toucher$/m);
-    ok((await names()).join(" | ") === "1 pizza | 1 steak haché, purée, salade verte | 3 œufs, salade verte", `proposés : ${await names()}`);
+  const noter = () => t.sheet().getByRole("button", { name: "Noter", exact: true }).click();
+  await t.step("le soir, « Refaire » : ses dîners d'abord, d'un toucher ; double toucher : un seul repas ; Annuler le retire", async () => {
+    await openFood(t);
+    await t.tap(/^Refaire$/, ".nu-add");
+    await t.sheetOpen(/^Refaire un repas$/);
+    ok((await names()).slice(0, 3).join(" | ") === "Omelette, pommes de terre et salade | 1 steak haché, purée, salade verte | 1 pizza", `proposés : ${await names()}`);
     await t.shot("ce-qui-revient");
     await t.page.waitForTimeout(700);
     const b = await again.first().boundingBox();
     ok(!!b && b.height >= 44, `bouton de ${b && b.height} px de haut`);
     for (let i = 0; i < 2; i++) { await t.page.mouse.click(b.x + 60, b.y + b.height / 2); await t.page.waitForTimeout(140); }
     await t.page.waitForTimeout(500);
-    ok((await list()).length === 1 && (await list())[0][0] === "1 pizza", `repas notés : ${JSON.stringify(await list())}`);
+    ok((await list()).length === 1 && (await list())[0][0] === "Omelette, pommes de terre et salade", `repas notés : ${JSON.stringify(await list())}`);
     await t.sheetClosed();
     await t.shot("note");
     await t.undoToast();
     ok((await list()).length === 0, "« Annuler » ne retire pas le repas");
   });
-  await t.step("les premières lettres, puis « comme samedi midi » : le vrai repas, avec ses chiffres", async () => {
-    await openDay(t, "Mes repas");
+  await t.step("« Écrire » : les premières lettres, puis « comme samedi midi » : le vrai repas, avec ses chiffres", async () => {
+    await openWrite(t);
     await box.fill("rizz");
     await t.notSee(/^Déjà noté$/m, "un mot de travers ne propose rien");
     await box.fill("din");
@@ -12927,57 +12993,74 @@ J("E126", "élève", "Refaire un repas déjà noté : ce qui revient le soir se 
     await noter();
     await t.page.waitForTimeout(400);
     const [m] = await list();
-    ok(m && m[0] === "Riz cuit, dinde, légumes" && m[2] === 523, `noté : ${JSON.stringify(m)}`);
+    ok(m && m[0] === "Poulet, riz et haricots verts" && m[2] === 654, `noté : ${JSON.stringify(m)}`);
     await t.sheetClosed();
-    await openDay(t, "Mes repas");
+    await openWrite(t);
     ok(await box.inputValue() === "", "le champ n'est pas vidé");
   });
-  await t.step("« comme hier », et rien hier : c'est dit, rien n'est noté", async () => {
-    await box.fill("comme hier");
-    await t.see(/^Rien de noté hier soir : écris-le avec tes mots\.$/m);
+  await t.step("« comme samedi au goûter », sans goûter ce jour-là : ce qu'elle avait noté samedi, à choisir", async () => {
+    await box.fill("comme samedi au goûter");
+    await t.see(/^Samedi, tu avais noté$/m);
+    ok((await names()).length === 3, `proposés : ${await names()}`);
+    await t.page.waitForTimeout(700);
+    await noter();
+    await t.see(/^Lequel \? Touche-le, il est noté\.$/m);
+    ok((await list()).length === 1, "un repas « comme samedi au goûter » a été noté sans savoir lequel");
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
+  });
+  await t.step("Hugo, « comme vendredi soir » : rien de noté ce jour-là, c'est dit, rien n'est inventé", async () => {
+    await t.pickStudent("Hugo");
+    const his = () => t.world((/** @type {any} */ w) => ((((w.days.hugo || {})["2026-12-21"]) || {}).meals || []).length), n0 = await his();
+    await openWrite(t);
+    await box.fill("comme vendredi soir");
+    await t.see(/^Rien de noté vendredi soir : écris-le avec tes mots\.$/m);
     await t.page.waitForTimeout(700);
     await noter();
     await t.page.waitForTimeout(400);
-    ok((await list()).length === 1, "un repas « comme hier » a été noté");
-    await t.shot("rien-hier");
-    await box.fill("");
-  });
-  await t.step("un repas d'hier : son moment choisi, ce qui revient à ce moment-là", async () => {
-    await t.tap(/^Un repas d'hier à noter ou à corriger$/);
-    const k = await t.sheetOpen(/./);
-    await t.page.waitForTimeout(700);
-    await k.getByRole("button", { name: /^Midi$/ }).click();
-    await k.getByRole("button", { name: /^Refaire ce repas : Riz cuit, dinde, légumes/ }).waitFor({ state: "visible", timeout: 4000 }).catch(() => { throw new Check("pas de repas à refaire pour hier midi"); });
-    await t.shot("hier");
-    await t.page.waitForTimeout(700);
-    await k.getByRole("button", { name: /^Refaire ce repas : Riz cuit, dinde, légumes/ }).click();
-    await t.page.waitForTimeout(500);
-    const [m] = await list("2026-12-20");
-    ok(m && m[0] === "Riz cuit, dinde, légumes" && m[1] === "midi", `hier : ${JSON.stringify(m)}`);
+    ok(await his() === n0, "un repas « comme vendredi soir » a été noté");
+    await t.shot("rien-vendredi");
     await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
+    await t.pickStudent("Julie");
+    await openFood(t);
+  });
+  await t.step("un repas oublié de samedi, par la bande de la semaine : « Refaire » le range au moment qui manquait", async () => {
+    await t.page.locator(".nu-week button[aria-label*='19 décembre']").first().click();
+    await t.see(/Ajouter un repas oublié/);
+    await t.notSee(/Prendre mon plat en photo/, "l'appareil photo pour un repas de samedi");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Refaire$/, ".nu-add");
+    const k = await t.sheetOpen(/^Refaire un repas$/);
+    await t.shot("samedi");
+    await t.page.waitForTimeout(700);
+    await k.getByRole("button", { name: /^Refaire ce repas : 1 skyr, fruits rouges/ }).click();
+    await t.page.waitForTimeout(500);
+    const got = await list("2026-12-19"), m = got[got.length - 1];
+    ok(got.length === 4 && m[0] === "1 skyr, fruits rouges" && m[1] === "gouter", `samedi : ${JSON.stringify(got)}`);
     await t.sheetClosed();
   });
   await t.step("dicté : « ce midi comme hier » retrouve le repas d'hier midi ; « ce soir idem » demande lequel", async () => {
     await dictate(t, "ce midi comme hier, bien dormi");
-    await t.see(/^Midi · comme hier midi$/m);
+    await t.see(/^Midi · comme hier midi · ≈ 397 kcal · 19 g de protéines$/m);
     await t.shot("dicte");
     await t.page.waitForTimeout(700);
     await t.tap(/^Tout noter$/);
     await t.page.waitForTimeout(500);
     const got = await list();
-    ok(got.length === 2 && got[1][0] === "Riz cuit, dinde, légumes" && got[1][1] === "midi", `dicté : ${JSON.stringify(got)}`);
+    ok(got.length === 2 && got[1][0] === "Œufs brouillés, brocoli, pommes de terre, fruits" && got[1][1] === "midi", `dicté : ${JSON.stringify(got)}`);
     await dictate(t, "ce soir idem");
     const card = t.page.locator(".sb-hints .notice").filter({ hasText: nb(/Le même repas : lequel \?/) }).first();
     await card.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("« ce soir idem » ne demande pas lequel"); });
     await t.shot("lequel");
     await t.page.waitForTimeout(700);
-    await card.getByRole("button", { name: /^1 pizza$/ }).click();
-    await t.see(/^Repas : 1 pizza$/m);
+    await card.getByRole("button", { name: /^1 steak haché, purée, salade verte$/ }).click();
+    await t.see(/^Repas : 1 steak haché, purée, salade verte$/m);
     ok(await card.count() === 0, "la question reste après la réponse");
     await t.page.waitForTimeout(700);
     await t.tap(/^Tout noter$/);
     await t.page.waitForTimeout(500);
-    ok((await list()).some((/** @type {any} */ m) => m[0] === "1 pizza"), `dicté : ${JSON.stringify(await list())}`);
+    ok((await list()).some((/** @type {any} */ m) => m[0] === "1 steak haché, purée, salade verte"), `dicté : ${JSON.stringify(await list())}`);
   });
 });
 
@@ -13283,6 +13366,7 @@ J("C126", "coach", "« Il manque sa taille » : le coach l'écrit sur place, la 
   const field = (/** @type {string} */ name, /** @type {any} */ within = t.page) => within.getByRole("textbox", { name, exact: true });
   const onFiche = () => t.saved("demo", (/** @type {any} */ w) => { const c = w.clients.find((/** @type {any} */ x) => x.id === "nadia"); return [c.heightCm, c.birthYear, c.sex].join(); });
   await t.step("« Pas encore de cible » dit ce qui manque, et le bouton l'écrit", async () => {
+    await openTargets(t, "Nadia");
     await t.see(/Pas encore de cible : il manque une pesée récente, sa taille, son année de naissance et son sexe\./, { timeout: 15000 });
     await t.tap(/^Compléter sa fiche$/);
     await t.page.waitForTimeout(500);
@@ -13318,6 +13402,8 @@ J("C126", "coach", "« Il manque sa taille » : le coach l'écrit sur place, la 
   });
   await t.step("« Modifier la fiche » : 172 au lieu de 168, ce que ça change est dit avant d'enregistrer", async () => {
     await t.page.waitForTimeout(700);
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
     await t.ficheMore(/^Modifier la fiche/);
     await t.sheetOpen();
     ok(await field("Sa taille", t.sheet()).inputValue() === "168", "la taille notée n'est pas dans la fiche");
@@ -13351,6 +13437,7 @@ J("C126", "coach", "« Il manque sa taille » : le coach l'écrit sur place, la 
   await t.step("poids pas partagé : le coach lit une cible arrondie, et pourquoi", async () => {
     await t.toCoach();
     await t.go("#/coach/eleve/nadia?tab=nutrition");
+    await openTargets(t, "Nadia");
     await t.see(/environ 1 \d00 kcal par jour\. Arrondie ici, parce que son poids n'est pas partagé avec toi : son app a le chiffre exact\./, { timeout: 15000, msg: "la cible exacte dit son poids" });
     await t.shot("arrondie");
   });
@@ -14487,7 +14574,7 @@ J("C133", "coach", "Fiche élève : un nom, une phrase, « Écrire » ; chaque l
     ok(/Tout roule/.test(await textOf(t.page.locator(".ca-fstate").first())), `phrase d'état : ${await textOf(t.page.locator(".ca-fstate").first())}`);
     ok((await t.page.locator(".ca-fhead-acts .btn").allInnerTexts()).map((/** @type {string} */ x) => x.trim()).join() === (t.wide ? "" : "Écrire"), "d'autres boutons qu'« Écrire » en haut de la fiche"); // ordinateur : le champ est déjà là, à droite
     const tabs = (await t.page.getByRole("group", { name: "Sections de la fiche" }).getByRole("button").allInnerTexts()).map((/** @type {string} */ x) => x.trim());
-    ok(tabs.join() === (t.wide ? "Suivi,Programme,Infos" : "Suivi,Programme,Messages,Infos"), `onglets : ${tabs.join()}`);
+    ok(tabs.join() === (t.wide ? "Suivi,Programme,Nutrition,Infos" : "Suivi,Programme,Nutrition,Messages,Infos"), `onglets : ${tabs.join()}`);
     const g = await glance(t);
     ok(g.full.join() === (t.wide ? "Envoyer" : "") && g.h1 === 1 && g.side <= 0, JSON.stringify(g));
     await t.shot("fiche");
@@ -14518,7 +14605,7 @@ J("C133", "coach", "Fiche élève : un nom, une phrase, « Écrire » ; chaque l
   });
   await t.step("Infos : téléphone, objectif, suivi, et une page par sujet ; « Retour » rend la liste où on l'avait laissée", async () => {
     await t.ficheTab("Infos");
-    for (const [line, title] of [[/^Santé/, /Santé de Julie/], [/^Repas/, /Repas de Julie/], [/^Habitudes/, /Habitudes de Julie/], [/^Formule et paiements/, /Paiements de Julie/], [/^Notes privées/, /Notes sur Julie/]]) {
+    for (const [line, title] of [[/^Santé/, /Santé de Julie/], [/^Habitudes/, /Habitudes de Julie/], [/^Formule et paiements/, /Paiements de Julie/], [/^Notes privées/, /Notes sur Julie/]]) {
       const row = t.page.locator(".ca-tabbody button.row").filter({ hasText: nb(line) }).first();
       await row.scrollIntoViewIfNeeded();
       const at = () => t.page.evaluate(() => (document.querySelector(".ca-fiche") || {}).scrollTop || 0), from = await at();
@@ -14775,9 +14862,9 @@ J("E136", "élève", "Aujourd'hui, au premier regard : une seule chose à faire,
     for (const re of [/Dis-moi ce que tu as fait/, /Un repas/, /Mon poids/, /Une douleur/, /Ma forme du jour/, /Un jour passé/]) ok(re.test(l), `il manque ${re} : ${l}`);
     await t.shot("noter");
     await t.tap(/^Un repas/, s);
-    await t.sheetOpen(/^Mes repas$/);
-    await t.page.keyboard.press("Escape");
-    await t.sheetClosed();
+    await t.page.waitForFunction(() => /\/nutrition/.test(location.hash), null, { timeout: 5000 }).catch(() => { throw new Check("« Un repas » ne mène pas à Nutrition"); });
+    await t.see(/^Prendre mon plat en photo$/m);
+    await t.tap(/^Aujourd'hui$/);
     await openNote(t, /^Un jour passé/);
     await t.sheetOpen(/Hier/);
     await t.page.keyboard.press("Escape");

@@ -39,8 +39,8 @@ export const MOMENT_NAMES = Object.freeze({ matin: "Petit-déjeuner", midi: "Dé
 const ENDS = { matin: 11, midi: 15, gouter: 18.5, soir: 28 };
 /** Ce qui bouge dans une portion. */
 const MOVES = new Set(["feculent", "legumineuse", "gras"]);
-/** Sous 120 kcal d'écart, ou 5 % de la journée, on ne dérange personne. */
-const SMALL = 120, SHARE = 0.05;
+/** Sous 150 kcal d'écart, ou 8 % de la journée, on ne dérange personne : c'est moins que ce qu'on se trompe en lisant un repas. */
+const SMALL = 150, SHARE = 0.08;
 
 /** @param {unknown} list @returns {PlanMeal[]} */
 function cleanMeals(list) {
@@ -92,6 +92,12 @@ export function nameOf(m, foods) {
 const renamed = (m, foods) => ({ ...m, foods, ...(m.name ? { name: nameOf(m, foods) } : {}) });
 
 /**
+ * Un repas noté à l'heure d'un repas prévu en tient la place, sans qu'on ait à le dire : « riz, poulet » à midi, c'est le déjeuner. Sauf s'il est
+ * bien plus petit (un café à 10 h n'est pas le petit-déjeuner), ou si l'élève l'a dit « en plus ». @param {Meal} m @param {number} kcal ce qui était prévu
+ */
+const stands = (m, kcal) => { const k = mealMacros(m).kcal; return !m.plus && (!k || k >= kcal * 0.3); };
+
+/**
  * La journée type d'un jour, avec ce que l'élève en a dit. null : pas de journée type.
  * @param {World} w @param {string} clientId @param {string} date @param {number} now
  * @returns {{ plan:MealPlan, meals:Planned[], extra:Meal[], total:import("./food.js").Macros, offer:Offer|null, adjusted:boolean }|null}
@@ -101,16 +107,19 @@ export function planDay(w, clientId, date, now) {
   if (!c || !plan) return null;
   const day = daysOf(w, clientId)[date], said = (day && day.plan) || {}, logged = arr(day && day.meals).filter(m => m && typeof m === "object"), base = mealsFor(w, c, date, now);
   /** @type {Set<string>} */
-  const mine = new Set();
+  const mine = new Set(), ids = new Set(base.map(p => p.id));
+  // Sa journée type a pu changer depuis : un repas rattaché à un repas prévu qui n'existe plus se range de nouveau par son heure.
+  const loose = (/** @type {Meal} */ m) => !m.planId || !ids.has(m.planId);
   // Un repas noté avant que la journée type existe (elle arrive à midi, le petit-déjeuner est mangé) : il tient sa place, sans rien proposer.
-  const early = date === todayOf(c, now) ? logged.filter(m => !m.planId && typeof m.at === "number" && m.at < plan.at) : [];
+  const early = date === todayOf(c, now) ? logged.filter(m => loose(m) && typeof m.at === "number" && m.at < plan.at) : [];
   const meals = base.map(p => {
-    const adj = said.adj && said.adj[p.id], foods = adj && adj.length ? adj : p.foods, at = (/** @type {Meal[]} */ l) => l.find(m => !m.planId && !mine.has(m.id) && mealMoment(m, tzOf(c)) === p.moment), before = at(early);
+    const adj = said.adj && said.adj[p.id], foods = adj && adj.length ? adj : p.foods, sums = sumFoods(foods);
+    const at = (/** @type {Meal[]} */ l) => l.find(m => loose(m) && !mine.has(m.id) && mealMoment(m, tzOf(c)) === p.moment), before = at(early);
     // Dit sauté, puis un repas noté à cette heure-là : c'était autre chose, pas rien.
-    const meal = logged.find(m => m.planId === p.id) || before || (said.skip && said.skip[p.id] && at(logged)) || null;
+    const meal = logged.find(m => m.planId === p.id) || before || at(logged.filter(m => stands(m, sums.kcal))) || null;
     if (meal) mine.add(meal.id);
     /** @type {Planned} */
-    const out = { id: p.id, moment: p.moment, name: nameOf(p, foods), foods, base: p.foods, moved: foods !== p.foods, early: !!meal && meal === before, state: meal ? (meal.other || meal.planId !== p.id ? "autre" : "mange") : said.skip && said.skip[p.id] ? "saute" : "attente", meal, ...sumFoods(foods) };
+    const out = { id: p.id, moment: p.moment, name: nameOf(p, foods), foods, base: p.foods, moved: foods !== p.foods, early: !!meal && meal === before, state: meal ? (meal.other || meal.planId !== p.id ? "autre" : "mange") : said.skip && said.skip[p.id] ? "saute" : "attente", meal, ...sums };
     return out;
   });
   const extra = logged.filter(m => !mine.has(m.id));

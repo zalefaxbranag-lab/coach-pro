@@ -210,26 +210,26 @@ export function durHint(sec, scale) {
 /* ---------------- Repas estimés ---------------- */
 
 /** Marge des estimations de repas, dite à côté de chaque chiffre estimé. */
-export const MEAL_MARGIN = "estimation à ± 25 %";
+export const MEAL_MARGIN = "± 25 %";
 
 /**
- * Chiffres d'un repas estimé, avec leur marge : « ≈ 240 kcal · 15 g de protéines · estimation à ± 25 % ».
+ * Chiffres d'un repas estimé, avec leur marge : « ≈ 240 kcal · 15 g de protéines · ± 25 % ».
  * Vide quand il n'y a rien à montrer (aucun chiffre, ou pas de chiffres pour cet élève).
- * @param {{ kcal?: unknown, protein?: unknown }|null|undefined} a @param {boolean} show
+ * @param {{ kcal?: unknown, protein?: unknown }|null|undefined} a @param {boolean} show @param {boolean} [margin] non : un repas déjà noté, refait
  */
-export function mealFigures(a, show) {
+export function mealFigures(a, show, margin = true) {
   if (!show || !a) return "";
   const parts = [];
   if (typeof a.kcal === "number" && Number.isFinite(a.kcal)) parts.push(`≈ ${num(a.kcal, 0)} kcal`);
   if (typeof a.protein === "number" && Number.isFinite(a.protein)) parts.push(`${num(a.protein, 0)} g de protéines`);
-  return parts.length ? `${parts.join(" · ")} · ${MEAL_MARGIN}` : "";
+  return parts.length ? `${parts.join(" · ")}${margin ? ` · ${MEAL_MARGIN}` : ""}` : "";
 }
 
 /**
  * Sous un repas de l'aperçu : quand il se note, d'où il vient, ses chiffres (« Midi · comme samedi midi · ≈ 520 kcal »).
  * @param {{ kcal?: unknown, protein?: unknown, moment?: string, same?: string }} a @param {boolean} show
  */
-export const mealSub = (a, show) => [a.moment ? /** @type {Record<string, string>} */ (MEAL_MOMENTS)[a.moment] : "", a.same || "", mealFigures(a, show)].filter(Boolean).join(" · ");
+export const mealSub = (a, show) => [a.moment ? /** @type {Record<string, string>} */ (MEAL_MOMENTS)[a.moment] : "", a.same || "", mealFigures(a, show, !a.same)].filter(Boolean).join(" · ");
 
 /**
  * Chiffres des repas montrés à l'élève ? Selon le mode nutrition (K6, `nutritionModeOf` du moteur) : « calories » et

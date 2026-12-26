@@ -54,7 +54,9 @@ export function MealSheet({ me, date, mealId, shot = "", fresh = false, onAgain,
       <div class="nu-meal"><div class="nu-shot reading">${shot && html`<img src=${shot} alt="Ta photo" draggable="false" />`}<span class="nu-scan" aria-hidden="true"></span></div><${Waiting} photo slow=${false} /></div><//>`;
   }
   const foods = meal.foods || [], m = mealMacros(meal), about = isAbout(meal), at = E.mealMoment(meal, E.tzOf(me));
-  const plan = E.planDay(w, me.id, date, Date.now()), slot = plan ? plan.meals.find(p => (meal.planId ? p.id === meal.planId : p.state === "attente" && p.moment === at)) : null;
+  const plan = E.planDay(w, me.id, date, Date.now()), held = plan ? plan.meals.find(p => p.meal && p.meal.id === meal.id) : null;
+  /** Le repas prévu à cette heure-là : celui dont il tient la place, ou celui qui attend encore. */
+  const slot = held ? (held.state === "autre" ? held : null) : plan ? plan.meals.find(p => p.state === "attente" && p.moment === at) : null;
   /** @param {any} patch @param {string} [said] */
   const save = (patch, said = "Repas corrigé") => store.update(said, x => E.editMeal(x, { clientId: me.id, date, mealId: meal.id, ...patch }, Date.now()));
   /** Le repas s'en va, et sa photo avec lui une fois « Annuler » passé. @param {string} said */
@@ -129,7 +131,7 @@ export function MealSheet({ me, date, mealId, shot = "", fresh = false, onAgain,
             ${(aiAvailable() || !foods.length) && html`<button type="button" class="nu-link" onClick=${() => { haptic("tap"); setOpen("mots"); }}><${Icon} name="pencil" size=${18} />${foods.length ? "Corriger avec mes mots" : "Dire ce que c'est"}</button>`}</div>`}
         ${said.card}
         <div class="field"><span class="label">Quand</span><${Segmented} label="Quand" value=${at || ""} options=${E.MOMENTS.map(v => ({ value: v, label: E.MEAL_MOMENTS[v] }))} onChange=${(/** @type {string} */ v) => save({ moment: v })} /></div>
-        ${slot && html`<div class="field"><span class="label">${`${E.MOMENT_NAMES[slot.moment]} prévu${slot.moment === "gouter" ? "e" : ""}${NB}: ${slot.name}`}</span><${Segmented} label="Ce repas" value=${meal.planId ? "place" : "plus"}
+        ${slot && html`<div class="field"><span class="label">${`${E.MOMENT_NAMES[slot.moment]} prévu${slot.moment === "gouter" ? "e" : ""}${NB}: ${slot.name}`}</span><${Segmented} label="Ce repas" value=${held ? "place" : "plus"}
           options=${[{ value: "place", label: "À la place" }, { value: "plus", label: "En plus" }]} onChange=${(/** @type {string} */ v) => save({ planId: v === "place" ? slot.id : null })} /></div>`}
       </div>`}
       ${meal.cheer && html`<div class="nu-cheer"><${Icon} name="thumbs-up" size=${18} /><span>${meal.cheer.text || "Bravo"}</span></div>`}

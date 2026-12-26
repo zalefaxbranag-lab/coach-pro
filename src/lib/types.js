@@ -263,9 +263,10 @@
 /** @typedef {{ itemId:string, exerciseId?:string, set:number, reps?:number, kg?:number, sec?:number, m?:number,
  *   feel?:'facile'|'correct'|'dur', rir?:number, at:number, pr?:boolean }} SetLog */
 /** `foods` : ses aliments (les totaux en viennent) ; `blobId` : sa photo ; `sure` : ce que vaut la lecture ; `wait` : photo pas encore lue
- * (sans réseau) ; `planId` : ce repas prévu, mangé (`other` : autre chose à sa place).
+ * (sans réseau) ; `planId` : ce repas prévu, mangé (`other` : autre chose à sa place) ; `plus` : dit « en plus » de la journée type. Sans rien de
+ * tout ça, l'heure et la taille disent s'il tient la place d'un repas prévu (engine/meal-plan.js).
  * @typedef {{ id:string, at:number, label:string, kcal?:number, protein?:number, carbs?:number, fat?:number, foods?:Food[], text?:string, by:'eleve'|'ia', late?:number,
- *   moment?:MealMoment, blobId?:string, sure?:'haute'|'moyenne'|'basse', wait?:boolean, planId?:string, other?:boolean, cheer?:{ at:number, text?:string } }} Meal */
+ *   moment?:MealMoment, blobId?:string, sure?:'haute'|'moyenne'|'basse', wait?:boolean, planId?:string, other?:boolean, plus?:boolean, cheer?:{ at:number, text?:string } }} Meal */
 
 /** Fil de suivi */
 /** @typedef {{ id:string, clientId:string, from:'coach'|'eleve'|'app', at:number,

@@ -213,6 +213,7 @@ test("mots de la douleur : la phrase qui nomme la zone, de préférence avec « 
 test("repas estimé : chiffres avec leur marge, seulement si l'élève voit les chiffres", () => {
   assert.equal(mealFigures({ kcal: 237.4, protein: 15 }, true), `≈ 237 kcal · 15 g de protéines · ${MEAL_MARGIN}`);
   assert.equal(mealFigures({ kcal: 1240 }, true), `≈ 1\u202f240 kcal · ${MEAL_MARGIN}`);
+  assert.equal(mealFigures({ kcal: 240, protein: 15 }, true, false), "≈ 240 kcal · 15 g de protéines", "un repas refait : pas de marge à redire");
   assert.equal(mealFigures({ kcal: 240 }, false), "");
   assert.equal(mealFigures({}, true), "");
   assert.equal(mealFigures(null, true), "");

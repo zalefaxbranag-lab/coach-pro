@@ -10,6 +10,7 @@ import { isZone, isCareZone } from "../domain/zones.js";
 import { HEALTH_IDS, isFlagged, clearanceIds, jointWhere, talkIds, talkPending, formOf, healthWords } from "../domain/health.js";
 import { PREGNANCY_RULE } from "../domain/pregnancy.js";
 import { parseMeal } from "../domain/nutrition.js";
+import { noMoment } from "../domain/meal-same.js";
 import { apostrophes } from "../ai/safety.js";
 import { cloneForClient, repairProgram, diffPrograms, findItem, mergeCopyDetail, fmtSec, fmtDist, GOALS as GOAL_LIST } from "../domain/program.js";
 import { getTemplate } from "../domain/templates.js";
@@ -1194,8 +1195,10 @@ export const logMeal = cmd((w, a, now) => {
   if (kcal !== undefined && !inRange(kcal, 0, 10000)) return w;
   if ([protein, carbs, fat].some(v => v !== undefined && !inRange(v, 0, 1000))) return w;
   // Ses aliments sont connus (photo, journée type, repas refait) : les totaux en viennent, jamais d'ailleurs.
-  const foods = cleanFoods(a.foods), wait = a.wait === true && typeof a.blobId === "string";
+  // Au-delà de `MEAL_MAX` (« 10 pizzas »), le repas garde ses mots, sans aliments ni chiffres.
+  const listed = cleanFoods(a.foods), foods = sumFoods(listed).kcal <= MEAL_MAX ? listed : [], wait = a.wait === true && typeof a.blobId === "string";
   if (foods.length) ({ kcal, protein, carbs, fat } = sumFoods(foods));
+  else if (listed.length) kcal = protein = carbs = fat = undefined;
   else if (kcal === undefined && text && !wait) {
     // Chiffres estimés depuis le texte ; le libellé reste les mots de l'élève (« pizza entière », pas « 1 pizza », EQ-24).
     // Aucun repas ne dépasse `MEAL_MAX` : des mots mal lus gardent leur texte, jamais une énergie absurde (VE-11).
@@ -1224,6 +1227,8 @@ export const logMeal = cmd((w, a, now) => {
   return setDay(w, c.id, date, d => ({ ...d, meals: [...arr(d.meals), meal] }));
 });
 
+/** @type {Record<string, string>} */
+const MEAL_NAMES = { matin: "Petit-déjeuner", midi: "Déjeuner", gouter: "Goûter", soir: "Dîner" };
 /**
  * Corrige un repas : `{ clientId, date?, mealId, foods?, label?, moment?, sure?, text?, planId?: string|null }`. Les totaux suivent ses aliments ; une photo qui
  * attendait d'être lue ne l'attend plus. Un repas dont on retire tous les aliments garde ses mots, sans chiffre.
@@ -1243,10 +1248,15 @@ export const editMeal = cmd((w, a, now) => {
     const label = clean(a.label, 160), text = cleanText(a.text, 1000);
     if (label && !mealEmpty(label)) n.label = label;
     if (text) n.text = text;
-    if (Object.prototype.hasOwnProperty.call(MEAL_MOMENTS, a.moment)) n.moment = a.moment;
+    const said = (/** @type {any} */ add) => { const { planId: _p, other: _o, plus: _x, ...rest } = n; n = { ...rest, ...add }; };
+    if (Object.prototype.hasOwnProperty.call(MEAL_MOMENTS, a.moment) && mealMoment(n, tzOf(c)) !== a.moment) {
+      // Ses mots disaient un autre moment (« Midi : riz ») : ils passeraient devant, et le choix ne se verrait pas.
+      n = { ...n, moment: a.moment, label: noMoment(n.label) || (n.foods && n.foods.length ? labelOf(n.foods) : MEAL_NAMES[a.moment]), ...(n.text ? { text: noMoment(n.text) || n.label } : {}) };
+      if (n.other) said({}); // changé de moment : il ne remplace plus le même repas prévu
+    }
     // À la place d'un repas de la journée type, ou en plus (`null`).
-    if (a.planId === null) { const { planId: _p, other: _o, ...rest } = n; n = rest; }
-    else if (typeof a.planId === "string" && a.planId) n = { ...n, planId: a.planId, other: true };
+    if (a.planId === null) said({ plus: true });
+    else if (typeof a.planId === "string" && a.planId) said({ planId: a.planId, other: true });
     return JSON.stringify(n) === JSON.stringify(m) ? m : n;
   }) }));
 });

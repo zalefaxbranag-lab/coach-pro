@@ -186,7 +186,7 @@ test("logMeal : les mots de l'élève restent tels quels ; un texte vide de sens
   assert.equal(m?.text, undefined, "pas de doublon du texte");
   for (const text of ["zzzzzz", "1", "??", "qsdfgh", " "]) assert.equal(E.logMeal(w, { clientId: "nadia", text }, at), w, text);
   // Des mots sans aliment connu : la vue fait confirmer ; le moteur accepte.
-  assert.equal(days(E.logMeal(w, { clientId: "nadia", text: "bobun" }, at))[WED]?.meals?.[0]?.label, "bobun");
+  assert.equal(days(E.logMeal(w, { clientId: "nadia", text: "kig ha farz" }, at))[WED]?.meals?.[0]?.label, "kig ha farz");
   // Un libellé donné (dictée, IA) passe comme avant.
   assert.equal(days(E.logMeal(w, { clientId: "nadia", label: "Poulet riz", kcal: 600 }, at))[WED]?.meals?.[0]?.label, "Poulet riz");
 });
@@ -199,7 +199,8 @@ test("mealCheck / mealEmpty : aliment reconnu, mots inconnus, rien ; émotion re
     ["zzzzzz", "vide", false],
     ["pizza 4 fromages + tiramisu (j'ai craqué 😭)", "ok", true],
     ["1", "vide", false],
-    ["bobun", "inconnu", false],
+    ["bobun", "ok", false],
+    ["kig ha farz", "inconnu", false],
     ["qsdfgh", "vide", false],
     ["J'ai trop mangé, je culpabilise", "inconnu", true],
     ["pâtes, salade", "ok", false],
