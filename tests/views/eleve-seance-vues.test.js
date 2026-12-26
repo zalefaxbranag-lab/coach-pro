@@ -134,6 +134,9 @@ test("chiffres étonnants : 999 répétitions ou 200 kg au lieu de 20 sont véri
   assert.equal(oddValues({ reps: 10, kg: 25 }, { reps: 10, kg: 20 }), null);
   assert.match(/** @type {any} */ (oddValues({ reps: 10, kg: 40 }, { reps: 10, kg: 12 }, true)).title, /^40 kg par haltère, vraiment \?$/);
   assert.ok(oddValues({ sec: 5000 }, {}), "plus d'une heure sans repère");
+  // Le repère se dit pour ce qu'il est.
+  assert.equal(oddValues({ reps: 10, kg: 200 }, { reps: 10, kg: 20 }, false, "note")?.text, "Tu avais noté 20 kg. Vérifie avant de noter.");
+  assert.equal(oddValues({ reps: 999 }, { reps: 10 }, false, "avant")?.text, "La dernière fois, c'était 10. Vérifie avant de noter.");
   assert.equal(oddValues({ sec: 60 }, { sec: 30 }), null);
 });
 

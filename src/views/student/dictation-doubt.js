@@ -10,7 +10,7 @@ import * as E from "../../engine/index.js";
 import { addDays } from "../../lib/dates.js";
 import { num } from "../../lib/format.js";
 import { parseMeal } from "../../domain/nutrition.js";
-import { isPerHand } from "../../domain/exercises.js";
+import { getExercise, isPerHand } from "../../domain/exercises.js";
 import { mealAsk, measureCheck, sleepCheck, weighCheck } from "../../domain/plausible.js";
 import { measureOf } from "../../domain/measures.js";
 import { oddValues } from "./session-plan.js";
@@ -22,6 +22,10 @@ import { NB } from "./settings-words.js";
 
 /** @param {unknown} v @returns {v is number} */
 const isNum = v => typeof v === "number" && Number.isFinite(v);
+
+/** Un sport, une sortie : la durée change du tout au tout d'une fois à l'autre (dix minutes d'échauffement mardi, deux heures de vélo
+ * dimanche). Elle n'étonne qu'au-delà de quatre heures. */
+const LONG_SEC = 4 * 3600;
 
 /** Le repère d'une pesée : aujourd'hui, la dernière d'avant (celle du jour, on la corrige peut-être) ; un jour passé, la plus
  * proche (`weighNear`, comme la feuille « Hier »). @param {Record<string, any>} days @param {string} date @param {string} today */
@@ -59,12 +63,19 @@ export function doubtOf(a, { w, clientId, ctx, numbers }) {
     return !q ? null : q.keep ? asked(q.msg) : { ask: `${q.msg} Si tu le coches, il est noté sans les calories.`, yes: "Il sera noté sans les calories." };
   }
   if (a.type === "serie") {
-    // Le repère : ce qui est prévu aujourd'hui, sinon la dernière fois que cet exercice a été fait.
+    // Le repère, chiffre par chiffre : ce qui est prévu aujourd'hui, sinon la dernière fois que cet exercice a été fait.
     const it = ((ctx.session && ctx.session.items) || []).find(x => x.id === a.itemId || (!!a.exerciseId && x.exerciseId === a.exerciseId));
     const exId = (it && it.exerciseId) || a.exerciseId || "";
-    const last = exId ? E.exerciseSeries(days, exId).pop() : undefined;
-    const odd = oddValues(a, { reps: it && it.reps ? it.reps[1] : last && last.reps, kg: it && isNum(it.kg) ? it.kg : last && last.kg, sec: last && last.sec }, isPerHand(exId));
-    return odd ? asked(`${odd.title} ${odd.text.replace(" Vérifie avant de noter.", "").replace(/^Vérifie avant de noter\.$/, "")}`.trim()) : null;
+    const last = exId ? E.exerciseSeries(days, exId).pop() : undefined, ex = getExercise(exId);
+    const outing = !ex || (ex.region === "cardio" && ex.pattern === "cardio");
+    /** @type {Record<string, unknown>} */
+    const plan = { reps: it && it.reps ? it.reps[1] : null, kg: it ? it.kg : null }, before = /** @type {any} */ (last || {});
+    for (const k of ["reps", "kg", "sec"]) {
+      if (!isNum(a[k]) || (k === "sec" && outing && a[k] <= LONG_SEC)) continue;
+      const odd = oddValues({ [k]: a[k] }, { [k]: isNum(plan[k]) ? plan[k] : k === "sec" && outing ? undefined : before[k] }, isPerHand(exId), isNum(plan[k]) ? "prevu" : "avant");
+      if (odd) return asked(`${odd.title} ${odd.text.replace(/ ?Vérifie avant de noter\.$/, "")}`.trim());
+    }
+    return null;
   }
   return null;
 }

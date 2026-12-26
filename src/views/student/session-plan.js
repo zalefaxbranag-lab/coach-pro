@@ -402,26 +402,29 @@ export function targetText(item, prog, count, level) {
  * @param {{reps?:number, kg?:number, sec?:number}} v  valeurs tapées
  * @param {{reps?:number, kg?:number, sec?:number}} ref  valeurs prévues
  * @param {boolean} [hand]  charge par haltère
+ * @param {"prevu"|"avant"|"note"} [from]  d'où vient le repère : le programme, la dernière fois, ou ce qui était déjà noté
  * @returns {{ title: string, text: string }|null}
  */
-export function oddValues(v, ref, hand) {
+export function oddValues(v, ref, hand, from = "prevu") {
   const r = ref || {};
+  /** Le repère, dit pour ce qu'il est : « prévu » seulement s'il l'était. @param {string|number} p @param {boolean} [count] */
+  const was = (p, count) => `${from === "avant" ? `La dernière fois, c'était ${p}` : from === "note" ? `Tu avais noté ${p}` : `Il ${count ? "en " : ""}était prévu ${p}`}. Vérifie avant de noter.`;
   if (isNum(v.reps) && /** @type {number} */ (v.reps) > 0) {
     const p = isNum(r.reps) && /** @type {number} */ (r.reps) > 0 ? /** @type {number} */ (r.reps) : 0;
     if (/** @type {number} */ (v.reps) > (p ? Math.max(2 * p, p + 5) : 100)) {
-      return { title: `${v.reps} répétitions, vraiment ?`, text: p ? `Il en était prévu ${p}. Vérifie avant de noter.` : "Vérifie avant de noter." };
+      return { title: `${v.reps} répétitions, vraiment ?`, text: p ? was(p, true) : "Vérifie avant de noter." };
     }
   }
   if (isNum(v.kg) && /** @type {number} */ (v.kg) > 0) {
     const p = isNum(r.kg) && /** @type {number} */ (r.kg) > 0 ? /** @type {number} */ (r.kg) : 0;
     if (/** @type {number} */ (v.kg) > (p ? Math.max(2 * p, p + 10) : 150)) {
-      return { title: `${kgText(/** @type {number} */ (v.kg), hand)}, vraiment ?`, text: p ? `Il était prévu ${kgText(p, hand)}. Vérifie avant de noter.` : "Vérifie avant de noter." };
+      return { title: `${kgText(/** @type {number} */ (v.kg), hand)}, vraiment ?`, text: p ? was(kgText(p, hand)) : "Vérifie avant de noter." };
     }
   }
   if (isNum(v.sec) && /** @type {number} */ (v.sec) > 0) {
     const p = isNum(r.sec) && /** @type {number} */ (r.sec) > 0 ? /** @type {number} */ (r.sec) : 0;
     if (/** @type {number} */ (v.sec) > (p ? Math.max(3 * p, p + 60) : 3600)) {
-      return { title: `${fmtSec(/** @type {number} */ (v.sec))}, vraiment ?`, text: p ? `Il était prévu ${fmtSec(p)}. Vérifie avant de noter.` : "Vérifie avant de noter." };
+      return { title: `${fmtSec(/** @type {number} */ (v.sec))}, vraiment ?`, text: p ? was(fmtSec(p)) : "Vérifie avant de noter." };
     }
   }
   return null;

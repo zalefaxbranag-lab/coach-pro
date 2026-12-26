@@ -633,7 +633,7 @@ export function EditSetSheet({ onClose, s, item, level, onSave, onDelete, title 
     for (const k of ["reps", "kg", "sec", "m", "feel", "rir"]) if (/** @type {any} */ (v)[k] !== /** @type {any} */ (s)[k]) patch[k] = /** @type {any} */ (v)[k] === undefined ? null : /** @type {any} */ (v)[k];
     if (!Object.keys(patch).length) { onClose(); return; }
     // Un chiffre étonnant (999 répétitions, 200 kg au lieu de 20) : on demande avant d'enregistrer (EQ-22).
-    const odd = oddValues(v, s, isPerHand(s.exerciseId || item.exerciseId || ""));
+    const odd = oddValues(v, s, isPerHand(s.exerciseId || item.exerciseId || ""), "note");
     if (odd && !(await confirm({ title: odd.title, text: odd.text, confirmLabel: "Oui, c'est bien ça", cancelLabel: "Corriger" }))) return;
     onSave(patch);
   };

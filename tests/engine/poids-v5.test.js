@@ -613,6 +613,14 @@ test("VE-11 dictée : les mêmes questions que les écrans, une ligne à la fois
   assert.match(ask({ type: "serie", itemId: "i1", exerciseId: "squat-goblet", sets: 3, reps: 10, kg: 200 }), /^200 kg.*vraiment \? Il était prévu/);
   assert.match(ask({ type: "serie", itemId: "i1", exerciseId: "squat-goblet", sets: 3, reps: 100, kg: 12 }), /^100 répétitions, vraiment \? Il en était prévu 12\./);
   assert.equal(ask({ type: "serie", itemId: "i1", exerciseId: "squat-goblet", sets: 3, reps: 10, kg: 14 }), "");
+  // Pas au programme du jour : le repère est la dernière fois, et la question ne dit pas « prévu ».
+  const did = E.logFreeSet(w, { clientId: "nadia", date: MON, name: "Gainage planche", exerciseId: "gainage-planche", sets: [{ sec: 45 }] }, T(MON, 9)), later = { ...o, w: did };
+  assert.match(sp(doubtOf({ type: "serie", exerciseId: "gainage-planche", exercise: "Gainage planche", sets: 1, sec: 1200 }, later)?.ask), /^20 min, vraiment \? La dernière fois, c'était 45 s\. Coche si c'est bien ça\.$/);
+  // Un sport, une sortie : dix minutes d'échauffement mardi, une heure et demie dimanche. Rien d'étonnant avant quatre heures.
+  const rode = E.logFreeSet(w, { clientId: "nadia", date: MON, name: "Vélo", exerciseId: "velo", sets: [{ sec: 582 }] }, T(MON, 9)), out = { ...o, w: rode };
+  for (const sec of [1800, 5400, 14400]) assert.equal(doubtOf({ type: "serie", exerciseId: "velo", exercise: "Vélo", sets: 1, sec }, out), null, `vélo, ${sec} s`);
+  assert.equal(doubtOf({ type: "serie", exercise: "Foot", sets: 1, sec: 5400 }, out), null, "un match dure plus d'une heure");
+  assert.match(sp(doubtOf({ type: "serie", exerciseId: "velo", exercise: "Vélo", sets: 1, sec: 18000 }, out)?.ask), /^5 h, vraiment \? Coche si c'est bien ça\.$/);
   assert.match(ask({ type: "repas", label: "10 pizzas" }), /^10 400 kcal pour ce repas, vraiment \?.* il est noté sans les calories\.$/);
   assert.equal(sp(doubtOf({ type: "repas", label: "10 pizzas" }, o)?.yes), "Il sera noté sans les calories.");
   const lost = [{ why: "calories hors limites (0 à 5 000)" }, { why: "poids hors limites" }];
