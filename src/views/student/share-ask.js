@@ -11,6 +11,7 @@ import { Button } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { Icon } from "../../ui/icons.js";
+import { useReveal } from "../../ui/reveal.js";
 import { consentReceipt, mealsWhat, scopeOf } from "./privacy-scopes.js";
 import { NB } from "./settings-words.js";
 
@@ -115,11 +116,13 @@ export function StillPrivate({ id, left, coach, onShow }) {
 
 /**
  * Après un premier repas noté, une seule fois : le montrer à son coach ? Rien n'est coché d'avance (`E.shareOpen`) ; « Garder pour moi »
- * se retient, et la question ne revient pas. @param {{ w: World, me: Client, coach: string }} p
+ * se retient, et la question ne revient pas. Dans l'onglet Nutrition et sous « Ma journée », là où le repas vient d'être noté : elle vient
+ * se mettre sous les yeux. @param {{ w: World, me: Client, coach: string }} p
  */
 export function MealsAsk({ w, me, coach }) {
   const toast = useToast(), share = useShare({ w, me, coach, unreached: false });
   const n = Object.values(E.daysOf(w, me.id) || {}).reduce((k, d) => k + E.mealsOf(d).length, 0); // jamais partagés : tous
+  const box = useReveal(n > 0, { atMount: false });
   if (!n) return null;
   const keep = () => {
     const token = store.update("Repas gardés pour soi", x => E.setConsent(x, { clientId: me.id, scope: "nutrition", value: false, said: true }, Date.now()));
@@ -127,7 +130,7 @@ export function MealsAsk({ w, me, coach }) {
     haptic("tick");
     toast(`${coach} ne voit pas tes repas. Tu changes d'avis dans « Mes réglages ».`, { icon: "lock", undo: () => store.revert(token) });
   };
-  return html`<section class="nu-offer" aria-label="Qui voit tes repas">
+  return html`<section ref=${box} class="nu-offer" aria-label="Qui voit tes repas">
     <div class="nu-offer-h"><${Icon} name="eye" size=${20} /><b>${`Montrer tes repas à ${coach}${NB}?`}</b></div>
     <p>${`${mealsWhat(E.nutritionModeOf(me), E.habitsOf(me).length > 0)}${n > 1 ? ` Les ${n} déjà notés aussi.` : ""}`}</p>
     <div class="nu-offer-a"><${Button} kind="secondary" onClick=${keep}>Garder pour moi<//><${Button} kind="soft" onClick=${() => share.showAll("nutrition")}>Montrer<//></div>

@@ -235,7 +235,7 @@ test("ses repas ne partent pas chez son coach sans le lui demander : une questio
   const meal = (/** @type {World} */ w, /** @type {string} */ s, /** @type {string} */ m) => E.logMeal(w, { clientId: ID, foods: /** @type {any} */ (E.foodsIn(s)).foods, moment: m, date: DAY }, NOW);
   const consent = () => /** @type {any} */ (me().consent);
   await open(fresh);
-  assert.doesNotMatch(sp(at("/eleve/nutrition").text()), /Montrer tes repas/, "rien de noté : rien à demander");
+  for (const path of ["/eleve/nutrition", "/eleve"]) assert.doesNotMatch(sp(at(path).text()), /Montrer tes repas/, `${path} : rien de noté, rien à demander`);
   // « Garder pour moi ».
   await open(meal(fresh, "130 g de poulet, 200 g de riz cuit", "midi"));
   let v = at("/eleve/nutrition");
@@ -245,7 +245,14 @@ test("ses repas ne partent pas chez son coach sans le lui demander : une questio
   await v.tap("Garder pour moi");
   assert.deepEqual([consent().nutrition, consent().said], [false, { nutrition: NOW }]);
   assert.doesNotMatch(sp(v.text()), /Montrer tes repas/, "c'est répondu");
-  assert.doesNotMatch(sp(at("/eleve/nutrition").text()), /Montrer tes repas/, "et ça le reste");
+  for (const path of ["/eleve/nutrition", "/eleve"]) assert.doesNotMatch(sp(at(path).text()), /Montrer tes repas/, `${path} : et ça le reste`);
+  // Le plat photographié depuis l'accueil : la même question, là où l'élève vient de toucher.
+  await open(meal(fresh, "130 g de poulet, 200 g de riz cuit", "midi"));
+  v = at("/eleve");
+  assert.match(sp(v.text()), /Ma journée.*Montrer tes repas à Léa \?/);
+  await v.tap("Garder pour moi");
+  assert.deepEqual(consent().said, { nutrition: NOW });
+  assert.doesNotMatch(sp(v.text()), /Montrer tes repas/);
   // « Montrer » : ceux d'avant compris, c'est écrit.
   await open(meal(meal(fresh, "130 g de poulet, 200 g de riz cuit", "midi"), "150 g de skyr", "matin"));
   v = at("/eleve/nutrition");

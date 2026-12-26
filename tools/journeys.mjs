@@ -16997,9 +16997,10 @@ J("L17", "coach", "La nutrition, d'un téléphone à l'autre : le plat de Nadia 
     return { meals: (d.meals || []).map((/** @type {any} */ m) => `${m.label || m.name} ${m.kcal}`), cheers: (d.meals || []).filter((/** @type {any} */ m) => m.cheer).length, skip: Object.keys((d.plan || {}).skip || {}).length, plan: c.mealPlan ? `${c.mealPlan.meals.length} ${c.mealPlan.by}` : "" };
   }, cid);
   const wait = (/** @type {any} */ x, /** @type {(n: any) => boolean} */ fn, /** @type {string} */ why) => until(async () => fn(await seen(x)), why, 20000);
-  await s.step("Nadia photographie son plat, corrige rien, « C'est bon »", async () => {
+  await s.step("Nadia photographie son plat depuis l'accueil, corrige rien, « C'est bon »", async () => {
     s.aiMock({ repas: () => PLATE_READ });
-    await openFood(s);
+    await s.go("#/suivi");
+    await s.see(/Ma journée/);
     ok(await snapMeal(s) === true, "la première photo part sans dire ce qu'elle devient");
     await s.sheetOpen(/^Mon repas$/);
     await s.see(/Poulet épicé, riz et roquette/, { timeout: 15000 });
@@ -17011,9 +17012,13 @@ J("L17", "coach", "La nutrition, d'un téléphone à l'autre : le plat de Nadia 
   await s.step("« Montrer tes repas à Samuel ? » : une question, une fois, avec ce qui partira ; « Montrer »", async () => {
     await s.see(/Montrer tes repas à Samuel \?/);
     await s.see(/Tes repas et leurs photos/);
+    const ask = s.page.locator(".nu-offer").filter({ hasText: /Montrer tes repas/ });
+    ok(await ask.evaluate((/** @type {HTMLElement} */ el) => { const a = el.getBoundingClientRect(); const bar = document.querySelector(".tabbar"); return a.top >= 0 && a.bottom <= (bar ? bar.getBoundingClientRect().top : innerHeight) + 1; }), "la question arrive hors de l'écran, sous « Ma journée »");
     await s.shot("question");
     await s.tap(/^Montrer$/);
     await s.toast(/Samuel voit maintenant tes repas/);
+    await s.notSee(/Montrer tes repas à Samuel/);
+    await openFood(s);
     await s.notSee(/Montrer tes repas à Samuel/);
     await allGone(s);
   });

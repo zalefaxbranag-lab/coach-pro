@@ -11,6 +11,7 @@ import { fmtDM } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
 import { Button, Empty, Field, Input, List, Row, Segmented, Stepper, ToggleRow } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
+import { useReveal } from "../../ui/reveal.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useConfirm, useToast } from "../../ui/screen.js";
 import { BodyFields, bodyErrors, bodyForm, bodyMissing, bodyPatch } from "../shared/body-fields.js";
@@ -145,7 +146,7 @@ function Ideas({ w, me, now }) {
   const at = E.mealMoment(/** @type {any} */ ({ id: "", at: now, label: "" }), E.tzOf(me)) || "midi", [moment, setMoment] = useState(at), [turn, setTurn] = useState(0), [open, setOpen] = useState("");
   const tz = E.tzOf(me), noted = nu ? nu.list.map(m => E.mealMoment(m, tz)) : [], want = nu && nu.target && numbers ? E.mealRoom(nu.target, nu.eaten, noted, moment) : null, day = Math.floor(now / 864e5);
   const list = useMemo(() => E.ideasFor({ moment, want, diet: me.diet, day: day + turn * 3, max: 6 }), [moment, turn, day, me.diet, want && want.kcal]);
-  const sel = list.find(i => i.id === open) || null;
+  const sel = list.find(i => i.id === open) || null, top = useReveal(turn, { atMount: false }); // une nouvelle liste se lit depuis son début
   const eat = () => {
     if (!sel) return;
     const token = store.update("Repas noté", x => E.logMeal(x, { clientId: me.id, label: sel.name, foods: sel.foods, moment }, Date.now()));
@@ -154,7 +155,7 @@ function Ideas({ w, me, now }) {
     haptic("success");
     toast(`Repas noté${NB}: +${E.POINTS.repas} points.`, { icon: "utensils", undo: () => store.revert(token) });
   };
-  return html`<div class="stack" style="--gap:16px">
+  return html`<div class="stack" style="--gap:16px" ref=${top}>
     <${Segmented} label="Quand" value=${moment} options=${E.MOMENTS.map(v => ({ value: v, label: E.MEAL_MOMENTS[v] }))} onChange=${setMoment} />
     ${list.length ? html`<div class="list">${list.map(i => html`<button type="button" class="row nu-row" key=${i.id} onClick=${() => { haptic("tap"); setOpen(i.id); }}><${Plate} foods=${i.foods} size=${56} />
         <span class="grow stack" style="--gap:2px"><span class="title clamp2">${i.name}</span>${numbers && html`<span class="subline tnum">${[kcalTxt(i.kcal), per === "macros" ? `${num(i.protein, 0)}${NB}g de protéines` : ""].filter(Boolean).join(" · ")}</span>`}</span><${Icon} name="chevron-right" class="chev" /></button>`)}</div>

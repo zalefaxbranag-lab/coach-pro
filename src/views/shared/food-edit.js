@@ -9,6 +9,7 @@ import { DIETS } from "../../domain/meal-ideas.js";
 import * as E from "../../engine/index.js";
 import { Chip, IconButton, Input } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
+import { useReveal } from "../../ui/reveal.js";
 
 /** @typedef {import("../../lib/types.js").Food} Food */
 /** @typedef {import("../../lib/types.js").Diet} Diet */
@@ -65,8 +66,8 @@ export function FoodSearch({ numbers, onAdd, onClose, focus = true, miss = "" })
  * @param {{ c: Client, big?: boolean, first?: string, coach?: string }} p `coach` : son prénom, quand l'élève règle et que son coach le lit aussi
  */
 export function DietChips({ c, big = false, first = "", coach = "" }) {
-  const has = c.diet || [], title = first ? `Ce que mange ${first}` : "Ce que je mange";
+  const has = c.diet || [], title = first ? `Ce que mange ${first}` : "Ce que je mange", box = useReveal(has.length > 0, { atMount: false }); // « vérifie l'étiquette » se lit dès le premier filtre
   const flip = (/** @type {Diet} */ d) => { haptic("tick"); store.update("Ce qui ne se mange pas", x => E.setDiet(x, { clientId: c.id, diet: has.includes(d) ? has.filter(v => v !== d) : [...has, d] }, Date.now())); };
   return html`<div class="field">${big ? html`<h2 class="h3">${title}</h2>` : html`<span class="label">${title}</span>`}<div class="nu-wrap">${DIETS.map(d => html`<${Chip} key=${d.value} pressed=${has.includes(d.value)} onClick=${() => flip(d.value)}>${d.label}<//>`)}</div>
-    ${has.length > 0 && html`<p class="hint">Un filtre pour les idées, pas une garantie. En cas d'allergie, vérifie toujours l'étiquette.${coach ? ` ${coach} le voit aussi.` : ""}</p>`}</div>`;
+    ${has.length > 0 && html`<p class="hint nu-diet-hint" ref=${box}>Un filtre pour les idées, pas une garantie. En cas d'allergie, vérifie toujours l'étiquette.${coach ? ` ${coach} le voit aussi.` : ""}</p>`}</div>`;
 }

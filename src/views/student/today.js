@@ -17,6 +17,7 @@ import { Sheet } from "../../ui/sheet.js";
 import { useMenu, useToast, useStopScreen } from "../../ui/screen.js";
 import { useMealAdd } from "./meal-add.js";
 import { MeButton } from "./me-button.js";
+import { MealsAsk } from "./share-ask.js";
 import { ChangesSheet, MyDay, WeighCard, DICTATE, changesLine, changesOf, changesTitle, halfWords, ownSwap, weighShown } from "./today-parts.js";
 import { FormSheet } from "./form-rows.js";
 import { WeekCard } from "./elan.js";
@@ -142,6 +143,9 @@ export function TodayView({ base, mode }) {
     ] });
   };
 
+  // Un premier repas noté d'ici : le montrer à son coach ? La question vient là où l'élève vient de toucher.
+  const mealAsk = calm && !asking && !recovery && !!coachName && !!plan.nutrition && E.shareOpen(me, "nutrition") && !coachUnreached(w);
+
   return html`<${Fragment}><div class="scroll">
     <div class="page wide sa-today">
       ${mode === "demo" && html`<${LiveFollow} base=${base} />`}
@@ -170,6 +174,7 @@ export function TodayView({ base, mode }) {
           ${calm && hasProgram && html`<${WeekCard} base=${base} me=${me} w=${w} now=${now} week=${plan.agenda.week} today=${today} />`}
           <${MyDay} me=${me} w=${w} plan=${plan} now=${now} weigh=${showWeigh} onMeals=${() => nav.go(`${base}/nutrition`)} onPhoto=${() => add.photo()} onWeigh=${() => setSheet("poids")}
             onNote=${hasProgram || Object.keys(days).length > 0 ? note : null} />
+          ${mealAsk && html`<${MealsAsk} w=${w} me=${me} coach=${coachName} />`}
         </div>
       </div>
     </div>
