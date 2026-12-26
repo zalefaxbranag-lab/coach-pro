@@ -28,6 +28,8 @@ export function isQuiet() {
 }
 /** Prévient quand une nouvelle version attend un rechargement que cet onglet ne fera pas seul. @param {() => void} fn */
 export function onUpdateReady(fn) { readySubs.add(fn); return () => { readySubs.delete(fn); }; }
+/** Une nouvelle version contrôle déjà la page. */
+export const updateReady = () => ready;
 /** Recharge maintenant, après avoir écrit ce qui attend. */
 export async function reloadNow() {
   if (reloading) return;

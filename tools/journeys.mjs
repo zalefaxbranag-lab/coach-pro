@@ -15169,6 +15169,28 @@ J("S19", "solo", "Ouverte depuis son icône : l'image de lancement s'efface sur 
   await h.shot("coach");
 });
 
+J("C148", "coach", "« Élan · version », tout en bas de « Moi » : un toucher dit si l'app est à jour et si elle prend tout l'écran ; chez l'élève aussi", { key: true, se: true }, async t => {
+  await t.enterCoach();
+  const said = async (/** @type {any} */ x) => { await x.tap(/^Élan · version/); await x.see(/Élan sur cet appareil/); return x.see(/Écran \d+ × \d+, page \d+ × \d+, app \d+, marges \d+ et \d+\./); };
+  await t.step("chez le coach, dans un navigateur : dit tel quel, sans en faire un défaut", async () => {
+    await t.go("#/coach/moi");
+    await said(t);
+    await t.see(/Ouverte dans le navigateur/);
+    await t.see(/Impossible de vérifier ici|Tu as la dernière version/, { msg: "l'état de la version n'est jamais venu" });
+    await t.tap("Fermer");
+  });
+  const h = await t.spawn("icône : ");
+  t.current = h;
+  await asHomeScreenApp(h);
+  await h.step("chez l'élève, depuis l'icône : elle le voit, et ne parle plus du navigateur", async () => {
+    await h.open("#/eleve/moi/aide");
+    await said(h);
+    await h.see(/Ouverte depuis son icône|L'app prend tout l'écran/);
+    ok(!/Ouverte dans le navigateur|bande vide/.test(await h.text()), "un défaut annoncé là où il n'y en a pas");
+    await h.shot("version");
+  });
+});
+
 J("E145", "élève", "L'élan de Julie : sa semaine se lit d'un coup d'œil, la séance finie rapporte ses points et fait avancer l'anneau, rien ne se fête à côté d'une douleur forte", { key: true, se: true }, async t => {
   await t.enterStudent("Julie");
   const game = () => t.world(async (/** @type {any} */ w) => { const E = await import(new URL("src/engine/index.js", document.baseURI).href), g = E.gameOf(w, "julie", Date.now()), k = E.weekGoal(w, "julie", Date.now()); return { points: g.points, level: g.level.n, done: k.done, of: k.of }; });

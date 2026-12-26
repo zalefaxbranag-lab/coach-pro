@@ -6,7 +6,7 @@
 import { html, useState } from "../../lib/html.js";
 import { useNav } from "../../lib/nav.js";
 import { store, useWorld } from "../../lib/store.js";
-import { APP_NAME, VERSION, FLAGS } from "../../config.js";
+import { APP_NAME, FLAGS } from "../../config.js";
 import { initials, plural } from "../../lib/format.js";
 import { PageHead, TopBar, Card, Segmented, List, Row, ToggleRow, Collapsible, Empty } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
@@ -17,6 +17,7 @@ import { RulesPage } from "./settings-rules.js";
 import { PricesPage } from "./settings-prices.js";
 import { DataPage } from "./settings-data.js";
 import { InstallSheet, installWhy, useInstallWay } from "../shared/install.js";
+import { VersionLine } from "../shared/version-line.js";
 import { showPrices, setShowPrices } from "./settings-pricing.js";
 import { nb } from "./activity-data.js";
 import { autoBilans, setAutoBilans } from "./queue-ai.js";
@@ -73,7 +74,7 @@ export function CoachSettings({ base, page = "" }) {
       ${lines.filter(l => l !== me && l.part === part).map(l => html`<${Row} key=${l.id} icon=${l.icon} tone=${l.tone || (part === 1 ? "accent" : "neutral")}
         title=${l.title} sub=${nb(l.sub(w))} onClick=${() => (l.to ? nav.go(`${base}${l.to}`) : open(l.id))} />`)}
     <//>`)}
-    <p class="xs muted cc-version">${APP_NAME} · version ${VERSION}${store.ns === "demo" ? " · démo" : ""}</p>
+    <${VersionLine} class="cc-version" note=${store.ns === "demo" ? " · démo" : ""} />
   </div></div>`;
 }
 

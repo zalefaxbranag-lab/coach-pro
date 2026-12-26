@@ -18,13 +18,14 @@ import { haptic } from "../../lib/haptics.js";
 import { coachOnDevice, ownFollowUp, realHints, saveSoloAccent, saveSoloFrom, soloAccent, soloSpace, wipeSolo } from "../shared/spaces.js";
 import { coachLater, coachUnreached, helperOf } from "./coach-reach.js";
 import { accountMail, unsent, useSync } from "../../sync/state.js";
-import { APP_NAME, VERSION, ACCENTS, DEFAULT_ACCENT } from "../../config.js";
+import { APP_NAME, ACCENTS, DEFAULT_ACCENT } from "../../config.js";
 import { fmtLong } from "../../lib/dates.js";
 import { plural } from "../../lib/format.js";
 import { GOALS, LEVELS, programSummary } from "../../domain/program.js";
 import { pregnancyFit } from "../../domain/pregnancy.js";
 import { seenLine } from "./privacy-scopes.js";
 import { useRestore } from "../shared/backup-ui.js";
+import { VersionLine } from "../shared/version-line.js";
 import { SavedSheet } from "../shared/transfer-ui.js";
 import { lastBackup, mediaText, noteBackup } from "../shared/backup-file.js";
 import { WipeSheet, backupLine, ownCounts, useDataFiles } from "./settings-files.js";
@@ -368,7 +369,7 @@ export function StudentSettings({ base, mode, part = "" }) {
         ${!presenting && installWay !== "deja" && html`<${Row} icon="smartphone" title=${`Mettre ${APP_NAME} sur ton écran d'accueil`} sub=${installWhy(w.ns || "", solo || !coach ? null : name)} onClick=${() => setInstallOpen(true)} />`}
         <${Row} icon="file-text" tone="neutral" title="Confidentialité" sub="Qui voit quoi, où vont tes données." onClick=${openLegal} />
       <//>
-      <p class="sc-version">${APP_NAME} · version ${VERSION}${mode === "demo" ? " · démo, personnes fictives" : ""}</p>
+      <${VersionLine} class="sc-version" note=${mode === "demo" ? " · démo, personnes fictives" : ""} />
     </section>
   </div>`;
   /** @type {Record<string, () => any>} */
