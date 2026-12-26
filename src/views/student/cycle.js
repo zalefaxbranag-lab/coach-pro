@@ -13,6 +13,7 @@ import { signsOf, tipsFor, SEE_SOMEONE } from "../../domain/cycle-day.js";
 import { Button, Choices, Empty, IconButton, Notice, SectionHead, Segmented, Toggle, TopBar } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
+import { useReveal } from "../../ui/reveal.js";
 import { useToast } from "../../ui/screen.js";
 import { APP_NAME } from "../../config.js";
 import { diffDays, fmtDM, fmtLong } from "../../lib/dates.js";
@@ -63,6 +64,8 @@ export function CycleView({ base }) {
 
   /** @param {string} date @param {Patch} patch */
   const log = (date, patch) => logCycleNote(me.id, date, patch);
+  // « Abondant » touché : à qui en parler s'affiche plus bas, et vient à l'écran (sur un petit téléphone, la barre du bas le cachait).
+  const note = days[today] && days[today].cycle, seeBox = useReveal(enabled && !!note && note.flow === "abondant", { atMount: false });
 
   if (!enabled) {
     const enable = () => {
@@ -203,7 +206,7 @@ export function CycleView({ base }) {
         <${SectionHead} title="Ce qui peut aider" />
         ${tips.length > 0 && html`<ul class="card sc-cy-tips">${tips.map(t => html`<li key=${t.id}><span class="tile rose" aria-hidden="true"><${Icon} name=${t.icon} /></span>
           <span class="grow stack" style="--gap:2px"><b>${t.title}</b><span class="small sub">${t.text}</span></span></li>`)}</ul>`}
-        ${see && html`<div class=${tips.length ? "mt12" : ""}><${Notice} tone="info" icon="heart">${SEE_SOMEONE}<//></div>`}
+        ${see && html`<div ref=${seeBox} class=${tips.length ? "mt12" : ""}><${Notice} tone="info" icon="heart">${SEE_SOMEONE}<//></div>`}
       </section>`}
 
       ${!paused && curve && html`<section class="section">
