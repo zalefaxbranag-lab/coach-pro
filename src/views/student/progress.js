@@ -141,7 +141,7 @@ function Progress({ base, mode, part, me, now }) {
   /** @param {string} id */
   const open = id => nav.go(`${base}/progres/${id}`);
   return html`<div class="scroll" ref=${page}>
-    <div class="page">
+    <div class="page wrap-rows">
       <${PageHead} title="Progrès" />
       <${Strong} said=${said} onSessions=${said.kind === "debut" && program ? () => nav.go(`${base}/seances`) : undefined} />
       ${lossOf(w, me, today) && html`<div class="mt16"><${LossNote} me=${me} w=${w} today=${today} /></div>`}
@@ -149,8 +149,7 @@ function Progress({ base, mode, part, me, now }) {
         <${List}>
           ${game && game.counts.sessions > 0 && html`<${Row} avatar=${html`<${Ring} share=${game.level.share} size=${40} width=${4}><b class="gm-lv tnum">${game.level.n}</b><//>`} title=${ELAN}
             sub=${`Niveau ${game.level.n}${game.streak.now > 1 ? `, ${game.streak.now} semaines d'affilée` : `, ${game.level.name.toLowerCase()}`}`} onClick=${() => open("elan")} />`}
-          ${(rec || exercises.length > 0) && html`<${Row} icon="trophy" tone="gold" title=${rec ? PARTS.records : "Mes exercices"} sub=${rec ? `${rec.name}${NB}: ${(plain ? plainSet(/** @type {any} */ (rec)) : setText(/** @type {any} */ (rec))).replace(/ /g, NB)}` : "Séance après séance"}
-            right=${rec && diffDays(rec.date, today) < 7 ? html`<${Badge} tone="gold">Nouveau<//>` : undefined} onClick=${() => open("records")} />`}
+          ${(rec || exercises.length > 0) && html`<${Row} icon="trophy" tone="gold" title=${rec ? html`${PARTS.records}${diffDays(rec.date, today) < 7 && html` <${Badge} tone="gold">Nouveau<//>`}` : "Mes exercices"} sub=${rec ? `${rec.name}${NB}: ${(plain ? plainSet(/** @type {any} */ (rec)) : setText(/** @type {any} */ (rec))).replace(/ /g, NB)}` : "Séance après séance"} onClick=${() => open("records")} />`}
           <${Row} icon="scale" title="Poids et photos" sub=${weightLine(me, days, weights, today, !w.coach)} onClick=${() => open("poids")} />
           ${regular && html`<${Row} icon="flame" tone="flame" title="Ma régularité" sub=${regular} right=${adherence.length > 2 && html`<${MiniBars} weeks=${adherence.slice(-6)} label="Tes six dernières semaines" />`} onClick=${() => open("regularite")} />`}
         <//>
