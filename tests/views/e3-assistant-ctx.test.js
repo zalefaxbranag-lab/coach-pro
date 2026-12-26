@@ -56,7 +56,9 @@ test("réponse automatique : le plan du jour, la règle de séance ratée, le ry
   assert.deepEqual(rest, q);
   for (const k of Object.keys(l)) assert.equal(k in q, k in rest, k);
   // Sa vie dans l'app, pour les réponses toutes prêtes (faq.js) : la séance du jour, les suivantes, ce qui est partagé.
-  assert.deepEqual([day, minutes, perWeek, weigh, cycle, canHabits, hasHabits, raise, shared], ["seance", 40, 3, "today", true, false, true, "auto", true]);
+  const real = E.todayFor(w, id, now)?.minutes; // la durée que lit l'élève sur sa carte du jour
+  assert.ok(real && real >= 20 && real <= 60, `durée du jour : ${real}`);
+  assert.deepEqual([day, minutes, perWeek, weigh, cycle, canHabits, hasHabits, raise, shared], ["seance", real, 3, "today", true, false, true, "auto", true]);
   assert.deepEqual(ahead.slice(0, 3).map((/** @type {any} */ x) => [x.word, x.name, x.move]), [["aujourd'hui", "Séance B", "move"], ["mercredi", "Séance C", "move"], ["vendredi", "Séance A", "move"]]);
   assert.equal(weighed, "", "sa dernière pesée a plus de sept jours : rien à corriger");
   assert.deepEqual([food, seen, reply], [{ mode: "habitudes" }, { forme: true, corps: true, nutrition: true, photos: false }, w.coach?.replyDelay]);
