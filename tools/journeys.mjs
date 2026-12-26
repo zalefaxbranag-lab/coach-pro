@@ -12621,7 +12621,7 @@ J("E121", "élève", "Dictée d'une débutante sans IA : « j'ai fini », « du 
   await t.step("un exercice de la séance : « Comme prévu », ou ses chiffres à elle, jamais remplis d'avance", async () => {
     await dictate(t, "j'ai fait la presse à cuisses");
     const said = await seen(/Presse à cuisses : combien/, "la presse sans chiffre");
-    ok(/Comme prévu : 4 × 11 à 67,5 kg/.test(said), said);
+    ok(/Comme prévu : \d × \d+ à \d+(?:,5)? kg/.test(said), said); // les chiffres du jour suivent la démo : leur justesse est vérifiée par dictation-hints.test.js
     await t.shot("comme-prevu");
     await press(/Presse à cuisses/, /^Autre chose$/);
     const k = await t.sheetOpen(/Presse à cuisses/);

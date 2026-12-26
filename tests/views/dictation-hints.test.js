@@ -14,6 +14,8 @@ import { dicteeCtx } from "../../src/views/student/dictation-ctx.js";
 import { splitDays, joinReads } from "../../src/views/student/dictation-days.js";
 import { spellNone, wasPain } from "../../src/views/student/dictation-text.js";
 import { hintsOf, hintSaid, checkAI } from "../../src/views/student/dictation-hints.js";
+import { doubtOf } from "../../src/views/student/dictation-doubt.js";
+import { validateActions } from "../../src/ai/actions.js";
 
 const TODAY = "2026-12-21", NOW = tsAt(TODAY, 9, 30, "Europe/Paris");
 const O = { today: TODAY, from: addDays(TODAY, -E.BACK_DAYS), hour: 9, coachName: "Léa" };
@@ -69,6 +71,17 @@ test("un exercice sans son chiffre : une question, et sa réponse d'un toucher",
   assert.equal(squat.picks, undefined);
   assert.equal(squat.fill && squat.fill.start.reps, undefined);
   assert.equal(squat.fill && squat.fill.start.kg, 80);
+});
+
+test("une réponse que l'app propose n'est jamais mise en doute ensuite (« 30 min, vraiment ? »)", () => {
+  for (const id of ["julie", "sarah", "karim"]) for (const said of ["j'ai fait du vélo", "j'ai couru", "j'ai fait de la natation", "cours de yoga", "j'ai fait la presse à cuisses"]) {
+    const ctx = /** @type {any} */ (dicteeCtx(W, id, NOW, TODAY)), r = read(said, W, id);
+    for (const h of hintsOf(r)) for (const p of hintSaid(h, { w: W, me: of(id), coach: "Léa", today: TODAY, now: NOW, actions: r.actions, base: "#/eleve" }).picks || []) {
+      const [a] = validateActions([{ .../** @type {any} */ (h.hint).raw, ...p.patch }], ctx).ok;
+      assert.ok(a, `${id}, ${said}, ${p.label}`);
+      assert.equal(doubtOf(a, { w: W, clientId: id, ctx, numbers: true }), null, `${id}, ${said}, ${flat(p.label)}`);
+    }
+  }
 });
 
 test("la réponse donnée, sa carte s'en va ; celle d'un autre jour reste", () => {
