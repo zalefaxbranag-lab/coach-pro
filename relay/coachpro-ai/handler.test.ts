@@ -559,6 +559,44 @@ test("sortie hors schéma ou illisible : upstream", async () => {
   assert.equal((await empty.handle(req("dictee", DICTEE_IN))).status, 502);
 });
 
+test("une réponse illisible se redemande une fois, une seule, s'il reste du temps ; les deux appels se comptent, le journal dit pourquoi", async () => {
+  // Arrivé en vrai sur la photo très sombre d'un plat chargé : la réflexion, sans la réponse.
+  const usage = { input_tokens: 1000, output_tokens: 500 }, blank = (): AIMessage => ({ content: [{ type: "thinking" }], stop_reason: "end_turn", usage }) as AIMessage;
+  const logs: LogEntry[] = [];
+  let n = 0;
+  const s = setup(() => (++n === 1 ? blank() : { ...message(DICTEE_OUT), usage }), { log: (e) => logs.push(e) });
+  const res = await s.handle(req("dictee", DICTEE_IN));
+  assert.equal(res.status, 200);
+  assert.equal(n, 2);
+  assert.equal(logs[0].code, "ok");
+  assert.equal(logs[0].detail, "réponse illisible (thinking)");
+  const once: LogEntry[] = [];
+  await setup(() => ({ ...message(DICTEE_OUT), usage }), { log: (e) => once.push(e) }).handle(req("dictee", DICTEE_IN));
+  assert.equal(once[0].detail, undefined);
+  assert.ok(Math.abs((logs[0].usd ?? 0) - 2 * (once[0].usd ?? 0)) < 1e-6, "les deux appels ne sont pas comptés");
+
+  // Jamais une troisième fois.
+  n = 0;
+  const twice = setup(() => (n++, blank()));
+  assert.equal((await twice.handle(req("dictee", DICTEE_IN))).status, 502);
+  assert.equal(n, 2);
+
+  // Trop tard pour une seconde lecture : l'app le dit tout de suite, elle relira la photo elle-même.
+  n = 0;
+  let clock = 1_000_000;
+  const slow = setup(() => (n++, clock += 16_000, blank()), { now: () => clock });
+  assert.equal((await slow.handle(req("dictee", DICTEE_IN))).status, 502);
+  assert.equal(n, 1);
+
+  // Ni l'import (long et cher), ni une réponse coupée à sa taille maximale, ni un refus.
+  for (const [fn, input, answer] of [["import", { kind: "texte", data: IMPORT_TEXT }, blank()], ["dictee", DICTEE_IN, message("{", "max_tokens")], ["dictee", DICTEE_IN, message("", "refusal")]] as const) {
+    n = 0;
+    const o = setup(() => (n++, answer));
+    assert.notEqual((await o.handle(req(fn, input))).status, 200);
+    assert.equal(n, 1, `${fn} ${answer.stop_reason}`);
+  }
+});
+
 test("repli de modèle : le JSON qui suit le dernier bloc fallback est lu", async () => {
   const s = setup(() => ({
     content: [{ type: "text", text: '{"alerte":"auc' }, { type: "fallback" }, { type: "text", text: JSON.stringify(DICTEE_OUT) }],

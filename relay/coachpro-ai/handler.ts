@@ -69,6 +69,12 @@ export const FN_CONFIG: Readonly<Record<Fn, { maxTokens: number; timeoutMs: numb
   repas: { maxTokens: 6000, timeoutMs: 27_000, stream: false, cache: true },
 });
 
+/**
+ * Une réponse illisible arrive, rarement, sur une photo difficile : elle se redemande une fois, une seule, s'il reste au moins ce temps
+ * (une lecture prend 5 à 11 secondes). L'import, long et cher, ne se redemande pas.
+ */
+export const SECOND_TRY_MS = 12_000;
+
 /** Taille maximale du corps de la requête (PDF de 8 Mo en base64 + enveloppe JSON). */
 export const MAX_BODY = 11_400_000;
 
@@ -293,7 +299,8 @@ export function parseModelJson(content: ReadonlyArray<{ type: string; text?: str
   return last >= 0 ? attempt(texts(content.slice(last + 1))) : undefined;
 }
 
-type Outcome = { ok: true; result: Record<string, unknown> } | { ok: false; code: ErrorCode; message?: string };
+/** `why` : ce qui cloche dans une réponse qu'on peut redemander une fois (jamais un mot de la demande ni de la réponse). */
+type Outcome = { ok: true; result: Record<string, unknown> } | { ok: false; code: ErrorCode; message?: string; why?: string };
 
 const dangerResult = (kind: Exclude<Alert, "aucune">): Outcome => ({ ok: true, result: { danger: true, kind } });
 
@@ -311,10 +318,12 @@ export function interpretMessage(p: ParsedInput, msg: AIMessage, now: number, ra
         message: p.fn === "import" ? "Le programme est trop long pour l'IA en une fois : importe-le en plusieurs parties." : undefined,
       };
     default:
-      return { ok: false, code: "upstream" };
+      return { ok: false, code: "upstream", why: `arrêt ${String(msg.stop_reason).slice(0, 40)}` };
   }
   const data = parseModelJson(msg.content ?? []);
-  if (data === undefined || validate(OUTPUT_SCHEMAS[p.fn], data) !== null) return { ok: false, code: "upstream" };
+  if (data === undefined) return { ok: false, code: "upstream", why: `réponse illisible (${(msg.content ?? []).map((b) => b.type).join(", ").slice(0, 80) || "vide"})` };
+  const off = validate(OUTPUT_SCHEMAS[p.fn], data);
+  if (off !== null) return { ok: false, code: "upstream", why: `hors schéma ${off.slice(0, 100)}` };
   const d = data as Record<string, unknown>;
   switch (p.fn) {
     case "dictee":
@@ -492,7 +501,7 @@ function finishText(d: Record<string, unknown>, max: number, draft: boolean): Ou
     text = text.replace(/^["«“\s]+|["»”\s]+$/g, "").trim();
     text = limitWords(limitEmojis(text, 1), 90);
   }
-  if (!text || !checkVocabulary(text).ok || claimsCoach(text)) return { ok: false, code: "upstream" };
+  if (!text || !checkVocabulary(text).ok || claimsCoach(text)) return { ok: false, code: "upstream", why: "texte vide ou refusé" };
   return { ok: true, result: { text } };
 }
 
@@ -742,7 +751,7 @@ export interface LogEntry {
   usd?: number;
   /** Dépense du mois lue avant l'appel (null : compteur injoignable ; absent : pas de compteur). */
   spent?: number | null;
-  /** Erreur de l'API du modèle : statut, type et message tronqué (jamais le contenu de la demande). */
+  /** Erreur de l'API du modèle (statut, type, message tronqué), ou ce qui clochait dans sa première réponse ; jamais le contenu de la demande. */
   detail?: string;
 }
 export interface HandlerDeps {
@@ -905,23 +914,33 @@ export function createHandler(deps: HandlerDeps): (req: Request, info?: ServeInf
         usd = Math.round((usd + amount) * 1e6) / 1e6;
         if (deps.budget) await deps.budget.add(amount);
       };
-      let message: AIMessage;
+      const began = now();
+      let out: Outcome;
       try {
-        const options: AIRequestOptions = { signal: ctl.signal, timeout: timeoutMs, maxRetries: 1 };
-        message = cfg.stream ? await client.beta.messages.stream(request, options).finalMessage() : await client.beta.messages.create(request, options);
-      } catch (err) {
-        // Coupé en route (délai dépassé, appli fermée) : les jetons déjà produits sont facturés, on les estime.
-        if (timedOut || ctl.signal.aborted) await charge(abortedCostUsd(request.model, request.max_tokens));
-        detail = errorDetail(err);
-        if (timedOut) return fail("upstream", fn === "import" ? SLOW_IMPORT : SLOW);
-        return fail(classify(err));
+        for (let turn = 1; ; turn++) {
+          let message: AIMessage;
+          try {
+            const options: AIRequestOptions = { signal: ctl.signal, timeout: timeoutMs, maxRetries: 1 };
+            message = cfg.stream ? await client.beta.messages.stream(request, options).finalMessage() : await client.beta.messages.create(request, options);
+          } catch (err) {
+            // Coupé en route (délai dépassé, appli fermée) : les jetons déjà produits sont facturés, on les estime.
+            if (timedOut || ctl.signal.aborted) await charge(abortedCostUsd(request.model, request.max_tokens));
+            detail = errorDetail(err);
+            if (timedOut) return fail("upstream", fn === "import" ? SLOW_IMPORT : SLOW);
+            return fail(classify(err));
+          }
+          const late = timedOut;
+          await charge(costUsd(message.model ?? request.model, message.usage));
+          if (late) return fail("upstream", fn === "import" ? SLOW_IMPORT : SLOW);
+          out = interpretMessage(parsed.input, message, now(), randomId);
+          if (out.ok || !out.why) break;
+          detail = out.why;
+          if (turn > 1 || fn === "import" || ctl.signal.aborted || timeoutMs - (now() - began) < SECOND_TRY_MS) break;
+        }
       } finally {
         clearTimeout(timer);
         req.signal?.removeEventListener("abort", onClientGone);
       }
-      await charge(costUsd(message.model ?? request.model, message.usage));
-      if (timedOut) return fail("upstream", fn === "import" ? SLOW_IMPORT : SLOW);
-      const out = interpretMessage(parsed.input, message, now(), randomId);
       if (!out.ok) return fail(out.code, out.message);
       return done(json(200, { ok: true, result: out.result }, origin), out.result.danger ? "danger" : "ok");
     } catch {
