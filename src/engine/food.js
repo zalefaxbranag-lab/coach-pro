@@ -5,6 +5,7 @@
  */
 import { clean } from "../lib/format.js";
 import { FOODS, getFood, groupOf, parseMeal } from "../domain/nutrition.js";
+import { IDEAS } from "../domain/meal-ideas.js";
 import { apostrophes } from "../ai/safety.js";
 import { isNum } from "./util.js";
 
@@ -63,6 +64,24 @@ export function labelOf(foods) {
   return low.length > 1 ? `${low.slice(0, -1).join(", ")} et ${low[low.length - 1]}` : low[0] || "Repas";
 }
 
+/** Une lettre pour une lettre, sans accent : la place d'un mot reste la même que dans le texte. @param {string} t */
+const bare = t => [...t].map(c => (c.length > 1 ? "?" : c.normalize("NFD")[0].toLowerCase())).join("");
+/**
+ * Les mots de l'élève quand ceux de la table sont trop larges : « haricots verts », pas « Légumes ». @param {string} text @param {string} id @returns {string[]}
+ */
+function saidNames(text, id) {
+  const f = getFood(id), b = bare(text);
+  if (!f || b.length !== text.length) return [];
+  const own = bare(f.name);
+  /** @type {{ at:number, end:number }[]} */
+  const hits = [];
+  for (const a of [...f.aliases].filter(x => x.length > 3 && !own.includes(bare(x).slice(0, 4))).sort((x, y) => y.length - x.length)) {
+    const m = new RegExp(`(?<![a-z])${a.replace(/[^a-z0-9 ]/g, ".")}s?(?![a-z])`).exec(b);
+    if (m && !hits.some(h => m.index < h.end && h.at < m.index + m[0].length)) hits.push({ at: m.index, end: m.index + m[0].length });
+  }
+  return hits.sort((x, y) => x.at - y.at).slice(0, 4).map(h => { const s = text.slice(h.at, h.end); return s[0].toUpperCase() + s.slice(1); });
+}
+
 /**
  * Un repas écrit, lu sur le téléphone, sans réseau : ses aliments, et si tout a été compris (`all` : chaque mot reconnu, avec sa quantité ou
  * sa portion usuelle). null : rien de connu, c'est à l'IA de lire. @param {string} text @returns {{ foods:Food[], all:boolean }|null}
@@ -70,7 +89,15 @@ export function labelOf(foods) {
 export function foodsIn(text) {
   const p = parseMeal(apostrophes(text));
   if (!p) return null;
-  const foods = cleanFoods(p.items.map(i => ({ name: i.name, g: i.g || 100, kcal: i.kcal, protein: i.protein, carbs: i.carbs, fat: i.fat, group: groupOf(i.foodId) })));
+  /** Les mots pas encore pris, par aliment de la table. @type {Record<string, { names:string[], left:number }>} */
+  const words = {};
+  const foods = cleanFoods(p.items.flatMap(i => {
+    const group = groupOf(i.foodId), id = i.foodId || "";
+    if (id && !words[id]) words[id] = { names: group === "legume" || group === "fruit" || group === "gras" ? saidNames(apostrophes(text), id) : [], left: p.items.filter(x => x.foodId === id).length };
+    // « Brocolis et carottes » lus d'un bloc : deux végétaux, chacun sa part.
+    const q = words[id], said = q ? q.names.splice(0, Math.ceil(q.names.length / Math.max(1, q.left--))) : [], n = said.length || 1;
+    return Array.from({ length: n }, (_, k) => ({ name: said[k] || i.name, g: (i.g || 100) / n, kcal: i.kcal / n, protein: i.protein / n, carbs: i.carbs / n, fat: i.fat / n, group }));
+  }));
   // Une énergie écrite sans aliment connu (« bobun 650 kcal ») : ses glucides et ses lipides manquent, l'IA les lit.
   return foods.length ? { foods, all: !p.unknown.length && p.items.every(i => !!i.foodId) } : null;
 }
@@ -81,6 +108,46 @@ export function foodOfTable(id, g) {
   if (!f) throw new Error(`aliment inconnu : ${id}`);
   const k = g / 100, group = groupOf(id);
   return { name: f.name, g, kcal: Math.round(f.kcal * k), protein: tenth(f.protein * k), carbs: tenth(f.carbs * k), fat: tenth(f.fat * k), ...(group !== "autre" ? { group } : {}) };
+}
+
+/* ================= Les mesures d'une cuisine ================= */
+
+/** L'aliment de la table derrière un nom, le sien ou celui d'une idée de repas (« Omelette » : des œufs). @type {Map<string, string>|null} */
+let IDS = null;
+/** @param {string} name */
+function idOf(name) {
+  if (!IDS) {
+    IDS = new Map(FOODS.map(f => [f.name, f.id]));
+    for (const i of IDEAS) for (const x of i.f.split(" ")) { const [id, , said] = x.split(":"); if (said) IDS.set(said.replace(/_/g, " "), id); }
+  }
+  return IDS.get(name) || "";
+}
+/** Ce qui se compte à la pièce, et la plus petite part qu'on en serve. @type {Record<string, number>} */
+const PIECES = { oeuf: 55, "blanc-oeuf": 33, yaourt: 125, "yaourt-grec": 150, jambon: 40, banane: 60, pomme: 150, orange: 150, kiwi: 75, fruit: 150, clementine: 60, abricot: 40, "galette-riz": 9, biscotte: 9, compote: 100, saucisse: 80, "steak-vegetal": 50 };
+/** Le poids d'une pièce, 0 si l'aliment se pèse. @param {Food} f */
+export const pieceOf = f => PIECES[idOf(f.name)] || 0;
+/** Une cuillère à soupe, en grammes. @type {Record<string, number>} */
+const SPOON = { riz: 25, pates: 30, quinoa: 25, semoule: 25, boulgour: 25, puree: 30, lentilles: 25, "pois-chiches": 25, "haricots-rouges": 25, avoine: 10, cereales: 10, skyr: 30, "fromage-blanc": 30, "fromage-blanc-0": 30, cottage: 30, houmous: 20, "beurre-cacahuete": 15, huile: 10, vinaigrette: 10, miel: 20, "sauce-tomate": 20 };
+/** Une chose qu'on se représente : le mot, le pluriel, son poids. @type {Record<string, [string, string, number]>} */
+const THINGS = { pain: ["tranche", "tranches", 30], "pain-complet": ["tranche", "tranches", 40], oleagineux: ["poignée", "poignées", 30], "chocolat-noir": ["carré", "carrés", 10], fromage: ["morceau", "morceaux", 30], "fromage-pate-molle": ["morceau", "morceaux", 30], whey: ["dose", "doses", 30], "proteine-vegetale": ["dose", "doses", 30], lait: ["verre", "verres", 200], "lait-soja": ["verre", "verres", 200], "pomme-de-terre": ["pomme de terre moyenne", "pommes de terre moyennes", 125], avocat: ["avocat", "avocats", 150], jambon: ["tranche", "tranches", 40], "galette-riz": ["galette", "galettes", 9], tomate: ["tomate", "tomates", 120] };
+/** @param {number} x */
+const halves = x => { const r = Math.round(x * 2) / 2; return r > 0 && Math.abs(r - x) / x < 0.17 ? r : 0; };
+/** @param {number} n */
+const sayHalf = n => (n === 0.5 ? "½" : `${Math.floor(n)}${n % 1 ? " ½" : ""}`);
+/**
+ * Une quantité en mesures de cuisine : « 2 œufs », « 8 c. à soupe », « la taille de ta paume ». "" : rien de plus parlant que des grammes.
+ * @param {Food} f @returns {string}
+ */
+export function houseOf(f) {
+  const id = idOf(f.name), t = id ? getFood(id) : null, thing = THINGS[id] || (t && t.unit && PIECES[id] ? [t.unit.one, t.unit.many, t.unit.g] : null);
+  if (thing) { const n = halves(f.g / Number(thing[2])); return n && n <= 6 ? `${sayHalf(n)} ${n >= 2 ? thing[1] : thing[0]}` : ""; }
+  if (SPOON[id]) {
+    const x = f.g / SPOON[id], n = x < 3 ? Math.round(x * 2) / 2 : Math.round(x);
+    return n === 0.5 ? "1 c. à café" : n >= 1 && n <= 16 ? `${sayHalf(n)} c. à soupe` : "";
+  }
+  if (f.group === "legume" && f.g >= 140 && f.g <= 260) return "la moitié de l'assiette";
+  if (f.group === "proteine" && f.g >= 90 && f.g <= 150) return "la taille de ta paume";
+  return "";
 }
 
 /** Texte à plat, sans accents ni pluriel, pour chercher et comparer. @param {string} t */
@@ -99,5 +166,7 @@ export function searchFoods(text) {
 
 /** Ce qui fait « un végétal » : « Brocolis cuits » et « brocoli » n'en font qu'un. @param {string} name */
 export const plantKey = name => (flat(name).split(" ").find(w => w.length > 2 && !["petits", "petit", "melange", "feuilles", "feuille", "salade", "soupe", "puree", "compote"].includes(w)) || flat(name)).replace(/[sx]$/, "");
+/** « Brocoli », pas « Brocoli rôti » : le nom d'un végétal, sans sa cuisson. @param {string} name */
+export const plantName = name => name.replace(/\s+(?:cuite?s?|crue?s?|rôtie?s?|frais|fraîches?|vapeur|poêlée?s?|grillée?s?|sautée?s?|huilée?s?|en (?:morceaux|lamelles|dés|rondelles))(?=[\s,]|$),?/giu, "") || name;
 /** Un aliment est-il un végétal qui compte dans la semaine ? @param {Food} f */
 export const isPlant = f => f.group === "legume" || f.group === "fruit" || f.group === "legumineuse";

@@ -9,6 +9,7 @@ import * as E from "../../engine/index.js";
 import { Icon } from "../../ui/icons.js";
 import { stopEcho } from "./echo.js";
 import { pastWord } from "./past-words.js";
+import { MealThumb } from "../shared/food-ui.js";
 
 /** @typedef {import("../../engine/meals-again.js").AgainList} AgainList */
 /** @typedef {import("../../lib/types.js").Meal} Meal */
@@ -34,16 +35,16 @@ export function MealAgain({ again, per, today, tz, asked = false, onPick }) {
     const t = `${nothingSame(again, today)} : écris-le avec tes mots.`;
     return asked ? html`<div class="sc-mealcheck" role="alert" data-toast-avoid><span>${t}</span></div>` : html`<div class="small sub" role="status">${t}</div>`;
   }
-  const title = asked ? "Lequel ? Touche-le, il est noté." : kind === "comme" ? (day && !moment ? `${cap(dayWord(day, today))}, tu avais noté` : `Comme ${sameWhen(again, today)} ?`)
+  const every = kind === "tout", title = every ? "Mes repas à refaire" : asked ? "Lequel ? Touche-le, il est noté." : kind === "comme" ? (day && !moment ? `${cap(dayWord(day, today))}, tu avais noté` : `Comme ${sameWhen(again, today)} ?`)
     : kind === "lettres" ? "Déjà noté" : "Refaire d'un toucher";
   return html`<div class="sa-again" role="group" aria-label=${title} onClickCapture=${stopEcho}>
-    <div class=${asked ? "small strong" : "xs muted"} role=${asked ? "alert" : undefined}>${title}</div>
+    ${!every && html`<div class=${asked ? "small strong" : "xs muted"} role=${asked ? "alert" : undefined}>${title}</div>`}
     ${list.map(({ meal, times, last }) => {
       const n = per !== "rien" && typeof meal.kcal === "number" ? mealNums(meal) : null, m = E.mealMoment(meal, tz);
-      const often = day ? (!moment && m ? E.MEAL_MOMENTS[m] : "") : times > 1 ? `${times} fois en deux ${kind === "lettres" ? "mois" : "semaines"}` : dayWord(last, today);
+      const often = day ? (!moment && m ? E.MEAL_MOMENTS[m] : "") : times > 1 ? (every ? `${times} fois` : `${times} fois en deux ${kind === "lettres" ? "mois" : "semaines"}`) : dayWord(last, today);
       const sub = [n && n.kcal ? `${num(n.kcal, 0)} kcal` : "", n && n.kcal && per === "macros" ? `${num(n.protein, 0)} g de protéines` : "", often].filter(Boolean).join(" · ");
       return html`<button type="button" class="sa-again-b" key=${meal.id} aria-label=${`Refaire ce repas : ${meal.label}${sub ? `, ${sub}` : ""}`} onClick=${() => onPick(meal)}>
-        <${Icon} name="repeat" size=${18} />
+        ${every ? html`<${MealThumb} meal=${meal} size=${44} />` : html`<${Icon} name="repeat" size=${18} />`}
         <span class="grow"><span class="clamp2 wrap-any">${meal.label}</span>${sub && html`<span class="subline tnum">${cap(sub)}</span>`}</span>
         <${Icon} name="plus" size=${20} />
       </button>`;

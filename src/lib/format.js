@@ -33,11 +33,11 @@ export const plural = (n, one, many) => {
 };
 /** Mot sans le nombre. @param {number} n @param {string} one @param {string} [many] */
 export const pluralWord = (n, one, many) => (n > 1 ? many ?? `${one}s` : one);
-/** Liste « a, b et c ». @param {string[]} items */
-export function joinFr(items) {
+/** Liste « a, b et c », ou « a, b ou c ». @param {string[]} items @param {string} [word] */
+export function joinFr(items, word = "et") {
   const a = items.filter(Boolean);
   if (a.length <= 1) return a.join("");
-  return `${a.slice(0, -1).join(", ")} et ${a[a.length - 1]}`;
+  return `${a.slice(0, -1).join(", ")} ${word} ${a[a.length - 1]}`;
 }
 /** Une phrase qui finit par une abréviation n'a qu'un point : « l'arrivée de Julie M.. », « le 21 déc.. ». Les points de suspension restent. @param {string} s */
 export const oneDot = s => s.replace(/(?<!\.)\.\.(?!\.)/g, ".");

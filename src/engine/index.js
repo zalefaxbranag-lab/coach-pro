@@ -50,11 +50,11 @@ export { coachCheckin, sharedMetrics } from "./checkin.js";
 export { nutritionFor, coachNutrition, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, careLine, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
 export { mealsAgain, mealCopy } from "./meals-again.js";
 // Nutrition : les aliments d'un repas, la journée type et ce que l'élève en dit, les idées, les suivis, la semaine et le conseil du jour.
-export { cleanFoods, sumFoods, resize, scaleAll, nextGrams, labelOf, foodsIn, searchFoods, isPlant, plantKey } from "./food.js";
-export { ideasFor, swapsFor } from "./meal-fit.js";
-export { MOMENTS, MOMENT_NAMES, planOf, planDay, planTotal, mealsFor, draftPlan, setMealPlan, eatPlanned, skipPlanned, answerOffer, resetPortions, swapFood, askSwap, answerSwap, oftenSkipped, dropPlanned, setDiet, mealsShared } from "./meal-plan.js";
+export { cleanFoods, sumFoods, resize, scaleAll, nextGrams, labelOf, houseOf, foodsIn, searchFoods, isPlant, plantKey } from "./food.js";
+export { ideasFor, mealRoom, swapsFor } from "./meal-fit.js";
+export { MOMENTS, MOMENT_NAMES, planOf, planDay, nextPlanned, planTotal, mealsFor, draftPlan, fitPlan, planFromText, setMealPlan, eatPlanned, skipPlanned, answerOffer, resetPortions, swapFood, askSwap, answerSwap, swapAsked, swapNo, swapReply, oftenSkipped, dropPlanned, setDiet, mealsShared } from "./meal-plan.js";
 export { TRACKERS_MAX, TRACKER_IDEAS, ICONS as TRACKER_ICONS, trackersOf, ideasLeft, stepFor, saidValue, trackedOn, trackSeries, addTracker, editTracker, removeTracker, setTrack } from "./trackers.js";
-export { foodWeek, tipOf } from "./food-week.js";
+export { foodSay, foodWeek, mealsGoal, tipOf } from "./food-week.js";
 export { mealsOf, totalOf } from "./nutrition.js";
 export { flatWords, momentSaid, sameMealAs } from "../domain/meal-same.js";
 export { alertsOf, activeAlertsOf, withdrawable, pressedByMistake, nameable, unnamed, alertWhat, physicalAlertsOf, clearanceWait, ALERT_LABELS, ALERT_KINDS } from "./alerts.js";

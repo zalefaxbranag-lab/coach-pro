@@ -17,7 +17,7 @@ const rel = p => relative(ROOT, p).split(sep).join("/");
 
 export function listFiles() {
   const files = ["index.html", "manifest.webmanifest", "styles.css"];
-  files.push(...walk(join(ROOT, "src")).filter(p => p.endsWith(".js") || p.endsWith(".css")).map(rel));
+  files.push(...walk(join(ROOT, "src")).filter(p => /\.(js|css|jpg)$/.test(p)).map(rel)); // .jpg : les plats de la démo
   files.push(...walk(join(ROOT, "vendor")).filter(p => p.endsWith(".mjs")).map(rel));
   files.push(...walk(join(ROOT, "fonts")).filter(p => p.endsWith(".woff2")).map(rel));
   files.push(...walk(join(ROOT, "icons")).filter(p => p.endsWith(".png")).map(rel));

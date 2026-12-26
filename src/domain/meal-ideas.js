@@ -21,7 +21,7 @@ const MILK = "fromage-blanc-0 fromage-blanc skyr yaourt yaourt-grec yaourt-fruit
 const OUT = /** @type {any} */ (Object.fromEntries(Object.entries({
   vegetarien: MEAT, porc: PORK, poisson: FISH, lactose: MILK, vegan: `${MEAT} ${MILK} oeuf omelette blanc-oeuf miel mayonnaise crepe brioche barre-proteinee`,
   gluten: "pates pates-crues semoule boulgour pain pain-complet pain-de-mie baguette biscotte avoine porridge cereales crepe steak-vegetal nuggets poisson-pane boulettes brioche",
-  noix: "oleagineux beurre-cacahuete pate-tartiner barre-proteinee",
+  noix: "oleagineux beurre-cacahuete pate-tartiner barre-proteinee cereales lait-vegetal brownie cookie", // muesli et boisson à l'amande compris
 }).map(([k, v]) => [k, new Set(v.split(" "))])));
 /** Cet aliment convient-il ? @param {string} id @param {readonly Diet[]|undefined} diet */
 export const dietOk = (id, diet) => !(diet || []).some(d => OUT[d] && OUT[d].has(id));
@@ -85,8 +85,12 @@ export const IDEAS = Object.freeze([
 /** Ce qui peut prendre la place d'un aliment, par famille : du plus courant au moins courant. @type {Partial<Record<import("../lib/types.js").FoodGroup, string>>} */
 export const SWAPS = Object.freeze({
   proteine: "poulet dinde steak-hache-5 oeuf thon saumon poisson-blanc jambon crevettes tofu steak-vegetal",
-  feculent: "riz pates pomme-de-terre patate-douce quinoa semoule pain-complet avoine galette-riz",
+  feculent: "riz pates pomme-de-terre patate-douce quinoa semoule boulgour pain-complet",
   legumineuse: "lentilles pois-chiches haricots-rouges", legume: "legumes salade tomate soupe",
-  fruit: "banane pomme orange kiwi fruits-rouges raisin compote", laitage: "skyr fromage-blanc-0 yaourt cottage lait lait-soja",
+  fruit: "banane pomme orange kiwi fruits-rouges raisin compote", laitage: "skyr fromage-blanc-0 yaourt cottage",
   gras: "huile oleagineux avocat beurre beurre-cacahuete vinaigrette",
 });
+/** Le matin et au goûter, on ne remplace pas des flocons d'avoine par du riz. @type {Partial<Record<import("../lib/types.js").FoodGroup, string>>} */
+export const SWAPS_LIGHT = Object.freeze({ feculent: "avoine pain-complet cereales biscotte galette-riz pain-de-mie", proteine: "oeuf jambon blanc-dinde saumon-fume thon tofu" });
+/** Un verre se remplace par un verre, pas par trois cuillères de skyr. */
+export const SWAPS_DRINK = "lait lait-ecreme lait-soja lait-vegetal";

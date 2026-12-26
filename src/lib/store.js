@@ -733,8 +733,11 @@ export const hasFar = () => !!farBlobs;
 /** Le fichier d'une note vocale, d'une photo. Pas ici : demandé à l'autre téléphone (rejette sans réseau). @param {string} id @returns {Promise<Blob|undefined>} */
 export async function getBlob(id) {
   const here = /** @type {Blob|undefined} */ (await idbGet("blobs", `${ns}:${id}`));
+  if (!here && ns === "demo" && id.startsWith("plat:")) return demoPlate(id.slice(5)).catch(() => undefined);
   return here || !farBlobs ? here : farBlobs(id);
 }
+/** Une photo de repas de la démo : livrée avec l'app, pas rangée sur le téléphone. @param {string} name */
+const demoPlate = async name => { const r = await fetch(new URL(`../demo/plats/${name.replace(/[^a-z]/g, "")}.jpg`, import.meta.url)); return r.ok ? r.blob() : undefined; };
 /** Efface un fichier que plus rien ne cite (message retiré). @param {string} id @param {string} [n] l'espace @returns {Promise<void>} */
 export async function dropBlob(id, n = ns) { try { await idbDel("blobs", `${n}:${id}`); } catch (e) { logError("idb-blobs", e); } }
 /** Le fichier d'un message ou d'un repas retiré (photo, note vocale) : effacé une fois « Annuler » passé, si plus rien ne le cite. @param {string|undefined} id */

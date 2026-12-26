@@ -10,6 +10,7 @@ import { useNav } from "../../lib/nav.js";
 import { plural, num, kg as fmtKg, signed, cap } from "../../lib/format.js";
 import { fmtDayRel, fmtDM, fmtShort, addDays, diffDays, mondayOf, isKey } from "../../lib/dates.js";
 import * as E from "../../engine/index.js";
+import { MeButton } from "./me-button.js";
 import { WeighCard, weighPlace, weighShown } from "./today-parts.js";
 import { getExercise } from "../../domain/exercises.js";
 import { fmtSec } from "../../domain/program.js";
@@ -142,7 +143,7 @@ function Progress({ base, mode, part, me, now }) {
   const open = id => nav.go(`${base}/progres/${id}`);
   return html`<div class="scroll" ref=${page}>
     <div class="page wrap-rows">
-      <${PageHead} title="Progrès" />
+      <${PageHead} title="Progrès" right=${html`<${MeButton} base=${base} />`} />
       <${Strong} said=${said} onSessions=${said.kind === "debut" && program ? () => nav.go(`${base}/seances`) : undefined} />
       ${lossOf(w, me, today) && html`<div class="mt16"><${LossNote} me=${me} w=${w} today=${today} /></div>`}
       <section class="section">

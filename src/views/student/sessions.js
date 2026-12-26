@@ -16,6 +16,7 @@ import { More } from "../../ui/more.js";
 import { Icon } from "../../ui/icons.js";
 import { StepRing } from "../../ui/ring.js";
 import { linked } from "../../ui/linked.js";
+import { MeButton } from "./me-button.js";
 import { SessionPreviewSheet, FreeSheet } from "./sessions-sheets.js";
 import { PastEntry, usePastFlow } from "./past-day.js";
 import { countRecords, setText, sessionAbout, lowerFirst } from "./session-plan.js";
@@ -232,9 +233,9 @@ export function SessionsView({ base, mode, part = "" }) {
   const none = !program || !program.sessions.length;
 
   const weekPage = () => html`<div class="page sa-sess">
-    <${PageHead} title="Séances" right=${!none && past.days.length > 0 && html`<${More} title="Séances" items=${[
+    <${PageHead} title="Séances" right=${html`${!none && past.days.length > 0 && html`<${More} title="Séances" items=${[
       changes.length > 0 && { icon: "calendar-clock", label: "Ce qui a changé", sub: "Dans ton programme, ces derniers jours", onClick: openChanges },
-      { icon: "pencil", label: "Noter ou corriger un jour passé", sub: "Séance, poids, repas, forme", onClick: () => past.openDay(past.days[0]) }]} />`} />
+      { icon: "pencil", label: "Noter ou corriger un jour passé", sub: "Séance, poids, repas, forme", onClick: () => past.openDay(past.days[0]) }]} />`}<${MeButton} base=${base} />`} />
     ${none
       ? html`<${Card} pad="l">
           <${Empty} icon="clipboard-list" title=${mode === "solo" ? "Choisis un programme" : "Ton programme arrive"}

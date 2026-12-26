@@ -52,7 +52,7 @@ test("sous le doigt, tout répond : la page écoute le toucher dès son premier 
 });
 
 test("survol : jamais hors d'un appareil à souris (au doigt, il resterait collé après un toucher)", () => {
-  const files = ["styles.css", ...["a", "b", "c"].flatMap(x => [`src/views/coach/coach-${x}.css`, `src/views/student/student-${x}.css`])];
+  const files = ["styles.css", "src/views/shared/nutrition.css", ...["a", "b", "c"].flatMap(x => [`src/views/coach/coach-${x}.css`, `src/views/student/student-${x}.css`])];
   for (const f of files) {
     const s = readFileSync(new URL(`../../${f}`, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
     for (const line of s.split("\n")) if (line.includes(":hover")) assert.match(line, /@media \(hover: hover\)/, `${f} : ${line.trim().slice(0, 100)}`);

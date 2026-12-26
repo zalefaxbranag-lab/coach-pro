@@ -12,19 +12,17 @@ import { getExercise } from "../../domain/exercises.js";
 import { parseMeal } from "../../domain/nutrition.js";
 import { apostrophes } from "../../ai/safety.js";
 import { mealAsk, mealNums, weighCheck } from "../../domain/plausible.js";
-import { Button, Card, IconButton, Input, Notice, ProgressBar } from "../../ui/components.js";
+import { Button, Card, Notice } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 import { NumField, useWeighAsk } from "./session-ui.js";
 import { dayRef } from "./today-follow.js";
-import { useShare } from "./share-ask.js";
 import { coachUnreached } from "./coach-reach.js";
 import { didIt, pastWord } from "./past-words.js";
-import { useFieldSaid } from "./health-said.js";
-import { MealAgain } from "./meal-again.js";
 import { StepRing } from "../../ui/ring.js";
 import { Fly } from "./elan.js";
+import { perOf } from "../shared/food-ui.js";
 
 /** @typedef {import("../../lib/types.js").Client} Client */
 /** @typedef {import("../../lib/types.js").World} World */
@@ -421,67 +419,8 @@ export function WeighCard({ me, w, today, coach = null, back = [], onDay, onDone
 
 /* ================= Repas ================= */
 
-/**
- * @typedef {{ label: string, value: string }} MealLine
- * @typedef {{ label: string, value: string, ratio: number, aria: string }} MealBar
- * @typedef {{ perMeal: 'rien'|'kcal'|'macros', lines: MealLine[], bars: MealBar[], note: string, why: string }} MealsSummary
- */
-
-/**
- * Ce que la carte Repas montre, selon le mode nutrition choisi par le coach (K6). Jamais de cible inventée ni de
- * verdict du jour :
- * - « habitudes » : aucun chiffre ;
- * - « calories » : total du jour, et moyenne des 7 derniers jours face à la cible (jamais « Reste … ») ;
- * - « macros » : énergie et protéines du jour face à la cible, et le reste du jour.
- * Sans cible (ni fixée par le coach, ni calculable), seulement les totaux et la raison (`why`).
- * @param {import("../../engine/nutrition.js").DayNutrition} n @param {number} count repas notés aujourd'hui
- * @returns {MealsSummary}
- */
-export function mealsSummary(n, count) {
-  const t = n.target;
-  /** @type {MealLine[]} */
-  const lines = [];
-  /** @type {MealBar[]} */
-  const bars = [];
-  if (n.mode !== "calories" && n.mode !== "macros") return { perMeal: "rien", lines, bars, note: "", why: n.why };
-  if (n.mode === "calories") {
-    let note = "";
-    if (count > 0) lines.push({ label: "Aujourd'hui", value: `${num(n.eaten.kcal, 0)} kcal` });
-    const wk = n.week;
-    if (wk && wk.days > 0 && typeof wk.kcalAvg === "number") {
-      if (t) bars.push({ label: "Moyenne de la semaine", value: `${num(wk.kcalAvg, 0)} / ${num(t.kcal, 0)} kcal`, ratio: wk.kcalAvg / t.kcal, aria: "Moyenne de la semaine face à ta cible" });
-      else lines.push({ label: "Moyenne de la semaine", value: `${num(wk.kcalAvg, 0)} kcal` });
-      if (wk.days < 7) note = `Sur les 7 derniers jours : ${plural(wk.days, "jour noté", "jours notés")}.`;
-    } else note = "La moyenne de la semaine se calcule avec les jours où tu notes tes repas.";
-    return { perMeal: "kcal", lines, bars, note, why: n.why };
-  }
-  if (!t) {
-    if (count > 0) lines.push({ label: "Aujourd'hui", value: `${num(n.eaten.kcal, 0)} kcal · ${num(n.eaten.protein, 0)} g de protéines` });
-    return { perMeal: "macros", lines, bars, note: "", why: n.why };
-  }
-  bars.push({ label: "Énergie", value: `${num(n.eaten.kcal, 0)} / ${num(t.kcal, 0)} kcal`, ratio: n.eaten.kcal / t.kcal, aria: "Calories mangées" });
-  if (t.protein) bars.push({ label: "Protéines", value: `${num(n.eaten.protein, 0)} / ${num(t.protein, 0)} g`, ratio: n.eaten.protein / t.protein, aria: "Protéines mangées" });
-  return { perMeal: "macros", lines, bars, note: macrosNote(n), why: n.why };
-}
-
-/**
- * Mode « macros » : ce qui reste aujourd'hui, sans « 0 g de protéines » quand une cible est déjà atteinte.
- * @param {import("../../engine/nutrition.js").DayNutrition} n
- */
-export function macrosNote(n) {
-  const t = n.target;
-  if (!t) return "";
-  if (n.over > 0) return `${num(n.over, 0)} kcal au-dessus de ta cible du jour.`;
-  const kcal = n.left.kcal > 0 ? `${num(n.left.kcal, 0)} kcal` : "";
-  const prot = t.protein && n.left.protein > 0 ? `${num(n.left.protein, 0)} g de protéines` : "";
-  if (kcal && prot) return `Reste ${kcal} et ${prot} aujourd'hui.`;
-  if (kcal) return t.protein ? `Reste ${kcal} aujourd'hui. Protéines : cible atteinte.` : `Reste ${kcal} aujourd'hui.`;
-  if (prot) return `Énergie : cible atteinte. Reste ${prot} aujourd'hui.`;
-  return "Cibles du jour atteintes.";
-}
-
 /** Sous-ligne d'un repas : son moment (« Midi », EQ-24), l'heure, et les chiffres seulement si le mode en montre.
- * @param {import("../../lib/types.js").Meal} m @param {MealsSummary['perMeal']} per @param {string} [tz] */
+ * @param {import("../../lib/types.js").Meal} m @param {import("../shared/food-ui.js").Per} per @param {string} [tz] */
 export function mealSubline(m, per, tz) {
   const moment = E.mealMoment(m, tz);
   // Noté un autre jour (`late`) : l'heure n'est pas connue, elle ne s'invente pas.
@@ -521,121 +460,34 @@ export function MealAsk({ q, onYes }) {
     ${yes && html`<button type="button" class="sa-link" onClick=${onYes}>${yes}</button>`}</div>`;
 }
 
-/**
- * La feuille « Mes repas » : le champ d'abord, « refaire d'un toucher », puis ce qui est noté et les chiffres. Le texte reste tel que
- * l'élève l'a écrit ; un texte sans aliment reconnu se fait confirmer, un texte vide de sens est refusé (EQ-24). Elle dit si le coach
- * voit les repas, et propose de les partager quand il ne les voit pas (EQ-09). `onPast` : « Un repas d'hier ? » (VE-12).
- * Notée, elle se referme ; sauf si le texte parle d'un signe (« rien, j'ai vomi ») : la conduite se lit d'abord.
- * @param {{ me: Client, w: World, plan: TodayPlan, coach?: string|null, onPast?: (() => void)|null, onClose: () => void }} p
- */
-export function MealsSheet({ me, w, plan, coach = null, onPast = null, onClose }) {
-  const toast = useToast();
-  const [text, setText] = useState("");
-  const [check, setCheck] = useState(/** @type {MealDoubt|null} */ (null));
-  const [asked, setAsked] = useState(""); // « comme hier » pour lequel « Noter » a été touché sans savoir quel repas
-  const again = useShare({ w, me, coach: coach || "", unreached: coachUnreached(store.get()) });
-  const said = useFieldSaid(me); // « rien, j'ai vomi » : la conduite, comme partout où l'élève écrit (ELV-02)
-  const n = plan.nutrition;
-  const day = E.daysOf(w, me.id)[plan.date];
-  const meals = day && Array.isArray(day.meals) ? day.meals : [];
-  const sum = n ? mealsSummary(n, meals.length) : null;
-  const tz = E.tzOf(me);
-  const redo = E.mealsAgain(w, me.id, Date.now(), { text, typing: true });
-  /** Le même repas, d'un toucher : mêmes mots, mêmes chiffres. @param {import("../../lib/types.js").Meal} m */
-  const redoMeal = m => {
-    const at = Date.now();
-    const token = store.update("Repas noté", x => E.logMeal(x, { clientId: me.id, ...E.mealCopy(m, redo.to) }, at));
-    if (!token) { toast("Repas impossible à noter. Écris-le avec tes mots.", { tone: "danger" }); return; }
-    haptic("ok");
-    toast("Repas noté.", { icon: "utensils", undo: () => store.revert(token) });
-    onClose();
-  };
-  /** @param {boolean} [anyway] noter même sans aliment reconnu */
-  const add = (anyway = false) => {
-    const t = text.trim();
-    if (!t) return;
-    // « Comme hier midi » : un seul repas, il est noté ; plusieurs, ou aucun, c'est dit juste en dessous.
-    if (redo.kind === "comme") { if (redo.sure) redoMeal(redo.list[0].meal); else { haptic("warn"); setAsked(t); } return; }
-    const care = !anyway ? said.check(t) : !!said.card;
-    const q = mealQuestion(t, !!sum && sum.perMeal !== "rien", anyway);
-    if (q) { haptic("warn"); setCheck(q); return; }
-    const feeling = E.mealCheck(t).feeling, at = Date.now();
-    const token = store.update("Repas noté", x => E.logMeal(x, { clientId: me.id, text: t }, at));
-    if (!token) { setCheck({ text: t, status: "vide" }); return; }
-    haptic("ok");
-    setText("");
-    setCheck(null);
-    toast(feeling ? `Repas noté. ${NO_GUILT}` : "Repas noté.", { icon: feeling ? "heart" : "utensils", undo: () => store.revert(token) });
-    if (!care) onClose();
-  };
-  const share = () => { if (coach) again.share("nutrition"); };
-  // Modes chiffrés : la raison parle de la cible ; qui voit les repas est dit en plus (en « habitudes », la raison le dit).
-  const privacy = n && n.shared === false && n.mode !== "habitudes" && coach ? `${coach} ne voit pas tes repas : c'est pour toi.` : "";
-  // Téléphone d'un élève invité (EQ-15) : même partagés, les repas ne partent pas d'ici (jamais « Léa voit tes repas »).
-  const keptHere = !!coach && !!n && n.shared === true && n.mode === "habitudes" && coachUnreached(store.get());
-  const pending = check && check.text === text.trim() ? check : null;
-  /** @param {string} id @param {string} label */
-  const remove = (id, label) => {
-    const at = Date.now();
-    const token = store.update("Repas retiré", x => E.removeMeal(x, { clientId: me.id, mealId: id }, at));
-    if (!token) return;
-    toast(`Repas retiré : ${label}.`, { icon: "trash-2", undo: () => store.revert(token) });
-  };
-  return html`<${Sheet} open=${true} onClose=${onClose} title="Mes repas">
-    <div class="stack" style="--gap:16px">
-      <div class="sa-mealadd">
-        <${Input} value=${text} onInput=${setText} placeholder="Ex. : poulet, riz, haricots verts" label="Noter un repas" onEnter=${() => add(false)} enterKeyHint="send" maxLength=${300} autoFocus=${true} />
-        <${Button} icon="plus" onClick=${() => add(false)} disabled=${!text.trim()}>Noter<//>
-      </div>
-      <${MealAsk} q=${pending} onYes=${() => add(true)} />
-      ${said.card}
-      ${!pending && html`<${MealAgain} again=${redo} per=${sum ? sum.perMeal : "rien"} today=${plan.date} tz=${tz} asked=${!!asked && asked === text.trim()} onPick=${redoMeal} />`}
-      ${meals.length > 0 && html`<div class="stack" style="--gap:2px"><div class="xs muted">Aujourd'hui</div><div class="list plain sa-meals">
-        ${meals.map(m => html`<div class="row" key=${m.id}>
-          <span class="grow stack" style="--gap:2px"><span class="title clamp2 wrap-any">${m.label}</span>
-            <span class="subline tnum">${mealSubline(m, sum ? sum.perMeal : "rien", tz)}</span></span>
-          <${IconButton} icon="trash-2" label=${`Retirer ${m.label}`} onClick=${() => remove(m.id, m.label)} />
-        </div>`)}
-      </div></div>`}
-      ${sum && (sum.lines.length > 0 || sum.bars.length > 0) && html`<div class="stack" style="--gap:10px">
-        ${sum.lines.map(l => html`<div class="between" key=${l.label}><span class="small strong">${l.label}</span><span class="small tnum">${l.value}</span></div>`)}
-        ${sum.bars.map((b, i) => html`<div class="sa-macro" key=${b.label}>
-          <div class="between"><span class="small strong">${b.label}</span><span class="small tnum">${b.value}</span></div>
-          <${ProgressBar} value=${b.ratio} tone=${i === 0 ? "accent" : "ok"} label=${b.aria} />
-        </div>`)}
-        ${sum.note && html`<div class="small sub">${sum.note}</div>`}
-      </div>`}
-      <div class="stack" style="--gap:6px">
-        ${sum && sum.why && html`<div class="xs muted">${keptHere ? "Tes repas, sans chiffres. Ils restent sur ce téléphone (démo)." : sum.why}</div>`}
-        ${privacy && html`<div class="xs muted">${privacy}</div>`}
-        ${n && n.shared === false && coach && html`<div><button type="button" class="sa-link" onClick=${share}><${Icon} name="eye" size=${16} />Partager avec ${coach}</button></div>`}
-        ${onPast && html`<div><button type="button" class="sa-link sh-quiet" onClick=${onPast}><${Icon} name="pencil" size=${16} />Un repas d'hier à noter ou à corriger</button></div>`}
-      </div>
-    </div>
-    ${again.sheet}
-  <//>`;
-}
-
 /* ================= Ma journée ================= */
 
-/** Le chiffre du jour, un seul, selon le mode choisi par le coach : « 1 240 / 2 100 kcal », « 1 repas noté » ; le reste est dans la feuille. @param {MealsSummary|null} sum @param {number} count */
-export function mealsLine(sum, count) {
-  if (sum && sum.perMeal === "macros" && sum.bars.length) return sum.bars[0].value;
-  const today = sum && sum.lines.find(l => l.label === "Aujourd'hui");
-  return today ? today.value : count ? plural(count, "repas noté", "repas notés") : "";
+/**
+ * Sous « Mes repas », une seule chose : rien de noté, le geste à faire ; ensuite le chiffre du jour (« 1 240 / 2 100 kcal »), ou combien de repas. « Calories » : le
+ * total du jour, jamais ce qu'il « reste ». Sans chiffres : aucun. @param {import("../../engine/nutrition.js").DayNutrition|null} n @param {number} count
+ */
+export function mealsLine(n, count) {
+  const per = perOf(n ? n.mode : ""), said = plural(count, "repas noté", "repas notés");
+  if (!count) return "Prends ton plat en photo";
+  if (!n || per === "rien") return said;
+  if (per === "macros" && n.target) return `${num(n.eaten.kcal, 0)} / ${num(n.target.kcal, 0)}\u00a0kcal`;
+  return `${num(n.eaten.kcal, 0)}\u00a0kcal · ${said}`;
 }
 
 /**
  * Ce qui se note chaque jour, en lignes à cocher : les habitudes d'un toucher, les repas et le poids dans leur feuille ; rien de tout
  * cela si le coach n'a rien prévu. Au bout, « Noter quelque chose » : le reste (dictée, douleur, un jour passé…).
- * @param {{ me: Client, w: World, plan: TodayPlan, weigh: boolean, onMeals: () => void, onWeigh: () => void, onNote?: (() => void)|null }} p
+ * @param {{ me: Client, w: World, plan: TodayPlan, now: number, weigh: boolean, onMeals: () => void, onPhoto: () => void, onWeigh: () => void, onNote?: (() => void)|null }} p
  */
-export function MyDay({ me, w, plan, weigh, onMeals, onWeigh, onNote }) {
+export function MyDay({ me, w, plan, now, weigh, onMeals, onPhoto, onWeigh, onNote }) {
   const toast = useToast();
   const habits = E.habitsOf(me), food = !!plan.nutrition, any = habits.length > 0 || food || weigh;
   if (!any && !onNote) return null;
   const day = E.daysOf(w, me.id)[plan.date];
   const done = (day && day.habits) || {}, meals = day && Array.isArray(day.meals) ? day.meals : [], kilo = day && day.weight;
+  // Le plus utile d'abord : une proposition qui attend sa réponse, le prochain repas de la journée type, puis le chiffre du jour.
+  const planned = food ? E.planDay(w, me.id, plan.date, now) : null, next = food ? E.nextPlanned(w, me.id, now) : null;
+  const eat = planned && planned.offer ? "On ajuste la suite ?" : next ? `${E.MOMENT_NAMES[next.moment]} · ${next.name}` : mealsLine(plan.nutrition, meals.length);
   const of = habits.length + (food ? 1 : 0) + (weigh ? 1 : 0), ticked = habits.filter(h => done[h]).length, made = ticked + (food && meals.length ? 1 : 0) + (weigh && kilo ? 1 : 0);
   /** L'habitude qu'on vient de cocher : ses points s'envolent (jamais au-delà de ce qui compte dans une journée). */
   const [won, setWon] = useState("");
@@ -646,8 +498,8 @@ export function MyDay({ me, w, plan, weigh, onMeals, onWeigh, onNote }) {
     if (!token) toast("Impossible d'enregistrer.", { tone: "danger" });
     else setWon(v && ticked < E.HABITS_MAX ? h : "");
   };
-  /** Une ligne qui ouvre sa feuille. @param {{ title: string, sub: string, on: boolean, onClick: () => void, part: string }} p */
-  const opens = ({ title, sub, on, onClick, part }) => html`<button type="button" class=${cx("row sa-habit", on && "on")} aria-haspopup="dialog" data-part=${part} onClick=${() => { haptic("tap"); onClick(); }}>
+  /** Une ligne qui ouvre sa feuille, ou son onglet. @param {{ title: string, sub: string, on: boolean, onClick: () => void, part: string }} p */
+  const opens = ({ title, sub, on, onClick, part }) => html`<button type="button" class=${cx("row sa-habit", on && "on")} aria-haspopup=${part === "repas" ? undefined : "dialog"} data-part=${part} onClick=${() => { haptic("tap"); onClick(); }}>
     <span class="sa-box" aria-hidden="true"><${Icon} name="check" stroke=${3} /></span>
     <span class="grow stack" style="--gap:1px"><span class="title">${title}</span>${sub && html`<span class="subline tnum">${sub}</span>`}</span>
     <${Icon} name="chevron-right" class="chev" />
@@ -661,7 +513,8 @@ export function MyDay({ me, w, plan, weigh, onMeals, onWeigh, onNote }) {
         <span class="grow title wrap-any">${h}</span>
         ${won === h && done[h] && html`<${Fly} n=${E.POINTS.habitude} />`}
       </button>`)}
-      ${food && opens({ title: "Mes repas", sub: mealsLine(plan.nutrition ? mealsSummary(plan.nutrition, meals.length) : null, meals.length), on: meals.length > 0, onClick: onMeals, part: "repas" })}
+      ${food && html`<div class="nu-homefood">${opens({ title: "Mes repas", sub: eat, on: meals.length > 0, onClick: onMeals, part: "repas" })}
+        <button type="button" class="nu-cam" aria-label="Prendre mon plat en photo" onClick=${onPhoto}><${Icon} name="camera" size=${21} /></button></div>`}
       ${weigh && opens({ title: "Mon poids", sub: kilo ? (E.hidesWeight(me) ? "Noté" : fmtKg(kilo.kg)) : "", on: !!kilo, onClick: onWeigh, part: "pesee" })}
       ${onNote && html`<button type="button" class="row sa-jot" aria-haspopup="dialog" onClick=${onNote}>
         <span class="sa-jot-ico" aria-hidden="true"><${Icon} name="plus" /></span><span class="grow title">Noter quelque chose</span>

@@ -14,6 +14,7 @@ import { store } from "../../src/lib/store.js";
 import { weighCheck } from "../../src/domain/plausible.js";
 import { studentWhy } from "../../src/engine/proposals.js";
 import { Screen } from "../../src/ui/screen.js";
+import { ready } from "../../src/ui/lazy.js";
 import { StudentShell } from "../../src/views/student/shell.js";
 import { usePastFlow } from "../../src/views/student/past-day.js";
 import { weighPlace, weighShown } from "../../src/views/student/today-parts.js";
@@ -31,7 +32,7 @@ const BASE = E.syncWorld(simulate({ now: NOW, seed: DEMO_SEED }), NOW);
 const C = (/** @type {World} */ w, /** @type {string} */ id) => /** @type {any} */ (E.clientOf(w, id));
 const hide = (/** @type {World} */ w, /** @type {string} */ id, on = true) => E.hideWeight(w, { clientId: id, hide: on });
 
-before(() => mock.timers.enable({ apis: ["Date"], now: NOW }));
+before(async () => { await ready("nutrition"); mock.timers.enable({ apis: ["Date"], now: NOW }); });
 after(() => mock.timers.reset());
 
 /** Les élèves de la démo qui se pèsent. */
@@ -47,7 +48,7 @@ const found = (text, kilos) => [...sp(text).matchAll(/[^.·|]{0,40}?(\d{2,3}(?:,
 
 /** L'app de cette personne sur ce téléphone. @param {World} w @param {string} id */
 const onPhone = (w, id) => store.init(/** @type {any} */ ({ ...w, ns: "test", me: { clientId: id } })).catch(() => {});
-const ROUTES = ["/eleve", "/eleve/progres", "/eleve/progres/records", "/eleve/progres/poids", "/eleve/progres/regularite", "/eleve/moi", "/eleve/moi/suivi", "/eleve/moi/donnees", "/eleve/moi/affichage", "/eleve/bilan", "/eleve/fil", "/eleve/seances", "/eleve/forme", "/eleve/confidentialite"];
+const ROUTES = ["/eleve", "/eleve/progres", "/eleve/progres/records", "/eleve/progres/poids", "/eleve/progres/regularite", "/eleve/moi", "/eleve/moi/suivi", "/eleve/moi/donnees", "/eleve/moi/affichage", "/eleve/bilan", "/eleve/fil", "/eleve/seances", "/eleve/forme", "/eleve/confidentialite", "/eleve/nutrition", "/eleve/nutrition/semaine", "/eleve/nutrition/journee", "/eleve/nutrition/idees", "/eleve/nutrition/reglages"];
 const screenOf = (/** @type {string} */ path) => rendu(() => html`<${MemoryNav} start=${path}><${Screen}><${StudentShell} base="/eleve" mode="demo" /><//><//>`);
 /** La feuille d'un jour passé, ouverte comme depuis « Noter ou corriger hier ». @param {{ id: string, date: string }} p */
 function Past({ id, date }) {
@@ -95,9 +96,10 @@ test("poids caché : Progrès, Aujourd'hui et les jours passés le disent, et le
   assert.doesNotMatch(sp(home.text()), /94/, "la ligne « Mon poids » ne dit aucun chiffre");
   await home.tap(/^Mon poids/);
   assert.match(sp(home.text()), /Ton poids reste caché\..*Visible par Léa\./);
-  const meals = screenOf("/eleve");
-  await meals.tap(/^Mes repas/);
-  assert.match(sp(meals.text()), /Cible calculée d'après tes pesées et ton objectif : 2 310 kcal/);
+  await ready("nutrition"); // chargée à la demande dans l'app (ui/lazy.js)
+  const food = sp(screenOf("/eleve/nutrition/reglages").text());
+  assert.match(food, /2 310/, "le repère du jour est là");
+  assert.match(food, /Calculé d'après tes pesées, ton objectif et tes séances\./, "sans dire son poids");
   const day = Object.keys(E.daysOf(BASE, "paul")).filter(k => E.daysOf(BASE, "paul")[k].weight && k >= addDays(DAY, -7)).pop();
   assert.ok(day);
   assert.match(await daySheet("paul", day), /Pesée Notée, ton poids est caché/);

@@ -23,12 +23,17 @@ import { agenda } from "../engine/agenda.js";
 import { queue, draftFor } from "../engine/queue.js";
 import { dueOf, currentCheckin } from "../engine/checkin.js";
 import { targetFor, nutritionModeOf } from "../engine/nutrition.js";
+import { eatPlanned, fitPlan, setMealPlan, skipPlanned } from "../engine/meal-plan.js";
+import { foodsOfIdea } from "../engine/meal-fit.js";
+import { pieceOf, resize, sumFoods } from "../engine/food.js";
+import { addTracker, setTrack } from "../engine/trackers.js";
 import {
   DEFAULT_RULES, DEFAULT_TZ, isNum, clamp, at, dn, kn, wdn, shift, validTz, normRules, programFor, daysOf, rulesOf,
   logsOf, setsOf, countsForAgenda, todayOf,
 } from "../engine/util.js";
 import { PERSONAS } from "./personas.js";
 import { MEALS, MEAL_BANKS } from "./meals.js";
+import { PHOTOS, STORIES, photoId } from "./plates.js";
 import { SIGNS, cycleShared } from "../domain/cycle-day.js";
 import { coachPrograms, copyProgram } from "./programs.js";
 
@@ -316,6 +321,56 @@ function sharedScopes(c) {
   return out;
 }
 
+/** Les aliments d'un plat de la démo, écrits « id:grammes ». @type {Map<string, import("../lib/types.js").Food[]>} */
+const FOODS_OF = new Map();
+/** @param {string} f */
+const foodsOf = f => { let l = FOODS_OF.get(f); if (!l) FOODS_OF.set(f, (l = foodsOfIdea(/** @type {any} */ ({ f })))); return l; };
+
+/**
+ * Les repas d'une journée, à la mesure d'une énergie : ce qui se pèse (riz, viande, légumes) grandit ou rapetisse, ce qui se compte
+ * (un œuf, une banane) ne bouge pas. @param {import("../lib/types.js").Food[][]} plates @param {number} kcal
+ */
+function servedTo(plates, kcal) {
+  const all = plates.flat(), whole = all.filter(f => pieceOf(f)).reduce((n, f) => n + f.kcal, 0), rest = all.reduce((n, f) => n + f.kcal, 0) - whole;
+  const k = rest ? clamp((kcal - whole) / rest, 0.8, 2.1) : 1;
+  return plates.map(l => l.map(f => (pieceOf(f) ? f : resize(f, Math.max(5, Math.round(f.g * k / 5) * 5)))));
+}
+
+/**
+ * Une journée racontée (plates.js) : la journée type du coach, ce qui a été mangé, sauté ou photographié, les suivis. Son hasard est à
+ * lui : le reste de la démo ne bouge pas.
+ * @param {import("./plates.js").Story} story
+ * @param {{ id: string, key: string, ago: number, tz: string, seed: string|number, at_: (t: number, run: (w: World, t: number) => World) => void }} o
+ */
+function storyDay(story, { id, key, ago, tz, at_, seed }) {
+  const min = (/** @type {string} */ s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3)), { meals, trackers = [] } = story;
+  if (ago === story.since && meals) at_(T(key, 18 * 60 + 20, tz), (x, t) => {
+    const tg = targetFor(x.clients[0], daysOf(x, id), key, { program: programFor(x, id) }).target;
+    const plan = meals.map(([mid, moment, name, f]) => ({ id: mid, moment, name, foods: foodsOf(f) }));
+    const y = setMealPlan(x, { clientId: id, meals: fitPlan(/** @type {any} */ (plan), tg), note: story.note, by: "coach" }, t);
+    return trackers.reduce((z, { id: tid, by, priv, low: _l, high: _h, ...tracker }) => addTracker(z, { clientId: id, id: tid, tracker, by, priv }, t), y);
+  });
+  if (trackers.length && ago > 0 && ago < 14) {
+    const r = rng(hash(`${seed}|${id}|suivis|${ago}`));
+    for (const k of trackers) { const value = r.int(k.low, k.high); at_(T(key, 21 * 60 + 40, tz), (x, t) => setTrack(x, { clientId: id, id: k.id, value }, t)); }
+  }
+  (story.days[ago] || []).forEach((e, i) => {
+    const mealId = `meal_${id}_${key}_${i + 1}`, shot = e.photo ? PHOTOS[e.photo] : null;
+    at_(T(key, min(e.at), tz), (x, t) => e.plan ? eatPlanned(x, { clientId: id, planId: e.plan, id: mealId }, t)
+      : e.skip ? skipPlanned(x, { clientId: id, planId: e.skip }, t)
+      : shot ? C.logMeal(x, { clientId: id, id: mealId, label: shot.label, moment: e.moment, sure: shot.sure, blobId: photoId(/** @type {string} */ (e.photo)), by: "ia",
+        foods: shot.foods.map(([name, g, kcal, protein, carbs, fat, group]) => ({ name, g, kcal, protein, carbs, fat, group })) }, t)
+      : C.logMeal(x, { clientId: id, id: mealId, text: e.text, moment: e.moment, ...storyText(e.text || "") }, t));
+    const nice = e.cheer;
+    if (nice) at_(T(key, 13 * 60 + 30, tz), (x, t) => C.cheerMeal(x, { clientId: id, date: key, mealId, text: nice, said: shot ? `${nice} Ton petit-déjeuner d'aujourd'hui : ${shot.label}.` : nice }, t));
+  });
+}
+/** Un plat des listes de la démo, retrouvé par ses mots. @param {string} text */
+function storyText(text) {
+  const m = [...MEALS.matin, ...MEALS.midi, ...MEALS.collation, ...MEALS.soir].find(x => x[0] === text);
+  return m ? { label: m[1], foods: foodsOf(m[4]) } : {};
+}
+
 /* ================= Une vie d'élève ================= */
 
 /**
@@ -350,6 +405,9 @@ function liveClient(p, ctx) {
   // Mode chiffré : repas propres à l'élève, à la mesure de sa cible du jour.
   const nmode = nutritionModeOf(client);
   const bank = (nmode === "calories" || nmode === "macros") && MEAL_BANKS[id] ? MEAL_BANKS[id] : null;
+  // Les autres élèves en mode chiffré : les plats de tous les jours, servis à leur taille (Sarah veut prendre du muscle et mange trop peu : sa fiche le dit).
+  const needs = nutri && !bank && (nmode === "calories" || nmode === "macros") ? targetFor(client, { [today]: { date: today, sessions: [], weight: { kg: p.kg, at: now } } }, today, { program: programFor(w, id) }).target : null;
+  const serving = needs ? { kcal: needs.kcal, low: p.light ? 0.6 : 0.9 } : null;
   // Mode chiffré : ce qu'il y a de principal dans chaque plat (« poulet »), et ce qui a été mangé les jours d'avant, le dernier d'abord.
   /** @typedef {[dish: import("./meals.js").DemoMeal, main: string]} Plate */
   /** @param {import("./meals.js").DemoMeal[]} l @returns {Plate[]} */
@@ -366,6 +424,7 @@ function liveClient(p, ctx) {
   const painDn = p.bilanWeek === "douleur" ? Math.max(keptFrom, Math.min(keptTo, todayDn - 3) - 1) : NaN;
   // Très bonne semaine, plateau : ni la semaine revue ni celle d'avant (à laquelle elle se compare) ne sont allégées.
   const calm = kept && (p.bilanWeek === "top" || p.bilanWeek === "plateau") ? new Set([kept.week, kn(dn(kept.week) - 7)]) : null;
+  const story = nutri ? STORIES[id] || null : null;
   const talkBank = nutri ? [...TALK, ...TALK_NUTRI] : TALK;
   let talkIdx = rp.int(0, talkBank.length - 1);
   const coachName = coach.firstName;
@@ -557,10 +616,14 @@ function liveClient(p, ctx) {
         if (rd.chance(0.4)) times.splice(2, 0, ["collation", 16 * 60 + 20 + rd.int(0, 40)]);
         for (const [slot, mn] of times) slots.push([rd.pick(MEALS[slot]), mn]);
       }
-      slots.forEach(([[text, label, kcal, protein], mn], i) => {
-        at_(T(key, mn, tz), (x, t) => C.logMeal(x, { clientId: id, text, label, kcal, protein, id: `meal_${id}_${key}_${i + 1}` }, t));
+      const dishes = slots.map(([m]) => foodsOf(m[4])), sized = !bank && serving ? servedTo(dishes, serving.kcal * (serving.low + (hash(`${seed}|${id}|${ago}|part`) % 100) / 700)) : null;
+      // Les aliments de chaque repas : pour les deux dernières semaines, celles qu'on regarde ; avant, leurs totaux.
+      if (!story || !story.days[ago]) slots.forEach(([[text, label, kcal, protein], mn], i) => {
+        const foods = sized ? sized[i] : dishes[i], sums = ago <= 14 ? { foods } : sized ? sumFoods(foods) : { kcal, protein };
+        at_(T(key, mn, tz), (x, t) => C.logMeal(x, { clientId: id, text, label, ...sums, id: `meal_${id}_${key}_${i + 1}` }, t));
       });
     }
+    if (story) storyDay(story, { id, key, ago, tz, at_, seed });
 
     // Séance
     if (!sick) {

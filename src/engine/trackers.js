@@ -55,11 +55,11 @@ export function saidValue(t, v) {
   if (v === null) return "";
   return t.unit ? (t.unit === "pas" ? `${num(v, 0)} pas` : plural(v, t.unit)) : num(v, 0);
 }
-/** « 4 sur 6 verres », « 2 cafés, 3 au plus ». @param {Tracker} t @param {number|null} v */
+/** « 4 sur 6 », « 2 sur 3 max ». @param {Tracker} t @param {number|null} v */
 function goalTxt(t, v) {
   if (t.kind === "note" || !t.goal) return saidValue(t, v);
   const n = v || 0;
-  return t.max ? `${num(n, 0)} · ${num(t.goal, 0)} au plus` : n >= t.goal ? saidValue(t, n) : `${num(n, 0)} sur ${num(t.goal, 0)}`;
+  return t.max ? `${num(n, 0)} sur ${num(t.goal, 0)} max` : n >= t.goal ? saidValue(t, n) : `${num(n, 0)} sur ${num(t.goal, 0)}`;
 }
 /** @param {Tracker & { priv:boolean }} t @param {Day|undefined} day @returns {Tracked} */
 function read(t, day) {
@@ -72,9 +72,10 @@ export function trackedOn(w, clientId, date) {
   const c = clientOf(w, clientId), day = daysOf(w, clientId)[date];
   return trackersOf(c).map(t => read(t, day));
 }
-/** Les `n` derniers jours d'un suivi, le plus ancien d'abord. @param {World} w @param {string} clientId @param {string} id @param {string} to @param {number} [n] @returns {{ date:string, value:number|null }[]} */
-export function trackSeries(w, clientId, id, to, n = 14) {
-  const t = trackersOf(clientOf(w, clientId)).find(x => x.id === id), days = daysOf(w, clientId), end = dn(to);
+/** Les `n` derniers jours d'un suivi, le plus ancien d'abord. @param {World} w @param {string} clientId @param {string} id @param {string} to @param {number} [n]
+ * @param {Record<string, Day>} [seen] les journées à lire (celles que le coach voit) @returns {{ date:string, value:number|null }[]} */
+export function trackSeries(w, clientId, id, to, n = 14, seen) {
+  const t = trackersOf(clientOf(w, clientId)).find(x => x.id === id), days = seen || daysOf(w, clientId), end = dn(to);
   if (!t) return [];
   return Array.from({ length: n }, (_, i) => { const date = kn(end - n + 1 + i); return { date, value: read(t, days[date]).value }; });
 }

@@ -65,7 +65,7 @@ test("un numéro d'aide cité dans une réponse se touche ; le 3114 cité au pas
 });
 
 test("chaque bouton d'une réponse ouvre un écran qui existe, sur la partie promise", async () => {
-  for (const part of ["assistant", "dictee"]) await ready(part); // chargés à la demande dans l'app (ui/lazy.js)
+  for (const part of ["assistant", "dictee", "nutrition"]) await ready(part); // chargés à la demande dans l'app (ui/lazy.js)
   const home = { coach: sp((await screenOf(BASE, "julie", "/eleve", "")).text()), solo: sp((await screenOf(ALONE, ALONE.me.clientId, "/solo", "")).text()) };
   for (const [id, p] of Object.entries(PLACES)) {
     assert.ok(Object.prototype.hasOwnProperty.call(ICONS, p.icon), `${id} : icône ${p.icon}`);

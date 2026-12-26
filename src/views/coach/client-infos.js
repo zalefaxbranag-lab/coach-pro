@@ -1,15 +1,15 @@
 // @ts-check
 /* Fiche élève, onglet « Infos » : qui est cette personne, en lignes. Son numéro, son objectif et son suivi se lisent d'emblée et se
-   corrigent au toucher ; santé, repas, habitudes, paiements et notes privées ouvrent chacun leur page. */
+   corrigent au toucher ; santé, habitudes, paiements et notes privées ouvrent chacun leur page. */
 import { html, useMemo } from "../../lib/html.js";
 import { cap, joinFr } from "../../lib/format.js";
 import { showPhone, telHref, phoneOf } from "../../lib/phone.js";
-import { clearanceWait, coachPainDays, daysOf, habitsOf, nutritionModeOf, painsNow, rulesOf, todayOf } from "../../engine/index.js";
+import { clearanceWait, coachPainDays, daysOf, habitsOf, painsNow, rulesOf, todayOf } from "../../engine/index.js";
 import { talkPending } from "../../domain/health.js";
 import { zoneLabel } from "../../domain/zones.js";
 import { Icon } from "../../ui/icons.js";
 import { Line } from "./client-today.js";
-import { NUTRITION_CHOICES, moneySay } from "./client-admin.js";
+import { moneySay } from "./client-admin.js";
 import { minuteOf } from "./queue-data.js";
 import { FORMAT_LABEL, LEVEL_LABEL, extraTags, firstWords, monthYear } from "./queue-logic.js";
 
@@ -38,12 +38,11 @@ export function healthSay(w, client, now, away) {
  * @param {{ w: World, client: Client, now: number, who: string, waiting: boolean, away: boolean, notShared: string, onEdit: () => void, onPage: (page: string) => void }} props
  */
 export function InfosTab({ w, client, now, who, waiting, away, notShared, onEdit, onPage }) {
-  const tel = phoneOf(client), k = minuteOf(now), habits = habitsOf(client), mode = nutritionModeOf(client);
+  const tel = phoneOf(client), k = minuteOf(now), habits = habitsOf(client);
   const health = useMemo(() => healthSay(w, client, now, away), [w, client.id, k, away]), money = useMemo(() => moneySay(w, client, now), [w, client.id, k]);
   const since = client.since && !waiting ? monthYear(client.since) : "";
   const suivi = [LEVEL_LABEL[client.level] || "Essentiel", (FORMAT_LABEL[client.format || ""] || "").toLowerCase(), since ? `depuis ${since}` : "", ...extraTags(client).map(t => (/^\p{Lu}\p{Ll}/u.test(t) ? t[0].toLowerCase() + t.slice(1) : t))].filter(Boolean).join(", ");
   const note = [...(client.notes || [])].filter(n => n && typeof n.text === "string").sort((a, b) => b.at - a.at)[0];
-  const food = NUTRITION_CHOICES.find(c => c.value === mode) || NUTRITION_CHOICES[0];
   return html`<div class="ca-tabbody">
     <ul class="list">
       ${tel ? html`<${Line} icon="phone" title="Téléphone" sub=${showPhone(tel)} href=${telHref(tel)} label=${`Appeler ${who}`} />` : html`<${Line} icon="phone" title="Téléphone" sub="Ajouter son numéro" onClick=${onEdit} />`}
@@ -52,7 +51,6 @@ export function InfosTab({ w, client, now, who, waiting, away, notShared, onEdit
     </ul>
     <ul class="list">
       <${Line} icon="heart" tone=${health.tone || "neutral"} title="Santé" sub=${health.text} onClick=${() => onPage("sante")} />
-      <${Line} icon="utensils" title="Repas" sub=${mode === "aucune" ? food.label : food.sub} onClick=${() => onPage("nutrition")} />
       <${Line} icon="circle-check" title="Habitudes" sub=${habits.length ? cap(joinFr(habits.map(h => h.toLowerCase()))) : "Aucune pour l'instant"} onClick=${() => onPage("habitudes")} />
       <${Line} icon="euro" tone=${money.tone || "neutral"} title="Formule et paiements" sub=${money.text} onClick=${() => onPage("activite")} />
       <${Line} icon="notebook-pen" title="Notes privées" sub=${note ? firstWords(note.text, 60).short : "Visibles par toi seulement"} onClick=${() => onPage("notes")} />

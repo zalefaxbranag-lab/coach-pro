@@ -243,8 +243,7 @@ export function StudentSettings({ base, mode, part = "" }) {
   const open = id => nav.go(`${base}/moi/${id}`);
   const since = month ? (coach ? `Avec ${coach.firstName} depuis ${month}` : `Sur ${APP_NAME} depuis ${month}`) : goalLabel;
 
-  const list = () => html`<div class="page wrap-rows">
-    <${PageHead} title="Moi" />
+  const list = () => html`<${TopBar} title="Moi" fallback=${base} /><div class="page wrap-rows">
     <${List} class="sc-me">
       <${Row} avatar=${html`<${Avatar} person=${me} size="l" />`} title=${`${me.firstName}${me.lastName ? ` ${me.lastName}` : ""}`} sub=${since}
         label=${solo ? `Mon profil : ${me.firstName}` : `Mon suivi : ${me.firstName}`} onClick=${() => { if (solo) setProfileOpen(true); else open("suivi"); }} />
@@ -256,6 +255,7 @@ export function StudentSettings({ base, mode, part = "" }) {
         ${solo && html`<${Row} icon="clipboard-list" title="Mon programme" sub=${program ? program.name : "À choisir"} onClick=${() => setProgramsOpen(true)} />`}
         ${solo && habitsRow}
         <${Row} icon="heart" title="Ma santé" sub=${healthSub} onClick=${() => nav.go(`${base}/sante`)} />
+        <${Row} icon="utensils" title="Ma nutrition" sub=${E.nutritionModeOf(me) === "aucune" ? "Coupée : touche pour la rallumer" : "Repère, ce que je mange, sans chiffres"} onClick=${() => nav.go(`${base}/nutrition${E.nutritionModeOf(me) === "aucune" ? "" : "/reglages"}`)} />
         ${showCycle && html`<${Row} icon="droplet" tone="rose" title="Mon cycle" sub=${cycleSub} onClick=${() => nav.go(`${base}/cycle`)} />`}
       <//>
     </section>

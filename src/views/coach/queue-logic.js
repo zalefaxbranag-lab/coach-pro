@@ -426,15 +426,16 @@ export function replyDue(at, delay, now, tz) {
 
 /* ---------------- Fiche élève ---------------- */
 
-/** Onglets de la fiche : quatre, le reste est rangé dedans (aucune fonction perdue). Leurs adresses (`?tab=fil`) ne changent pas. */
+/** Onglets de la fiche : cinq, le reste est rangé dedans (aucune fonction perdue). Leurs adresses (`?tab=fil`) ne changent pas. */
 export const FICHE_TABS = [
   { id: "aujourdhui", label: "Suivi" },
   { id: "programme", label: "Programme" },
+  { id: "nutrition", label: "Nutrition" },
   { id: "fil", label: "Messages" },
   { id: "dossier", label: "Infos" },
 ];
 /** Pages de la fiche (« ?tab=sante »…) → onglet où se trouve leur ligne. @type {Record<string, string>} */
-const TAB_OF = { semaine: "aujourdhui", changements: "aujourdhui", tendances: "aujourdhui", passees: "aujourdhui", cycle: "aujourdhui", regles: "programme", sante: "dossier", nutrition: "dossier", habitudes: "dossier", activite: "dossier", notes: "dossier", reglages: "dossier" };
+const TAB_OF = { semaine: "aujourdhui", changements: "aujourdhui", tendances: "aujourdhui", passees: "aujourdhui", cycle: "aujourdhui", regles: "programme", sante: "dossier", habitudes: "dossier", activite: "dossier", notes: "dossier", reglages: "dossier" };
 
 /**
  * Onglet à ouvrir pour un paramètre `?tab=` (nouveaux et anciens noms), et la page à montrer.

@@ -13,11 +13,12 @@ import { tonMot, motOf } from "../../lib/elision.js";
 import { isFictional, phoneOf, showPhone, telHref } from "../../lib/phone.js";
 import { isLinked } from "../../lib/link.js";
 import { cycleShared } from "../../domain/cycle-day.js";
-import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, programFor, daysOf, todayOf, withCoachSince, studentAway, unnotedOpen, inviteToSend, habitsOf, isErased, written } from "../../engine/index.js";
+import { clientOf, coachViewed, markSeen, setClientStatus, sessionInProgress, programFor, daysOf, todayOf, withCoachSince, studentAway, unnotedOpen, inviteToSend, habitsOf, isErased, written, swapAsked } from "../../engine/index.js";
 import { farAway, willRead } from "./away.js";
 import { TopBar, IconButton, Avatar, Button, Empty, Tabs, LinkButton } from "../../ui/components.js";
 import { Sheet } from "../../ui/sheet.js";
 import { Icon } from "../../ui/icons.js";
+import { lazy } from "../../ui/lazy.js";
 import { useToast } from "../../ui/screen.js";
 import { linksTo } from "../shared/outside-links.js";
 import { CallButton } from "../shared/call.js";
@@ -31,7 +32,7 @@ import { ProgramSection } from "./client-program.js";
 import { ClientRulesCard } from "./client-rules.js";
 import { ThreadSection } from "./client-thread.js";
 import { HealthSection } from "./client-health.js";
-import { ActivitySection, NotesSection, NutritionSection } from "./client-admin.js";
+import { ActivitySection, NotesSection } from "./client-admin.js";
 import { HabitsSection } from "./client-habits.js";
 import { CycleSection } from "./client-cycle.js";
 import { ErasedFiche } from "./client-erased.js";
@@ -42,9 +43,13 @@ import { EditSheet } from "./client-edit.js";
 import { PastSessions, SessionSheet } from "./client-sessions.js";
 import { StartFollowButton } from "./invite-share.js";
 import { sentWords } from "./invite-data.js";
+import { swapsOpen } from "./swap-ask.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
+
+const FoodWait = () => html`<div class="nu-card nu-wait" role="status"><span class="sr-only">Chargement</span></div>`;
+const FoodTab = lazy("fiche-nutrition", () => import("./client-food.js"), m => m.FoodTab, FoodWait);
 
 /**
  * Suivi en pause (la phrase du haut dit déjà jusqu'à quand) : ce que la pause change, ce que l'élève en voit, et la reprise, qui reste un geste
@@ -60,7 +65,7 @@ export function pauseNotice(client, first, today, away = false) {
 /** Les pages rangées derrière une ligne d'un onglet, par leur adresse (`?tab=sante`) : leur titre, avec le nom. @type {Record<string, (who: string) => string>} */
 const PAGES = {
   semaine: who => `Semaine ${deNom(who)}`, tendances: who => `Progrès ${deNom(who)}`, passees: who => `Séances ${deNom(who)}`, changements: () => "Changements",
-  regles: who => `Règles pour ${who}`, sante: who => `Santé ${deNom(who)}`, nutrition: who => `Repas ${deNom(who)}`, habitudes: who => `Habitudes ${deNom(who)}`,
+  regles: who => `Règles pour ${who}`, sante: who => `Santé ${deNom(who)}`, habitudes: who => `Habitudes ${deNom(who)}`,
   cycle: who => `Cycle ${deNom(who)}`, activite: who => `Paiements ${deNom(who)}`, notes: who => `Notes sur ${who}`,
 };
 
@@ -186,7 +191,7 @@ function Fiche({ w, client, now, base }) {
   const toSend = client.status !== "termine" && inviteToSend(client, daysOf(w, id));
   const waiting = client.status !== "termine" && (toSend || state.label === "Invitation envoyée"
     || (!!client.invite && !Number.isFinite(client.invite.joinedAt) && !Object.keys(daysOf(w, id) || {}).length));
-  const pendingQ = useMemo(() => openQuestion(w, id, now), [w, id, Math.floor(now / 60000)]);
+  const pendingQ = useMemo(() => openQuestion(w, id, now), [w, id, Math.floor(now / 60000)]), swap = useMemo(() => (pendingQ ? swapAsked(w, pendingQ) : null), [w, pendingQ]);
   const unseen = useMemo(() => (w.messages || []).filter(m => m && m.clientId === id && m.from === "eleve" && !m.seenAt && written(m.at, now)).length, [w.messages, id, now]);
 
   // Ouverture : « vu par ton coach » (une fois) et messages lus.
@@ -207,8 +212,10 @@ function Fiche({ w, client, now, base }) {
   const tabsRef = useRef(/** @type {HTMLDivElement|null} */ (null)), colsRef = useRef(/** @type {HTMLDivElement|null} */ (null));
   // Le fil va de lui-même au dernier message.
   useLayoutEffect(() => { if (picked && tab !== "fil") showFromTabs(tabsRef.current, colsRef.current); }, [picked]);
-  /** Ouvre la page d'une ligne : une adresse à elle, que « Retour » quitte. @param {string} p */
-  const openPage = p => { mine.current = true; if (!page && rootRef.current) kept.current = rootRef.current.scrollTop; nav.go(`${nav.path}?tab=${p}`); };
+  /** Les messages, avec un mot déjà écrit : le coach le relit et l'envoie. @param {string} text */
+  const say = text => { const to = wide ? tab : "fil"; if (!wide) { mine.current = true; setTab(to); } nav.go(`${nav.path}?tab=${to}&texte=${encodeURIComponent(text)}`, { replace: true }); };
+  /** Ouvre la page d'une ligne : une adresse à elle, que « Retour » quitte ; ou l'onglet de ce nom. @param {string} p */
+  const openPage = p => { if (FICHE_TABS.some(t => t.id === p)) { select(p); return; } mine.current = true; if (!page && rootRef.current) kept.current = rootRef.current.scrollTop; nav.go(`${nav.path}?tab=${p}`); };
   const write = () => { haptic("tap"); setTab("fil"); setFocusKey(x => x + 1); };
   const invite = () => { setMenu(false); haptic("tap"); nav.go(`${base}/inviter?eleve=${encodeURIComponent(id)}`); };
 
@@ -281,7 +288,7 @@ function Fiche({ w, client, now, base }) {
     tendances: () => html`<${TrendsSection} w=${w} client=${client} now=${now} />`,
     regles: () => html`<${ClientRulesCard} w=${w} client=${client} />`,
     sante: () => html`<${HealthSection} w=${w} client=${client} now=${now} />`,
-    nutrition: () => html`<${NutritionSection} w=${w} client=${client} now=${now} />`,
+    nutrition: () => html`<${FoodTab} w=${w} client=${client} now=${now} waiting=${waiting} asked=${wide && swap ? swap.id : ""} onSay=${say} />`,
     habitudes: () => html`<${HabitsSection} w=${w} client=${client} now=${now} waiting=${waiting} toSend=${toSend} />`,
     cycle: () => html`<${CycleSection} w=${w} client=${client} now=${now} onWrite=${wide ? null : write} />`,
     activite: () => html`<${ActivitySection} w=${w} client=${client} now=${now} onLog=${programFor(w, id) && !waiting ? logDayOf : undefined} />`,
@@ -295,7 +302,8 @@ function Fiche({ w, client, now, base }) {
   const tabs = FICHE_TABS.filter(t => !wide || t.id !== "fil").map(t => ({ ...t,
     label: t.id === "fil" && drafting ? html`${t.label}<span class="ca-tab-draft" title="Brouillon en cours"><${Icon} name="pencil" /><span class="sr-only"> (brouillon en cours)</span></span>`
       : t.id === "dossier" && flagged ? html`${t.label}<span class="ca-tab-draft alert" title="Santé à voir"><${Icon} name="heart" /><span class="sr-only"> (santé à voir)</span></span>` : t.label,
-    count: t.id === "fil" && pendingQ ? (pendingQ.ref && Array.isArray(pendingQ.ref.messageIds) ? pendingQ.ref.messageIds.length : 1) : null }));
+    count: t.id === "fil" && pendingQ ? (pendingQ.ref && Array.isArray(pendingQ.ref.messageIds) ? pendingQ.ref.messageIds.length : 1)
+      : t.id === "nutrition" ? swapsOpen(client).filter(a => !swap || a.id !== swap.id).length || null : null }));
   const endDay = client.status === "termine" && Number.isFinite(client.endedAt) ? dayKey(/** @type {number} */ (client.endedAt), client.timezone || "Europe/Paris") : "";
   // La phrase du haut. « Tout roule », « Séance faite » : le détail du jour est juste dessous, dans « Suivi ». Une alerte garde sa couleur et ses gestes.
   const alarm = state.tone === "danger", calm = state.label === "Tout roule";

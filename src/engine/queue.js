@@ -51,6 +51,7 @@ import { rdvSaid } from "./rdv.js"; // un planning changé depuis : la question 
 import { LEFT_ACTS, leftCard } from "./left-open.js";
 import { prepaidOf, prepaidText } from "./solde.js";
 import { askedEarly, askedEarlyText } from "./solde.js";
+import { swapAside, swapAsked, swapReply } from "./meal-plan.js";
 import { beforeSession } from "./payments.js";
 import { todayFor, careZonesOf, hasShort } from "./session.js";
 import { careWords, checkinTold } from "./health-week.js";
@@ -1171,6 +1172,12 @@ function draftText(world, cardLike, now, know) {
       // Une grossesse, un accouchement récent (E5-05) : ni « Bonne question », ni félicitations d'office.
       const news = birthNews(words, c, todayOf(c, now));
       if (news) return pick(birthReplies(news, c, first, asksAside(words) || words.some(x => x.trim() && !isAck(x) && !birthNews([x], c, todayOf(c, now)) && !healthRead(x))));
+      // Un échange demandé dans sa journée type : la réponse dit où il en est (jamais « bien sûr » sans que rien ne change). Puis le reste.
+      const swap = swapAsked(world, { clientId: c.id, ref });
+      if (swap) {
+        const others = arr(world.messages).filter(m => m && swap.others.includes(m.id) && typeof m.text === "string" && m.text.trim() && !isAck(m.text)), text = others.map(m => String(m.text)).join(" / ");
+        return text ? `${draftText(world, { .../** @type {any} */ (cardLike), ref: { ...ref, messageIds: others.map(m => m.id), allText: text, excerpt: text } }, now, know)} ${swapAside(swap)}` : swapReply(swap, first);
+      }
       const waits = /attend\w* (?:ta|votre) reponse|avant de commencer/.test(t);
       const food = FOOD_ASK.test(t);
       const late = WAITED.test(t), sorry = `Pardon pour l'attente, ${first}.`;

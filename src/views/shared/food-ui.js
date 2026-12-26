@@ -6,7 +6,7 @@ import { html, useMemo } from "../../lib/html.js";
 import { num, plural } from "../../lib/format.js";
 import { fmtLong, fmtTime } from "../../lib/dates.js";
 import { mealMacros } from "../../domain/plausible.js";
-import { mealMoment, MOMENT_NAMES } from "../../engine/index.js";
+import { mealMoment, MOMENT_NAMES, planTotal, sumFoods } from "../../engine/index.js";
 import { Icon } from "../../ui/icons.js";
 import { Ring } from "../../ui/ring.js";
 import { CountUp } from "../../ui/count-up.js";
@@ -15,6 +15,8 @@ import { useFile } from "./use-file.js";
 
 /** @typedef {import("../../lib/types.js").Food} Food */
 /** @typedef {import("../../lib/types.js").Meal} Meal */
+/** @typedef {import("../../lib/types.js").PlanMeal} PlanMeal */
+/** @typedef {import("../../engine/food-week.js").FoodDay} FoodDay */
 /** @typedef {{ kcal: number, protein: number, carbs: number, fat: number }} Macros */
 /** Ce qu'un repas montre : rien, ses calories, ou tout. @typedef {'rien'|'kcal'|'macros'} Per */
 
@@ -103,7 +105,7 @@ export function MacroBars({ eaten, target }) {
 }
 
 /** Les macros d'un repas, en trois pastilles. @param {{ m: Macros }} p */
-export const MacroChips = ({ m }) => html`<div class="nu-chips">${MACROS.map(([k, name, c]) => html`<span class=${`nu-chip ${c}`} key=${k}><i aria-hidden="true"></i><b class="tnum">${num(m[k], 0)}${NB}g</b> ${name.toLowerCase()}</span>`)}</div>`;
+export const MacroChips = ({ m }) => html`<div class="nu-chips">${MACROS.map(([k, name, c]) => html`<span class=${`nu-chip ${c}`} key=${k}><i aria-hidden="true"></i><b class="tnum">${num(m[k], 0)}${NB}g</b><span>${name.toLowerCase()}</span></span>`)}</div>`;
 
 /**
  * L'anneau des calories. Avec un repère : ce qu'il reste ; sans : ce qui est noté. Il ne rougit jamais.
@@ -122,16 +124,74 @@ export function KcalRing({ kcal, target, size = 132 }) {
 
 const LETTERS = ["D", "L", "M", "M", "J", "V", "S"];
 /**
- * Sept jours, sept pastilles : une par jour, pleine à trois repas notés. Toucher un jour l'ouvre.
- * @param {{ days: { date: string, meals: number }[], value: string, today: string, onPick: (date: string) => void }} p
+ * Sept jours, sept pastilles : une par jour, pleine quand la journée est complète (`goal` repas). Toucher un jour l'ouvre.
+ * @param {{ days: { date: string, meals: number }[], goal: number, value: string, today: string, onPick: (date: string) => void }} p
  */
-export function WeekStrip({ days, value, today, onPick }) {
+export function WeekStrip({ days, goal, value, today, onPick }) {
   return html`<div class="nu-week" role="group" aria-label="Choisir un jour">${days.map(d => {
-    const day = new Date(`${d.date}T12:00:00Z`), full = d.meals >= 3;
+    const day = new Date(`${d.date}T12:00:00Z`), full = d.meals >= goal;
     return html`<button type="button" key=${d.date} class=${cx("nu-day", d.date === value && "on", full && "full")} aria-pressed=${String(d.date === value)}
         aria-label=${`${d.date === today ? "Aujourd'hui" : fmtLong(d.date)}${NB}: ${d.meals ? plural(d.meals, "repas noté", "repas notés") : "aucun repas noté"}`} onClick=${() => { haptic("tick"); onPick(d.date); }}>
       <span class="nu-day-l" aria-hidden="true">${LETTERS[day.getUTCDay()]}</span>
-      <${Ring} share=${Math.min(1, d.meals / 3)} size=${36} width=${3.5} tone="leaf">${full ? html`<${Icon} name="check" size=${16} stroke=${3} />` : html`<span class="tnum">${day.getUTCDate()}</span>`}<//>
+      <${Ring} share=${Math.min(1, d.meals / goal)} size=${36} width=${3.5} tone="leaf">${full ? html`<${Icon} name="check" size=${16} stroke=${3} />` : html`<span class="tnum">${day.getUTCDate()}</span>`}<//>
     </button>`;
   })}</div>`;
 }
+
+/**
+ * Sept jours en colonnes : les calories notées, partagées entre protéines, glucides et lipides (une couleur quand on ne montre que les
+ * calories). Le trait, c'est le repère. Une journée incomplète reste pâle : elle ne dit rien de ce qui a été mangé. Toucher un jour l'ouvre.
+ * @param {{ days: FoodDay[], full: number, per: Per, goal?: number|null, value: string, today: string, onPick: (date: string) => void }} p `full` : repas d'une journée complète
+ */
+export function WeekBars({ days, full, per, goal, value, today, onPick }) {
+  const top = Math.max(1, (goal || 0) * 1.12, ...days.map(d => d.kcal));
+  return html`<div class="nu-cols" role="group" aria-label="Choisir un jour">
+    ${goal ? html`<span class="nu-cols-g" style=${`--g:${(goal / top).toFixed(4)}`} aria-hidden="true"></span>` : null}
+    ${days.map((d, i) => {
+      const day = new Date(`${d.date}T12:00:00Z`), p = d.protein * 4, c = d.carbs * 4, f = d.fat * 9, sum = p + c + f, split = per === "macros" && d.carbs + d.fat > 0;
+      return html`<button type="button" key=${d.date} class=${cx("nu-col", d.date === value && "on", d.meals < full && "pale")} style=${`--i:${i}`} aria-pressed=${String(d.date === value)} onClick=${() => { haptic("tick"); onPick(d.date); }}
+          aria-label=${`${d.date === today ? "Aujourd'hui" : fmtLong(d.date)}${NB}: ${d.meals ? [plural(d.meals, "repas noté", "repas notés"), d.kcal ? kcalTxt(d.kcal) : ""].filter(Boolean).join(", ") : "aucun repas noté"}`}>
+        <span class="nu-col-c" aria-hidden="true">${d.kcal > 0 ? html`<span class="nu-col-s" style=${`height:${((d.kcal / top) * 100).toFixed(1)}%`}>${split ? /** @type {const} */ ([["f", f], ["c", c], ["p", p]]).map(([k, v]) => (v > 0 ? html`<i key=${k} class=${k} style=${`flex-grow:${(v / sum).toFixed(3)}`}></i>` : null)) : html`<i class="one"></i>`}</span>` : html`<span class="nu-col-0"></span>`}</span>
+        <span class="nu-day-l" aria-hidden="true">${LETTERS[day.getUTCDay()]}</span><span class="nu-col-n tnum" aria-hidden="true">${day.getUTCDate()}</span>
+      </button>`;
+    })}</div>`;
+}
+
+/**
+ * Une semaine en une carte : la moyenne, sept jours en colonnes, les macros. Le même dessin chez l'élève et chez son coach.
+ * @param {{ title: string, side?: any, wk: import("../../engine/food-week.js").FoodWeek, per: Per, target?: any, value: string, today: string, onPick: (date: string) => void }} p `side` : à droite du titre
+ */
+export function WeekCard({ title, side, wk, per, target, value, today, onPick }) {
+  const a = wk.avg, few = wk.goal === 2 ? "deux" : "trois", pale = wk.days.some(d => d.kcal > 0 && d.meals < wk.goal);
+  return html`<section class="nu-card col" aria-label=${title}>
+    <div class="between"><h2 class="h3">${title}</h2>${side || html`<span class="small sub">sept jours</span>`}</div>
+    ${per !== "rien" && a.kcal !== null && html`<div class="nu-total left"><span class="big-num tnum">${num(a.kcal, 0)}</span><span class="sub">${`kcal par jour en moyenne${target ? `, repère ${target.about ? "environ " : ""}${num(target.kcal, 0)}` : ""}`}</span></div>`}
+    ${per === "rien" ? html`<${WeekStrip} days=${wk.days} goal=${wk.goal} value=${value} today=${today} onPick=${onPick} />` : html`<${WeekBars} days=${wk.days} full=${wk.goal} per=${per} goal=${target ? target.kcal : null} value=${value} today=${today} onPick=${onPick} />`}
+    ${per === "macros" && a.kcal !== null && html`<${MacroBars} eaten=${/** @type {any} */ (a)} target=${target} />`}
+    ${per !== "rien" && (a.kcal === null || pale) && html`<p class="xs muted">${a.kcal === null ? `La moyenne arrive dès une journée avec ${few} repas notés.` : `En pâle${NB}: moins de ${few} repas notés, hors de la moyenne.`}</p>`}
+  </section>`;
+}
+
+/* ================= Un repas en grand ================= */
+
+/** Un repas en carte : sa photo, sinon son assiette, son nom et une ligne. @param {{ meal: Meal, per: Per, tz: string, onOpen: () => void }} p */
+export function MealShot({ meal, per, tz, onOpen }) {
+  const { url } = useFile(meal.blobId);
+  return html`<button type="button" class="nu-pic" onClick=${() => { haptic("tap"); onOpen(); }}>
+    <span class=${cx("nu-pic-p", !url && "drawn")} aria-hidden="true">${url ? html`<img src=${url} alt="" draggable="false" />` : html`<${Plate} foods=${meal.foods || []} size=${88} />`}${meal.cheer && html`<span class="nu-bravo"><${Icon} name="thumbs-up" size=${15} /></span>`}</span>
+    <span class="nu-pic-n clamp2 wrap-any">${meal.label}</span><span class="subline tnum clamp2">${mealSaid(meal, per === "macros" ? "kcal" : per, tz)}</span>
+  </button>`;
+}
+
+/* ================= La journée type ================= */
+
+/** Le total d'une journée type, face au repère. @param {{ meals: PlanMeal[], per: Per, target: { kcal: number }|null }} p */
+export function PlanTotal({ meals, per, target }) {
+  const s = planTotal(meals);
+  if (per === "rien") return null;
+  return html`<div class="nu-meal-head"><div class="nu-total"><span class="big-num tnum">${num(s.kcal, 0)}</span><span class="sub">${`kcal${target ? `, repère ${num(target.kcal, 0)}` : ""}`}</span></div>${per === "macros" && html`<${MacroChips} m=${s} />`}</div>`;
+}
+/** Les repas d'une journée type : assiette, nom, aliments. `tags` : un mot sous un repas (« Sauté » 4 fois en sept jours). @param {{ meals: PlanMeal[], per: Per, tags?: Record<string, string> }} p */
+export const PlanList = ({ meals, per, tags = {} }) => html`<div class="list">${meals.map(m => html`<div class="row nu-row" key=${m.id}><${Plate} foods=${m.foods} size=${52} />
+  <span class="grow stack" style="--gap:2px"><span class="title">${MOMENT_NAMES[m.moment]}${per !== "rien" && html`<span class="muted tnum">${` · ${kcalTxt(sumFoods(m.foods).kcal)}`}</span>`}</span>
+    <span class="subline wrap-any">${m.foods.map((f, i) => { const n = i ? f.name[0].toLowerCase() + f.name.slice(1) : f.name; return per === "rien" ? n : `${n} ${num(f.g, 0)}${NB}g`; }).join(", ")}</span>${tags[m.id] && html`<span class="nu-tag">${tags[m.id]}</span>`}</span></div>`)}</div>`;

@@ -23,6 +23,7 @@ import { scrollInto } from "../../lib/scroll.js";
 import { callAI, aiAvailable } from "../../ai/relay.js";
 import { localAnswer } from "../../ai/fallback.js";
 import { healthRead, signOf, stopFor, helpLink } from "../../ai/health-read.js";
+import { MeButton } from "./me-button.js";
 import { HelpLines, HelpNumbers } from "./health-said.js";
 import { TopBar, PageHead, AiBadge, Badge, Button, IconButton, LinkButton, List, Row, TextArea, Notice, Chip, Chips, Skeleton, Status } from "../../ui/components.js";
 import { More } from "../../ui/more.js";
@@ -308,7 +309,7 @@ export function AssistantView({ base, mode = "demo" }) {
     ${coach ? html`<${TopBar} title=${title} fallback=${`${base}/fil`} right=${menu} />` : null}
     <div class="scroll sb-scroll" ref=${scroller} onScroll=${onScroll}>
       <div class="sb-list">
-        ${!coach && html`<${PageHead} title=${title} right=${menu} />`}
+        ${!coach && html`<${PageHead} title=${title} right=${html`${menu}<${MeButton} base=${base} />`} />`}
         <div class="sb-ai-intro">
           <span class="sb-ai-mark" aria-hidden="true"><${Icon} name="sparkles" /></span>
           <div class="grow">

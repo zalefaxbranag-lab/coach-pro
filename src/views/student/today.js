@@ -15,7 +15,9 @@ import { Icon } from "../../ui/icons.js";
 import { More } from "../../ui/more.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useMenu, useToast, useStopScreen } from "../../ui/screen.js";
-import { ChangesSheet, MealsSheet, MyDay, WeighCard, DICTATE, changesLine, changesOf, changesTitle, halfWords, ownSwap, weighShown } from "./today-parts.js";
+import { useMealAdd } from "./meal-add.js";
+import { MeButton } from "./me-button.js";
+import { ChangesSheet, MyDay, WeighCard, DICTATE, changesLine, changesOf, changesTitle, halfWords, ownSwap, weighShown } from "./today-parts.js";
 import { FormSheet } from "./form-rows.js";
 import { WeekCard } from "./elan.js";
 import { asksCycle, cycleSaid } from "./cycle-note.js";
@@ -68,9 +70,10 @@ export function TodayView({ base, mode }) {
   const flow = useMoveFlow({ w, me, now, base, mode });
   const past = usePastFlow({ w, me, now, base, mode }); // noter ou corriger un jour passé (VE-12)
   const go = useStart({ w, me, now, base });
-  // L'assistant mène au poids ou aux repas (`?voir=…`) : la feuille s'ouvre d'elle-même.
-  const asked = nav.params.voir === "pesee" ? "poids" : nav.params.voir === "repas" ? "repas" : null;
-  const [sheet, setSheet] = useState(/** @type {null|'repas'|'poids'|'forme'|'change'} */ (asked));
+  const add = useMealAdd({ w, me, now }); // un plat en photo, depuis l'accueil
+  // L'assistant mène au poids (`?voir=pesee`) : la feuille s'ouvre d'elle-même.
+  const asked = nav.params.voir === "pesee" ? "poids" : null;
+  const [sheet, setSheet] = useState(/** @type {null|'poids'|'forme'|'change'} */ (asked));
   const [, redraw] = useState(0);
   useEffect(() => { if (asked) setSheet(asked); }, [asked]);
   // Journée « calme » : ni séance en cours, ni pause, ni alerte, ni douleur forte, ni malade (la carte parle seule).
@@ -131,7 +134,7 @@ export function TodayView({ base, mode }) {
     haptic("tap");
     menu({ title: "Noter quelque chose", items: [
       { icon: "mic", label: DICTATE, sub: dictateSub(!!plan.nutrition), onClick: () => nav.go(`${base}/dicter`) },
-      plan.nutrition && { icon: "utensils", label: "Un repas", onClick: () => setSheet("repas") },
+      plan.nutrition && { icon: "utensils", label: "Un repas", sub: "En photo ou avec tes mots", onClick: () => nav.go(`${base}/nutrition`) },
       (showWeigh || !E.scaleAside(me, days, today)) && { icon: "scale", label: "Mon poids", onClick: () => setSheet("poids") },
       { icon: "hand", label: "Une douleur", onClick: () => nav.go(`${base}/forme?douleur=1`) },
       { icon: "activity", label: "Ma forme du jour", onClick: () => (E.formDone(plan.readiness) || !calm ? nav.go(`${base}/forme`) : setSheet("forme")) },
@@ -143,8 +146,8 @@ export function TodayView({ base, mode }) {
     <div class="page wide sa-today">
       ${mode === "demo" && html`<${LiveFollow} base=${base} />`}
       <${PageHead} eyebrow=${cap(fmtLong(today))} title=${`${E.greeting(now, E.tzOf(me))} ${me.firstName}`}
-        right=${cyc && cyc.day ? html`<button type="button" class="sa-cyclechip" onClick=${() => nav.go(`${base}/cycle`)} aria-label=${`Cycle : jour ${cyc.day}`}>
-          <${Icon} name="droplet" size=${16} /><span>Jour ${cyc.day}</span></button>` : null} />
+        right=${html`${cyc && cyc.day ? html`<button type="button" class="sa-cyclechip" onClick=${() => nav.go(`${base}/cycle`)} aria-label=${`Cycle : jour ${cyc.day}`}>
+          <${Icon} name="droplet" size=${16} /><span>Jour ${cyc.day}</span></button>` : null}<${MeButton} base=${base} />`} />
       <div class="sa-today-grid">
         <div class="sa-today-main stack" style="--gap:16px">
           ${welcome && html`<${WelcomeBack} me=${me} started=${!noSessionYet(days)} soft=${plan.kind === "seance" && (!!plan.express || plan.mode !== "normale")} next=${carried(plan) ? plan.name : ""} />`}
@@ -165,14 +168,14 @@ export function TodayView({ base, mode }) {
         </div>
         <div class="sa-today-side stack" style="--gap:16px">
           ${calm && hasProgram && html`<${WeekCard} base=${base} me=${me} w=${w} now=${now} week=${plan.agenda.week} today=${today} />`}
-          <${MyDay} me=${me} w=${w} plan=${plan} weigh=${showWeigh} onMeals=${() => setSheet("repas")} onWeigh=${() => setSheet("poids")}
+          <${MyDay} me=${me} w=${w} plan=${plan} now=${now} weigh=${showWeigh} onMeals=${() => nav.go(`${base}/nutrition`)} onPhoto=${() => add.photo()} onWeigh=${() => setSheet("poids")}
             onNote=${hasProgram || Object.keys(days).length > 0 ? note : null} />
         </div>
       </div>
     </div>
   </div>
   ${flow.sheets}${past.sheets}${go.sheets}
-  ${sheet === "repas" && plan.nutrition && html`<${MealsSheet} me=${me} w=${w} plan=${plan} coach=${coachName} onClose=${shut} onPast=${past.days.length ? () => { shut(); past.openDay(past.days[0], "repas"); } : null} />`}
+  ${add.node}
   ${sheet === "poids" && html`<${Sheet} open=${true} onClose=${shut} title="Mon poids">
     <${WeighCard} me=${me} w=${w} today=${today} coach=${coachName} back=${past.days} onDay=${(/** @type {string} */ d, /** @type {'poids'} */ t) => { shut(); past.openDay(d, t); }} onDone=${shut} /><//>`}
   ${sheet === "forme" && html`<${FormSheet} base=${base} me=${me} plan=${plan} onClose=${shut} />`}

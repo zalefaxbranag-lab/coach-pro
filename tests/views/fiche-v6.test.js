@@ -14,7 +14,7 @@ import { Screen } from "../../src/ui/screen.js";
 import { TodaySection, LiveSession, LogSessionSheet } from "../../src/views/coach/client-today.js";
 import { SessionSheet, linesOf, planOn } from "../../src/views/coach/client-sessions.js";
 import { HealthSection } from "../../src/views/coach/client-health.js";
-import { NutritionSection } from "../../src/views/coach/client-admin.js";
+import { NutritionSection } from "../../src/views/coach/client-food.js";
 import { TrendsSection } from "../../src/views/coach/client-trends.js";
 import { EditSheet, fichePatch, ficheForm, ficheErrors, startKg } from "../../src/views/coach/client-edit.js";
 import { clientRuleTexts } from "../../src/views/coach/client-rules.js";

@@ -243,7 +243,7 @@ export function sheetFor(f, c) {
 export const PLACES = {
   aujourdhui: { path: "", icon: "house", label: "Ouvrir Aujourd'hui" },
   pesee: { path: "?voir=pesee", icon: "scale", label: "Noter mon poids" },
-  repas: { path: "?voir=repas", icon: "utensils", label: "Ouvrir mes repas" },
+  repas: { path: "/nutrition", icon: "utensils", label: "Ouvrir mes repas" },
   forme: { path: "/forme", icon: "battery-medium", label: "Noter ma forme du jour" },
   courte: { path: "/seance/aujourdhui?court=1", icon: "timer", label: "Voir la version courte" },
   dicter: { path: "/dicter", icon: "mic", label: "Dis-moi ce que tu as fait" },

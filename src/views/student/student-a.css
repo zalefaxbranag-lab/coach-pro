@@ -175,9 +175,7 @@
 
 .sa-weigh { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 .sa-weigh.tall { grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.sa-macro { display: flex; flex-direction: column; gap: 6px; }
 .sa-meals .row { padding-left: 2px; padding-right: 0; min-height: 52px; }
-.sa-mealadd { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 /* Refaire un repas déjà noté : une ligne par repas, tout entière au toucher. */
 .sa-again { display: flex; flex-direction: column; gap: 6px; }
 .sa-same:empty { display: none; }

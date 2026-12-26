@@ -16,7 +16,7 @@ import { brouillonCtx, bilanCard, bilanRequests, bilanFacts } from "../../src/vi
 import { checkinKpis, formeWord } from "../../src/views/coach/checkin-step.js";
 import { autoSummary } from "../../src/ai/fallback.js";
 import { audienceOf } from "../../src/views/coach/clients.js";
-import { targetLine, NUTRITION_CHOICES } from "../../src/views/coach/client-admin.js";
+import { targetLine, NUTRITION_CHOICES } from "../../src/views/coach/client-food.js";
 import { effortWord } from "../../src/views/coach/client-today.js";
 import { newCyclePath } from "../../src/views/coach/queue-card.js";
 import { activityBadge, queueBadge } from "../../src/views/coach/badges.js";
@@ -110,8 +110,9 @@ test("délai de réponse promis (K5) : reste, retard, week-end", () => {
   }
 });
 
-test("fiche : 4 onglets, anciens liens (chacun sa page), pas de doublon", () => {
-  assert.deepEqual(FICHE_TABS.map(t => t.label), ["Suivi", "Programme", "Messages", "Infos"]);
+test("fiche : 5 onglets, anciens liens (chacun sa page), pas de doublon", () => {
+  assert.deepEqual(FICHE_TABS.map(t => t.label), ["Suivi", "Programme", "Nutrition", "Messages", "Infos"]);
+  assert.deepEqual(ficheTab("nutrition"), { tab: "nutrition", section: null }, "les anciens liens vers sa nutrition ouvrent l'onglet");
   assert.deepEqual(ficheTab("sante"), { tab: "dossier", section: "sante" });
   assert.deepEqual(ficheTab("tendances"), { tab: "aujourdhui", section: "tendances" });
   assert.deepEqual(ficheTab("regles"), { tab: "programme", section: "regles" });
@@ -392,7 +393,7 @@ test("alerte malaise (K1) en tête de file, départ de l'élève (K2) sans actio
 });
 
 test("nutrition (K6) : mode du coach, jamais de cible inventée", () => {
-  assert.deepEqual(NUTRITION_CHOICES.map(x => x.value), ["aucune", "habitudes", "calories", "macros"]);
+  assert.deepEqual(NUTRITION_CHOICES.map(x => x.value), ["macros", "calories", "habitudes", "aucune"], "les macros d'abord : c'est la nutrition de base");
   assert.equal(sp(targetLine({ target: { kcal: 2470, protein: 150, byCoach: true } }, "calories")), "Cible fixée par toi : 2 470 kcal par jour.");
   assert.equal(sp(targetLine({ target: { kcal: 2470, protein: 150, byCoach: true } }, "macros")), "Cible fixée par toi : 2 470 kcal et 150 g de protéines par jour.");
   assert.equal(sp(targetLine({ target: { kcal: 2100, protein: 0, byCoach: false, refKg: 63.5 } }, "calories")), "Cible calculée pour son poids et son objectif : 2 100 kcal par jour.");

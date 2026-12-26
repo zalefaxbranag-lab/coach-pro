@@ -13,9 +13,9 @@ import { clean, joinFr } from "../lib/format.js";
 import { arr, addMessage, newId } from "./ops.js";
 import { agenda } from "./agenda.js";
 import { careOf } from "./care.js";
-import { cleanFoods, labelOf, resize, sumFoods } from "./food.js";
-import { suggestPlan, swapsFor } from "./meal-fit.js";
-import { nutritionFor, totalOf } from "./nutrition.js";
+import { cleanFoods, foodsIn, labelOf, resize, sumFoods } from "./food.js";
+import { fitMeal, suggestPlan, swapsFor } from "./meal-fit.js";
+import { coachNutrition, mealMoment, nutritionFor, totalOf } from "./nutrition.js";
 import { mealMacros } from "../domain/plausible.js";
 import { coachSees } from "./shared.js";
 import { clientOf, daysOf, isKey, isNum, num, programFor, rulesOf, shift, todayOf, tzOf } from "./util.js";
@@ -30,8 +30,8 @@ import { logMeal, removeMeal } from "./commands.js";
 /** @typedef {import("../lib/types.js").PlanMeal} PlanMeal */
 /** @typedef {import("../lib/types.js").MealPlan} MealPlan */
 /** Un repas prévu, un jour donné : `foods` ses portions du jour, `base` celles de la journée type. `attente` : l'élève n'en a rien dit.
- * @typedef {{ id:string, moment:MealMoment, name:string, foods:Food[], base:Food[], moved:boolean, state:'attente'|'mange'|'autre'|'saute', meal:Meal|null, kcal:number, protein:number, carbs:number, fat:number }} Planned */
-/** Une proposition pour la suite du jour. `lines` : ce qui change. @typedef {{ key:string, more:boolean, kcal:number, why:string, lines:{ id:string, name:string, text:string }[], adj:Record<string, Food[]> }} Offer */
+ * @typedef {{ id:string, moment:MealMoment, name:string, foods:Food[], base:Food[], moved:boolean, state:'attente'|'mange'|'autre'|'saute', early:boolean, meal:Meal|null, kcal:number, protein:number, carbs:number, fat:number }} Planned */
+/** Une proposition pour la suite du jour. `lines` : ce qui change. @typedef {{ key:string, more:boolean, kcal:number, why:string, lines:{ id:string, moment:MealMoment, foods:{ name:string, from:number, to:number }[] }[], adj:Record<string, Food[]> }} Offer */
 
 export const MOMENTS = /** @type {const} */ (["matin", "midi", "gouter", "soir"]);
 export const MOMENT_NAMES = Object.freeze({ matin: "Petit-déjeuner", midi: "Déjeuner", gouter: "Collation", soir: "Dîner" });
@@ -79,6 +79,19 @@ function hourOf(c, now) {
 }
 
 /**
+ * Le nom d'un repas prévu, une fois un aliment changé : un porridge sans ses flocons d'avoine n'en est plus un ; une pomme à la place d'un kiwi
+ * que le nom ne cite pas ne change rien. @param {PlanMeal} m @param {Food[]} foods
+ */
+export function nameOf(m, foods) {
+  if (!m.name) return labelOf(foods);
+  const gone = m.foods.filter(f => !foods.some(x => x.name === f.name)), all = sumFoods(m.foods).kcal, said = m.name.toLowerCase();
+  return gone.some(f => f.kcal > all * 0.3 || said.includes(f.name.toLowerCase().split(" ")[0])) ? labelOf(foods) : m.name;
+}
+
+/** Le même repas, avec d'autres aliments et le nom qui va avec. @param {PlanMeal} m @param {Food[]} foods @returns {PlanMeal} */
+const renamed = (m, foods) => ({ ...m, foods, ...(m.name ? { name: nameOf(m, foods) } : {}) });
+
+/**
  * La journée type d'un jour, avec ce que l'élève en a dit. null : pas de journée type.
  * @param {World} w @param {string} clientId @param {string} date @param {number} now
  * @returns {{ plan:MealPlan, meals:Planned[], extra:Meal[], total:import("./food.js").Macros, offer:Offer|null, adjusted:boolean }|null}
@@ -89,11 +102,15 @@ export function planDay(w, clientId, date, now) {
   const day = daysOf(w, clientId)[date], said = (day && day.plan) || {}, logged = arr(day && day.meals).filter(m => m && typeof m === "object"), base = mealsFor(w, c, date, now);
   /** @type {Set<string>} */
   const mine = new Set();
+  // Un repas noté avant que la journée type existe (elle arrive à midi, le petit-déjeuner est mangé) : il tient sa place, sans rien proposer.
+  const early = date === todayOf(c, now) ? logged.filter(m => !m.planId && typeof m.at === "number" && m.at < plan.at) : [];
   const meals = base.map(p => {
-    const adj = said.adj && said.adj[p.id], foods = adj && adj.length ? adj : p.foods, meal = logged.find(m => m.planId === p.id) || null;
+    const adj = said.adj && said.adj[p.id], foods = adj && adj.length ? adj : p.foods, at = (/** @type {Meal[]} */ l) => l.find(m => !m.planId && !mine.has(m.id) && mealMoment(m, tzOf(c)) === p.moment), before = at(early);
+    // Dit sauté, puis un repas noté à cette heure-là : c'était autre chose, pas rien.
+    const meal = logged.find(m => m.planId === p.id) || before || (said.skip && said.skip[p.id] && at(logged)) || null;
     if (meal) mine.add(meal.id);
     /** @type {Planned} */
-    const out = { id: p.id, moment: p.moment, name: p.name || labelOf(p.foods), foods, base: p.foods, moved: foods !== p.foods, state: meal ? (meal.other ? "autre" : "mange") : said.skip && said.skip[p.id] ? "saute" : "attente", meal, ...sumFoods(foods) };
+    const out = { id: p.id, moment: p.moment, name: nameOf(p, foods), foods, base: p.foods, moved: foods !== p.foods, early: !!meal && meal === before, state: meal ? (meal.other || meal.planId !== p.id ? "autre" : "mange") : said.skip && said.skip[p.id] ? "saute" : "attente", meal, ...sumFoods(foods) };
     return out;
   });
   const extra = logged.filter(m => !mine.has(m.id));
@@ -120,7 +137,7 @@ function bend(foods, k) {
 function offerFor(w, c, date, now, meals, extra) {
   const days = daysOf(w, c.id), said = (days[date] && days[date].plan) || {};
   if (date !== todayOf(c, now)) return null; // jamais le lendemain, jamais après coup
-  const skipped = meals.filter(m => m.state === "saute"), other = meals.filter(m => m.meal && (m.state === "autre" || Math.abs(mealMacros(m.meal).kcal - m.kcal) > Math.max(40, m.kcal * 0.08)));
+  const skipped = meals.filter(m => m.state === "saute"), other = meals.filter(m => m.meal && !m.early && (m.state === "autre" || Math.abs(mealMacros(m.meal).kcal - m.kcal) > Math.max(40, m.kcal * 0.08)));
   if (!skipped.length && !other.length && !extra.length) return null;
   // Une photo pas encore lue, un repas sans chiffre : on ne sait pas de combien, on ne propose rien.
   if ([...other.map(m => /** @type {Meal} */ (m.meal)), ...extra].some(m => !mealMacros(m).kcal)) return null;
@@ -131,14 +148,14 @@ function offerFor(w, c, date, now, meals, extra) {
   const h = hourOf(c, now), ahead = meals.filter(m => m.state === "attente" && h < ENDS[m.moment]);
   if (!ahead.length) return null;
   // Écart entre ce qui était prévu et ce qui est dit ; un repas dont on ne sait rien compte comme prévu.
-  const gap = skipped.reduce((s, m) => s + sumFoods(m.base).kcal, 0) + meals.filter(m => m.meal).reduce((s, m) => s + sumFoods(m.base).kcal - mealMacros(/** @type {Meal} */ (m.meal)).kcal, 0) - totalOf(extra).kcal;
+  const gap = skipped.reduce((s, m) => s + sumFoods(m.base).kcal, 0) + meals.filter(m => m.meal && !m.early).reduce((s, m) => s + sumFoods(m.base).kcal - mealMacros(/** @type {Meal} */ (m.meal)).kcal, 0) - totalOf(extra).kcal;
   const ref = meals.reduce((s, m) => s + sumFoods(m.base).kcal, 0);
   if (Math.abs(gap) < Math.max(SMALL, ref * SHARE)) return null;
   // Manger moins : jamais proposé à qui l'app doit être prudente, ni sous le plancher.
   if (gap < 0 && (careOf(c, days, date, { quick: false }) || (nu.target && ref <= nu.target.floorKcal))) return null;
   const want = ahead.reduce((s, m) => s + sumFoods(m.base).kcal, 0) + gap;
   const sum = (/** @type {number} */ k) => ahead.reduce((s, m) => s + sumFoods(bend(m.base, k)).kcal, 0);
-  let lo = 0.4, hi = 1.5;
+  let lo = 0.5, hi = 1.35;
   if (sum(hi) <= want) lo = hi; else if (sum(lo) >= want) hi = lo;
   for (let i = 0; i < 18 && hi - lo > 0.005; i++) { const mid = (lo + hi) / 2; if (sum(mid) < want) lo = mid; else hi = mid; }
   const k = (lo + hi) / 2;
@@ -148,12 +165,12 @@ function offerFor(w, c, date, now, meals, extra) {
   const lines = [];
   for (const m of ahead) {
     const foods = bend(m.base, k), moved = m.base.flatMap(f => {
-      const n = foods.find(x => x.name === f.name);
-      return !n ? [`pas de ${low(f.name)}`] : n.g === f.g ? [] : [`${num(n.g, 0)} g de ${low(f.name)} au lieu de ${num(f.g, 0)}`];
+      const n = foods.find(x => x.name === f.name), to = n ? n.g : 0;
+      return to === f.g ? [] : [{ name: f.name, from: f.g, to }];
     });
     if (!moved.length || Math.abs(sumFoods(foods).kcal - sumFoods(m.base).kcal) < sumFoods(m.base).kcal * 0.04) continue;
     adj[m.id] = foods;
-    lines.push({ id: m.id, name: m.name, text: joinFr(moved) });
+    lines.push({ id: m.id, moment: m.moment, foods: moved });
   }
   if (!lines.length) return null;
   const more = gap > 0, change = Math.round(Object.keys(adj).reduce((s, id) => s + sumFoods(adj[id]).kcal - sumFoods(/** @type {Planned} */ (meals.find(m => m.id === id)).base).kcal, 0) / 10) * 10;
@@ -200,13 +217,58 @@ export const setMealPlan = cmd((w, a, now, c) => {
   if (by === "coach" && w.coach) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${w.coach.firstName || "Ton coach"} a ${had ? "mis à jour" : "écrit"} ta journée type : ${plural(meals.length)}, ${num(planTotal(meals).kcal, 0)} kcal. Elle est dans Nutrition.` }, now);
   return n;
 });
+/** Le moment écrit en tête d'une ligne. @type {[RegExp, MealMoment][]} */
+const HEADS = [[/^(collations?|gouter|en-?cas|snack)\b/, "gouter"], [/^(petits?[- ]dej(euner)?|matin|reveil)\b/, "matin"], [/^(dejeuner|midi)\b/, "midi"], [/^(diner|soir|souper)\b/, "soir"]];
+/**
+ * Un plan écrit ou collé, ligne par ligne : « Petit-déjeuner : 80 g de flocons d'avoine, 1 banane ». Une ligne sans moment complète le repas
+ * d'avant ; ce qui n'est pas reconnu revient dans `left`, mot pour mot. @param {string} text @returns {{ meals:PlanMeal[], left:string[] }}
+ */
+export function planFromText(text) {
+  /** @type {{ moment:MealMoment, foods:Food[] }[]} */
+  const list = [];
+  /** @type {string[]} */
+  const left = [];
+  for (const raw of String(text || "").slice(0, 4000).split(/\n+/)) {
+    let line = raw.replace(/^\s*(?:[-–—•*·>]+|\d{1,2}[.)])\s*(?=\S)/, "").replace(/^repas\s+(?:du\s+|de\s+|d['’])?(?=\p{L})/iu, "").trim();
+    if (!line) continue;
+    const bare = line.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), head = HEADS.find(([r]) => r.test(bare));
+    if (head) {
+      const cut = line.search(/[:=]/), said = /** @type {RegExpMatchArray} */ (bare.match(head[0]))[0].length;
+      list.push({ moment: head[1], foods: [] });
+      line = line.slice(cut >= said && cut < said + 24 ? cut + 1 : said).replace(/^[\s\-–:]+/, "");
+    }
+    if (!line) continue;
+    if (!list.length) list.push({ moment: "matin", foods: [] });
+    for (const bit of line.split(/\s*(?:,(?!\d)|;|\+|\bpuis\b)\s*/)) {
+      const got = bit.trim() ? foodsIn(bit) : null;
+      if (got) list[list.length - 1].foods.push(...got.foods);
+      else if (bit.trim().length > 1) left.push(bit.trim().slice(0, 60));
+    }
+  }
+  return { meals: cleanMeals(list.map((m, i) => ({ id: `t${i + 1}`, ...m }))), left: left.slice(0, 12) };
+}
 /** @param {number} n */
 const plural = n => (n > 1 ? `${n} repas` : "un repas");
 
-/** L'app propose une journée type depuis la cible : `{ clientId, seed?, meals?, without? }`. Rien sans cible. @param {World} w @param {{ clientId:string, seed?:number, meals?:number }} a @param {number} now @returns {PlanMeal[]|null} */
+/**
+ * L'app propose une journée type depuis la cible : `{ clientId, seed?, meals?, coach? }`. `coach` : pour lui, la cible qu'il voit (arrondie quand
+ * le poids n'est pas partagé). Rien sans cible.
+ * @param {World} w @param {{ clientId:string, seed?:number, meals?:number, coach?:boolean }} a @param {number} now @returns {PlanMeal[]|null}
+ */
 export function draftPlan(w, a, now) {
-  const c = clientOf(w, a.clientId), nu = c && nutritionFor(w, c.id, now);
+  const c = clientOf(w, a.clientId), nu = c && (a.coach ? coachNutrition(w, c.id, now) : nutritionFor(w, c.id, now));
   return c && nu && nu.target ? suggestPlan(nu.target, { diet: c.diet, seed: a.seed, meals: a.meals }) : null;
+}
+/**
+ * La même journée type, à la taille d'un autre repère (celle d'un autre élève, ou une cible qui a bougé) : chaque repas garde sa part.
+ * @param {PlanMeal[]} meals @param {{ kcal:number, protein?:number|null, fat?:number|null }|null|undefined} target @returns {PlanMeal[]}
+ */
+export function fitPlan(meals, target) {
+  const t = planTotal(meals);
+  if (!target || !target.kcal || !t.kcal) return meals;
+  const k = target.kcal / t.kcal, part = (/** @type {number} */ had, /** @type {number|null|undefined} */ to) => (to && had ? to / had : k);
+  const p = part(t.protein, target.protein), f = part(t.fat, target.fat);
+  return meals.map(m => { const s = sumFoods(m.foods); return { ...m, foods: fitMeal(m.foods, { kcal: s.kcal * k, protein: s.protein * p, fat: s.fat * f }) }; });
 }
 
 /** « Mangé » : le repas prévu entre dans la journée, à ses portions du jour. `{ clientId, planId, date?, id? }`. */
@@ -245,7 +307,7 @@ export const swapFood = cmd((w, a, now, c) => {
   const put = (/** @type {Food[]} */ l) => l.map(f => (f.name === a.from ? to : f));
   const n = m.meal ? w : setPlan(w, c.id, date, x => ({ ...x, adj: { ...(x.adj || {}), [m.id]: put(m.foods) } }));
   if (a.always !== true || p.plan.by === "coach") return n;
-  const all = (/** @type {PlanMeal[]|undefined} */ l) => arr(l).map(x => (x.id === m.id && x.foods.some(f => f.name === a.from) ? { ...x, foods: put(x.foods), ...(x.name && x.name.toLowerCase().includes(a.from.toLowerCase().split(" ")[0]) ? { name: labelOf(put(x.foods)) } : {}) } : x));
+  const all = (/** @type {PlanMeal[]|undefined} */ l) => arr(l).map(x => (x.id === m.id && x.foods.some(f => f.name === a.from) ? renamed(x, put(x.foods)) : x));
   return setClient(n, c.id, x => ({ ...x, mealPlan: /** @type {MealPlan} */ ({ ...p.plan, at: now, meals: all(p.plan.meals), ...(p.plan.rest ? { rest: all(p.plan.rest) } : {}) }) }));
 });
 /**
@@ -257,17 +319,39 @@ export const askSwap = cmd((w, a, now, c) => {
   if (!plan || plan.by !== "coach" || !w.coach || !m || !to || !m.foods.some(f => f.name === a.from) || arr(plan.asks).some(x => x.planId === m.id && x.from === a.from && x.to.name === to.name)) return w;
   const id = newId(a.id, "envie", c.id, now, x => arr(plan.asks).some(y => y.id === x));
   const n = setClient(w, c.id, x => ({ ...x, mealPlan: { ...plan, asks: [...arr(plan.asks).filter(y => !(y.planId === m.id && y.from === a.from)), { id, at: now, planId: m.id, from: a.from, to, ...(why ? { why } : {}) }].slice(-6) } }));
-  return addMessage(n, { clientId: c.id, from: "eleve", at: now, kind: "texte", text: `${MOMENT_NAMES[m.moment]} : on peut mettre ${low(to.name)} à la place de ${low(a.from)} dans ma journée type ?${why ? ` ${why}` : ""}` }, now);
+  return addMessage(n, { clientId: c.id, from: "eleve", at: now, kind: "texte", swap: { id, planId: m.id, from: a.from, to: to.name }, text: `${MOMENT_NAMES[m.moment]}, dans ma journée type : ${low(to.name)} à la place de ${low(a.from)}, ça te va ?${why ? ` ${why}` : ""}` }, now);
 });
-/** Le coach répond à une demande : `{ clientId, askId, yes }`. Oui : la journée type change, l'élève le lit. */
+/**
+ * L'échange demandé dans une question encore sans réponse, et où il en est. `open` : le coach n'a dit ni oui ni non ; `done` : c'est dans la
+ * journée type ; `kept` : l'aliment reste. `others` : ses autres messages en attente. null : rien de tout ça dans la question.
+ * @param {World} w @param {{ clientId?: string|null, ref?: any }|null|undefined} card
+ * @returns {{ id:string, state:'open'|'done'|'kept', from:string, to:string, moment:import("../lib/types.js").MealMoment|null, others:string[] }|null}
+ */
+export function swapAsked(w, card) {
+  const ids = new Set(arr(card && card.ref && card.ref.messageIds)), sent = arr(w.messages).filter(m => m && ids.has(m.id)).sort((a, b) => a.at - b.at), last = sent.filter(m => m.swap && typeof m.swap === "object").pop();
+  if (!last || !card || !card.clientId) return null;
+  const s = last.swap, plan = planOf(clientOf(w, card.clientId)), m = plan && plan.meals.concat(plan.rest || []).find(x => x.id === s.planId), has = (/** @type {string} */ n) => !!m && m.foods.some(f => f.name === n);
+  return { id: s.id, state: plan && arr(plan.asks).some(a => a.id === s.id) ? "open" : has(s.to) && !has(s.from) ? "done" : "kept", from: s.from, to: s.to, moment: m ? m.moment : null, others: sent.filter(x => !x.swap).map(x => x.id) };
+}
+/** Ce que le coach peut répondre à cet échange : vrai à l'instant où il l'envoie. @param {NonNullable<ReturnType<typeof swapAsked>>} s @param {string} first */
+export const swapReply = (s, first) => (s.state === "open" ? `J'ai vu ta demande, ${first} : ${low(s.to)} à la place de ${low(s.from)}. Je regarde ta journée type et je te dis.`
+  : s.state === "done" ? `C'est fait, ${first} : ${low(s.to)} à la place de ${low(s.from)} dans ta journée type.`
+    : swapNo(s.moment, first));
+const MINE = { matin: "ton petit-déjeuner", midi: "ton déjeuner", gouter: "ta collation", soir: "ton dîner" };
+/** « Non » : rien ne change, et la porte reste ouverte. @param {import("../lib/types.js").MealMoment|null} moment @param {string} first */
+export const swapNo = (moment, first) => `${first}, je préfère garder ${(moment && MINE[moment]) || "ta journée type"} comme ça pour l'instant. Dis-moi ce qui te gêne : on trouvera autre chose qui te plaît.`;
+/** La même chose en une phrase, à la suite d'une autre réponse. @param {NonNullable<ReturnType<typeof swapAsked>>} s */
+export const swapAside = s => (s.state === "open" ? "Et pour l'échange dans ta journée type, je regarde et je te dis."
+  : s.state === "done" ? `Et c'est changé dans ta journée type : ${low(s.to)} à la place de ${low(s.from)}.` : "Et pour ta journée type, je préfère la garder comme ça pour l'instant.");
+
+/** Le coach répond à une demande : `{ clientId, askId, yes }`. Oui : la journée type change, et sa réponse part dans le fil. Non : il l'explique lui-même. */
 export const answerSwap = cmd((w, a, now, c) => {
   const plan = planOf(c), ask = plan && arr(plan.asks).find(x => x.id === a.askId);
   if (!plan || !ask) return w;
-  const asks = arr(plan.asks).filter(x => x !== ask), { asks: _, ...rest } = plan, put = (/** @type {PlanMeal[]} */ l) => l.map(m => (m.id === ask.planId ? { ...m, foods: m.foods.map(f => (f.name === ask.from ? ask.to : f)) } : m));
+  const asks = arr(plan.asks).filter(x => x !== ask), { asks: _, ...rest } = plan, put = (/** @type {PlanMeal[]} */ l) => l.map(m => (m.id === ask.planId ? renamed(m, m.foods.map(f => (f.name === ask.from ? ask.to : f))) : m));
   const next = a.yes === true ? { ...rest, at: now, meals: put(plan.meals), ...(plan.rest ? { rest: put(plan.rest) } : {}) } : rest;
   const n = setClient(w, c.id, x => ({ ...x, mealPlan: asks.length ? { ...next, asks } : next }));
-  const who = w.coach ? w.coach.firstName || "Ton coach" : "";
-  return a.yes === true && who ? addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${who} a dit oui : ${low(ask.to.name)} à la place de ${low(ask.from)} dans ta journée type.` }, now) : n;
+  return a.yes === true && w.coach ? addMessage(n, { clientId: c.id, from: "coach", at: now, kind: "texte", text: `D'accord : ${low(ask.to.name)} à la place de ${low(ask.from)}, c'est changé dans ta journée type.` }, now) : n;
 });
 
 /**
@@ -303,3 +387,11 @@ export const setDiet = cmd((w, a, _now, c) => {
 /** Le coach voit-il les repas de cet élève ? @param {Client} c */
 export const mealsShared = c => coachSees(c, "nutrition");
 export { swapsFor };
+
+/** Le prochain repas de la journée type : le premier dont on ne sait rien, à partir de cette heure-ci. null : aucun. @param {World} w @param {string} clientId @param {number} now @returns {Planned|null} */
+export function nextPlanned(w, clientId, now) {
+  const c = w.clients.find(x => x.id === clientId), d = c ? planDay(w, clientId, todayOf(c, now), now) : null;
+  if (!c || !d) return null;
+  const rank = (/** @type {any} */ m) => { const i = MOMENTS.indexOf(m); return i < 0 ? 9 : i; }, at = rank(mealMoment(/** @type {any} */ ({ id: "", at: now, label: "" }), tzOf(c)));
+  return d.meals.find(m => m.state === "attente" && rank(m.moment) >= at) || null;
+}

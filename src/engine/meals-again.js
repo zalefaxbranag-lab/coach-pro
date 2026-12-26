@@ -18,14 +18,16 @@ import { clientOf, daysOf, isKey, isNum, todayOf, tzOf } from "./util.js";
 /** Un repas à refaire : tel qu'il a été noté la dernière fois, combien de jours il revient, et le dernier. @typedef {{ meal: Meal, times: number, last: string }} Again */
 /**
  * `heure` : ce qui revient à cette heure-ci (deux semaines) ; `lettres` : ce que l'élève est en train de taper (deux mois) ;
- * `comme` : « comme hier midi ». `day` : ce jour-là, null sinon ; `moment` : celui des repas proposés, null si ce sont tous ceux de ce
+ * `comme` : « comme hier midi » ; `tout` : ses repas des deux derniers mois, ceux de cette heure-ci d'abord. `day` : ce jour-là, null sinon ; `moment` : celui des repas proposés, null si ce sont tous ceux de ce
  * jour-là ; `to` : le moment du repas à noter, dit (« ce soir, pareil qu'hier midi »), choisi, ou celui de l'heure ; `sure` : une seule
  * réponse possible, « Noter » suffit.
- * @typedef {{ kind: 'heure'|'lettres'|'comme', list: Again[], moment: Moment|null, to: Moment|null, day: string|null, sure: boolean }} AgainList
+ * @typedef {{ kind: 'heure'|'lettres'|'comme'|'tout', list: Again[], moment: Moment|null, to: Moment|null, day: string|null, sure: boolean }} AgainList
  */
 
 /** Trois repas au plus : un coup d'œil, pas un menu. */
 const MAX = 3, HABIT_DAYS = 14, FIND_DAYS = 60;
+/** « Refaire un repas » : une liste à parcourir. */
+const ALL = 10;
 
 /**
  * Ce qu'un repas dit, lu une fois pour toutes (les repas ne changent pas : un repas corrigé en est un autre) : la liste se refait à
@@ -51,11 +53,11 @@ function unfit(m, tz) {
 /**
  * Les repas à proposer sous le champ « Noter un repas », ou pour « comme hier midi » dicté.
  * @param {World} w @param {string} clientId @param {number} now
- * @param {{ text?: string, date?: string, moment?: string|null, typing?: boolean }} [o] `date`, `moment` : un jour passé, où l'heure n'est pas connue ;
- *   `typing` : le texte est en train de s'écrire
+ * @param {{ text?: string, date?: string, moment?: string|null, typing?: boolean, every?: boolean }} [o] `date`, `moment` : un jour passé, où l'heure n'est pas connue ;
+ *   `typing` : le texte est en train de s'écrire ; `every` : la liste entière, même si cette heure-ci a déjà son repas (des restes, un bis)
  * @returns {AgainList}
  */
-export function mealsAgain(w, clientId, now, { text = "", date, moment, typing = false } = {}) {
+export function mealsAgain(w, clientId, now, { text = "", date, moment, typing = false, every = false } = {}) {
   const c = clientOf(w, clientId), typed = flat(text), same = typed ? sameMealAs(text, { typing }) : null;
   /** @type {AgainList} */
   const none = { kind: same ? "comme" : typed ? "lettres" : "heure", list: [], moment: null, to: null, day: null, sure: false };
@@ -81,13 +83,14 @@ export function mealsAgain(w, clientId, now, { text = "", date, moment, typing =
     return [...seen.values()];
   };
   const often = (/** @type {Again} */ a, /** @type {Again} */ b) => b.times - a.times || (a.last < b.last ? 1 : a.last > b.last ? -1 : 0);
-  const pick = (/** @type {(Again & { here: boolean })[]} */ l) => {
+  const pick = (/** @type {(Again & { here: boolean })[]} */ l, max = MAX) => {
     /** @type {Again[]} */
     const out = [];
-    for (const { meal, times, last } of l) if (out.length < MAX && !unfit(meal, tz)) out.push({ meal, times, last });
+    for (const { meal, times, last } of l) if (out.length < max && !unfit(meal, tz)) out.push({ meal, times, last });
     return out;
   };
 
+  if (every) return { ...none, kind: "tout", list: pick(gather(m => !m.wait, 0, FIND_DAYS).sort((a, b) => Number(b.here) - Number(a.here) || often(a, b)), ALL), moment: at };
   if (same) return sameAs(same);
   if (typed) {
     if (typed.length < 3) return { ...none, moment: at };

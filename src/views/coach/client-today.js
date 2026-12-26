@@ -171,7 +171,7 @@ export function TodaySection({ w, client, now, waiting = false, onOpen, onPage }
   return html`<ul class="list ca-today"><${Line} icon="send" title="Rien de prévu avant son arrivée" sub=${waitingLine(f, firstSessionPreview(w, client.id, now), LEVEL_LABEL[client.level] || "Essentiel")} /></ul>`;
 }
 
-/** Ce qui est mangé et noté aujourd'hui, en une phrase : le détail et la cible sont dans « Repas ». @param {any} nut */
+/** Ce qui est mangé et noté aujourd'hui, en une phrase : le détail et la cible sont dans « Nutrition ». @param {any} nut */
 export function mealsSaid(nut) {
   const n = mealCount(nut), kcal = nut.eaten && Number.isFinite(nut.eaten.kcal) && nut.eaten.kcal > 0 ? nut.eaten.kcal : 0, wk = nut.mode === "calories" && nut.week && nut.week.days > 0 ? nut.week : null;
   const t = nut.target && Number.isFinite(nut.target.kcal) ? ` sur ${nut.target.about ? "≈\u00a0" : ""}${num(nut.target.kcal, 0)}` : "";
@@ -248,42 +248,6 @@ function TodayBody({ w, client, now, onOpen, onPage }) {
 
 /** Nombre de repas notés (`meals` : nombre, ou liste dans les anciennes formes). @param {any} nut */
 const mealCount = nut => (Array.isArray(nut.list) ? nut.list.length : Array.isArray(nut.meals) ? nut.meals.length : Number.isFinite(nut.meals) ? nut.meals : 0);
-
-/**
- * Repas du jour selon le mode choisi par le coach (K6), d'après le moteur, jamais de cible inventée :
- * « habitudes » sans chiffres ; « calories » total du jour et moyenne 7 jours face à la cible, sans « reste » ni
- * verdict du jour ; « macros » énergie et protéines du jour face à la cible. Poids pas partagé : cible arrondie, « ≈ » le dit.
- * @param {{ nut: any }} props
- */
-export function MealsBody({ nut }) {
-  const isN = (/** @type {unknown} */ v) => typeof v === "number" && Number.isFinite(v) && v > 0;
-  const eaten = nut.eaten || {};
-  const n = mealCount(nut);
-  const t = nut.target && isN(nut.target.kcal) ? nut.target : null, goal = (/** @type {number} */ v) => `${t && t.about ? "≈\u00a0" : ""}${num(v, 0)}`;
-  const meals = html`<span class="xs muted">${n ? `${plural(n, "repas", "repas")} noté${n > 1 ? "s" : ""} aujourd'hui` : "Aucun repas noté aujourd'hui"}</span>`;
-  if (nut.mode === "habitudes") return html`<div class="stack" style="--gap:4px">${meals}</div>`;
-  if (nut.mode === "calories") {
-    const wk = nut.week && isN(nut.week.kcalAvg) ? nut.week : null;
-    return html`<div class="stack" style="--gap:8px">
-      ${isN(eaten.kcal) && html`<div class="between xs"><span>Aujourd'hui</span><span class="tnum">${num(eaten.kcal, 0)} kcal</span></div>`}
-      ${wk && html`<div class="stack" style="--gap:4px"><div class="between xs"><span>Moyenne sur 7 jours</span>
-          <span class="tnum">${num(wk.kcalAvg, 0)}${t ? ` / ${goal(t.kcal)}` : ""} kcal</span></div>
-        ${t && html`<${ProgressBar} value=${wk.kcalAvg / t.kcal} tone="accent" label="Moyenne de la semaine face à la cible" />`}
-        <span class="xs muted">${plural(wk.days, "jour noté", "jours notés")} sur 7</span></div>`}
-      ${!t && html`<span class="xs muted">Pas encore de cible chiffrée.</span>`}
-      ${meals}
-    </div>`;
-  }
-  if (!t) return html`<div class="stack" style="--gap:4px">${isN(eaten.kcal) ? html`<span class="small tnum">${num(eaten.kcal, 0)} kcal notées aujourd'hui</span>` : null}<span class="xs muted">Pas encore de cible chiffrée.</span>${meals}</div>`;
-  const protT = isN(t.protein) ? t.protein : null;
-  return html`<div class="stack" style="--gap:8px">
-    <div class="stack" style="--gap:4px"><div class="between xs"><span>Énergie</span><span class="tnum">${num(eaten.kcal || 0, 0)} / ${goal(t.kcal)} kcal</span></div>
-      <${ProgressBar} value=${(eaten.kcal || 0) / t.kcal} tone=${nut.over > 0 ? "warn" : "accent"} label="Énergie du jour" /></div>
-    ${protT && html`<div class="stack" style="--gap:4px"><div class="between xs"><span>Protéines</span><span class="tnum">${num(eaten.protein || 0, 0)} / ${goal(protT)} g</span></div>
-      <${ProgressBar} value=${(eaten.protein || 0) / protT} tone="ok" label="Protéines du jour" /></div>`}
-    ${meals}
-  </div>`;
-}
 
 /* ---------------- « Séance faite avec moi » (présentiel) ---------------- */
 

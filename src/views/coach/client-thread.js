@@ -179,7 +179,7 @@ export function ThreadSection({ w, client, now, focusKey = 0, ready = "" }) {
       ${!r.recording && day.body}
       ${r.body}
       ${r.footer}
-    </div>` : html`${!r.recording && day.body && html`<div class="card pad flat ca-dock-ask">${day.body}</div>`}
+    </div>` : html`${!r.recording && day.body && html`<div class=${day.bare ? "ca-dock-ask" : "card pad flat ca-dock-ask"}>${day.body}</div>`}
       <div class="ca-composer ca-dock" ref=${boxRef} key="barre">${r.dock}</div>`}
     ${day.sheet}${pick.sheet}
     <${UnsendSheet} w=${w} client=${client} m=${unsend} onClose=${() => setUnsend(null)} onWrite=${r.put} />

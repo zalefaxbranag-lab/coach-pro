@@ -35,7 +35,8 @@
  *   tags?:string[], notes?:string[],
  *   talk:number,            // probabilité d'écrire au coach dans la semaine
  *   role?:'live'|'decroche'|'record'|'question'|'nouvelle'|'forfait'|'bilan',
- *   nutrition?:import("../lib/types.js").NutritionMode,  // mode choisi par le coach (sinon celui du niveau)
+ *   nutrition?:import("../lib/types.js").NutritionMode,  // mode choisi par le coach (sinon celui de base)
+ *   light?:boolean,         // mange nettement sous son repère : sa fiche le dit au coach
  *   targets?:{kcal:number, protein:number},              // cible fixée par le coach
  *   weeks?:number,          // durée du programme en cours, en semaines (8 à 12)
  *   week?:number,           // semaine en cours au départ, après un premier cycle (sinon un seul programme depuis l'arrivée)
@@ -55,7 +56,7 @@ export const PERSONAS = Object.freeze([
     tape: { at: [78, 50, 22], taille: [76, 75.5, 74.5], hanches: [101, 100.5, 100], cuisse: [57, 57, 56.5] },
     // Jour 2 : l'accueil lui demande comment elle se sent, et sa réponse adapte la séance du jour. Les deux cycles d'avant, le même jour,
     // sa séance avait été allégée : elle voit déjà quel jour lui coûte. Aujourd'hui, rien n'est noté : c'est à elle de le dire.
-    cycle: { enabled: true, regular: true, share: "rien", today: 2 }, tags: ["soir"], talk: 0.35, role: "live", nutrition: "habitudes",
+    cycle: { enabled: true, regular: true, share: "rien", today: 2 }, tags: ["soir"], talk: 0.35, role: "live", nutrition: "macros",
     notes: ["Horaires décalés : séances plutôt en fin de journée.", "Veut reprendre la course à pied au printemps."],
   },
   {
@@ -93,7 +94,7 @@ export const PERSONAS = Object.freeze([
     notes: ["Deux enfants en bas âge, semaines chargées."],
   },
   {
-    id: "sarah", firstName: "Sarah", lastName: "Benali", sex: "F", age: 27, heightCm: 170, level: "complet",
+    id: "sarah", firstName: "Sarah", lastName: "Benali", sex: "F", age: 27, heightCm: 170, level: "complet", light: true,
     goal: { type: "prise_de_muscle", label: "Prendre du muscle sur le haut du corps" },
     template: "prg_coach_hautbas", format: "distance", days: 84, weeks: 10, week: 4, bilanAgo: 6, billing: { formula: "mensuel", price: 160 },
     kg: 60.2, slope: 0.1, strength: 0.7, adherence: 0.9, form: 0.85, weigh: 0.3, meals: 0.6, hour: 18,

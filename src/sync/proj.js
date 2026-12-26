@@ -33,7 +33,7 @@ const COACH_SELF = ["revenueBefore", "hello"];
 /** Champs d'un programme que le coach garde pour lui : ses notes, et d'où vient la copie. */
 const PROGRAM_ONLY = ["coachNotes", "templateId", "templateVersion", "templateItems", "templateHead", "templateSessions", "source"];
 /** Réglages de l'élève qui ne regardent que son téléphone. */
-const STUDENT_ONLY = ["billing", "notes", "tags", "phone", "hideWeight", "lossSeen", "ownTrackers", "photoTold"];
+const STUDENT_ONLY = ["billing", "notes", "tags", "phone", "hideWeight", "lossSeen", "ownTrackers"];
 
 /** @param {any} o @param {string[]} keys */
 function omit(o, keys) {

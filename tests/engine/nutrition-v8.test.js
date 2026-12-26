@@ -219,3 +219,49 @@ test("conseil du jour : un seul, jamais « mange moins », et rien quand manger 
   assert.equal(/** @type {any} */ (tipOf(n, id, NOW)).id, "peu"); assert.equal(foodWeek(n, id, TODAY).full, 3);
   for (let i = 0; i < 40; i++) { const t = tipOf(w, id, NOW + i * 86400000 + (i % 3) * 5 * 3600000); assert.ok(!t || !/moins|évite|supprime|interdit(?!\b.*n'est)|maigr|calories en trop/i.test(t.title === "Rien n'est interdit" ? "" : `${t.title} ${t.text}`), JSON.stringify(t)); }
 });
+
+test("la taille d'un repas : sa part de la journée, ajustée à ce qui est noté ; un repas non noté n'est jamais « sauté »", () => {
+  const t = { kcal: 2000, protein: 130, fat: 65 }, none = { kcal: 0, protein: 0, fat: 0 };
+  const calm = E.mealRoom(t, none, [], "midi");
+  assert.equal(Math.round(calm.kcal), 640, "le petit-déjeuner n'est pas noté : on ne suppose rien, le déjeuner garde sa part");
+  assert.equal(Math.round(E.mealRoom(t, { kcal: 500, protein: 30, fat: 16 }, ["matin"], "midi").kcal), 640, "un matin habituel ne change rien");
+  const after = E.mealRoom(t, { kcal: 1100, protein: 40, fat: 60 }, ["matin"], "midi");
+  assert.ok(after.kcal < calm.kcal && after.kcal >= 640 * 0.65 - 1, `${after.kcal} : plus léger, jamais une miette`);
+  assert.ok(E.mealRoom(t, { kcal: 150, protein: 5, fat: 2 }, ["matin"], "midi").kcal <= 640 * 1.3 + 1, "jamais une montagne non plus");
+  for (const moment of P.MOMENTS) for (const x of E.ideasFor({ moment, want: E.mealRoom(t, none, [], moment), day: 3, max: 6 })) {
+    const want = E.mealRoom(t, none, [], moment).kcal;
+    assert.ok(x.kcal <= want * 1.25 + 60, `${moment} ${x.name} : ${x.kcal} pour ${Math.round(want)}`);
+    for (const f of x.foods) assert.ok(f.g > 0 && f.g <= 450, `${x.name} : ${f.name} ${f.g} g`);
+  }
+});
+
+test("les quantités se disent comme dans une cuisine", () => {
+  const said = (/** @type {string} */ text) => /** @type {any} */ (foodsIn(text)).foods.map(E.houseOf).join(" | ").replace(/\u00a0/g, " ");
+  assert.match(said("2 œufs"), /^2 œufs$/);
+  assert.match(said("15 g d'huile d'olive"), /^1 ½ c\. à soupe$/);
+  assert.match(said("120 g de poulet"), /paume/);
+  for (const x of IDEAS) for (const f of foodsOfIdea(x)) assert.doesNotMatch(E.houseOf(f), /undefined|NaN|^0 /, `${x.name} : ${f.name}`);
+});
+
+test("le prochain repas : celui de cette heure-ci, jamais un rattrapage ; dit « sauté » puis mangé quand même, il est mangé", () => {
+  let { w, id } = fresh();
+  w = P.setMealPlan(w, { clientId: id, meals: P.draftPlan(w, { clientId: id, meals: 4, seed: 1 }, NOW), by: "eleve" }, NOW - 86400000);
+  const plan = /** @type {any} */ (P.planOf(E.clientOf(w, id))).meals, noon = at(12, 20), lunch = plan.find((/** @type {any} */ m) => m.moment === "midi");
+  assert.equal(P.nextPlanned(w, id, noon)?.moment, "midi");
+  const ate = P.eatPlanned(w, { clientId: id, planId: lunch.id }, noon);
+  assert.equal(P.nextPlanned(ate, id, noon + 60000)?.moment, "gouter");
+  assert.equal(P.nextPlanned(w, id, at(20, 30))?.moment, "soir");
+  const skip = P.skipPlanned(w, { clientId: id, planId: lunch.id }, noon), back = E.logMeal(skip, { clientId: id, foods: /** @type {any} */ (foodsIn("1 pizza")).foods, label: "Pizza" }, noon + 60000);
+  const p = /** @type {any} */ (P.planDay(back, id, TODAY, noon + 120000)).meals.find((/** @type {any} */ m) => m.id === lunch.id);
+  assert.deepEqual([p.state, p.meal && p.meal.label], ["autre", "Pizza"]);
+});
+
+test("une journée complète : trois repas, ou deux si sa journée type n'en compte que deux", () => {
+  let { w, id } = fresh();
+  assert.equal(E.mealsGoal(E.clientOf(w, id)), 3);
+  const all = /** @type {any} */ (P.draftPlan(w, { clientId: id, meals: 3, seed: 2 }, NOW));
+  w = P.setMealPlan(w, { clientId: id, meals: all.slice(0, 2), by: "eleve" }, NOW);
+  assert.equal(E.mealsGoal(E.clientOf(w, id)), 2);
+  for (const k of [0, 1]) w = E.logMeal(w, { clientId: id, label: `Repas ${k}`, kcal: 700, date: "2026-12-20" }, NOW + k);
+  assert.deepEqual([foodWeek(w, id, TODAY).goal, foodWeek(w, id, TODAY).full], [2, 1]);
+});

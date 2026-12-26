@@ -366,7 +366,7 @@ export function ReplySheet({ w, card, actionId, now, draft, onClose, onDone }) {
   const first = shownName(w, card.clientId) || "ton élève";
   const [low] = useState(() => innerHeight < 640);
   const toast = useToast();
-  const aiAllowed = aiForCard(card), day = useAskedDay({ w, card, now, draft });
+  const aiAllowed = aiForCard(card), day = useAskedDay({ w, card, now, draft, onAnswered: onDone });
   const r = useReply({
     w, clientId: card.clientId, now, intent: intentOf(actionId), draft: day.draft, card, aiAllowed, follow: !!day.key, ctxKey: day.key, low: low && (day.body || true),
     sendLabel: `Envoyer à ${first}`, label: `Message à ${first}`,

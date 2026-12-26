@@ -22,10 +22,13 @@ import { PrivacyView } from "./privacy.js";
 import { CycleView } from "./cycle.js";
 import { HealthView } from "./health.js";
 import { JoinFlow } from "./onboarding.js";
+import { nutritionModeOf } from "../../engine/index.js";
+import { useWaitingMeals } from "./meal-reader.js";
 
-/* Les réponses toutes prêtes et la lecture d'une dictée pèsent lourd : à part du reste (ui/lazy.js). */
+/* Les réponses toutes prêtes, la lecture d'une dictée et la nutrition pèsent lourd : à part du reste (ui/lazy.js). */
 const AssistantView = lazy("assistant", () => import("./assistant.js"), m => m.AssistantView);
 const DictationView = lazy("dictee", () => import("./dictation.js"), m => m.DictationView);
+const NutritionView = lazy("nutrition", () => import("./nutrition.js"), m => m.NutritionView);
 
 /** @param {{ base: string, mode: 'demo'|'suivi'|'solo' }} props */
 export function StudentShell({ base, mode }) {
@@ -34,6 +37,8 @@ export function StudentShell({ base, mode }) {
   // Un toast ne suit pas l'élève d'un écran à l'autre (EQ-21).
   useLeaveToasts(nav.path);
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
+  // Une photo de repas prise sans réseau se lit dès qu'il revient, quel que soit l'écran.
+  useWaitingMeals(me ? me.id : "");
   if (!me) {
     return html`<div class="shell"><div class="shell-main"><div class="scroll"><div class="page top-safe">
       <${Empty} icon="user" title="Aucun profil élève" text="Choisis un élève dans le menu de la démo." />
@@ -62,6 +67,7 @@ export function StudentShell({ base, mode }) {
   else if (a === "dicter") { task = true; view = html`<${DictationView} ...${p} />`; }
   else if (a === "seances") { tab = "seances"; view = html`<${SessionsView} ...${p} part=${b} />`; }
   else if (a === "seance" && b) { tab = "seances"; immersive = true; view = html`<${SessionRunner} ...${p} key=${b} />`; }
+  else if (a === "nutrition") { tab = "nutrition"; view = html`<${NutritionView} ...${p} part=${b} />`; }
   else if (a === "progres") { tab = "progres"; view = html`<${ProgressView} ...${p} part=${b} />`; }
   else if (a === "fil") { tab = "fil"; view = html`<${ThreadView} ...${p} />`; }
   else if (a === "assistant") { tab = "fil"; view = html`<${AssistantView} ...${p} />`; }
@@ -73,13 +79,15 @@ export function StudentShell({ base, mode }) {
   else view = html`<${GoTo} to=${base} />`;
   const coach = w.coach;
   const unread = coach ? w.messages.filter(m => m.clientId === me.id && m.from === "coach" && !m.seenAt && !m.hiddenAt).length : 0;
-  const tabs = [
+  const tabs = /** @type {import("../../ui/components.js").TabDef[]} */ ([
     { id: "today", label: "Aujourd'hui", icon: "house" },
     { id: "seances", label: "Séances", icon: "dumbbell" },
+    nutritionModeOf(me) !== "aucune" && { id: "nutrition", label: "Nutrition", icon: "utensils" },
     { id: "progres", label: "Progrès", icon: "trending-up" },
     coach ? { id: "fil", label: "Messages", icon: "message-circle", badge: unread || null } : { id: "fil", label: "Assistant", icon: "sparkles" },
-    { id: "moi", label: "Moi", icon: "user" },
-  ];
+  ].filter(Boolean));
+  // « Moi » : dans la barre latérale sur un grand écran, en haut à droite des pages sur un téléphone (me-button.js).
+  const side = [...tabs, { id: "moi", label: "Moi", icon: "user" }];
   /** @param {string} id */
   const select = id => {
     const to = id === "today" ? base : `${base}/${id === "fil" && !coach ? "assistant" : id}`;
@@ -89,7 +97,7 @@ export function StudentShell({ base, mode }) {
     ? { mark: initials(coach.firstName, coach.lastName), name: `Avec ${coach.firstName}` }
     : { mark: initials(me.firstName, me.lastName), name: me.firstName };
   return html`<div class="shell">
-    ${!immersive && html`<${SideNav} brand=${brand} tabs=${tabs} active=${tab} onSelect=${select} />`}
+    ${!immersive && html`<${SideNav} brand=${brand} tabs=${side} active=${tab} onSelect=${select} />`}
     <div class=${immersive || task ? "shell-main" : "shell-main tabbed"}>
       <${ErrorBoundary} key=${nav.path} where=${`eleve:${a || "aujourdhui"}`} onReset=${() => nav.go(base, { replace: true })}>${view}<//>
       ${!immersive && !task && html`<${TabBar} tabs=${tabs} active=${tab} onSelect=${select} />`}

@@ -16,7 +16,8 @@ import {
 } from "../../src/views/student/session-plan.js";
 import { groupSets } from "../../src/views/student/sessions-sheets.js";
 import { focusOf, cycleChipOn } from "../../src/views/student/today.js";
-import { mealsSummary, mealSubline, macrosNote } from "../../src/views/student/today-parts.js";
+import { mealsLine, mealSubline } from "../../src/views/student/today-parts.js";
+import { perOf } from "../../src/views/shared/food-ui.js";
 import { alertWorld, ALERT_BUTTON, videoLabel } from "../../src/views/student/session-sheets.js";
 import { liveSpeed, liveWhere, liveLogId } from "../../src/views/shared/live-controls.js";
 
@@ -239,43 +240,18 @@ test("alertView : « Séance arrêtée », l'écran d'arrêt à rouvrir, jamais 
   for (const x of [v, solo, listen]) assert.ok(!/Continuer/.test(Object.values(x).join(" ")));
 });
 
-test("repas selon le mode nutrition (K6) : aucun chiffre en habitudes, moyenne de la semaine en calories, reste en macros", () => {
-  const base = { date: TODAY, list: [], meals: 2, eaten: { kcal: 1450, protein: 80 }, left: { kcal: 0, protein: 0 }, over: 0, missing: [],
-    kcal: 0, protein: 0, floorKcal: 0, byCoach: false, estimated: false };
-  const target = { kcal: 2200, protein: 120, floorKcal: 1400, byCoach: true };
-  const week = { from: "2026-12-14", to: "2026-12-20", days: 3, kcalAvg: 2100, proteinAvg: 95 };
-  const txt = (/** @type {any} */ m) => JSON.stringify(m);
-
-  const hab = mealsSummary(/** @type {any} */ ({ ...base, mode: "habitudes", target: null, week: null, why: "Léa suit tes repas et tes habitudes, sans chiffres." }), 2);
-  assert.equal(hab.perMeal, "rien");
-  assert.deepEqual([hab.lines, hab.bars, hab.note], [[], [], ""]);
-  assert.ok(!/\d/.test(txt({ ...hab, why: "" })), "aucun chiffre");
-
-  const cal = mealsSummary(/** @type {any} */ ({ ...base, mode: "calories", target, week, why: "Cible fixée par Léa." }), 2);
-  assert.deepEqual(cal.lines.map(l => l.label), ["Aujourd'hui"], "total du jour");
-  assert.match(cal.lines[0].value, /^1.450 kcal$/);
-  assert.equal(cal.bars.length, 1);
-  assert.equal(cal.bars[0].label, "Moyenne de la semaine");
-  assert.match(cal.bars[0].value, /^2.100 \/ 2.200 kcal$/);
-  assert.match(cal.note, /3 jours notés/);
-  assert.ok(!/Reste|rien de grave|demain est un autre jour/.test(txt(cal)), "jamais de reste ni de verdict du jour");
-
-  const calNoTarget = mealsSummary(/** @type {any} */ ({ ...base, mode: "calories", target: null, week: null, why: "Pas encore de cible chiffrée." }), 0);
-  assert.equal(calNoTarget.bars.length, 0, "aucune cible inventée");
-  assert.equal(calNoTarget.lines.length, 0, "rien à additionner sans repas");
-
-  const mac = mealsSummary(/** @type {any} */ ({ ...base, mode: "macros", target, week: null, left: { kcal: 750, protein: 40 }, why: "" }), 2);
-  assert.deepEqual(mac.bars.map(b => b.label), ["Énergie", "Protéines"]);
-  assert.match(mac.note, /^Reste 750 kcal et 40 g de protéines aujourd'hui\.$/);
-  const over = mealsSummary(/** @type {any} */ ({ ...base, mode: "macros", target, week: null, over: 150, why: "" }), 2);
-  assert.equal(over.note, "150 kcal au-dessus de ta cible du jour.");
-  assert.ok(!/rien de grave|demain est un autre jour/.test(txt(over)));
-  // Une cible déjà atteinte n'affiche jamais « 0 g de protéines ».
-  const m2 = (/** @type {any} */ left) => macrosNote(/** @type {any} */ ({ ...base, mode: "macros", target, left, over: 0 }));
-  assert.equal(m2({ kcal: 2, protein: 0 }), "Reste 2 kcal aujourd'hui. Protéines : cible atteinte.");
-  assert.equal(m2({ kcal: 0, protein: 30 }), "Énergie : cible atteinte. Reste 30 g de protéines aujourd'hui.");
-  assert.equal(m2({ kcal: 0, protein: 0 }), "Cibles du jour atteintes.");
-  assert.equal(macrosNote(/** @type {any} */ ({ ...base, mode: "macros", target: { ...target, protein: null }, left: { kcal: 300, protein: 0 }, over: 0 })), "Reste 300 kcal aujourd'hui.");
+test("repas selon le mode nutrition (K6) : sur l'accueil, aucun chiffre en habitudes, le total du jour en calories, le repère en macros", () => {
+  const sp = (/** @type {string} */ x) => x.replace(/[\u00a0\u202f]/g, " ");
+  const target = { kcal: 2200, protein: 120, carbs: 270, fat: 70, floorKcal: 1400, byCoach: true };
+  const n = (/** @type {any} */ o) => /** @type {any} */ ({ date: TODAY, list: [], meals: 2, eaten: { kcal: 1450, protein: 80, carbs: 150, fat: 40 }, left: { kcal: 750, protein: 40 }, over: 0, missing: [], target, week: null, why: "", ...o });
+  assert.equal(mealsLine(n({ mode: "macros" }), 0), "Prends ton plat en photo", "rien de noté : le geste, pas un zéro");
+  assert.equal(mealsLine(n({ mode: "habitudes", target: null }), 2), "2 repas notés", "aucun chiffre de l'assiette");
+  assert.equal(mealsLine(n({ mode: "habitudes", target: null }), 1), "1 repas noté");
+  assert.equal(sp(mealsLine(n({ mode: "calories" }), 2)), "1 450 kcal · 2 repas notés", "le total du jour, jamais ce qu'il reste");
+  assert.equal(sp(mealsLine(n({ mode: "macros" }), 2)), "1 450 / 2 200 kcal");
+  assert.equal(sp(mealsLine(n({ mode: "macros", target: null }), 2)), "1 450 kcal · 2 repas notés", "aucun repère inventé");
+  assert.ok(!/Reste|rien de grave|demain est un autre jour/.test(["macros", "calories", "habitudes"].map(mode => mealsLine(n({ mode, over: 400 }), 3)).join(" ")), "jamais de verdict");
+  assert.deepEqual(["macros", "calories", "habitudes", "aucune", ""].map(perOf), ["macros", "kcal", "rien", "rien", "rien"]);
 
   const meal = /** @type {any} */ ({ id: "m", at: tsAt(TODAY, 12, 30, TZ), label: "Poulet riz", kcal: 650, protein: 40, by: "ia" });
   // Le moment du repas d'abord (EQ-24), puis l'heure.
@@ -294,9 +270,7 @@ test("repas (K6) : la forme réelle de E.nutritionFor passe telle quelle", () =>
     const ww = E.updateClient(w, { clientId: "julie", nutrition: mode }, NOW);
     const n = E.nutritionFor(ww, "julie", NOW);
     assert.ok(n, mode);
-    const sum = mealsSummary(/** @type {any} */ (n), 0);
-    assert.equal(sum.perMeal, mode === "habitudes" ? "rien" : mode === "calories" ? "kcal" : "macros");
-    assert.ok(!/NaN|undefined|null/.test(JSON.stringify(sum)), mode);
+    assert.ok(!/NaN|undefined|null/.test([mealsLine(n, 0), mealsLine(n, 2)].join(" ")), mode);
   }
   assert.equal(E.nutritionFor(E.updateClient(w, { clientId: "julie", nutrition: "aucune" }, NOW), "julie", NOW), null, "aucune : pas de carte");
 });

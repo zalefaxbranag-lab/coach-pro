@@ -10,8 +10,7 @@ import { store, emptyWorld } from "../../src/lib/store.js";
 import * as E from "../../src/engine/index.js";
 import { addDays } from "../../src/lib/dates.js";
 import { checkVocabulary } from "../../src/ai/safety.js";
-import { NutritionSection, targetLine } from "../../src/views/coach/client-admin.js";
-import { MealsBody } from "../../src/views/coach/client-today.js";
+import { FoodTab, NutritionSection, targetLine } from "../../src/views/coach/client-food.js";
 import { ficheEffects, ficheErrors, ficheForm, fichePatch, saveFiche } from "../../src/views/coach/client-edit.js";
 import { bodyErrors, bodyForm, bodyMissing, bodyPatch, bodySaid } from "../../src/views/shared/body-fields.js";
 
@@ -91,15 +90,15 @@ test("poids pas partagé : la cible calculée est arrondie pour le coach (elle d
     if (mode === "macros") assert.equal(seen.target.protein % 20, 0);
     assert.match(sp(targetLine(seen, mode)), /environ \d \d{3} kcal.*son poids n'est pas partagé avec toi/);
     assert.doesNotMatch(JSON.stringify(seen), /71[.,]5/);
-    // La carte « Repas » du jour : la même cible, avec son « ≈ ».
-    const eat = (/** @type {World} */ x) => [NOW - 86400000 + 3600000, NOW].reduce((y, at) => E.logMeal(y, { clientId: ID, label: "Riz, poulet", kcal: 640, protein: 42 }, at), x);
-    const ate = eat(w), card = rendu(() => html`<${MealsBody} nut=${E.coachNutrition(ate, ID, NOW)} />`);
-    assert.match(sp(card.text()), mode === "macros" ? /640 \/ ≈ \d \d00 kcal.*42 \/ ≈ \d+0 g/ : /640 \/ ≈ \d \d00 kcal/);
+    // L'onglet Nutrition de sa fiche : la même cible, dite « environ ».
+    const eat = (/** @type {World} */ x) => [1, 2, 3].reduce((y, h) => E.logMeal(y, { clientId: ID, label: "Riz, poulet", kcal: 640, protein: 42 }, NOW - 86400000 + h * 3600000), x);
+    const tab = (/** @type {World} */ x) => sp(rendu(() => html`<${FoodTab} w=${x} client=${C(x)} now=${NOW} waiting=${false} onSay=${() => {}} />`).text());
+    assert.match(tab(eat(w)), /1 920 kcal par jour en moyenne, repère environ \d \d00/);
     // Deux poids à 3 kg d'écart ne se distinguent pas toujours ; jamais un chiffre à la dizaine.
     const open = E.setConsent(w, { clientId: ID, scope: "corps", value: true }, NOW), clear = /** @type {any} */ (E.coachNutrition(open, ID, NOW));
     assert.equal(clear.target.kcal, mine.target.kcal, "partagé : le chiffre exact");
     assert.equal(clear.target.about, undefined);
-    assert.doesNotMatch(rendu(() => html`<${MealsBody} nut=${E.coachNutrition(eat(open), ID, NOW)} />`).text(), /≈/);
+    assert.doesNotMatch(tab(eat(open)), /environ/);
   }
   // Fixée par le coach : c'est son chiffre, jamais arrondi.
   const own = E.updateClient(world({ corps: false, kg: 71.5 }), { clientId: ID, patch: { heightCm: 168, birthYear: 1992, sex: "F", targets: { kcal: 1850, protein: 0 } } }, NOW);

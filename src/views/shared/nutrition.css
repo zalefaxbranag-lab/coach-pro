@@ -1,0 +1,313 @@
+/* Nutrition, côté élève et côté coach (préfixe `nu-`). Une assiette dessinée à la couleur de ses familles d'aliments, un anneau, trois barres.
+   Les trois macros gardent leurs couleurs à elles : l'élève peut changer l'accent de l'app, pas le sens d'une barre. */
+:root {
+  --nu-p: #6D5BFF; --nu-c: #BF7E00; --nu-f: #0C93A4;
+  --nu-rim: #FFFFFF; --nu-dish: #EFF1F5; --nu-edge: rgba(17, 20, 30, .1); --nu-grain: rgba(255, 255, 255, .62);
+  --nu-proteine: #DB6B4C; --nu-feculent: #E2A83E; --nu-legumineuse: #A8733F; --nu-legume: #3C9F63; --nu-fruit: #DC4A80;
+  --nu-laitage: #86AEDD; --nu-gras: #B3A52F; --nu-sucre: #A66FD6; --nu-boisson: #3F9DD4; --nu-autre: #98A0AE;
+}
+:root[data-theme="dark"] {
+  --nu-p: #8E7DFF; --nu-c: #C98F12; --nu-f: #1FA9B5;
+  --nu-rim: #242833; --nu-dish: #1A1D26; --nu-edge: rgba(255, 255, 255, .1); --nu-grain: rgba(10, 11, 15, .34);
+  --nu-proteine: #EC8466; --nu-feculent: #EDBB5B; --nu-legumineuse: #C08D58; --nu-legume: #57BD7E; --nu-fruit: #F0709D;
+  --nu-laitage: #9DC2EC; --nu-gras: #CDBF4B; --nu-sucre: #BC8DE8; --nu-boisson: #62B6E8; --nu-autre: #A3ABB9;
+}
+
+/* Un bouton nu : la forme vient de sa classe. */
+.nu-me, .nu-day, .nu-add-3 button, .nu-next-b, .nu-tick, .nu-plan-b, .nu-tile, .nu-tile-b, .nu-tile-m, .nu-icon, .nu-link, .nu-hit, .nu-pm button, .nu-name, .nu-need, .nu-emeal-h, .nu-dash { border: 0; background: none; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
+
+/* « Moi », en haut à droite. La barre latérale le montre déjà sur un grand écran. */
+.page-head > .none { display: flex; align-items: center; gap: 6px; }
+.nu-me { width: 44px; height: 44px; padding: 2px; border-radius: 50%; display: grid; place-items: center; margin-right: -2px; }
+.nu-me:active { transform: scale(.94); }
+@container screen (min-width: 900px) { .nu-me { display: none; } }
+
+/* ---------- L'assiette ---------- */
+.nu-plate { position: relative; display: inline-grid; place-items: center; flex: none; color: var(--text-3); }
+.nu-plate > svg:first-child { position: absolute; inset: 0; }
+.nu-plate > svg + svg { position: relative; }
+.nu-rim { fill: var(--nu-rim); stroke: var(--nu-edge); stroke-width: 1.6; }
+.nu-dish { fill: var(--nu-dish); }
+.nu-part { --food: var(--nu-autre); transform-origin: 50px 50px; animation: nu-serve .46s calc(var(--i) * 60ms) var(--ease) backwards; }
+.nu-fill { fill: var(--food); stroke: var(--food); stroke-width: 3; stroke-linejoin: round; }
+.nu-grain circle { fill: var(--nu-grain); }
+.nu-grain path { fill: none; stroke: var(--nu-grain); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.nu-dot { --food: var(--nu-autre); width: 12px; height: 12px; border-radius: 50%; flex: none; background: var(--food); }
+.nu-part.proteine, .nu-dot.proteine { --food: var(--nu-proteine); }
+.nu-part.feculent, .nu-dot.feculent { --food: var(--nu-feculent); }
+.nu-part.legumineuse, .nu-dot.legumineuse { --food: var(--nu-legumineuse); }
+.nu-part.legume, .nu-dot.legume { --food: var(--nu-legume); }
+.nu-part.fruit, .nu-dot.fruit { --food: var(--nu-fruit); }
+.nu-part.laitage, .nu-dot.laitage { --food: var(--nu-laitage); }
+.nu-part.gras, .nu-dot.gras { --food: var(--nu-gras); }
+.nu-part.sucre, .nu-dot.sucre { --food: var(--nu-sucre); }
+.nu-part.boisson, .nu-dot.boisson { --food: var(--nu-boisson); }
+@keyframes nu-serve { from { opacity: 0; transform: scale(.4); } }
+
+.nu-thumb { position: relative; display: grid; place-items: center; flex: none; border-radius: 14px; overflow: hidden; overflow: clip; background: var(--surface-3); color: var(--text-3); }
+.nu-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.nu-thumb.reading::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .55) 50%, transparent 70%); animation: nu-sweep 1.3s linear infinite; }
+@keyframes nu-sweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+
+/* ---------- La semaine en haut ---------- */
+.nu-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 0 0 14px; }
+.nu-day { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 7px 0 8px; border-radius: 16px; min-width: 0; }
+.nu-day-l { font-size: 12px; font-weight: 640; color: var(--text-3-on-soft); }
+.nu-day .ring.leaf .ring-in { font-size: 13px; font-weight: 640; color: var(--text-2); display: grid; place-items: center; }
+.nu-day.full .ring.leaf .ring-in { color: var(--leaf-text); }
+.nu-day.on { background: var(--surface); box-shadow: 0 0 0 1px var(--line-2), var(--shadow); }
+.nu-day.on .nu-day-l, .nu-day.on:not(.full) .ring.leaf .ring-in { color: var(--text); font-weight: 740; }
+
+/* ---------- La journée ---------- */
+.nu-card { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); box-shadow: var(--shadow); min-width: 0; }
+.nu-card > .grow { flex: 1 1 130px; }
+.nu-card.col { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 12px; }
+.nu-card.plain { flex-direction: column; flex-wrap: nowrap; text-align: center; gap: 8px; padding: 18px 16px; }
+.nu-card-w { flex: 1 0 100%; }
+.nu-card p { margin: 0; }
+.nu-ring .ring-in { display: grid; justify-items: center; gap: 2px; }
+.nu-ring-n { font-family: var(--font-display); font-weight: 760; font-size: 29px; line-height: 1; letter-spacing: -.03em; }
+.nu-ring-k { font-size: 11.5px; font-weight: 600; color: var(--text-2); max-width: 76px; line-height: 1.15; text-align: center; }
+
+.nu-bars { display: grid; gap: 11px; min-width: 0; }
+.nu-bar { --m: var(--nu-p); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 8px; align-items: baseline; }
+.nu-bar.c, .nu-chip.c { --m: var(--nu-c); }
+.nu-bar.f, .nu-chip.f { --m: var(--nu-f); }
+.nu-bar-n { font-size: 13.5px; font-weight: 620; }
+.nu-bar-v { font-size: 12.5px; color: var(--text-2); white-space: nowrap; }
+.nu-bar-v b { font-size: 13.5px; font-weight: 720; color: var(--text); }
+.nu-bar-t { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: color-mix(in srgb, var(--m) 16%, var(--surface-3)); overflow: hidden; overflow: clip; }
+.nu-bar-t i { display: block; height: 100%; min-width: 0; border-radius: 4px; background: var(--m); transition: width .6s var(--ease); animation: nu-grow .8s var(--ease) backwards; }
+.nu-bar-t i.free { opacity: .55; }
+@keyframes nu-grow { from { width: 0; } }
+
+.nu-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; font-size: 13.5px; color: var(--text-2); }
+.nu-chip { --m: var(--nu-p); display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.nu-chip i { width: 9px; height: 9px; border-radius: 3px; background: var(--m); }
+.nu-chip b { color: var(--text); font-weight: 720; }
+.nu-chip span { font: inherit; }
+.nu-card.col .nu-chips { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; width: 100%; }
+.nu-card.col .nu-chip { display: grid; grid-template-columns: 9px auto; column-gap: 8px; row-gap: 1px; }
+.nu-card.col .nu-chip b { font-size: 16px; } .nu-card.col .nu-chip span { grid-column: 2; }
+.nu-card.col > .nu-meal-head { justify-items: start; text-align: left; }
+
+.nu-need { display: flex; align-items: center; gap: 12px; padding: 11px 12px 11px 14px; border-radius: 16px; background: var(--accent-soft); min-height: 56px; }
+.nu-need svg { color: var(--accent-text); flex: none; }
+.nu-need b { display: block; }
+
+/* Noter : un grand bouton, trois petits. */
+.nu-add { margin-top: 14px; }
+.nu-add .btn.l { min-height: 58px; border-radius: 18px; }
+.nu-add-3 { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin-top: 8px; }
+.nu-add-3 button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-height: 58px; padding: 7px 6px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); font-size: 13.5px; font-weight: 620; text-align: center; line-height: 1.15; }
+.nu-add-3 button svg { color: var(--accent-text); }
+.nu-add-3 button:active { transform: scale(.97); }
+.nu-add-3.two { margin-top: 0; }
+.nu-add-3.two button { flex-direction: row; min-height: 50px; gap: 8px; font-size: 14.5px; }
+
+/* ---------- Les repas du jour ---------- */
+.nu-next { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-l); box-shadow: var(--shadow); padding: 14px; display: grid; gap: 12px; margin-bottom: 10px; }
+.nu-next-b { display: flex; align-items: center; gap: 14px; width: 100%; padding: 0; min-width: 0; }
+.nu-next-b .eyebrow { color: var(--accent-text); }
+.nu-next-a { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.nu-next-a .btn { min-height: 44px; }
+.nu-meals:empty { display: none; }
+.nu-row { gap: 13px; }
+.list > .nu-row + .nu-row::before { left: 78px; }
+.nu-row.nu-plan { padding: 0 0 0 5px; gap: 0; }
+.nu-tick { width: 60px; min-height: 58px; flex: none; display: grid; place-items: center; position: relative; color: transparent; }
+.nu-tick::before { content: ""; position: absolute; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--line-2); left: calc(50% - 14px); top: calc(50% - 14px); }
+.nu-tick svg { position: relative; }
+button.nu-tick:active { color: var(--leaf); }
+button.nu-tick:active::before { border-color: var(--leaf); }
+.nu-plan.gone .nu-tick { color: var(--text-3); }
+.nu-plan.gone .nu-tick::before { border-style: dashed; }
+.nu-plan-b { flex: 1; display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 58px; padding: 10px 14px 10px 0; }
+.nu-bravo { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--leaf-bg); color: var(--leaf-text); flex: none; }
+
+.nu-offer { margin-top: 18px; padding: 15px; border-radius: var(--r-l); background: var(--accent-soft); display: grid; gap: 10px; }
+.nu-offer p { margin: 0; }
+.stack > .nu-offer, .ca-food > .nu-offer, .ca-dock-ask > .nu-offer { margin-top: 0; }
+.nu-offer-h { display: flex; align-items: center; gap: 9px; }
+.nu-offer-h svg { color: var(--accent-text); flex: none; }
+.nu-offer ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.nu-offer ul { gap: 10px; }
+.nu-offer li { display: grid; gap: 3px; font-size: 14.5px; }
+.nu-swap { display: flex; justify-content: space-between; gap: 14px; color: var(--text-2); }
+.nu-swap > .tnum { white-space: nowrap; }
+.nu-swap s { opacity: .75; }
+.nu-swap b { color: var(--text); }
+.nu-offer-a { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.nu-offer-a .btn.soft { background: var(--surface); }
+.nu-moved { margin-top: 18px; padding: 4px 6px 4px 14px; border-radius: 16px; background: var(--leaf-bg); color: var(--leaf-text); display: flex; align-items: center; gap: 10px; font-size: 14.5px; font-weight: 600; min-height: 52px; }
+.nu-moved svg { flex: none; }
+
+/* ---------- Un repas ouvert ---------- */
+.nu-meal { display: flex; flex-direction: column; gap: 16px; }
+.nu-meal > p { margin: 0; }
+.nu-shot { position: relative; border-radius: var(--r-l); overflow: hidden; overflow: clip; background: var(--surface-3); aspect-ratio: 4 / 3; max-height: 320px; display: grid; place-items: center; color: var(--text-3); }
+.nu-shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.nu-shot.plate { aspect-ratio: auto; background: none; border-radius: 0; padding: 4px 0; overflow: visible; }
+.nu-scan { display: none; }
+.nu-shot.reading .nu-scan { display: block; position: absolute; left: 0; right: 0; height: 34%; top: 0; background: linear-gradient(transparent, color-mix(in srgb, var(--accent) 46%, transparent)); border-bottom: 3px solid rgba(255, 255, 255, .92); animation: nu-scan 1.9s ease-in-out infinite alternate; }
+@keyframes nu-scan { from { transform: translateY(-100%); } to { transform: translateY(300%); } }
+.nu-wait { display: grid; gap: 4px; justify-items: center; text-align: center; }
+.nu-wait b { font-family: var(--font-display); font-size: 19px; font-weight: 720; }
+.nu-wait > i { width: 100%; height: 50px; border-radius: 14px; margin-top: 8px; background: linear-gradient(90deg, var(--surface-2) 25%, var(--surface-3) 50%, var(--surface-2) 75%); background-size: 200% 100%; animation: nu-shine 1.4s linear infinite; }
+.nu-wait > i:nth-of-type(2) { width: 88%; justify-self: start; } .nu-wait > i:nth-of-type(3) { width: 72%; justify-self: start; }
+@keyframes nu-shine { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+.nu-meal-head { display: grid; justify-items: center; gap: 8px; text-align: center; }
+.nu-name { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px; text-align: center; }
+.nu-name svg { color: var(--text-3); flex: none; }
+.nu-total { display: flex; align-items: baseline; justify-content: center; gap: 7px; }
+.nu-total.left { justify-content: flex-start; flex-wrap: wrap; }
+.nu-total .big-num { font-size: 40px; }
+.nu-ask { padding: 14px; border-radius: 18px; background: var(--gold-bg); display: grid; gap: 10px; }
+.nu-ask .chip { background: var(--surface); }
+.nu-wrap { display: flex; flex-wrap: wrap; gap: 10px 8px; }
+.nu-foods { display: grid; }
+.nu-food { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 6px 0; animation: nu-in .34s calc(var(--i) * 45ms) var(--ease) backwards; }
+.nu-food + .nu-food { border-top: 1px solid var(--line); }
+@keyframes nu-in { from { opacity: 0; transform: translateY(8px); } }
+.nu-food-n { font-weight: 620; }
+.nu-food .subline, .nu-need .subline { font-size: 13.5px; color: var(--text-2); font-weight: 500; }
+.nu-more { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.nu-more > svg { color: var(--text-3); margin-right: 13px; }
+.nu-dots { display: grid; width: 12px; justify-items: center; } .nu-dots .nu-dot { width: 7px; height: 7px; margin: 1px 0; }
+.nu-pm { display: flex; gap: 4px; flex: none; }
+.nu-pm button { width: 44px; height: 44px; border-radius: 50%; background: var(--surface-3); display: grid; place-items: center; }
+.nu-pm button:active { background: var(--accent-soft-2); }
+.nu-links { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.nu-link { display: inline-flex; align-items: center; gap: 7px; min-height: 44px; padding: 0; color: var(--accent-text); font-weight: 640; font-size: 14.5px; }
+.nu-link svg { flex: none; }
+.nu-link.center { align-self: center; }
+.nu-find { display: grid; gap: 4px; padding: 10px; border-radius: 18px; background: var(--surface-2); }
+.nu-find > .btn { margin-top: 6px; }
+.nu-find > p { margin: 6px 4px; }
+.nu-find-in { display: flex; align-items: center; gap: 8px; width: 100%; }
+.nu-find-in > :first-child { flex: 1; min-width: 0; }
+.nu-hit { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 8px; border-radius: 12px; width: 100%; font-weight: 600; }
+.nu-hit .subline { display: block; font-size: 13px; font-weight: 500; color: var(--text-2); }
+.nu-hit > svg:last-child { color: var(--accent-text); flex: none; }
+.nu-hit:active { background: var(--surface-3); }
+.nu-cheer { display: flex; align-items: center; gap: 9px; padding: 12px 14px; border-radius: 16px; background: var(--leaf-bg); color: var(--leaf-text); font-weight: 620; }
+.nu-cheer svg { flex: none; }
+.sheet .sheet-foot > .nu-del { flex: 0 0 54px; padding: 0; color: var(--text-2); }
+.nu-seen { display: grid; gap: 9px; padding: 12px; border-radius: 18px; background: var(--surface-2); }
+.nu-bit { display: inline-flex; align-items: center; gap: 7px; padding: 6px 11px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); font-size: 14px; font-weight: 600; }
+.nu-bit .muted { font-weight: 500; }
+
+/* ---------- Mes suivis ---------- */
+.nu-extras { margin-top: 28px; }
+.nu-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
+.nu-tile { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow); min-width: 0; }
+button.nu-tile, .nu-tile-b { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; width: 100%; min-height: 122px; padding: 15px 8px 11px; text-align: center; border-radius: 20px; }
+.nu-tile-b:active, button.nu-tile:active { transform: scale(.97); }
+.nu-tile .ring { margin-bottom: 6px; }
+.nu-tile .ring-in { color: var(--text-2); display: grid; place-items: center; }
+.nu-tile.rose .ring-in { color: var(--rose-text); } .nu-tile.gold .ring-in { color: var(--gold-text); } .nu-tile.flame .ring-in { color: var(--flame-text); }
+.nu-tile.sky .ring-in { color: var(--sky-text); } .nu-tile.leaf .ring-in { color: var(--leaf-text); } .nu-tile.accent .ring-in { color: var(--accent-text); }
+.nu-tile-n { font-size: 14px; font-weight: 640; max-width: 100%; line-height: 1.2; }
+.nu-tile-v { font-size: 13px; color: var(--text-2); line-height: 1.25; }
+.nu-tile-m { position: absolute; top: 0; right: 0; width: 44px; height: 44px; display: grid; place-items: start end; padding: 9px 10px 0 0; color: var(--text-3); }
+.nu-tile.done { border-color: color-mix(in srgb, var(--leaf) 34%, var(--line)); background: color-mix(in srgb, var(--leaf-bg) 55%, var(--surface)); }
+button.nu-tile-add { justify-content: center; gap: 8px; background: none; border: 1.5px dashed var(--line-2); box-shadow: none; color: var(--accent-text); }
+.nu-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+.nu-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(48px, 1fr)); gap: 8px; }
+.nu-icon { height: 48px; border-radius: 14px; display: grid; place-items: center; background: var(--surface-2); color: var(--text-2); }
+.nu-icon[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* ---------- Le conseil du jour ---------- */
+.nu-tip { --tip: var(--accent-soft); --tip-ink: var(--accent-text); margin-top: 24px; display: flex; align-items: flex-start; gap: 12px; padding: 14px 4px 10px 14px; border-radius: var(--r-l); background: var(--tip); }
+.nu-tip.leaf { --tip: var(--leaf-bg); --tip-ink: var(--leaf-text); } .nu-tip.gold { --tip: var(--gold-bg); --tip-ink: var(--gold-text); } .nu-tip.sky { --tip: var(--sky-bg); --tip-ink: var(--sky-text); }
+.nu-tip.flame { --tip: var(--flame-bg); --tip-ink: var(--flame-text); } .nu-tip.rose { --tip: var(--rose-bg); --tip-ink: var(--rose-text); }
+.nu-tip-i { width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; flex: none; background: var(--surface); color: var(--tip-ink); }
+.nu-tip p { margin: 0; color: var(--text-2); font-size: 14.5px; }
+.nu-tip .nu-link { color: var(--tip-ink); }
+.nu-tip > .icon-btn { margin: -8px 0 0; flex: none; }
+
+/* ---------- Ma semaine, ma journée type, réglages ---------- */
+.nu-leafs { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; background: var(--leaf-bg); color: var(--leaf-text); font-weight: 720; font-size: 14px; }
+.nu-bit.leaf { background: var(--leaf-bg); color: var(--leaf-text); border-color: transparent; animation: nu-in .34s calc(var(--i) * 30ms) var(--ease) backwards; }
+.nu-hero { display: grid; justify-items: center; text-align: center; gap: 8px; padding: 10px 8px 4px; }
+.nu-hero p { margin: 0; max-width: 34ch; }
+.nu-note { display: flex; gap: 10px; padding: 13px 14px; border-radius: 16px; background: var(--accent-soft); }
+.nu-note svg { color: var(--accent-text); flex: none; margin-top: 2px; }
+.nu-err { margin: 0; color: var(--danger); font-weight: 600; }
+.nu-radio { cursor: pointer; }
+.list > .nu-radio + .nu-radio::before { left: 14px; }
+.nu-radio-o { width: 26px; height: 26px; border-radius: 50%; flex: none; display: grid; place-items: center; box-shadow: inset 0 0 0 2px var(--line-2); color: transparent; }
+.nu-radio[aria-checked="true"] .nu-radio-o { background: var(--accent-fill, var(--accent)); color: var(--accent-ink); box-shadow: none; }
+
+/* ---------- Écrire une journée type ---------- */
+.nu-emeal { border: 1px solid var(--line); border-radius: 20px; background: var(--surface); overflow: hidden; overflow: clip; }
+.nu-emeal.open { border-color: var(--line-2); box-shadow: var(--shadow); }
+.nu-emeal-h { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 68px; padding: 9px 14px 9px 11px; }
+.nu-emeal-h .subline { font-size: 13.5px; color: var(--text-2); }
+.nu-emeal-h .chev { color: var(--text-3); flex: none; }
+.nu-emeal-b { display: grid; gap: 10px; padding: 4px 14px 12px; }
+.nu-ideas { display: grid; gap: 2px; }
+.nu-ideas .nu-hit { padding-left: 0; }
+.nu-dash { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 54px; border: 1.5px dashed var(--line-2); border-radius: 18px; color: var(--accent-text); font-weight: 640; }
+.nu-sum { display: grid; gap: 1px; align-content: center; min-width: 0; }
+.nu-sum b { font-size: 17px; }
+.nu-sum b .sub { font-size: 13.5px; font-weight: 500; }
+
+/* ---------- La semaine en colonnes, les repas en photos : l'onglet du coach ---------- */
+.nu-wait { min-height: 320px; background: var(--surface-2); border-color: transparent; box-shadow: none; }
+.nu-say { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 13px 14px; border-radius: var(--r-l); background: var(--info-bg); }
+.nu-say > svg { flex: none; color: var(--info); }
+.nu-say.warn { background: var(--warn-bg); } .nu-say.warn > svg { color: var(--warn); }
+.nu-say.ok { background: var(--leaf-bg); } .nu-say.ok > svg { color: var(--leaf-text); }
+.nu-say p { margin: 0; flex: 1 1 170px; font-size: 15px; }
+.nu-say .btn { background: var(--surface); }
+.nu-weeknav { display: inline-flex; align-items: center; gap: 2px; margin: -8px -10px -8px 0; }
+.nu-cols { --h: 132px; position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin: 2px -6px 0; }
+.nu-cols-g { position: absolute; z-index: 1; left: 4px; right: 4px; top: calc(8px + var(--h) * (1 - var(--g))); border-top: 2px dashed var(--text-3); opacity: .75; pointer-events: none; }
+.nu-col { border: 0; background: none; color: inherit; font: inherit; display: grid; justify-items: center; gap: 1px; padding: 8px 0 7px; border-radius: 14px; min-width: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.nu-col.on { background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line-2); }
+.nu-col-c { height: var(--h); width: 100%; display: flex; align-items: flex-end; justify-content: center; margin-bottom: 6px; }
+.nu-col-s { width: min(26px, 64%); display: flex; flex-direction: column; gap: 2px; transform-origin: bottom; animation: nu-rise .5s calc(var(--i) * 45ms) var(--ease) backwards; }
+.nu-col-s i { display: block; flex: 1 1 0; min-height: 2px; border-radius: 3px; background: var(--nu-p); }
+.nu-col-s i:first-child { border-radius: 7px 7px 3px 3px; } .nu-col-s i:only-child { border-radius: 7px 7px 3px 3px; }
+.nu-col-s i.c { background: var(--nu-c); } .nu-col-s i.f { background: var(--nu-f); } .nu-col-s i.one { background: var(--accent); }
+.nu-col.pale .nu-col-s { opacity: .38; }
+.nu-col-0 { width: min(26px, 64%); height: 3px; border-radius: 2px; background: var(--line-2); }
+.nu-col-n { font-size: 13px; font-weight: 640; color: var(--text-2); }
+.nu-col.on .nu-day-l, .nu-col.on .nu-col-n { color: var(--text); font-weight: 740; }
+@keyframes nu-rise { from { transform: scaleY(0); } }
+.nu-dayhead { margin-bottom: 12px; flex-wrap: wrap; }
+.nu-pics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 12px; }
+@container screen (min-width: 520px) { .nu-pics { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }
+.nu-pic { border: 0; background: none; color: inherit; font: inherit; text-align: left; padding: 0; display: grid; align-content: start; gap: 2px; min-width: 0; cursor: pointer; border-radius: 18px; -webkit-tap-highlight-color: transparent; }
+.nu-pic-p { position: relative; aspect-ratio: 4 / 3; border-radius: 18px; overflow: hidden; overflow: clip; display: grid; place-items: center; background: var(--surface-3); margin-bottom: 6px; }
+.nu-pic-p.drawn { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.nu-pic-p img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.nu-pic-p .nu-bravo { position: absolute; right: 8px; top: 8px; }
+.nu-pic-n { font-weight: 640; font-size: 15px; line-height: 1.25; }
+.nu-pic .subline { font-size: 13.5px; color: var(--text-2); }
+ul.nu-foods { list-style: none; margin: 0; padding: 0; }
+ul.nu-foods li { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 7px 0; font-weight: 600; }
+ul.nu-foods li + li { border-top: 1px solid var(--line); }
+ul.nu-foods .sub { font-weight: 500; white-space: nowrap; }
+.nu-tag { justify-self: start; align-self: flex-start; margin-top: 4px; padding: 3px 9px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: 13px; font-weight: 640; }
+.nu-from { display: grid; gap: 4px; }
+
+@container screen (max-width: 350px) {
+  .nu-card:not(.col):not(.plain) { justify-content: center; }
+  .nu-card:not(.col):not(.plain) > .grow { flex: 1 0 100%; }
+  .nu-week { margin-left: -6px; margin-right: -6px; }
+  .nu-add-3 button { font-size: 13px; }
+  .nu-food { gap: 9px; }
+  .nu-next-b { gap: 10px; }
+}
+
+/* L'accueil : « Mes repas » mène à l'onglet, l'appareil photo est au bout de la ligne. */
+.nu-homefood { display: flex; align-items: center; position: relative; padding-right: 10px; }
+.nu-homefood > .row { flex: 1 1 auto; width: auto; min-width: 0; padding-right: 4px; }
+.sa-myday > * + .nu-homefood::before, .sa-myday > .nu-homefood + .row::before { content: ""; position: absolute; top: 0; left: 56px; right: 0; height: 1px; background: var(--line); }
+.nu-cam { width: 46px; height: 46px; flex: none; display: grid; place-items: center; border: 0; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); cursor: pointer; }
+.nu-cam:active { transform: scale(.94); }
+.nu-words { display: flex; flex-direction: column; gap: 8px; }
+.nu-words-b { display: flex; justify-content: flex-end; gap: 8px; }
+.sa-again-b > .nu-thumb, .sa-again-b > .nu-plate { flex: none; }

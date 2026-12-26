@@ -1252,14 +1252,15 @@ export const editMeal = cmd((w, a, now) => {
 });
 
 /**
- * Le coach félicite pour un repas : `{ clientId, date, mealId, text }`. Une fois par repas ; ses mots partent dans le fil, et le repas garde la marque.
+ * Le coach félicite pour un repas : `{ clientId, date, mealId, text, said? }`. Une fois par repas ; ses mots partent dans le fil (`said` : les mêmes,
+ * avec le repas cité), et le repas garde la marque.
  */
 export const cheerMeal = cmd((w, a, now) => {
-  const c = clientOf(w, a.clientId), text = clean(a.text, 200);
+  const c = clientOf(w, a.clientId), text = clean(a.text, 200), said = clean(a.said, 400) || text;
   const meal = c && isKey(a.date) ? arr((daysOf(w, c.id)[a.date] || {}).meals).find(m => m && m.id === a.mealId) : null;
   if (!c || !w.coach || !meal || meal.cheer || !text) return w;
   const n = setDay(w, c.id, a.date, d => ({ ...d, meals: arr(d.meals).map(m => (m && m.id === a.mealId ? { ...m, cheer: { at: now, text } } : m)) }));
-  return addMessage(n, { clientId: c.id, from: "coach", at: now, kind: "texte", text }, now);
+  return addMessage(n, { clientId: c.id, from: "coach", at: now, kind: "texte", text: said }, now);
 });
 
 export const removeMeal = cmd((w, a, now) => {

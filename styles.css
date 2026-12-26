@@ -200,6 +200,7 @@ img, svg { display: block; }
 .tabbar { position: absolute; left: max(14px, var(--safe-l)); right: max(14px, var(--safe-r)); bottom: var(--bar-gap); z-index: 20; display: flex; align-items: stretch; height: var(--tab-h); max-width: 440px; margin: 0 auto; padding: 5px; border: 1px solid var(--bar-line); border-radius: calc(var(--tab-h) / 2); background: var(--bar); -webkit-backdrop-filter: saturate(180%) blur(22px); backdrop-filter: saturate(180%) blur(22px); box-shadow: var(--bar-shadow); animation: bar-in 360ms var(--ease); }
 .tabbar::before { content: ""; position: absolute; top: 5px; bottom: 5px; left: 5px; width: calc((100% - 10px) / var(--n, 5)); border-radius: calc(var(--tab-h) / 2 - 6px); background: var(--accent-soft-2); transform: translateX(calc(var(--i, 0) * 100%)); transition: transform 320ms var(--ease); }
 @keyframes bar-in { from { transform: translateY(calc(100% + var(--bar-gap))); } }
+.tabbar.away::before { opacity: 0; }
 .tabbar button { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; border: 0; border-radius: calc(var(--tab-h) / 2 - 6px); background: none; color: var(--text-2); font-size: 10.5px; font-weight: 640; letter-spacing: .005em; position: relative; padding: 3px 0 2px; min-width: 0; transition: color var(--dur), transform 160ms var(--ease); }
 .tabbar button:active { opacity: 1; transform: scale(.92); }
 .tabbar button svg { width: 24px; height: 24px; }

@@ -21,7 +21,7 @@
  *   level:Level, goal:{type:GoalType, label:string, targetKg?:number}, since:string, timezone:string,
  *   status:'actif'|'en_pause'|'termine', programId:string, consent:Consent, health:Health,
  *   nutrition?:NutritionMode, nutritionSet?:boolean, targets?:{kcal:number, protein:number, carbs?:number, fat?:number}, habits?:string[], billing:Billing, notes:Note[],
- *   mealPlan?:MealPlan, diet?:Diet[], trackers?:Tracker[], ownTrackers?:Tracker[], photoTold?:number,
+ *   mealPlan?:MealPlan, diet?:Diet[], trackers?:Tracker[], ownTrackers?:Tracker[],
  *   cycle?:{enabled:boolean, regular:boolean, unsure?:boolean, share:'rien'|'phase'|'ressenti', showOnHome?:boolean, adapt?:boolean}, tags:string[], weekly:{day:number},
  *   provisionalName?:boolean, endedBy?:'eleve'|'coach', endedAt?:number, erasedAt?:number, coachDays?:number[], equipment?:string[],
  *   pausedUntil?:string, pausedOn?:string, breaks?:{from:string, to:string}[], rules?:ClientRules,
@@ -37,7 +37,6 @@
  *   défaut du formulaire et ne cache rien. targets : cible fixée par le coach.
  * mealPlan : sa journée type (engine/meal-plan.js) ; diet : ce qui ne se mange pas, pour les idées de repas ; trackers : ce qui se
  *   suit au jour le jour (engine/trackers.js), ownTrackers : ceux que l'élève garde pour lui (jamais envoyés au coach) ;
- *   photoTold : l'élève a lu ce que devient une photo de repas (son téléphone seulement).
  * provisionalName : nom neutre (« Nouvel élève ») en attendant le prénom donné à l'arrivée.
  * cycle.unsure : « cycle régulier ? » répondu « je ne sais pas » (regular reste false : pas d'estimation de date) ;
  * cycle.adapt : false quand l'élève ne veut pas que ce qu'elle note adapte ses séances (absent : oui).
@@ -275,7 +274,9 @@
  *   toCoach?:boolean, replyTo?:string, broadcast?:boolean, card?:'relance'|'felicitations',
  *   move?:{from:string, to:string, sessionId:string, by:'eleve'|'coach'}, pause?:{until:string|null, start?:boolean}, decision?:string,
  *   fiche?:{format?:'distance'|'presentiel'|'hybride', coachDays?:number[], level?:Level, goal?:string, habits?:string[]}, seuil?:number,
- *   change?:{program:string, at:number, given?:true, lines?:string[], was?:Record<string, any>}, hiddenAt?:number }} Message
+ *   change?:{program:string, at:number, given?:true, lines?:string[], was?:Record<string, any>}, hiddenAt?:number,
+ *   swap?:{id:string, planId:string, from:string, to:string} }} Message
+ * swap : un échange demandé dans la journée type du coach (engine/meal-plan.js) ; la réponse se donne sur le message même ;
  * change : le message du jour sur son programme (engine/program-words.js) : donné (`given`) ou ajusté à `at`, ce qui change en phrases
  * simples (`lines`), et ce qu'il y avait avant le premier ajustement du jour (`was`), pour redire le tout au suivant ;
  * hiddenAt : l'élève l'a effacé de son téléphone ; le coach le garde (engine/unsend.js) ;
