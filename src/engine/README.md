@@ -479,6 +479,10 @@ partagé.
   présentiel (Sophie, vendredi), fin de programme (Émilie, dans 6 jours), paiement en retard (Thomas, 150 €, 12 jours) ;
   aucun élève n'a deux cartes du même type ; 11 à 13 élèves « Tout roule ». Julie a une séance prévue aujourd'hui, pas
   encore commencée, sans douleur.
+- Repas (`meals.js`, `plates.js`) : 18 élèves, chaque plat avec ses aliments (« id:grammes[:Nom] »), les mêmes que `foodsIn` lit dans
+  ses mots (contrôlé par `tests/demo/meals.test.js`) ; les parts suivent l'appétit (`servedTo`), sans dépasser une vraie assiette. Julie
+  a une journée type écrite par le coach, quatre photos de plats, une collation dite « sautée » trois fois (donc une proposition) et deux
+  suivis ; Camille a deux photos. Une photo de la démo se lit `plat:<nom>` (`src/demo/plats`), sans IndexedDB.
 - « Ce que Léa voit » : chaque élève actif a un `coachViewed` (seulement les périmètres qu'il partage), la veille au
   soir entre 18 h et 21 h 30 dans son fuseau ; plus tôt pour Thomas (il y a 4 jours), Gérard (3) et Mehdi (5).
 - Rapide : ≈ 200 à 280 ms de calcul par appel dans Node une fois le code chaud, 0,5 à 1 s au tout premier appel
@@ -632,7 +636,7 @@ ou aucun destinataire actif, ou pas de coach → même monde. Un message `broadc
   // compatibilité, à ne plus utiliser : kcal, protein, floorKcal, byCoach, estimated (0 sans cible)
 }
 ```
-  Affichage : « habitudes » (« En mots » à l'écran : rien à voir avec les habitudes à cocher, voir plus bas) → aucun chiffre ; « calories » → total du jour + `week.kcalAvg` face à `target.kcal`, jamais « Reste » ni verdict ;
+  Affichage : « habitudes » (« Sans chiffres » à l'écran : rien à voir avec les habitudes à cocher, voir plus bas) → ni calories, ni macros, ni grammes, des deux côtés ; « calories » → total du jour + `week.kcalAvg` face à `target.kcal`, jamais « Reste » ni verdict ;
   « macros » → `left` / `over` permis. `plan.nutrition` (todayFor) : même objet, absent en mode « aucune ».
 - Décisions « calories » : seulement en mode `calories` / `macros`, avec poids partagé ; approuvées, elles écrivent
   `client.targets` (annulables). Selon l'objectif et la tendance du poids (`weightTrend`) : perte trop rapide → +150 (tous objectifs) ;

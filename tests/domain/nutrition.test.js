@@ -133,7 +133,7 @@ test("parseMeal : 15 phrases et plus", () => {
   assert.equal(m.items[0].g, 500);
 
   m = meal("12 makis");
-  assert.deepEqual([m.items[0].foodId, m.items[0].g], ["sushi", 360]);
+  assert.deepEqual([m.items[0].foodId, m.items[0].g, m.items[0].unit], ["sushi", 240, "makis"]);
 
   m = meal("Skyr, fruits rouges et une poignée d'amandes");
   assert.deepEqual(ids(m), ["skyr", "fruits-rouges", "oleagineux"]);

@@ -25,7 +25,7 @@ import { dueOf, currentCheckin } from "../engine/checkin.js";
 import { targetFor, nutritionModeOf } from "../engine/nutrition.js";
 import { eatPlanned, fitPlan, setMealPlan, skipPlanned } from "../engine/meal-plan.js";
 import { foodsOfIdea } from "../engine/meal-fit.js";
-import { pieceOf, resize, sumFoods } from "../engine/food.js";
+import { foodId, pieceOf, resize, sumFoods } from "../engine/food.js";
 import { addTracker, setTrack } from "../engine/trackers.js";
 import {
   DEFAULT_RULES, DEFAULT_TZ, isNum, clamp, at, dn, kn, wdn, shift, validTz, normRules, programFor, daysOf, rulesOf,
@@ -326,14 +326,23 @@ const FOODS_OF = new Map();
 /** @param {string} f */
 const foodsOf = f => { let l = FOODS_OF.get(f); if (!l) FOODS_OF.set(f, (l = foodsOfIdea(/** @type {any} */ ({ f })))); return l; };
 
+/** Jusqu'où une part grandit avec l'appétit, selon l'aliment. @type {Record<string, number>} */
+const GROWS = { feculent: 2.3, proteine: 2, legumineuse: 1.8, laitier: 1.7, legume: 1.5, fruit: 1.4, autre: 1.7 };
+/** Aucune part ne grandit au-delà, en grammes : une très grosse assiette de riz. */
+const PLATEFUL = 400;
+/** Ce qui se sert comme ça vient : une tranche, une tasse, une barre, un bol de soupe. */
+const AS_IS = new Set("pain pain-complet cafe cafe-lait lait jus barre-proteinee soupe salade beurre confiture miel fromage cookie pizza compote oleagineux beurre-cacahuete whey".split(" "));
 /**
- * Les repas d'une journée, à la mesure d'une énergie : ce qui se pèse (riz, viande, légumes) grandit ou rapetisse, ce qui se compte
- * (un œuf, une banane) ne bouge pas. @param {import("../lib/types.js").Food[][]} plates @param {number} kcal
+ * Les repas d'une journée, à la mesure d'une énergie : ce qui se pèse (riz, viande, légumes) grandit ou rapetisse, chacun jusqu'où une vraie
+ * assiette va ; ce qui se compte (un œuf, une banane, une tranche, une tasse) ne bouge pas : le mot écrit reste vrai.
+ * @param {import("../lib/types.js").Food[][]} plates @param {number} kcal
  */
 function servedTo(plates, kcal) {
-  const all = plates.flat(), whole = all.filter(f => pieceOf(f)).reduce((n, f) => n + f.kcal, 0), rest = all.reduce((n, f) => n + f.kcal, 0) - whole;
-  const k = rest ? clamp((kcal - whole) / rest, 0.8, 2.1) : 1;
-  return plates.map(l => l.map(f => (pieceOf(f) ? f : resize(f, Math.max(5, Math.round(f.g * k / 5) * 5)))));
+  const most = (/** @type {import("../lib/types.js").Food} */ f) => (pieceOf(f) || AS_IS.has(foodId(f.name)) ? 1 : Math.max(1, Math.min(GROWS[f.group || "autre"] || 1, PLATEFUL / f.g)));
+  const at = (/** @type {number} */ k) => plates.map(l => l.map(f => { const m = most(f); return m === 1 ? f : resize(f, Math.max(5, Math.round(f.g * Math.min(k, m) / 5) * 5)); }));
+  let lo = 0.8, hi = 2.6;
+  for (let i = 0; i < 9; i++) { const k = (lo + hi) / 2; if (sumFoods(at(k).flat()).kcal < kcal) lo = k; else hi = k; }
+  return at(lo);
 }
 
 /**

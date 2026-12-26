@@ -61,7 +61,9 @@ test("réponse automatique : le plan du jour, la règle de séance ratée, le ry
   assert.deepEqual([day, minutes, perWeek, weigh, cycle, canHabits, hasHabits, raise, shared], ["seance", real, 3, "today", true, false, true, "auto", true]);
   assert.deepEqual(ahead.slice(0, 3).map((/** @type {any} */ x) => [x.word, x.name, x.move]), [["aujourd'hui", "Séance B", "move"], ["mercredi", "Séance C", "move"], ["vendredi", "Séance A", "move"]]);
   assert.equal(weighed, "", "sa dernière pesée a plus de sept jours : rien à corriger");
-  assert.deepEqual([food, seen, reply], [{ mode: "habitudes" }, { forme: true, corps: true, nutrition: true, photos: false }, w.coach?.replyDelay]);
+  const nu = E.nutritionFor(w, id, now); // les mêmes nombres que son onglet Nutrition
+  assert.ok(nu && nu.target);
+  assert.deepEqual([food, seen, reply], [{ mode: "macros", kcal: nu.target.kcal, protein: nu.target.protein, byCoach: false, plan: "coach", eaten: 0, meals: 0, left: nu.target.kcal, leftProtein: nu.target.protein, over: false }, { forme: true, corps: true, nutrition: true, photos: false }, w.coach?.replyDelay]);
   // Pour lire « j'ai accouché en novembre », « on attend un bébé » : le jour et le sexe noté, sur ce téléphone seulement.
   assert.deepEqual({ sex, age, today }, { sex: "F", age: 34, today: "2026-12-21" }); // son âge : le bon numéro d'aide (le 119 avant 21 ans)
   const care = E.noteSaid(w, { clientId: id, text: "je suis enceinte", priv: true }, now);

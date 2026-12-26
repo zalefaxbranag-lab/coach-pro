@@ -337,7 +337,7 @@ const SAYS = {
   calories: h => {
     if (h.careful) return [`${h.hey} On ne compte rien : mange à ta faim, avec une source de protéines à chaque repas. C'est tout ce que je te demande.`, `${h.hey} Pas de chiffre à viser. Des repas réguliers, à ta faim, et on en parle ensemble si tu as un doute.`];
     const t = h.target, prot = t && isNum(t.protein) && t.protein > 0 ? ` et ${t.protein} g de protéines` : "";
-    if (t) return [`${h.hey} Ta cible est sur « Aujourd'hui », dans « Mes repas » : environ ${num(t.kcal)} kcal${prot}. C'est un repère, pas un examen : l'important, c'est la moyenne de la semaine.`, `${h.hey} Environ ${num(t.kcal)} kcal${prot} par jour. Pas besoin de tomber juste : à cent près, c'est pareil.`];
+    if (t) return [`${h.hey} Ta cible est dans l'onglet « Nutrition » : environ ${num(t.kcal)} kcal${prot}. C'est un repère, pas un examen : l'important, c'est la moyenne de la semaine.`, `${h.hey} Environ ${num(t.kcal)} kcal${prot} par jour. Pas besoin de tomber juste : à cent près, c'est pareil.`];
     return [`${h.hey} Pas besoin de compter : une source de protéines à chaque repas (œufs, poisson, viande, laitage ou lentilles), des légumes, et un féculent à ta faim. Si tu veux un chiffre, je te le calcule.`, `${h.hey} On fait sans calcul : la moitié de l'assiette en légumes, une source de protéines, un féculent. Dis-moi à quoi ressemble une de tes journées, et je te dis si c'est assez.`];
   },
   faim: h => (h.careful ? [`Alors mange, ${h.f} : la faim est un vrai signal, et ton corps en a besoin. Dis-moi à quel moment ça te prend, et on ajoute ce qu'il faut.`, `${h.hey} Écoute-la : ajoute à tes repas, sans rien compter. Et dis-moi si ça continue.`]

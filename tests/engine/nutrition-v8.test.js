@@ -30,7 +30,7 @@ const day = (/** @type {any} */ w, /** @type {string} */ id) => w.days[id][TODAY
 test("macros complètes : chaque aliment lu a ses glucides et ses lipides, et sa famille", () => {
   const p = /** @type {any} */ (parseMeal("150 g de poulet, 200 g de riz cuit et 10 g d'huile"));
   assert.equal(p.kcal, 598); assert.equal(p.carbs, 56); assert.ok(Math.abs(p.fat - 16) <= 1); assert.ok(Math.abs(p.protein - 52) <= 1);
-  for (const f of FOODS) assert.ok(groupOf(f.id) !== "autre" || ["chips", "galette-complete", "salade-composee", "pizza", "quiche", "lasagnes", "hachis", "gratin", "tartiflette", "raclette", "fondue", "burger", "kebab", "tacos", "sandwich", "sushi", "poke", "riz-cantonais", "couscous", "chili", "plat-cuisine", "bolognaise", "ketchup", "creatine"].includes(f.id), `${f.id} n'a pas de famille`);
+  for (const f of FOODS) assert.ok(groupOf(f.id) !== "autre" || ["chips", "galette-complete", "salade-composee", "pizza", "quiche", "lasagnes", "hachis", "gratin", "tartiflette", "raclette", "fondue", "burger", "kebab", "tacos", "sandwich", "sushi", "poke", "riz-cantonais", "couscous", "chili", "plat-cuisine", "bolognaise", "ketchup", "creatine", "legumes-farcis", "fish-and-chips", "bobun", "ramen", "nem", "rouleau-printemps", "gyoza"].includes(f.id), `${f.id} n'a pas de famille`);
 });
 
 test("partage de la cible : les trois macros refont les calories, à 3 % près", () => {
@@ -75,7 +75,7 @@ test("aliments propres : rien d'absurde n'entre", () => {
   assert.equal(nextGrams(150, 1), 160); assert.equal(nextGrams(150, -1), 140); assert.equal(nextGrams(5, -1), 0); assert.equal(nextGrams(13, 1), 15);
   assert.equal(labelOf([{ name: "Riz cuit", g: 1, kcal: 200, protein: 0, carbs: 0, fat: 0 }, { name: "Œuf", g: 1, kcal: 300, protein: 0, carbs: 0, fat: 0 }]), "Œuf et riz cuit");
   assert.equal(/** @type {any} */ (foodsIn("150 g de poulet et 200 g de riz")).all, true);
-  assert.equal((foodsIn("bobun 650 kcal") || { all: false }).all, false);
+  assert.equal((foodsIn("brouzzoulette 650 kcal") || { all: false }).all, false);
   assert.ok(searchFoods("poul").length >= 2 && searchFoods("œuf")[0].name === "Œuf"); assert.deepEqual(searchFoods("zz"), []);
   assert.equal(plantKey("Brocolis cuits"), plantKey("brocoli"));
 });

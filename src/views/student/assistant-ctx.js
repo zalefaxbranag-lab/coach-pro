@@ -166,7 +166,7 @@ function lifeCtx(w, c, plan, now) {
   const why = !plan || plan.kind !== "seance" ? "" : plan.mode !== "normale" ? plan.modeWhy : /^Séance du jour/.test(plan.why) ? "" : plan.why;
   if (why) x.why = why;
   if (sc) x.perWeek = sc.mode === "fixe" && Array.isArray(sc.days) ? new Set(sc.days).size : sc.perWeek;
-  if (n) x.food = { mode: n.mode, ...(n.target ? { ...(isNum(n.target.kcal) ? { kcal: n.target.kcal } : {}), ...(isNum(n.target.protein) ? { protein: n.target.protein } : {}), byCoach: n.target.byCoach === true } : {}) };
+  if (n) x.food = { mode: n.mode, ...(n.target ? { ...(isNum(n.target.kcal) ? { kcal: n.target.kcal } : {}), ...(isNum(n.target.protein) ? { protein: n.target.protein } : {}), byCoach: n.target.byCoach === true } : {}), ...foodNow(w, c, n) };
   if (w.coach && typeof w.coach.replyDelay === "string") x.reply = w.coach.replyDelay;
   if (w.coach && coachOnDevice(w)) x.shared = true;
   if (w.coach && isLinked(w.ns)) { x.linked = true; if (accountMail()) x.secured = true; }
@@ -175,6 +175,13 @@ function lifeCtx(w, c, plan, now) {
   const weigh = E.lastWeighIn(days, today);
   x.weighed = !weigh ? "" : weigh.date === today ? "jour" : weigh.date >= addDays(today, -7) ? "avant" : "";
   return x;
+}
+
+/** « Il me reste combien ? », « où est mon plan de repas ? » : sa journée, telle que l'onglet Nutrition l'affiche. @param {World} w @param {any} c @param {any} n */
+function foodNow(w, c, n) {
+  const plan = E.planOf(c), macros = n.mode === "macros" && !!n.target;
+  return { ...(plan ? { plan: /** @type {'coach'|'moi'} */ (plan.by === "coach" ? "coach" : "moi") } : {}), ...(n.mode !== "habitudes" ? { eaten: Math.round(n.eaten.kcal), meals: n.list.length } : {}),
+    ...(macros ? { left: Math.max(0, Math.round(n.left.kcal / 10) * 10), leftProtein: Math.max(0, Math.round(n.left.protein)), over: n.over > 0 || n.left.kcal <= 0 } : {}) };
 }
 
 /**
@@ -244,6 +251,10 @@ export const PLACES = {
   aujourdhui: { path: "", icon: "house", label: "Ouvrir Aujourd'hui" },
   pesee: { path: "?voir=pesee", icon: "scale", label: "Noter mon poids" },
   repas: { path: "/nutrition", icon: "utensils", label: "Ouvrir mes repas" },
+  journee: { path: "/nutrition/journee", icon: "clipboard-list", label: "Voir ma journée type" },
+  idees: { path: "/nutrition/idees", icon: "salad", label: "Voir des idées de repas" },
+  suivis: { path: "/nutrition?voir=suivis", icon: "circle-check", label: "Voir mes suivis" },
+  reglerepas: { path: "/nutrition/reglages", icon: "sliders-horizontal", label: "Ouvrir ces réglages" },
   forme: { path: "/forme", icon: "battery-medium", label: "Noter ma forme du jour" },
   courte: { path: "/seance/aujourdhui?court=1", icon: "timer", label: "Voir la version courte" },
   dicter: { path: "/dicter", icon: "mic", label: "Dis-moi ce que tu as fait" },

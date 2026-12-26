@@ -64,6 +64,8 @@ export function labelOf(foods) {
   return low.length > 1 ? `${low.slice(0, -1).join(", ")} et ${low[low.length - 1]}` : low[0] || "Repas";
 }
 
+/** Des mots trop vagues pour nommer un aliment : le nom de la table parle mieux. */
+const VAGUE = new Set(["proteine", "shaker", "shake proteine", "tartine", "toast", "zero", "flocon", "grec", "bowl", "pression", "boeuf", "burn", "nectar", "petit pain", "charcuterie", "viennoiserie", "milanaise", "lieu", "graines", "fruits de mer", "poke", "carbo", "bolo", "patisserie", "pastisserie", "confiserie", "sirop", "plat cuisine", "plat prepare", "plat du jour", "plat en sauce", "dessert proteine", "orange pressee", "lait chocolate", "ravioli vapeur"]);
 /** Une lettre pour une lettre, sans accent : la place d'un mot reste la même que dans le texte. @param {string} t */
 const bare = t => [...t].map(c => (c.length > 1 ? "?" : c.normalize("NFD")[0].toLowerCase())).join("");
 /**
@@ -71,11 +73,11 @@ const bare = t => [...t].map(c => (c.length > 1 ? "?" : c.normalize("NFD")[0].to
  */
 function saidNames(text, id) {
   const f = getFood(id), b = bare(text);
-  if (!f || b.length !== text.length) return [];
+  if (!f || id === "oeuf" || b.length !== text.length) return [];
   const own = bare(f.name);
   /** @type {{ at:number, end:number }[]} */
   const hits = [];
-  for (const a of [...f.aliases].filter(x => x.length > 3 && !own.includes(bare(x).slice(0, 4))).sort((x, y) => y.length - x.length)) {
+  for (const a of [...f.aliases].filter(x => x.length > 3 && !VAGUE.has(x) && !own.includes(bare(x).slice(0, 4))).sort((x, y) => y.length - x.length)) {
     const m = new RegExp(`(?<![a-z])${a.replace(/[^a-z0-9 ]/g, ".")}s?(?![a-z])`).exec(b);
     if (m && !hits.some(h => m.index < h.end && h.at < m.index + m[0].length)) hits.push({ at: m.index, end: m.index + m[0].length });
   }
@@ -93,7 +95,7 @@ export function foodsIn(text) {
   const words = {};
   const foods = cleanFoods(p.items.flatMap(i => {
     const group = groupOf(i.foodId), id = i.foodId || "";
-    if (id && !words[id]) words[id] = { names: group === "legume" || group === "fruit" || group === "gras" ? saidNames(apostrophes(text), id) : [], left: p.items.filter(x => x.foodId === id).length };
+    if (id && !words[id]) words[id] = { names: saidNames(apostrophes(text), id), left: p.items.filter(x => x.foodId === id).length };
     // « Brocolis et carottes » lus d'un bloc : deux végétaux, chacun sa part.
     const q = words[id], said = q ? q.names.splice(0, Math.ceil(q.names.length / Math.max(1, q.left--))) : [], n = said.length || 1;
     return Array.from({ length: n }, (_, k) => ({ name: said[k] || i.name, g: (i.g || 100) / n, kcal: i.kcal / n, protein: i.protein / n, carbs: i.carbs / n, fat: i.fat / n, group }));
@@ -112,20 +114,31 @@ export function foodOfTable(id, g) {
 
 /* ================= Les mesures d'une cuisine ================= */
 
-/** L'aliment de la table derrière un nom, le sien ou celui d'une idée de repas (« Omelette » : des œufs). @type {Map<string, string>|null} */
+/** L'aliment de la table derrière un nom : le sien, celui d'une idée de repas (« Omelette » : des œufs), ou le mot de l'élève (« Muesli »). @type {Map<string, string>|null} */
 let IDS = null;
-/** @param {string} name */
-function idOf(name) {
+/** Le poids d'une pièce quand il dépend du mot : « muffin », pas « brownie ». @type {Map<string, [number, string, string?]>} */
+const OWN = new Map();
+/** Un nom dit, à plat et au singulier. @param {string} t */
+const single = t => flat(t).split(" ").map(w => (w.length > 3 ? w.replace(/[sx]$/, "") : w)).join(" ");
+/** L'identifiant d'un aliment de la table, "" si le nom n'y est pas. @param {string} name */
+export function foodId(name) {
   if (!IDS) {
     IDS = new Map(FOODS.map(f => [f.name, f.id]));
     for (const i of IDEAS) for (const x of i.f.split(" ")) { const [id, , said] = x.split(":"); if (said) IDS.set(said.replace(/_/g, " "), id); }
+    for (const f of FOODS) for (const a of f.aliases) {
+      const k = single(a);
+      if (!IDS.has(k)) { IDS.set(k, f.id); if (f.p && f.p[a]) OWN.set(k, f.p[a]); }
+    }
   }
-  return IDS.get(name) || "";
+  return IDS.get(name) || IDS.get(single(name)) || "";
 }
 /** Ce qui se compte à la pièce, et la plus petite part qu'on en serve. @type {Record<string, number>} */
 const PIECES = { oeuf: 55, "blanc-oeuf": 33, yaourt: 125, "yaourt-grec": 150, jambon: 40, banane: 60, pomme: 150, orange: 150, kiwi: 75, fruit: 150, clementine: 60, abricot: 40, "galette-riz": 9, biscotte: 9, compote: 100, saucisse: 80, "steak-vegetal": 50 };
-/** Le poids d'une pièce, 0 si l'aliment se pèse. @param {Food} f */
-export const pieceOf = f => PIECES[idOf(f.name)] || 0;
+/** Le poids d'une pièce, 0 si l'aliment se pèse (ou se prend par poignées). @param {Food} f */
+export function pieceOf(f) {
+  const id = foodId(f.name), own = OWN.get(single(f.name));
+  return own ? (own[0] >= 25 ? own[0] : 0) : PIECES[id] || 0;
+}
 /** Une cuillère à soupe, en grammes. @type {Record<string, number>} */
 const SPOON = { riz: 25, pates: 30, quinoa: 25, semoule: 25, boulgour: 25, puree: 30, lentilles: 25, "pois-chiches": 25, "haricots-rouges": 25, avoine: 10, cereales: 10, skyr: 30, "fromage-blanc": 30, "fromage-blanc-0": 30, cottage: 30, houmous: 20, "beurre-cacahuete": 15, huile: 10, vinaigrette: 10, miel: 20, "sauce-tomate": 20 };
 /** Une chose qu'on se représente : le mot, le pluriel, son poids. @type {Record<string, [string, string, number]>} */
@@ -139,7 +152,8 @@ const sayHalf = n => (n === 0.5 ? "½" : `${Math.floor(n)}${n % 1 ? " ½" : ""}`
  * @param {Food} f @returns {string}
  */
 export function houseOf(f) {
-  const id = idOf(f.name), t = id ? getFood(id) : null, thing = THINGS[id] || (t && t.unit && PIECES[id] ? [t.unit.one, t.unit.many, t.unit.g] : null);
+  const id = foodId(f.name), t = id ? getFood(id) : null, own = OWN.get(single(f.name));
+  const thing = THINGS[id] || (own ? [own[1], own[2] || `${own[1]}s`, own[0]] : t && t.unit && !SPOON[id] ? [t.unit.one, t.unit.many, t.unit.g] : null);
   if (thing) { const n = halves(f.g / Number(thing[2])); return n && n <= 6 ? `${sayHalf(n)} ${n >= 2 ? thing[1] : thing[0]}` : ""; }
   if (SPOON[id]) {
     const x = f.g / SPOON[id], n = x < 3 ? Math.round(x * 2) / 2 : Math.round(x);

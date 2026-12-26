@@ -89,7 +89,7 @@ function Main({ base, mode, w, me, now, coach }) {
       <div class="grow stack" style="--gap:4px"><b>${tip.title}</b><p>${tip.text}</p>${act && html`<button type="button" class="nu-link" onClick=${() => { haptic("tap"); act[1](); }}>${act[0]}<${Icon} name="chevron-right" size=${16} /></button>`}</div>
       <${IconButton} icon="x" label="Ranger ce conseil" onClick=${() => { haptic("tick"); markSeenIds(w, me.id, "conseil", [...seenIds(w, me.id, "conseil").slice(-20), tipKey]); redraw(n => n + 1); }} />
     </section>`}
-    <div class="nu-extras" ref=${extras}><${Trackers} w=${w} me=${me} date=${date} coach=${coach} /></div>
+    <div class="nu-extras" data-part="suivis" ref=${extras}><${Trackers} w=${w} me=${me} date=${date} coach=${coach} /></div>
     ${here && html`<${OftenSkipped} w=${w} me=${me} now=${now} base=${base} coach=${coach} />`}
     <section class="section"><${List}>
       ${week.logged > 0 && html`<${Row} icon="trending-up" title=${PARTS.semaine} sub=${weekSaid(week, per)} onClick=${() => go("semaine")} />`}

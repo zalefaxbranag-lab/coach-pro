@@ -62,7 +62,6 @@ import { Icon } from "../../ui/icons.js";
 
 const LEVELS = /** @type {Level[]} */ (["essentiel", "complet", "expert"]);
 const WORDS = /** @type {CoachWord[]} */ (["élève", "client", "athlète"]);
-export const NUTRITION_MODES = /** @type {NutritionMode[]} */ (["aucune", "habitudes", "calories", "macros"]);
 /** Programme de départ quand le lien n'en donne pas (ou en donne un que cet appareil n'a pas). */
 const DEFAULT_TEMPLATE = { essentiel: "tpl-fullbody-debutant", complet: "tpl-haut-bas", expert: "tpl-seche-expert" };
 /**
@@ -269,6 +268,7 @@ export function decodeInvite(params) {
       level: /** @type {Level} */ (fromCode(LEVEL_CODE, get("l"), "complet")),
       goal: /** @type {GoalType} */ (fromCode(GOAL_CODE, get("o"), "remise_en_forme")),
       templateId,
+      // Rien d'écrit : « Sans chiffres » (le format des liens déjà envoyés ne change pas).
       nutrition: /** @type {NutritionMode} */ (fromCode(NUTRITION_CODE, get("u"), "habitudes")),
       ...(place !== "salle" ? { place } : {}),
       ...(habits.length ? { habits } : {}),
@@ -409,7 +409,7 @@ export function inviteOf(w) {
       level: LEVELS.includes(c.level) ? c.level : "complet",
       goal: c.goal && GOALS.some(g => g.id === c.goal.type) ? c.goal.type : "remise_en_forme",
       templateId: !program ? NO_TEMPLATE : program.templateId || "",
-      ...(typeof c.nutrition === "string" && NUTRITION_MODES.includes(c.nutrition) ? { nutrition: c.nutrition } : {}),
+      nutrition: E.nutritionModeOf(c),
       ...(place && place !== "salle" ? { place } : {}),
       ...(E.habitsOf(c).length ? { habits: E.habitsOf(c) } : {}),
     },

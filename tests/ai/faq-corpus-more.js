@@ -3,10 +3,12 @@
  * Leurs mots servent aussi à `tools/faq-with.mjs` (les mots qui vont avec un sujet, src/ai/faq-words.js).
  */
 import { ASKED_FEARS } from "./faq-corpus-fears.js";
+import { ASKED_FOOD } from "./faq-corpus-food.js";
 
 /** @type {Record<string, string[]>} */
 export const ASKED_MORE = {
   ...ASKED_FEARS,
+  ...ASKED_FOOD,
   /* ——— Petits secours et santé courante ——— */
   saignenez: ["je saigne du nez", "mon nez saigne depuis tout à l'heure", "j'ai saigné du nez après le vélo c'est grave ?"],
   coupure: ["je me suis coupé le doigt", "je me suis ouvert le doigt en cuisinant", "j'ai une coupure à la main, je peux faire ma séance ?"],
@@ -214,7 +216,7 @@ export const ASKED_MORE = {
   riz: ["je mange du riz tous les jours c'est grave ?", "on mange du riz matin midi et soir", "je peux garder mon riz ?"],
   collagene: ["le collagène ça sert à quelque chose ?", "je prends du collagène c'est utile ?", "le collagène c'est bien pour la peau ?"],
   courses: ["tu peux me faire une liste de courses ?", "j'achète quoi au supermarché ?", "une liste de courses pour la semaine ?"],
-  memerepas: ["je mange toujours la même chose je peux recopier ?", "comment remettre le même repas qu'hier ?", "je peux copier mon repas d'hier ?"],
+  memerepas: ["je mange toujours la même chose je peux recopier ?", "comment remettre le même repas qu'hier ?", "je peux copier mon repas d'hier ?", "comment refaire un repas déjà noté ?"],
   jeuneinter: ["ma pote fait le 16 8, elle a perdu 5 kg, je devrais essayer ?", "le jeûne intermittent c'est bien ?", "je fais le 16/8", "je peux jeûner pour maigrir ?", "le jeune intermitant ça marche vraiment ?", "ma cousine fait le jeûne intermittent"],
   vitamines: ["je dois prendre des vitamines ?", "la vitamine D c'est utile ?", "je prends du magnésium c'est bien ?"],
   avance: ["comment préparer mes repas à l'avance ?", "des idées de repas à emporter au travail ?", "un repas froid pour le bureau ?", "comment je prépare mes repas du midi pour toute la semaine ?", "je cuisine tout le dimanche, ça se garde ?", "préparer mes repas de la semaine"],
@@ -253,7 +255,7 @@ export const ASKED_MORE = {
   bilan: ["le bilan c'est obligé toutes les semaines ?", "je peux sauter le bilan cette semaine ?", "j'ai pas envie de faire le bilan"],
   tardlesoir: ["le sport le soir ça empêche de dormir ?", "si je m'entraîne à 21h30 je vais mal dormir ?", "la séance le soir ça empêche de dormir ?", "faire du sport tard ça gêne le sommeil ?", "je peux faire ma muscu à 22 h ou je vais pas m'endormir ?"],
   avecenfants: ["avec mes trois petits dans les pattes je fais comment mes exercices ?", "comment faire ma séance avec deux enfants autour de moi ?", "les gosses sont dans les pattes dès que je fais du sport", "quand faire du sport avec des jumeaux ?"],
-  repasoblige: ["c'est obligé de noter chaque repas ?", "ça me saoule de noter tous mes repas", "je dois forcément noter mes repas, c'est obligatoire ?", "j'ai la flemme de noter les repas", "ça me casse les pieds de rentrer mes repas, c'est relou"],
+  repasoblige: ["c'est obligé de noter chaque repas ?", "ça me saoule de noter tous mes repas", "je dois forcément noter mes repas, c'est obligatoire ?", "j'ai la flemme de noter les repas", "ça me casse les pieds de rentrer mes repas, c'est relou", "je ne veux pas noter mes repas", "j'ai pas envie de noter ce que je mange", "je veux plus noter mes repas"],
   pasunepompe: ["j'arrive pas à faire une seule pompe", "je sais pas faire une pompe, y a une version plus simple ?", "les pompes c'est impossible pour moi", "je suis même pas capable de faire une pompe", "j'arrive pas aux pompes, y a plus facile ?"],
   planche: ["la planche faut tenir combien de temps ?", "je dois tenir combien de secondes en gainage ?", "combien de temps on tient la planche quand on débute ?", "tenir une minute de planche c'est bien ?"],
   abdosjours: ["comment avoir des abdos ?", "je peux faire des abdos tous les jours ?", "si je fais des abdos chaque matin j'aurai des tablettes ?", "comment avoir des tablettes de chocolat sur le ventre ?", "cent abdos par jour tous les soirs c'est bien ?", "je veux voir mes abdos"],

@@ -561,7 +561,7 @@ test("VE-11 parseMeal : énergie écrite, heure, prix, poids de quelqu'un, néga
     ["2 yaourts à 90 kcal", 180], ["200 g de riz 130 kcal pour 100 g", 260], ["pizza 900 kcal 3770 kJ", 900],
     ["pâtes à 20h", 393], ["pâtes à 20 h 30", 393], ["à 12:30 pâtes", 393], ["burger 12 euros", 550], ["burger 8,50 €", 550], ["pizza le 12 décembre", 1040],
     ["je pèse 65 kg et j'ai mangé du riz", 260], ["riz 65 kg", 260], ["raclette pour 4", 1155],
-    ["pâtes 500", 785], ["riz 150", 195], ["coca 330", 139], ["12 makis", 540], ["12 bières", 1290], ["100 pizzas", 104000],
+    ["pâtes 500", 785], ["riz 150", 195], ["coca 330", 139], ["12 makis", 360], ["12 bières", 1290], ["100 pizzas", 104000],
     ["pas de pizza ce soir", null], ["je n'ai pas mangé de pâtes", null], ["je ne mange plus de pain", null], ["ni pain ni dessert", null],
     ["burger sans frites", 550], ["pas mangé de pâtes, une pomme", 78], ["salade au lieu de frites", 12], ["pas mal de pâtes", 393], ["-2 pommes", 156],
   ];

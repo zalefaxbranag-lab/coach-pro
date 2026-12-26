@@ -20,7 +20,7 @@ import { readWeighIns, bareWeight } from "./weigh-read.js";
 import { readTape, TAPE_WORDS } from "./tape-read.js";
 import { allHabits, habitGoal, habitSaid, habitWords, readCounts, readWalk, saidPlain } from "./habit-read.js";
 import { validateActions, zoneAu, durationText, ACTION_BOUNDS } from "./actions.js";
-import { EXERCISES, exerciseByName, getExercise, isFeasible, feasibleAlternative, alternativesFor, onKnees } from "../domain/exercises.js";
+import { EXERCISES, exerciseByName, exerciseSaid, getExercise, isFeasible, feasibleAlternative, alternativesFor, onKnees } from "../domain/exercises.js";
 import { noHarder } from "../domain/effort.js";
 import { plainOf } from "../domain/beginner.js";
 import { parseMeal } from "../domain/nutrition.js";
@@ -200,7 +200,7 @@ function lastMove(t, day) {
       const win = ws.slice(i, i + len), words = win.join(" ");
       if (STOP.has(win[len - 1]) || /^\d/.test(win[len - 1])) continue;
       if (day.some(d => d === words || (len === 1 && words.length >= 4 && d.split(" ")[0] === words)) || /^curls?$/.test(words) || sportOf(words)) return words;
-      if (!win.some(w => NOT_EXERCISE.has(w)) && exerciseByName(words) && !(len === 1 && isFood(words))) return words;
+      if (!win.some(w => NOT_EXERCISE.has(w)) && exerciseByName(words) && !foodFirst(words)) return words;
     }
   }
   return null;
@@ -214,7 +214,7 @@ function moveAt(t) {
   for (let len = Math.min(5, ws.length); len >= 1; len--) {
     const win = ws.slice(0, len), last = win[len - 1], words = win.map(m => m[0]).join(" ");
     if (win.some(m => !/^[a-z]/.test(m[0])) || STOP.has(win[0][0]) || STOP.has(last[0])) continue;
-    if (exerciseByName(words) && !(len === 1 && isFood(words))) return /** @type {number} */ (last.index) + last[0].length;
+    if (exerciseByName(words) && !foodFirst(words)) return /** @type {number} */ (last.index) + last[0].length;
   }
   return 0;
 }
@@ -292,6 +292,8 @@ const MEAL_TIME = /\b(?:matin|midi|soir|brunch|apero)\b/;
 const MEAL_CUE = /\b(?:mange|mangee|manger|repas|petit dej|petit-dej|petit dejeuner|petit-dejeuner|dejeuner|dejeune|diner|dine|gouter|collation|en-cas|encas|snack)\b/;
 /** « Une pomme » n'est pas « une pompe », ni « une salade » une balade : un aliment dit d'un mot n'est jamais un exercice. @param {string} word */
 const isFood = word => { const m = parseMeal(word); return !!m && m.items.length > 0 && !m.unknown.length; };
+/** Un aliment qui ressemble à un exercice : « mollets » (des œufs), « bûche de chèvre » (le bûcheron à la poulie). @param {string} words */
+const foodFirst = words => (!words.includes(" ") || !exerciseSaid(words)) && isFood(words);
 /** « Ce midi, comme hier », « petit déj comme d'habitude » : un repas déjà noté, redit sans le nommer. @param {string} t */
 const eatsAgain = t => (MEAL_CUE.test(t) || /\b(?:midi|soir)\b/.test(t)) && !!sameMealAs(t);
 /** De quoi manger est-il dit dans ces mots ? @param {string} t */
@@ -744,7 +746,7 @@ export function localDictee(text, ctx = {}) {
     const exerciseOf = (/** @type {string} */ words) => {
       if (!known.has(words)) {
         const sport = sportOf(words), ex = sport ? undefined : exerciseByName(words);
-        known.set(words, sport ? { id: "", name: sport } : ex && !words.includes(" ") && isFood(words) ? undefined : ex);
+        known.set(words, sport ? { id: "", name: sport } : ex && foodFirst(words) ? undefined : ex);
       }
       return known.get(words);
     };

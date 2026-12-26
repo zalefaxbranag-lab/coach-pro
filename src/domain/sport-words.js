@@ -145,11 +145,11 @@ export const MORE_WORDS = Object.freeze([
   { word: "Ceinture de force", re: "ceintures?(?: (?:de force|de muscu\\w*|lombaire))?", kit: true, text: "Une ceinture large, portée pour des charges très lourdes. Au début, tu n'en as pas besoin : apprends d'abord à serrer le ventre." },
   { word: "Magnésie", re: "magnesie", kit: true, text: "Une poudre blanche qui garde les mains sèches pour mieux tenir la barre. Vérifie que ta salle l'accepte." },
   // L'assiette
-  { word: "Calorie", re: "calories?|kcal|kilo ?calories?", text: "Une mesure de l'énergie : celle qu'il y a dans un aliment, et celle que ton corps dépense. Pas besoin de les compter pour commencer." },
+  { word: "Calorie", re: "calories?|kcal|kilo ?calories?", text: "Une mesure de l'énergie : celle qu'il y a dans un aliment, et celle que ton corps dépense. Pas besoin de les compter toi-même." },
   { word: "Protéine", re: "proteines?|prots?", text: "Ce qui construit et répare tes muscles. Il y en a dans les œufs, le poisson, la viande, les yaourts, le tofu et les lentilles : une part à chaque repas." },
   { word: "Glucide", re: "glucides?|carbs?|hydrates? de carbone", text: "Le carburant de tes séances : pain, riz, pâtes, pommes de terre, fruits." },
   { word: "Lipide", re: "lipides?|(?:bonnes? )?graisses?|bons? gras", text: "Les graisses de ce que tu manges : huile, beurre, noix, avocat, poissons gras. Ton corps en a besoin d'un peu à chaque repas." },
-  { word: "Macros", re: "macros?(?: ?-?nutriments?)?", text: "Les trois grandes familles de ce que tu manges : protéines, glucides et lipides. Pas besoin de les compter pour commencer." },
+  { word: "Macros", re: "macros?(?: ?-?nutriments?)?", text: "Les trois grandes familles de ce que tu manges : protéines, glucides et lipides. Pas besoin de les compter toi-même." },
   { word: "Féculent", re: "feculents?|sucres? lents?", text: "Riz, pâtes, pain, pommes de terre, semoule : ce qui cale et donne de l'énergie. Environ un quart de ton assiette." },
   { word: "Fibre", re: "fibres?(?: alimentaires?)?", text: "La partie des plantes que tu ne digères pas : légumes, fruits, lentilles, pain complet. Elles calent, et aident ton ventre à bien fonctionner." },
   { word: "Oméga 3", re: "omegas? ?-?(?:3|trois)", text: "De bonnes graisses : sardines, maquereau, saumon, huile de colza, noix." },
