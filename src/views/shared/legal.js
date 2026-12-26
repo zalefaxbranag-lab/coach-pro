@@ -56,7 +56,7 @@ export function Legal() {
         boutons n'effacent qu'${APP_NAME}.</p>
       <h2>Intelligence artificielle</h2>
       <ul>
-        <li>Rien ne part à l'<strong>IA</strong> sans un geste de ta part : importer un programme, dicter, toucher « Écrire
+        <li>Rien ne part à l'<strong>IA</strong> sans un geste de ta part : importer un programme, dicter, prendre un plat en photo, toucher « Écrire
           avec ton copilote », « Réécrire » ou « Résumer avec ton copilote », poser une question à l'assistant. Seule
           exception : le réglage « Bilans préparés », si le coach l'allume dans Moi (chaque bilan ouvert part alors
           à l'IA, pour préparer le résumé et le brouillon).</li>
@@ -68,6 +68,10 @@ export function Legal() {
           signalée », sans zone ni date), ses réponses au bilan et leurs derniers messages, tels qu'ils sont écrits.
           Jamais : le nom de famille, le numéro de téléphone noté sur la fiche, l'âge, le questionnaire santé, le cycle, les
           photos, les alertes, les notes privées du coach ni les paiements.</li>
+        <li>Un plat en photo : la photo part à l'IA, réduite et sans le lieu où elle a été prise, avec le moment du repas (matin,
+          midi…). Si tu corriges, tes mots et ce que l'app avait lu partent aussi. Un repas écrit : l'app le lit d'abord sur ton
+          téléphone ; s'il y a un mot qu'elle ne comprend pas, ta phrase part à l'IA. Jamais ton prénom, ton poids ni le reste de
+          ton suivi. Cadre l'assiette, pas les visages.</li>
         <li>Un message qui parle d'un signe grave, de violences, de repas sautés, de règles absentes, d'alcool ou de mal-être
           ne part pas à l'IA quand l'app le reconnaît : la réponse est écrite sur le téléphone. Elle ne reconnaît pas toutes les
           façons de le dire.</li>
@@ -75,7 +79,7 @@ export function Legal() {
         <li>Les textes produits par l'IA sont signalés : « Brouillon IA » (message proposé au coach), « Résumé par ton
           copilote » (bilan) ou « Rédigé par l'IA » (programme importé, dictée, réponse de l'assistant). Un brouillon relu et envoyé
           par le coach devient son message. Rien n'est noté sans ton accord : tu relis ce que l'IA propose avant que ce soit
-          enregistré.</li>
+          enregistré. Un repas, lui, se note tout de suite : ses chiffres portent un « ≈ », et chaque portion se corrige.</li>
         <li>L'IA ne s'appelle jamais « coach » : côté coach, c'est « ton copilote » ; côté élève, c'est
           « l'assistant » de son coach.</li>
       </ul>
@@ -86,13 +90,17 @@ export function Legal() {
       <p>${APP_NAME} n'est pas un dispositif médical et ne remplace pas un professionnel de santé. En cas de douleur dans la
         poitrine, de malaise ou d'essoufflement anormal : arrête l'effort et appelle le 15 ou le 112. En cas d'idées
         noires : appelle le 3114 (gratuit, 24 h/24).</p>
+      <p>Nutrition : les calories et les portions sont des estimations, à la louche même quand elles ont l'air précises. Repères, journées
+        types et idées de repas viennent de formules générales, pas d'un avis diététique. Grossesse, maladie, traitement, allergie,
+        rapport difficile à la nourriture : vois d'abord un professionnel de santé. En cas d'allergie, vérifie toujours l'étiquette.</p>
       <h2>Hébergement</h2>
       <p>L'app est hébergée par GitHub Pages (GitHub, Inc., 88 Colin P. Kelly Jr. Street, San Francisco, CA 94107,
         États-Unis). Les données des comptes, chiffrées, sont gardées chez Supabase, sur des serveurs situés à Paris. Le relais d'IA
         tourne aussi chez Supabase.</p>
       <h2>Crédits</h2>
       <p>Polices Inter et Inter Tight (licence SIL Open Font), icônes Lucide (licence ISC), Preact (licence MIT),
-        htm (licence Apache 2.0).</p>
+        htm (licence Apache 2.0). Photos de plats de la démo : <a href="https://github.com/google-research-datasets/Nutrition5k" target="_blank" rel="noopener noreferrer">Nutrition5k</a>
+        (Google Research), <a href="https://creativecommons.org/licenses/by/4.0/deed.fr" target="_blank" rel="noopener noreferrer">licence CC BY 4.0</a>, recadrées.</p>
       </article><//></div>
     </div></div>
   </div>`;

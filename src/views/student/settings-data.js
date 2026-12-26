@@ -16,7 +16,7 @@ import { SCOPES } from "./privacy-scopes.js";
 import { equipLabel } from "./onboarding-solo.js";
 import { LEVEL_NAME, LEVEL_TEXT } from "./settings-words.js";
 import { coachOnDevice } from "../../engine/reach.js";
-import { beforeSession, tzOf, shownMessages } from "../../engine/index.js";
+import { MOMENT_NAMES, beforeSession, noDoses, planOf, trackedOn, tzOf, shownMessages } from "../../engine/index.js";
 import { MARK, buildDocument, buildFile, mediaOf, mediaText } from "../shared/backup-file.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
@@ -71,9 +71,9 @@ const esc = v => String(v ?? "").replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": 
 /** @type {Record<string, string>} */
 const NUTRITION_WORDS = {
   aucune: "Pas de suivi des repas",
-  habitudes: "Repas notés en habitudes, sans chiffres",
-  calories: "Repas avec des repères de calories",
-  macros: "Repas avec des repères de calories et de protéines",
+  habitudes: "Repas notés, sans chiffres",
+  calories: "Repas et calories",
+  macros: "Repas, calories, protéines, glucides et lipides",
 };
 const SLEEP_WORDS = ["", "mal dormi", "sommeil moyen", "bien dormi"];
 const ENERGY_WORDS = ["", "énergie basse", "énergie moyenne", "énergie haute"];
@@ -217,6 +217,9 @@ export function myDataHtml(w, clientId, now, tz, load = null) {
   const meals = [];
   /** @type {string[][]} */
   const cycle = [];
+  /** @type {string[][]} */
+  const kept = [];
+  const bare = nutritionModeOf(c) === "habitudes"; // « Sans chiffres » : le document non plus (tout est dans l'export technique)
   for (const k of keys) {
     const d = days[k] || {};
     for (const l of Array.isArray(d.sessions) ? d.sessions : []) {
@@ -245,11 +248,19 @@ export function myDataHtml(w, clientId, now, tz, load = null) {
     for (const m of MEASURES) { const v = (d.measures || {})[m.id]; if (v && Number.isFinite(v.cm)) tape.push([dayText(k), esc(m.name), `${esc(cmTxt(v.cm))}${by(v)}`]); }
     for (const m of Array.isArray(d.meals) ? d.meals : []) {
       const n = mealNums(m), known = n.kcal > 0 || !m.kcal; // un repas mal lu avant se lit comme il compte (VE-11)
-      const nums = [known && Number.isFinite(m.kcal) ? `${n.kcal} kcal` : "", known && Number.isFinite(m.protein) ? `${n.protein} g de protéines` : ""].filter(Boolean).join(", ");
-      meals.push([dayText(k), esc(m.label || ""), `${esc(m.text || "")}${nums ? `<br><span class="muted">${esc(nums)}</span>` : ""}`]);
+      const gram = (/** @type {string} */ f, /** @type {string} */ word) => (known && Number.isFinite(m[f]) ? `${Math.round(f === "protein" ? n.protein : m[f])} g de ${word}` : "");
+      const nums = bare ? "" : [known && Number.isFinite(m.kcal) ? `${n.kcal} kcal` : "", gram("protein", "protéines"), gram("carbs", "glucides"), gram("fat", "lipides")].filter(Boolean).join(", ");
+      const say = (/** @type {any} */ t) => (bare ? noDoses(t) : String(t || "")), what = m.text ? say(m.text) : (m.foods || []).map((/** @type {any} */ f) => (bare ? f.name : `${f.name} ${Math.round(f.g)} g`)).join(", ");
+      meals.push([dayText(k), esc(say(m.label)), [esc(what), nums ? `<span class="muted">${esc(nums)}</span>` : ""].filter(Boolean).join("<br>")]);
     }
+    const did = [...Object.keys(d.habits || {}).filter(h => d.habits[h] === true), ...trackedOn(w, clientId, k).filter(t => t.value !== null).map(t => `${t.name} : ${t.txt}`)];
+    if (did.length) kept.push([dayText(k), did.map(esc).join("<br>")]);
     if (d.cycle && d.cycle.flow) cycle.push([dayText(k), esc(FLOW_WORDS[d.cycle.flow] || "")]);
   }
+
+  // La journée type
+  const plan = /** @type {any} */ (planOf(c)), menuOf = (/** @type {any[]} */ l) => table(["Repas", "Quoi"], l.map(m => [esc(MOMENT_NAMES[/** @type {'midi'} */ (m.moment)] || ""), esc((m.foods || []).map((/** @type {any} */ f) => (bare ? f.name : `${f.name} ${Math.round(f.g)} g`)).join(", "))]));
+  const planHtml = plan ? `${menuOf(plan.meals)}${plan.rest && plan.rest.length ? `<h3>Les jours de repos</h3>${menuOf(plan.rest)}` : ""}${plan.note ? `<p class="muted">${esc(plan.by === "coach" ? `Le mot ${deNom(coachName || "ton coach")} : ${plan.note}` : plan.note)}</p>` : ""}` : "";
 
   // Messages (dans l'ordre), bilans, assistant
   const who = (/** @type {string} */ from) => (from === "coach" ? coachName || "Coach" : from === "eleve" ? "Toi" : APP_NAME);
@@ -288,7 +299,9 @@ export function myDataHtml(w, clientId, now, tz, load = null) {
     section("Forme du jour", forme.length ? table(["Jour", "Forme"], forme) : ""),
     section("Poids", weights.length ? table(["Jour", "Poids"], weights) : ""),
     section("Mensurations", tape.length ? table(["Jour", "Tour", "Mesure"], tape) : ""),
+    section("Ma journée type", planHtml),
     section("Repas", meals.length ? table(["Jour", "Repas", "Ce que tu as noté"], meals) : ""),
+    section("Habitudes et suivis", kept.length ? table(["Jour", "Fait"], kept) : ""),
     section("Cycle", cycle.length ? table(["Jour", "Noté"], cycle) : ""),
     section(coach ? `Messages avec ${coachName}` : "Messages", msgs.length ? table(["Quand", "Qui", "Message"], msgs) : ""),
     section("Bilans de la semaine", checkins.length ? table(["Semaine", "Ce que tu as dit"], checkins) : ""),

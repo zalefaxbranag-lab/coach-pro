@@ -73,13 +73,14 @@ function LevelLine({ level, from }) {
   </span>`;
 }
 
-/** Comment on gagne des points, en cinq lignes : aucune ne pousse à forcer. */
+/** Comment on gagne des points : aucune ligne ne pousse à forcer, ni à manger moins. */
 const RULES = [
   ["calendar-check", "leaf", "Une séance faite, même courte ou adaptée", E.POINTS.seance],
   ["flame", "flame", "Toutes tes séances de la semaine", E.POINTS.semaine],
   ["clipboard-list", "accent", "Ton bilan de la semaine", E.POINTS.bilan],
   ["trophy", "gold", "Un record", E.POINTS.record],
   ["check", "sky", "Une habitude cochée", E.POINTS.habitude],
+  ["utensils", "leaf", "Un repas noté, quel qu'il soit (trois par jour)", E.POINTS.repas],
 ];
 
 /** La page « Mon élan » : le niveau, ce qui est fait, les prochains paliers et ceux déjà gagnés. @param {{ me: Client, w: World, now: number }} p */
@@ -122,7 +123,7 @@ export function ElanPage({ me, w, now }) {
     </section>`}
     <section class="section">
       <${Collapsible} title="Comment on gagne des points">
-        <div class="gm-rules">${RULES.filter(r => !(solo && r[1] === "accent")).map(([icon, tone, text, pts]) => html`<div class="gm-rule" key=${text}>
+        <div class="gm-rules">${RULES.filter(r => !(solo && r[1] === "accent") && !(r[0] === "utensils" && E.nutritionModeOf(me) === "aucune")).map(([icon, tone, text, pts]) => html`<div class="gm-rule" key=${text}>
           <span class=${`tile ${tone}`} aria-hidden="true"><${Icon} name=${icon} /></span><span class="grow">${text}</span><b class="tnum">+${pts}</b></div>`)}</div>
         <p class="small sub">Rien ne se perd : aucun point retiré, aucun classement. Une pause ou une maladie ne casse pas ta série.</p>
       <//>

@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { HEALTH_IDS } from "../../src/domain/health.js";
 import { tsAt } from "../../src/lib/dates.js";
 import { buildSoloWorld } from "../../src/views/student/onboarding-solo.js";
-import { exportFileName, backupFileName, myDataExport, soloBackup, validateSoloBackup } from "../../src/views/student/settings-data.js";
+import { exportFileName, backupFileName, myDataExport, myDataHtml, soloBackup, validateSoloBackup } from "../../src/views/student/settings-data.js";
 
 const TZ = "Europe/Paris";
 const NOW = tsAt("2026-12-20", 10, 0, TZ);
@@ -48,6 +48,23 @@ test("export : mes données seulement, jamais les notes privées du coach, ses �
   assert.ok(x.programme && x.programme.id === w.clients[0].programId);
   assert.ok(!JSON.stringify(x).includes("Note privée du coach"));
   assert.equal(myDataExport(/** @type {any} */ (w), "inconnu", NOW), null);
+});
+
+test("document lisible : repas, journée type, habitudes et suivis ; « Sans chiffres » n'y écrit ni calories ni grammes", () => {
+  const w = /** @type {any} */ (demo()), food = [{ name: "Riz cuit", g: 200, kcal: 260, protein: 5, carbs: 56, fat: 1 }];
+  const me = { ...w.clients[0], nutrition: "macros", nutritionSet: true, mealPlan: { at: 1, by: "coach", meals: [{ id: "p1", moment: "midi", foods: food }], note: "Doucement au début." },
+    trackers: [{ id: "eau", name: "Eau", kind: "compte", icon: "droplet", unit: "verres", goal: 6, by: "eleve" }], ownTrackers: [{ id: "cig", name: "Cigarettes", kind: "compte", icon: "x" }] };
+  const day = { date: "2026-12-19", sessions: [], habits: { "Boire 1,5 L d'eau": true, "Marcher": false }, track: { eau: 4 }, own: { cig: 2 },
+    meals: [{ id: "m1", at: NOW - 864e5, label: "200 g de riz et un oeuf", text: "200 g de riz et un oeuf", kcal: 340, protein: 12, carbs: 57, fat: 7, by: "eleve" }] };
+  const of = (/** @type {string} */ nutrition) => String(myDataHtml(/** @type {any} */ ({ ...w, clients: [{ ...me, nutrition }, w.clients[1]], days: { ...w.days, julie: { "2026-12-19": day } } }), "julie", NOW, TZ)).replace(/[\u00a0\u202f]/g, " ");
+  const t = of("macros"), food0 = (/** @type {string} */ x) => x.slice(x.indexOf("<h2>Ma journée type"), x.indexOf("<h2>Messages"));
+  assert.match(t, /340 kcal, 12 g de protéines, 57 g de glucides, 7 g de lipides/);
+  assert.match(t, /<h2>Ma journée type<\/h2>.*Déjeuner.*Riz cuit 200 g.*Le mot de Léa : Doucement au début\./s);
+  assert.match(t, /<h2>Habitudes et suivis<\/h2>.*Boire 1,5 L d'eau<br>Eau : 4 sur 6.*Cigarettes : 2/s);
+  assert.ok(!/Marcher/.test(t), "pas cochée, pas écrite");
+  const bare = food0(of("habitudes"));
+  assert.match(bare, /Riz et un oeuf/); assert.match(bare, /Riz cuit/);
+  assert.ok(!/kcal|\d+ g\b|protéines|glucides/.test(bare), bare.slice(0, 600));
 });
 
 test("sauvegarde solo : aller-retour JSON accepté et réparé", () => {
