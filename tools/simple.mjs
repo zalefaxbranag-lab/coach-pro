@@ -19,6 +19,7 @@ export const SCREENS = {
     ["Élèves", "#/coach/eleves", 1600, 22, 12, 80],
     ["Fiche élève", "#/coach/eleve/julie", 1200, 14, 9, 70],
     ["Fiche › programme", "#/coach/eleve/julie?tab=programme", 1400, 18, 10, 80],
+    ["Fiche › nutrition", "#/coach/eleve/julie?tab=nutrition", 2100, 30, 16, 80],
     ["Programmes", "#/coach/programmes", 1200, 12, 8, 70],
     ["Paiements", "#/coach/activite", 1200, 12, 8, 60],
     ["Moi", "#/coach/moi", 900, 12, 11, 60],
@@ -26,6 +27,7 @@ export const SCREENS = {
   eleve: [
     ["Aujourd'hui", "#/eleve", 1100, 10, 7, 60],
     ["Séances", "#/eleve/seances", 1100, 12, 9, 60],
+    ["Nutrition", "#/eleve/nutrition", 2100, 32, 16, 80],
     ["Progrès", "#/eleve/progres", 1400, 12, 8, 60],
     ["Moi", "#/eleve/moi", 900, 12, 11, 60],
     ["Forme", "#/eleve/forme", 844, 12, 12, 50],

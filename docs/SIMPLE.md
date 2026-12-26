@@ -102,7 +102,8 @@ bouton plein ; ce qui est obligatoire d'abord.
 - Un mot du coach non lu : une ligne avec son visage. Lu : il disparaît d'ici (il est dans Messages).
 - « Ma semaine » : l'anneau des séances, les jours, la flamme des semaines d'affilée, le niveau. Toucher la carte ouvre « Mon élan ».
   Rien avant la première séance ; elle s'efface quand une douleur ou un signe passe avant.
-- « Ma journée » : habitudes et repas du jour, en lignes à cocher ; rien si le coach n'a rien prévu.
+- « Ma journée » : habitudes et repas du jour, en lignes à cocher ; le prochain repas prévu se lit en clair ; dessous, « Prendre mon
+  plat en photo ».
 - UN bouton discret « Noter quelque chose » : raconter ma journée, mon poids, un repas, une douleur, corriger hier.
 - Premier jour, pas encore de programme : « Léa prépare ton programme. Tu le recevras ici. » et une seule chose à faire.
 
@@ -111,6 +112,10 @@ faite ». Tout le reste (remplacer, douleur, note, vidéo, réglages du repos) s
 visibles.
 
 **Séances** — « C'est quoi ma semaine ? » : la semaine, la suite en lignes, une ligne « Mon programme » qui ouvre le tout.
+
+**Nutrition** — « Il me reste quoi, et je note comment ? » : la semaine en sept ronds, un anneau (ce qui reste), trois barres, UN gros
+bouton « Prendre mon plat en photo ». Puis le prochain repas prévu (« Mangé » / « Autre chose »), les repas du jour, un seul conseil, ses
+suivis. Le reste en lignes : Ma semaine · Ma journée type · Idées de repas · Mes réglages. Jamais un reproche, jamais « tu as dépassé ».
 
 **Progrès** — « Est-ce que ça marche ? » : une phrase forte et vraie, puis trois lignes au plus (mes records, mon poids,
 ma régularité) qui ouvrent chacune leur page, et la carte du corps : les muscles travaillés en quatre semaines. Pas encore de quoi le dire : « Tes premiers progrès arrivent après 2 séances. »

@@ -36,11 +36,12 @@ le reste rangé sous « ⋯ » (`More`, `src/ui/more.js`) ou derrière une ligne
   `src/views/student/student-a.css` (`sa-`), `student-b.css` (`sb-`), `student-c.css` (`sc-`). N'écris que dans la tienne, avec
   ton préfixe. Le style en ligne se limite aux dimensions calculées et aux variables (`--hue`, `--gap`).
 - **Une couleur par chose, partout la même** : `--rose` le cycle, `--gold` les records, `--flame` la régularité, `--sky` le sommeil,
-  l'eau et les bilans, `--leaf` ce qui est fait et l'argent, l'accent (la couleur du coach) la séance. La vive (`--gold`) pour les
+  l'eau et les bilans, `--leaf` ce qui est fait et l'argent, l'accent (la couleur du coach) la séance. Dans l'assiette : `--nu-p` protéines, `--nu-c` glucides,
+  `--nu-f` lipides, partout les mêmes, avec leur nom écrit. La vive (`--gold`) pour les
   formes, `--gold-text` pour les mots, `--gold-bg` pour les fonds ; en `tone` sur `Row`, `Badge`, `Status`, `Medal`, `Ring`. Rouge et
   orange d'alerte restent aux alertes. Un gris posé sur le halo du haut de page : `--text-3-on-soft`.
-- **Le jeu, avec tenue** (`gm-`, partagé, dans `styles.css`). Élève : des points pour ce qui est fait, jamais retirés, rien pour le poids
-  ni les repas ; une séance courte, adaptée ou douce vaut une séance entière ; semaine en cours sans séance : « en attente », jamais
+- **Le jeu, avec tenue** (`gm-`, partagé, dans `styles.css`). Élève : des points pour ce qui est fait, jamais retirés, rien pour le poids ;
+  un repas noté rapporte pareil quel qu'il soit, jamais plus pour avoir moins mangé ; une séance courte, adaptée ou douce vaut une séance entière ; semaine en cours sans séance : « en attente », jamais
   perdue. Coach : ni points ni niveau, mais l'anneau du jour, la semaine de ses élèves, les bravos à envoyer (un mot prêt, rien ne part
   tout seul) et ses paliers. Aucun classement ; le niveau de l'élève ne se dit qu'à l'élève ; ce qui manque à un corps, qu'au coach.
   **Rien ne se fête à côté** d'une douleur forte, d'un signe grave ou d'une grossesse (`mustCare`, `noCheer`, `engine/team.js`).

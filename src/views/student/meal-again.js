@@ -9,7 +9,7 @@ import * as E from "../../engine/index.js";
 import { Icon } from "../../ui/icons.js";
 import { stopEcho } from "./echo.js";
 import { pastWord } from "./past-words.js";
-import { MealThumb } from "../shared/food-ui.js";
+import { MealThumb, mealName } from "../shared/food-ui.js";
 
 /** @typedef {import("../../engine/meals-again.js").AgainList} AgainList */
 /** @typedef {import("../../lib/types.js").Meal} Meal */
@@ -43,9 +43,9 @@ export function MealAgain({ again, per, today, tz, asked = false, onPick }) {
       const n = per !== "rien" && typeof meal.kcal === "number" ? mealNums(meal) : null, m = E.mealMoment(meal, tz);
       const often = day ? (!moment && m ? E.MEAL_MOMENTS[m] : "") : times > 1 ? (every ? `${times} fois` : `${times} fois en deux ${kind === "lettres" ? "mois" : "semaines"}`) : dayWord(last, today);
       const sub = [n && n.kcal ? `${num(n.kcal, 0)} kcal` : "", n && n.kcal && per === "macros" ? `${num(n.protein, 0)} g de protéines` : "", often].filter(Boolean).join(" · ");
-      return html`<button type="button" class="sa-again-b" key=${meal.id} aria-label=${`Refaire ce repas : ${meal.label}${sub ? `, ${sub}` : ""}`} onClick=${() => onPick(meal)}>
+      return html`<button type="button" class="sa-again-b" key=${meal.id} aria-label=${`Refaire ce repas : ${mealName(meal, per)}${sub ? `, ${sub}` : ""}`} onClick=${() => onPick(meal)}>
         ${every ? html`<${MealThumb} meal=${meal} size=${44} />` : html`<${Icon} name="repeat" size=${18} />`}
-        <span class="grow"><span class="clamp2 wrap-any">${meal.label}</span>${sub && html`<span class="subline tnum">${cap(sub)}</span>`}</span>
+        <span class="grow"><span class="clamp2 wrap-any">${mealName(meal, per)}</span>${sub && html`<span class="subline tnum">${cap(sub)}</span>`}</span>
         <${Icon} name="plus" size=${20} />
       </button>`;
     })}

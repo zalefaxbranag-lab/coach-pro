@@ -15913,6 +15913,207 @@ J("E152", "élève", "Ses réglages : « Sans chiffres » enlève tout nombre, �
   });
 });
 
+/** Ce que la fiche du coach montre de la nutrition, et ce que l'app de l'élève en a. @param {any} t @param {string} id */
+const nutOf = (t, id) => t.world(async (/** @type {any} */ w, /** @type {string} */ id) => {
+  const E = await import(new URL("src/engine/index.js", document.baseURI).href), c = E.clientOf(w, id), n = E.nutritionFor(w, id, Date.now()), p = E.planOf(c);
+  return { mode: E.nutritionModeOf(c), kcal: n && n.target ? n.target.kcal : null, protein: n && n.target ? n.target.protein : null, fixed: !!(n && n.target && n.target.byCoach), plan: p ? { by: p.by, n: p.meals.length, kcal: Math.round(E.planTotal(p.meals).kcal), rest: p.rest ? Math.round(E.planTotal(p.rest).kcal) : null, note: p.note || "" } : null };
+}, id);
+
+J("C150", "coach", "Journée type : Léa en propose une à Camille d'un toucher, la change, ajoute un mot ; Camille la trouve et la coche ; le repère bouge, les portions suivent ; un plan collé se lit ; retirée, elle revient", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: new Date("2026-12-21T12:20:00+01:00") });
+  await t.enterCoach();
+  const plan = t.page.locator("section[aria-label='Sa journée type']");
+  /** L'éditeur ouvert. */
+  const editor = () => t.sheetOpen(/^Journée type de Camille$/);
+  await t.step("« Proposer une journée » : des repas prêts, au repère de Camille ; « Une autre idée » en change", async () => {
+    await t.go("#/coach/eleve/camille?tab=nutrition");
+    await t.tap(/^Proposer une journée$/);
+    const s = await editor(), rows = () => s.locator(".nu-emeal-h").allInnerTexts(), first = await rows();
+    ok(first.length >= 3 && first.every((/** @type {string} */ x) => /kcal/.test(x)), `repas proposés : ${first.join(" | ")}`);
+    const said = await plain(s.locator(".nu-sum").innerText()), [got, want] = (/([\d ]+) kcal \/ ([\d ]+)/.exec(said) || []).slice(1).map((/** @type {string} */ x) => Number(x.replace(/ /g, "")));
+    ok(want > 1200 && Math.abs(got - want) / want < 0.06, `total ${got}, repère ${want} (« ${said} »)`);
+    await t.shot("proposee");
+    await t.tap(/^Une autre idée$/, s);
+    ok((await rows()).join() !== first.join(), "« Une autre idée » ne change rien");
+  });
+  await t.step("un aliment ajouté, un mot, « Enregistrer » ; le fil le dit au bon nom", async () => {
+    const s = await editor();
+    await s.locator(".nu-emeal-h").first().click();
+    await t.tap(/^Ajouter un aliment$/, s);
+    await s.getByRole("textbox", { name: /aliment/i }).first().fill("kiwi");
+    await s.locator(".nu-find .nu-hit").first().click();
+    ok(/Kiwi/i.test(await textOf(s.locator(".nu-emeal.open"))), "le kiwi n'est pas dans le repas");
+    await s.getByRole("textbox", { name: "Un mot pour Camille" }).fill("Commence simple, on ajuste vendredi.");
+    await t.tap(/^Enregistrer$/, s);
+    await t.toast(/Journée type de Camille enregistrée\. Camille la trouve dans sa nutrition\./);
+    await t.sheetClosed();
+    ok(/depuis le 21/.test(await textOf(plan)), `carte : ${await textOf(plan)}`);
+    await plan.scrollIntoViewIfNeeded();
+    await t.shot("chez-lea");
+    const n = await nutOf(t, "camille");
+    ok(n.plan?.by === "coach" && n.plan.note === "Commence simple, on ajuste vendredi.", JSON.stringify(n.plan));
+    await t.ficheTab("Messages");
+    await t.see(new RegExp(`Tu as écrit sa journée type : ${n.plan.n} repas, `));
+    await t.notSee(/Léa a écrit ta journée type/, "le fil parle à Camille chez Léa");
+  });
+  await t.step("chez Camille : le repas de midi l'attend, le mot de Léa aussi ; « Mangé » le compte", async () => {
+    await t.go("#/coach");
+    await t.enterStudent("Camille");
+    await openFood(t);
+    await t.see(/Maintenant/i);
+    ok(/Déjeuner/.test(await textOf(t.page.locator(".nu-next"))), `prochain repas : ${await textOf(t.page.locator(".nu-next"))}`);
+    await t.tap(/^Mangé$/);
+    await t.toast(/Repas noté/);
+    await openFoodPage(t, "journee");
+    await t.see(/Commence simple, on ajuste vendredi\./);
+    await t.shot("chez-camille");
+  });
+  await t.step("Léa monte son repère : « Ajuster les portions au repère » remet la journée à la bonne taille", async () => {
+    await t.toCoach();
+    await t.go("#/coach/eleve/camille?tab=nutrition");
+    const s = await openTargets(t, "Camille");
+    await t.tap(/^Fixer la cible$/, s);
+    const more = s.getByRole("button", { name: /^Calories par jour : plus/i }).first();
+    for (let i = 0; i < 9; i++) await more.click();
+    await t.tap(/^Enregistrer$/, s);
+    await t.toast(/Cible de Camille : 2 \d{3} kcal par jour\./);
+    await t.tap(/^Fermer$/, s);
+    await t.sheetClosed();
+    const was = await nutOf(t, "camille");
+    await t.tap(/^Ajuster les portions au repère$/);
+    await t.toast(/Portions ajustées au repère\./);
+    const now = await nutOf(t, "camille");
+    ok(was.kcal === now.kcal && Math.abs(now.plan.kcal - now.kcal) / now.kcal < 0.06 && now.plan.kcal > was.plan.kcal, `journée ${was.plan.kcal} → ${now.plan.kcal}, repère ${now.kcal}`);
+    await t.notSee(/Ajuster les portions au repère/, "l'ajustement se repropose");
+  });
+  await t.step("un plan écrit ailleurs se colle ; ce qui n'est pas reconnu est dit ; une journée à part pour les jours de repos", async () => {
+    await t.tap(/^Modifier$/, plan);
+    const s = await editor();
+    await t.tap(/^Coller un plan$/, s);
+    await s.getByRole("textbox", { name: "Le plan à coller" }).fill("Petit-déjeuner : 80 g de flocons d'avoine, 200 ml de lait, 1 banane\nDéjeuner : 150 g de poulet, 200 g de riz, 150 g de brocolis\nDîner : 2 oeufs, 80 g de pain, 1 xyloglou");
+    await t.tap(/^Lire ce plan$/, s);
+    await t.see(/Pas reconnu/);
+    ok(/xyloglou/.test(await textOf(s)), "l'aliment inconnu n'est pas nommé");
+    ok((await s.locator(".nu-emeal-h").count()) === 3, `repas lus : ${await s.locator(".nu-emeal-h").count()}`);
+    await t.shot("collee");
+    await t.tap(/^Une autre journée pour les jours de repos$/, s);
+    ok(await s.getByRole("button", { name: "Jours de repos", exact: true }).getAttribute("aria-pressed") === "true", "la journée de repos ne s'ouvre pas");
+    await s.locator(".nu-emeal-h").nth(1).click();
+    await t.tap(/^Retirer ce repas$/, s);
+    await t.tap(/^Enregistrer$/, s);
+    await t.sheetClosed();
+    const n = await nutOf(t, "camille");
+    ok(n.plan.n === 3 && n.plan.rest !== null && n.plan.rest < n.plan.kcal, `séance ${n.plan.kcal}, repos ${n.plan.rest}`);
+    ok(await plan.getByRole("button", { name: "Jours de repos", exact: true }).count() === 1, "la carte ne montre pas les deux journées");
+  });
+  await t.step("« Retirer » : demandé, puis « Annuler » la remet entière", async () => {
+    const was = JSON.stringify((await nutOf(t, "camille")).plan);
+    await t.tap(/^Retirer$/, plan);
+    await t.tap(/^Retirer$/, await t.sheetOpen(/Retirer sa journée type/));
+    await t.toast(/Journée type retirée\./);
+    ok((await nutOf(t, "camille")).plan === null, "la journée type est encore là");
+    await t.see(/Proposer une journée/);
+    await t.undoToast();
+    ok(JSON.stringify((await nutOf(t, "camille")).plan) === was, "« Annuler » ne la remet pas");
+  });
+});
+
+J("C151", "coach", "Repères et affichage : la cible d'Antoine se change, se rend à l'app et se reprend ; « Sans chiffres » n'en laisse aucun chez Léa non plus ; coupée puis rallumée d'un toucher", { se: true }, async t => {
+  await t.page.clock.install({ time: new Date("2026-12-21T12:20:00+01:00") });
+  await t.enterCoach();
+  const tab = () => t.go("#/coach/eleve/antoine?tab=nutrition"), was = await nutOf(t, "antoine");
+  await t.step("changée, puis calculée par l'app, puis « Annuler » : chaque fois le bon chiffre", async () => {
+    await tab();
+    const s = await openTargets(t, "Antoine");
+    await t.see(/Cible fixée par toi : 2 500 kcal et 170 g de protéines par jour\./);
+    await t.tap(/^Changer la cible$/, s);
+    await s.getByRole("button", { name: /^Calories par jour : plus/i }).first().click();
+    await t.shot("cible");
+    await t.tap(/^Enregistrer$/, s);
+    await t.toast(/Cible d'Antoine : 2 550 kcal par jour\./);
+    ok((await nutOf(t, "antoine")).kcal === 2550, `cible ${(await nutOf(t, "antoine")).kcal}`);
+    await t.tap(/^Laisser l'app calculer$/, s);
+    await t.toast(/Cible d'Antoine : calculée par l'app\./);
+    const app = await nutOf(t, "antoine");
+    ok(!app.fixed && app.kcal > 1500, JSON.stringify(app));
+    await t.see(/Cible calculée pour son poids et son objectif/);
+    await t.undoToast();
+    ok((await nutOf(t, "antoine")).kcal === 2550, "« Annuler » ne rend pas la cible");
+    await t.tap(/^Fermer$/, s);
+    await t.sheetClosed();
+  });
+  await t.step("« Sans chiffres » : plus une calorie dans l'onglet de Léa ; les repas restent", async () => {
+    const s = await openTargets(t, "Antoine");
+    await t.tap(/^Sans chiffres/, s);
+    await t.toast(/Nutrition d'Antoine : sans chiffres\./);
+    await t.tap(/^Fermer$/, s);
+    await t.sheetClosed();
+    const txt = await textOf(t.page.locator(".ca-food"));
+    ok(!/kcal|calorie|\d\s*g\b|protéines|glucides|lipides/i.test(txt), `il reste des chiffres : ${(/.{0,60}(?:kcal|calorie|\d\s*g\b|protéines|glucides|lipides).{0,60}/i.exec(txt) || [""])[0]}`);
+    await t.shot("sans-chiffres");
+  });
+  await t.step("coupée : l'onglet le dit et la rallume, avec ce qui était noté", async () => {
+    const s = await openTargets(t, "Antoine");
+    await t.tap(/^Aucune/, s);
+    await t.see(/Pas de nutrition avec Antoine/);
+    await t.shot("coupee");
+    await t.tap(/^L'allumer$/);
+    await t.toast(/Nutrition allumée pour Antoine\./);
+    const n = await nutOf(t, "antoine");
+    ok(n.mode === "macros" && n.kcal === 2550, JSON.stringify(n));
+    await t.see(/Sa semaine/);
+    ok(was.kcal === 2500, "la démo a changé de cible");
+  });
+});
+
+J("C152", "coach", "Émilie garde ses repas pour elle : rien n'en filtre chez Léa, ni sa journée type, ni son repère, ni ses suivis ; « Lui en parler » écrit le mot ; la journée que Léa écrit lui arrive", { se: true }, async t => {
+  await t.page.clock.install({ time: new Date("2026-12-21T12:20:00+01:00") });
+  await t.enterStudent("Émilie");
+  await t.step("chez Émilie : son repère, sa journée type et un suivi à elle", async () => {
+    await t.world(async (/** @type {any} */ _w) => {
+      const E = await import(new URL("src/engine/index.js", document.baseURI).href), S = await import(new URL("src/lib/store.js", document.baseURI).href), now = Date.now(), id = "emilie";
+      S.store.update("essai", (/** @type {any} */ x) => E.updateClient(x, { clientId: id, patch: { targets: { kcal: 2345, protein: 111, by: "eleve" } } }, now));
+      S.store.update("essai", (/** @type {any} */ x) => E.setMealPlan(x, { clientId: id, meals: E.draftPlan(x, { clientId: id }, now), note: "", by: "eleve" }, now));
+      S.store.update("essai", (/** @type {any} */ x) => E.addTracker(x, { clientId: id, tracker: { name: "Grignotage", kind: "compte" }, by: "eleve" }, now));
+    });
+    await openFood(t);
+    await t.see(/Grignotage/);
+    ok((await nutOf(t, "emilie")).plan?.by === "eleve", "pas de journée type");
+  });
+  await t.step("chez Léa : « garde ses repas pour soi », et rien d'autre ne filtre", async () => {
+    await t.toCoach();
+    await t.go("#/coach/eleve/emilie?tab=nutrition");
+    await t.see(/Émilie garde ses repas pour soi/);
+    const txt = await textOf(t.page.locator(".ca-food"));
+    ok(!/2 345|111 g|Grignotage|faite par/i.test(txt), `Léa lit : ${txt.slice(0, 400)}`);
+    await t.see(/Proposer une journée|L'écrire/);
+    await t.shot("gardes");
+  });
+  await t.step("« Lui en parler » : le mot est prêt, et dit où toucher", async () => {
+    await t.tap(/^Lui en parler$/);
+    const field = t.page.getByRole("textbox", { name: nb(/^(Ton message|Ta réponse|Message à|Réponse à)/) }).locator("visible=true").last();
+    await field.waitFor({ timeout: 6000 }).catch(() => { throw new Check("la conversation ne s'ouvre pas"); });
+    ok(/partage-moi tes repas : onglet Nutrition, « Mes réglages » tout en bas/.test(await plain(field.inputValue())), `le mot : ${await plain(field.inputValue())}`);
+    await t.shot("mot");
+  });
+  await t.step("Léa écrit une journée : Émilie l'a, entière, à la place de la sienne", async () => {
+    await t.go("#/coach/eleve/emilie?tab=nutrition");
+    await t.tap(/^L'écrire(?: moi-même)?$/);
+    const s = await t.sheetOpen(/^Journée type d'Émilie$/);
+    await t.tap(/^Coller un plan$/, s);
+    await s.getByRole("textbox", { name: "Le plan à coller" }).fill("Déjeuner : 150 g de poulet, 200 g de riz\nDîner : 2 oeufs, 80 g de pain");
+    await t.tap(/^Lire ce plan$/, s);
+    await t.tap(/^Enregistrer$/, s);
+    await t.toast(/Journée type d'Émilie enregistrée\./);
+    const n = await nutOf(t, "emilie");
+    ok(n.plan?.by === "coach" && n.plan.n === 2 && n.kcal === 2345, JSON.stringify(n));
+    await t.enterStudent("Émilie");
+    await openFoodPage(t, "journee");
+    await t.see(/par Léa|Léa/);
+    await t.shot("chez-emilie");
+  });
+});
+
 J("C145", "coach", "L'élan du coach : l'anneau du jour avance à chaque sujet réglé, la semaine de ses élèves s'ouvre en un toucher, un bravo tout prêt part quand il l'envoie", { key: true, se: true }, async t => {
   await t.enterCoach();
   const ring = async () => ((await t.page.locator('[aria-label$="aujourd\'hui"][role="img"]').first().getAttribute("aria-label").catch(() => "")) || "").match(/^(\d+) sur (\d+)/) || [];

@@ -6,7 +6,7 @@ import { html, useMemo } from "../../lib/html.js";
 import { num, plural } from "../../lib/format.js";
 import { fmtLong, fmtTime } from "../../lib/dates.js";
 import { mealMacros } from "../../domain/plausible.js";
-import { mealMoment, MOMENT_NAMES, planTotal, sumFoods } from "../../engine/index.js";
+import { mealMoment, MOMENT_NAMES, noDoses, planTotal, sumFoods } from "../../engine/index.js";
 import { Icon } from "../../ui/icons.js";
 import { Ring } from "../../ui/ring.js";
 import { CountUp } from "../../ui/count-up.js";
@@ -77,6 +77,9 @@ export function MealThumb({ meal, size = 52, reading = false }) {
 export const kcalTxt = (v, about = false) => `${about ? `≈${NB}` : ""}${num(v, 0)}${NB}kcal`;
 /** Ses chiffres sont-ils estimés ? Une étiquette, un aliment de la table pesé : non ; une photo, des mots : oui. @param {Meal} m */
 export const isAbout = m => m.sure !== "etiquette" && (m.by === "ia" || !!m.sure || !!m.blobId);
+
+/** Le nom d'un repas, tel que le mode le montre : « Sans chiffres », les grammes qu'on y a écrits ne s'affichent pas. @param {Meal} m @param {Per} per */
+export const mealName = (m, per) => (per === "rien" ? noDoses(m.label) : m.label);
 
 /** Sous le nom d'un repas : son moment, et les chiffres seulement si le mode en montre. @param {Meal} m @param {Per} per @param {string} [tz] */
 export function mealSaid(m, per, tz) {
@@ -179,7 +182,7 @@ export function MealShot({ meal, per, tz, onOpen }) {
   const { url } = useFile(meal.blobId);
   return html`<button type="button" class="nu-pic" onClick=${() => { haptic("tap"); onOpen(); }}>
     <span class=${cx("nu-pic-p", !url && "drawn")} aria-hidden="true">${url ? html`<img src=${url} alt="" draggable="false" />` : html`<${Plate} foods=${meal.foods || []} size=${88} />`}${meal.cheer && html`<span class="nu-bravo"><${Icon} name="thumbs-up" size=${15} /></span>`}</span>
-    <span class="nu-pic-n clamp2 wrap-any">${meal.label}</span><span class="subline tnum clamp2">${mealSaid(meal, per === "macros" ? "kcal" : per, tz)}</span>
+    <span class="nu-pic-n clamp2 wrap-any">${mealName(meal, per)}</span><span class="subline tnum clamp2">${mealSaid(meal, per === "macros" ? "kcal" : per, tz)}</span>
   </button>`;
 }
 

@@ -15,7 +15,7 @@ import { useToast } from "../../ui/screen.js";
 import { useReveal } from "../../ui/reveal.js";
 import { CountUp } from "../../ui/count-up.js";
 import { useFile } from "../shared/use-file.js";
-import { MacroChips, Plate, isAbout, perOf } from "../shared/food-ui.js";
+import { MacroChips, Plate, isAbout, mealName, perOf } from "../shared/food-ui.js";
 import { FoodList, FoodSearch } from "../shared/food-edit.js";
 import { readMeal, readingDone, useReading } from "./meal-reader.js";
 import { useFieldSaid } from "./health-said.js";
@@ -73,7 +73,7 @@ export function MealSheet({ me, date, mealId, shot = "", fresh = false, onAgain,
     if (!token) return;
     haptic("warn");
     onClose();
-    toast(`Repas retiré : ${meal.label}.`, { icon: "trash-2", undo: () => store.revert(token) });
+    toast(`Repas retiré : ${mealName(meal, per)}.`, { icon: "trash-2", undo: () => store.revert(token) });
   };
   const share = (/** @type {number} */ k) => {
     const full = whole.current || (part === 1 ? foods : E.scaleAll(foods, 1 / part));
@@ -102,7 +102,7 @@ export function MealSheet({ me, date, mealId, shot = "", fresh = false, onAgain,
           <${Button} kind="primary" icon="camera" onClick=${() => { gone("Photo retirée"); onAgain(); }}>Reprendre<//>`
         : html`<${Button} class="nu-del" kind="secondary" icon="trash-2" label="Retirer ce repas" onClick=${remove} /><${Button} kind="primary" icon="check" onClick=${done}>${lit ? "Continuer sans attendre" : "C'est bon"}<//>`}>
     <div class="nu-meal">
-      ${photo ? html`<div class=${`nu-shot${lit ? " reading" : ""}`}>${file.url || shot ? html`<img src=${file.url || shot} alt=${meal.label} draggable="false" />` : html`<${Icon} name="camera" size=${32} />`}<span class="nu-scan" aria-hidden="true"></span></div>`
+      ${photo ? html`<div class=${`nu-shot${lit ? " reading" : ""}`}>${file.url || shot ? html`<img src=${file.url || shot} alt=${mealName(meal, per)} draggable="false" />` : html`<${Icon} name="camera" size=${32} />`}<span class="nu-scan" aria-hidden="true"></span></div>`
         : html`<div class=${`nu-shot plate${lit ? " reading" : ""}`}><${Plate} foods=${foods} size=${132} /></div>`}
 
       ${lit && html`<${Waiting} photo=${photo && !foods.length} slow=${slow} />`}
@@ -112,7 +112,7 @@ export function MealSheet({ me, date, mealId, shot = "", fresh = false, onAgain,
 
       ${!lit && !none && html`<div class="nu-meal-head">
         ${open === "nom" ? html`<div class="nu-find-in"><${Input} value=${name} onInput=${setName} label="Nom du repas" maxLength=${80} autoFocus=${true} onEnter=${() => { save({ label: name }); setOpen(""); }} /><${IconButton} icon="check" label="Garder ce nom" onClick=${() => { save({ label: name }); setOpen(""); }} /></div>`
-          : html`<button type="button" class="nu-name" aria-label=${`${meal.label} : changer le nom`} onClick=${() => { setName(meal.label); setOpen("nom"); }}><span class="h2 wrap-any">${meal.label}</span><${Icon} name="pencil" size=${16} /></button>`}
+          : html`<button type="button" class="nu-name" aria-label=${`${mealName(meal, per)} : changer le nom`} onClick=${() => { setName(meal.label); setOpen("nom"); }}><span class="h2 wrap-any">${mealName(meal, per)}</span><${Icon} name="pencil" size=${16} /></button>`}
         ${numbers && m.kcal > 0 && html`<div class="nu-total"><span class="big-num tnum">${about ? `≈${NB}` : ""}<${CountUp} to=${m.kcal} ms=${600} fmt=${(/** @type {number} */ v) => num(v, 0)} /></span><span class="sub">kcal</span></div>`}
         ${per === "macros" && m.kcal > 0 && html`<${MacroChips} m=${m} />`}
       </div>`}

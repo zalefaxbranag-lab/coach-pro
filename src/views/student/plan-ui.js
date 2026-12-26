@@ -14,7 +14,7 @@ import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useMenu, useToast } from "../../ui/screen.js";
 import { useReveal } from "../../ui/reveal.js";
-import { MacroChips, MealThumb, Plate, kcalTxt, mealSaid } from "../shared/food-ui.js";
+import { MacroChips, MealThumb, Plate, kcalTxt, mealName, mealSaid } from "../shared/food-ui.js";
 import { useReading } from "./meal-reader.js";
 import { markSeenIds, seenIds } from "./seen.js";
 
@@ -40,7 +40,7 @@ function MealRow({ m, per, tz, coach, onOpen }) {
   const r = useReading(m.id), lit = !!r && r.state === "lit", bad = !!r && r.state === "rien";
   return html`<button type="button" class="row nu-row" onClick=${onOpen}>
     <${MealThumb} meal=${m} size=${48} reading=${lit} />
-    <span class="grow stack" style="--gap:1px"><span class="title clamp1 wrap-any">${lit && !(m.foods || []).length ? "Je regarde ton plat…" : m.label}</span>
+    <span class="grow stack" style="--gap:1px"><span class="title clamp1 wrap-any">${lit && !(m.foods || []).length ? "Je regarde ton plat…" : mealName(m, per)}</span>
       <span class="subline tnum clamp2">${bad ? "Aucun plat reconnu : touche pour l'écrire" : mealSaid(m, per, tz)}</span></span>
     ${m.cheer && html`<span class="nu-bravo"><${Icon} name="thumbs-up" size=${15} /><span class="sr-only">${`Bravo ${coach ? deNom(coach) : "de ton coach"}`}</span></span>`}
     <${Icon} name="chevron-right" class="chev" />

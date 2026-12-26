@@ -7,7 +7,7 @@ import { simulate } from "../../src/demo/simulate.js";
 import * as E from "../../src/engine/index.js";
 import { DIETS, dietOk } from "../../src/domain/meal-ideas.js";
 import { FOODS } from "../../src/domain/nutrition.js";
-import { cleanFoods, foodOfTable, plantName, sumFoods } from "../../src/engine/food.js";
+import { cleanFoods, foodOfTable, noDoses, plantName, sumFoods } from "../../src/engine/food.js";
 import { swapsFor } from "../../src/engine/meal-fit.js";
 import * as P from "../../src/engine/meal-plan.js";
 import * as T from "../../src/engine/trackers.js";
@@ -161,6 +161,12 @@ test("repas gardés pour soi : le coach ne lit ni le repère choisi ni la journ�
   // Écrits par le coach : il les lit toujours.
   const his = P.setMealPlan(E.updateClient(off, { clientId: id, targets: { kcal: 2100, protein: 120 } }, NOW), { clientId: id, meals: MENU.slice(0, 2), by: "coach" }, NOW + 2), c = /** @type {any} */ (E.coachClient(/** @type {any} */ (E.clientOf(his, id))));
   assert.equal(c.targets.kcal, 2100); assert.equal(c.mealPlan.meals.length, 2);
+});
+
+test("« Sans chiffres » : les grammes écrits dans le nom d'un repas ne s'affichent pas, le reste ne bouge pas", () => {
+  for (const [a, b] of [["1 skyr, 80 g de céréales, 1 banane, 20 g de fruits à coque", "1 skyr, céréales, 1 banane, fruits à coque"], ["150g de poulet, 200 g de riz", "Poulet, riz"], ["un steak de 150 g et des frites", "Un steak et des frites"],
+    ["riz (200 g) et poulet (150 g)", "Riz et poulet"], ["environ 150 grammes de pâtes", "Pâtes"], ["2 x 125 g de yaourt", "Yaourt"], ["33 cl de bière", "Bière"], ["1,5 l d'eau", "Eau"], ["200ml de lait + 40 g d'avoine", "Lait + avoine"]]) assert.equal(noDoses(a), b);
+  for (const x of ["fromage blanc 0 %", "pizza 4 fromages", "1 galette bretonne", "2 grandes tartines", "un gâteau", "glace 2 boules", "80 g", ""]) assert.equal(noDoses(x), x);
 });
 
 test("un bravo sur un repas : une fois, avec le nom du plat dans le message", () => {

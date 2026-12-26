@@ -60,7 +60,10 @@ export function PlanEditor({ title, start, numbers, diet, target = null, first =
     setOpen(id);
   };
   const propose = () => {
-    const got = draft ? draft(seed.current++) : null;
+    // Jamais la même journée deux fois de suite : celle qu'on a sous les yeux ne compte pas pour « une autre ».
+    const saidOf = (/** @type {PlanMeal[]} */ l) => l.map(m => `${m.moment}:${m.name || E.labelOf(m.foods)}`).join("|"), was = saidOf(meals);
+    let got = draft ? draft(seed.current++) : null;
+    for (let i = 0; i < 6 && draft && got && saidOf(got) === was; i++) got = draft(seed.current++);
     if (!got) return;
     haptic("success");
     put(got); setOpen("");

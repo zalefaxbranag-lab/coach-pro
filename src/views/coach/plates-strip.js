@@ -7,7 +7,7 @@ import { haptic } from "../../lib/haptics.js";
 import { addDays, fmtDayRel } from "../../lib/dates.js";
 import { coachDaysOf, coachNutrition, mealsOf, mealsShared, nutritionModeOf, studentAway, todayOf } from "../../engine/index.js";
 import { Icon } from "../../ui/icons.js";
-import { Plate, perOf } from "../shared/food-ui.js";
+import { Plate, mealName, perOf } from "../shared/food-ui.js";
 import { useFile } from "../shared/use-file.js";
 import { activeNowOf } from "./activity-data.js";
 import { MealView } from "./meal-view.js";
@@ -36,7 +36,7 @@ export function platesOf(w, now) {
 /** @param {{ w: World, shot: Shot, onOpen: () => void }} p */
 function Snap({ w, shot, onOpen }) {
   const { url } = useFile(shot.meal.blobId), who = firstNameOf(w, shot.client.id), when = fmtDayRel(shot.date, shot.today).toLowerCase();
-  return html`<li><button type="button" class="ca-snap" aria-label=${`${who}, ${when} : ${shot.meal.label}`} onClick=${() => { haptic("tap"); onOpen(); }}>
+  return html`<li><button type="button" class="ca-snap" aria-label=${`${who}, ${when} : ${mealName(shot.meal, perOf(nutritionModeOf(shot.client)))}`} onClick=${() => { haptic("tap"); onOpen(); }}>
     <span class="ca-snap-p" aria-hidden="true">${url ? html`<img src=${url} alt="" draggable="false" />` : html`<${Plate} foods=${shot.meal.foods || []} size=${72} />`}${shot.meal.cheer && html`<span class="nu-bravo"><${Icon} name="thumbs-up" size=${15} /></span>`}</span>
     <span class="ca-snap-n">${who}</span><span class="ca-snap-w">${when}</span>
   </button></li>`;

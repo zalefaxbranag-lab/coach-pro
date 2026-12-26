@@ -45,11 +45,13 @@ L'architecture de la V1 doit les rendre faciles (moteur pur, données par élèv
 - **L'IA ne s'appelle pas « coach »** : côté élève « l'assistant de {prénom du coach} », côté coach « ton copilote ».
 - **Démo = données fictives**, bandeau discret « Démo — données fictives » toujours visible en mode démo.
 - **Le coach garde la main** : trois familles d'adaptation. Logistique (séance décalée, exercice remplacé par
-  l'alternative choisie par le coach, portions du jour) = automatique ; progression = selon la règle du coach ;
+  l'alternative choisie par le coach) = automatique ; progression = selon la règle du coach ;
   stratégie (calories, semaine allégée, volume) = proposée, attend l'accord du coach. Tout est annulable et expliqué,
   sauf une adaptation de sécurité (exercice remplacé pour une zone à ménager ou une douleur) : elle ne saute jamais
   d'un toucher, on la lève en changeant le profil santé ou la douleur du jour. Une annulation ne réécrit jamais des
   séries déjà faites.
+- **Les portions du jour ne bougent que si l'élève l'a dit** : « je l'ai sauté », « autre chose ». L'app propose alors d'ajuster la
+  suite, et rien ne change sans son « D'accord ». Un repas pas noté n'est jamais un repas sauté.
 - **Planchers de sécurité** non négociables : jamais de calories sous le métabolisme de base estimé ; alerte si perte
   > 1 % du poids/semaine sur 3 semaines ; pas de hausse de charge le jour d'une douleur sur la zone.
 - **Français partout**, tutoiement côté élève et côté coach, phrases courtes, aucun jargon technique.
@@ -123,7 +125,8 @@ useNow(intervalMs)              // horloge (démo : réelle)
  *   heightCm?:number, format?:'distance'|'presentiel'|'hybride', invite?:{code:string, sentAt:number, joinedAt?:number},
  *   level:Level, goal:{type:GoalType, label:string, targetKg?:number}, since:string, timezone:string,
  *   status:'actif'|'en_pause'|'termine', programId:string, consent:Consent, health:Health,
- *   nutrition?:{kcal:number, protein:number}, habits?:string[], billing:Billing, notes:Note[],
+ *   nutrition?:'macros'|'calories'|'habitudes'|'aucune', targets?:{kcal, protein, carbs?, fat?, by?}, mealPlan?, diet?, trackers?,
+ *   ownTrackers? (jamais envoyés au coach), habits?:string[], billing:Billing, notes:Note[],
  *   cycle?:{enabled:boolean, regular:boolean, share:'rien'|'phase'|'ressenti'}, tags:string[], weekly:{day:number} }} Client */
 /** @typedef {{ seances:true, forme:boolean, corps:boolean, nutrition:boolean, photos:boolean, cycle:'rien'|'phase'|'ressenti',
  *   grantedAt:number, lastCoachView?:Record<string,number> }} Consent */
@@ -194,7 +197,7 @@ sortie. `ENGINE_VERSION = 'e1'`. Exécutable dans Node (tests), le navigateur et
   2 ratées propose une « séance courte » de 20 min ; une seule séance par jour.
 - `todayPlan(client, program, days, rules, now)` → séance du jour avec prescriptions chiffrées (charges cibles par la
   progression), mode `normale|prudente|legere` + raison (forme + douleur), substitutions (zone douloureuse → alternative
-  du coach, sinon retrait), et cibles nutrition du jour si niveau ≥ complet.
+  du coach, sinon retrait), et cibles nutrition du jour (sauf « Sans chiffres »).
 - `nextTarget(itemHistory, item, rules)` → `{kg?, reps?, why}` (double progression : toutes les séries en haut de la
   fourchette avec « correct/facile » ou RIR ≥ 1 → +2,5 kg (bas du corps) / +1 kg (haut du corps / haltères) ;
   linéaire ; au ressenti). Jamais de hausse si douleur sur la zone ce jour-là.
@@ -276,7 +279,7 @@ Navigation : **Aujourd'hui · Séances · Progrès · {Prénom du coach} · Moi*
 
 - **Aujourd'hui** : une action dominante (« Ta séance : Haut du corps · 45 min · Commencer » / « Repos aujourd'hui.
   Prochaine séance jeudi. »), bilan de forme (3 touches : sommeil, énergie, douleur zone+note, + heures de sommeil),
-  pesée si demandée, repas dictés (complet/expert) ou refaits d'un toucher, habitudes, cycle (si activé), reçus des décisions (« Séance
+  pesée si demandée, le prochain repas (photo d'un toucher), habitudes, cycle (si activé), reçus des décisions (« Séance
   décalée à jeudi : tu as raté mardi. Annuler »), dernier mot du coach.
 - **Séance guidée** : bloc par bloc ; valeurs de la dernière fois préremplies ; une touche valide la série ;
   « facile / correct / dur » (essentiel) ou RIR (expert) ; minuteur de repos ; remplacer un exercice (alternatives du
@@ -305,8 +308,23 @@ Navigation : **Aujourd'hui · Séances · Progrès · {Prénom du coach} · Moi*
   partage rien / phase / ressenti), questionnaire santé, zones à ménager, export de mes données, préférences.
 - **Habitudes** : le coach les choisit pour chaque élève, à tous les niveaux (fiche ou invitation : les siennes d'abord, des idées, une
   à lui ; huit au plus) ; l'élève sans coach choisit les siennes. Sept derniers jours dans la fiche, comptées dans le bilan.
-- Niveaux : **Essentiel** (aucun chiffre de calories, séance + forme + fil), **Complet** (+ objectifs
-  kcal/protéines, repas dictés), **Expert** (+ plan de repas, RIR, tonnage, décisions détaillées).
+- Niveaux : **Essentiel** (séance + forme + fil), **Complet**, **Expert** (+ RIR, tonnage, décisions détaillées). La nutrition ne dépend
+  plus du niveau : elle est là pour tout le monde (ci-dessous).
+- **Nutrition**, de base : un onglet chez l'élève, une puce dans la fiche chez le coach.
+  - Quatre affichages, que l'élève et le coach peuvent changer : Complète (d'office), Calories, Sans chiffres, Aucune. « Sans chiffres » :
+    ni calories, ni macros, ni grammes, des deux côtés, jusque dans le nom des repas (`noDoses`).
+  - **Photo du plat** : réduite à 1 024 px, sans lieu, notée AVANT d'être lue. Sans réseau ou en panne, elle attend et se relit seule. Lue
+    par la fonction `repas` du relais. Erreur mesurée le 26/12/2026 sur 24 plats pesés et vus de dessus : 20 % des calories en moyenne
+    par plat, 16 % en médiane, surtout le gras qu'on ne voit pas. L'écran dit « ≈ » et une portion se corrige d'un doigt.
+  - **Mots** : lus sur le téléphone (`domain/nutrition.js`) ; l'IA seulement quand un mot n'est pas compris.
+  - **Journée type** (`engine/meal-plan.js`) : écrite par le coach, par l'app ou par l'élève ; une autre possible pour les jours de repos.
+    Un repas noté à l'heure d'un repas prévu en tient la place. Un échange d'aliment se demande au coach d'un toucher.
+  - **Suivre ce qu'on veut** (`engine/trackers.js`) : douze suivis au plus, posés par l'un ou l'autre ; « Juste pour moi » ne quitte pas les
+    appareils de l'élève.
+  - **Repas gardés pour soi** : les repas, les suivis, la journée type et le repère que l'élève s'est choisis ne partent pas
+    (`coachClient`, `engine/shared.js`) ; ce que le coach a écrit, si.
+  - **Prudence** : jamais sous le métabolisme de base ; mineur, grossesse ou signe alimentaire : aucun chiffre ; une journée incomplète
+    n'entre pas dans les moyennes ; cinq points par repas noté, trois par jour, jamais un de plus pour avoir moins mangé.
 - **Solo (P1)** : accueil « Je m'entraîne seul » → objectif, niveau, jours, matériel → programme de la bibliothèque
   ou import → même app, l'assistant tient le rôle de guide, tout reste sur le téléphone, export/import de sauvegarde.
 

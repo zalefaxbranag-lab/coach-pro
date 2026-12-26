@@ -65,6 +65,14 @@ export function stepFood(f, dir, home) {
   return home && home.name === f.name && (f.g - home.g) * dir < 0 && (g - home.g) * dir >= 0 ? home : resize(f, g);
 }
 
+/** Une dose écrite : « 80 g de », « environ 150 grammes de », « de 200 g », « 2 x 125 g de », « 33 cl d' ». */
+const DOSE = /(^|[^\p{L}\d])(?:(?:de|d['’]environ|environ)\s+)*(?:\d+\s*[x×*]\s*)?\d+(?:[.,]\d+)?\s*(?:k?g|mg|gr|grammes?|kilos?|m?l|cl|dl|litres?|kcal|cal|calories?)(?![\p{L}\d])\.?\s*(?:(?:de|du|des)(?!\p{L})\s*|d['’]\s*)?/giu;
+/** Les mêmes mots sans leurs doses : « 1 skyr, 80 g de céréales » → « 1 skyr, céréales ». Rien d'autre : le texte tel quel. @param {unknown} text @returns {string} */
+export function noDoses(text) {
+  const raw = String(text || "").trim(), t = raw.replace(DOSE, "$1").replace(/\(\s*\)/g, "").replace(/[ \t]+([,.;)])/g, "$1").replace(/[ \t]{2,}/g, " ").replace(/^[\s,;:+]+|[\s,;:+]+$/g, "");
+  return t === raw || !/\p{L}/u.test(t) ? raw : t[0].toUpperCase() + t.slice(1);
+}
+
 /** « Poulet, riz et brocolis » : les aliments qui comptent d'abord, trois au plus. @param {Food[]} foods */
 export function labelOf(foods) {
   const names = [...foods].sort((a, b) => b.kcal - a.kcal).slice(0, 3).map(f => f.name.replace(/\s*\([^)]*\)/g, "").trim()).filter(Boolean);

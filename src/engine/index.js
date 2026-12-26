@@ -50,7 +50,7 @@ export { coachCheckin, sharedMetrics } from "./checkin.js";
 export { nutritionFor, coachNutrition, baseTargets, nutritionModeOf, coachTargetsOf, targetFor, careLine, weekIntake, NUTRITION_MODES, mealCheck, mealEmpty, mealMoment, MEAL_MOMENTS } from "./nutrition.js";
 export { mealsAgain, mealCopy } from "./meals-again.js";
 // Nutrition : les aliments d'un repas, la journée type et ce que l'élève en dit, les idées, les suivis, la semaine et le conseil du jour.
-export { cleanFoods, sumFoods, resize, scaleAll, nextGrams, stepFood, labelOf, houseOf, foodsIn, searchFoods, isPlant, plantKey } from "./food.js";
+export { cleanFoods, sumFoods, resize, scaleAll, nextGrams, stepFood, labelOf, noDoses, houseOf, foodsIn, searchFoods, isPlant, plantKey } from "./food.js";
 export { ideasFor, mealRoom, swapsFor } from "./meal-fit.js";
 export { MOMENTS, MOMENT_NAMES, planOf, planDay, nextPlanned, planTotal, mealsFor, draftPlan, fitPlan, planFromText, setMealPlan, eatPlanned, skipPlanned, answerOffer, resetPortions, swapFood, askSwap, answerSwap, swapAsked, swapNo, swapReply, oftenSkipped, dropPlanned, setDiet, mealsShared } from "./meal-plan.js";
 export { TRACKERS_MAX, TRACKER_IDEAS, ICONS as TRACKER_ICONS, trackersOf, ideasLeft, stepFor, saidValue, trackedOn, trackSeries, addTracker, editTracker, removeTracker, setTrack } from "./trackers.js";
