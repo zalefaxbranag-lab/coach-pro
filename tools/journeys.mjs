@@ -3454,7 +3454,8 @@ J("E14", "élève", "Ce que Léa voit : retirer la forme du jour, partager le jo
     await t.see(/Léa voit/);
     await t.page.keyboard.press("Escape");
     await t.sheetClosed();
-    await t.tap(/^Noter un flux/);
+    // Pendant les règles, le choix du flux est déjà là ; hors des règles, il s'ouvre d'un toucher.
+    if (!(await t.page.locator(".sc-flow-seg").count())) await t.tap(/^Noter un flux/);
     await t.tap(/^Moyen$/, ".sc-flow-seg");
     const d = await t.world(w => { const c = w.clients.find(x => x.id === "julie"); const days = w.days.julie; const k = Object.keys(days).sort().pop(); return { cycle: c.consent && c.consent.cycle, forme: c.consent && c.consent.forme, flow: days[k].cycle && days[k].cycle.flow }; });
     ok(d.cycle === "phase" && d.forme === false && d.flow === "moyen", `réglages : ${JSON.stringify(d)}`);
