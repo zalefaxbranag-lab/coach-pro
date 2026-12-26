@@ -3,10 +3,11 @@
  * Les lignes du fil : bulles, annonces de l'app, réactions. Le fil les affiche avec leurs gestes (thread.js) ; un suivi terminé les
  * relit (`onPick` absent : ni réaction, ni effacement), sur l'écran de fin (`LastWords`) comme dans tout le fil.
  */
-import { html, useEffect, useMemo } from "../../lib/html.js";
+import { html, useEffect, useLayoutEffect, useMemo, useRef } from "../../lib/html.js";
 import * as E from "../../engine/index.js";
 import { store } from "../../lib/store.js";
 import { calendarKey, fmtTime } from "../../lib/dates.js";
+import { scrollInto } from "../../lib/scroll.js";
 import { AiBadge } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { linked } from "../../ui/linked.js";
@@ -21,6 +22,13 @@ import { seanceDe } from "./thread-composer.js";
 /** @typedef {import("../../lib/types.js").Message} Message */
 /** @typedef {import("./thread-model.js").Row} Row */
 /** @typedef {import("./thread-model.js").ReactionPill} ReactionPill */
+
+/** Les réactions sous le message touché : en entier à l'écran, même sous le tout dernier. @param {{ children?: any }} p */
+function Picker({ children }) {
+  const box = useRef(/** @type {HTMLElement|null} */ (null));
+  useLayoutEffect(() => { scrollInto(box.current); }, []);
+  return html`<div class="sb-picker" ref=${box} role="group" aria-label="Réagir">${children}</div>`;
+}
 
 /** Icône d'une référence (séance, alerte, bilan, série). @param {any} ref */
 const refIcon = ref => (ref && { seance: "circle-check", alerte: "shield-alert", bilan: "clipboard-list", serie: "dumbbell" }[String(ref.type)]) || "info";
@@ -108,11 +116,11 @@ export function RowView({ r, waits = false, first = "", tz, coachName, group, re
         ${m.kind === "photo" && html`<${PhotoThumb} blobId=${m.blobId} alt=${mine ? "Ta photo" : `Photo ${E.deNom(coachName)}`} onOpen=${(/** @type {string} */ url) => onOpenPhoto(url, m)} />`}
         ${m.text && html`<div class="sb-text pre">${linked(m.text, frSpace)}</div>`}
       </div>
-      ${picking && !mine && html`<div class="sb-picker" role="group" aria-label="Réagir">
+      ${picking && !mine && html`<${Picker}>
         ${REACTIONS.map(em => html`<button type="button" key=${em} onClick=${() => onReact(m, em)} aria-label=${`Réagir ${em}`}
           aria-pressed=${String(pills.some(p => p.emoji === em && p.mine))}>${em}</button>`)}
         <button type="button" class="sb-picker-del" onClick=${() => onErase(m)} aria-label="Effacer ce message"><${Icon} name="trash-2" /></button>
-      </div>`}
+      <//>`}
       ${pills.length > 0 && html`<div class="sb-pills">
         ${pills.map(p => (p.mine && onPick
           ? html`<button type="button" key=${p.emoji} class="sb-pill mine" onClick=${() => onReact(m, p.emoji)}

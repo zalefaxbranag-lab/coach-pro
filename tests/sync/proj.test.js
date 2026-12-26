@@ -74,6 +74,9 @@ test("élève : le cycle partagé en « phase » ne dit que règles ou non ; pas
   assert.equal(off.client.cycle, undefined);
   assert.deepEqual(on["day:2026-12-20"].cycle, { flow: "moyen" });
   assert.equal(on.client.cycle.enabled, true);
+  // « Aucun » part aussi : sans lui, son coach lirait encore « règles » quand l'élève a dit qu'elles sont finies. Un ressenti seul, lui, ne part pas.
+  const none = seen({ ...mk("phase"), days: { [cid]: { "2026-12-20": { ...day, cycle: { flow: "aucun", feel: 3 } }, "2026-12-19": { ...day, date: "2026-12-19", cycle: { feel: 1 } } } } });
+  assert.deepEqual([none["day:2026-12-20"].cycle, none["day:2026-12-19"].cycle], [{ flow: "aucun" }, undefined]);
   assert.deepEqual(privateOf(mk("rien"), "day:2026-12-20", "eleve"), { cycle: day.cycle });
 });
 

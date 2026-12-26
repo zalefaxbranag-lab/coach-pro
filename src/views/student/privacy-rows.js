@@ -10,14 +10,14 @@ import { haptic } from "../../lib/haptics.js";
 
 /**
  * @param {{ scope: Scope, on: boolean, onChange?: (v: boolean) => void, coach: string, seen?: string|null,
- *   what?: string, why?: string, right?: any, children?: any }} p
+ *   what?: string, why?: string, right?: any, label?: string, tone?: string, children?: any }} p  `label` : l'interrupteur, quand il ne partage rien
  */
-export function ScopeRow({ scope, on, onChange, coach, seen, what, why, right, children }) {
+export function ScopeRow({ scope, on, onChange, coach, seen, what, why, right, label, tone = "", children }) {
   const ctl = right !== undefined ? right
     : scope.locked
       ? html`<span class="sc-locked"><${Icon} name="lock" />Toujours</span>`
       : html`<${Toggle} checked=${on} onChange=${(/** @type {boolean} */ v) => onChange && onChange(v)}
-          label=${`Partager avec ${coach} : ${scope.title.toLowerCase()}`} />`;
+          label=${label || `Partager avec ${coach} : ${scope.title.toLowerCase()}`} />`;
   // ED-24 : toute la rangée bascule l'interrupteur (un doigt qui tape à côté le trouve) ; l'interrupteur reste le
   // contrôle accessible, et un bouton ou un lien de la rangée garde son propre geste.
   const toggles = right === undefined && !scope.locked && !!onChange;
@@ -28,7 +28,7 @@ export function ScopeRow({ scope, on, onChange, coach, seen, what, why, right, c
     onChange(!on);
   };
   return html`<div class=${`sc-scope${on ? " on" : ""}${toggles ? " tap" : ""}`} onClick=${toggles ? tap : undefined}>
-    <span class=${`tile${on ? "" : " neutral"}`} aria-hidden="true"><${Icon} name=${scope.icon} /></span>
+    <span class=${`tile${on ? ` ${tone}` : " neutral"}`} aria-hidden="true"><${Icon} name=${scope.icon} /></span>
     <div class="grow stack sc-scope-body" style="--gap:2px">
       <div class="sc-scope-head">
         <span class="sc-scope-t">${scope.title}</span>

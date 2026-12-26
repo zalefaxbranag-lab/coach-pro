@@ -42,6 +42,7 @@ import { usePresenting } from "../shared/live-controls.js";
 import { readJoinDraft, saveJoinDraft, clearJoinDraft, joinStepFor } from "./join-draft.js";
 import { InstallSheet, useInstallWay } from "./install-help.js";
 import { coachReceives, coachUnreached } from "./coach-reach.js";
+import { CycleOffer, offersCycle, startCycle } from "./cycle-offer.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -146,9 +147,9 @@ export function healthIntro(coach, unreached) {
  * coach (K12 : son premier message, posté avant l'arrivée, une seule fois), puis l'invitation acceptée. Invitation
  * refusée (code inconnu) : même monde, rien d'enregistré.
  * Santé : `answers` est le formulaire (oui, non ou « je ne sais pas », compté « oui ») ; `zones` : les zones choisies
- * sous « Où ? » (os et articulations), qui deviennent des zones à ménager ; `words` : ses précisions, pour son coach.
+ * sous « Où ? » (os et articulations), qui deviennent des zones à ménager ; `words` : ses précisions, pour son coach ; `cycle` : suivi allumé.
  * @param {World} w0 @param {{ clientId: string, firstName: string, answers: HealthForm, zones?: string[], words?: Record<string, string>,
- *   share: Record<string, boolean> }} a @param {number} now @returns {World}
+ *   share: Record<string, boolean>, cycle?: boolean }} a @param {number} now @returns {World}
  */
 export function joinWorld(w0, a, now) {
   let x = w0;
@@ -165,6 +166,7 @@ export function joinWorld(w0, a, now) {
   for (const z of picked) if (isCareZone(z)) x = E.addZone(x, { clientId, zone: z }, now);
   for (const s of TOGGLE_SCOPES) x = E.setConsent(x, { clientId, scope: s, value: !!a.share[s] }, now);
   x = E.setConsent(x, { clientId, scope: "cycle", value: "rien" }, now);
+  if (a.cycle && offersCycle(c, a.answers)) x = startCycle(x, clientId, now);
   // Le mot automatique reprend le prénom choisi ici (« Sam »), pas celui du lien (« Nadia », ou « nadia » tapé vite) ; un mot
   // écrit par le coach reste tel quel (P2-1). Déjà posté (sous l'un ou l'autre prénom) : pas de second mot.
   const stored = c.invite.joinedAt ? "" : welcomeOf(c);
@@ -225,6 +227,7 @@ export function JoinFlow({ base, clientId }) {
   const [zones, setZones] = useState(/** @type {string[]} */ (draft ? draft.zones : []));
   const [words, setWords] = useState(/** @type {Record<string, string>} */ ((draft && draft.words) || {}));
   const [share, setShare] = useState(() => ({ ...consentPreset(me ? me.level : undefined), ...(draft ? draft.share : {}) }));
+  const [cycle, setCycle] = useState(() => !!(draft && draft.cycle)), offered = offersCycle(me, answers);
   const [sec, setSec] = useState(0);
   const [saving, setSaving] = useState(false);
   const [installOpen, setInstallOpen] = useState(false);
@@ -271,8 +274,8 @@ export function JoinFlow({ base, clientId }) {
   if (step > 0) started.current = true;
   useEffect(() => {
     if (!me || !started.current) return;
-    saveJoinDraft({ clientId, step, name, answers, zones, words, share, at: Date.now() });
-  }, [step, name, answers, zones, words, share]);
+    saveJoinDraft({ clientId, step, name, answers, zones, words, share, cycle, at: Date.now() });
+  }, [step, name, answers, zones, words, share, cycle]);
 
   if (!me) {
     return html`<div class="scroll"><div class="page top-safe">
@@ -310,7 +313,7 @@ export function JoinFlow({ base, clientId }) {
     setSaving(true);
     const now = Date.now();
     const firstName = clean(name, 40);
-    store.update("Bienvenue", w0 => joinWorld(w0, { clientId, firstName, answers, zones, words, share }, now), { undoable: false });
+    store.update("Bienvenue", w0 => joinWorld(w0, { clientId, firstName, answers, zones, words, share, cycle }, now), { undoable: false });
     const after = store.get().clients.find(c => c.id === clientId);
     if (after && after.invite && after.invite.joinedAt) {
       clearJoinDraft();
@@ -362,7 +365,8 @@ export function JoinFlow({ base, clientId }) {
       <${StepTitle}>Ta santé, en 7 questions<//>
       <p class="sc-lead">${healthIntro(coachName, unreached)}</p>
       <${HealthQuestions} form=${answers} onChange=${setAnswers} coach=${coach ? coach.firstName : null} idPrefix="join-hq"
-        okText=${HEALTH_OK} zones=${zones} onZones=${setZones} me=${me} words=${words} onWords=${setWords} />`;
+        okText=${HEALTH_OK} zones=${zones} onZones=${setZones} me=${me} words=${words} onWords=${setWords} />
+      ${offered && html`<${CycleOffer} on=${cycle} onChange=${setCycle} coach=${coachName} />`}`;
     footer = done
       ? html`<${Button} kind="primary" size="l" block onClick=${next}>Continuer<//>`
       : html`<${PendingButton} onShow=${() => showMissing(answers)}>Encore ${plural(remaining(answers), "réponse")} pour continuer<//>`;
@@ -380,7 +384,7 @@ export function JoinFlow({ base, clientId }) {
           onChange=${(/** @type {boolean} */ v) => setShare({ ...share, [id]: v })} />`)}
       </div>
       <p class="sc-note"><${Icon} name="shield-alert" />${formeSafety(coachName, E.rulesOf(w, clientId).painThreshold, unreached)}</p>
-      ${showCycle && html`<p class="sc-note"><${Icon} name="lock" />Ton cycle, si tu le suis, reste privé tant que tu ne choisis pas de le partager.</p>`}`;
+      ${showCycle && html`<p class="sc-note"><${Icon} name="lock" />Ton cycle${cycle && offered ? "" : ", si tu le suis,"} reste privé tant que tu ne choisis pas de le partager.</p>`}`;
     footer = html`<${Button} kind="primary" size="l" block onClick=${next}>J'ai lu, continuer<//>`;
   } else {
     center = true;
@@ -464,6 +468,7 @@ export function SoloOnboarding({ base }) {
   const [extras, setExtras] = useState(/** @type {string[]} */ ([]));
   const [answers, setAnswers] = useState(/** @type {HealthForm} */ ({}));
   const [zones, setZones] = useState(/** @type {string[]} */ ([]));
+  const [cycle, setCycle] = useState(false);
   const [picked, setPicked] = useState(/** @type {string|null} */ (null));
   const [accent, setAccent] = useState(() => soloAccent() || DEFAULT_ACCENT);
   const [creating, setCreating] = useState(false);
@@ -519,7 +524,7 @@ export function SoloOnboarding({ base }) {
     saveSoloAccent(accent);
     haptic("success");
     try {
-      await store.init(world);
+      await store.init(cycle && world.me.clientId && offersCycle(null, answers) ? startCycle(world, world.me.clientId, now) : world);
       nav.go(base, { replace: true });
     } catch (e) {
       setCreating(false);
@@ -603,7 +608,8 @@ export function SoloOnboarding({ base }) {
       <${StepTitle}>Ta santé, en 7 questions<//>
       <p class="sc-lead">Si tu hésites, choisis «${NB}Je ne sais pas${NB}»${NB}: ça compte comme un oui, par prudence. Tes réponses restent sur ce téléphone.</p>
       <${HealthQuestions} form=${answers} onChange=${setAnswers} coach=${null} idPrefix="solo-hq" okText=${HEALTH_OK}
-        zones=${zones} onZones=${setZones} />`;
+        zones=${zones} onZones=${setZones} />
+      ${offersCycle(null, answers) && html`<${CycleOffer} on=${cycle} onChange=${setCycle} />`}`;
     footer = done
       ? html`<${Button} kind="primary" size="l" block onClick=${next}>Continuer<//>`
       : html`<${PendingButton} onShow=${() => showMissing(answers)}>Encore ${plural(remaining(answers), "réponse")} pour continuer<//>`;

@@ -249,7 +249,8 @@
 .sc-cy-hero { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; padding: 16px 18px; background: linear-gradient(135deg, var(--rose-bg), transparent 62%), var(--surface); }
 .sc-cy-hero-t { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .sc-cy-hero-t p { margin: 0; }
-.sc-cy-begin { flex: 1 0 100%; } /* sous l'anneau : à côté, ses mots sortaient de la carte sur un petit téléphone */
+.sc-cy-begin { flex: 1 0 100%; display: flex; flex-direction: column; gap: 4px; } /* sous l'anneau : à côté, ses mots sortaient de la carte sur un petit téléphone */
+.sc-cy-offer { margin-top: 18px; }
 .sc-cy-next-t { font-weight: 620; font-size: 14.5px; line-height: 1.35; }
 .sc-cy-ring { color: var(--rose-text); }
 .sc-cy-ring .ring-t { stroke: color-mix(in srgb, var(--rose) 13%, var(--surface-3)); }

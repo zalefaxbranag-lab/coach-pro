@@ -286,6 +286,9 @@ Navigation : **Aujourd'hui · Séances · Progrès · {Prénom du coach} · Moi*
   séance commencée ; jamais le calendrier seul. « Moyen » avec un signe, ou « Difficile » : séance adaptée ; « Difficile » avec deux
   signes forts : séance douce ; « Garder la séance normale » à un geste ; le programme ne change pas. Une douleur, un feu vert attendu ou
   une grossesse passent avant (`engine/cycle-effect.js`). « D'un cycle à l'autre » : ce qui revient, et ses séances les jours difficiles.
+  Proposé à l'arrivée, sous les questions santé, éteint (jamais à un homme, ni pendant une grossesse) ; allumé, l'accueil demande une fois les
+  dernières règles. Le compte tient quand tout n'est pas noté : moins de dix jours après un début, des règles notées sont les mêmes ; sans autre
+  note, elles sont « en cours » jusqu'au cinquième jour ; « Aucun » dit qu'elles sont finies (`periodStarts`, `cycleInfo`).
 - **Élan** : points, niveaux et paliers calculés depuis ce qui est noté, rien à enregistrer (`engine/game.js`) : séance 50, record 10 (3 par
   séance au plus), semaine complète 50, bilan 20, habitude 5 (4 par jour au plus). Règles du jeu : `docs/UI.md`.
 - **Muscles travaillés** : séries par zone sur quatre semaines, ou par programme (`engine/muscles.js`, `domain/muscles.js`).

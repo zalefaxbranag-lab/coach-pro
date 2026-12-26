@@ -14,9 +14,9 @@ import { NB } from "./settings-words.js";
 
 /**
  * Le cycle en rond : les jours de règles en plein, les jours passés en pâle, un repère sur aujourd'hui.
- * @param {{ info: CycleInfo, flow: number, size?: number }} p  flow : jours de règles notés, depuis le premier
+ * @param {{ info: CycleInfo, size?: number }} p
  */
-export function CycleRing({ info, flow, size = 124 }) {
+export function CycleRing({ info, size = 124 }) {
   const width = 12, mid = size / 2, r = mid - width / 2 - 2, day = info.day || 0;
   const of = Math.max(info.avgLength || 28, day), c = 2 * Math.PI * r;
   const at = (/** @type {number} */ d) => { const a = -Math.PI / 2 + (2 * Math.PI * d) / of; return { x: mid + r * Math.cos(a), y: mid + r * Math.sin(a) }; };
@@ -28,7 +28,7 @@ export function CycleRing({ info, flow, size = 124 }) {
     <svg width=${size} height=${size} viewBox=${`0 0 ${size} ${size}`}>
       <circle class="ring-t" cx=${mid} cy=${mid} r=${r} stroke-width=${width} />
       ${arc(day - 0.5, "ring-v soft")}
-      ${arc(Math.min(flow, day), "ring-v")}
+      ${arc(info.bled || 0, "ring-v")}
       ${day > 0 && html`<circle class="sc-cy-ring-now" cx=${now.x} cy=${now.y} r=${width / 2 + 2} />`}
     </svg>
     <span class="ring-in">${day ? html`<span class="sc-cy-ring-k">Jour</span><b class="sc-cycle-day">${day}</b>` : html`<${Icon} name="droplet" size=${34} />`}</span>

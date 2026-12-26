@@ -19,13 +19,36 @@ import { easeOf, signsOf, cycleShared, cycleFeltShared } from "../domain/cycle-d
 /** @typedef {import("../lib/types.js").World} World */
 /**
  * @typedef {{ enabled:boolean, regular:boolean, day?:number, inPeriod:boolean, lastStart?:string, avgLength?:number,
- *   nextPeriod?:string, feel?:1|2|3, signs?:import("../domain/cycle-day.js").CycleSign[], paused?:'grossesse'|'nsp', bleeding?:boolean }} CycleInfo
+ *   nextPeriod?:string, bled?:number, feel?:1|2|3, signs?:import("../domain/cycle-day.js").CycleSign[], paused?:'grossesse'|'nsp', bleeding?:boolean }} CycleInfo
+ * bled : jours de règles de ce cycle, du premier au dernier noté (à aujourd'hui, si elles sont en cours).
  * paused : pas de compte des jours (« nsp » : l'élève ne sait pas encore si elle attend un enfant) ; bleeding : des
  * saignements notés aujourd'hui ou hier pendant ce temps-là, à signaler à un professionnel de santé.
  */
 
-/** @param {Day|undefined} d */
-const flowing = d => !!(d && d.cycle && d.cycle.flow && d.cycle.flow !== "aucun");
+/** Des règles notées ce jour-là. @param {Day|undefined} d */
+export const flowing = d => !!(d && d.cycle && d.cycle.flow && d.cycle.flow !== "aucun");
+
+/** Tout le monde ne note pas chaque jour : moins de dix jours après un début, des règles notées sont les mêmes ; et sans autre note, des
+ *  règles commencées sont dites en cours jusqu'au cinquième jour. */
+const SAME_PERIOD = 10, USUAL_PERIOD = 5;
+
+/**
+ * Débuts de règles notés, du plus ancien au plus récent : un jour de règles après deux jours sans, et pas les mêmes qu'au début d'avant.
+ * @param {Record<string, Day>|undefined|null} days @returns {string[]}
+ */
+export function periodStarts(days) {
+  const D = days || {};
+  /** @type {string[]} */
+  const out = [];
+  let last = -Infinity;
+  for (const k of Object.keys(D).filter(x => /^\d{4}-\d{2}-\d{2}$/.test(x) && flowing(D[x])).sort()) {
+    const d = dn(k);
+    if (flowing(D[kn(d - 1)]) || flowing(D[kn(d - 2)]) || d - last < SAME_PERIOD) continue;
+    out.push(k);
+    last = d;
+  }
+  return out;
+}
 
 /**
  * Où en est le cycle (vu par l'élève).
@@ -39,8 +62,7 @@ export function cycleInfo(client, days, today) {
   if (!enabled) return out;
   const D = days || {};
   const t = dn(today);
-  const starts = [];
-  for (let d = t - 120; d <= t; d++) if (flowing(D[kn(d)]) && !flowing(D[kn(d - 1)]) && !flowing(D[kn(d - 2)])) starts.push(d);
+  const starts = periodStarts(D).map(dn).filter(d => d <= t && d >= t - 120);
   const td = D[today];
   if (td && td.cycle && td.cycle.feel) out.feel = td.cycle.feel;
   const signs = signsOf(td && td.cycle);
@@ -55,7 +77,12 @@ export function cycleInfo(client, days, today) {
   const last = starts[starts.length - 1];
   out.lastStart = kn(last);
   out.day = t - last + 1;
-  out.inPeriod = flowing(td) || (flowing(D[kn(t - 1)]) && out.day <= 7);
+  let noted = t, bled = t;
+  while (!(D[kn(noted)] && D[kn(noted)].cycle && D[kn(noted)].cycle.flow)) noted--;
+  while (!flowing(D[kn(bled)])) bled--;
+  // Le dernier flux noté dit si elles sont finies ; sans note depuis, elles durent le temps habituel.
+  out.inPeriod = noted === bled && (noted === t || out.day <= USUAL_PERIOD || (noted === t - 1 && out.day <= 7));
+  out.bled = out.inPeriod ? out.day : bled - last + 1;
   const gaps = starts.slice(1).map((s, i) => s - starts[i]).filter(g => g >= 18 && g <= 45);
   const avg = mean(gaps);
   if (avg !== undefined) out.avgLength = Math.round(clamp(avg, 21, 40));

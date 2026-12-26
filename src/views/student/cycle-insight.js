@@ -1,10 +1,10 @@
 // @ts-check
 /* Cycle : calculs purs pour l'écran « Mon cycle » (bande des 35 derniers jours, début des règles, d'un cycle à l'autre,
    observation personnelle, longue absence de règles). Aucune prévision d'ovulation ni de fertilité, aucune consigne :
-   seulement ce que les notes de l'élève montrent. Même définition d'un début de règles que le moteur (src/engine/cycle.js) :
-   un jour avec flux, précédé de deux jours sans flux. */
+   seulement ce que les notes de l'élève montrent. Un début de règles : celui du moteur (src/engine/cycle.js). */
 import { addDays, diffDays, weekday, mondayOf } from "../../lib/dates.js";
 import { joinFr, plural } from "../../lib/format.js";
+import { flowing, periodStarts } from "../../engine/cycle.js";
 
 /** @typedef {import("../../lib/types.js").Day} Day */
 /** @typedef {'aucun'|'leger'|'moyen'|'abondant'} Flow */
@@ -29,17 +29,7 @@ export const flowLabel = f => (FLOWS.find(x => x.value === f)?.label || "");
 /** @param {number|undefined} f */
 export const feelLabel = f => (FEELS.find(x => x.value === f)?.label || "");
 
-/** @param {Day|undefined} d */
-const flowing = d => !!(d && d.cycle && d.cycle.flow && d.cycle.flow !== "aucun");
-
-/**
- * Débuts de règles notés (du plus ancien au plus récent), sur tout l'historique.
- * @param {Record<string, Day>|undefined|null} days @returns {string[]}
- */
-export function periodStarts(days) {
-  const D = days || {};
-  return Object.keys(D).filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k) && flowing(D[k]) && !flowing(D[addDays(k, -1)]) && !flowing(D[addDays(k, -2)])).sort();
-}
+export { periodStarts };
 
 /**
  * Les 5 semaines (lundi → dimanche) qui finissent par la semaine en cours : 35 cases, les jours à venir sont marqués.

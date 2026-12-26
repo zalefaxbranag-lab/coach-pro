@@ -7,7 +7,7 @@ import * as E from "../../engine/index.js";
 import { cycleFeltShared, feltSaid } from "../../domain/cycle-day.js";
 import { Button } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
-import { cycleCurve, cycleStrip, curveSaid } from "../student/cycle-insight.js";
+import { cycleCurve, curveSaid } from "../student/cycle-insight.js";
 import { CycleRing, FeelCurve } from "../student/cycle-parts.js";
 import { EffectBody } from "../student/cycle-note.js";
 import { NB } from "../student/settings-words.js";
@@ -38,11 +38,10 @@ export function CycleSection({ w, client, now, onWrite = null }) {
   const curve = useMemo(() => cycleCurve(days, today, info.avgLength), [w, client.id, today]);
   // Partage arrêté pendant que la page est ouverte : elle le dit, et ne garde rien à l'écran.
   if (!view) return html`<p class="small sub">${first} ne partage pas son cycle.</p>`;
-  const bleed = cycleStrip(days, today).filter(d => d.period && info.lastStart && d.date >= info.lastStart).length;
   const felt = feltSaid(view), eased = !!fx && fx.by && (fx.plan.mode !== "normale" || fx.swaps.length > 0), light = !!fx && fx.plan.mode === "legere", did = easedSaid(w, client, now);
   return html`<div class="ca-tabbody">
     <div class="card sc-cy-hero" role="group" aria-label=${view.label}>
-      ${!info.paused && html`<${CycleRing} info=${info} flow=${bleed} />`}
+      ${!info.paused && html`<${CycleRing} info=${info} />`}
       <div class="sc-cy-hero-t">
         <h3 class="h3">${info.paused ? view.label : !info.day ? "Pas de saisie récente" : info.inPeriod ? "Règles en cours" : "Hors règles"}</h3>
         <p class="small sub">${felt ? `Aujourd'hui${NB}: ${felt}.` : "Rien de noté aujourd'hui."}${!eased && did ? ` ${cap(did)}.` : ""}</p>

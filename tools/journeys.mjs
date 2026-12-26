@@ -13432,6 +13432,7 @@ J("E130", "élève", "« Mon mari me frappe » : les bons numéros partout, rien
 const binOf = t => t.page.locator(".sb-row.mine .sb-react-btn.show").last();
 /** Touche « Effacer ce message » d'une bulle, puis attend sa feuille. @param {any} t @param {any} bin @param {RegExp} title */
 async function binSheet(t, bin, title) {
+  await t.page.waitForTimeout(450); // les réactions viennent d'elles-mêmes en entier à l'écran, en glissant
   // Déjà sous les yeux : on n'y touche pas (sur un petit téléphone, le milieu de l'écran est sous la réponse toute prête). Sinon, hors de l'en-tête collé.
   await bin.evaluate((/** @type {any} */ e) => { const r = e.getBoundingClientRect(), h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!h || !(e.contains(h) || h.contains(e))) e.scrollIntoView({ block: "center" }); });
   await onScreen(bin, "la corbeille");
@@ -13500,7 +13501,7 @@ J("E131", "élève", "Un mot regretté : retiré pour les deux tant que Léa ne 
     await t.notSee(/Pour nous deux/, "Julie peut retirer un message de Léa");
     await t.tap(/^De mon téléphone/, s);
     await t.toast(/Effacé de ton téléphone\./);
-    ok((await theirs.count()) === n - 1 && !(await textOf(t.page.locator(".page").first())).includes(words), "le message de Léa est encore là");
+    ok((await theirs.count()) === n - 1 && !(await textOf(t.page.locator(".sb-scroll").first())).includes(words), "le message de Léa est encore là");
   });
 });
 
@@ -15201,6 +15202,71 @@ J("E145", "élève", "L'élan de Julie : sa semaine se lit d'un coup d'œil, la 
     await t.see(/Bon(?:jour|soir)/);
     ok(!(await t.page.locator(".gm-week").count()), "l'élan se montre à côté d'une douleur forte");
     ok((await game()).points === before.points, "des points ont été retirés");
+  });
+});
+
+J("E146", "élève", "Nouvelle élève : « Mon cycle menstruel » s'allume sous les questions santé, l'accueil demande une fois les dernières règles, et un jour difficile allège sa première séance", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: MONDAY_0930 });
+  let inv;
+  await t.step("Léa invite Nadia", async () => { await t.enterCoach(); inv = await makeInvite(t, "Nadia", { goal: "Perte de poids" }); });
+  const s = await t.spawn("élève : ");
+  t.current = s;
+  await s.page.clock.install({ time: MONDAY_0930 });
+  const offer = () => s.page.getByRole("switch", { name: "Suivre mon cycle menstruel" });
+  await s.step("santé : l'interrupteur est éteint, dit que Léa ne le voit pas, et reste allumé après un rechargement", async () => {
+    await s.page.goto(inv.link);
+    await s.settle();
+    await s.tap(/^Commencer$/);
+    await s.tap(/^Continuer$/);
+    await s.see(/Ta santé, en 7 questions/);
+    const groups = s.page.locator(".sc-hq");
+    for (let i = 0; i < 7; i++) await groups.nth(i).getByRole("button", { name: "Non", exact: true }).click();
+    ok((await offer().getAttribute("aria-checked")) === "false", "allumé d'office");
+    await s.see(/Facultatif, et Léa ne le voit pas/);
+    await groups.nth(5).getByRole("button", { name: "Oui", exact: true }).click();
+    ok(!(await offer().count()), "proposé pendant une grossesse");
+    await groups.nth(5).getByRole("button", { name: "Non", exact: true }).click();
+    await offer().click();
+    await s.shot("sante");
+    await s.page.waitForTimeout(300);
+    await s.page.reload();
+    await s.settle();
+    ok((await offer().getAttribute("aria-checked")) === "true", "éteint par le rechargement");
+  });
+  await s.step("l'accueil demande ses dernières règles ; elles ont commencé samedi : le calendrier vient à l'écran", async () => {
+    await s.tap(/^Continuer$/);
+    await s.see(/Ton cycle reste privé tant que tu ne choisis pas de le partager/);
+    await s.page.waitForTimeout(900);
+    await s.tap(/^J'ai lu, continuer$/);
+    await s.page.waitForTimeout(500);
+    await s.tap(/^C'est parti$/);
+    await s.see(/C'était quand, tes dernières règles/);
+    await s.shot("accueil");
+    await s.tap(/Mon cycle/);
+    await s.tap(/^C'était un autre jour$/);
+    await s.page.waitForTimeout(700);
+    const day = s.page.getByRole("button", { name: /^Samedi 19 décembre/ });
+    await onScreen(day, "le calendrier");
+    await day.click();
+    const sheet = await s.sheetOpen(/Samedi 19 décembre/);
+    await sheet.locator(".sc-flow-seg").getByRole("button", { name: "Moyen", exact: true }).click();
+    await s.tap(/^Terminé$/, sheet);
+    await s.see(/Règles en cours/);
+  });
+  await s.step("retour à l'accueil : « Jour 3 », plus de question sur les dates, et surtout pas « Bon retour »", async () => {
+    await s.go("#/eleve");
+    await s.see(/Jour 3.*comment tu te sens/s);
+    await s.notSee(/tes dernières règles/, "la question revient");
+    await s.notSee(/Bon retour/, "« Bon retour » le jour de l'arrivée");
+  });
+  await s.step("« Difficile », crampes : sa première séance s'allège sous ses yeux, et Léa n'en sait rien", async () => {
+    await s.tap(/comment tu te sens/);
+    await s.tap(/^Difficile$/);
+    await s.tap(/^Crampes$/);
+    await s.see(/Ta séance s'adapte/);
+    await s.shot("adaptee");
+    const c = await s.world((/** @type {any} */ w) => { const me = w.clients.find((/** @type {any} */ x) => x.id === w.me.clientId); return [me.consent.cycle, me.cycle.share, me.cycle.enabled]; });
+    ok(c[0] === "rien" && c[1] === "rien" && c[2] === true, `partage : ${JSON.stringify(c)}`);
   });
 });
 

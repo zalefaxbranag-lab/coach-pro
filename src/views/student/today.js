@@ -99,6 +99,8 @@ export function TodayView({ base, mode }) {
   // Le cycle, au bon moment : pendant les règles ou un jour souvent dur, tant que rien n'est dit. La réponse adapte la séance du jour.
   const feelAsk = calm && !presenting && !!cycle && !!cycle.day && plan.kind === "seance" && asksCycle(me) && !cycleSaid(days[today] && days[today].cycle)
     && (cycle.inPeriod || !!cycleCurve(days, today, cycle.avgLength)?.hard.includes(cycle.day));
+  // Suivi allumé, encore aucune date : ses dernières règles, demandées une fois (la ligne s'ouvre, ou un jour est noté).
+  const cycleAsk = calm && !presenting && !!cyc && !cyc.day && !cyc.paused && !Object.values(days).some(d => d && d.cycle) && !seenIds(w, me.id, "cycle").length;
   // Une question à la fois (RC1-31) : la douleur forte ou le signe grave, puis « Tu vas mieux ? », puis une zone après l'autre.
   const recovery = followOk && !asking && !!E.recoveryToFollow(days, today);
   // Retour après deux jours ou plus sans rien : un mot d'accueil, pas de rattrapage (ED-18). Pas après un simple week-end.
@@ -119,6 +121,7 @@ export function TodayView({ base, mode }) {
   const lines = [
     fresh.length > 0 && coach && html`<${CoachLine} key="coach" base=${base} coach=${coach} msgs=${fresh} quiet=${E.quietWord(w, fresh[0])} />`,
     feelAsk && html`<${Row} key="cycle" icon="droplet" tone="rose" title=${`Jour ${cycle.day}${NB}: comment tu te sens${NB}?`} sub="Ta séance s'adapte à ta réponse" onClick=${() => { haptic("tap"); nav.go(`${base}/cycle`); }} />`,
+    cycleAsk && html`<${Row} key="cycle-debut" icon="droplet" tone="rose" title="Mon cycle" sub=${`C'était quand, tes dernières règles${NB}?`} onClick=${() => { haptic("tap"); markSeenIds(w, me.id, "cycle", ["debut"]); nav.go(`${base}/cycle`); }} />`,
     bilanDue(w, me, today) && html`<${Row} key="bilan" icon="clipboard-list" title="Ton bilan de la semaine" sub="2 minutes" onClick=${() => nav.go(`${base}/bilan`)} />`,
     said && !darkText(said) && html`<${WaitingLine} key="dictee" base=${base} me=${me} text=${said} onDrop=${() => redraw(n => n + 1)} />`, // ces mots-là ne se relisent pas ici (E5-07)
     restForm && html`<${Row} key="forme" icon="activity" title="Ta forme du jour" sub=${half} onClick=${() => { haptic("tap"); setSheet("forme"); }} />`,

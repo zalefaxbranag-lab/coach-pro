@@ -316,10 +316,13 @@ export function RecoveryFollow({ me, w, plan }) {
  * @returns {number|null}
  */
 export function awayDays(w, me, today) {
-  const start = tsAt(today, DAY_START, 0, E.tzOf(me));
+  const tz = E.tzOf(me), start = tsAt(today, DAY_START, 0, tz);
   const last = E.lastActivityAt(w, me, start - 1) || 0;
-  const joined = me.invite && typeof me.invite.joinedAt === "number" && me.invite.joinedAt < start ? me.invite.joinedAt : 0;
-  const ref = Math.max(last, joined);
+  const joined = me.invite && typeof me.invite.joinedAt === "number" ? me.invite.joinedAt : 0;
+  // Un jour d'avant l'arrivée, noté après coup (ses dernières règles), n'est pas une absence : on compte au plus tôt de l'arrivée.
+  const came = joined || (!me.invite && me.since ? tsAt(me.since, DAY_START, 0, tz) : 0);
+  if (came >= start) return null;
+  const ref = last || joined ? Math.max(last, came) : 0;
   if (!ref) return null;
   return Math.max(0, diffDays(E.todayOf(me, ref), today) - 1);
 }

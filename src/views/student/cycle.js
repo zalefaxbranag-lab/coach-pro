@@ -5,7 +5,7 @@
    Jamais d'ovulation ni de « fenêtre ». Partage avec le coach : rien, le jour, ou le jour et le ressenti, avec l'aperçu exact.
    Grossesse ou accouchement récent (`info.paused`, VE-07) : ni compte des jours, ni date, ni séance adaptée au cycle, ni « aucune règle
    depuis trois mois » ; des saignements notés là renvoient vers la sage-femme, le médecin ou la maternité. */
-import { html, useMemo, useState } from "../../lib/html.js";
+import { html, useMemo, useRef, useState } from "../../lib/html.js";
 import { store, useWorld, useNow } from "../../lib/store.js";
 import { useNav } from "../../lib/nav.js";
 import * as E from "../../engine/index.js";
@@ -18,6 +18,7 @@ import { useToast } from "../../ui/screen.js";
 import { APP_NAME } from "../../config.js";
 import { diffDays, fmtDM, fmtLong } from "../../lib/dates.js";
 import { cap } from "../../lib/format.js";
+import { scrollInto } from "../../lib/scroll.js";
 import { flowLabel, feelLabel, cycleStrip, cycleCurve, curveSaid, cycleObservation, longGap } from "./cycle-insight.js";
 import { CycleRing, FeelCurve, NextLine } from "./cycle-parts.js";
 import { FeelPick, FlowPick, SessionEffect, logCycleNote } from "./cycle-note.js";
@@ -46,7 +47,7 @@ export function CycleView({ base }) {
   const [regular, setRegular] = useState(/** @type {'oui'|'non'|'nsp'|null} */ (null));
   const [offOpen, setOffOpen] = useState(false), [setOpen, setSetOpen] = useState(false);
   const [edit, setEdit] = useState(/** @type {string|null} */ (null));
-  const [flowOpen, setFlowOpen] = useState(false);
+  const [flowOpen, setFlowOpen] = useState(false), cal = useRef(/** @type {HTMLElement|null} */ (null));
   const me = w.clients.find(c => c.id === w.me.clientId) || null;
   const run = useStart({ w, me, now, base });
   const fx = useMemo(() => (me && me.cycle && me.cycle.enabled ? E.cycleEffect(w, me.id, now) : null), [w, me, now]);
@@ -112,7 +113,6 @@ export function CycleView({ base }) {
   const hard = curve ? curve.hard : [];
   // À qui en parler : quand ça pèse aujourd'hui (flux abondant, règles de plus d'une semaine, jours difficiles à chaque cycle), pas en permanence.
   const see = !paused && (flow === "abondant" || (info.inPeriod && (info.day || 0) > 7) || (!!todayNote && todayNote.feel === 1 && hard.length > 1));
-  const bleedDays = strip.filter(d => d.period && info.lastStart && d.date >= info.lastStart).length;
   const starting = !paused && !info.inPeriod && (!info.day || info.day >= 18), showFlow = info.inPeriod || !!flow || flowOpen;
   const plan = fx ? fx.plan : E.todayFor(w, me.id, now), next = plan && plan.agenda && plan.agenda.next;
   // Les conseils suivent la journée : pas de « entre les séries » un jour de repos, ni pour une séance devenue marche et mobilité.
@@ -172,12 +172,13 @@ export function CycleView({ base }) {
           : "Grossesse ou accouchement récent : ni jour du cycle, ni date estimée. Tes notes restent là, et tu peux continuer à en ajouter."}</p>
         <div class="mt4"><button type="button" class="link" onClick=${() => nav.go(`${base}/sante`)}>Mettre à jour ma santé</button></div>
       </div>` : html`<div class="card sc-cy-hero" role="group" aria-label=${info.day ? `Jour ${info.day} de ton cycle` : "Ton cycle"}>
-        <${CycleRing} info=${info} flow=${bleedDays} />
+        <${CycleRing} info=${info} />
         <div class="sc-cy-hero-t">
-          <h2 class="h3">${!info.day ? "Tes règles, puis ça compte" : info.inPeriod ? "Règles en cours" : "Hors règles"}</h2>
-          ${info.day ? html`<${NextLine} info=${info} today=${today} />` : html`<p class="small sub">Note le premier jour : le compte des jours commence là.</p>`}
+          <h2 class="h3">${!info.day ? `Tes dernières règles${NB}?` : info.inPeriod ? "Règles en cours" : "Hors règles"}</h2>
+          ${info.day ? html`<${NextLine} info=${info} today=${today} />` : html`<p class="small sub">Note leur premier jour${NB}: le compte commence là.</p>`}
         </div>
-        ${starting && html`<div class="sc-cy-begin"><${Button} kind="secondary" block icon="droplet" onClick=${begin}>Mes règles commencent<//></div>`}
+        ${starting && html`<div class="sc-cy-begin"><${Button} kind="secondary" block icon="droplet" onClick=${begin}>Mes règles commencent<//>
+          ${/* Première fois : elles ont le plus souvent commencé un autre jour, le calendrier est plus bas. */ !info.day && html`<${Button} kind="ghost" block onClick=${() => scrollInto(cal.current, "center")}>C'était un autre jour<//>`}</div>`}
       </div>`}
 
       ${info.bleeding && paused === "grossesse" && html`<div class="mt12"><${Notice} tone="warn" icon="heart" title="Des saignements ?">Pendant une grossesse, ou s'ils sont abondants après un accouchement, appelle ta sage-femme, ton médecin ou la maternité. S'ils sont très abondants ou si tu te sens mal, appelle le 15.<//></div>`}
@@ -218,7 +219,7 @@ export function CycleView({ base }) {
         </div>
       </section>`}
 
-      <section class="section">
+      <section class="section" ref=${cal}>
         <${SectionHead} title="Noter un autre jour" action=${html`<span class="xs muted">${fmtDM(strip[0].date)} – ${fmtDM(strip[strip.length - 1].date)}</span>`} />
         <div class="card pad">
           <div class="sc-strip sc-wd" aria-hidden="true">${WEEK.map((d, i) => html`<span key=${i}>${d}</span>`)}</div>

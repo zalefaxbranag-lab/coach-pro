@@ -74,7 +74,7 @@ export function sharedDay(w, c, date) {
   let d = seen;
   if (d.cycle) {
     const { cycle, ...rest } = d, on = !!(c.cycle && c.cycle.enabled), signs = signsOf(cycle), ease = easeFor(c, days[date]);
-    const seenOf = !on || !cycleShared(c) ? {} : { ...(cycle.flow && cycle.flow !== "aucun" ? { flow: "moyen" } : {}),
+    const seenOf = !on || !cycleShared(c) ? {} : { ...(cycle.flow ? { flow: cycle.flow === "aucun" ? "aucun" : "moyen" } : {}),
       ...(cycleFeltShared(c) ? { ...(cycle.feel ? { feel: cycle.feel } : {}), ...(signs.length ? { signs } : {}), ...(ease ? { level: ease.level } : {}) } : {}) };
     d = Object.keys(seenOf).length ? { ...rest, cycle: seenOf } : rest;
   }
