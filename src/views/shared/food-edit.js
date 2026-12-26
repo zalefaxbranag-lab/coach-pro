@@ -1,7 +1,7 @@
 // @ts-check
 /* Corriger une liste d'aliments d'un doigt : moins, plus, retirer, ajouter. Le même geste dans un repas noté et dans une journée type,
    chez l'élève et chez son coach. « Sans chiffres » : les noms seulement. */
-import { html, useState } from "../../lib/html.js";
+import { html, useRef, useState } from "../../lib/html.js";
 import { store } from "../../lib/store.js";
 import { haptic } from "../../lib/haptics.js";
 import { num } from "../../lib/format.js";
@@ -30,11 +30,21 @@ export function FoodRow({ f, numbers, i, onStep, onDrop }) {
 
 /** Une liste plus longue que ça se replie : les petits ingrédients d'une photo (gingembre, wasabi) ne poussent pas le reste hors de l'écran. */
 const SHOWN = 6;
+/** @param {Food[]} l */
+const signOf = l => l.map(f => `${f.name}:${f.g}`).join("|");
 /** Une liste d'aliments à corriger. @param {{ foods: Food[], numbers: boolean, onChange: (foods: Food[]) => void, onDrop: (i: number) => void }} p */
 export function FoodList({ foods, numbers, onChange, onDrop }) {
   const [all, setAll] = useState(false), fold = !all && foods.length > SHOWN + 1, hid = fold ? foods.slice(SHOWN) : [];
-  return html`<div class="nu-foods">${(fold ? foods.slice(0, SHOWN) : foods).map((f, i) => html`<${FoodRow} key=${`${f.name}:${i}`} f=${f} i=${i} numbers=${numbers} onDrop=${() => onDrop(i)}
-      onStep=${(/** @type {1|-1} */ d) => { haptic("tick"); onChange(foods.map((x, j) => (j === i ? E.resize(x, E.nextGrams(x.g, d)) : x))); }} />`)}
+  // Les portions de départ : une nouvelle lecture, une autre part mangée les remplacent ; un cran de trop y revient.
+  const start = useRef({ foods, sign: signOf(foods) });
+  if (start.current.sign !== signOf(foods)) start.current = { foods, sign: signOf(foods) };
+  const step = (/** @type {number} */ i, /** @type {1|-1} */ d) => {
+    const next = foods.map((x, j) => (j === i ? E.stepFood(x, d, start.current.foods[i]) : x));
+    haptic("tick");
+    start.current.sign = signOf(next);
+    onChange(next);
+  };
+  return html`<div class="nu-foods">${(fold ? foods.slice(0, SHOWN) : foods).map((f, i) => html`<${FoodRow} key=${`${f.name}:${i}`} f=${f} i=${i} numbers=${numbers} onDrop=${() => onDrop(i)} onStep=${(/** @type {1|-1} */ d) => step(i, d)} />`)}
     ${fold && html`<button type="button" class="nu-food nu-more" onClick=${() => { haptic("tap"); setAll(true); }}><span class="nu-dots" aria-hidden="true">${hid.slice(0, 3).map((f, i) => html`<i class=${`nu-dot ${f.group || "autre"}`} key=${i}></i>`)}</span>
       <span class="grow stack" style="--gap:0"><span class="nu-food-n">${`Et ${hid.length} autres`}</span><span class="subline clamp1 tnum">${numbers ? `${num(E.sumFoods(hid).kcal, 0)}${NB}kcal en tout` : hid.map(f => f.name).join(", ")}</span></span><${Icon} name="chevron-down" size=${18} /></button>`}</div>`;
 }

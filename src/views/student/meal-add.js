@@ -145,7 +145,7 @@ function WriteSheet({ w, me, date, late, aim, onClose, onSaid, onRead }) {
     const q = mealQuestion(t, numbers, anyway);
     if (q && !(ai && q.status === "inconnu")) { haptic("warn"); setCheck(q); return; }
     const fresh = E.mealCheck(t).feeling ? "doux" : "neuf", had = new Set(E.mealsOf((E.daysOf(w, me.id) || {})[date]).map(m => m.id));
-    const token = store.update("Repas noté", x => E.logMeal(x, { ...where, text: t, ...(read && read.all ? { label: t.slice(0, 160), foods: read.foods } : {}) }, Date.now()));
+    const token = store.update("Repas noté", x => E.logMeal(x, { ...where, text: t, ...(read && read.all ? { foods: read.foods } : {}) }, Date.now()));
     if (!token) { setCheck({ text: t, status: "vide" }); return; }
     setText(""); setCheck(null);
     const meal = E.mealsOf((E.daysOf(store.get(), me.id) || {})[date]).find(m => !had.has(m.id));

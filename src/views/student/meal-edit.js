@@ -62,7 +62,7 @@ export function MealSheet({ me, date, mealId, shot = "", fresh = false, onAgain,
   /** Le repas s'en va, et sa photo avec lui une fois « Annuler » passé. @param {string} said */
   const gone = said => { const t = store.update(said, x => E.removeMeal(x, { clientId: me.id, mealId: meal.id, date }, Date.now())); readingDone(meal.id); if (t) forgetBlob(meal.blobId); return t; };
   /** @param {Food[]} next */
-  const put = next => { whole.current = part === 1 ? null : E.scaleAll(next, 1 / part); save({ foods: next, sure: meal.sure }); };
+  const put = next => { whole.current = part === 1 ? null : E.scaleAll(next, 1 / part); save({ foods: next, sure: meal.sure === "etiquette" && next.length > foods.length ? "haute" : meal.sure }); };
   const drop = (/** @type {number} */ i) => {
     const f = foods[i], token = foods.length > 1 ? (haptic("tick"), whole.current = null, save({ foods: foods.filter((_, j) => j !== i), sure: meal.sure })) : null;
     if (token) toast(`${f.name} : retiré.`, { icon: "trash-2", undo: () => store.revert(token) });

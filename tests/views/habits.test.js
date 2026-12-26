@@ -101,5 +101,5 @@ test("fiche du coach : ce que dit chaque habitude, et l'adresse de la section", 
   assert.equal(habitLine({ done: 1, ever: true }), "1 jour coché sur les 7 derniers");
   assert.equal(habitLine({ done: 0, ever: true }), "Pas cochée ces 7 derniers jours");
   assert.equal(habitLine({ done: 0, ever: false }), "Pas encore cochée");
-  for (const s of ["habitudes", "nutrition"]) assert.equal(ficheTab(s).tab, "dossier", s);
+  assert.equal(ficheTab("habitudes").tab, "dossier"); assert.equal(ficheTab("nutrition").tab, "nutrition");
 });

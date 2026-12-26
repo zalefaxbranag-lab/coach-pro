@@ -15382,6 +15382,308 @@ J("E146", "élève", "Nouvelle élève : « Mon cycle menstruel » s'allume sous
   });
 });
 
+J("E147", "élève", "Le plat en photo : une seule fois, ce que devient la photo ; les aliments et les chiffres s'écrivent, une question se règle d'un toucher, une portion se corrige d'un doigt, la moitié mangée ; il tient la place du déjeuner prévu ; Léa voit la photo et dit bravo", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: new Date("2026-12-21T12:20:00+01:00") });
+  await t.enterStudent("Julie");
+  t.aiMock({ repas: () => PLATE_READ });
+  const last = () => t.world((/** @type {any} */ w) => { const l = ((w.days.julie || {})["2026-12-21"] || {}).meals || []; const m = l[l.length - 1]; return m ? { n: l.length, id: m.id, label: m.label, kcal: m.kcal, foods: (m.foods || []).map((/** @type {any} */ f) => `${f.name} ${f.g}`), blob: !!m.blobId, wait: !!m.wait, moment: m.moment || "" } : { n: 0 }; });
+  let n0 = 0;
+  await t.step("la toute première photo : où elle va, qui la voit ; puis l'appareil s'ouvre", async () => {
+    await openFood(t);
+    n0 = (await last()).n;
+    ok(await snapMeal(t) === true, "la première photo part sans dire ce qu'elle devient");
+    await t.sheetOpen(/^Mon repas$/);
+    await t.see(/Poulet épicé, riz et roquette/, { timeout: 10000 });
+    await t.see(/474\s+kcal/);
+    await t.shot("lu");
+    const m = await last();
+    ok(m.n === n0 + 1 && m.kcal === 474 && m.foods.length === 5 && m.blob && !m.wait, `repas noté : ${JSON.stringify(m)}`);
+    const calls = t.aiCalls.filter((/** @type {any} */ c) => c.fn === "repas");
+    ok(calls.length === 1, `${calls.length} lectures payées pour une photo`);
+  });
+  await t.step("« Y avait-il une vinaigrette ? » → « Oui, vinaigrette » : 543 kcal, la question s'en va", async () => {
+    await t.tap(/^Oui, vinaigrette$/, t.sheet());
+    await t.see(/543\s+kcal/);
+    await t.notSee(/Y avait-il une vinaigrette/, "la question reste après la réponse");
+    ok((await last()).foods.some((/** @type {string} */ f) => f === "Vinaigrette 15"), JSON.stringify(await last()));
+  });
+  await t.step("une portion d'un doigt, un aliment retiré puis « Annuler », la moitié mangée puis « Tout »", async () => {
+    await t.tap(/^Plus de Riz cuisiné aux épices$/, t.sheet());
+    const more = await last();
+    ok(more.kcal > 543 && more.foods.every((/** @type {string} */ f) => !/^Riz cuisiné aux épices 130$/.test(f)), `le riz n'a pas bougé : ${JSON.stringify(more)}`);
+    await t.tap(/^Moins de Riz cuisiné aux épices$/, t.sheet());
+    ok((await last()).kcal === 543, `aller-retour : ${JSON.stringify(await last())}`);
+    await t.tap(/^La moitié$/, t.sheet());
+    const half = (await last()).kcal;
+    ok(half > 255 && half < 290, `la moitié : ${half} kcal`);
+    await t.tap(/^Tout$/, t.sheet());
+    ok((await last()).kcal === 543, `« Tout » ne rend pas le plat entier : ${JSON.stringify(await last())}`);
+    await t.shot("corrige");
+  });
+  await t.step("il a pris la place du déjeuner prévu ; « En plus » le met à part, « À la place » l'y remet", async () => {
+    await t.see(/Déjeuner prévu : Poulet, riz et haricots verts/);
+    const g = t.sheet().getByRole("group", { name: "Ce repas" });
+    const on = async () => textOf(g.locator('[aria-pressed="true"], [aria-checked="true"]').first());
+    ok(/À la place/.test(await on()), `choisi d'office : ${await on()}`);
+    await t.tap(/^En plus$/, t.sheet());
+    ok(/En plus/.test(await on()), "« En plus » ne se garde pas");
+    await t.tap(/^À la place$/, t.sheet());
+    ok(/À la place/.test(await on()), "« À la place » ne revient pas");
+  });
+  await t.step("« C'est bon » : +5 points, le repas et sa photo dans la journée ; tout reste après un rechargement", async () => {
+    await t.tap(/^C'est bon$/, t.sheet());
+    await t.sheetClosed();
+    await t.toast(/\+5 points|journée complète/);
+    await t.see(/Poulet épicé, riz et roquette/);
+    ok(!(await t.page.locator(".nu-page").getByRole("button", { name: /^Mangé/ }).filter({ hasText: /Poulet, riz et haricots/ }).count()), "le déjeuner prévu attend toujours");
+    await t.shot("journee");
+    await t.reload();
+    await t.see(/Poulet épicé, riz et roquette/);
+    const img = t.page.locator(".nu-page img").first();
+    await img.waitFor({ state: "visible", timeout: 6000 }).catch(() => { throw new Check("la photo du plat n'est plus là"); });
+    ok(await img.evaluate((/** @type {any} */ x) => x.complete && x.naturalWidth > 100), "la photo du plat ne s'affiche pas");
+  });
+  await t.step("la deuxième photo : plus d'explication, l'appareil tout de suite", async () => {
+    ok(await snapMeal(t, "riz") === false, "l'explication revient à chaque photo");
+    await t.sheetOpen(/^Mon repas$/);
+    await t.see(/474\s+kcal/, { timeout: 10000 });
+    await t.tap(/^Retirer ce repas$/, t.sheet());
+    await t.sheetClosed();
+    ok((await last()).n === n0 + 1, "« Retirer ce repas » ne retire rien");
+  });
+  await t.step("chez Léa : le plat est sur son accueil, « Belle assiette ! » part dans le fil et sur le repas", async () => {
+    await t.toCoach();
+    await t.see(/Dans leurs assiettes/, { timeout: 15000 });
+    const snap = t.page.locator(".ca-snap").filter({ hasText: /Julie/ }).first();
+    await snap.scrollIntoViewIfNeeded();
+    await t.shot("assiettes");
+    await snap.click();
+    const s = await t.sheetOpen(/Julie/);
+    await t.see(/Poulet épicé, riz et roquette/);
+    await s.getByRole("button", { name: /^Belle assiette !$/ }).click();
+    await t.page.waitForTimeout(400);
+    await t.shot("bravo");
+    const said = await t.world((/** @type {any} */ w) => { const l = w.messages.filter((/** @type {any} */ m) => m.clientId === "julie"); return l[l.length - 1].text; });
+    ok(/Belle assiette/.test(said), `dernier message : ${said}`);
+  });
+  await t.step("chez Julie : le bravo est sur son repas", async () => {
+    if (await t.page.locator(".sheet[role=dialog]").count()) { await t.page.keyboard.press("Escape"); await t.sheetClosed(); }
+    await t.pickStudent("Julie");
+    await openFood(t);
+    await t.page.locator(".nu-page").getByText(/Poulet épicé, riz et roquette/).first().click();
+    await t.sheetOpen(/^Mon repas$/);
+    await t.see(/Belle assiette/);
+  });
+});
+
+J("E148", "élève", "La photo ne se perd jamais : sans réseau elle attend puis se lit seule, en panne « Réessayer », sans plat « L'écrire », plafond atteint ses mots suffisent, une étiquette se lit ; rien n'est déduit d'une photo pas encore lue", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: new Date("2026-12-21T12:20:00+01:00") });
+  await t.enterStudent("Julie");
+  /** @type {any} */
+  let answer = AI_ERR.network;
+  t.aiMock({ repas: () => answer });
+  const today = () => t.world((/** @type {any} */ w) => (((w.days.julie || {})["2026-12-21"] || {}).meals || []).map((/** @type {any} */ m) => ({ label: m.label, kcal: m.kcal ?? null, wait: !!m.wait, blob: !!m.blobId, foods: (m.foods || []).length })));
+  const at = async () => { const l = await today(); return l[l.length - 1]; };
+  await openFood(t);
+  const n0 = (await today()).length;
+  await t.step("sans réseau : la photo est gardée, dit quand elle sera lue ; aucun chiffre, aucune proposition", async () => {
+    await snapMeal(t);
+    await t.sheetOpen(/^Mon repas$/);
+    await t.see(/Pas de réseau\. Ta photo est gardée : je la lis dès que tu es en ligne\./, { timeout: 12000 });
+    ok(!(await t.btn(/^Réessayer$/).count()), "« Réessayer » proposé sans réseau");
+    await t.shot("hors-ligne");
+    await t.tap(/^C'est bon$/, t.sheet());
+    await t.sheetClosed();
+    const m = await at();
+    ok((await today()).length === n0 + 1 && m.wait && m.blob && m.kcal === null, `repas gardé : ${JSON.stringify(m)}`);
+    await t.see(/Photo à lire/);
+    await t.notSee(/On ajuste la suite|la suite (?:peut|s'allège)/, "l'app propose un changement sans savoir ce qu'il y a dans l'assiette");
+    await t.shot("a-lire");
+  });
+  await t.step("elle ferme l'app et la rouvre : la photo attend toujours", async () => {
+    await t.reload();
+    await t.see(/Photo à lire/);
+  });
+  await t.step("le réseau revient : la photo se lit seule", async () => {
+    answer = PLATE_READ;
+    await t.page.evaluate(() => { dispatchEvent(new Event("online")); });
+    await t.see(/Poulet épicé, riz et roquette/, { timeout: 12000, msg: "la photo ne se lit pas quand le réseau revient" });
+    const m = await at();
+    ok(!m.wait && m.kcal === 474, `repas lu : ${JSON.stringify(m)}`);
+  });
+  await t.step("l'IA ne répond pas : « Réessayer » la relit", async () => {
+    answer = AI_ERR.timeout504;
+    await snapMeal(t, "riz");
+    await t.sheetOpen(/^Mon repas$/);
+    await t.see(/Je n'arrive pas à lire cette photo pour l'instant\./, { timeout: 12000 });
+    await t.shot("panne");
+    await t.page.waitForTimeout(3200); // l'app réessaie une fois toute seule : la panne dure
+    answer = PLATE_READ;
+    await t.tap(/^Réessayer$/, t.sheet());
+    await t.see(/474\s+kcal/, { timeout: 12000 });
+    await t.tap(/^Retirer ce repas$/, t.sheet());
+    await t.sheetClosed();
+  });
+  await t.step("pas de plat sur la photo : dit sans reproche, « L'écrire » ouvre le champ, la photo s'en va", async () => {
+    answer = { status: 200, json: { ok: true, result: { kind: "rien", label: "", foods: [], sure: "basse" } } };
+    const n = (await today()).length;
+    await snapMeal(t, "fruits");
+    await t.sheetOpen(/^Pas de plat ici$/);
+    await t.see(/Prends-la d'en haut, avec toute l'assiette dans le cadre\./);
+    await t.shot("pas-de-plat");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^L'écrire$/, t.sheet());
+    await t.sheetOpen(/^Écrire un repas$/);
+    ok((await today()).length === n, "une photo sans plat reste comme repas");
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
+  });
+  await t.step("une étiquette : le produit et sa portion", async () => {
+    answer = { status: 200, json: { ok: true, result: { kind: "etiquette", label: "Barre aux amandes", sure: "haute", foods: [{ name: "Barre aux amandes", g: 45, kcal: 214, protein: 5.4, carbs: 20.3, fat: 12.2, group: "sucre" }] } } };
+    await snapMeal(t, "fruits");
+    await t.sheetOpen(/^Mon repas$/);
+    await t.see(/Barre aux amandes/, { timeout: 12000 });
+    await t.see(/214\s+kcal/);
+    ok(!/≈/.test(await textOf(t.sheet())), "une étiquette lue s'annonce comme une estimation");
+    await t.shot("etiquette");
+    await t.tap(/^Retirer ce repas$/, t.sheet());
+    await t.sheetClosed();
+  });
+  await t.step("plafond du mois atteint : c'est dit, et ses mots suffisent, avec leurs chiffres", async () => {
+    answer = AI_ERR.budget;
+    await snapMeal(t, "brunch");
+    await t.sheetOpen(/^Mon repas$/);
+    await t.see(/a atteint sa limite de ce mois-ci/, { timeout: 12000 });
+    await t.shot("plafond");
+    await t.tap(/^Dire ce que c'est$/, t.sheet());
+    await t.sheet().getByRole("textbox", { name: "Dire ce que c'est" }).first().fill("2 œufs au plat, 80 g de pain");
+    await t.page.waitForTimeout(700);
+    await t.tap(/^Noter$/, t.sheet());
+    await t.see(/\d{3}\s+kcal/);
+    const m = await at();
+    ok(m.foods === 2 && m.kcal > 250 && m.kcal < 500 && m.blob && !m.wait, `dit avec ses mots : ${JSON.stringify(m)}`);
+    await t.shot("dit");
+    await t.tap(/^C'est bon$/, t.sheet());
+    await t.sheetClosed();
+  });
+});
+
+J("E149", "élève", "La journée type s'adapte à ce qu'elle dit, jamais à ce qu'elle n'a pas noté : « Je l'ai sauté » → l'app propose, « Je garde » ne touche à rien, « D'accord » ajuste la suite et se défait ; un aliment changé aujourd'hui, ou tous les jours si Léa dit oui ; « Autre chose » à la place", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: new Date("2026-12-21T15:10:00+01:00") });
+  await t.enterStudent("Julie");
+  await openFood(t);
+  const plan = () => t.world((/** @type {any} */ w) => { const c = w.clients.find((/** @type {any} */ x) => x.id === "julie"), d = (w.days.julie || {})["2026-12-21"] || {}; return { adj: !!(d.plan && d.plan.adj), skip: Object.keys((d.plan && d.plan.skip) || {}), evening: c.mealPlan.meals.find((/** @type {any} */ m) => m.moment === "soir").foods.map((/** @type {any} */ f) => f.name), asks: (c.mealPlan.asks || []).length, meals: (d.meals || []).length }; });
+  const offer = () => t.page.getByRole("region", { name: "Une idée pour la suite" });
+  const row = (/** @type {string} */ name) => t.page.locator(".nu-plan-b").filter({ hasText: new RegExp(`^${name}`) }).first();
+  await t.step("15 h 10, ni petit-déjeuner ni déjeuner notés : l'app n'en déduit rien et ne propose rien", async () => {
+    await t.see(/Petit-déjeuner/);
+    await t.see(/Déjeuner/);
+    ok(!(await offer().count()), "l'app propose un changement sans que l'élève ait rien dit");
+    ok(!/sauté/i.test(await textOf(t.page.locator(".nu-meals"))), "un repas pas noté est dit « sauté »");
+  });
+  await t.step("« Je l'ai sauté » : dit sans reproche, et une proposition chiffrée", async () => {
+    await row("Petit-déjeuner").click();
+    const s = await t.sheetOpen(/^Petit-déjeuner$/);
+    await t.see(/Flocons d'avoine/);
+    await t.shot("prevu");
+    await t.tap(/^Je l'ai sauté$/, s);
+    await t.sheetClosed();
+    await t.toast(/Le petit-déjeuner : sauté\. C'est noté, sans souci\./);
+    await offer().waitFor({ state: "visible", timeout: 5000 }).catch(() => { throw new Check("aucune proposition après « Je l'ai sauté »"); });
+    ok(/Petit-déjeuner sauté : la suite peut récupérer \d+ kcal\./.test(await textOf(offer())), await textOf(offer()));
+    await t.page.waitForTimeout(500);
+    const box = await offer().evaluate((/** @type {any} */ e) => { const r = e.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom), h: innerHeight }; });
+    ok(box.top >= 0 && box.top < box.h * 0.7, `la proposition arrive hors de l'écran : ${JSON.stringify(box)}`);
+    const p = await plan();
+    ok(!p.adj && p.skip.length === 1 && p.meals === 0, `rien ne bouge avant son accord : ${JSON.stringify(p)}`);
+    await t.shot("proposition");
+  });
+  await t.step("« Je garde » : plus rien à l'écran, portions intactes ; « Annuler » rend la proposition", async () => {
+    await t.tap(/^Je garde$/, offer());
+    await t.toast(/D'accord, on garde comme prévu\./);
+    ok(!(await offer().count()) && !(await plan()).adj, "« Je garde » laisse la proposition ou ajuste quand même");
+    await t.undoToast(/on garde comme prévu/);
+    await offer().waitFor({ state: "visible", timeout: 4000 }).catch(() => { throw new Check("« Annuler » ne rend pas la proposition"); });
+  });
+  await t.step("« D'accord » : la suite est ajustée pour aujourd'hui, visible dans le dîner ; « Revenir » rend les portions", async () => {
+    await t.tap(/^D'accord$/, offer());
+    await t.toast(/La suite est ajustée, pour aujourd'hui seulement\./);
+    await t.see(/Tes portions sont ajustées pour aujourd'hui\./);
+    ok((await plan()).adj, "rien d'ajusté");
+    await row("Dîner").click();
+    const s = await t.sheetOpen(/^Dîner$/);
+    await t.see(/Portions ajustées, pour aujourd'hui\./);
+    ok(/Pommes de terre[^]*485\s*g/.test(await textOf(s)), `portions du soir : ${await textOf(s)}`);
+    await t.shot("ajuste");
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
+    await t.tap(/^Revenir$/);
+    await t.toast(/Portions de ta journée type\./);
+    ok(!(await plan()).adj, "« Revenir » ne rend pas les portions");
+  });
+  await t.step("un aliment qui ne lui dit rien, pour aujourd'hui : la même chose en quantité, la journée type ne change pas", async () => {
+    await row("Dîner").click();
+    await t.sheetOpen(/^Dîner$/);
+    await t.tap(/^Changer Pommes de terre$/, t.sheet());
+    const s = await t.sheetOpen(/À la place : Pommes de terre/);
+    await t.see(/Les quantités sont calculées pour apporter la même chose\./);
+    await t.shot("echange");
+    await t.tap(/Riz cuit/, s);
+    await t.toast(/Riz cuit à la place de Pommes de terre, pour aujourd'hui\./);
+    await t.see(/Un aliment changé, pour aujourd'hui\./);
+    ok((await plan()).evening.includes("Pommes de terre"), "la journée type de Léa a changé");
+  });
+  await t.step("« Tous les jours » : c'est la journée type de Léa, la demande part dans leurs messages", async () => {
+    await t.tap(/^Changer Fromage$/, t.sheet());
+    const s = await t.sheetOpen(/À la place : Fromage/);
+    await t.tap(/^Tous les jours$/, s);
+    await t.see(/C'est la journée type de Léa : ta demande part dans vos messages\./);
+    await t.tap(/Skyr/, s);
+    await t.toast(/Changé pour aujourd'hui\. Pour les autres jours, c'est Léa qui dit oui\./);
+    const p = await plan();
+    ok(p.asks === 1 && p.evening.includes("Fromage"), `demande : ${JSON.stringify(p)}`);
+    await t.page.keyboard.press("Escape");
+    await t.sheetClosed();
+  });
+  await t.step("chez Léa : la demande se lit et s'accepte d'un toucher, sans quitter l'accueil ni la conversation", async () => {
+    await t.toCoach();
+    await t.go("#/coach/eleve/julie?tab=nutrition");
+    const card = t.page.getByRole("region", { name: "Un échange demandé" }).first();
+    await card.waitFor({ state: "visible", timeout: 10000 }).catch(() => { throw new Check("la demande d'échange n'est pas dans l'onglet Nutrition de la fiche"); });
+    ok(/Skyr à la place de fromage/.test(await textOf(card)) && /Julie le demande pour le dîner/.test(await textOf(card)), await textOf(card));
+    await t.shot("demande");
+    await t.tap(/^D'accord$/, card);
+    await t.toast(/C'est changé dans sa journée type, et Julie le lit dans vos messages\./);
+    const p = await plan();
+    ok(p.asks === 0 && p.evening.includes("Skyr") && !p.evening.includes("Fromage"), `après le oui : ${JSON.stringify(p)}`);
+  });
+  await t.step("chez Julie : la réponse est dans ses messages ; « Autre chose » écrit un repas à la place du déjeuner", async () => {
+    await t.pickStudent("Julie");
+    await t.tap(/^Messages/);
+    await t.see(/skyr à la place de fromage/i);
+    await openFood(t);
+    await row("Petit-déjeuner").click();
+    await t.sheetOpen(/^Petit-déjeuner$/);
+    await t.tap(/^Mangé$/, t.sheet());
+    await t.sheetClosed();
+    await row("Déjeuner").click();
+    await t.sheetOpen(/^Déjeuner$/);
+    await t.tap(/^Autre chose$/, t.sheet());
+    await t.sheetOpen(/Déjeuner : autre chose/);
+    await t.tap(/^L'écrire$/, t.sheet());
+    const s = await t.sheetOpen(/^Écrire un repas$/);
+    await s.getByRole("textbox", { name: "Noter un repas" }).first().fill("un kebab frites");
+    await t.tap(/^Noter$/, s);
+    await t.see(/Plus copieux que prévu, et ça arrive\. Si tu veux, la suite s'allège de \d+ kcal\./, { timeout: 8000 });
+    ok(!(await row("Déjeuner").count()), "le déjeuner prévu attend toujours");
+    ok(/Riz cuit/.test(await textOf(offer())) && !/Pommes de terre/.test(await textOf(offer())), `l'aliment changé pour aujourd'hui est oublié : ${await textOf(offer())}`);
+    await t.see(/Un kebab frites/);
+    ok(/Déjeuner · /.test(await textOf(t.page.locator(".nu-row").filter({ hasText: /kebab/ }).first())), "le repas noté à la place du déjeuner ne dit pas « Déjeuner »");
+    await t.page.waitForTimeout(600);
+    await t.shot("a-la-place");
+  });
+});
+
 J("C145", "coach", "L'élan du coach : l'anneau du jour avance à chaque sujet réglé, la semaine de ses élèves s'ouvre en un toucher, un bravo tout prêt part quand il l'envoie", { key: true, se: true }, async t => {
   await t.enterCoach();
   const ring = async () => ((await t.page.locator('[aria-label$="aujourd\'hui"][role="img"]').first().getAttribute("aria-label").catch(() => "")) || "").match(/^(\d+) sur (\d+)/) || [];

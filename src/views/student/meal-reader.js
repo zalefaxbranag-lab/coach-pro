@@ -14,8 +14,8 @@ import { toBase64 } from "../coach/import-file.js";
 /** @typedef {{ question: string, options: { label: string, add?: Food }[] }} Ask */
 /**
  * Où en est la lecture d'un repas : en cours, lue (`ask` : ce que la photo ne montre pas), aucun plat sur la photo, ou en panne (`again` : ça
- * vaut la peine de réessayer ; `off` : pas de réseau, elle repartira seule). `tag` : c'est une étiquette.
- * @typedef {{ state: 'lit'|'lu'|'rien'|'panne', msg?: string, again?: boolean, off?: boolean, ask?: Ask|null, tag?: boolean, tries: number }} Reading
+ * vaut la peine de réessayer ; `off` : pas de réseau, elle repartira seule).
+ * @typedef {{ state: 'lit'|'lu'|'rien'|'panne', msg?: string, again?: boolean, off?: boolean, ask?: Ask|null, tries: number }} Reading
  */
 
 /** @type {Map<string, Reading>} */
@@ -72,8 +72,8 @@ export async function readMeal({ clientId, date, mealId, file, text, before }) {
     const got = /** @type {any} */ (r).result;
     if (got.danger) return tell({ state: "panne", msg: "Ces mots restent sur ton téléphone." });
     if (got.kind === "rien" || !got.foods.length) return tell(photo ? { state: "rien" } : { state: "panne", msg: "Je n'ai pas reconnu d'aliment. Ton repas est gardé avec tes mots." });
-    store.update(photo ? "Photo d'un repas lue" : "Repas lu", w => E.editMeal(w, { clientId, date, mealId, foods: got.foods, sure: got.sure, ...(photo || before ? { label: got.label } : {}) }, Date.now()));
-    return tell({ state: "lu", ask: got.ask || null, tag: got.kind === "etiquette" });
+    store.update(photo ? "Photo d'un repas lue" : "Repas lu", w => E.editMeal(w, { clientId, date, mealId, foods: got.foods, sure: got.kind === "etiquette" ? "etiquette" : got.sure, ...(photo || before ? { label: got.label } : {}) }, Date.now()));
+    return tell({ state: "lu", ask: got.ask || null });
   } catch (e) {
     logError("repas:lecture", e);
     return tell({ state: "panne", ...trouble("upstream", "", photo) });

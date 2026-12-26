@@ -29,8 +29,9 @@ import { logMeal, removeMeal } from "./commands.js";
 /** @typedef {import("../lib/types.js").MealMoment} MealMoment */
 /** @typedef {import("../lib/types.js").PlanMeal} PlanMeal */
 /** @typedef {import("../lib/types.js").MealPlan} MealPlan */
-/** Un repas prévu, un jour donné : `foods` ses portions du jour, `base` celles de la journée type. `attente` : l'élève n'en a rien dit.
- * @typedef {{ id:string, moment:MealMoment, name:string, foods:Food[], base:Food[], moved:boolean, state:'attente'|'mange'|'autre'|'saute', early:boolean, meal:Meal|null, kcal:number, protein:number, carbs:number, fat:number }} Planned */
+/** Un repas prévu, un jour donné : `foods` ses portions du jour, `base` celles d'avant l'ajustement (`moved`), échanges du jour compris (`swapped`).
+ * `attente` : l'élève n'en a rien dit.
+ * @typedef {{ id:string, moment:MealMoment, name:string, foods:Food[], base:Food[], moved:boolean, swapped:boolean, state:'attente'|'mange'|'autre'|'saute', early:boolean, meal:Meal|null, kcal:number, protein:number, carbs:number, fat:number }} Planned */
 /** Une proposition pour la suite du jour. `lines` : ce qui change. @typedef {{ key:string, more:boolean, kcal:number, why:string, lines:{ id:string, moment:MealMoment, foods:{ name:string, from:number, to:number }[] }[], adj:Record<string, Food[]> }} Offer */
 
 export const MOMENTS = /** @type {const} */ (["matin", "midi", "gouter", "soir"]);
@@ -91,6 +92,10 @@ export function nameOf(m, foods) {
 /** Le même repas, avec d'autres aliments et le nom qui va avec. @param {PlanMeal} m @param {Food[]} foods @returns {PlanMeal} */
 const renamed = (m, foods) => ({ ...m, foods, ...(m.name ? { name: nameOf(m, foods) } : {}) });
 
+/** @typedef {{ from:string, to:Food }} Swap */
+/** Les aliments d'un repas prévu, une fois ses échanges du jour faits. @param {Food[]} foods @param {Swap[]|undefined} swaps */
+const withSwaps = (foods, swaps) => arr(swaps).reduce((l, s) => (l.some(f => f.name === s.from) ? l.map(f => (f.name === s.from ? s.to : f)) : l), foods);
+
 /**
  * Un repas noté à l'heure d'un repas prévu en tient la place, sans qu'on ait à le dire : « riz, poulet » à midi, c'est le déjeuner. Sauf s'il est
  * bien plus petit (un café à 10 h n'est pas le petit-déjeuner), ou si l'élève l'a dit « en plus ». @param {Meal} m @param {number} kcal ce qui était prévu
@@ -113,13 +118,13 @@ export function planDay(w, clientId, date, now) {
   // Un repas noté avant que la journée type existe (elle arrive à midi, le petit-déjeuner est mangé) : il tient sa place, sans rien proposer.
   const early = date === todayOf(c, now) ? logged.filter(m => loose(m) && typeof m.at === "number" && m.at < plan.at) : [];
   const meals = base.map(p => {
-    const adj = said.adj && said.adj[p.id], foods = adj && adj.length ? adj : p.foods, sums = sumFoods(foods);
+    const own = withSwaps(p.foods, said.swap && said.swap[p.id]), adj = said.adj && said.adj[p.id], foods = adj && adj.length ? adj : own, sums = sumFoods(foods);
     const at = (/** @type {Meal[]} */ l) => l.find(m => loose(m) && !mine.has(m.id) && mealMoment(m, tzOf(c)) === p.moment), before = at(early);
     // Dit sauté, puis un repas noté à cette heure-là : c'était autre chose, pas rien.
     const meal = logged.find(m => m.planId === p.id) || before || at(logged.filter(m => stands(m, sums.kcal))) || null;
     if (meal) mine.add(meal.id);
     /** @type {Planned} */
-    const out = { id: p.id, moment: p.moment, name: nameOf(p, foods), foods, base: p.foods, moved: foods !== p.foods, early: !!meal && meal === before, state: meal ? (meal.other || meal.planId !== p.id ? "autre" : "mange") : said.skip && said.skip[p.id] ? "saute" : "attente", meal, ...sums };
+    const out = { id: p.id, moment: p.moment, name: nameOf(p, foods), foods, base: own, moved: foods !== own, swapped: own !== p.foods, early: !!meal && meal === before, state: meal ? (meal.other || meal.planId !== p.id ? "autre" : "mange") : said.skip && said.skip[p.id] ? "saute" : "attente", meal, ...sums };
     return out;
   });
   const extra = logged.filter(m => !mine.has(m.id));
@@ -223,7 +228,9 @@ export const setMealPlan = cmd((w, a, now, c) => {
   const same = had && JSON.stringify([had.meals, had.rest || [], had.note || ""]) === JSON.stringify([meals, rest, note]);
   if (same) return w;
   let n = setPlan(setClient(w, c.id, x => ({ ...x, mealPlan: plan })), c.id, todayOf(c, now), p => { const { adj: _a, no: _n, yes: _y, ...q } = p; return q; });
-  if (by === "coach" && w.coach) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${w.coach.firstName || "Ton coach"} a ${had ? "mis à jour" : "écrit"} ta journée type : ${plural(meals.length)}, ${num(planTotal(meals).kcal, 0)} kcal. Elle est dans Nutrition.` }, now);
+  // « Sans chiffres », ou un signe alimentaire : la ligne n'en dit aucun non plus.
+  const nu = by === "coach" ? nutritionFor(w, c.id, now) : null, kcal = nu && (nu.mode === "macros" || nu.mode === "calories") ? `, ${num(planTotal(meals).kcal, 0)} kcal` : "";
+  if (by === "coach" && w.coach) n = addMessage(n, { clientId: c.id, from: "app", at: now, kind: "evenement", text: `${w.coach.firstName || "Ton coach"} a ${had ? "mis à jour" : "écrit"} ta journée type : ${plural(meals.length)}${kcal}. Elle est dans Nutrition.` }, now);
   return n;
 });
 /** Le moment écrit en tête d'une ligne. @type {[RegExp, MealMoment][]} */
@@ -301,34 +308,52 @@ export const answerOffer = cmd((w, a, now, c) => {
   if (!o || o.key !== a.key) return w;
   return setPlan(w, c.id, date, x => { const { yes: _y, no: _n, adj: _a, ...q } = x; return a.yes === true ? { ...q, adj: o.adj, yes: o.key } : { ...q, no: o.key }; });
 });
-/** Revient aux portions de la journée type pour aujourd'hui : `{ clientId }`. */
+/** Revient aux portions de la journée type pour aujourd'hui : `{ clientId }`. Ses échanges du jour restent ; `planId` : ce repas-là, échanges compris. */
 export const resetPortions = cmd((w, a, now, c) => {
-  const date = todayOf(c, now), d = daysOf(w, c.id)[date];
-  return d && d.plan && d.plan.adj ? setPlan(w, c.id, date, x => { const { adj: _a, yes, ...q } = x; return { ...q, ...(yes ? { no: yes } : {}) }; }) : w;
+  const date = todayOf(c, now), d = daysOf(w, c.id)[date], had = (d && d.plan) || {}, less = (/** @type {any} */ o) => { const { [a.planId]: _, ...rest } = o || {}; return rest; };
+  if (typeof a.planId === "string") return (had.adj || {})[a.planId] || (had.swap || {})[a.planId] ? setPlan(w, c.id, date, x => ({ ...x, adj: less(x.adj), swap: less(x.swap) })) : w;
+  return had.adj ? setPlan(w, c.id, date, x => { const { adj: _a, yes, ...q } = x; return { ...q, ...(yes ? { no: yes } : {}) }; }) : w;
 });
+/**
+ * Un échange tel que l'élève l'a sous les yeux, ramené à sa journée type : le riz d'aujourd'hui y est encore des pommes de terre, et une portion
+ * ajustée ce matin y a sa taille d'avant. null : ce repas ou cet aliment n'est pas dans sa journée.
+ * @param {World} w @param {Client} c @param {any} a @param {number} now
+ */
+function swapIn(w, c, a, now) {
+  const date = todayOf(c, now), p = planDay(w, c.id, date, now), m = p && p.meals.find(x => x.id === a.planId), to = cleanFoods([a.to])[0], shown = m && m.foods.find(f => f.name === a.from);
+  if (!p || !m || !to || !shown) return null;
+  const own = m.base.find(f => f.name === a.from) || shown, said = (daysOf(w, c.id)[date] || {}).plan, had = arr(said && said.swap && said.swap[m.id]), prev = had.find(s => s.to.name === a.from);
+  const g = (to.g * own.g) / shown.g;
+  return { date, p, m, shown: to, to: own.g === shown.g ? to : resize(to, g < 20 ? g : Math.round(g / 5) * 5), from: prev ? prev.from : /** @type {string} */ (a.from), had };
+}
 /**
  * Un aliment par un autre : `{ clientId, planId, from, to:Food, always? }`. Pour aujourd'hui ; `always` : dans la journée type aussi, si elle est à
  * l'élève. Celle du coach ne change pas sans lui : la demande part dans ses messages (`askSwap`).
  */
 export const swapFood = cmd((w, a, now, c) => {
-  const date = todayOf(c, now), p = planDay(w, c.id, date, now), m = p && p.meals.find(x => x.id === a.planId), to = cleanFoods([a.to])[0];
-  if (!p || !m || !to || !m.foods.some(f => f.name === a.from)) return w;
-  const put = (/** @type {Food[]} */ l) => l.map(f => (f.name === a.from ? to : f));
-  const n = m.meal ? w : setPlan(w, c.id, date, x => ({ ...x, adj: { ...(x.adj || {}), [m.id]: put(m.foods) } }));
+  const s = swapIn(w, c, a, now);
+  if (!s) return w;
+  const { p, m, from, to } = s, put = (/** @type {Food[]} */ l, /** @type {string} */ was, /** @type {Food} */ by) => l.map(f => (f.name === was ? by : f));
+  const list = [...s.had.filter(x => x.from !== from), ...(from === to.name ? [] : [{ from, to }])];
+  const n = m.meal ? w : setPlan(w, c.id, s.date, x => {
+    const { [m.id]: _, ...swap } = x.swap || {};
+    return { ...x, swap: list.length ? { ...swap, [m.id]: list } : swap, ...(x.adj && x.adj[m.id] ? { adj: { ...x.adj, [m.id]: put(m.foods, a.from, s.shown) } } : {}) };
+  });
   if (a.always !== true || p.plan.by === "coach") return n;
-  const all = (/** @type {PlanMeal[]|undefined} */ l) => arr(l).map(x => (x.id === m.id && x.foods.some(f => f.name === a.from) ? renamed(x, put(x.foods)) : x));
+  const all = (/** @type {PlanMeal[]|undefined} */ l) => arr(l).map(x => (x.id === m.id && x.foods.some(f => f.name === from) ? renamed(x, put(x.foods, from, to)) : x));
   return setClient(n, c.id, x => ({ ...x, mealPlan: /** @type {MealPlan} */ ({ ...p.plan, at: now, meals: all(p.plan.meals), ...(p.plan.rest ? { rest: all(p.plan.rest) } : {}) }) }));
 });
 /**
  * Ce que l'élève veut changer pour de bon dans la journée type de son coach : `{ clientId, planId, from, to, why? }`. Une demande par aliment ;
- * le coach dit oui ou non (`answerSwap`). Le mot part aussi dans le fil, pour qu'il le voie.
+ * le coach dit oui ou non (`answerSwap`). Le mot part aussi dans le fil, pour qu'il le voie. À demander avant l'échange du jour (`swapFood`).
  */
 export const askSwap = cmd((w, a, now, c) => {
-  const plan = planOf(c), m = plan && plan.meals.concat(plan.rest || []).find(x => x.id === a.planId), to = cleanFoods([a.to])[0], why = clean(a.why, 120);
-  if (!plan || plan.by !== "coach" || !w.coach || !m || !to || !m.foods.some(f => f.name === a.from) || arr(plan.asks).some(x => x.planId === m.id && x.from === a.from && x.to.name === to.name)) return w;
+  const s = swapIn(w, c, a, now), from = s ? s.from : a.from, to = s ? s.to : cleanFoods([a.to])[0], why = clean(a.why, 120);
+  const plan = planOf(c), m = plan && plan.meals.concat(plan.rest || []).find(x => x.id === a.planId);
+  if (!plan || plan.by !== "coach" || !w.coach || !m || !to || !m.foods.some(f => f.name === from) || arr(plan.asks).some(x => x.planId === m.id && x.from === from && x.to.name === to.name)) return w;
   const id = newId(a.id, "envie", c.id, now, x => arr(plan.asks).some(y => y.id === x));
-  const n = setClient(w, c.id, x => ({ ...x, mealPlan: { ...plan, asks: [...arr(plan.asks).filter(y => !(y.planId === m.id && y.from === a.from)), { id, at: now, planId: m.id, from: a.from, to, ...(why ? { why } : {}) }].slice(-6) } }));
-  return addMessage(n, { clientId: c.id, from: "eleve", at: now, kind: "texte", swap: { id, planId: m.id, from: a.from, to: to.name }, text: `${MOMENT_NAMES[m.moment]}, dans ma journée type : ${low(to.name)} à la place de ${low(a.from)}, ça te va ?${why ? ` ${why}` : ""}` }, now);
+  const n = setClient(w, c.id, x => ({ ...x, mealPlan: { ...plan, asks: [...arr(plan.asks).filter(y => !(y.planId === m.id && y.from === from)), { id, at: now, planId: m.id, from, to, ...(why ? { why } : {}) }].slice(-6) } }));
+  return addMessage(n, { clientId: c.id, from: "eleve", at: now, kind: "texte", swap: { id, planId: m.id, from, to: to.name }, text: `${MOMENT_NAMES[m.moment]}, dans ma journée type : ${low(to.name)} à la place de ${low(from)}, ça te va ?${why ? ` ${why}` : ""}` }, now);
 });
 /**
  * L'échange demandé dans une question encore sans réponse, et où il en est. `open` : le coach n'a dit ni oui ni non ; `done` : c'est dans la

@@ -7,13 +7,14 @@ import * as E from "../../src/engine/index.js";
 import { parseMeal, splitMacros, targets, groupOf, FOODS } from "../../src/domain/nutrition.js";
 import { mealMacros } from "../../src/domain/plausible.js";
 import { IDEAS, DIETS, dietOk, SWAPS } from "../../src/domain/meal-ideas.js";
-import { cleanFoods, foodsIn, isPlant, labelOf, nextGrams, plantKey, resize, searchFoods, sumFoods } from "../../src/engine/food.js";
+import { cleanFoods, foodsIn, isPlant, labelOf, nextGrams, plantKey, resize, searchFoods, stepFood, sumFoods } from "../../src/engine/food.js";
 import { foodsOfIdea, ideasFor, suggestPlan, swapsFor } from "../../src/engine/meal-fit.js";
 import * as P from "../../src/engine/meal-plan.js";
 import * as T from "../../src/engine/trackers.js";
 import { foodWeek, tipOf } from "../../src/engine/food-week.js";
 import { nutritionFor, nutritionModeOf } from "../../src/engine/nutrition.js";
 import { sharedClient, sharedDay, blobsIn } from "../../src/sync/proj.js";
+import { isAbout } from "../../src/views/shared/food-ui.js";
 
 const at = (/** @type {number} */ h, m = 0) => Date.parse(`2026-12-21T${String(h - 1).padStart(2, "0")}:${String(m).padStart(2, "0")}:00Z`); // Paris, hiver
 const NOW = at(10), TODAY = "2026-12-21";
@@ -61,6 +62,15 @@ test("un repas photographié : les totaux viennent de ses aliments, il se corrig
   assert.deepEqual(blobsIn(`day:${TODAY}`, day(n, id)), ["b_photo"]);
 });
 
+test("une étiquette lue : les chiffres du paquet, jamais « ≈ » ; un plat, toujours « ≈ »", () => {
+  const { w, id } = fresh(), bar = { name: "Barre aux amandes", g: 45, kcal: 214, protein: 5.4, carbs: 20.3, fat: 12.2 };
+  let n = E.logMeal(w, { clientId: id, blobId: "b_1", wait: true }, NOW);
+  const m = day(n, id).meals[0];
+  n = E.editMeal(n, { clientId: id, mealId: m.id, foods: [bar], sure: "etiquette", label: "Barre aux amandes" }, NOW);
+  assert.equal(day(n, id).meals[0].sure, "etiquette"); assert.equal(isAbout(day(n, id).meals[0]), false);
+  assert.equal(isAbout(day(E.editMeal(n, { clientId: id, mealId: m.id, foods: [bar], sure: "haute" }, NOW), id).meals[0]), true);
+});
+
 test("sans réseau : la photo attend, ne compte pas, puis se lit", () => {
   const { w, id } = fresh();
   let n = E.logMeal(w, { clientId: id, blobId: "b_1", wait: true, moment: "midi" }, NOW);
@@ -79,6 +89,9 @@ test("« 10 pizzas » : le repas se garde, jamais ses 10 400 kcal, même avec se
 test("aliments propres : rien d'absurde n'entre", () => {
   assert.deepEqual(cleanFoods([null, { name: "", g: 10 }, { name: "X", g: -3 }, { name: "Y", g: 1e9 }, { name: "Huile", g: 10, kcal: 1e6, protein: 50 }]), [{ name: "Huile", g: 10, kcal: 95, protein: 10, carbs: 0, fat: 0 }]);
   assert.equal(nextGrams(150, 1), 160); assert.equal(nextGrams(150, -1), 140); assert.equal(nextGrams(5, -1), 0); assert.equal(nextGrams(13, 1), 15);
+  // Un cran de trop, puis de moins : la portion de départ, au gramme et à la calorie près.
+  const rice = { name: "Riz", g: 130, kcal: 202, protein: 4.6, carbs: 33.8, fat: 5.2 }, up = stepFood(rice, 1, rice), down = stepFood(rice, -1, rice);
+  assert.deepEqual([up.g, down.g, stepFood(up, -1, rice), stepFood(down, 1, rice), stepFood(up, 1, rice).g], [140, 120, rice, rice, 160]);
   assert.equal(labelOf([{ name: "Riz cuit", g: 1, kcal: 200, protein: 0, carbs: 0, fat: 0 }, { name: "Œuf", g: 1, kcal: 300, protein: 0, carbs: 0, fat: 0 }]), "Œuf et riz cuit");
   assert.equal(/** @type {any} */ (foodsIn("150 g de poulet et 200 g de riz")).all, true);
   assert.equal((foodsIn("brouzzoulette 650 kcal") || { all: false }).all, false);
@@ -196,6 +209,52 @@ test("« Quand » changé à la main : il gagne toujours sur les mots du repas, 
   assert.deepEqual(to("Quiche, salade", "soir"), ["Quiche, salade", "soir"]);
   assert.deepEqual(to("Une pizza ce midi", "midi"), ["Une pizza ce midi", "midi"], "même moment : ses mots ne bougent pas");
   assert.deepEqual(to("Dîner", "midi"), ["Déjeuner", "midi"]);
+});
+
+test("un aliment changé pour aujourd'hui survit à tout ce qui suit : repas sauté, proposition acceptée ou refusée, portions remises", () => {
+  const { w, id, ids } = planned(), view = (/** @type {any} */ x, /** @type {number} */ h) => /** @type {any} */ (P.planDay(x, id, TODAY, at(h)));
+  const dinner = view(w, 9).meals.find((/** @type {any} */ m) => m.moment === "soir"), starch = dinner.foods.find((/** @type {any} */ f) => f.group === "feculent"), to = swapsFor(starch)[0];
+  let n = P.swapFood(w, { clientId: id, planId: dinner.id, from: starch.name, to }, at(9));
+  const has = (/** @type {any} */ x, /** @type {string} */ name) => view(x, 13).meals.find((/** @type {any} */ m) => m.id === dinner.id).foods.find((/** @type {any} */ f) => f.name === name);
+  assert.equal(view(n, 9).adjusted, false, "un échange n'est pas une portion ajustée"); assert.equal(view(n, 9).meals.find((/** @type {any} */ m) => m.id === dinner.id).swapped, true);
+  n = P.skipPlanned(n, { clientId: id, planId: ids[1] }, at(13));
+  assert.ok(has(n, to.name), "sauter le déjeuner ne rend pas l'aliment dont l'élève ne voulait pas");
+  const o = view(n, 13).offer;
+  assert.ok(o.lines.every((/** @type {any} */ l) => l.id !== dinner.id || l.foods.some((/** @type {any} */ f) => f.name === to.name)), JSON.stringify(o.lines));
+  const no = P.answerOffer(n, { clientId: id, key: o.key, yes: false }, at(13)), yes = P.answerOffer(n, { clientId: id, key: o.key, yes: true }, at(13));
+  assert.equal(has(no, to.name).g, to.g); assert.ok(has(yes, to.name).g > to.g); assert.equal(view(yes, 13).adjusted, true);
+  // L'aliment déjà agrandi, changé encore : une seule taille, celle de sa portion d'avant l'ajustement, quand les portions se remettent.
+  const big = has(yes, to.name), next = swapsFor(big).find(f => f.name !== starch.name), again = P.swapFood(yes, { clientId: id, planId: dinner.id, from: to.name, to: next }, at(13));
+  assert.equal(has(again, /** @type {any} */ (next).name).g, /** @type {any} */ (next).g);
+  const back = P.resetPortions(again, { clientId: id }, at(13)), g = has(back, /** @type {any} */ (next).name).g;
+  assert.ok(g < /** @type {any} */ (next).g, `${g} g`); assert.equal(view(back, 13).adjusted, false);
+  assert.equal(day(back, id).plan.swap[dinner.id].length, 1, "deux échanges à la suite n'en font qu'un");
+  // « Revenir » sur ce repas : tout comme dans la journée type ; et choisir soi-même l'aliment d'origine revient au même.
+  assert.deepEqual(view(P.resetPortions(back, { clientId: id, planId: dinner.id }, at(13)), 13).meals.find((/** @type {any} */ m) => m.id === dinner.id).foods, dinner.foods);
+  assert.deepEqual(view(P.swapFood(back, { clientId: id, planId: dinner.id, from: /** @type {any} */ (next).name, to: starch }, at(13)), 13).meals.find((/** @type {any} */ m) => m.id === dinner.id).foods, dinner.foods);
+});
+
+test("« Tous les jours », après un échange du jour ou une portion ajustée : la demande parle de la journée type du coach, à ses portions", () => {
+  const { w, id } = planned(), k = P.setMealPlan(w, { clientId: id, meals: /** @type {any} */ (P.planOf(E.clientOf(w, id))).meals, note: "Bois avec chaque repas.", by: "coach" }, NOW + 1);
+  const dinner = /** @type {any} */ (P.planDay(k, id, TODAY, NOW)).meals.find((/** @type {any} */ m) => m.moment === "soir"), starch = dinner.foods.find((/** @type {any} */ f) => f.group === "feculent"), [to, then] = swapsFor(starch);
+  let n = P.swapFood(k, { clientId: id, planId: dinner.id, from: starch.name, to }, NOW + 2);
+  n = P.askSwap(n, { clientId: id, planId: dinner.id, from: to.name, to: then }, NOW + 3);
+  const ask = /** @type {any} */ (E.clientOf(n, id)).mealPlan.asks[0];
+  assert.deepEqual([ask.from, ask.to.name], [starch.name, then.name]);
+  const yes = P.answerSwap(P.swapFood(n, { clientId: id, planId: dinner.id, from: to.name, to: then }, NOW + 3), { clientId: id, askId: ask.id, yes: true }, NOW + 4);
+  assert.deepEqual(/** @type {any} */ (P.planDay(yes, id, TODAY, NOW + 5)).meals.find((/** @type {any} */ m) => m.id === dinner.id).foods.map((/** @type {any} */ f) => f.name).filter((/** @type {string} */ x) => [starch.name, to.name, then.name].includes(x)), [then.name]);
+});
+
+test("journée type du coach, élève « Sans chiffres » : la ligne du fil n'en dit aucun", () => {
+  const { w, id } = fresh({ nutrition: "habitudes" }), n = P.setMealPlan(w, { clientId: id, meals: suggestPlan({ kcal: 2000, protein: 130, fat: 65 }), by: "coach" }, NOW), t = n.messages[n.messages.length - 1].text;
+  assert.match(t, /ta journée type : \d repas\. Elle est dans Nutrition\.$/); assert.doesNotMatch(t, /kcal/);
+});
+
+test("à la place du déjeuner, écrit à 15 h 10 : c'est le déjeuner, avec sa majuscule", () => {
+  const { w, id, ids } = planned(), late = at(15, 10);
+  const n = E.logMeal(w, { clientId: id, text: "un kebab frites", planId: ids[1], other: true }, late), m = day(n, id).meals[0];
+  assert.deepEqual([m.label, m.text, E.mealMoment(m, "Europe/Paris")], ["Un kebab frites", undefined, "midi"]);
+  assert.equal(E.mealMoment(day(E.logMeal(w, { clientId: id, text: "un kebab frites" }, late), id).meals[0], "Europe/Paris"), "gouter");
 });
 
 test("mangé comme prévu, plat remplacé, demande au coach", () => {

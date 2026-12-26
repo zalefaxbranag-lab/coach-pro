@@ -80,7 +80,7 @@ test("Infos : son numéro s'appelle, le reste s'ouvre ; sans numéro, la ligne p
   assert.match(s.text, /Téléphone 06 39 98 12 00/);
   assert.equal(s.v.nodes(n => n.type === "a" && String(n.props.href).startsWith("tel:")).length, 1);
   assert.match(s.text, /Son suivi (Essentiel|Complet|Expert), .*depuis /);
-  for (const [re, page] of /** @type {[RegExp, string][]} */ ([[/^Santé/, "sante"], [/^Repas/, "nutrition"], [/^Habitudes/, "habitudes"], [/^Formule et paiements/, "activite"], [/^Notes privées/, "notes"], [/^Objectif/, "fiche"]])) {
+  for (const [re, page] of /** @type {[RegExp, string][]} */ ([[/^Santé/, "sante"], [/^Habitudes/, "habitudes"], [/^Formule et paiements/, "activite"], [/^Notes privées/, "notes"], [/^Objectif/, "fiche"]])) {
     const b = s.v.nodes(n => n.type === "button" && re.test(flat(n.text)));
     assert.equal(b.length, 1, page);
     await s.v.act(() => b[0].props.onClick({}));
@@ -107,13 +107,13 @@ test("Infos : la santé dit d'abord ce qui demande un regard ; l'argent, ce qui 
   assert.match(flat(trendsSay(W, C(W, "julie"), NOW)), /^\d+ séances sur 12 en 4 semaines(, \d+ records?)?$/);
 });
 
-test("fiche : un seul bouton plein au plus, quatre onglets, l'alerte se lit et s'appelle sans rien ouvrir", async () => {
+test("fiche : un seul bouton plein au plus, cinq onglets, l'alerte se lit et s'appelle sans rien ouvrir", async () => {
   await store.init({ ...W, ns: "test" }).catch(() => {});
   /** @param {string} path */
   const open = path => rendu(() => html`<${MemoryNav} start=${path}><${Screen}><${ClientView} base="/coach" /><//><//>`);
   const julie = open("/coach/eleve/julie"), full = (/** @type {any} */ v) => v.nodes((/** @type {any} */ n) => (n.type === "button" || n.type === "a") && /\bbtn\b.*\b(primary|inverse)\b/.test(String(n.props.class)));
   assert.equal(full(julie).length, 0);
-  assert.deepEqual(julie.nodes(n => n.type === "button" && n.props["aria-pressed"] !== undefined).map(n => flat(n.text)), ["Suivi", "Programme", "Messages", "Infos"]);
+  assert.deepEqual(julie.nodes(n => n.type === "button" && n.props["aria-pressed"] !== undefined).map(n => flat(n.text)), ["Suivi", "Programme", "Nutrition", "Messages", "Infos"]);
   const nina = open("/coach/eleve/nina");
   assert.match(flat(nina.text()), /Nina a répondu « oui » au questionnaire santé\./);
   assert.deepEqual(full(nina).map((/** @type {any} */ n) => flat(n.text)), ["Appeler Nina"]);

@@ -22,8 +22,8 @@ const C = (w, id) => /** @type {Client} */ (E.clientOf(w, id));
 const P = (w, id) => /** @type {Program} */ (E.programFor(w, id));
 /** @param {World} w */
 const last = w => w.messages[w.messages.length - 1];
-/** Sans les messages : ce qui doit être identique après un aller et retour. @param {World} w */
-const bare = w => JSON.stringify({ ...w, messages: [], rev: 0 });
+/** Sans les messages : ce qui doit être identique après un aller et retour, dans n'importe quel ordre. @param {World} w */
+const bare = w => JSON.stringify({ ...w, messages: [], rev: 0 }, (_, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
 /** @param {World} w @param {string} id @param {number} now @param {string} from @param {string} to */
 const days = (w, id, now, from, to) => (E.agendaFor(w, id, now)?.days || []).filter(d => d.date >= from && d.date <= to);
 /** Par erreur, le lundi à 10 h. @param {World} w @param {string} id @param {number} [at] */

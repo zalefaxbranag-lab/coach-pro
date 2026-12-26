@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * « Ce midi, comme hier » dicté : le vrai repas de ce jour-là, avec son nom et ses chiffres, au bon moment ; sinon une carte qui demande
- * lequel, ou qui dit qu'il n'y a rien. Sur la démo : Julie a des repas les 14, 18 et 19 décembre, rien le 20 (hier).
+ * lequel, ou qui dit qu'il n'y a rien. Julie, de la démo, avec des repas posés ici : la démo peut changer d'assiette sans rien casser.
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -19,6 +19,16 @@ import { applyActionsReport } from "../../src/views/student/dictation-apply.js";
 
 const TODAY = "2026-12-21", NOW = tsAt(TODAY, 20, 0, "Europe/Paris");
 const W = /** @type {any} */ (simulate({ now: NOW, seed: DEMO_SEED }));
+/** Les 7, 13, 14, 18 et 19 décembre ; rien le 20 (hier). @type {Record<string, [string, number, string, number][]>} */
+const PLATES = {
+  "2026-12-07": [["matin", 8, "Fromage blanc, céréales", 265], ["midi", 12, "1 pavé de saumon, 1 patate douce, légumes", 535], ["soir", 20, "1 pizza", 1040]],
+  "2026-12-13": [["matin", 8, "2 œufs, 1 tranche de pain complet, 1 café", 244], ["midi", 12, "Quiche, salade verte", 432], ["gouter", 16, "1 barre protéinée", 210], ["soir", 20, "1 steak haché, purée, salade verte", 407]],
+  "2026-12-14": [["matin", 8, "1 tartine de beurre, confiture, 1 café au lait", 385], ["midi", 12, "Salade verte, lentilles cuites, thon au naturel", 360], ["soir", 20, "1 steak haché, purée, salade verte", 407]],
+  "2026-12-18": [["matin", 8, "Fromage blanc, céréales", 265], ["midi", 12, "Poisson blanc, quinoa cuit, légumes", 399], ["gouter", 16, "1 skyr, fruits rouges", 145], ["soir", 20, "1 pizza", 1040]],
+  "2026-12-19": [["matin", 8, "Flocons d'avoine, lait demi-écrémé, 1 banane", 407], ["midi", 12, "Riz cuit, dinde, légumes", 523], ["soir", 20, "3 œufs, salade verte", 248]],
+};
+for (const [date, day] of Object.entries(W.days.julie)) if (day.meals) W.days.julie[date] = { ...day, meals: [] };
+for (const [date, list] of Object.entries(PLATES)) W.days.julie[date] = { ...(W.days.julie[date] || { date }), meals: list.map(([moment, h, label, kcal]) => ({ id: `m_${date}_${moment}`, at: tsAt(date, h, 30, "Europe/Paris"), label, kcal, protein: 20, by: "eleve" })) };
 const flat = (/** @type {unknown} */ s) => String(s ?? "").replace(/[\u00a0\u202f]/g, " ");
 /** La dictée entière, comme l'écran : les jours, la lecture du téléphone, puis les repas retrouvés. @param {string} text @param {string} [id] @param {any} [w] */
 function read(text, id = "julie", w = W) {

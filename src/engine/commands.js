@@ -1185,6 +1185,10 @@ export const logWeight = cmd((w, a, now) => {
   return setDay(w, c.id, date, d => ({ ...d, weight: { kg: snap(a.kg, 0.1), at: stamp(c, date, now) } }));
 });
 
+/** Ce que vaut la lecture d'un repas ; « etiquette » : les chiffres du paquet, pas une estimation. */
+const SURE = ["haute", "moyenne", "basse", "etiquette"];
+/** « un kebab » : « Un kebab ». @param {string} s */
+const big = s => (s ? s[0].toUpperCase() + s.slice(1) : s);
 export const logMeal = cmd((w, a, now) => {
   const c = clientOf(w, a.clientId);
   const date = c && dateArg(c, now, a.date, 7);
@@ -1205,7 +1209,7 @@ export const logMeal = cmd((w, a, now) => {
     const p = parseMeal(apostrophes(text));
     if (p && p.kcal <= MEAL_MAX) { kcal = p.kcal; protein = Math.min(1000, p.protein); carbs = p.carbs; fat = p.fat; }
   }
-  if (!label) label = clean(text, 160) || (foods.length ? labelOf(foods) : wait ? "Photo à lire" : "");
+  if (!label) label = big(clean(text, 160)) || (foods.length ? labelOf(foods) : wait ? "Photo à lire" : "");
   // Rien qui ressemble à un repas (« 1 », « zzzzzz ») : refusé (même verdict que mealCheck, sans chercher d'aliment).
   if (!label || mealEmpty(label)) return w;
   const meals = arr((daysOf(w, c.id)[date] || {}).meals);
@@ -1217,13 +1221,14 @@ export const logMeal = cmd((w, a, now) => {
   if (isNum(carbs)) meal.carbs = Math.round(carbs);
   if (isNum(fat)) meal.fat = Math.round(fat);
   if (foods.length) meal.foods = foods;
-  if (text && text !== label) meal.text = text;
+  if (text && big(text) !== label) meal.text = text;
   if (typeof a.blobId === "string" && a.blobId) meal.blobId = a.blobId;
   if (wait) meal.wait = true;
-  if (foods.length && ["haute", "moyenne", "basse"].includes(a.sure)) meal.sure = a.sure;
+  if (foods.length && SURE.includes(a.sure)) meal.sure = a.sure;
   if (typeof a.planId === "string" && a.planId) { meal.planId = a.planId; if (a.other === true) meal.other = true; }
-  // Le moment dit à part (« ce midi, comme hier » dicté le soir) : gardé quand l'heure et les mots diraient autre chose.
-  if (Object.prototype.hasOwnProperty.call(MEAL_MOMENTS, a.moment) && mealMoment(meal, tzOf(c)) !== a.moment) meal.moment = a.moment;
+  // Le moment dit à part (« ce midi, comme hier » dicté le soir) : gardé quand l'heure et les mots diraient autre chose. À la place du déjeuner prévu, c'est le déjeuner.
+  const slot = meal.planId && c.mealPlan ? [...arr(c.mealPlan.meals), ...arr(c.mealPlan.rest)].find(p => p && p.id === meal.planId) : null, when = a.moment || (slot && slot.moment);
+  if (Object.prototype.hasOwnProperty.call(MEAL_MOMENTS, when) && mealMoment(meal, tzOf(c)) !== when) meal.moment = when;
   return setDay(w, c.id, date, d => ({ ...d, meals: [...arr(d.meals), meal] }));
 });
 
@@ -1243,7 +1248,7 @@ export const editMeal = cmd((w, a, now) => {
     let n = { ...m };
     if (Array.isArray(a.foods)) {
       const foods = cleanFoods(a.foods), { kcal, protein, carbs, fat, foods: _f, wait: _w, sure: _s, ...rest } = n;
-      n = foods.length ? { ...rest, ...sumFoods(foods), foods, ...(["haute", "moyenne", "basse"].includes(a.sure) ? { sure: a.sure } : {}) } : rest;
+      n = foods.length ? { ...rest, ...sumFoods(foods), foods, ...(SURE.includes(a.sure) ? { sure: a.sure } : {}) } : rest;
     }
     const label = clean(a.label, 160), text = cleanText(a.text, 1000);
     if (label && !mealEmpty(label)) n.label = label;

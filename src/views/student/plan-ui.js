@@ -13,6 +13,7 @@ import { Button, IconButton, Segmented } from "../../ui/components.js";
 import { Icon } from "../../ui/icons.js";
 import { Sheet } from "../../ui/sheet.js";
 import { useMenu, useToast } from "../../ui/screen.js";
+import { useReveal } from "../../ui/reveal.js";
 import { MacroChips, MealThumb, Plate, kcalTxt, mealSaid } from "../shared/food-ui.js";
 import { useReading } from "./meal-reader.js";
 import { markSeenIds, seenIds } from "./seen.js";
@@ -113,16 +114,20 @@ export function DayMeals({ w, me, date, now, here, per, add, coach }) {
 function PlannedSheet({ w, me, p, coach, here, per, onEat, onSkip, onOther, onClose }) {
   const toast = useToast(), numbers = per !== "rien", gone = p.state === "saute";
   const [swap, setSwap] = useState(/** @type {Food|null} */ (null)), [always, setAlways] = useState(false);
-  const list = swap ? E.swapsFor(swap, me.diet, p.moment) : [], other = p.foods.some(f => !p.base.some(x => x.name === f.name));
+  const list = swap ? E.swapsFor(swap, me.diet, p.moment) : [];
   /** @param {Food} to */
   const choose = to => {
     if (!swap) return;
     const from = swap.name, at = Date.now(), a = { clientId: me.id, planId: p.id, from, to };
-    const token = store.update("Aliment changé", x => { const y = E.swapFood(x, { ...a, always: always && !coach }, at); return always && coach ? E.askSwap(y, a, at) : y; });
+    const token = store.update("Aliment changé", x => E.swapFood(always && coach ? E.askSwap(x, a, at) : x, { ...a, always: always && !coach }, at));
     if (!token) return;
     haptic("ok");
     setSwap(null);
     toast(always && coach ? `Changé pour aujourd'hui. Pour les autres jours, c'est ${coach} qui dit oui.` : always ? `${to.name} à la place de ${from}, tous les jours.` : `${to.name} à la place de ${from}, pour aujourd'hui.`, { icon: "repeat", undo: () => store.revert(token) });
+  };
+  const back = () => {
+    const token = store.update("Repas d'origine", x => E.resetPortions(x, { clientId: me.id, planId: p.id }, Date.now()));
+    if (token) { haptic("tick"); toast("Comme dans ta journée type.", { icon: "undo-2", undo: () => store.revert(token) }); }
   };
   if (swap) return html`<${Sheet} open=${true} onClose=${() => setSwap(null)} title=${`À la place${NB}: ${swap.name}`}>
     <div class="stack" style="--gap:16px">
@@ -137,7 +142,7 @@ function PlannedSheet({ w, me, p, coach, here, per, onEat, onSkip, onOther, onCl
     <div class="nu-meal">
       <div class="nu-shot plate"><${Plate} foods=${p.foods} size=${132} /></div>
       <div class="nu-meal-head"><span class="h2 wrap-any">${p.name}</span>${numbers && html`<div class="nu-total"><span class="big-num tnum">${num(p.kcal, 0)}</span><span class="sub">kcal</span></div>`}${per === "macros" && html`<${MacroChips} m=${p} />`}</div>
-      ${p.moved && html`<p class="small sub center">${other ? "Un aliment changé, pour aujourd'hui." : "Portions ajustées, pour aujourd'hui."}</p>`}
+      ${(p.moved || p.swapped) && html`<div class="nu-today"><span class="small sub">${`${p.swapped ? "Un aliment changé" : "Portions ajustées"}, pour aujourd'hui.`}</span>${here && !gone && html`<button type="button" class="nu-link" onClick=${back}>Revenir</button>`}</div>`}
       <div class="nu-foods">${p.foods.map((f, i) => html`<div class="nu-food" key=${f.name} style=${`--i:${i}`}><i class=${`nu-dot ${f.group || "autre"}`} aria-hidden="true"></i>
         <span class="grow stack" style="--gap:0"><span class="nu-food-n wrap-any">${f.name}</span>${numbers && E.houseOf(f) && html`<span class="subline">${E.houseOf(f)}</span>`}</span>${numbers && html`<span class="tnum strong">${`${num(f.g, 0)}${NB}g`}</span>`}
         ${here && !gone && E.swapsFor(f, me.diet, p.moment).length > 0 && html`<${IconButton} icon="repeat" label=${`Changer ${f.name}`} onClick=${() => { haptic("tap"); setSwap(f); }} />`}</div>`)}</div>
@@ -152,6 +157,8 @@ function PlannedSheet({ w, me, p, coach, here, per, onEat, onSkip, onOther, onCl
  */
 export function OfferCard({ w, me, date, now }) {
   const toast = useToast(), plan = E.planDay(w, me.id, date, now), o = plan && plan.offer;
+  // La proposition arrive au-dessus de la ligne qu'on vient de toucher : elle vient à l'écran.
+  const box = useReveal(o ? o.key : "", { atMount: false });
   /** @param {boolean} yes */
   const answer = yes => {
     if (!o) return;
@@ -160,7 +167,7 @@ export function OfferCard({ w, me, date, now }) {
     haptic(yes ? "success" : "tick");
     toast(yes ? "La suite est ajustée, pour aujourd'hui seulement." : "D'accord, on garde comme prévu.", { icon: yes ? "circle-check" : "check", undo: () => store.revert(token) });
   };
-  if (o) return html`<section class="nu-offer" aria-label="Une idée pour la suite">
+  if (o) return html`<section class="nu-offer" aria-label="Une idée pour la suite" ref=${box}>
     <div class="nu-offer-h"><${Icon} name="repeat" size=${20} /><b>${`On ajuste la suite${NB}?`}</b></div>
     <p>${o.why}</p>
     <ul>${o.lines.map(l => html`<li key=${l.id}><b>${E.MOMENT_NAMES[l.moment]}</b>${l.foods.map(f => html`<span class="nu-swap" key=${f.name}><span class="grow">${f.name}</span>${f.to ? html`<span class="tnum" role="img" aria-label=${`${num(f.to, 0)} g au lieu de ${num(f.from, 0)}`}><s>${num(f.from, 0)}</s>${NB}→${NB}<b>${`${num(f.to, 0)}${NB}g`}</b></span>` : html`<span>pas aujourd'hui</span>`}</span>`)}</li>`)}</ul>

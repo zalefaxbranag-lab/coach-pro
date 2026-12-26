@@ -8,7 +8,7 @@ const esc = (/** @type {string} */ s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"
 const END = "(?![\\p{L}\\p{N}])";
 
 /** Ce qui se dit à l'élève (« ta prochaine séance »), dit au coach. @param {string} s */
-const his = s => s.replace(/\bta (prochaine séance|séance|fiche|forme)\b/g, "sa $1").replace(/\bton (prochain programme|programme|objectif|app|suivi)\b/g, "son $1").replace(/\btes (séances|charges|repères)\b/g, "ses $1")
+const his = s => s.replace(/\bta (prochaine séance|séance|fiche|forme|journée type)\b/g, "sa $1").replace(/ Elle est dans Nutrition\.$/, "").replace(/\bton (prochain programme|programme|objectif|app|suivi)\b/g, "son $1").replace(/\btes (séances|charges|repères)\b/g, "ses $1")
   .replace(/\bde ton côté/g, "de son côté").replace(/, quand tu veux\)/g, ", jours libres)").replace(/\blui est transmise/, "t'est transmise").replace(/ Une douleur plus légère t'inquiète \?[^.]*\./, "")
   .replace(/ pour ce que tu as déjà noté/, " pour ce qui est déjà noté");
 
@@ -31,7 +31,7 @@ export function eventForCoach(text, coach, first, change) {
     [re(`^Programme mis à jour par ${c} : `), "Programme mis à jour : "],
     [/^Ton prochain programme \(/, "Son prochain programme ("],
     [re(`^${c} te remet ton programme d'avant : `), "Tu lui remets son programme d'avant : "],
-    [re(`^${c} a (?=ajusté|mis|repris|changé|retiré|validé|déplacé|remis)`), "Tu as "],
+    [re(`^${c} a (?=ajusté|mis|repris|changé|retiré|validé|déplacé|remis|écrit)`), "Tu as "],
     [re(`^${c} l'a noté : `), "Tu l'as noté : "],
     [/^La série de plus est annulée/, "Tu as annulé la série de plus"],
   ];

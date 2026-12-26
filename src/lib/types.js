@@ -192,8 +192,8 @@
 /** Un repas prévu. @typedef {{ id:string, moment:MealMoment, name?:string, foods:Food[] }} PlanMeal */
 /** Journée type : `meals`, et `rest` pour les jours sans séance si elle est différente. @typedef {{ at:number, by:'coach'|'app'|'eleve', meals:PlanMeal[], rest?:PlanMeal[], note?:string,
  *   asks?:{ id:string, at:number, planId:string, from:string, to:Food, why?:string }[] }} MealPlan `asks` : ce que l'élève demande de changer pour de bon dans celle de son coach */
-/** Ce que l'élève a dit de sa journée type : `skip` repas sauté (et quand), `adj` portions du jour acceptées, `no` proposition refusée
- * (sa clé, `engine/meal-plan.js`). @typedef {{ skip?:Record<string, number>, adj?:Record<string, Food[]>, no?:string, yes?:string }} DayPlan */
+/** Ce que l'élève a dit de sa journée type : `skip` repas sauté (et quand), `adj` portions du jour acceptées, `swap` aliments changés pour ce jour-là, `no` proposition refusée
+ * (sa clé, `engine/meal-plan.js`). @typedef {{ skip?:Record<string, number>, adj?:Record<string, Food[]>, swap?:Record<string, { from:string, to:Food }[]>, no?:string, yes?:string }} DayPlan */
 /** Ce qui se suit : `compte` (des verres, des portions), `nombre` (des pas, des minutes), `note` (1 à 5). `max` : le but est un maximum ;
  * `off` : plus suivi, l'historique reste. @typedef {{ id:string, name:string, icon:string, kind:'compte'|'nombre'|'note', unit?:string, goal?:number, max?:boolean, step?:number, by:'coach'|'eleve', off?:boolean }} Tracker */
 
@@ -266,7 +266,7 @@
  * (sans réseau) ; `planId` : ce repas prévu, mangé (`other` : autre chose à sa place) ; `plus` : dit « en plus » de la journée type. Sans rien de
  * tout ça, l'heure et la taille disent s'il tient la place d'un repas prévu (engine/meal-plan.js).
  * @typedef {{ id:string, at:number, label:string, kcal?:number, protein?:number, carbs?:number, fat?:number, foods?:Food[], text?:string, by:'eleve'|'ia', late?:number,
- *   moment?:MealMoment, blobId?:string, sure?:'haute'|'moyenne'|'basse', wait?:boolean, planId?:string, other?:boolean, plus?:boolean, cheer?:{ at:number, text?:string } }} Meal */
+ *   moment?:MealMoment, blobId?:string, sure?:'haute'|'moyenne'|'basse'|'etiquette', wait?:boolean, planId?:string, other?:boolean, plus?:boolean, cheer?:{ at:number, text?:string } }} Meal */
 
 /** Fil de suivi */
 /** @typedef {{ id:string, clientId:string, from:'coach'|'eleve'|'app', at:number,

@@ -29,6 +29,8 @@ test("ce que le coach a fait lui est dit à lui", () => {
       "Tu as changé un réglage : dès maintenant, une douleur à partir de 6/10 (avant : 4/10) t'est transmise, même sans partage de sa forme, et sa séance s'adapte. Rien ne change pour ce qui est déjà noté."],
     ["Samuel l'a noté : Nadia en a parlé à un professionnel de santé. Les séances reprennent.", "Tu l'as noté : Nadia en a parlé à un professionnel de santé. Les séances reprennent."],
     ["Feu vert médical de Nadia noté par Samuel : séances normales à partir de maintenant.", "Feu vert médical de Nadia noté par toi : séances normales à partir de maintenant."],
+    ["Samuel a écrit ta journée type : 4 repas, 2 050 kcal. Elle est dans Nutrition.", "Tu as écrit sa journée type : 4 repas, 2 050 kcal."],
+    ["Samuel a mis à jour ta journée type : 3 repas. Elle est dans Nutrition.", "Tu as mis à jour sa journée type : 3 repas."],
     ["Samuel a mis à jour ton suivi : tes séances se font maintenant en présentiel, avec Samuel.", "Tu as mis à jour son suivi : ses séances se font maintenant en présentiel, avec toi."],
   ]) assert.equal(say(from), to);
 });
@@ -42,7 +44,7 @@ test("ce que l'élève a fait ou dit reste tel quel", () => {
 });
 
 /** Un « tu » ou un « ton » qui viserait l'élève, chez le coach : après « Tu as… », il n'en reste aucun. */
-const TO_STUDENT = /\b(?:ta|ton|tes) (?:prochaine|séances?|programme|objectif|fiche|forme|app|charges)\b|\bte (?:remet|passe)\b/;
+const TO_STUDENT = /\b(?:ta|ton|tes) (?:prochaine|séances?|programme|objectif|fiche|forme|app|charges|journée type)\b|\bte (?:remet|passe)\b/;
 test("aucune ligne de la démo, ni d'un réglage changé, ne parle à l'élève chez le coach", () => {
   const w = simulate({ now: Date.now() });
   /** @type {string[]} */

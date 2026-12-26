@@ -76,7 +76,7 @@ export function MealThumb({ meal, size = 52, reading = false }) {
 /** « 620 kcal », « ≈ 620 kcal » quand ils viennent d'une photo ou des mots. @param {number} v @param {boolean} [about] */
 export const kcalTxt = (v, about = false) => `${about ? `≈${NB}` : ""}${num(v, 0)}${NB}kcal`;
 /** Ses chiffres sont-ils estimés ? Une étiquette, un aliment de la table pesé : non ; une photo, des mots : oui. @param {Meal} m */
-export const isAbout = m => m.by === "ia" || !!m.sure || !!m.blobId;
+export const isAbout = m => m.sure !== "etiquette" && (m.by === "ia" || !!m.sure || !!m.blobId);
 
 /** Sous le nom d'un repas : son moment, et les chiffres seulement si le mode en montre. @param {Meal} m @param {Per} per @param {string} [tz] */
 export function mealSaid(m, per, tz) {

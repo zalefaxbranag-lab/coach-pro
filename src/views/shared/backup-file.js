@@ -39,7 +39,8 @@ const POSES = /** @type {Record<string, string>} */ ({ face: "Face", profil: "Pr
  * Photos et notes vocales citées par un monde : photos de progrès, photos et vocaux du fil, réponses vocales aux bilans.
  * Une seule fois chacune, les plus récentes d'abord. `clientId` : seulement celles de cet élève, sans les messages qu'il a effacés de
  * son téléphone. Tout autre fichier cité
- * dans une journée compte aussi (`blobIdsOf`) : rien ne se perd parce qu'on ne sait pas le nommer. Pur.
+ * dans une journée compte aussi (`blobIdsOf`) : rien ne se perd parce qu'on ne sait pas le nommer. Les plats de la démo (`plat:…`) sont livrés
+ * avec l'app : rien à emporter. Pur.
  * @param {World} w @param {string} [clientId] @returns {Media[]}
  */
 export function mediaOf(w, clientId) {
@@ -47,7 +48,7 @@ export function mediaOf(w, clientId) {
   const out = new Map();
   const ns = /** @type {Ns} */ ((w && w.ns) || "demo");
   /** @param {unknown} id @param {'photo'|'vocal'} what @param {unknown} at @param {string} date @param {string} [label] */
-  const add = (id, what, at, date, label = "") => { if (typeof id === "string" && id && !out.has(id)) out.set(id, { ns, id, what, at: typeof at === "number" ? at : 0, date, label }); };
+  const add = (id, what, at, date, label = "") => { if (typeof id === "string" && id && !id.startsWith("plat:") && !out.has(id)) out.set(id, { ns, id, what, at: typeof at === "number" ? at : 0, date, label }); };
   for (const [cid, days] of Object.entries((w && w.days) || {})) {
     if (clientId && cid !== clientId) continue;
     for (const [k, d] of Object.entries(days || {})) for (const p of d && Array.isArray(d.photos) ? d.photos : []) if (p) add(p.blobId, "photo", p.at, k, POSES[p.pose] || "");

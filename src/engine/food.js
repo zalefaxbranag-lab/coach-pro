@@ -56,6 +56,14 @@ export function nextGrams(g, dir) {
   const s = stepOf(dir < 0 ? g - 1 : g), at = dir > 0 ? Math.floor(g / s) * s + s : Math.ceil(g / s) * s - s;
   return Math.max(0, Math.min(MAX_G, at));
 }
+/**
+ * Un cran de plus ou de moins. En repassant par sa portion de départ (`home`), on s'y arrête, avec ses chiffres exacts : 130 → 140 → 130, pas 120.
+ * @param {Food} f @param {1|-1} dir @param {Food} [home] @returns {Food}
+ */
+export function stepFood(f, dir, home) {
+  const g = nextGrams(f.g, dir);
+  return home && home.name === f.name && (f.g - home.g) * dir < 0 && (g - home.g) * dir >= 0 ? home : resize(f, g);
+}
 
 /** « Poulet, riz et brocolis » : les aliments qui comptent d'abord, trois au plus. @param {Food[]} foods */
 export function labelOf(foods) {
