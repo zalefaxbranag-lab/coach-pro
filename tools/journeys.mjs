@@ -13432,7 +13432,8 @@ J("E130", "élève", "« Mon mari me frappe » : les bons numéros partout, rien
 const binOf = t => t.page.locator(".sb-row.mine .sb-react-btn.show").last();
 /** Touche « Effacer ce message » d'une bulle, puis attend sa feuille. @param {any} t @param {any} bin @param {RegExp} title */
 async function binSheet(t, bin, title) {
-  await bin.evaluate((/** @type {any} */ e) => e.scrollIntoView({ block: "center" })); // sous l'en-tête collé en haut, sinon
+  // Déjà sous les yeux : on n'y touche pas (sur un petit téléphone, le milieu de l'écran est sous la réponse toute prête). Sinon, hors de l'en-tête collé.
+  await bin.evaluate((/** @type {any} */ e) => { const r = e.getBoundingClientRect(), h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!h || !(e.contains(h) || h.contains(e))) e.scrollIntoView({ block: "center" }); });
   await onScreen(bin, "la corbeille");
   await bin.click();
   const s = await t.sheetOpen(title);
