@@ -131,18 +131,22 @@ ma régularité) qui ouvrent chacune leur page, et la carte du corps : les muscl
 `node tools/simple.mjs` les mesure dans la démo (élève et coach bien remplis : le pire cas). Hauteur de la page,
 boutons de la page, boutons et mots du premier écran. Dépasser demande une raison écrite dans le rapport.
 Les hauteurs comptent les 98 px que la page garde sous la barre d'onglets, qui flotte.
+La nutrition a coûté 220 px à l'accueil du coach (« Dans leurs assiettes », tout en bas : des photos, rien à décider), une puce à la fiche et
+l'avatar « Moi » aux pages de l'élève, dont la barre a gagné l'onglet Nutrition. Dans cet onglet, sept des boutons sont les jours de la semaine.
 
 | Écran | Hauteur | Boutons | 1er écran | Mots | Avant |
 |---|---|---|---|---|---|
 | Accueil | 844 | 5 | 5 | 45 | 898 px, 8 boutons, 106 mots |
-| Coach, Aujourd'hui | 1 200 | 14 | 8 | 70 | 2 313 px, 40 boutons dont 8 pleins, 131 mots |
+| Coach, Aujourd'hui | 1 420 | 18 | 9 | 70 | 2 313 px, 40 boutons dont 8 pleins, 131 mots |
 | Élèves | 1 600 | 22 | 12 | 80 | 2 104 px, 25 boutons |
-| Fiche élève | 1 200 | 14 | 9 | 70 | 1 983 px, 19 boutons |
+| Fiche élève | 1 200 | 14 | 12 | 70 | 1 983 px, 19 boutons |
+| Fiche, Nutrition | 2 250 | 30 | 17 | 80 | n'existait pas |
 | Programmes | 1 200 | 12 | 8 | 70 | 2 236 px, 24 boutons |
 | Paiements | 1 200 | 12 | 8 | 60 | 3 452 px, 30 boutons |
 | Coach, Moi | 900 | 12 | 11 | 60 | 4 197 px, 49 boutons |
-| Élève, Aujourd'hui | 1 100 | 10 | 7 | 60 | 2 321 px, 27 boutons dont 3 pleins |
-| Séances | 1 100 | 12 | 9 | 60 | 1 923 px, 23 boutons |
+| Élève, Aujourd'hui | 1 200 | 13 | 7 | 70 | 2 321 px, 27 boutons dont 3 pleins |
+| Séances | 1 100 | 12 | 10 | 60 | 1 923 px, 23 boutons |
+| Élève, Nutrition | 2 100 | 34 | 17 | 80 | n'existait pas |
 | Progrès | 1 400 | 12 | 8 | 60 | 2 564 px, 18 boutons |
 | Élève, Moi | 900 | 12 | 11 | 60 | 1 894 px, 17 boutons |
 

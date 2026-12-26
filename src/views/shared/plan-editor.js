@@ -86,11 +86,12 @@ export function PlanEditor({ title, start, numbers, diet, target = null, first =
     if (moved && ready && !await confirm({ title: `Quitter sans enregistrer${NB}?`, text: "Ce que tu viens de changer sera perdu.", confirmLabel: "Quitter", cancelLabel: "Continuer" })) return;
     onClose();
   };
+  const two = useReveal(!!d.rest, { atMount: false }); // demandée tout en bas, la seconde journée se choisit tout en haut
   const left = target ? { kcal: Math.max(0, target.kcal - t.kcal), protein: target.protein ? Math.max(0, target.protein - t.protein) : null } : null, many = Math.max(1, meals.filter(m => !m.foods.length).length);
   const want = left && left.kcal > 150 ? { kcal: Math.min(900, left.kcal / many), protein: left.protein ? left.protein / many : null } : null;
   return html`<${Sheet} open=${true} size="full" onClose=${shut} title=${title} footer=${html`${numbers ? html`<div class="nu-sum"><b class="tnum">${kcalTxt(t.kcal)}${target ? html`<span class="sub">${` / ${num(target.kcal, 0)}`}</span>` : ""}</b><span class="xs sub tnum">${`${num(t.protein, 0)}${NB}g P · ${num(t.carbs, 0)}${NB}g G · ${num(t.fat, 0)}${NB}g L`}</span></div>` : null}<${Button} kind="primary" icon="check" disabled=${!ready} onClick=${() => onSave({ meals: full, rest: d.rest && d.rest.some(m => m.foods.length) ? d.rest.filter(m => m.foods.length) : null, note: d.note.trim() })}>${saveLabel}<//>`}>
     <div class="stack" style="--gap:14px">
-      ${d.rest && html`<${Segmented} label="Quel jour" value=${onRest ? "repos" : "seance"} options=${[{ value: "seance", label: "Jours de séance" }, { value: "repos", label: "Jours de repos" }]} onChange=${(/** @type {string} */ v) => { setRest(v === "repos"); setOpen(""); }} />`}
+      ${d.rest && html`<div ref=${two}><${Segmented} label="Quel jour" value=${onRest ? "repos" : "seance"} options=${[{ value: "seance", label: "Jours de séance" }, { value: "repos", label: "Jours de repos" }]} onChange=${(/** @type {string} */ v) => { setRest(v === "repos"); setOpen(""); }} /></div>`}
       ${(draft || !meals.length) && html`<div class="nu-add-3 two">
         ${draft && html`<button type="button" onClick=${propose}><${Icon} name="wand-sparkles" size=${20} /><span>${meals.length ? "Une autre idée" : "Une idée"}</span></button>`}
         <button type="button" onClick=${() => { haptic("tap"); setPaste(paste ? null : { text: "", left: [] }); }} aria-expanded=${String(!!paste)}><${Icon} name="copy" size=${20} /><span>Coller un plan</span></button></div>`}
