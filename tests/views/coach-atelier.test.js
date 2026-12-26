@@ -14,6 +14,7 @@ import { AssignView } from "../../src/views/coach/assign.js";
 import { ImportView } from "../../src/views/coach/import.js";
 import { ProgramEditor } from "../../src/views/coach/editor.js";
 import { NodePanel } from "../../src/views/coach/editor-panels.js";
+import { NumField } from "../../src/views/coach/editor-fields.js";
 import { rendu } from "../rendu.js";
 
 /** @typedef {import("../../src/lib/types.js").World} World */
@@ -112,4 +113,26 @@ test("« Pour qui ? » : rien de coché, le bouton dit quoi faire ; ensuite il d
   assert.equal(julie.length, 1);
   await v.act(() => julie[0].props.onClick({ preventDefault() {}, stopPropagation() {}, currentTarget: {} }));
   assert.match(v.text(), /Donner à Julie/);
+});
+
+test("Durée d'une séance calculée d'après ses exercices : « moins » et « plus » partent du nombre affiché", async () => {
+  /** @type {(number|null)[]} */ const got = [];
+  const field = (/** @type {number|null} */ value, /** @type {number|null} */ shown) => rendu(() => html`<${Screen}><${NumField} label="Durée" unit="min" value=${value} shown=${shown}
+    min=${5} max=${600} step=${5} decimals=${0} allowEmpty=${true} from=${45} onChange=${(/** @type {number|null} */ v) => got.push(v)} /><//>`);
+  const box = (/** @type {any} */ v) => v.nodes((/** @type {any} */ n) => n.type === "input")[0].props;
+  const off = (/** @type {any} */ v) => v.nodes((/** @type {any} */ n) => n.props["aria-label"] === "Durée : moins")[0].props.disabled;
+  let v = await field(null, 55);
+  assert.deepEqual([box(v).value, box(v).placeholder, !!off(v)], ["", "55", false]);
+  await v.tap("Durée : moins");
+  v = await field(null, 55);
+  await v.tap("Durée : plus");
+  v = await field(null, 5);
+  assert.equal(!!off(v), true); // déjà au plus court
+  v = await field(null, null); // rien à calculer : « plus » pose la valeur de départ
+  assert.deepEqual([box(v).placeholder, !!off(v)], ["—", true]);
+  await v.tap("Durée : plus");
+  v = await field(60, 55); // fixée par le coach : la sienne
+  assert.equal(box(v).value, "60");
+  await v.tap("Durée : moins");
+  assert.deepEqual(got, [50, 60, 45, 55]);
 });

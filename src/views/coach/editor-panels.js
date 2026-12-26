@@ -247,8 +247,8 @@ function SessionPanel({ s, act }) {
           onChange=${v => act.patchSession(s.id, { focus: v })} />
       <//>
       <${Group} label="Durée" id="cb-g-smin" hint=${set ? (est ? `Fixée par toi. D'après les exercices : ${est} min.` : "Fixée par toi.") : est ? `D'après les exercices : ${est} min. Tu peux la fixer.` : "Calculée d'après les exercices, ou fixée par toi."}>
-        <${NumField} label="Durée de la séance en minutes" unit="min" value=${set ? s.minutes : null} placeholder=${est ? String(est) : "—"}
-          min=${5} max=${600} step=${5} decimals=${0} allowEmpty=${true} from=${est || 45} onChange=${v => act.patchSession(s.id, { minutes: v })} />
+        <${NumField} label="Durée de la séance en minutes" unit="min" value=${set ? s.minutes : null} shown=${est}
+          min=${5} max=${600} step=${5} decimals=${0} allowEmpty=${true} from=${45} onChange=${v => act.patchSession(s.id, { minutes: v })} />
       <//>
     <//>
   </div>`;

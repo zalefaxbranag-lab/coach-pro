@@ -15,21 +15,22 @@ const snap = (v, step) => Math.round(Math.round(v / step) * step * 1000) / 1000;
 
 /**
  * Nombre avec − / +. `onChange(nombre|null)` ; `null` seulement si `allowEmpty`.
+ * `shown` : le nombre calculé que le champ vide affiche en gris (la durée d'une séance d'après ses exercices) ; − et + partent
+ * de ce que le coach a sous les yeux.
  * @param {{ value: number|null|undefined, onChange: (v: number|null) => void, step?: number, min?: number, max?: number,
- *   unit?: string, label: string, decimals?: number, allowEmpty?: boolean, placeholder?: string, from?: number, id?: string }} p
+ *   unit?: string, label: string, decimals?: number, allowEmpty?: boolean, shown?: number|null, placeholder?: string, from?: number, id?: string }} p
  */
-export function NumField({ value, onChange, step = 1, min = 0, max = 9999, unit, label, decimals = 1, allowEmpty = false, placeholder = "—", from, id }) {
+export function NumField({ value, onChange, step = 1, min = 0, max = 9999, unit, label, decimals = 1, allowEmpty = false, shown = null, placeholder = shown ? num(shown, decimals) : "—", from, id }) {
   const show = (/** @type {any} */ v) => (typeof v === "number" && Number.isFinite(v) ? num(v, decimals) : "");
   const [text, setText] = useState(show(value));
   const focused = useRef(false);
   // Hors saisie, le champ montre toujours la valeur gardée (même si elle a été corrigée à la sortie du champ :
   // un maximum remonté au minimum, une valeur hors limites).
   useEffect(() => { if (!focused.current && text !== show(value)) setText(show(value)); });
-  const has = typeof value === "number" && Number.isFinite(value);
+  const has = typeof value === "number" && Number.isFinite(value), base = has ? /** @type {number} */ (value) : shown || null;
   /** @param {number} d */
   const bump = d => {
-    const start = has ? /** @type {number} */ (value) : (from ?? (d > 0 ? Math.max(min, 0) : min));
-    let v = has ? snap(start + d, step) : snap(start, step);
+    let v = base != null ? snap(base + d, step) : snap(from ?? (d > 0 ? Math.max(min, 0) : min), step);
     if (!has && d > 0 && v < min) v = min;
     v = Math.min(max, Math.max(min, v));
     haptic("tick");
@@ -54,8 +55,7 @@ export function NumField({ value, onChange, step = 1, min = 0, max = 9999, unit,
     setText(show(v));
     if (v !== value) onChange(v);
   };
-  const canDown = has ? /** @type {number} */ (value) > min : false;
-  const canUp = has ? /** @type {number} */ (value) < max : true;
+  const canDown = base != null && base > min, canUp = base == null || base < max;
   return html`<div class="stepper cb-num" role="group" aria-label=${label}>
     <button type="button" class="icon-btn filled s" aria-label=${`${label} : moins`} disabled=${!canDown} onClick=${() => bump(-step)}><${Icon} name="minus" /></button>
     <input class="input num" inputmode="decimal" enterkeyhint="done" value=${text} aria-label=${label} placeholder=${placeholder} id=${id}
