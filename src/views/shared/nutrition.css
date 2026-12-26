@@ -126,6 +126,8 @@ button.nu-tick:active::before { border-color: var(--leaf); }
 .nu-bravo { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--leaf-bg); color: var(--leaf-text); flex: none; }
 
 .nu-offer { margin-top: 18px; padding: 15px; border-radius: var(--r-l); background: var(--accent-soft); display: grid; gap: 10px; }
+/* La proposition arrive avec un message « c'est noté » : elle se pose au-dessus de lui, ses deux réponses visibles. */
+.nu-offer { scroll-margin: calc(var(--safe-t) + 12px) 0 calc(var(--tab-h) + var(--bar-gap) + 92px); }
 .nu-offer p { margin: 0; }
 .stack > .nu-offer, .ca-food > .nu-offer, .ca-dock-ask > .nu-offer { margin-top: 0; }
 .nu-offer-h { display: flex; align-items: center; gap: 9px; }
@@ -300,13 +302,26 @@ ul.nu-foods .sub { font-weight: 500; white-space: nowrap; }
 .nu-tag { justify-self: start; align-self: flex-start; margin-top: 4px; padding: 3px 9px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-size: 13px; font-weight: 640; }
 .nu-from { display: grid; gap: 4px; }
 
+/* Petit écran : l'anneau rétrécit et garde ses barres à côté, sinon le bouton photo passe sous la barre d'onglets. */
 @container screen (max-width: 350px) {
-  .nu-card:not(.col):not(.plain) { justify-content: center; }
-  .nu-card:not(.col):not(.plain) > .grow { flex: 1 0 100%; }
+  .nu-card:not(.col):not(.plain) { padding: 14px; column-gap: 12px; }
+  .nu-card > .nu-ring { width: 104px !important; height: 104px !important; }
+  .nu-card > .nu-ring svg { width: 100%; height: 100%; }
+  .nu-card > .nu-ring .nu-ring-n { font-size: 24px; }
+  .nu-card > .nu-ring .nu-ring-k { font-size: 11px; max-width: 66px; }
   .nu-week { margin-left: -6px; margin-right: -6px; }
   .nu-add-3 button { font-size: 13px; }
   .nu-food { gap: 9px; }
   .nu-next-b { gap: 10px; }
+}
+
+/* Texte très grand : l'anneau au-dessus, les barres sur toute la largeur. */
+@container screen (max-width: 311px) {
+  .nu-card:not(.col):not(.plain) { justify-content: center; }
+  .nu-card:not(.col):not(.plain) > .grow { flex: 1 0 100%; }
+  .nu-card > .nu-ring { width: 128px !important; height: 128px !important; }
+  .nu-card > .nu-ring .nu-ring-n { font-size: 29px; }
+  .nu-card > .nu-ring .nu-ring-k { font-size: 11.5px; max-width: 76px; }
 }
 
 /* L'accueil : « Mes repas » mène à l'onglet, l'appareil photo est au bout de la ligne. */

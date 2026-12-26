@@ -137,7 +137,8 @@ function routesFor(space, id) {
   }
   const r = ["", "forme", "dicter", "seances"];
   if (id.sessionId) r.push(`seance/${id.sessionId}`);
-  r.push("progres", "fil", "assistant", "bilan", "moi", "confidentialite", "cycle", "sante");
+  r.push("nutrition", "nutrition/semaine", "nutrition/journee", "nutrition/idees", "nutrition/reglages", "progres", "progres/elan", "progres/records", "progres/poids", "progres/regularite", "seances/programme", "seances/historique",
+    "fil", "assistant", "bilan", "moi", "moi/suivi", "moi/donnees", "moi/affichage", "moi/aide", "confidentialite", "cycle", "sante");
   return r.map(x => `/eleve${x ? "/" + x : ""}`);
 }
 
@@ -222,8 +223,8 @@ for (const ctxDef of CONTEXTS.filter(c => (CTX ? c.name === CTX : !(/** @type {a
       if (ONLY && ONLY !== space) continue;
       for (const r of routesFor(space, id)) await visit(r);
       if (space !== "coach" || !FICHES) continue;
-      // Téléphone : les quatre onglets ; grand écran : tout est sur la même page.
-      const tabs = ctxOpts.viewport.width >= 900 ? [""] : ["", "?tab=programme", "?tab=fil", "?tab=dossier"];
+      // Téléphone : les cinq onglets ; grand écran : la conversation a sa colonne, elle n'a pas d'onglet.
+      const tabs = ["", "?tab=programme", "?tab=nutrition", ...(ctxOpts.viewport.width >= 900 ? [] : ["?tab=fil"]), "?tab=dossier"];
       for (const c of people) for (const t of tabs) {
         await visit("/coach/eleves"); rec.screens.pop(); // l'onglet demandé par le lien n'est lu qu'à l'ouverture de la fiche
         await visit(`/coach/eleve/${c}${t}`);

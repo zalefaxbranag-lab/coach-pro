@@ -4059,15 +4059,15 @@ J("E22", "élève", "Retour après trois jours sans rien : « Bon retour », pas
   });
 });
 
-J("E23", "élève", "Repas et pesée selon le partage : « Léa ne les voit pas », l'interrupteur « Mes repas » (annulable) ; repas dans ses mots, texte sans aliment refusé, « j'ai craqué » sans culpabilité ; pesée « rien que pour toi » ; une seule entrée de dictée", {}, async t => {
+J("E23", "élève", "Repas et pesée selon le partage : « Léa ne voit ni tes repas, ni tes suivis », l'interrupteur « Mes repas » (annulable) ; repas dans ses mots, texte sans aliment refusé, « j'ai craqué » sans culpabilité ; pesée « rien que pour toi » ; une seule entrée de dictée", {}, async t => {
   await t.enterStudent("Martine");
   const meals = () => t.world(w => { const d = w.days[w.me.clientId]; const k = Object.keys(d).sort().pop(); return (d[k].meals || []).map(m => m.label); });
   const consent = () => t.world(w => { const c = w.clients.find(x => x.id === w.me.clientId); return c.consent || {}; });
-  const pizza = "pizza 4 fromages + tiramisu (j'ai craqué)";
+  const pizza = "Pizza 4 fromages + tiramisu (j'ai craqué)"; // elle l'écrit sans majuscule : l'app la met
   let n0 = 0;
-  await t.step("Repas de Martine, non partagés : ses réglages disent « Léa ne les voit pas. » ; pas de « à jeun »", async () => {
+  await t.step("Repas de Martine, non partagés : ses réglages le disent ; pas de « à jeun »", async () => {
     await openFoodPage(t, "reglages");
-    await t.see(/Mes repas\s+Léa ne les voit pas\./);
+    await t.see(/Mes repas\s+Léa ne voit ni tes repas, ni tes suivis\./);
     await t.see(/Sans chiffres/);
     await t.notSee(/Léa voit tes repas/);
     await t.notSee(/à jeun/);
@@ -4085,10 +4085,10 @@ J("E23", "élève", "Repas et pesée selon le partage : « Léa ne les voit pas 
     await t.tap(/^Noter quand même$/);
     await t.toast(/Repas noté/);
     const m = await meals();
-    ok(m.length === n0 + 1 && m.includes("kig ha farz"), `repas : ${JSON.stringify(m)}`);
+    ok(m.length === n0 + 1 && m.includes("Kig ha farz"), `repas : ${JSON.stringify(m)}`);
   });
   await t.step("« … (j'ai craqué) » : noté dans ses mots, « Un repas ne gâche rien. On continue. »", async () => {
-    await addMeal(t, pizza);
+    await addMeal(t, pizza.replace("Pizza", "pizza"));
     await t.toast(/Repas noté\. Un repas ne gâche rien\. On continue\./);
     await openFood(t);
     await t.see(pizza);
@@ -4102,10 +4102,10 @@ J("E23", "élève", "Repas et pesée selon le partage : « Léa ne les voit pas 
     await t.page.getByRole("switch", { name: /^Mes repas/ }).click();
     await t.tap(/^Seulement la suite/); // ses repas d'avant restent pour elle, sauf si elle choisit de les montrer (VE-10)
     await t.toast(/Léa voit maintenant tes repas/);
-    await t.see(/Mes repas\s+Léa voit tes repas et leurs photos\./);
+    await t.see(/Mes repas\s+Léa voit tes repas, leurs photos et tes suivis\./);
     ok((await consent()).nutrition === true, "partage des repas non enregistré");
     await t.undoToast(/Léa voit maintenant tes repas/);
-    await t.see(/Mes repas\s+Léa ne les voit pas\./);
+    await t.see(/Mes repas\s+Léa ne voit ni tes repas, ni tes suivis\./);
     ok((await consent()).nutrition === false, "« Annuler » ne retire pas le partage des repas");
   });
   await t.step("enregistré : les repas dans ses mots après rechargement", async () => {
@@ -4113,7 +4113,7 @@ J("E23", "élève", "Repas et pesée selon le partage : « Léa ne les voit pas 
     await openFood(t);
     await t.see(pizza);
     const m = await t.saved("demo", w => { const d = w.days[w.me.clientId]; const k = Object.keys(d).sort().pop(); return (d[k].meals || []).map(x => x.label); });
-    ok(m.includes(pizza) && m.includes("kig ha farz") && !m.includes("zzzzzz"), `repas enregistrés : ${JSON.stringify(m)}`);
+    ok(m.includes(pizza) && m.includes("Kig ha farz") && !m.includes("zzzzzz"), `repas enregistrés : ${JSON.stringify(m)}`);
   });
   await t.step("Pesée : « Visible par Léa. » ; partage du poids retiré → « Rien que pour toi : Léa ne voit pas ton poids. »", async () => {
     await t.tap(/^Aujourd'hui$/);

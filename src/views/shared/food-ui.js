@@ -111,12 +111,12 @@ export function MacroBars({ eaten, target }) {
 export const MacroChips = ({ m }) => html`<div class="nu-chips">${MACROS.map(([k, name, c]) => html`<span class=${`nu-chip ${c}`} key=${k}><i aria-hidden="true"></i><b class="tnum">${num(m[k], 0)}${NB}g</b><span>${name.toLowerCase()}</span></span>`)}</div>`;
 
 /**
- * L'anneau des calories. Avec un repère : ce qu'il reste ; sans : ce qui est noté. Il ne rougit jamais.
- * @param {{ kcal: number, target?: number|null, size?: number }} p
+ * L'anneau des calories. Avec un repère : ce qu'il reste ; sans, ou un jour passé (`past`) : ce qui est noté. Il ne rougit jamais.
+ * @param {{ kcal: number, target?: number|null, size?: number, past?: boolean }} p
  */
-export function KcalRing({ kcal, target, size = 132 }) {
-  const left = target ? target - kcal : null, shown = left !== null && left > 0 ? left : kcal;
-  const word = left !== null && left > 0 ? "kcal restantes" : "kcal";
+export function KcalRing({ kcal, target, size = 132, past = false }) {
+  const left = target && !past ? target - kcal : null, shown = left !== null && left > 0 ? left : kcal;
+  const word = left !== null && left > 0 ? "kcal restantes" : past && target ? `kcal sur${NB}${num(target, 0)}` : "kcal";
   return html`<${Ring} share=${target ? kcal / target : kcal > 0 ? 1 : 0} size=${size} width=${Math.round(size / 11)} class="nu-ring"
       label=${`${num(kcal, 0)} kcal notées${target ? `, pour un repère de ${num(target, 0)}` : ""}`}>
     <span class="nu-ring-n tnum"><${CountUp} to=${shown} ms=${700} fmt=${(/** @type {number} */ v) => num(v, 0)} /></span><span class="nu-ring-k">${word}</span>

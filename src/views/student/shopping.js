@@ -14,7 +14,11 @@ import { Sheet } from "../../ui/sheet.js";
 import { useToast } from "../../ui/screen.js";
 
 /** @typedef {{ id: string, n: number, from: string, got: string[] }} Kept la liste commencée : à qui, combien de jours, depuis quand, ce qui est dans le panier */
+/** @typedef {import("../../lib/types.js").World} World */
+/** @typedef {import("../../lib/types.js").Client} Client */
 const COURSES_KEY = `${LS_PREFIX}courses`;
+/** À qui est la liste : un espace remis à neuf (`createdAt`) l'oublie avec le reste. @param {World} w @param {Client} me */
+const whose = (w, me) => `${me.id}:${w.createdAt || 0}`;
 /** @param {string} id @returns {Kept|null} */
 function kept(id) {
   try { const k = JSON.parse(localStorage.getItem(COURSES_KEY) || "null"); return k && k.id === id && typeof k.from === "string" && Array.isArray(k.got) ? { id, n: k.n === 3 ? 3 : 7, from: k.from, got: k.got.filter((/** @type {unknown} */ x) => typeof x === "string").slice(0, 80) } : null; } catch { return null; }
@@ -22,11 +26,11 @@ function kept(id) {
 /** @param {Kept} k */
 const keep = k => { try { localStorage.setItem(COURSES_KEY, JSON.stringify(k)); } catch { /* téléphone plein : la liste se lit quand même */ } };
 
-/** @param {{ w: import("../../lib/types.js").World, me: import("../../lib/types.js").Client, now: number, numbers: boolean, onClose: () => void }} p */
+/** @param {{ w: World, me: Client, now: number, numbers: boolean, onClose: () => void }} p */
 export function ShoppingSheet({ w, me, now, numbers, onClose }) {
   const toast = useToast(), today = E.todayOf(me, now), [got, setGot] = useState(/** @type {Kept} */ (/** @type {any} */ (() => {
-    const k = kept(me.id), l = k && E.shoppingList(w, me.id, now, k.n, k.from);
-    return k && k.got.length && l && l.to >= today ? k : { id: me.id, n: k ? k.n : 7, from: "", got: [] };
+    const id = whose(w, me), k = kept(id), l = k && E.shoppingList(w, me.id, now, k.n, k.from);
+    return k && k.got.length && l && l.to >= today ? k : { id, n: k ? k.n : 7, from: "", got: [] };
   })));
   const list = E.shoppingList(w, me.id, now, got.n, got.from || undefined);
   if (!list) return null;
@@ -60,9 +64,9 @@ export function ShoppingSheet({ w, me, now, numbers, onClose }) {
     </div>
   <//>`;
 }
-/** Combien de choses restent à prendre, sur une liste commencée ; null sinon. @param {import("../../lib/types.js").World} w @param {import("../../lib/types.js").Client} me @param {number} now */
+/** Combien de choses restent à prendre, sur une liste commencée ; null sinon. @param {World} w @param {Client} me @param {number} now */
 export function shoppingLeft(w, me, now) {
-  const k = kept(me.id), l = k && k.got.length ? E.shoppingList(w, me.id, now, k.n, k.from) : null;
+  const k = kept(whose(w, me)), l = k && k.got.length ? E.shoppingList(w, me.id, now, k.n, k.from) : null;
   if (!k || !l || l.to < E.todayOf(me, now)) return null;
   return l.aisles.flatMap(a => a.items).filter(x => !k.got.includes(x.key)).length;
 }

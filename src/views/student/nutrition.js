@@ -126,7 +126,7 @@ function DayCard({ nu, meals, per, week, here, onNeed }) {
       ${week.avg.kcal !== null && html`<span class="small sub">${`Ta semaine${NB}: ${num(week.avg.kcal, 0)}${NB}kcal par jour${t ? `, pour un repère de ${num(t.kcal, 0)}` : ""}.`}</span>`}
       ${care && html`<span class="small sub">${care}</span>`}${bare && html`<button type="button" class="nu-link" onClick=${onNeed}>${`Combien te faut-il${NB}?`}<${Icon} name="chevron-right" size=${16} /></button>`}</div></div>`;
   }
-  return html`<div class="nu-card"><${KcalRing} kcal=${nu.eaten.kcal} target=${t ? t.kcal : null} size=${128} />
+  return html`<div class="nu-card"><${KcalRing} kcal=${nu.eaten.kcal} target=${t ? t.kcal : null} size=${128} past=${!here} />
     <div class="grow stack" style="--gap:10px"><${MacroBars} eaten=${nu.eaten} target=${t} />
       ${nu.over > 0 && html`<span class="small sub">${`${num(nu.over, 0)}${NB}kcal de plus que ton repère. Un repas ne gâche rien.`}</span>`}</div>
     ${care && html`<p class="small sub nu-card-w">${care}</p>`}
