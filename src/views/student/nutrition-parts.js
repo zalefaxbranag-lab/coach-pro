@@ -19,6 +19,7 @@ import { DietChips } from "../shared/food-edit.js";
 import { PlanEditor } from "../shared/plan-editor.js";
 import { coachUnreached } from "./coach-reach.js";
 import { useShare } from "./share-ask.js";
+import { ShoppingSheet, shoppingLeft, shoppingSaid } from "./shopping.js";
 
 /** @typedef {import("../../lib/types.js").World} World */
 /** @typedef {import("../../lib/types.js").Client} Client */
@@ -88,7 +89,7 @@ export function NeedSheet({ w, me, now, coach, onClose }) {
 /** @param {PageProps} p */
 function DayPlan({ base, w, me, now, coach }) {
   const toast = useToast(), confirm = useConfirm(), nav = useNav(), plan = E.planOf(me), nu = E.nutritionFor(w, me.id, now), per = perOf(nu ? nu.mode : ""), numbers = per !== "rien", t = nu ? nu.target : null;
-  const [edit, setEdit] = useState(/** @type {PlanDraft|null} */ (null)), [need, setNeed] = useState(false), [rest, setRest] = useState(false), [draft, setDraft] = useState(/** @type {PlanMeal[]|null} */ (null)), [n, setN] = useState(4), seed = useRef(0);
+  const [edit, setEdit] = useState(/** @type {PlanDraft|null} */ (null)), [need, setNeed] = useState(false), [rest, setRest] = useState(false), [draft, setDraft] = useState(/** @type {PlanMeal[]|null} */ (null)), [n, setN] = useState(4), [shop, setShop] = useState(false), seed = useRef(0);
   const theirs = !!plan && plan.by === "coach" && !!coach;
   /** @param {PlanDraft} d @param {'app'|'eleve'} by */
   const save = (d, by) => {
@@ -126,10 +127,11 @@ function DayPlan({ base, w, me, now, coach }) {
     <${PlanTotal} meals=${list} per=${per} target=${t} />
     ${plan.note && html`<div class="nu-note"><${Icon} name="message-circle" size=${18} /><span class="wrap-any">${plan.note}</span></div>`}
     <${PlanList} meals=${list} per=${per} />
+    <${List}><${Row} icon="clipboard-list" tone="leaf" title="Ma liste de courses" sub=${shoppingSaid(shoppingLeft(w, me, now))} onClick=${() => { haptic("tap"); setShop(true); }} /><//>
     ${theirs ? html`<p class="small sub">${`Écrite par ${coach} le ${fmtDM(E.todayOf(me, plan.at)).replace(/\.$/, "")}. Un aliment ne te plaît pas${NB}? Ouvre le repas dans Nutrition, puis touche les deux flèches.`}</p>`
       : html`<div class="nu-add-3 two"><button type="button" onClick=${() => { haptic("tap"); setEdit({ meals: plan.meals, rest: plan.rest || null, note: plan.note || "" }); }}><${Icon} name="pencil" size=${20} /><span>Modifier</span></button>${t && html`<button type="button" onClick=${propose}><${Icon} name="repeat" size=${20} /><span>Une autre</span></button>`}</div>
         <div class="nu-links"><button type="button" class="nu-link" onClick=${drop}><${Icon} name="trash-2" size=${18} />Retirer ma journée type</button></div>`}
-    ${editor}
+    ${editor}${shop && html`<${ShoppingSheet} w=${w} me=${me} now=${now} numbers=${numbers} onClose=${() => setShop(false)} />`}
   </div>`;
 }
 /** L'assiette d'accueil. @type {any[]} */

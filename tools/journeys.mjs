@@ -15919,6 +15919,50 @@ const nutOf = (t, id) => t.world(async (/** @type {any} */ w, /** @type {string}
   return { mode: E.nutritionModeOf(c), kcal: n && n.target ? n.target.kcal : null, protein: n && n.target ? n.target.protein : null, fixed: !!(n && n.target && n.target.byCoach), plan: p ? { by: p.by, n: p.meals.length, kcal: Math.round(E.planTotal(p.meals).kcal), rest: p.rest ? Math.round(E.planTotal(p.rest).kcal) : null, note: p.note || "" } : null };
 }, id);
 
+J("E153", "élève", "Sa liste de courses : tirée de sa journée type, par rayon, le riz en poids sec ; elle coche dans le magasin, ferme, relance l'app et reprend où elle en était ; trois jours au lieu de sept ; copiée ; sans chiffres, plus une quantité", { key: true, se: true }, async t => {
+  await t.page.clock.install({ time: new Date("2026-12-21T12:20:00+01:00") });
+  await t.enterStudent("Julie");
+  const pick = (/** @type {string} */ n) => t.sheet().getByRole("checkbox", { name: new RegExp(`^${n}`) });
+  await t.step("ouverte d'un toucher : quinze choses, les bonnes quantités", async () => {
+    await openFoodPage(t, "journee");
+    await t.tap(/^Ma liste de courses/);
+    await t.sheetOpen(/^Ma liste de courses$/);
+    await t.see(/Du 22 au 28 déc\./); await t.see(/0 sur 15/);
+    for (const [n, q] of [["Bananes", "7"], ["Riz", "700 g"], ["Poulet", "950 g"], ["Œufs", "14"], ["Huile d'olive", "18 cl"]]) ok((await flatOf(pick(n))).endsWith(q), `${n} : ${await flatOf(pick(n))}, attendu ${q}`);
+    await t.shot("liste");
+  });
+  await t.step("trois cochées ; fermée, l'app relancée : elle reprend où elle en était", async () => {
+    for (const n of ["Bananes", "Haricots verts", "Poulet"]) await pick(n).click();
+    await t.see(/3 sur 15/);
+    await t.shot("cochee");
+    await t.tap(/^Fermer$/, t.sheet()); await t.sheetClosed();
+    await t.see(/Encore 12 choses à prendre/);
+    await t.reload();
+    await t.see(/Encore 12 choses à prendre/);
+    await t.tap(/^Ma liste de courses/); await t.sheetOpen(/^Ma liste de courses$/);
+    ok(await pick("Bananes").getAttribute("aria-checked") === "true", "Bananes toujours cochée");
+  });
+  await t.step("trois jours : une autre liste, plus courte à porter ; copiée, elle se colle ailleurs", async () => {
+    await t.tap(/^3 jours$/, t.sheet());
+    await t.see(/Du 22 au 24 déc\./); await t.see(/0 sur 15/);
+    ok((await flatOf(pick("Bananes"))).endsWith("3"), await flatOf(pick("Bananes")));
+    await t.tap(/^(?:Copier|Envoyer) la liste$/, t.sheet());
+    await t.toast(/Liste copiée/);
+    const text = await t.page.evaluate(() => navigator.clipboard.readText()).catch(() => "");
+    ok(!text || /Fruits et légumes\n- Bananes : 3\n/.test(text), `copié : ${text.slice(0, 120)}`);
+    await t.tap(/^Fermer$/, t.sheet()); await t.sheetClosed();
+  });
+  await t.step("« Sans chiffres » : la même liste, sans aucune quantité", async () => {
+    await openFoodPage(t, "reglages");
+    await t.page.getByRole("radio", { name: /^Sans chiffres/ }).click();
+    await openFoodPage(t, "journee");
+    await t.tap(/^Ma liste de courses/); await t.sheetOpen(/^Ma liste de courses$/);
+    ok(await flatOf(pick("Riz")) === "Riz", await flatOf(pick("Riz")));
+    ok(!/\d+ ?(?:g|kg|cl|l)\b/.test(await flatOf(t.sheet())), "aucune quantité dans la feuille");
+    await t.shot("sans-chiffres");
+  });
+});
+
 J("C150", "coach", "Journée type : Léa en propose une à Camille d'un toucher, la change, ajoute un mot ; Camille la trouve et la coche ; le repère bouge, les portions suivent ; un plan collé se lit ; retirée, elle revient", { key: true, se: true }, async t => {
   await t.page.clock.install({ time: new Date("2026-12-21T12:20:00+01:00") });
   await t.enterCoach();

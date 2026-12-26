@@ -176,17 +176,17 @@ test("readinessMode : « un peu » mieux → légère, mais une douleur forte re
 
 /* ================= Repas écrits à la main (EQ-24) ================= */
 
-test("logMeal : les mots de l'élève restent tels quels ; un texte vide de sens est refusé", () => {
+test("logMeal : les mots de l'élève restent les siens, avec leur majuscule ; un texte vide de sens est refusé", () => {
   const w = joined({ level: "complet" });
   const at = T(WED, 12, 30);
   const n = E.logMeal(w, { clientId: "nadia", text: "une pizza entière 🍕 et un coca" }, at);
   const m = days(n)[WED]?.meals?.[0];
-  assert.equal(m?.label, "une pizza entière 🍕 et un coca", "pas « 1 pizza, 1 soda »");
+  assert.equal(m?.label, "Une pizza entière 🍕 et un coca", "pas « 1 pizza, 1 soda »");
   assert.equal(typeof m?.kcal, "number", "les chiffres restent estimés");
   assert.equal(m?.text, undefined, "pas de doublon du texte");
   for (const text of ["zzzzzz", "1", "??", "qsdfgh", " "]) assert.equal(E.logMeal(w, { clientId: "nadia", text }, at), w, text);
   // Des mots sans aliment connu : la vue fait confirmer ; le moteur accepte.
-  assert.equal(days(E.logMeal(w, { clientId: "nadia", text: "kig ha farz" }, at))[WED]?.meals?.[0]?.label, "kig ha farz");
+  assert.equal(days(E.logMeal(w, { clientId: "nadia", text: "kig ha farz" }, at))[WED]?.meals?.[0]?.label, "Kig ha farz");
   // Un libellé donné (dictée, IA) passe comme avant.
   assert.equal(days(E.logMeal(w, { clientId: "nadia", label: "Poulet riz", kcal: 600 }, at))[WED]?.meals?.[0]?.label, "Poulet riz");
 });

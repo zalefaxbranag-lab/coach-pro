@@ -319,6 +319,7 @@ Navigation : **Aujourd'hui · Séances · Progrès · {Prénom du coach} · Moi*
   - **Mots** : lus sur le téléphone (`domain/nutrition.js`) ; l'IA seulement quand un mot n'est pas compris.
   - **Journée type** (`engine/meal-plan.js`) : écrite par le coach, par l'app ou par l'élève ; une autre possible pour les jours de repos.
     Un repas noté à l'heure d'un repas prévu en tient la place. Un échange d'aliment se demande au coach d'un toucher.
+    « Ma liste de courses » (`engine/shopping.js`) en sort pour trois ou sept jours : par rayon, le riz en poids sec, la viande en poids cru.
   - **Suivre ce qu'on veut** (`engine/trackers.js`) : douze suivis au plus, posés par l'un ou l'autre ; « Juste pour moi » ne quitte pas les
     appareils de l'élève.
   - **Repas gardés pour soi** : les repas, les suivis, la journée type et le repère que l'élève s'est choisis ne partent pas

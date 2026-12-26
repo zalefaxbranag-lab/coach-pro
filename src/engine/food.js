@@ -155,6 +155,12 @@ export function pieceOf(f) {
   const id = foodId(f.name), own = OWN.get(single(f.name));
   return own ? (own[0] >= 25 ? own[0] : 0) : PIECES[id] || 0;
 }
+/** Ce qui s'achète à la pièce : ses mots et son poids, sinon null. @param {Food} f @returns {{ one:string, many:string, g:number }|null} */
+export function unitOf(f) {
+  const id = foodId(f.name), own = OWN.get(single(f.name)), t = id ? getFood(id) : null;
+  if (!pieceOf(f)) return null;
+  return own ? { one: own[1], many: own[2] || `${own[1]}s`, g: own[0] } : t && t.unit ? { one: t.unit.one, many: t.unit.many, g: t.unit.g } : null;
+}
 /** Une cuillère à soupe, en grammes. @type {Record<string, number>} */
 const SPOON = { riz: 25, pates: 30, quinoa: 25, semoule: 25, boulgour: 25, puree: 30, lentilles: 25, "pois-chiches": 25, "haricots-rouges": 25, avoine: 10, cereales: 10, skyr: 30, "fromage-blanc": 30, "fromage-blanc-0": 30, cottage: 30, houmous: 20, "beurre-cacahuete": 15, huile: 10, vinaigrette: 10, miel: 20, "sauce-tomate": 20 };
 /** Une chose qu'on se représente : le mot, le pluriel, son poids. @type {Record<string, [string, string, number]>} */

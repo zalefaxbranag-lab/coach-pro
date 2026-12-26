@@ -466,7 +466,7 @@ test("repas et habitude d'hier : à leur jour, sans heure inventée ; ceux d'auj
   const today = dayOf(w, "2026-12-24");
   const n = E.logPastMeal(w, { clientId: "julie", date: MERCREDI, text: "une pizza entière", moment: "soir" }, now);
   const meal = dayOf(n, MERCREDI).meals.slice(-1)[0];
-  assert.deepEqual([meal.label, meal.late, meal.moment, E.mealMoment(meal, TZ)], ["une pizza entière", now, "soir", "soir"]);
+  assert.deepEqual([meal.label, meal.late, meal.moment, E.mealMoment(meal, TZ)], ["Une pizza entière", now, "soir", "soir"]);
   assert.ok(meal.kcal > 0);
   assert.equal(E.mealMoment(dayOf(E.logPastMeal(w, { clientId: "julie", date: MERCREDI, text: "deux œufs" }, now), MERCREDI).meals.slice(-1)[0], TZ), null, "moment pas dit : rien d'inventé");
   assert.equal((dayOf(n, "2026-12-24").meals || []).length, (today.meals || []).length);
