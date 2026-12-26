@@ -370,6 +370,7 @@ button.cb-blk-head { min-height: 44px; }
 .cb-drop-hint { margin: 0; text-align: center; }
 .cb-paste-else { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 16px; }
 .cb-paste-else > .link { min-height: 44px; padding: 0 8px; font-weight: 620; }
+.cb-paste-else > .link::after { content: none; } /* déjà 44 px de haut : plus large, l'un prendrait le bas de l'autre */
 .cb-import-ai { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 0 4px; line-height: 1.45; }
 .cb-import-ai svg { flex: none; width: 16px; height: 16px; margin-top: 2px; }
 .cb-import.is-drag .cb-import-page { outline: 2px dashed var(--accent); outline-offset: -6px; border-radius: 22px; background: var(--accent-soft); }
