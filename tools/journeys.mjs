@@ -8038,7 +8038,7 @@ J("E69", "élève", "Saisies d'une débutante : « pizza 900 kcal », « 10 pizz
     await t.toast(/Repas noté/);
     ok((await meals()).join() === "900", `repas : ${JSON.stringify(await meals())}`);
     await addMeal(t, "10 pizzas");
-    await t.see(/10 400 kcal pour ce repas, vraiment \?/);
+    await t.see(/9 360 kcal pour ce repas, vraiment \?/);
     await t.shot("dix-pizzas");
     await t.tap(/^Noter sans les calories$/);
     ok((await meals()).length === 2 && (await meals())[1] === null, `repas : ${JSON.stringify(await meals())}`);

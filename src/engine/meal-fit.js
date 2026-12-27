@@ -4,7 +4,7 @@
  * remplacé par un autre qui apporte pareil. Sans réseau, sans IA. Pur.
  */
 import { IDEAS, SWAPS, SWAPS_DRINK, SWAPS_LIGHT, dietOk } from "../domain/meal-ideas.js";
-import { foodOfTable, pieceOf, resize, scaleAll, sumFoods } from "./food.js";
+import { foodOfTable, pieceOf, resize, scaleAll, sumFoods, tableFood } from "./food.js";
 import { getFood, groupOf } from "../domain/nutrition.js";
 
 /** @typedef {import("../lib/types.js").Food} Food */
@@ -16,8 +16,10 @@ import { getFood, groupOf } from "../domain/nutrition.js";
 
 /** Aliments d'une idée, dans leurs portions d'origine. @param {Idea} idea @returns {Food[]} */
 export const foodsOfIdea = idea => idea.f.split(" ").map(x => {
-  const [id, g, name] = x.split(":"), f = foodOfTable(id, Number(g));
-  return name ? { ...f, name: name.replace(/_/g, " ") } : f;
+  const [id, g, name] = x.split(":"), said = (name || "").replace(/_/g, " "), own = said ? tableFood(said) : null;
+  // « Cabillaud » a sa ligne officielle à lui, pas celle du « poisson blanc ».
+  const f = foodOfTable(own && own.id === id ? own : id, Number(g));
+  return said ? { ...f, name: said } : f;
 });
 /** @param {Idea} idea @param {readonly Diet[]|undefined} diet */
 const fits = (idea, diet) => idea.f.split(" ").every(x => dietOk(x.split(":")[0], diet));
@@ -113,14 +115,17 @@ export function suggestPlan(target, o = {}) {
     if (!add) break;
     add.m.foods = [...add.m.foods, add.f]; add.m.base = [...add.m.base, add.f];
   }
-  // Le dernier écart se règle sur les féculents et le gras de toute la journée, jamais sur les protéines ni les légumes.
-  for (let i = 0; i < 4; i++) {
-    const miss = target.kcal - day().kcal, free = out.flatMap(m => m.foods.map((f, j) => ({ f, b: m.base[j], big: m.big }))).filter(x => STARCH.has(x.f.group || "") || FAT.has(x.f.group || ""));
+  // Le dernier écart se règle sur les féculents et le gras de toute la journée, jamais sur les protéines ni les légumes. Petite cible et
+  // féculents déjà au plus bas : le lait et les fruits reviennent à leur portion.
+  let moves = new Set([...STARCH, ...FAT]);
+  for (let i = 0; i < 6; i++) {
+    const miss = target.kcal - day().kcal, free = out.flatMap(m => m.foods.map((f, j) => ({ f, b: m.base[j], big: m.big }))).filter(x => moves.has(x.f.group || ""));
     const room = free.reduce((s, x) => s + Math.max(0, miss > 0 ? resize(x.f, within(x.b, 1e4, x.big)).kcal - x.f.kcal : x.f.kcal - resize(x.f, within(x.b, 0)).kcal), 0);
+    if (room < 40 && miss < -0.04 * target.kcal && !moves.has("laitage")) { moves = new Set([...moves, "laitage", "fruit", "sucre"]); continue; }
     if (Math.abs(miss) < 25 || room < 10) break;
     const k = Math.min(1, Math.abs(miss) / room);
     for (const m of out) m.foods = m.foods.map((f, j) => {
-      if (!STARCH.has(f.group || "") && !FAT.has(f.group || "")) return f;
+      if (!moves.has(f.group || "")) return f;
       return round(resize(f, f.g + (within(m.base[j], miss > 0 ? 1e4 : 0, m.big) - f.g) * k));
     });
   }

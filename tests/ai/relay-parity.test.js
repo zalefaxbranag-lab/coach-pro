@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { ERROR_MESSAGES, AI_LIMITS, AI_TIMEOUTS, AI_FNS, SLOW_MESSAGE, SLOW_IMPORT_MESSAGE } from "../../src/ai/relay.js";
+import { ERROR_MESSAGES, AI_LIMITS, AI_TIMEOUTS, AI_FNS, SLOW_MESSAGE, SLOW_IMPORT_MESSAGE, PRODUCT_DOWN, PRODUCT_TIMEOUT, PACK_KEYS } from "../../src/ai/relay.js";
 import { ZONE_IDS } from "../../src/domain/zones.js";
 import { BLOCK_TYPES, GOALS, LEVELS, validateProgram, repairProgram } from "../../src/domain/program.js";
 
@@ -31,6 +31,14 @@ test("le relais abandonne avant l'app (sa réponse d'erreur arrive toujours)", {
   }
 });
 
+test("code-barres et étiquettes : mêmes messages, mêmes délais, mêmes valeurs des deux côtés", { skip }, async () => {
+  const [L, Pr] = await Promise.all([load("label.ts"), load("product.ts")]);
+  assert.equal(Pr.PRODUCT_DOWN, PRODUCT_DOWN);
+  const wait = Number(/WAIT_MS = ([\d_]+)/.exec(read("relay/coachpro-ai/product.ts"))?.[1].replace("_", ""));
+  assert.ok(wait > 0 && wait < PRODUCT_TIMEOUT, `${wait} ms côté relais, ${PRODUCT_TIMEOUT} ms côté app`);
+  assert.deepEqual([...PACK_KEYS], [...L.LABEL_KEYS]);
+});
+
 test("mêmes listes : objectifs, niveaux, types de blocs, zones du corps", { skip }, () => {
   assert.deepEqual([...Sc.GOALS].sort(), GOALS.map(g => g.id).sort());
   assert.deepEqual([...Sc.PROGRAM_LEVELS].sort(), LEVELS.map(l => l.id).sort());
@@ -49,7 +57,8 @@ test("consignes : src/ai/prompts-doc.md les recopie telles quelles, avec les mod
     const c = H.FN_CONFIG[fn];
     assert.ok(doc.includes(`| \`${fn}\` | \`${m.model}\` | ${m.effort} | ${c.maxTokens} | ${c.timeoutMs / 1000} s |`), `ligne du tableau des modèles : ${fn}`);
   }
-  for (const text of Object.values(P.SYSTEM_PROMPTS)) assert.ok(!/\{\{|\$\{/.test(String(text)), "aucun gabarit non rempli");
+  assert.ok(doc.includes(`\n${P.RECOPIE}\n`), "consigne de la deuxième lecture d'une étiquette à recopier dans src/ai/prompts-doc.md");
+  for (const text of [...Object.values(P.SYSTEM_PROMPTS), P.RECOPIE]) assert.ok(!/\{\{|\$\{/.test(String(text)), "aucun gabarit non rempli");
 });
 
 test("import normalisé par le relais : programme v4 valide, relié à la bibliothèque après réparation", { skip }, () => {

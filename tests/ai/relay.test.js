@@ -1,7 +1,7 @@
 // IA — client du relais (src/ai/relay.js) : ne rejette jamais, erreurs en français, aucun appel réseau inutile.
 import { test, beforeEach, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { callAI, aiAvailable, resetAIAvailability, ERROR_MESSAGES, AI_LIMITS, AI_FNS, AI_TIMEOUTS, SLOW_MESSAGE, SLOW_IMPORT_MESSAGE, ABORT_MESSAGE, UNREACHABLE_MESSAGE } from "../../src/ai/relay.js";
+import { callAI, findProduct, aiAvailable, resetAIAvailability, PRODUCT_DOWN, ERROR_MESSAGES, AI_LIMITS, AI_FNS, AI_TIMEOUTS, SLOW_MESSAGE, SLOW_IMPORT_MESSAGE, ABORT_MESSAGE, UNREACHABLE_MESSAGE } from "../../src/ai/relay.js";
 import { RELAY_URL, FLAGS } from "../../src/config.js";
 import { checkVocabulary } from "../../src/ai/safety.js";
 
@@ -147,6 +147,48 @@ test("repas : aliments complets seulement, une question à deux réponses au moi
   assert.equal(calls.length, 0, "ni un repas vide, ni un signe grave ne partent");
 });
 
+const LABEL = { kind: "etiquette", name: " Far  breton ", unit: "g", per: "100", values: { kcal: 219, protein: 5, carbs: 35.7, fat: 5.8 }, portion: 100, piece: "1 part", net: 500, sure: true, doubt: [] };
+test("regard : étiquette, balance, plat ou rien ; des nombres bornés, jamais « sûr » avec un trou", async () => {
+  const look = async (/** @type {unknown} */ r) => { stubFetch(ok(r)); return callAI("regard", { data: "QUJD", mediaType: "image/jpeg" }); };
+  assert.deepEqual((await look({ ...LABEL, extra: 1 })).result, { ...LABEL, name: "Far breton" });
+  assert.equal(JSON.parse(calls[0].init.body).fn, "regard");
+  // Un chiffre qui manque ou qui sort des bornes n'est ni inventé ni « sûr » : il est à lire sur le paquet.
+  const hole = (await look({ ...LABEL, values: { ...LABEL.values, kcal: 2190, fat: null }, net: 0, portion: -3, piece: "" })).result;
+  assert.deepEqual([hole.sure, hole.doubt, hole.values.kcal, hole.values.fat, hole.net, hole.portion, "piece" in hole], [false, ["kcal", "fat"], null, null, null, null, false]);
+  const served = (await look({ ...LABEL, per: "portion", values: { kcal: 1200, protein: 40, carbs: 130, fat: 55 }, portion: null, unit: "ml", twin: true, doubt: ["fat", "sel"] })).result;
+  assert.deepEqual([served.per, served.values.kcal, served.sure, served.unit, served.twin, served.doubt], ["portion", 1200, false, "ml", true, ["fat"]]);
+  assert.deepEqual((await look({ kind: "balance", g: 152, unit: "g", name: "Riz", sure: true })).result, { kind: "balance", g: 152, unit: "g", name: "Riz", sure: true });
+  for (const kind of ["repas", "rien"]) assert.deepEqual((await look({ kind, autre: 1 })).result, { kind });
+  for (const bad of [{ kind: "balance", g: 0 }, { kind: "etiquette" }, { kind: "chat" }]) assert.equal((await look(bad)).ok, false);
+  assert.equal((await callAI("regard", {})).error?.message, "Photo manquante.");
+  assert.equal((await callAI("regard", { data: "A".repeat(3 * 1024 * 1024) })).error?.code, "too_large");
+});
+
+test("code-barres : la fiche publique, même IA coupée ; une panne dit quoi faire, et ne coupe pas l'IA", async () => {
+  FLAGS.ai = false;
+  const sheet = { found: true, code: "3017620422003", name: "Pâte à tartiner", brand: "Marque", unit: "g", values: { kcal: 539, protein: 6.3, carbs: 57.5, fat: 30.9 }, portion: 15, net: 400, holds: true };
+  stubFetch(ok(sheet));
+  const { code, ...rest } = sheet;
+  assert.deepEqual(await findProduct(code), { ok: true, result: rest });
+  assert.deepEqual(JSON.parse(calls[0].init.body), { fn: "produit", input: { code }, v: 1 });
+  stubFetch(ok({ found: false, code }));
+  assert.deepEqual((await findProduct(code)).result, { found: false });
+  stubFetch(ok({ ...sheet, values: { ...sheet.values, fat: null } }));
+  assert.equal((await findProduct(code)).result.holds, false, "une fiche à trous ne se tient pas");
+  FLAGS.ai = true;
+  for (const [status, err] of /** @type {[number, string][]} */ ([[503, "not_configured"], [502, "upstream"], [429, "rate_limited"]])) {
+    stubFetch(reply(status, { ok: false, error: { code: err, message: "x" } }));
+    assert.deepEqual((await findProduct(code)).error, { code: "upstream", message: PRODUCT_DOWN }, err);
+  }
+  assert.equal(aiAvailable(), true, "la base des produits en panne ne rend pas l'IA indisponible");
+  stubFetch(reply(400, { ok: false, error: { code: "bad_request", message: "Code-barres illisible." } }));
+  assert.equal((await findProduct("123")).error?.message, "Code-barres illisible.");
+  stubFetch(hang);
+  assert.deepEqual((await findProduct(code, { timeoutMs: 5 })).error, { code: "upstream", message: PRODUCT_DOWN });
+  setOnline(false);
+  assert.equal((await findProduct(code)).error?.code, "offline");
+});
+
 test("erreurs du relais : code et message transmis ; inconnu ou trop long → défaut", async () => {
   stubFetch(reply(429, { ok: false, error: { code: "rate_limited", message: "Beaucoup de demandes. Réessaie dans 3 min." } }));
   assert.deepEqual(await callAI("dictee", DICTEE), { ok: false, error: { code: "rate_limited", message: "Beaucoup de demandes. Réessaie dans 3 min." } });
@@ -239,9 +281,9 @@ test("délais par défaut : 30 s, et 120 s pour l'import", async t => {
 });
 
 test("constantes publiques", () => {
-  assert.deepEqual([...AI_FNS], ["import", "dictee", "question", "brouillon", "resume_bilan", "repas"]);
+  assert.deepEqual([...AI_FNS], ["import", "dictee", "question", "brouillon", "resume_bilan", "repas", "regard"]);
   assert.deepEqual(Object.keys(ERROR_MESSAGES).sort(), ["bad_request", "not_configured", "offline", "rate_limited", "refused", "too_large", "upstream"]);
-  for (const m of [...Object.values(ERROR_MESSAGES), SLOW_MESSAGE, SLOW_IMPORT_MESSAGE, ABORT_MESSAGE, UNREACHABLE_MESSAGE]) assert.ok(checkVocabulary(m).ok, m);
+  for (const m of [...Object.values(ERROR_MESSAGES), SLOW_MESSAGE, SLOW_IMPORT_MESSAGE, ABORT_MESSAGE, UNREACHABLE_MESSAGE, PRODUCT_DOWN]) assert.ok(checkVocabulary(m).ok, m);
   assert.match(ERROR_MESSAGES.offline, /^Pas de connexion/);
   assert.ok(Object.isFrozen(ERROR_MESSAGES) && Object.isFrozen(AI_LIMITS));
 });

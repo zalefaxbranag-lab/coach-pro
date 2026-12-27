@@ -425,7 +425,7 @@ function liveClient(p, ctx) {
   /** @type {string[][]} */
   const ate = [];
   /** Ce que « coûte » de remettre ça, en kcal d'écart : beaucoup le lendemain, moins après. @param {Plate} d @param {number} slot */
-  const again = ([, main], slot) => (ate[0]?.[slot] === main ? 120 : 0) + (ate[1]?.[slot] === main ? 60 : 0) + (ate[2]?.[slot] === main ? 30 : 0);
+  const again = ([, main], slot) => (ate[0]?.[slot] === main ? 260 : 0) + (ate[1]?.[slot] === main ? 60 : 0) + (ate[2]?.[slot] === main ? 30 : 0);
   // Dernier bilan laissé à valider au départ : la semaine qu'il revoit a le profil voulu (très bonne semaine, gêne…).
   const kept = p.bilanWeek ? currentCheckin(client, shift(today, -p.bilanAgo)) : null;
   const keptFrom = kept ? dn(kept.week) : Infinity, keptTo = kept ? Math.min(dn(kept.week) + 6, dn(kept.due)) : -Infinity;

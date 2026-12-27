@@ -4,7 +4,7 @@
  * tous cette langue-là (`Food`, src/lib/types.js) ; les totaux d'un repas viennent toujours de ses aliments. Pur.
  */
 import { clean } from "../lib/format.js";
-import { FOODS, getFood, groupOf, parseMeal } from "../domain/nutrition.js";
+import { FOODS, PRECISE, getFood, groupOf, parseMeal } from "../domain/nutrition.js";
 import { IDEAS } from "../domain/meal-ideas.js";
 import { apostrophes } from "../ai/safety.js";
 import { isNum } from "./util.js";
@@ -120,11 +120,11 @@ export function foodsIn(text) {
   return foods.length ? { foods, all: !p.unknown.length && p.items.every(i => !!i.foodId) } : null;
 }
 
-/** Un aliment de la table, en `g` grammes. @param {string} id @param {number} g @returns {Food} */
+/** Un aliment de la table (par son identifiant, ou lui-même quand c'est un mot précis), en `g` grammes. @param {string|import("../domain/nutrition.js").Food} id @param {number} g @returns {Food} */
 export function foodOfTable(id, g) {
-  const f = getFood(id);
+  const f = typeof id === "string" ? getFood(id) : id;
   if (!f) throw new Error(`aliment inconnu : ${id}`);
-  const k = g / 100, group = groupOf(id);
+  const k = g / 100, group = groupOf(f.id);
   return { name: f.name, g, kcal: Math.round(f.kcal * k), protein: tenth(f.protein * k), carbs: tenth(f.carbs * k), fat: tenth(f.fat * k), ...(group !== "autre" ? { group } : {}) };
 }
 
@@ -132,6 +132,8 @@ export function foodOfTable(id, g) {
 
 /** L'aliment de la table derrière un nom : le sien, celui d'une idée de repas (« Omelette » : des œufs), ou le mot de l'élève (« Muesli »). @type {Map<string, string>|null} */
 let IDS = null;
+/** Le même nom, avec ses valeurs à lui : « Cabillaud », pas « Poisson blanc ». @type {Map<string, import("../domain/nutrition.js").Food>} */
+const TABLE = new Map();
 /** Le poids d'une pièce quand il dépend du mot : « muffin », pas « brownie ». @type {Map<string, [number, string, string?]>} */
 const OWN = new Map();
 /** Un nom dit, à plat et au singulier. @param {string} t */
@@ -141,13 +143,17 @@ export function foodId(name) {
   if (!IDS) {
     IDS = new Map(FOODS.map(f => [f.name, f.id]));
     for (const i of IDEAS) for (const x of i.f.split(" ")) { const [id, , said] = x.split(":"); if (said) IDS.set(said.replace(/_/g, " "), id); }
-    for (const f of FOODS) for (const a of f.aliases) {
-      const k = single(a);
-      if (!IDS.has(k)) { IDS.set(k, f.id); if (f.p && f.p[a]) OWN.set(k, f.p[a]); }
-    }
+    /** @param {import("../domain/nutrition.js").Food} f @param {string} a @param {string} [said] */
+    const add = (f, a, said = a) => { const k = single(said); if (!TABLE.has(k)) TABLE.set(k, f); if (!IDS?.has(k)) { IDS?.set(k, f.id); if (f.p && f.p[a]) OWN.set(k, f.p[a]); } };
+    for (const f of FOODS) add(f, f.name);
+    // Le mot précis et son nom affiché (« jambon beurre », « Sandwich jambon-beurre »), avant les mots larges de la table.
+    for (const [a, f] of PRECISE) { add(f, a); add(f, a, f.name); }
+    for (const f of FOODS) for (const a of f.aliases) add(f, a);
   }
   return IDS.get(name) || IDS.get(single(name)) || "";
 }
+/** L'aliment de la table officielle derrière un nom, avec ses valeurs pour 100 g ; undefined : elle ne le connaît pas. @param {string} name */
+export const tableFood = name => (foodId(name), TABLE.get(single(name)));
 /** Ce qui se compte à la pièce, et la plus petite part qu'on en serve. @type {Record<string, number>} */
 const PIECES = { oeuf: 55, "blanc-oeuf": 33, yaourt: 125, "yaourt-grec": 150, jambon: 40, banane: 60, pomme: 150, orange: 150, kiwi: 75, fruit: 150, clementine: 60, abricot: 40, "galette-riz": 9, biscotte: 9, compote: 100, saucisse: 80, "steak-vegetal": 50 };
 /** Le poids d'une pièce, 0 si l'aliment se pèse (ou se prend par poignées). @param {Food} f */
@@ -188,17 +194,27 @@ export function houseOf(f) {
 
 /** Texte à plat, sans accents ni pluriel, pour chercher et comparer. @param {string} t */
 const flat = t => t.toLowerCase().replace(/œ/g, "oe").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
-/** @type {{ f:import("../domain/nutrition.js").Food, k:string }[]|null} */
+/** @type {{ f:import("../domain/nutrition.js").Food, k:string, w:number }[]|null} */
 let INDEX = null;
-/** Aliments dont un nom commence par ces lettres, six au plus : ajouter un aliment à la main. @param {string} text @returns {Food[]} */
+/**
+ * Aliments dont un nom commence par ces lettres, six au plus : ajouter un aliment à la main. Le mot précis d'abord (« petits pois » avec ses
+ * valeurs à lui), puis l'aliment de la table et ses autres mots. @param {string} text @returns {Food[]}
+ */
 export function searchFoods(text) {
   const t = flat(text);
   if (t.length < 2) return [];
-  INDEX ||= FOODS.filter(f => f.kcal > 0).map(f => ({ f, k: ` ${[f.name, ...f.aliases].map(flat).join(" ")}` }));
+  INDEX ||= [
+    ...FOODS.map(f => ({ f, k: ` ${[f.name, ...f.aliases.filter(a => !PRECISE.has(a))].map(flat).join(" ")}`, w: 0 })),
+    ...[...PRECISE].map(([a, f]) => ({ f, k: ` ${flat(f.name)} ${a}`, w: a.split(" ").length })),
+  ].filter(x => x.f.kcal > 0);
   const hits = INDEX.filter(x => t.split(" ").every(w => x.k.includes(` ${w}`)));
-  const first = (/** @type {{ k:string }} */ x) => (x.k.startsWith(` ${t}`) ? 0 : 1);
-  return hits.sort((a, b) => first(a) - first(b)).slice(0, 6).map(({ f }) => foodOfTable(f.id, f.unit ? f.unit.g : f.portion));
+  // « pois » : « Petits pois » avant « Salade de petits pois » ; le nom qui commence pareil d'abord, le plus court ensuite.
+  const first = (/** @type {{ k:string }} */ x) => (x.k.startsWith(` ${t} `) || x.k === ` ${t}` ? 0 : x.k.startsWith(` ${t}`) ? 1 : 2);
+  const seen = new Set();
+  return hits.sort((a, b) => first(a) - first(b) || a.w - b.w).filter(({ f }) => !seen.has(f.name) && !!seen.add(f.name)).slice(0, 6).map(({ f }) => foodOfTable(f, portionOf(f)));
 }
+/** Une portion courante, en grammes : la pièce quand il y en a une. @param {import("../domain/nutrition.js").Food} f */
+export const portionOf = f => { const own = foodId(f.name) ? OWN.get(single(f.name)) : null; return own && own[0] >= 10 ? own[0] : f.unit ? f.unit.g : f.portion; };
 
 /** Ce qui fait « un végétal » : « Brocolis cuits » et « brocoli » n'en font qu'un. @param {string} name */
 export const plantKey = name => (flat(name).split(" ").find(w => w.length > 2 && !["petits", "petit", "melange", "feuilles", "feuille", "salade", "soupe", "puree", "compote"].includes(w)) || flat(name)).replace(/[sx]$/, "");

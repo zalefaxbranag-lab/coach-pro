@@ -30,7 +30,7 @@ const day = (/** @type {any} */ w, /** @type {string} */ id) => w.days[id][TODAY
 
 test("macros complètes : chaque aliment lu a ses glucides et ses lipides, et sa famille", () => {
   const p = /** @type {any} */ (parseMeal("150 g de poulet, 200 g de riz cuit et 10 g d'huile"));
-  assert.equal(p.kcal, 598); assert.equal(p.carbs, 56); assert.ok(Math.abs(p.fat - 16) <= 1); assert.ok(Math.abs(p.protein - 52) <= 1);
+  assert.equal(p.kcal, 612); assert.equal(p.carbs, 66); assert.ok(Math.abs(p.fat - 14) <= 1); assert.ok(Math.abs(p.protein - 52) <= 1);
   for (const f of FOODS) assert.ok(groupOf(f.id) !== "autre" || ["chips", "galette-complete", "salade-composee", "pizza", "quiche", "lasagnes", "hachis", "gratin", "tartiflette", "raclette", "fondue", "burger", "kebab", "tacos", "sandwich", "sushi", "poke", "riz-cantonais", "couscous", "chili", "plat-cuisine", "bolognaise", "ketchup", "creatine", "legumes-farcis", "fish-and-chips", "bobun", "ramen", "nem", "rouleau-printemps", "gyoza"].includes(f.id), `${f.id} n'a pas de famille`);
 });
 
@@ -54,7 +54,7 @@ test("de base, l'espace nutrition est là ; « aucune » seulement si quelqu'un 
 
 test("un repas photographié : les totaux viennent de ses aliments, il se corrige, la photo suit", () => {
   const { w, id } = fresh();
-  let n = E.logMeal(w, { clientId: id, foods: [{ name: "Riz", g: 200, kcal: 260, protein: 5.4, carbs: 56, fat: 0.6, group: "feculent" }, { name: "Poulet", g: 120, kcal: 198, protein: 37, carbs: 0, fat: 4.3, group: "proteine" }], kcal: 9999, blobId: "b_photo", sure: "haute", by: "ia" }, NOW);
+  let n = E.logMeal(w, { clientId: id, foods: [{ name: "Riz", g: 200, kcal: 260, protein: 5.4, carbs: 56, fat: 0.6, group: "feculent" }, { name: "Poulet", g: 120, kcal: 198, protein: 37, carbs: 0, fat: 4.3, group: "proteine" }], kcal: 8999, blobId: "b_photo", sure: "haute", by: "ia" }, NOW);
   const m = day(n, id).meals[0];
   assert.deepEqual([m.label, m.kcal, m.protein, m.carbs, m.fat, m.blobId, m.sure, m.by], ["Riz et poulet", 458, 42, 56, 5, "b_photo", "haute", "ia"]);
   n = E.editMeal(n, { clientId: id, mealId: m.id, foods: [resize(m.foods[0], 100), m.foods[1]] }, NOW);
@@ -80,10 +80,10 @@ test("sans réseau : la photo attend, ne compte pas, puis se lit", () => {
   assert.equal(day(n, id).meals[0].wait, undefined); assert.equal(day(n, id).meals[0].kcal, 780); assert.equal(day(n, id).meals[0].label, "Pizza");
 });
 
-test("« 10 pizzas » : le repas se garde, jamais ses 10 400 kcal, même avec ses aliments lus", () => {
+test("« 10 pizzas » : le repas se garde, jamais ses 9 360 kcal, même avec ses aliments lus", () => {
   const { w, id } = fresh(), t = "10 pizzas", n = E.logMeal(w, { clientId: id, text: t, label: t, foods: /** @type {any} */ (foodsIn(t)).foods }, NOW), m = day(n, id).meals[0];
   assert.deepEqual([m.label, m.kcal, m.protein, m.foods], [t, undefined, undefined, undefined]);
-  assert.equal(day(E.logMeal(w, { clientId: id, text: "2 pizzas", foods: /** @type {any} */ (foodsIn("2 pizzas")).foods }, NOW), id).meals[0].kcal, 2080);
+  assert.equal(day(E.logMeal(w, { clientId: id, text: "2 pizzas", foods: /** @type {any} */ (foodsIn("2 pizzas")).foods }, NOW), id).meals[0].kcal, 1872);
 });
 
 test("aliments propres : rien d'absurde n'entre", () => {

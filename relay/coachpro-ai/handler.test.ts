@@ -624,6 +624,7 @@ test("table MODELS : modèles et efforts choisis", () => {
     brouillon: { model: "claude-opus-5-5", effort: "low" },
     resume_bilan: { model: "claude-opus-5-5", effort: "low" },
     repas: { model: "claude-opus-5-6", effort: "low" },
+    regard: { model: "claude-haiku-5-5", effort: "low" },
   });
 });
 

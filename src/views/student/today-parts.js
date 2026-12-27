@@ -443,7 +443,7 @@ export const NO_GUILT = "Un repas ne gâche rien. On continue.";
 /** @typedef {{ text: string, status: 'inconnu'|'vide'|'kcal', msg?: string, yes?: string }} MealDoubt */
 /**
  * La question avant de noter un repas tapé, aujourd'hui comme un jour passé (past-day.js) : aucun aliment reconnu (EQ-24),
- * ou une énergie étonnante si l'élève voit des chiffres (« 10 400 kcal pour ce repas, vraiment ? », VE-11). null : aucune.
+ * ou une énergie étonnante si l'élève voit des chiffres (« 9 360 kcal pour ce repas, vraiment ? », VE-11). null : aucune.
  * @param {string} text @param {boolean} numbers @param {boolean} anyway déjà confirmé @returns {MealDoubt|null}
  */
 export function mealQuestion(text, numbers, anyway) {

@@ -9,7 +9,7 @@
  * Fichier TypeScript « effaçable » (lisible par Node et Deno).
  */
 
-export const FNS = ["dictee", "question", "brouillon", "resume_bilan", "import", "repas"] as const;
+export const FNS = ["dictee", "question", "brouillon", "resume_bilan", "import", "repas", "regard"] as const;
 export type Fn = (typeof FNS)[number];
 export function isFn(v: unknown): v is Fn {
   return typeof v === "string" && (FNS as readonly string[]).includes(v);
@@ -34,6 +34,8 @@ export const FOOD_GROUPS = ["proteine", "feculent", "legumineuse", "legume", "fr
 export type FoodGroup = (typeof FOOD_GROUPS)[number];
 export const MEAL_SURE = ["haute", "moyenne", "basse"] as const;
 export const MEAL_MOMENTS = ["matin", "midi", "gouter", "soir"] as const;
+/** Premier regard sur une photo : de quoi s'agit-il ? */
+export const LOOK_KINDS = ["etiquette", "balance", "repas", "rien"] as const;
 
 /** Tailles maximales des entrées. */
 export const INPUT_LIMITS = Object.freeze({
@@ -43,7 +45,7 @@ export const INPUT_LIMITS = Object.freeze({
   importText: 40000,
   pdfBytes: 8 * 1024 * 1024,
   imageBytes: 5 * 1024 * 1024,
-  /** Photo d'un repas : l'app l'envoie déjà réduite (environ 200 Ko). */
+  /** Photo d'un repas ou d'une étiquette : l'app l'envoie déjà réduite (environ 200 et 500 Ko). */
   repasBytes: 2 * 1024 * 1024,
   ctxJson: 12000,
 });
@@ -169,13 +171,60 @@ export interface RepasInput {
   /** Première lecture à corriger d'après `text`. */
   before: { name: string; g: number }[];
 }
+/** Une photo à trier : étiquette, balance, repas ? Plus fine que celle d'un repas : les petits chiffres s'y lisent. */
+export interface RegardInput {
+  data: string;
+  mediaType: ImageType;
+}
+/** Premier regard : tout est recopié tel quel, en texte ; vide quand rien ne se lit. */
+export interface RawLook {
+  kind: (typeof LOOK_KINDS)[number];
+  columns: string;
+  per: "100g" | "100ml" | "portion" | "";
+  kj: string;
+  kcal: string;
+  fat: string;
+  sat: string;
+  carbs: string;
+  sugars: string;
+  fiber: string;
+  protein: string;
+  salt: string;
+  portion: string;
+  portion_kcal: string;
+  net: string;
+  name: string;
+  weight: string;
+  unit: string;
+  /** Combien de tableaux différents sur la photo (une boîte de deux recettes) ; vide : non dit. */
+  tables?: string;
+  /** Comment cette lecture a été faite (label.ts) ; absent : par champs. */
+  way?: "champs" | "lignes";
+  /** Lecture par lignes : des grammes sans intitulé, une ligne a glissé. */
+  slid?: boolean;
+  /** Lecture par lignes : les kcal des autres colonnes (par portion…). */
+  beside?: number[];
+}
+/** Deuxième lecture, par une autre méthode : le tableau recopié ligne par ligne. */
+export interface RawTable {
+  kind: RawLook["kind"];
+  tables: string;
+  columns: string[];
+  rows: { text: string; values: string[] }[];
+  portion: string;
+  net: string;
+  name: string;
+  weight: string;
+  unit: string;
+}
 export type ParsedInput =
   | { fn: "dictee"; value: DicteeInput }
   | { fn: "question"; value: QuestionInput }
   | { fn: "brouillon"; value: BrouillonInput }
   | { fn: "resume_bilan"; value: ResumeInput }
   | { fn: "import"; value: ImportInput }
-  | { fn: "repas"; value: RepasInput };
+  | { fn: "repas"; value: RepasInput }
+  | { fn: "regard"; value: RegardInput };
 
 export type InputResult = { ok: true; input: ParsedInput } | { ok: false; code: "bad_request" | "too_large"; message: string };
 
@@ -376,16 +425,25 @@ export function parseInput(fn: Fn, input: unknown): InputResult {
         if (!text) return bad("Photo ou texte manquant.");
         return { ok: true, input: { fn, value } };
       }
-      const b = typeof o.data === "string" ? cleanBase64(o.data) : null;
-      if (!b) return bad("Photo illisible (base64 attendu).");
-      if (b.bytes > INPUT_LIMITS.repasBytes) return tooLarge("Cette photo est trop lourde (2 Mo au plus).");
-      const real = sniff(b.data);
-      if (!real || real === "application/pdf") return bad("Format d'image non pris en charge (JPEG, PNG, GIF ou WebP).");
-      value.data = b.data;
-      value.mediaType = real;
-      return { ok: true, input: { fn, value } };
+      const photo = photoOf(o.data);
+      if ("ok" in photo) return photo;
+      return { ok: true, input: { fn, value: { ...value, ...photo } } };
+    }
+    case "regard": {
+      const photo = photoOf(o.data);
+      return "ok" in photo ? photo : { ok: true, input: { fn, value: photo } };
     }
   }
+}
+/** La photo d'un repas ou d'une étiquette, vérifiée ; ou ce qui ne va pas. */
+function photoOf(v: unknown): { data: string; mediaType: ImageType } | (InputResult & { ok: false }) {
+  const refuse = (r: InputResult) => r as InputResult & { ok: false };
+  const b = typeof v === "string" ? cleanBase64(v) : null;
+  if (!b) return refuse(bad("Photo illisible (base64 attendu)."));
+  if (b.bytes > INPUT_LIMITS.repasBytes) return refuse(tooLarge("Cette photo est trop lourde (2 Mo au plus)."));
+  const real = sniff(b.data);
+  if (!real || real === "application/pdf") return refuse(bad("Format d'image non pris en charge (JPEG, PNG, GIF ou WebP)."));
+  return { data: b.data, mediaType: real };
 }
 
 /* ============================ Sorties du modèle ============================ */
@@ -523,6 +581,46 @@ const REPAS_SCHEMA = obj(
   ["look", "kind", "label", "foods", "sure", "ask"],
 );
 
+/** Premier regard : les chiffres imprimés, en texte (« < 0,5 » reste « < 0,5 »). */
+export const LOOK_SCHEMA: JsonSchema = obj(
+  {
+    kind: enm(LOOK_KINDS),
+    columns: str("titres des colonnes de valeurs, dans l'ordre, ou vide"),
+    per: enm(["100g", "100ml", "portion", ""]),
+    kj: str("énergie en kJ, telle qu'imprimée, ou vide"),
+    kcal: str("énergie en kcal, telle qu'imprimée, ou vide"),
+    fat: str("matières grasses"),
+    sat: str("dont saturés"),
+    carbs: str("glucides"),
+    sugars: str("dont sucres"),
+    fiber: str("fibres"),
+    protein: str("protéines"),
+    salt: str("sel"),
+    portion: str("poids d'une portion, ou vide"),
+    portion_kcal: str("kcal de la colonne de la portion, ou vide"),
+    net: str("poids net du paquet, ou vide"),
+    name: str("nom du produit ou de l'aliment, ou vide"),
+    weight: str("nombre affiché par la balance, ou vide"),
+    unit: str("unité affichée, ou vide"),
+  },
+  ["kind", "columns", "per", "kj", "kcal", "fat", "sat", "carbs", "sugars", "fiber", "protein", "salt", "portion", "portion_kcal", "net", "name", "weight", "unit"],
+);
+/** Deuxième lecture : le tableau, ligne par ligne. */
+export const TABLE_SCHEMA: JsonSchema = obj(
+  {
+    kind: enm(LOOK_KINDS),
+    tables: str("nombre de tableaux nutritionnels différents : 0, 1, 2…"),
+    columns: arr(str(), "titres des colonnes de valeurs du premier tableau, de gauche à droite"),
+    rows: arr(obj({ text: str("intitulé de la ligne"), values: arr(str(), "ses valeurs, dans l'ordre des colonnes, avec leur unité") }, ["text", "values"]), "toutes les lignes, de haut en bas"),
+    portion: str("poids d'une portion, ou vide"),
+    net: str("poids net du paquet, ou vide"),
+    name: str("nom du produit ou de l'aliment, ou vide"),
+    weight: str("nombre affiché par la balance, ou vide"),
+    unit: str("unité affichée, ou vide"),
+  },
+  ["kind", "tables", "columns", "rows", "portion", "net", "name", "weight", "unit"],
+);
+
 /** Schémas de sortie par fonction (transmis tels quels à l'API). */
 export const OUTPUT_SCHEMAS: Readonly<Record<Fn, JsonSchema>> = Object.freeze({
   dictee: obj({ alerte: ALERT_SCHEMA, actions: arr({ anyOf: DICTEE_ACTIONS }), reply: str("une phrase : ce que tu as compris, rien n'est encore enregistré") }, ["alerte", "actions", "reply"]),
@@ -553,6 +651,7 @@ export const OUTPUT_SCHEMAS: Readonly<Record<Fn, JsonSchema>> = Object.freeze({
     ["lines", "program", "unmapped"],
   ),
   repas: REPAS_SCHEMA,
+  regard: LOOK_SCHEMA,
 });
 
 const absentHint = (s: JsonSchema): string =>

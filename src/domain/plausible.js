@@ -5,7 +5,7 @@
  * l'impossible, et jamais un jugement (« vraiment ? » porte sur le chiffre, pas sur le repas).
  *
  * Les seuils : une pesée à plus de 10 % (et 3 kg) de la dernière ; un repas au-delà de 3 000 kcal (deux raclettes : ça
- * existe, donc une question, pas un refus) ; au-delà de 10 000 kcal, aucun repas n'est possible, l'énergie n'est jamais
+ * existe, donc une question, pas un refus) ; au-delà de 9 000 kcal, aucun repas n'est possible, l'énergie n'est jamais
  * enregistrée ; plus de 12 h de sommeil, on demande ; plus de 16 h, c'est une faute de frappe.
  * Pur.
  */
@@ -78,7 +78,7 @@ export function measureCheck(m, v, lastCm) {
 /* ================= Repas ================= */
 
 /** Au-delà, on demande ; au-delà de `MEAL_MAX`, aucun repas : l'énergie n'est pas gardée. */
-export const MEAL_ASK = 3000, MEAL_MAX = 10000;
+export const MEAL_ASK = 3000, MEAL_MAX = 9000;
 
 /**
  * Énergie d'un repas à faire confirmer : « 3 120 kcal pour ce repas, vraiment ? ». null : rien à demander.

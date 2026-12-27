@@ -11,7 +11,7 @@ import { detectDangerIn, freeTexts } from "./safety.js";
 import { violenceRead } from "./violence-read.js";
 
 /** @typedef {import("./safety.js").DangerKind} DangerKind */
-/** @typedef {'import'|'dictee'|'question'|'brouillon'|'resume_bilan'|'repas'} AIFn */
+/** @typedef {'import'|'dictee'|'question'|'brouillon'|'resume_bilan'|'repas'|'regard'} AIFn */
 /**
  * `offline` : le relais n'a pas pu être joint (réseau). Message « Pas de connexion » seulement si le navigateur se dit
  * hors ligne ; sinon le téléphone est en ligne et seul le relais manque : `UNREACHABLE_MESSAGE`.
@@ -25,7 +25,7 @@ import { violenceRead } from "./violence-read.js";
 /** @typedef {{ signal?:AbortSignal, timeoutMs?:number }} AIOptions */
 
 /** Fonctions proposées par le relais. */
-export const AI_FNS = Object.freeze(/** @type {AIFn[]} */ (["import", "dictee", "question", "brouillon", "resume_bilan", "repas"]));
+export const AI_FNS = Object.freeze(/** @type {AIFn[]} */ (["import", "dictee", "question", "brouillon", "resume_bilan", "repas", "regard"]));
 
 /** Tailles maximales acceptées par le relais (pour les compteurs de l'interface). Octets : après décodage du base64. */
 export const AI_LIMITS = Object.freeze({
@@ -40,6 +40,8 @@ export const AI_LIMITS = Object.freeze({
 
 /** Délais par défaut (ms) : l'import d'un document est long, le reste court. */
 export const AI_TIMEOUTS = Object.freeze({ import: 150_000, other: 30_000 });
+/** Un code-barres : une base publique, sans IA. Le relais abandonne à 7 s. */
+export const PRODUCT_TIMEOUT = 10_000;
 
 /** Message par défaut de chaque code d'erreur (le relais peut en envoyer un plus précis). */
 export const ERROR_MESSAGES = Object.freeze(/** @type {Readonly<Record<AIErrorCode, string>>} */ ({
@@ -59,6 +61,8 @@ export const SLOW_IMPORT_MESSAGE = "L'IA met trop de temps à lire ce document. 
 export const UNREACHABLE_MESSAGE = "L'IA n'est pas joignable pour l'instant.";
 /** Quelqu'un fait du mal à l'élève : ces mots ne partent pas à l'IA (code `refused`). */
 export const KEPT_MESSAGE = "Ces mots restent sur ce téléphone : l'IA ne les reçoit pas.";
+/** La base des produits se tait (code `upstream`) : même texte que le relais. */
+export const PRODUCT_DOWN = "La base des produits ne répond pas. Prends plutôt en photo le tableau des valeurs, au dos.";
 /** Annulation par l'utilisateur (code `upstream`, `aborted:true`) : rien à afficher. */
 export const ABORT_MESSAGE = "Demande annulée.";
 
@@ -139,6 +143,9 @@ function precheck(fn, input) {
     if (t.length > AI_LIMITS.repasText) return long(AI_LIMITS.repasText);
     if (typeof input.data !== "string" || !input.data) return t ? null : fail("bad_request", "Photo ou texte manquant.");
     if (base64Bytes(input.data) > AI_LIMITS.repasBytes) return fail("too_large", "Cette photo est trop lourde (2 Mo au plus).");
+  } else if (fn === "regard") {
+    if (typeof input.data !== "string" || !input.data) return fail("bad_request", "Photo manquante.");
+    if (base64Bytes(input.data) > AI_LIMITS.repasBytes) return fail("too_large", "Cette photo est trop lourde (2 Mo au plus).");
   }
   return null;
 }
@@ -175,6 +182,8 @@ function checkResult(fn, r) {
     }
     case "repas":
       return checkMeal(r);
+    case "regard":
+      return checkLook(r);
     default:
       return null;
   }
@@ -182,6 +191,43 @@ function checkResult(fn, r) {
 
 /** Nombre fini entre 0 et `max`, sinon null. @param {unknown} v @param {number} max */
 const within = (v, max) => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max ? v : null);
+/** @param {unknown} v @param {number} max */
+const words = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+/**
+ * Valeurs pour 100 g (ou 100 ml, ou une portion) ; null : pas lue. @typedef {{ kcal:number|null, protein:number|null, carbs:number|null, fat:number|null }} PackValues
+ * @typedef {keyof PackValues} PackKey
+ * Une étiquette lue. `sure` : deux lectures d'accord, et des chiffres qui se prouvent entre eux ; sinon `doubt` dit lesquels regarder d'abord (vide : tous).
+ * `per` « portion » : le paquet ne donne ni ses 100 g ni le poids d'une portion. `twin` : deux tableaux sur la photo, voici le premier.
+ * @typedef {{ kind:'etiquette', name:string, unit:'g'|'ml', per:'100'|'portion', values:PackValues, portion:number|null, piece?:string, net:number|null, sure:boolean, twin?:true, doubt:PackKey[] }} LabelRead
+ * @typedef {{ kind:'balance', g:number, unit:'g'|'ml', name:string, sure:boolean }} ScaleRead
+ * @typedef {LabelRead | ScaleRead | { kind:'repas' } | { kind:'rien' }} Look
+ * La fiche publique d'un code-barres, à comparer au paquet. @typedef {{ found:true, name:string, brand:string, unit:'g'|'ml', values:PackValues, portion:number|null, piece?:string, net:number|null, holds:boolean }} ProductRead
+ */
+/** @type {readonly PackKey[]} */
+export const PACK_KEYS = Object.freeze(/** @type {PackKey[]} */ (["kcal", "protein", "carbs", "fat"]));
+/** Ce qu'un emballage dit, borné. `portion` : les valeurs sont pour une portion, pas pour 100 g. @param {Record<string, any>} r @param {boolean} portion */
+function checkPack(r, portion) {
+  const v = isObj(r.values) ? r.values : {}, top = portion ? 1000 : 100, piece = words(r.piece, 30);
+  const values = /** @type {PackValues} */ ({ kcal: within(v.kcal, portion ? 9000 : 905), protein: within(v.protein, top), carbs: within(v.carbs, top), fat: within(v.fat, top) });
+  return { name: words(r.name, 60), unit: /** @type {'g'|'ml'} */ (r.unit === "ml" ? "ml" : "g"), values, portion: within(r.portion, 20000) || null, ...(piece ? { piece } : {}), net: within(r.net, 20000) || null };
+}
+/** Le premier regard sur une photo : étiquette, balance, plat, ou rien. @param {Record<string, any>} r @returns {Look|null} */
+function checkLook(r) {
+  if (r.kind === "repas" || r.kind === "rien") return { kind: r.kind };
+  if (r.kind === "balance") {
+    const g = within(r.g, 15000);
+    return g ? { kind: "balance", g, unit: r.unit === "ml" ? "ml" : "g", name: words(r.name, 60), sure: r.sure === true } : null;
+  }
+  if (r.kind !== "etiquette" || !isObj(r.values)) return null;
+  const per = r.per === "portion" ? "portion" : "100", pack = checkPack(r, per === "portion"), full = PACK_KEYS.every(k => pack.values[k] !== null);
+  return { kind: "etiquette", ...pack, per, sure: r.sure === true && full && per === "100", ...(r.twin === true ? { twin: true } : {}), doubt: PACK_KEYS.filter(k => pack.values[k] === null || (Array.isArray(r.doubt) && r.doubt.includes(k))) };
+}
+/** @param {Record<string, any>} r @returns {ProductRead|{ found:false }|null} */
+function checkProduct(r) {
+  if (r.found !== true) return r.found === false ? { found: false } : null;
+  const pack = checkPack(r, false);
+  return { found: true, ...pack, brand: words(r.brand, 40), holds: r.holds === true && PACK_KEYS.every(k => pack.values[k] !== null) };
+}
 /** Un aliment lu par l'IA, ou null. @param {any} f */
 function checkFood(f) {
   if (!isObj(f) || typeof f.name !== "string" || !f.name.trim()) return null;
@@ -219,6 +265,8 @@ export async function callAI(fn, input, opts = {}) {
   }
 }
 
+/** @param {AIOptions} opts @param {number} ms */
+const waitOf = (opts, ms) => (typeof opts.timeoutMs === "number" && opts.timeoutMs > 0 ? opts.timeoutMs : ms);
 /** @param {AIFn|string} fn @param {unknown} input @param {AIOptions} opts @returns {Promise<AIResult>} */
 async function call(fn, input, opts) {
   if (typeof fn !== "string" || !AI_FNS.includes(/** @type {AIFn} */ (fn))) return fail("bad_request", "Fonction d'IA inconnue.");
@@ -232,25 +280,49 @@ async function call(fn, input, opts) {
   if (isOffline()) return fail("offline");
   const bad = precheck(f, input);
   if (bad) return bad;
+  const slow = f === "import" ? SLOW_IMPORT_MESSAGE : SLOW_MESSAGE;
+  return send(f, input, { signal, ms: waitOf(opts, f === "import" ? AI_TIMEOUTS.import : AI_TIMEOUTS.other), slow, check: r => checkResult(f, r), off: () => { offUntil = Date.now() + OFF_MS; } });
+}
+
+/**
+ * La fiche publique d'un code-barres (Open Food Facts) : `{ ok:true, result:ProductRead|{ found:false } }`. Ne rejette jamais. Sans IA : marche même quand elle
+ * est coupée. Ne part que le code du produit. @param {string} code @param {AIOptions} [opts] @returns {Promise<AIResult>}
+ */
+export async function findProduct(code, opts = {}) {
+  try {
+    if (opts.signal && opts.signal.aborted) return aborted();
+    if (isOffline()) return fail("offline", "Pas de connexion. Le code-barres se lira quand tu seras en ligne.");
+    const r = await send("produit", { code: String(code) }, { signal: opts.signal, ms: waitOf(opts, PRODUCT_TIMEOUT), slow: PRODUCT_DOWN, check: checkProduct });
+    // Une panne de la base ou du relais dit la même chose, et ce qu'on peut faire.
+    return r.ok || !r.error || r.error.aborted || r.error.code === "bad_request" ? r : fail(r.error.code === "offline" ? "offline" : "upstream", PRODUCT_DOWN);
+  } catch {
+    return fail("upstream", PRODUCT_DOWN);
+  }
+}
+
+/**
+ * Un aller-retour avec le relais. `slow` : le message d'un délai dépassé ; `check` : la réponse vérifiée, ou null ; `off` : le relais n'a pas d'IA.
+ * @param {string} fn @param {unknown} input @param {{ signal?:AbortSignal, ms:number, slow:string, check:(r:any) => any, off?:() => void }} o @returns {Promise<AIResult>}
+ */
+async function send(fn, input, { signal, ms, slow, check, off }) {
   let body;
   try {
-    body = JSON.stringify({ fn: f, input, v: 1 });
+    body = JSON.stringify({ fn, input, v: 1 });
   } catch {
     return fail("bad_request", "Données illisibles.");
   }
   if (body.length > MAX_BODY) return fail("too_large", "Ce fichier est trop lourd pour l'IA (8 Mo au plus).");
 
-  const ms = typeof opts.timeoutMs === "number" && opts.timeoutMs > 0 ? Math.min(opts.timeoutMs, 600_000) : f === "import" ? AI_TIMEOUTS.import : AI_TIMEOUTS.other;
   const ctl = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
     ctl.abort();
-  }, ms);
+  }, Math.min(ms, 600_000));
   const onAbort = () => ctl.abort();
   if (signal) signal.addEventListener("abort", onAbort, { once: true });
   /** Échec réseau : annulé, trop long, pas de connexion (navigateur hors ligne) ou relais injoignable. */
-  const lost = () => (signal && signal.aborted ? aborted() : timedOut ? fail("upstream", f === "import" ? SLOW_IMPORT_MESSAGE : SLOW_MESSAGE) : fail("offline", isOffline() ? undefined : UNREACHABLE_MESSAGE));
+  const lost = () => (signal && signal.aborted ? aborted() : timedOut ? fail("upstream", slow) : fail("offline", isOffline() ? undefined : UNREACHABLE_MESSAGE));
   try {
     /** @type {Response} */
     let res;
@@ -278,19 +350,19 @@ async function call(fn, input, opts) {
     }
     if (!isObj(data) || typeof data.ok !== "boolean") {
       // Réponse qui ne vient pas du relais (passerelle, fonction absente) : 401/403/404 = mal déployé ; 503 = passager.
-      const slow = res.status === 504 || res.status === 408;
-      const code = slow || res.status === 503 ? "upstream" : codeForStatus(res.status);
-      if (code === "not_configured") offUntil = Date.now() + OFF_MS;
-      return fail(code, slow ? (f === "import" ? SLOW_IMPORT_MESSAGE : SLOW_MESSAGE) : undefined);
+      const late = res.status === 504 || res.status === 408;
+      const code = late || res.status === 503 ? "upstream" : codeForStatus(res.status);
+      if (code === "not_configured" && off) off();
+      return fail(code, late ? slow : undefined);
     }
     if (data.ok === false) {
       const e = isObj(data.error) ? data.error : {};
       const code = CODES.includes(e.code) && e.code !== "offline" ? /** @type {AIErrorCode} */ (e.code) : codeForStatus(res.status);
-      if (code === "not_configured") offUntil = Date.now() + OFF_MS;
+      if (code === "not_configured" && off) off();
       const msg = typeof e.message === "string" ? e.message.replace(/[\u0000-\u001F\u007F]/g, " ").trim() : "";
       return fail(code, msg && msg.length <= 300 ? msg : undefined);
     }
-    const result = res.ok ? checkResult(f, data.result) : null;
+    const result = res.ok && isObj(data.result) ? check(data.result) : null;
     return result ? { ok: true, result } : fail("upstream");
   } finally {
     clearTimeout(timer);

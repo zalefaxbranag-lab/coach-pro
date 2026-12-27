@@ -51,7 +51,7 @@ test("un seul repas ce jour-là, à ce moment-là : la ligne est prête, avec so
   assert.deepEqual(meals("ce soir comme samedi midi"), ["soir Riz cuit, dinde, légumes 523 [comme samedi midi]"]);
   assert.deepEqual(meals("petit déj comme d'habitude"), ["matin Fromage blanc, céréales 265 [comme d'habitude]"]);
   assert.deepEqual(meals("ce midi restes de samedi soir"), ["midi 3 œufs, salade verte 248 [comme samedi soir]"]);
-  assert.deepEqual(meals("goûter comme hier, dîner comme hier", "antoine"), ["gouter 1 shaker de whey, 1 banane, 20 g de fruits à coque 341 [comme hier au goûter]", "soir 250 g de poisson blanc, 300 g de riz cuit, légumes 655 [comme hier soir]"]);
+  assert.deepEqual(meals("goûter comme hier, dîner comme hier", "antoine"), ["gouter 2 galettes de riz, 30 g de beurre de cacahuète 262 [comme hier au goûter]", "soir 200 g de saumon, 300 g de pommes de terre, brocoli 713 [comme hier soir]"]);
   assert.deepEqual(noted("ce midi comme samedi"), [["12-21", "midi", "Riz cuit, dinde, légumes", 523, "eleve"]], "noté à 20 h, c'est toujours le midi");
 });
 

@@ -12,6 +12,8 @@ import {
   type FoodGroup,
   type ImportInput,
   type ParsedInput,
+  type RawLook,
+  type RawTable,
   BLOCK_TYPES,
   isFn,
   line,
@@ -19,10 +21,13 @@ import {
   OUTPUT_SCHEMAS,
   para,
   parseInput,
+  TABLE_SCHEMA,
   validate,
 } from "./schemas.ts";
-import { buildUserContent, type ContentBlock, SYSTEM_PROMPTS } from "./prompts.ts";
+import { buildUserContent, type ContentBlock, RECOPIE, SYSTEM_PROMPTS } from "./prompts.ts";
 import { abortedCostUsd, type Budget, BUDGET_MESSAGE, costUsd, monthlyCap, type Usage } from "./budget.ts";
+import { fromTable, judge } from "./label.ts";
+import { createProducts, PRODUCT_DOWN } from "./product.ts";
 
 /* ═══════════════════════ Modèles : choix du fondateur ═══════════════════════
  * Une ligne par fonction. Pour passer une fonction sur Claude Haiku 5.5 (environ 40 fois moins cher),
@@ -40,6 +45,9 @@ export const MODELS: Readonly<Record<Fn, ModelChoice>> = Object.freeze({
   // quand les photos s'enchaînent, 3,6 pour une photo seule (les consignes se remettent en cache après 5 min). Sur 8 de
   // ces plats : 14 % ici, 31 à 56 % avec les modèles moins chers. Une photo mal lue ne sert à rien : le plus juste.
   repas: { model: "claude-opus-5-6", effort: "low" },
+  // Trier la photo et recopier des chiffres imprimés : le petit modèle suffit (0,03 centime, 1,3 s), à condition de lire deux fois, de deux
+  // façons (prompts.ts), et de ne croire que ce qui se prouve (label.ts). Mesuré le 27/12/2026 sur 733 vraies étiquettes.
+  regard: { model: "claude-haiku-5-5", effort: "low" },
 });
 
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
@@ -68,7 +76,10 @@ export const FN_CONFIG: Readonly<Record<Fn, { maxTokens: number; timeoutMs: numb
   brouillon: { maxTokens: 4000, timeoutMs: 27_000, stream: false, cache: false },
   resume_bilan: { maxTokens: 4000, timeoutMs: 27_000, stream: false, cache: false },
   repas: { maxTokens: 6000, timeoutMs: 27_000, stream: false, cache: true },
+  regard: { maxTokens: 3000, timeoutMs: 14_000, stream: false, cache: true },
 });
+/** Une lecture arrivée, l'autre a encore ce temps : au-delà, la personne vérifie elle-même. */
+const OTHER_LOOK_MS = 5_000;
 
 /**
  * Une réponse illisible arrive, rarement, sur une photo difficile : elle se redemande une fois, une seule, s'il reste au moins ce temps
@@ -174,6 +185,9 @@ export interface RateLimits {
   importWindowMs: number;
   mealPerIp: number;
   mealWindowMs: number;
+  /** Premiers regards et codes-barres : presque gratuits, comptés à part pour ne pas prendre la place des repas. */
+  lookPerIp: number;
+  lookWindowMs: number;
   global: number;
   globalWindowMs: number;
   maxKeys: number;
@@ -185,6 +199,8 @@ export const DEFAULT_LIMITS: Readonly<RateLimits> = Object.freeze({
   importWindowMs: 60 * 60_000,
   mealPerIp: 40, // plusieurs téléphones d'une même salle partagent une adresse
   mealWindowMs: 60 * 60_000,
+  lookPerIp: 60,
+  lookWindowMs: 10 * 60_000,
   global: 120, // démos : quelques coachs à la fois ; la limite de dépense de la clé reste le vrai plafond
   globalWindowMs: 10 * 60_000,
   maxKeys: 5000,
@@ -279,6 +295,13 @@ export function buildRequest(p: ParsedInput, choice: ModelChoice): AIRequest {
   return body;
 }
 
+/** La deuxième lecture d'une même photo : ligne par ligne, d'où une autre consigne et une autre forme de réponse. */
+export const buildRecopy = (first: AIRequest): AIRequest => ({
+  ...first,
+  system: [{ type: "text", text: RECOPIE, cache_control: { type: "ephemeral" } }],
+  output_config: { ...first.output_config, format: { type: "json_schema", schema: TABLE_SCHEMA } },
+});
+
 /** JSON de la réponse : tous les blocs de texte, sinon ceux qui suivent le dernier changement de modèle. */
 export function parseModelJson(content: ReadonlyArray<{ type: string; text?: string }>): unknown {
   const texts = (blocks: ReadonlyArray<{ type: string; text?: string }>) =>
@@ -306,7 +329,7 @@ type Outcome = { ok: true; result: Record<string, unknown> } | { ok: false; code
 const dangerResult = (kind: Exclude<Alert, "aucune">): Outcome => ({ ok: true, result: { danger: true, kind } });
 
 /** Interprète la réponse du modèle : raison d'arrêt, JSON, schéma, puis nettoyage propre à chaque fonction. */
-export function interpretMessage(p: ParsedInput, msg: AIMessage, now: number, randomId: () => string): Outcome {
+export function interpretMessage(p: ParsedInput, msg: AIMessage, now: number, randomId: () => string, schema = OUTPUT_SCHEMAS[p.fn]): Outcome {
   switch (msg.stop_reason) {
     case "end_turn":
       break;
@@ -323,7 +346,7 @@ export function interpretMessage(p: ParsedInput, msg: AIMessage, now: number, ra
   }
   const data = parseModelJson(msg.content ?? []);
   if (data === undefined) return { ok: false, code: "upstream", why: `réponse illisible (${(msg.content ?? []).map((b) => b.type).join(", ").slice(0, 80) || "vide"})` };
-  const off = validate(OUTPUT_SCHEMAS[p.fn], data);
+  const off = validate(schema, data);
   if (off !== null) return { ok: false, code: "upstream", why: `hors schéma ${off.slice(0, 100)}` };
   const d = data as Record<string, unknown>;
   switch (p.fn) {
@@ -339,6 +362,8 @@ export function interpretMessage(p: ParsedInput, msg: AIMessage, now: number, ra
       return { ok: true, result: normalizeImport(d as unknown as RawImport, p.value, now, randomId) };
     case "repas":
       return { ok: true, result: normalizeMeal(d as unknown as RawMeal, !!p.value.data) };
+    case "regard":
+      return { ok: true, result: d };
   }
 }
 
@@ -745,7 +770,7 @@ export interface ServeInfo {
 }
 export type LogCode = "ok" | "danger" | "forbidden_origin" | "budget" | ErrorCode;
 export interface LogEntry {
-  fn: Fn | "-";
+  fn: Fn | "produit" | "-";
   ms: number;
   code: LogCode;
   /** Coût estimé de cet appel, en dollars (absent si nul). */
@@ -765,9 +790,11 @@ export interface HandlerDeps {
   models?: Partial<Record<Fn, ModelChoice>>;
   limits?: Partial<RateLimits>;
   randomId?(): string;
-  timeouts?: Partial<Record<Fn, number>>;
+  timeouts?: Partial<Record<Fn | "other", number>>;
   /** Compteur de dépense du mois (index.ts : en base). Absent ou null : pas de plafond appliqué. */
   budget?: Budget | null;
+  /** Vers la base publique des produits (codes-barres). Absent : celui de la plateforme. */
+  fetchProduct?: typeof fetch;
 }
 
 /** Résumé d'une erreur de l'API pour le journal : statut, type, message tronqué ; longues suites base64 masquées. */
@@ -814,13 +841,15 @@ export function createHandler(deps: HandlerDeps): (req: Request, info?: ServeInf
   const perIp = slidingWindow(lim.perIp, lim.perIpWindowMs, lim.maxKeys);
   const imports = slidingWindow(lim.importPerIp, lim.importWindowMs, lim.maxKeys);
   const meals = slidingWindow(lim.mealPerIp, lim.mealWindowMs, lim.maxKeys);
+  const looks = slidingWindow(lim.lookPerIp, lim.lookWindowMs, lim.maxKeys);
   const global = slidingWindow(lim.global, lim.globalWindowMs, 1);
+  const products = createProducts({ fetch: deps.fetchProduct, now });
   let client: AIClient | null = null;
   let clientKey = "";
 
   return async function handle(req: Request, info?: ServeInfo): Promise<Response> {
     const t0 = now();
-    let fn: Fn | "-" = "-";
+    let fn: Fn | "produit" | "-" = "-";
     let usd = 0;
     let spent: number | null | undefined;
     let detail: string | undefined;
@@ -853,9 +882,7 @@ export function createHandler(deps: HandlerDeps): (req: Request, info?: ServeInf
 
     try {
       if (req.method !== "POST") return fail("bad_request", "Méthode non autorisée.", { allow: "POST, OPTIONS" });
-      if (killSwitch(deps.getEnv("COACHPRO_AI_OFF"))) return fail("not_configured");
-      const key = (deps.getEnv("COACHPRO_ANTHROPIC_KEY") ?? "").trim();
-      if (!key) return fail("not_configured");
+      const key = killSwitch(deps.getEnv("COACHPRO_AI_OFF")) ? "" : (deps.getEnv("COACHPRO_ANTHROPIC_KEY") ?? "").trim();
 
       const body = await readBody(req, MAX_BODY);
       if (!body.ok) return fail(body.code, body.code === "too_large" ? "Ce fichier est trop lourd pour l'IA (8 Mo au plus)." : "Demande illisible.");
@@ -867,18 +894,29 @@ export function createHandler(deps: HandlerDeps): (req: Request, info?: ServeInf
       }
       if (!isObj(msg)) return fail("bad_request", "Demande illisible.");
       if (msg.v !== 1) return fail("bad_request", "Version de l'app incompatible : recharge la page.");
-      if (!isFn(msg.fn)) return fail("bad_request", "Fonction inconnue.");
+      if (msg.fn !== "produit" && !isFn(msg.fn)) return fail("bad_request", "Fonction inconnue.");
       fn = msg.fn;
 
       const ip = clientIp(req, info);
-      const t = now();
-      const wait = Math.max(perIp.wait(ip, t), fn === "import" ? imports.wait(ip, t) : fn === "repas" ? meals.wait(ip, t) : 0, global.wait("*", t));
+      const t = now(), light = fn === "regard" || fn === "produit";
+      const wait = light ? looks.wait(ip, t) : Math.max(perIp.wait(ip, t), fn === "import" ? imports.wait(ip, t) : fn === "repas" ? meals.wait(ip, t) : 0, global.wait("*", t));
       if (wait > 0) {
         const min = Math.max(1, Math.ceil(wait / 60_000));
         return fail("rate_limited", `Beaucoup de demandes d'un coup. Réessaie dans ${min} min.`, { "retry-after": String(Math.ceil(wait / 1000)) });
       }
-      perIp.take(ip, t);
-      global.take("*", t);
+      // Un code-barres : la base publique des produits, sans IA ni dépense. Il marche même quand l'IA est coupée.
+      if (fn === "produit") {
+        looks.take(ip, t);
+        const got = await products.find(isObj(msg.input) ? msg.input.code : undefined, req.signal);
+        if (got === "bad") return fail("bad_request", "Code-barres illisible.");
+        return got === "down" ? fail("upstream", PRODUCT_DOWN) : done(json(200, { ok: true, result: got }, origin), "ok");
+      }
+      if (!key) return fail("not_configured");
+      if (light) looks.take(ip, t);
+      else {
+        perIp.take(ip, t);
+        global.take("*", t);
+      }
 
       const parsed = parseInput(fn, msg.input);
       if (!parsed.ok) return fail(parsed.code, parsed.message);
@@ -918,6 +956,42 @@ export function createHandler(deps: HandlerDeps): (req: Request, info?: ServeInf
       const began = now();
       let out: Outcome;
       try {
+        if (parsed.input.fn === "regard") {
+          // Deux lectures indépendantes en même temps : par champs, et ligne par ligne (label.ts juge).
+          const api = client;
+          let last: Outcome | null = null;
+          const look = async (one: AIRequest, schema?: typeof TABLE_SCHEMA): Promise<Record<string, unknown> | null> => {
+            try {
+              const message = await api.beta.messages.create(one, { signal: ctl.signal, timeout: timeoutMs, maxRetries: 1 });
+              await charge(costUsd(message.model ?? one.model, message.usage));
+              const read = interpretMessage(parsed.input, message, now(), randomId, schema);
+              if (read.ok) return read.result;
+              last = read;
+            } catch (err) {
+              if (timedOut || ctl.signal.aborted) await charge(abortedCostUsd(one.model, one.max_tokens / 4));
+              last = { ok: false, code: timedOut ? "upstream" : classify(err), message: timedOut ? SLOW : undefined, why: errorDetail(err) };
+            }
+            return null;
+          };
+          const seen: (RawLook | null)[] = [null, null];
+          const reads = [
+            look(request).then((d) => { seen[0] = d as RawLook | null; }),
+            look(buildRecopy(request), TABLE_SCHEMA).then((d) => { seen[1] = d && fromTable(d as unknown as RawTable); }),
+          ];
+          await Promise.race(reads);
+          let late: ReturnType<typeof setTimeout> | undefined;
+          if (seen.some(Boolean)) late = setTimeout(() => ctl.abort(), deps.timeouts?.other ?? OTHER_LOOK_MS);
+          await Promise.all(reads);
+          clearTimeout(late);
+          const failed = last as Outcome | null;
+          if (seen.every((x) => !x)) {
+            if (failed && !failed.ok) detail = failed.why;
+            return failed && !failed.ok ? fail(failed.code, failed.message) : fail("upstream");
+          }
+          const verdict = judge(seen);
+          detail = `${verdict.kind}${"sure" in verdict ? (verdict.sure ? " sûre" : " à vérifier") : ""}${seen.every(Boolean) ? "" : " (une lecture)"}`;
+          return done(json(200, { ok: true, result: verdict }, origin), "ok");
+        }
         for (let turn = 1; ; turn++) {
           let message: AIMessage;
           try {

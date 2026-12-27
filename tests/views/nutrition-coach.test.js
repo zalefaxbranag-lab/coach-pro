@@ -35,8 +35,8 @@ test("la semaine d'un coup d'œil : moyenne, repère, repas du jour, journée ty
   const v = tab(), t = sp(v.text());
   assert.match(t, /Sa semaine.*1 \d{3} kcal par jour en moyenne, repère 2 110/);
   assert.match(t, /Protéines \d+ \/ 105 g.*Glucides \d+ \/ 265 g.*Lipides \d+ \/ 70 g/);
-  assert.match(t, /Hier.*Porridge banane et amandes.*Petit-déjeuner · 535 kcal/);
-  assert.match(t, /Sa journée type.*depuis le 2 déc.*2 050 kcal, repère 2 110/);
+  assert.match(t, /Hier.*Porridge banane et amandes.*Petit-déjeuner · 540 kcal/);
+  assert.match(t, /Sa journée type.*depuis le 2 déc.*2 076 kcal, repère 2 110/);
   assert.match(t, /« Sauté » 3 fois en sept jours/);
   assert.match(t, /Repères et affichage.*Complète, 2 110 kcal et 105 g de protéines.*Ses suivis.*Fruits et légumes et café/);
   assert.doesNotMatch(t, /Undefined|NaN|undefined|null/);
@@ -53,7 +53,7 @@ test("un repas ouvert : ce qu'il y a dedans, puis un bravo d'un toucher qui part
   await open(RAW);
   const v = tab();
   await v.tap(/^Omelette, pommes de terre et salade/);
-  assert.match(sp(v.text()), /Dîner, hier.*664 kcal.*Pommes de terre.*Féliciter d'un toucher/);
+  assert.match(sp(v.text()), /Dîner, hier.*655 kcal.*Pommes de terre.*Féliciter d'un toucher/);
   await v.tap("Belle assiette !");
   assert.equal(last().text, "Belle assiette ! Ton dîner d'hier : Omelette, pommes de terre et salade.");
   assert.equal(last().from, "coach");

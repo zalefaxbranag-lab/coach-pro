@@ -559,11 +559,11 @@ test("VE-11 parseMeal : énergie écrite, heure, prix, poids de quelqu'un, néga
     ["pizza 900 kcal", 900], ["yaourt 90 kcal", 90], ["riz 200 kcal", 200], ["1 yaourt (90 kcal)", 90], ["sandwich 450 calories", 450], ["pizza (1 200 kcal)", 1200],
     ["poulet 300 kcal et riz 250 kcal", 550], ["pizza et coca 900 kcal", 900], ["pizza maison, 900 kcal", 900], ["bobun 650 kcal", 650], ["500 calories", 500],
     ["2 yaourts à 90 kcal", 180], ["200 g de riz 130 kcal pour 100 g", 260], ["pizza 900 kcal 3770 kJ", 900],
-    ["pâtes à 20h", 393], ["pâtes à 20 h 30", 393], ["à 12:30 pâtes", 393], ["burger 12 euros", 550], ["burger 8,50 €", 550], ["pizza le 12 décembre", 1040],
-    ["je pèse 65 kg et j'ai mangé du riz", 260], ["riz 65 kg", 260], ["raclette pour 4", 1155],
-    ["pâtes 500", 785], ["riz 150", 195], ["coca 330", 139], ["12 makis", 360], ["12 bières", 1290], ["100 pizzas", 104000],
+    ["pâtes à 20h", 418], ["pâtes à 20 h 30", 418], ["à 12:30 pâtes", 418], ["burger 12 euros", 552], ["burger 8,50 €", 552], ["pizza le 12 décembre", 936],
+    ["je pèse 65 kg et j'ai mangé du riz", 310], ["riz 65 kg", 310], ["raclette pour 4", 1062],
+    ["pâtes 500", 835], ["riz 150", 233], ["coca 330", 132], ["12 makis", 410], ["12 bières", 1170], ["100 pizzas", 93600],
     ["pas de pizza ce soir", null], ["je n'ai pas mangé de pâtes", null], ["je ne mange plus de pain", null], ["ni pain ni dessert", null],
-    ["burger sans frites", 550], ["pas mangé de pâtes, une pomme", 78], ["salade au lieu de frites", 12], ["pas mal de pâtes", 393], ["-2 pommes", 156],
+    ["burger sans frites", 552], ["pas mangé de pâtes, une pomme", 77], ["salade au lieu de frites", 11], ["pas mal de pâtes", 418], ["-2 pommes", 153],
   ];
   for (const [t, kcal] of cases) assert.equal(parseMeal(t)?.kcal ?? null, kcal, t);
   assert.equal(parseMeal("skyr 150 g 95 kcal 16 g de protéines")?.protein, 16, "les protéines de l'étiquette");
@@ -585,7 +585,7 @@ test("VE-11 énergie : une question au-delà de 3 000 kcal, une borne dans la co
   assert.equal(n?.week?.kcalAvg, 1300);
   assert.equal(E.metrics(nad(/** @type {any} */ (old)), E.daysOf(/** @type {any} */ (old), "nadia"), MON, addDays(MON, 6), { viewer: "coach" }).kcalAvg, 1300);
   // Un très gros repas bien décrit compte tel quel ; une estimation de l'IA aussi.
-  assert.equal(mealNums(/** @type {any} */ ({ label: "3 pizzas", kcal: 3120, protein: 132, by: "eleve" })).kcal, 3120);
+  assert.equal(mealNums(/** @type {any} */ ({ label: "4 pizzas", kcal: 3744, protein: 132, by: "eleve" })).kcal, 3744);
   assert.equal(mealNums(/** @type {any} */ ({ label: "Raclette", kcal: 3500, by: "ia" })).kcal, 3500);
 });
 
@@ -620,12 +620,12 @@ test("VE-11 dictée : les mêmes questions que les écrans, une ligne à la fois
   for (const sec of [1800, 5400, 14400]) assert.equal(doubtOf({ type: "serie", exerciseId: "velo", exercise: "Vélo", sets: 1, sec }, out), null, `vélo, ${sec} s`);
   assert.equal(doubtOf({ type: "serie", exercise: "Foot", sets: 1, sec: 5400 }, out), null, "un match dure plus d'une heure");
   assert.match(sp(doubtOf({ type: "serie", exerciseId: "velo", exercise: "Vélo", sets: 1, sec: 18000 }, out)?.ask), /^5 h, vraiment \? Coche si c'est bien ça\.$/);
-  assert.match(ask({ type: "repas", label: "10 pizzas" }), /^10 400 kcal pour ce repas, vraiment \?.* il est noté sans les calories\.$/);
+  assert.match(ask({ type: "repas", label: "10 pizzas" }), /^9 360 kcal pour ce repas, vraiment \?.* il est noté sans les calories\.$/);
   assert.equal(sp(doubtOf({ type: "repas", label: "10 pizzas" }, o)?.yes), "Il sera noté sans les calories.");
   const lost = [{ why: "calories hors limites (0 à 5 000)" }, { why: "poids hors limites" }];
   assert.deepEqual(stillUnread(lost, [{ type: "repas", label: "10 pizzas" }], o).map(r => r.why), ["poids hors limites"], "la ligne du repas en parle déjà");
   assert.equal(stillUnread(lost, [{ type: "repas", label: "une pizza" }], o), lost);
-  assert.match(ask({ type: "repas", label: "3 pizzas" }), /^3 120 kcal pour ce repas, vraiment \?.* Coche si c'est bien ça\.$/);
+  assert.match(ask({ type: "repas", label: "4 pizzas" }), /^3 744 kcal pour ce repas, vraiment \?.* Coche si c'est bien ça\.$/);
   assert.equal(ask({ type: "repas", label: "10 pizzas" }, { numbers: false }), "", "sans chiffres à l'écran : pas de question de calories");
   assert.match(ask({ type: "forme", sleepH: 14 }), /^14 h de sommeil, vraiment \? Coche si c'est bien ça\.$/);
 });

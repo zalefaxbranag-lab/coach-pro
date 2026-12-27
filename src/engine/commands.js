@@ -1196,7 +1196,7 @@ export const logMeal = cmd((w, a, now) => {
   const text = cleanText(a.text, 1000);
   let label = clean(a.label, 160), kcal = a.kcal, protein = a.protein;
   let carbs = a.carbs, fat = a.fat;
-  if (kcal !== undefined && !inRange(kcal, 0, 10000)) return w;
+  if (kcal !== undefined && !inRange(kcal, 0, MEAL_MAX)) return w;
   if ([protein, carbs, fat].some(v => v !== undefined && !inRange(v, 0, 1000))) return w;
   // Ses aliments sont connus (photo, journée type, repas refait) : les totaux en viennent, jamais d'ailleurs.
   // Au-delà de `MEAL_MAX` (« 10 pizzas »), le repas garde ses mots, sans aliments ni chiffres.
